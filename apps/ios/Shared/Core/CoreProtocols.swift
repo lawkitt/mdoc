@@ -81,11 +81,15 @@ protocol Library: AnyObject, Sendable {
     /// A Project's names for its page's list, on the Vault's table
     /// (`CoreNames`).
     func projectNames(_ projectID: ProjectID) -> any ProjectNames
+    /// A Project's own AI replies, not its documents': they are deleted
+    /// with it either way.
+    func ownReplies(of projectID: ProjectID) -> Set<ReplyID>
     /// Deletes a Project with its own AI replies; its documents go to
     /// Unfiled or are deleted, as `documents` says. A document open in
     /// this run follows: moved, it opens again in Unfiled; deleted, nothing
-    /// saves it again.
-    func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion) throws
+    /// saves it again. False, with nothing deleted, when the Project no
+    /// longer holds just what was `asked` about.
+    func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool
     /// Unfiled's multi-select delete. A failure stops it, and the documents
     /// deleted before it stay deleted.
     func deleteDocuments(_ documents: [DocumentID]) throws
@@ -104,6 +108,9 @@ enum SaveEvent: Sendable {
     case saved(DocumentID)
     /// Not saved, and still to save.
     case failed(DocumentID, CoreError)
+    /// A save joined the import to its Project after an earlier try could
+    /// not: its names may show the Project's aliases now.
+    case joined(DocumentID)
 }
 
 extension Library {
@@ -122,7 +129,10 @@ extension Library {
     func createProject(named name: String) throws -> ProjectSummary { throw CoreError.noProject }
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails { throw CoreError.noProject }
     func projectNames(_ projectID: ProjectID) -> any ProjectNames { NoNames() }
-    func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion) throws { throw CoreError.noProject }
+    func ownReplies(of projectID: ProjectID) -> Set<ReplyID> { [] }
+    func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool {
+        throw CoreError.noProject
+    }
     func deleteDocuments(_ documents: [DocumentID]) throws {
         for document in documents { try deleteDocument(document) }
     }
@@ -284,6 +294,10 @@ protocol DocumentSession: AnyObject, Sendable {
     func link(_ identity: IdentityID, into target: IdentityID) throws -> DocumentSnapshot
     /// New alias: this mention split off as an identity of its own.
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot
+    /// Whose name a mention in doubt is (`Candidate.doubt`): the known
+    /// person's, or another's, with an alias of its own. Either way the
+    /// whole name becomes the mention.
+    func answerDoubt(_ candidate: CandidateID, same: Bool) throws -> DocumentSnapshot
     /// Belongs to…: a contact's or identifier's owner, a person or an
     /// organization; nil clears it.
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot

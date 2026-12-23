@@ -63,6 +63,8 @@ impl Workspace {
                 Command::Original(_) => ui::Icon::PanelRight,
                 Command::ExpandIdentities => ui::Icon::ExpandAll,
                 Command::CollapseIdentities => ui::Icon::CollapseAll,
+                Command::ToggleOutline => ui::Icon::List,
+                Command::RevealInLibrary => ui::Icon::Folder,
                 Command::ToggleSidebar => ui::Icon::Sidebar,
                 Command::Pseudonymize | Command::PseudonymizeClipboard => ui::Icon::Anonymous,
                 Command::Project(_) | Command::OpenProject => ui::Icon::Sidebar,

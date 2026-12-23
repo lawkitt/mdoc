@@ -11,6 +11,8 @@ pub(in crate::workspace::headless_renders) fn scenes(
     d: &mut Driver,
     view: &Entity<DocumentView>,
 ) -> Result<()> {
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
     let was_open = d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             let open = v.replacements_open();

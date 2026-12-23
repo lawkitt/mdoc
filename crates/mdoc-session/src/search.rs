@@ -1,13 +1,13 @@
 //! A property test for wrong names (#1493): random sequences of mark,
 //! cancel, undo, redo, scan, apply, save, move, undo of a move, delete of a
 //! Project, paste of a reply, reopen, restart, Copy for AI, merge (Same as),
-//! rename to a custom alias and Forget from the Project page on the real
-//! tab shell. After every step, settled or not, no alias may restore to
-//! another person (in a document, in the reply box, in a saved reply), no
-//! alias, current or earlier, may name two ids among the open members and
-//! their Project, an undone merge leaves every alias naming whom it named
-//! before, and no copy may hold a name the document or its Project knows,
-//! however an Undo there wrote it out again (#1955, decision 11).
+//! rename to a custom alias and Forget from the Project page. After every
+//! step, settled or not, no alias may restore to another person (in a
+//! document, in the reply box, in a saved reply), no alias, current or
+//! earlier, may name two ids among the open members and their Project, an
+//! undone merge leaves every alias naming whom it named before, and no copy
+//! may hold a name the document or its Project knows, however an Undo there
+//! wrote it out again (#1955, decision 11).
 //!
 //! What is right is known from outside the app: each document's text is a
 //! row of [`CUTS`] with one name between each two, so a text, a copy and a
@@ -15,19 +15,13 @@
 //! with, never against the app's own mapping.
 //!
 //! A copy is read the same way when it leaves: which alias stood for whom
-//! is the search's own record ([`Written::handed`]), never the Vault's
-//! handoffs.
+//! is the search's own record ([`Written::handed`]), never the Vault's.
 //!
-//! - **On a pull request** the same 20 seeds run each time, so the whole file
-//!   stays under 30 seconds. **The nightly** runs the ignored test (`just
-//!   wrong-names`) for `MDOC_WRONG_NAMES_SECONDS` from
-//!   `MDOC_WRONG_NAMES_SEED`. It goes on after a sequence that fails, and
-//!   opens an issue with each rule broken, once, under the first sequence
-//!   that broke it (`MDOC_WRONG_NAMES_FOUND` names its file).
+//! An app plays it through [`Driver`]; the desktop's tab shell is the only
+//! one until #2048, and its test file says what runs when.
+//!
 //! - **A failure** prints its seed and its shortest failing sequence, one
-//!   line ready to save as a file of its own in `search/sequences/`,
-//!   where every sequence found stays and runs
-//!   ([`every_sequence_found_stays_fixed`]).
+//!   line ready to save as a file of its own in `search/sequences/`.
 //! - **A rule an open issue breaks** has its file there, its line marked
 //!   `open`, while the issue is open.
 //! - A reply is always written from the aliases its document shows when it
@@ -862,6 +856,15 @@ impl<D: Driver> Run<'_, D> {
         self.app.is_open(&self.world.documents[document].id)
     }
 
+    /// `document`'s tab closes, if one holds it, and its reply box with it:
+    /// opened again, the box is empty, and what fills it is a new reply.
+    pub fn close(&mut self, document: usize) {
+        if self.open(document) {
+            self.app.close(&self.world.documents[document].id);
+            self.world.boxes.remove(&document);
+        }
+    }
+
     /// The view of `document`, opened and shown.
     pub fn show(&mut self, document: usize) -> Option<D::View> {
         self.app.show(&self.world.documents[document].id)
@@ -1002,9 +1005,7 @@ impl<D: Driver> Run<'_, D> {
                 }
             }
             Close | Reopen => {
-                if self.open(document) {
-                    self.app.close(&self.world.documents[document].id);
-                }
+                self.close(document);
                 if op.kind == Reopen {
                     self.park();
                     self.show(document);
@@ -1877,6 +1878,30 @@ impl<D: Driver> Run<'_, D> {
         }
     }
 
+    /// Opened after a start, an Unfiled document that holds a mark or an
+    /// alias and was left unscanned is scanned whole by mdoc itself, and its
+    /// own table keeps what that finds in its text (#2033, #2058): each may
+    /// be live there, marked or not.
+    pub fn started(&mut self) {
+        self.follow_shown();
+        let places = self.places();
+        let vault = self.app.vault();
+        for document in &self.world.documents {
+            let id = document.id.to_string();
+            let reviewed =
+                !document.marked.is_empty() || document.shown.iter().any(Shown::is_alias);
+            if !reviewed || !places.contains(&(id.clone(), None)) {
+                continue;
+            }
+            let text = vault.document(&id).map(|stored| stored.markdown);
+            let text = text.unwrap_or_default();
+            let found: Vec<usize> = ((self.world.finder)(&text).iter())
+                .filter_map(|detection| name_in(&text[detection.range.clone()]).ok()?)
+                .collect();
+            self.world.places.perhaps(&id, &found);
+        }
+    }
+
     /// Each open document's marks follow its editor's history.
     pub fn follow_history(&mut self) {
         for document in 0..DOCUMENTS.len() {
@@ -2151,9 +2176,7 @@ impl<D: Driver> Run<'_, D> {
             Said::Other => return Ok(()),
         }
         self.world.reached.reopens += 1;
-        if self.open(document) {
-            self.app.close(&self.world.documents[document].id);
-        }
+        self.close(document);
         self.park();
         let Some(view) = self.show(document) else {
             return Ok(());
@@ -2802,6 +2825,7 @@ pub fn run_in<L: Launcher>(
     }
     launches.push((rest, None));
     for (ops, last) in launches {
+        let first = world.documents.is_empty();
         let mut app = app.launch(&root);
         if world.documents.is_empty() {
             for (at, names) in DOCUMENTS.into_iter().enumerate() {
@@ -2835,6 +2859,9 @@ pub fn run_in<L: Launcher>(
             reopening: false,
         };
         this.park();
+        if !first {
+            this.started();
+        }
         this.follow_history();
         this.check()?;
         for op in ops {
@@ -2847,6 +2874,8 @@ pub fn run_in<L: Launcher>(
         this.end()?;
         if let Some(last) = last {
             let projects = this.projects();
+            // Every tab closes, and its box with it.
+            this.world.boxes.clear();
             app.quit();
             if last.kind == CutDelete && !projects.is_empty() {
                 let project = &projects[last.b as usize % projects.len()];

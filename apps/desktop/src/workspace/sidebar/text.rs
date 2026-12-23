@@ -4,6 +4,8 @@
 use std::fmt::Display;
 
 pub(crate) const COLLAPSE_SIDEBAR: &str = "Collapse sidebar";
+pub(crate) const PIN_SIDEBAR: &str = "Pin sidebar";
+pub(crate) const APPEARANCE_HELP: &str = "Appearance and Help";
 pub(crate) const EXPAND_SIDEBAR: &str = "Expand sidebar";
 pub(crate) const FILES_CANNOT_OPEN: &str = "These files can't be opened";
 pub(crate) const PROJECTS_AND_DOCUMENTS: &str = "Projects and documents";
@@ -11,8 +13,7 @@ pub(crate) const SEARCH_OR_RUN: &str = "Search or run an action";
 pub(crate) const NEW_DOCUMENT: &str = crate::commands::table::NEW.label;
 pub(crate) const SEARCH: &str = "Search…";
 pub(crate) const LIBRARY: &str = "Library";
-pub(crate) const OUTLINE: &str = "Outline";
-pub(crate) const LIBRARY_OR_OUTLINE: &str = "Library or outline";
+pub(crate) const BACK_TO_LIBRARY: &str = "Back to Library";
 pub(crate) const NO_HEADINGS: &str = "This document has no headings.";
 pub(crate) const RECENT_DOCUMENTS: &str = "Recent documents";
 pub(crate) const MOVED_BEFORE_DELETED: &str = "A document moved into a Project before it was deleted, so nothing was \
@@ -44,25 +45,42 @@ pub(crate) fn stop_toward(direction: impl Display, destination: impl Display) ->
     )
 }
 
-/// A document row's tooltip: its title, then a line for each state it is in.
-pub(crate) fn document_tooltip(
+#[derive(Clone, Copy)]
+pub(super) enum DocumentStatus {
+    Attention,
+    Processing,
+    Queued,
+    Pseudonymized,
+    Ocr,
+}
+
+pub(super) fn active_document(title: &str) -> String {
+    crate::i18n::phrase("Active document: {title}", &[("title", &title)])
+}
+
+/// The visible mark is the first state. Speech and the tip include them all.
+pub(super) fn document_tooltip(
     title: &str,
-    recognized: bool,
-    pseudonymized: bool,
-    busy: bool,
-    error: bool,
+    kind: &'static str,
+    states: &[DocumentStatus],
+    active: bool,
 ) -> String {
-    let mut tip = title.to_owned();
-    for (show, label) in [
-        (recognized, "Recognized with OCR"),
-        (pseudonymized, "Pseudonymized"),
-        (busy, "Processing…"),
-        (error, "Needs attention"),
-    ] {
-        if show {
-            tip.push('\n');
-            tip.push_str(crate::i18n::t(label));
-        }
+    let mut tip = if active {
+        active_document(title)
+    } else {
+        title.to_owned()
+    };
+    tip.push('\n');
+    tip.push_str(crate::i18n::t(kind));
+    for state in states {
+        tip.push('\n');
+        tip.push_str(crate::i18n::t(match state {
+            DocumentStatus::Attention => "Needs attention",
+            DocumentStatus::Processing => "Processing…",
+            DocumentStatus::Queued => "Queued",
+            DocumentStatus::Pseudonymized => "Pseudonymized",
+            DocumentStatus::Ocr => "Recognized with OCR",
+        }));
     }
     tip
 }
@@ -82,14 +100,15 @@ pub(crate) fn delete_many(count: impl Display) -> String {
     crate::i18n::phrase("Delete {count} documents?", &[("count", &count)])
 }
 
-/// What the delete question says goes, for `count` documents.
+/// What the delete question says goes and what stays, for `count` Unfiled
+/// documents: the names and replies a Project they were in holds are its own.
 pub(crate) fn delete_detail(count: usize) -> &'static str {
     crate::i18n::t(if count == 1 {
-        "Its text, original, names and AI replies are deleted from this computer. This \
-         cannot be undone."
+        "Its text, original, names and AI replies are deleted. Any Project it was in keeps \
+         its own names and AI replies. This cannot be undone."
     } else {
-        "Their text, originals, names and AI replies are deleted from this computer. This \
-         cannot be undone."
+        "Their text, originals, names and AI replies are deleted. Any Project they were in \
+         keeps its own names and AI replies. This cannot be undone."
     })
 }
 
@@ -100,20 +119,19 @@ pub(crate) fn could_not_delete(error: impl Display) -> String {
     )
 }
 
-/// A Project row, as a screen reader names it.
-pub(crate) fn project_row(name: impl Display, documents: impl Display) -> String {
-    crate::i18n::phrase(
-        "Project {name}, {documents} documents",
-        &[("name", &name), ("documents", &documents)],
-    )
-}
-
-/// A Project row's tooltip.
-pub(crate) fn project_row_tooltip(name: impl Display) -> String {
-    crate::i18n::phrase(
+/// A Project's full description even when the name is truncated.
+pub(super) fn project_row(name: &str, documents: usize, active: Option<&str>) -> String {
+    let project = crate::i18n::phrase(
         "Project “{name}” · its names are kept in the Vault",
         &[("name", &name)],
-    )
+    );
+    let count = crate::workspace::home::text::project_counts(documents, 0);
+    let mut description = format!("{project}\n{count}");
+    if let Some(title) = active {
+        description.push('\n');
+        description.push_str(&active_document(title));
+    }
+    description
 }
 
 /// Unfiled's delete button for the chosen documents.

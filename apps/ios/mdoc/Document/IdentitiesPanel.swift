@@ -17,6 +17,10 @@ struct IdentitiesPanel: View {
                 if inDrawer { model.showIdentities(false) }
                 model.openIdentity(id)
             },
+            onOpenDoubt: { id in
+                if inDrawer { model.showIdentities(false) }
+                model.openDoubt(of: id)
+            },
             onFocus: { focus in
                 if inDrawer { model.showIdentities(false) }
                 model.beginReview(focus: focus)

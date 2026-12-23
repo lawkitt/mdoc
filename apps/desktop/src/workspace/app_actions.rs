@@ -17,15 +17,10 @@ pub(crate) fn bind(cx: &mut App) {
         this.toggle_settings(window, cx);
     });
     app_action::<crate::commands::menus::About>(cx, |this, window, cx| {
-        window.activate_window();
-        this.settings.update(cx, |panel, cx| {
-            panel.show_category(crate::settings::Category::About, window, cx)
-        });
+        this.show_settings_category(crate::settings::Category::About, window, cx);
     });
     app_action::<CheckForUpdates>(cx, |this, window, cx| {
-        window.activate_window();
-        this.settings
-            .update(cx, |panel, cx| panel.show_updates(window, cx));
+        this.show_update_settings(window, cx);
         let updates = this
             .window
             .preferences
@@ -82,31 +77,67 @@ pub(crate) fn bind(cx: &mut App) {
     app_action_with::<crate::commands::menus::ShowLiveView>(cx, |this, show, window, cx| {
         this.show_live_view(show.0, window, cx)
     });
-    app_action::<ToggleFocus>(cx, |this, window, cx| this.toggle_focus(window, cx));
-    app_action::<ToggleSidebar>(cx, |this, window, cx| {
-        let effect = this.sidebar.toggle(std::time::Instant::now());
-        this.carry_out_sidebar(Some(effect), cx);
-        // In a small window the side panel waits while the sidebar shows.
-        if this.sidebar.visible()
-            && this.sidebar.narrow()
-            && let Some(view) = this.active_view()
-        {
-            view.update(cx, |view, cx| view.step_panel_aside(window, cx));
+    app_action::<crate::workspace::RevealInLibrary>(cx, Workspace::reveal_in_library);
+    app_action::<ToggleFocus>(cx, Workspace::toggle_focus);
+    app_action::<ToggleSidebar>(cx, Workspace::toggle_sidebar);
+}
+
+impl Workspace {
+    pub(super) fn toggle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_open(cx) {
+            return;
         }
-        // Keep keyboard focus on the toggle that replaces the clicked one.
-        let visible = this.sidebar.visible();
-        if visible
-            && this
-                .sidebar_controls
-                .collapsed_toggle_focus
-                .is_focused(window)
+        if self.focus_regions.sidebar().contains_focused(window, cx)
+            || self.active_view().is_some_and(|view| {
+                view.read(cx)
+                    .replacements_focus()
+                    .contains_focused(window, cx)
+            })
         {
-            window.focus(&this.sidebar_controls.panel_toggle_focus, cx);
-        } else if !visible && this.sidebar_controls.panel_toggle_focus.is_focused(window) {
-            window.focus(&this.sidebar_controls.collapsed_toggle_focus, cx);
+            self.focus_active(window, cx);
+        }
+        self.sidebar.toggle_focus();
+        // Commands leaving Focus need the restored layout before they
+        // choose between a temporary reveal and the mounted sidebar.
+        self.fold_panes(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.read(cx).open;
+        if !settings && self.modal_open(cx) {
+            return;
+        }
+        if self.sidebar.focus() && !settings {
+            self.toggle_focus(window, cx);
+            if self.sidebar.visible() {
+                return;
+            }
+        }
+        if self.sidebar.temporary() {
+            if !self.sidebar.can_pin() || self.sidebar.drag_reveal() {
+                return;
+            }
+            self.remember_outline(self.outline_shown(cx), cx);
+        } else if !self.sidebar.visible() && !self.sidebar.can_pin() && !settings {
+            self.remember_sidebar_return(window, cx);
+        }
+        let effect = self
+            .sidebar
+            .toggle(std::time::Instant::now(), !cx.reduce_motion());
+        self.carry_out_sidebar(Some(effect), cx);
+        self.close_object_menu(false, window, cx);
+        if !settings && !self.sidebar.temporary() {
+            self.apply_sidebar_choice(window, cx);
+        }
+        if self.sidebar.temporary()
+            || (!self.sidebar.visible()
+                && self.focus_regions.sidebar().contains_focused(window, cx))
+        {
+            window.focus(&self.sidebar_controls.toggle_focus, cx);
         }
         cx.notify();
-    });
+    }
 }
 
 fn app_action<A: gpui::Action + Clone>(

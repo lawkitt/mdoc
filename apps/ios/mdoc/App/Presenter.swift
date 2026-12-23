@@ -218,19 +218,23 @@ private struct ProjectDialogs: ViewModifier {
 
     private var navigator: Navigator { app.navigator }
 
-    /// The Project Delete Project… asks about, while it is there.
-    private var deleting: ProjectSummary? {
-        guard case .deleteProject(let id) = navigator.presentation else { return nil }
-        return app.library.project(id)
+    /// The Project Delete Project… asks about, while it is there, and what
+    /// it asks about, so what its counts show is what is deleted.
+    private var deleting: ProjectQuestion? {
+        guard case .deleteProject(let id, let asked, let round) = navigator.presentation,
+              let project = app.library.project(id) else { return nil }
+        return ProjectQuestion(project: project, asked: asked, round: round)
     }
 
-    private var isDeleting: Binding<Bool> {
-        navigator.isPresenting { if case .deleteProject = $0 { true } else { false } }
+    /// The question's alerts, which take turns each time the Project changed
+    /// before the answer: one just answered can't show again, and its own
+    /// dismissal would take a question it matched.
+    private func isDeleting(turn: Int) -> Binding<Bool> {
+        navigator.isPresenting { if case .deleteProject(_, _, let round) = $0 { round % 2 == turn } else { false } }
     }
 
     func body(content: Content) -> some View {
         let deleting = deleting
-        let count = deleting.map { app.library.documents(in: $0.id).count } ?? 0
         content
             .alert("New Project", isPresented: navigator.isPresenting { if case .newProject = $0 { true } else { false } }) {
                 TextField("Name", text: $draft)
@@ -245,32 +249,84 @@ private struct ProjectDialogs: ViewModifier {
             .onChange(of: navigator.presentation?.id == Presentation.newProject.id) { _, shown in
                 if shown { draft = "" }
             }
+            .modifier(DeleteQuestion(app: app, question: deleting, isPresented: isDeleting(turn: 0)))
+            .modifier(DeleteQuestion(app: app, question: deleting, isPresented: isDeleting(turn: 1)))
+    }
+}
+
+/// Delete Project's question: its answer carries what it showed.
+private struct ProjectQuestion {
+    let project: ProjectSummary
+    let asked: ProjectContents
+    let round: Int
+
+    var count: Int { asked.documents.count }
+
+    /// What comes before the question's words when it asks again.
+    var lead: String {
+        guard round > 0 else { return "" }
+        return String(
+            localized: "The Project's documents or AI replies changed before it was deleted, so nothing was deleted. Choose again for them as they are now.")
+            + "\n\n"
+    }
+
+    /// " 2 saved AI replies will be permanently deleted…", as desktop says.
+    var replies: String {
+        let n = asked.replies.count
+        guard n > 0 else { return "" }
+        let words = switch (n, count) {
+        case (1, 0): String(localized: "1 saved AI reply will be permanently deleted.")
+        case (_, 0): String(localized: "\(n) saved AI replies will be permanently deleted.")
+        case (1, 1): String(localized: "1 saved AI reply will be permanently deleted, even if you move the document to Unfiled.")
+        case (_, 1): String(localized: "\(n) saved AI replies will be permanently deleted, even if you move the document to Unfiled.")
+        case (1, _): String(localized: "1 saved AI reply will be permanently deleted, even if you move the documents to Unfiled.")
+        case (_, _): String(localized: "\(n) saved AI replies will be permanently deleted, even if you move the documents to Unfiled.")
+        }
+        return " " + words
+    }
+}
+
+/// "Delete “Smith v Jones”?": what becomes of its documents.
+private struct DeleteQuestion: ViewModifier {
+    let app: AppModel
+    let question: ProjectQuestion?
+    let isPresented: Binding<Bool>
+
+    private func answer(_ question: ProjectQuestion, _ documents: ProjectDeletion) {
+        app.deleteProject(question.project.id, documents: documents, asked: question.asked, round: question.round)
+    }
+
+    func body(content: Content) -> some View {
+        content
             // A Project with documents: move them to Unfiled or delete
             // them; its own AI replies go either way (the maintainer's
             // answer on #1091).
             .alert(
-                Text("Delete “\(deleting?.name ?? "")”?"),
-                isPresented: count > 0 ? isDeleting : .constant(false),
-                presenting: deleting
-            ) { project in
-                Button("Move its documents to Unfiled") { app.deleteProject(project.id, documents: .moveToUnfiled) }
-                Button("Delete them", role: .destructive) { app.deleteProject(project.id, documents: .deleteDocuments) }
+                Text("Delete “\(question?.project.name ?? "")”?"),
+                isPresented: question.map { $0.count > 0 } == true ? isPresented : .constant(false),
+                presenting: question
+            ) { question in
+                Button("Move its documents to Unfiled") { answer(question, .moveToUnfiled) }
+                Button("Delete them", role: .destructive) { answer(question, .deleteDocuments) }
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text(count == 1
-                    ? "Its document can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way."
-                    : "Its \(count) documents can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way.")
+            } message: { question in
+                Text(verbatim: question.lead + (question.count == 1
+                    ? String(localized: "Its document can move to Unfiled, or be deleted with it.")
+                    : String(localized: "Its \(question.count) documents can move to Unfiled, or be deleted with it."))
+                    + question.replies)
             }
             // An empty Project asks plainly, as desktop does.
             .alert(
                 "Delete Project?",
-                isPresented: deleting != nil && count == 0 ? isDeleting : .constant(false),
-                presenting: deleting
-            ) { project in
-                Button("Delete", role: .destructive) { app.deleteProject(project.id, documents: .deleteDocuments) }
+                isPresented: question.map { $0.count == 0 } == true ? isPresented : .constant(false),
+                presenting: question
+            ) { question in
+                Button("Delete", role: .destructive) { answer(question, .deleteDocuments) }
                 Button("Cancel", role: .cancel) {}
-            } message: { project in
-                Text("“\(project.name)” has no documents. Its names and its AI replies are deleted with it.")
+            } message: { question in
+                Text(verbatim: question.lead + String(
+                    localized: "“\(question.project.name)” has no documents. Its names are deleted with it.")
+                    + question.replies)
             }
     }
 }

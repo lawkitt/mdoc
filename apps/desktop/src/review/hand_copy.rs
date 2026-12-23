@@ -1,5 +1,5 @@
 //! A selection the user copies by hand: the user's own copy, never
-//! blocked and not an exit (`crate::exits`). A copy
+//! blocked, but recorded as an exit (`Workspace::record_left`). A copy
 //! of the document's text, in Edit, Original, Pseudonymized or Side by
 //! side, is marked as a restored reply's copy is (`crate::review::restored_clipboard`)
 //! unless the core finds it clean (`mdoc_pii::Review::check_selection`):
@@ -22,6 +22,7 @@ use mdoc_pii::{
     restore::{Restorable, RestoreMap},
     selection::SelectionCheck,
 };
+use mdoc_session::leaving::InTextCause;
 use std::ops::Range;
 
 /// The text a copy is taken from.
@@ -224,10 +225,12 @@ impl DocumentView {
             editor.revision(),
             editor.history_id(),
         );
-        let planned = match self.pii.review.selection_plans(&source, range) {
+        let planned = match (self.pii.review).selection_plans(&source, range.clone()) {
             Ok(planned) => planned,
             Err(error) => {
-                self.pii.error = Some(error);
+                let left = self.pii.review.selected_run_on(&source, &range);
+                let why = left.map(|left| text::change_in_text(left, InTextCause::RunsOn));
+                self.pii.error = why.or(Some(error));
                 cx.notify();
                 return;
             }

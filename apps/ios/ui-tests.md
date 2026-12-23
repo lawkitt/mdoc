@@ -8,11 +8,9 @@ them: [the app's README](README.md).
 The Simulator UI tests are a smoke set of at most 8 tests: adding one
 removes one. Each guards a name leak, document or Vault loss, or the basic
 flow: open, review, share masked and restore (`ReviewFlowUITests`); typed
-text kept across a relaunch (`EditModeUITests`); Copy for AI asking below
-the floor (`NamesCheckedUITests`); a selection's copy (`SelectionCopyUITests`);
-and deleting a Project or documents (`ProjectPageUITests`). Everything else
-belongs in the unit tests (`mdocTests`), which drive the same views far
-faster.
+text kept across a relaunch (`EditModeUITests`); and a selection's copy
+(`SelectionCopyUITests`). Everything else belongs in the unit tests
+(`mdocTests`), which drive the same views far faster.
 
 ## Device UI tests
 
@@ -42,10 +40,8 @@ the app past iOS's grace); the SE, or `below-floor`, runs
 ## Timing
 
 Editing's budgets are a keystroke's restyle under 8 ms and a structural core
-call under 16 ms on the 37-page legal opinion; no UI test measures them, as
-a Simulator's times are noise. The one timing test is `CoreWiringTests`'
-review tap, a unit test the nightly runs (`TEST_RUNNER_MDOC_TIMING_TESTS=1`)
-without a threshold.
+call under 16 ms on the 37-page legal opinion; no test measures them, as a
+Simulator's times are noise.
 
 ## How UI tests launch the app
 
@@ -54,8 +50,8 @@ every flag once): its own Vault, Vault key and preferences, below the
 detector floor. It imports `MDOC_SEED_FILE` and scans it with the structured
 rules alone, the only such scan, so review needs no model. On a phone the
 seed reads the copy `just ios-device-test` put in the container.
-`MDOC_KEEP_LIBRARY=1` keeps the library across launches; `MDOC_OCR_TESTS=1`
-runs the tests that download the OCR model (with `MDOC_REAL_DOWNLOADS=1`);
+`MDOC_KEEP_LIBRARY=1` keeps the library across launches;
+`MDOC_REAL_DOWNLOADS=1` lets a test download the real models;
 `MDOC_UI_DETECTOR_TIER=1` gives the detector tier.
 `MDOC_MARKED_LIFETIME` (seconds) makes a marked copy leave the clipboard that
 soon, so a test sees which copies are marked.

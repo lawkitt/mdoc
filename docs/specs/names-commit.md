@@ -9,22 +9,9 @@ review begun before the Vault joins a table in one such transaction.
 
 ## The commit
 
-```rust
-// crates/mdoc-vault/src/vault/commit.rs
-enum Entry {
-    Put { kind: ObjectKind, id: String, plain: Vec<u8> },
-    Remove { kind: ObjectKind, id: String },
-}
-/// `commit.enc`: what the commit publishes, and no record.
-struct Listed { kind: ObjectKind, id: String, put: bool }
-impl Vault {
-    fn commit(&self, lock: &WriteLock<'_>, entries: Vec<Entry>)
-        -> Result<(), VaultError>;
-}
-```
-
 The Vault replaces one sealed file at a time, so a commit of several is
-staged, then published by one small record. In order:
+staged, then published by one small record
+(`crates/mdoc-vault/src/vault/commit.rs`). In order:
 
 1. Every record is built in memory, and each `Put` is sealed as the file
    it will be, for its own kind and id. One over the Vault's file limit
@@ -34,20 +21,12 @@ staged, then published by one small record. In order:
    that does not is an error, and nothing is published. Each sealed `Put` is then written and synced to
    `commit/<kind>-<id>.enc`, in a folder at the Vault's root that no scan
    lists.
-3. `commit.enc` at the root, sealed under a new `ObjectKind::Commit`,
-   lists every entry as a `Listed`. It is written through a synced temp
+3. `commit.enc` at the root lists every entry. It is written through a synced temp
    file and a rename, which is the commit point.
 4. Each staged file is renamed over its destination, and each removal is
    done.
 5. `commit.enc` is removed.
 
-- No total limits a commit's records: an owner whose records together
-  exceed the file limit commits, each record within it.
-- A commit lists at most what one sealed record holds, about a million
-  entries: a longer listing is `VaultError::TooLarge` for
-  `ObjectKind::Commit`, and nothing is written (Decision 103).
-- `commit.enc` is whole or absent; its temp file is swept as the others
-  are.
 - With `commit.enc`, finishing renames each staged file still there over
   its destination, does each removal, and removes `commit.enc`. A staged
   file already gone was published, so finishing twice gives the same
@@ -59,14 +38,8 @@ staged, then published by one small record. In order:
   finishes it before going on.
 - `Vault::refresh` and `ReplyHandle::refresh` take `.lock`, finish a
   `commit.enc` and scan under the lock: a scan beside a commit would
-  list half of it. So the Restore extension's `ReplyHandle`, which today
-  writes nothing but new replies (#1091 Decision 20), finishes a pending
-  commit it finds (Decision 68).
-- The commit, and a finish by the handle that finds one, note each entry
-  in that handle's summaries and written revisions as an ordinary write
-  and removal do, `DocumentSummary.names` included, and its tables as
-  [below](#the-handle-after-a-commit): `documents_in`,
-  `names_in_use` and the next save's revision check read the commit.
+  list half of it. So the Restore extension, which otherwise writes nothing
+  but new replies, finishes one too (Decision 68).
 - A `commit.enc` the handle's key does not open is never finished,
   removed or passed over. An open goes on to its key check without it:
   a key that opens nothing is `VaultError::WrongKey`, as today, and
@@ -94,20 +67,6 @@ staged, then published by one small record. In order:
   any action on that table.
 
 ## One moment
-
-```rust
-// crates/mdoc-vault/src/vault: replies.rs, readiness.rs
-impl Vault {
-    /// A reply and the table it restores from.
-    pub fn reply_names(&self, reply: &str)
-        -> Result<(Reply, NamesTable), VaultError>;
-}
-impl ReplyHandle {
-    pub fn names_table(&self, owner: &ReplyOwner)
-        -> Result<NamesTable, VaultError>;
-}
-pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
-```
 
 - The commit covers a crash, not a reader paused across a whole move:
   one that read a reply before it and the table after would restore a
@@ -151,7 +110,6 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   removed table back.
 - The names list acts for no document and takes `names(owner)`. So does
   the review of a document not stored yet, which nothing can have moved.
-- Both read from the owner's one `VaultNames`.
 
 ## Versions
 
@@ -183,4 +141,3 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   table or the Project's, each name and wording under its own id. The
   review then takes that owner's `VaultNames` for its door, and its text
   the aliases they show, before it is written (Decision 51).
-- Decision 24's one pair "before any saves" holds from the join on.

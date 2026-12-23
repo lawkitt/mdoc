@@ -5,6 +5,7 @@
 use super::{Driver, Result};
 use crate::{document::Inspector, review::refusal::Refusal, shelf::Readiness};
 use mdoc_pii::{Category, Detection, Recognizer};
+use mdoc_session::leaving::{InTextCause, WrittenOutRemedy};
 
 const TEXT: &str = "Anna Petrova wrote to Boris Ivanov about the lease.";
 
@@ -102,5 +103,38 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         d,
         "copy-refused-checking",
         Refusal::of(Readiness::Checking, true, false),
-    )
+    )?;
+    // A known name where no alias can stand (#2024): what to change.
+    for (name, text, wording, cause) in [
+        (
+            "copy-refused-formatting",
+            "**Dee of 12 Harbour Street**, Leeds signed the lease.",
+            "12 Harbour Street, Leeds",
+            InTextCause::Formatting,
+        ),
+        (
+            "copy-refused-footnote",
+            "Dee signed the lease.[^Lee]\n\n[^Lee]: Before two witnesses.",
+            "Lee",
+            InTextCause::FootnoteLabel,
+        ),
+    ] {
+        d.change(|w, window, cx| {
+            w.new_tab(window, cx);
+            w.active_view().unwrap().update(cx, |v, cx| {
+                v.editor.update(cx, |e, cx| e.set_text(text, cx));
+                if !v.replacements_open() {
+                    v.toggle_replacements_panel(window, cx);
+                }
+                v.inspector = Inspector::Share;
+                cx.notify();
+            });
+        })?;
+        d.settle()?;
+        let wording = wording.into();
+        let known = Refusal::of(Readiness::NamesNotReplaced(1), true, false);
+        let remedy = WrittenOutRemedy::EditText { wording, cause };
+        refused(d, name, known.naming(Some(remedy)))?;
+    }
+    Ok(())
 }

@@ -1410,8 +1410,10 @@ fn on_the_table_a_refused_undo_leaves_the_text_as_the_names_have_it() {
     );
 }
 
+mod as_read;
 mod carried;
 mod corrected;
+mod doubtful;
 mod follow;
 mod forgotten;
 mod kept;
@@ -2591,4 +2593,33 @@ fn a_save_by_a_session_that_never_scanned_leaves_the_letter_unscanned() {
     reopened.save_pending_into_vault(vault.clone()).unwrap();
     let left = vault.text_for_ai(id);
     assert!(left.is_err(), "{left:?}");
+}
+
+/// The desktop's rule for such a save (line 37 of #1963's list): what the
+/// other session scanned stays scanned.
+#[test]
+fn a_desktop_save_that_never_scanned_keeps_another_sessions_scan() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let store = vault.store();
+    let first = session("The lease ends in May.", "Letter");
+    let id = first.save_into_vault(vault.clone()).unwrap().id;
+    let read = store.document(&id).unwrap();
+    let second = DocumentSession::new();
+    second.open_from_vault(vault.clone(), id.clone()).unwrap();
+    second.scan(None, None).unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(!read.scanned && store.document(&id).unwrap().scanned);
+    let save = crate::jobs::TextSave {
+        markdown: read.markdown,
+        review: None,
+        counts: None,
+        scanned: false,
+        edits_unscanned: false,
+        ready: false,
+        place: None,
+        revision: read.content_revision,
+    };
+    let saved = crate::jobs::save_text(crate::App::Desktop, store, &id, &save, |_| {});
+    assert!(saved.unwrap().scanned);
 }

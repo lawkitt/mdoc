@@ -84,6 +84,8 @@ actions!(
         SwitchDocument,
         SwitchDocumentBack,
         ToggleSidebar,
+        ToggleOutline,
+        RevealInLibrary,
         ToggleFocus,
         ToggleTheme,
         ToggleNotices,
@@ -146,6 +148,8 @@ pub(super) enum TabEvent {
     /// A refused Copy for AI's step, from its notice or the Share tab: the
     /// window runs it unless the document is kept from AI.
     CopyStep(crate::review::refusal::Step),
+    /// The user asked to see this document's Inspector.
+    ShowInspector,
     ToggleTheme,
     /// "💬 N" or "Hidden text (N)" was switched: app-wide, so every tab's
     /// Source follows and Settings keeps it.
@@ -299,6 +303,7 @@ pub(super) struct Workspace {
     sidebar: sidebar::Sidebar,
     /// The sidebar's focus handles, scrolls and open menus.
     sidebar_controls: sidebar::SidebarControls,
+    outline_focus: sidebar::OutlineFocus,
     /// The anchored menus' shared focus group, and where focus returns.
     menus: crate::ui::MenuFocus,
     /// The open menu of a document, a Project or a reply (#1431).
@@ -592,6 +597,7 @@ impl Workspace {
             tab_subscriptions: std::collections::HashMap::new(),
             sidebar,
             sidebar_controls: sidebar::SidebarControls::new(cx),
+            outline_focus: sidebar::OutlineFocus::new(window, cx),
             menus: crate::ui::MenuFocus::new(cx),
             object_menu: None,
             tree: Default::default(),

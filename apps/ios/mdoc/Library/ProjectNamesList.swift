@@ -154,8 +154,8 @@ struct NamesListDialogs: ViewModifier {
     /// the text of a group changes (names.md, forget).
     static func forgetDetail(_ row: NameRow) -> String {
         row.members.isEmpty
-            ? String(localized: "Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.")
-            : String(localized: "Their originals are forgotten from this Project and its documents. In document text, each merged name shows its own alias again. This cannot be undone.")
+            ? String(localized: "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document that came from Unfiled or another Project can show the originals again once it is back there.")
+            : String(localized: "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document that came from Unfiled or another Project can show the originals again once it is back there.")
     }
 
     private func present<Item>(_ item: Binding<Item?>) -> Binding<Bool> {

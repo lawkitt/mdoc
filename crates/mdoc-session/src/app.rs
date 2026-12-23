@@ -1,7 +1,8 @@
-//! Which app the core works for. The two apps' rules differ in some
-//! outcomes today (the list on #1963, whose line numbers these are). Each
-//! difference is one method here, saying both outcomes; the rule itself is
-//! in the core once. Settling a line deletes its method.
+//! Which app the core works for. Where a rule both apps share has two
+//! outcomes, one method here says both, and the rule itself is in the core
+//! once; settling the difference deletes its method. The line numbers are
+//! #1963's list, which also has the differences in what the apps don't
+//! share: those have no method.
 
 /// The app a rule answers for. There are these two and no mix of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,14 +15,6 @@ impl App {
     /// Line 2, Undo of Move to New Project. Desktop: the Project the move
     /// made goes with it, once empty. Phone: it stays, empty.
     pub(crate) fn undo_deletes_the_new_project(self) -> bool {
-        self == Self::Desktop
-    }
-
-    /// Line 6, Keep, Not a name, Category or Rename for all of a name, with
-    /// a lone mention that may be another person's. Desktop: that mention is
-    /// left out, and waits for its own answer. Phone: it goes with the rest
-    /// (#2043).
-    pub(crate) fn leaves_a_doubtful_mention_out(self) -> bool {
         self == Self::Desktop
     }
 
@@ -52,13 +45,5 @@ impl App {
     /// mentions here show under the other's alias.
     pub(crate) fn hands_words_over_before_it_looks(self) -> bool {
         self == Self::Phone
-    }
-
-    /// Line 39, a change of whose a mention is that is refused, such as a
-    /// merge across categories, after a follow that rewrote no text (#2047).
-    /// Desktop: the refusal brings the proposals' aliases and categories up
-    /// to date. Phone: they stay as they were.
-    pub(crate) fn refreshes_after_a_refusal(self) -> bool {
-        self == Self::Desktop
     }
 }

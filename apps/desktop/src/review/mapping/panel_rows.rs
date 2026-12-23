@@ -328,7 +328,7 @@ impl DocumentView {
             })
             .w(px(0.))
             .h_full();
-        let alias = if mapping.header_edit == Some(id) {
+        let alias = if (mapping.header_edit.as_ref()).is_some_and(|(edited, _)| *edited == id) {
             div()
                 .id(SharedString::from(format!("header-alias-edit-{id}")))
                 .w(px(112.))

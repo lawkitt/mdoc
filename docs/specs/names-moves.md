@@ -32,11 +32,6 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
 - An Unfiled document's table belongs to it for good (Decision 66):
   leaving Unfiled keeps it, and entering Unfiled admits into it. A
   Project's later Forget does not reach the wordings left there.
-- `move_document_to_new_project_with` sets the new Project's skipped
-  categories and the hints its document dismissed, whose ids hold there.
-- Deleting a Project with Move to Unfiled moves each document so and
-  removes the Project and its table, in one commit
-  ([names-commit.md](names-commit.md)).
 - Filed into a Project, its Keeps are proposals again (#1429); its
   replacements and Not a name stay. Only the move asks a Keep again: an
   open leaves every Keep as it was (#1983).
@@ -73,7 +68,8 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   Of anyone else, all come.
 - An exclusion and an `owners` pair bring no
   name: a Keep or a Not a name would carry along a name the document
-  never used.
+  never used. A Keep keeps the category it had, so that filed it is asked
+  about as what it was (#1998).
 - A name comes with the wordings the review's references stand for now, and
   no other. A reply's name that restores nothing at the destination
   brings its own fullest wording and its group's primary one, with the
@@ -94,7 +90,6 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
 
 ## Admitting
 
-- `admit` reads and writes no file; refused, it leaves the table as it was.
 - A name live at the destination takes each wording brought whose id it
   lacks, and keeps its alias, category and link (Decision 61). A wording it
   holds was perhaps corrected there since, and stays as it is. One whose
@@ -110,18 +105,13 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
   restore their own wordings; a reply's token of it restores that
   group's primary wording, which may be another name's than before the
   move.
-- A new name's *match* (Decisions 3, 63) is the name M of the destination
-  as it stood before when some name there, not forgotten and of its
-  category, holds a wording it brings; every such holder shows as M; and
-  no incoming name that shows apart from it at the source brings one of
-  those wordings. Its *holder*: M when a holder, else the earliest.
-- For each group of incoming names that show as one name at the source,
-  a single name included (Decision 21), by what the live names its
-  members are, and the names they match, show as at the destination:
-  - none: its new names keep their links to each other;
-  - one: each new name is linked to its holder, else to that name, and
-    shows that name's alias;
-  - several: each new name is linked to its holder, else unlinked.
+- A new name is linked to the one group there that holds a wording it
+  brings (Decisions 3, 21, 63), to the holder itself, so an Unmerge takes
+  both. It matches none where groups apart there hold its wordings, or
+  where another incoming name, apart from it at the source, brings that
+  same wording. A name with no holder of its own goes with its group from
+  the source, unless that group's names match several there (`matched` and
+  `links` in `admit.rs`).
 - No new name is linked into a group of another category (Decision 73):
   it arrives unlinked and keeps its category, and `name_wordings`
   answers a wording it shares with that group with the holder of the
@@ -129,13 +119,7 @@ records it reads) and `crates/mdoc-vault/src/names/admit.rs` (`Incoming`,
 - A new name keeps its alias when no name of the destination holds or held
   it; otherwise it takes a new generated one and `custom` is false. It
   brings no earlier alias (Decision 64).
-- A new name that arrives linked shows another's alias and still takes
-  its own, shown after an Unmerge (Decision 65).
-- `admit` changes no alias, category, link or existing wording of a name
-  live there, links no two of them, and links no forgotten name to
-  anything.
-- An alias it adds that is of this device's block raises its counter
-  ([names.md](names.md#numbers)).
+- `admit` links no two names live there.
 
 ## Undo
 

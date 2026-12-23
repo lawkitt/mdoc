@@ -438,3 +438,167 @@ fn a_wording_the_project_keeps_stays_off_when_the_document_opens() {
     assert!(reopened.mentions.iter().all(|m| m.original != "Ann Lee"));
     assert_eq!(reopened.proposed, 0);
 }
+
+/// Text read, with `names` replaced in it, whose first save fails as `save`
+/// makes it, then typed into (#2040). The phones' session: it draws the
+/// Vault's numbers.
+#[cfg(unix)]
+fn first_save_failed(
+    vault: &Arc<Vault>,
+    names: &[&str],
+    save: impl FnOnce(&dyn Fn()),
+) -> Arc<DocumentSession> {
+    let session = DocumentSession::in_vault(vault.clone());
+    session.import_text(LETTER.into(), "Letter".into()).unwrap();
+    if !names.is_empty() {
+        propose(&session, names);
+        session.review(ReviewAction::ReplaceAll).unwrap();
+    }
+    save(&|| {
+        let refused = session.save_into_vault(vault.clone());
+        assert!(refused.is_err(), "{refused:?}");
+    });
+    let start = crate::TextRange { start: 0, end: 0 };
+    session.type_text(start, "Dear ".into()).unwrap();
+    session
+}
+
+/// The texts of every document in the Vault.
+#[cfg(unix)]
+fn texts(vault: &Vault) -> Vec<String> {
+    (vault.store().documents().iter())
+        .map(|listed| on_disk(vault, &listed.id))
+        .collect()
+}
+
+/// A first save that failed before it made the document: the next autosave
+/// makes it, once, with what was typed since, and says so while it can't
+/// (#2040).
+#[cfg(unix)]
+#[test]
+fn an_autosave_tries_a_failed_first_save_again() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let docs = scratch.path().join("vault/docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    let session = first_save_failed(&vault, &[], |save| read_only(&docs, save));
+    assert_eq!(texts(&vault), Vec::<String>::new(), "nothing was made");
+    let refused = read_only(&docs, || session.save_pending_into_vault(vault.clone()));
+    assert!(
+        matches!(refused, Err(crate::ReviewError::Storage { .. })),
+        "{refused:?}"
+    );
+    save(&vault, &session);
+    let again = session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(again, None, "saved once");
+    assert_eq!(texts(&vault), [format!("Dear {LETTER}")]);
+}
+
+/// One that failed after it made the document, its text not written: the
+/// next autosave writes it into that document, whose id the app knows
+/// meanwhile, so its Delete reaches it; deleted, no save makes it again
+/// (#2040).
+#[cfg(unix)]
+#[test]
+fn an_autosave_ends_a_first_save_that_stopped_half_way() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let docs = scratch.path().join("vault/docs");
+    let half_way = || {
+        let locks = docs.clone();
+        *vault.during_save.lock().unwrap() = Some(Box::new(move || lock_all(&locks, true)));
+        let session = first_save_failed(&vault, &[], |save| save());
+        assert_eq!(texts(&vault), [""], "made, its text not written");
+        let refused = session.save_pending_into_vault(vault.clone());
+        assert!(refused.is_err(), "{refused:?}");
+        lock_all(&docs, false);
+        let id = session.info().unwrap().vault_id.unwrap();
+        (session, id)
+    };
+    let (session, id) = half_way();
+    assert_eq!(save(&vault, &session).id, id);
+    assert_eq!(texts(&vault), [format!("Dear {LETTER}")]);
+    vault.delete_document(id).unwrap();
+
+    let (session, id) = half_way();
+    vault.delete_document(id).unwrap();
+    let refused = session.save_pending_into_vault(vault.clone());
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(texts(&vault), Vec::<String>::new(), "it stays deleted");
+}
+
+/// Every document's folder in `docs` read-only, or writable again.
+#[cfg(unix)]
+fn lock_all(docs: &std::path::Path, locked: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if locked { 0o555 } else { 0o755 };
+    for folder in std::fs::read_dir(docs).unwrap() {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(folder.unwrap().path(), mode).unwrap();
+    }
+}
+
+/// However often a first save fails, each name keeps the alias it shows,
+/// and the tries use up no number: every alias, the next document's too, is
+/// the one it has when the first save works at once (#2040).
+#[cfg(unix)]
+#[test]
+fn a_first_save_tried_again_keeps_every_alias() {
+    let aliases = |fails: bool| -> Vec<String> {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let mut texts = Vec::new();
+        // Refused making the document, and refused taking its names.
+        for (folder, filed) in [("docs", false), ("names", false), ("docs", true)] {
+            let folder = scratch.path().join("vault").join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let session = DocumentSession::in_vault(vault.clone());
+            session.import_text(LETTER.into(), "Letter".into()).unwrap();
+            propose(&session, &["Ann Lee", "Bob Hart"]);
+            let shown = session.review(ReviewAction::ReplaceAll).unwrap().text;
+            if filed {
+                session
+                    .join_project(vault.clone(), project.clone())
+                    .unwrap();
+            }
+            let id = if fails {
+                read_only(&folder, || {
+                    session.save_into_vault(vault.clone()).unwrap_err();
+                    for _ in 0..3 {
+                        session.save_pending_into_vault(vault.clone()).unwrap_err();
+                    }
+                });
+                save(&vault, &session).id
+            } else {
+                session.save_into_vault(vault.clone()).unwrap().id
+            };
+            assert_eq!(on_disk(&vault, &id), shown);
+            assert_eq!(session.snapshot().unwrap().text, shown);
+            texts.push(shown);
+            let next = DocumentSession::in_vault(vault.clone());
+            next.import_text("Cy Moss".into(), "Next".into()).unwrap();
+            propose(&next, &["Cy Moss"]);
+            texts.push(next.review(ReviewAction::ReplaceAll).unwrap().text);
+        }
+        texts
+    };
+    assert_eq!(aliases(true), aliases(false));
+}
+
+/// A document no first save was tried of, and in no Project, is not an
+/// autosave's to make: its job saves it once it ends (#2040).
+#[test]
+fn an_autosave_makes_no_document_nobody_saved() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = DocumentSession::in_vault(vault.clone());
+    session.import_text(LETTER.into(), "Letter".into()).unwrap();
+    let start = crate::TextRange { start: 0, end: 0 };
+    session.type_text(start, "Dear ".into()).unwrap();
+    assert_eq!(
+        session.save_pending_into_vault(vault.clone()).unwrap(),
+        None
+    );
+    assert!(vault.documents().is_empty());
+}

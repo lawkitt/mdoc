@@ -1282,7 +1282,7 @@ fn discovery_keeps_urls_and_emails_with_underscores_distinct_and_raw() {
 }
 
 #[test]
-fn discovery_does_not_reach_through_nonordinal_scripts_or_other_view_rewrites() {
+fn discovery_reaches_every_spelling_an_exit_reads() {
     for (seed, other, category) in [
         ("Pellam Ltd", "Pellam<sup>Ltd</sup>", Category::Organization),
         ("Pellam Ltd", "Pellam<sub>Ltd</sub>", Category::Organization),
@@ -1294,7 +1294,7 @@ fn discovery_does_not_reach_through_nonordinal_scripts_or_other_view_rewrites() 
         ),
         ("ИНН", "И Н Н", Category::Other),
     ] {
-        let source = format!("{seed} and {other}");
+        let source = format!("{seed}. {other}");
         let mut review = Review::default();
         review.refresh(&source);
         review.add_manual(&source, 0..seed.len(), category).unwrap();
@@ -1302,7 +1302,7 @@ fn discovery_does_not_reach_through_nonordinal_scripts_or_other_view_rewrites() 
         let changed = crate::restore::tests::apply_pending(&mut review, &source, 1);
         assert_eq!(
             changed,
-            format!("{}_1 and {other}", category.token()),
+            format!("{0}_1. {0}_1", category.token()),
             "{source}"
         );
     }
@@ -1508,6 +1508,15 @@ fn manual_targets_explain_invalid_selections() {
     nested.add_manual(short, 0..met, Category::Person).unwrap();
     assert!(nested.manual_target(short, 9..short.len()).is_err());
     assert!(nested.manual_target(short, 0..8).is_err());
+    // Right before an alias a word ends, as the alias took a whole one.
+    let glued = "Dee Moss(4999) 555-015 paid";
+    let mut beside = Review::default();
+    beside.add_manual(glued, 8..22, Category::Phone).unwrap();
+    let plans = beside.pending_plans(glued, &HashMap::new()).unwrap();
+    let glued = beside.rewrite(glued, &plans, 0);
+    assert!(glued.starts_with("Dee MossPHONE_1"), "{glued}");
+    assert_eq!(beside.manual_target(&glued, 0..8), Ok(0..8));
+    assert!(beside.manual_target(&glued, 0..7).is_err());
 }
 #[test]
 fn a_manual_addition_supersedes_contained_pending_mentions_only_there() {
@@ -1561,7 +1570,11 @@ fn escaped_and_literal_delimiters_are_text_but_emphasis_is_structure() {
     );
     let anna = source.find("Anna").unwrap();
     let here = source.find(" here").unwrap();
-    assert!(review.manual_target(source, anna..here + 5).is_err());
+    // Past its end, a selection takes the emphasis whole.
+    assert_eq!(
+        review.manual_target(source, anna..here + 5),
+        Ok(anna - 1..here + 5)
+    );
     let lee = source.find("Lee").unwrap();
     assert_eq!(
         review.manual_target(source, anna..lee + 3),
@@ -1794,7 +1807,9 @@ fn a_surname_inside_another_full_name_waits_for_the_user() {
 
     // A separate person: two identities, apart out and back.
     let before_separate = review.identity_snapshot();
-    let separate = review.separate_uncertain(source, &mention).unwrap();
+    let separate = review
+        .separate_uncertain(source, &mention, Category::Person)
+        .unwrap();
     let daniel = review.variant_identity(separate).unwrap();
     assert_ne!(daniel, maya);
     let daniel_alias = alias(&review, daniel);
@@ -1810,7 +1825,7 @@ fn a_surname_inside_another_full_name_waits_for_the_user() {
         .unwrap();
     let mention_there = separated.uncertain_mentions().remove(0);
     separated
-        .separate_uncertain(source, &mention_there)
+        .separate_uncertain(source, &mention_there, Category::Person)
         .unwrap();
     let sent = crate::restore::tests::apply_pending(&mut separated, source, 1);
     let daniel_there = separated
@@ -1915,8 +1930,16 @@ fn a_surname_inside_another_full_name_waits_however_it_comes() {
     let mention = review.uncertain_mentions().remove(0);
     let sent = crate::restore::tests::apply_pending(&mut review, source, 1);
     review.refresh(&sent);
-    assert!(review.separate_uncertain(&sent, &mention).is_err());
-    assert!(review.separate_uncertain(source, &mention).is_err());
+    assert!(
+        review
+            .separate_uncertain(&sent, &mention, Category::Person)
+            .is_err()
+    );
+    assert!(
+        review
+            .separate_uncertain(source, &mention, Category::Person)
+            .is_err()
+    );
 }
 
 #[test]
@@ -2379,7 +2402,8 @@ fn a_marks_links_stay_automatic_and_follow_its_undo() {
 }
 
 /// Review of #372: a form that replaced text keeps its link; one that left
-/// a name can join it again; a respelled wording follows the form.
+/// a name joins it again only once those it fits are one; a respelled
+/// wording follows the form.
 #[test]
 fn applied_forms_stay_and_detached_forms_can_rejoin() {
     let source = "Maya Bennett signed. Ms Bennett agreed.";
@@ -2427,11 +2451,23 @@ fn applied_forms_stay_and_detached_forms_can_rejoin() {
         review.variant_identity(proposed(&review, "BENNETT").id),
         own
     );
-    // Daniel kept everywhere: Maya is the one candidate again.
-    let daniel = proposed(&review, "Daniel Bennett").id;
-    review.keep(daniel, None);
+    // Daniel kept everywhere: a scan does not guess that Maya is meant
+    // (#2097).
+    let daniel = proposed(&review, "Daniel Bennett");
+    let kept: Vec<_> = (daniel.mentions.iter())
+        .map(|at| (daniel.id, at.clone()))
+        .collect();
+    review.keep_mentions(kept);
     review.ingest(source, Vec::new()).unwrap();
-    assert_eq!(review.variant_identity(short), maya);
+    assert_eq!(review.variant_identity(short), own);
+    // Merged into one, the two are the one person it fits.
+    let mut review = ingest_names(source, &["Maya Bennett", "Daniel Bennett"]);
+    let [maya, daniel] = ["Maya Bennett", "Daniel Bennett"]
+        .map(|name| review.variant_identity(proposed(&review, name).id).unwrap());
+    review.merge_identity(daniel, maya).unwrap();
+    review.ingest(source, Vec::new()).unwrap();
+    let short = proposed(&review, "Bennett").id;
+    assert_eq!(review.variant_identity(short), Some(maya));
 }
 
 /// Review of #372: marking an ordinary word by hand counts every mention.
@@ -4900,4 +4936,70 @@ fn a_kept_mention_replaced_saves_by_name() {
     assert_eq!(text, "PERSON_1 met Bob.");
     let saved = review.save_names(&text).expect("recorded by name");
     assert_eq!(saved.applied.len(), 1);
+}
+
+/// An alias is never written where a reply reads another one: right before
+/// a digit ("ORG_11") or a letter (a custom "Buyer" and "Buyers"). What
+/// stands before it changes no name, so "8(4999) 555-015" is replaced.
+#[test]
+fn an_alias_is_never_written_where_it_runs_on() {
+    for (source, wording, category, replaced) in [
+        (
+            "Elm L.L.P.1 paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            None,
+        ),
+        (
+            "Elm L.L.P.s paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            None,
+        ),
+        (
+            "Elm L.L.P. 1 paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            Some("ORG_1 1 paid."),
+        ),
+        // Digits of other scripts, which an AI may write as ASCII.
+        (
+            "Elm L.L.P.１ paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            None,
+        ),
+        (
+            "Elm L.L.P.١ paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            None,
+        ),
+        // A footnote's mark holds nothing back.
+        (
+            "Elm L.L.P.¹ paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            Some("ORG_1¹ paid."),
+        ),
+        (
+            "Call 8(4999) 555-015 now.",
+            "(4999) 555-015",
+            Category::Phone,
+            Some("Call 8PHONE_1 now."),
+        ),
+    ] {
+        let mut review = Review::default();
+        let start = source.find(wording).unwrap();
+        let range = start..start + wording.len();
+        (review.ingest(source, vec![detection(range.clone(), category)])).unwrap();
+        let mut text = source.to_owned();
+        for (range, alias) in plan_all(&review, source).unwrap() {
+            text.replace_range(range, &alias);
+        }
+        assert_eq!(text, replaced.unwrap_or(source));
+        let left = replaced.is_none().then_some(wording);
+        assert_eq!(review.run_on(source, |_| true), left, "{source:?}");
+        assert_eq!(review.run_on(source, |r| r.start > start), None);
+    }
 }

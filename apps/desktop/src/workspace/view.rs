@@ -13,22 +13,25 @@ impl Workspace {
     /// The sidebar and the side panel fold where both would squeeze the
     /// text; in a small window the one opened last shows. Returns whether
     /// the sidebar folded now.
-    fn fold_panes(&mut self, window: &Window, cx: &Context<Self>) -> bool {
+    pub(super) fn fold_panes(&mut self, window: &Window, cx: &Context<Self>) -> bool {
         let view = self.active_view().filter(|_| !self.showing_overview(cx));
         let view = view.as_ref().map(|view| (view.entity_id(), view.read(cx)));
-        let panel = view.as_ref().filter(|(_, view)| view.panel_wanted());
+        let panel = view
+            .as_ref()
+            .filter(|(_, view)| !self.sidebar.focus() && view.panel_wanted());
         let settled = self.sidebar.settle(
             window.viewport_size().width / px(1.),
             view.as_ref().map(|(id, _)| *id),
+            view.is_some_and(|(_, view)| view.pair().is_some()),
             panel.map(|(_, view)| crate::workspace::sidebar::state::SidePanel {
                 width: crate::document::DocumentView::panel_width_in,
                 aside: view.panel_aside(),
-                pair: view.pair().is_some(),
             }),
+            self.settings.read(cx).open,
         );
         if let Some((_, view)) = view {
-            view.set_panel_width(self.sidebar.panel_width());
-            if view.panel_wanted() {
+            view.set_panel_width(settled.panel_width);
+            if !self.settings.read(cx).open {
                 view.set_panel_aside(settled.panel_aside);
             }
         }
@@ -40,9 +43,18 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Collapsed by a narrowing window, the list's focus moves to the
         // title row's toggle, as a collapse by the toggle does.
-        if self.fold_panes(window, cx) && self.focus_regions.sidebar().contains_focused(window, cx)
-        {
-            window.focus(&self.sidebar_controls.collapsed_toggle_focus, cx);
+        let temporary = self.sidebar.temporary();
+        let collapsed = self.fold_panes(window, cx);
+        if !self.settings.read(cx).open && !self.sidebar.drag_reveal() {
+            if (collapsed || (temporary && self.sidebar.visible()))
+                && self.focus_regions.sidebar().contains_focused(window, cx)
+            {
+                window.focus(&self.sidebar_controls.toggle_focus, cx);
+            }
+            self.restore_rail_focus(window, cx);
+        }
+        if !self.sidebar.compact() || self.sidebar.temporary() {
+            self.sidebar_controls.hovered = None;
         }
         self.sync_more_pressed(cx);
         // The move menu goes with the document it was opened for.
@@ -54,7 +66,7 @@ impl Render for Workspace {
         }
         // A finished edge drag saves the width it left.
         if !cx.has_active_drag() && self.sidebar.resizing() {
-            self.end_sidebar_resize(cx);
+            self.end_sidebar_resize(window, cx);
         }
         if !cx.has_active_drag()
             && let Some(width) = self.sidebar.end_panel_resize()
@@ -63,7 +75,9 @@ impl Render for Workspace {
         }
         self.note_region_focus(window, cx);
         // A finished or abandoned OS drag leaves no insertion line.
-        if !cx.has_active_drag() && self.sidebar.dragging() {
+        if !cx.has_active_drag()
+            && (self.sidebar.dragging() || self.sidebar_controls.hover_reveal.is_some())
+        {
             self.clear_file_drag(cx);
         }
         let theme = self.window.theme.get();
@@ -120,14 +134,24 @@ impl Render for Workspace {
             theme,
             self.palette.palette.is_some(),
         ));
-        // Collapsed, headers join the title row: they leave room for the
-        // traffic lights and the expand toggle that sit in it.
+        // Leave 12 pt after navigation, even when a narrow Mac sidebar
+        // doesn't cover the whole group. Headers already have 16 pt padding.
         self.window.title.detached.set(!self.sidebar.visible());
-        self.window.title.inset.set(if self.sidebar.visible() {
-            0.
+        self.window.title.outline.set(self.outline_shown(cx));
+        // Move only the title clear of the temporary panel. Keep the
+        // reader and the choice of toolbar rows at their original width.
+        let left = style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12.;
+        let inset = (left - self.sidebar.reserved() - 16.).max(0.);
+        let clear = inset.max(self.sidebar.width() - self.sidebar.reserved());
+        self.window.title.inset.set(if self.sidebar.temporary() {
+            clear
         } else {
-            (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12. - 16.).max(0.)
+            inset
         });
+        self.window
+            .title
+            .toolbar_inset
+            .set(if self.sidebar.focus() { inset } else { clear });
         div()
             .track_focus(&self.window.focus)
             .key_context("Workspace")
@@ -138,6 +162,14 @@ impl Render for Workspace {
             .bg(theme.window_ground())
             .map(|root| super::welcome::guard(root, cx))
             .child(self.navigation_mouse(cx))
+            .when(
+                self.outline_view(cx).is_some() && !self.modal_open(cx),
+                |root| {
+                    root.on_action(cx.listener(|this, _: &super::ToggleOutline, window, cx| {
+                        this.toggle_outline(window, cx);
+                    }))
+                },
+            )
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 this.navigate(true, window, cx);
             }))
@@ -358,7 +390,7 @@ impl Render for Workspace {
                         .flex()
                         .flex_1()
                         .min_h_0()
-                        .child(self.sidebar(cx))
+                        .child(self.sidebar(window, cx))
                         .child(self.card(home, window, cx)),
                 ),
             })
@@ -496,7 +528,7 @@ impl Workspace {
                 // notified on its own redraws, so this holds only for the
                 // slide, never as the document's steady state.
                 Some(active)
-                    if self.sidebar.animating(std::time::Instant::now()) && !cx.reduce_motion() =>
+                    if self.sidebar.sliding(std::time::Instant::now()) && !cx.reduce_motion() =>
                 {
                     active
                         .cached(gpui::StyleRefinement::default().size_full())

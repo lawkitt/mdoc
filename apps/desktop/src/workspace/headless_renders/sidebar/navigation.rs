@@ -81,7 +81,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
                 title: "Meeting notes".into(),
                 source_kind: mdoc_vault::SourceKind::Markdown,
                 origin: mdoc_vault::DocumentOrigin::Ordinary,
-                markdown: "# Meeting notes
+                markdown: "Meeting notes
 "
                 .into(),
             })
@@ -89,6 +89,13 @@ pub(in crate::workspace::headless_renders) fn scenes(
         let notes = mdoc_store::document_id::VaultId::parse(&notes.id).expect("an id");
         w.open_vault_document(notes, window, cx);
     })?;
+    d.settle()?;
+    // No headings: the message receives focus and Escape returns to text.
+    d.change(|w, window, cx| w.toggle_outline(window, cx))?;
+    d.capture("outline-empty")?;
+    d.change(|w, window, cx| window.focus(&w.outline_focus.target, cx))?;
+    d.settle()?;
+    d.key("escape")?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.navigate(true, window, cx);

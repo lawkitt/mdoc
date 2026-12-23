@@ -262,8 +262,8 @@ fn a_document_moved_out_of_a_deleted_project_is_ready_once_opened(cx: &mut TestA
     );
 }
 
-/// Done when (#1527 Decision 55): a saved mark taken back by Undo leaves
-/// its wording off: autosaved, the document reads Ready, and the Project's
+/// A saved mark taken back by Undo leaves its wording nobody's
+/// (names-saved.md): autosaved, the document reads Ready, and the Project's
 /// table still has the name.
 #[gpui::test]
 fn an_undone_saved_mark_autosaves_ready_with_the_name_kept(cx: &mut TestAppContext) {

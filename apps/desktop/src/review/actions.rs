@@ -11,7 +11,7 @@ use gpui::{App, Context, FocusHandle, Focusable, Window, px};
 use mdoc_pii::{Category, IdentitySnapshot, Review, tracking::ReplacementPlan};
 use mdoc_session::App as Core;
 use mdoc_session::review::{
-    Replacing,
+    Replacing, answer_doubt,
     follow::{Travel, after_travel},
     mark_category, mark_target, marked_category,
 };
@@ -288,10 +288,7 @@ impl DocumentView {
         if self.inspector == crate::document::Inspector::Notes {
             self.inspector = crate::document::Inspector::Review;
         }
-        self.set_panel_aside(false);
-        if !self.replacements_open() {
-            self.toggle_replacements_panel(window, cx);
-        }
+        self.show_replacements_panel(window, cx);
     }
     pub(crate) fn replacements_open(&self) -> bool {
         self.pii.mapping.open
@@ -429,44 +426,8 @@ impl DocumentView {
             cx.notify();
             return;
         }
-        // Either way the whole full name is decided, so no part of it
-        // ("Daniel") stays as written: a person of its own, or joined to
-        // the known one.
-        // The known person's other places stay theirs: marking the other
-        // full name makes a shared form ("Ms Bennett") ambiguous, and
-        // discovery would move it to a person of its own.
-        // Another open question ("Clara Bennett") is not theirs to keep:
-        // it stays a question of its own.
-        let review = &self.pii.review;
-        let open: Vec<_> = (review.uncertain_mentions().into_iter())
-            .map(|m| m.range)
-            .collect();
-        let theirs: Vec<_> = (review.candidates().iter())
-            .filter(|c| c.range != mention.range && !open.contains(&c.range))
-            .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(mention.identity))
-            .map(|c| c.range.clone())
-            .collect();
         let settled = self.checkpoint_review_at(cx, |review, at| {
-            let variant = review.separate_uncertain(&source, &mention)?;
-            if same {
-                // The whole new person joins the known one, with any form
-                // its mark took over ("Ms Bennett" before Apply).
-                let separate = (review.variant_identity(variant))
-                    .ok_or_else(|| text::NO_LONGER_IN_DOUBT.to_string())?;
-                if separate != mention.identity {
-                    review.merge_identity(separate, mention.identity)?;
-                }
-            }
-            for range in theirs {
-                let moved = (review.candidates().iter()).any(|c| {
-                    c.range == range
-                        && review.occurrence_identity(c.variant, &c.range) != Some(mention.identity)
-                });
-                if moved {
-                    review.commit_assignment(at, range, mention.identity);
-                }
-            }
-            Ok::<_, String>(variant)
+            answer_doubt(review, &source, &mention, same, at)
         });
         match settled {
             None => return,

@@ -170,20 +170,39 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     on_view(d, |v, window, cx| v.show_pair(Pair::ForAi, window, cx))?;
     d.capture_with("compare-for-ai", json!({}))?;
     restore(d)?;
+    // A comparison can leave room for the rail but not a pinned sidebar.
+    d.resize(1000., 760.)?;
+    d.change(|w, window, cx| w.toggle_outline(window, cx))?;
+    d.settle()?;
+    d.change(|w, window, cx| w.toggle_sidebar(window, cx))?;
+    d.capture_with(
+        "outline-over-comparison",
+        json!({"viewport": [1000., 760.]}),
+    )?;
+    restore(d)?;
     // No room for two: Text alone, and the header says the pair waits.
     d.resize(720., 480.)?;
     d.capture_with("compare-waits", json!({"viewport": [720., 480.]}))?;
     d.resize(1100., 760.)?;
     restore(d)?;
-    // Or the panel takes the room.
+    // Explicitly show the Inspector from Focus while comparing.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
     on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
     d.capture_with("compare-waits-panel", json!({}))?;
-    // With room for the three once the Library folds, it does.
-    for (scene, width) in [("compare-names", 1440.), ("compare-names-least", 1160.)] {
-        d.resize(width, 860.)?;
-        d.capture_with(scene, json!({"viewport": [width, 860.]}))?;
-        restore(d)?;
-    }
+    // A wide Inspector yields to the pair as the window shrinks.
+    d.resize(1440., 860.)?;
+    d.change(|w, _, cx| {
+        w.sidebar.restore_panel_width(Some(480));
+        cx.notify();
+    })?;
+    d.capture_with("compare-names", json!({"viewport": [1440., 860.]}))?;
+    restore(d)?;
+    d.resize(1240., 860.)?;
+    d.resize(1200., 860.)?;
+    d.capture_with("compare-names-least", json!({"viewport": [1200., 860.]}))?;
+    restore(d)?;
+    d.change(|w, _, _| w.sidebar.restore_panel_width(None))?;
     d.resize(1100., 760.)?;
     on_view(d, |v, window, cx| v.toggle_replacements_panel(window, cx))?;
     restore(d)?;
@@ -193,22 +212,45 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             v.show_reading_view(crate::document::ReadingView::Text, window, cx)
         });
     })?;
-    // The outline in the sidebar, the caret moved to Terms from it.
+    // Enter Outline from Focus, move past Background to Terms, and
+    // follow it. The focused row and the caret have different marks.
     d.change(|w, window, cx| {
-        let view = w.active_view().unwrap();
-        let terms = view.update(cx, |v, cx| {
-            v.outline = true;
-            let text = v.editor.read(cx).text().to_string();
-            mdoc_editor::headings(&text)
-                .into_iter()
-                .find(|h| h.title == "Terms")
-                .expect("the agreement has Terms")
-                .offset
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_selection(0..0, cx));
         });
-        w.go_to_heading(terms, window, cx);
+        w.focus_active(window, cx);
+        w.toggle_focus(window, cx);
     })?;
+    d.settle()?;
+    d.key(if cfg!(target_os = "macos") {
+        "cmd-shift-o"
+    } else {
+        "ctrl-shift-o"
+    })?;
+    d.settle()?;
+    d.key("down")?;
+    d.settle()?;
+    d.key("down")?;
+    d.settle()?;
+    // GPUI activates a focused click target on key release. Driver::key
+    // sends just the down event.
+    d.key("enter")?;
+    d.cx.update_window(d.window, |_, window, cx| {
+        let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+        window.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
     d.capture_with("focus-outline", json!({}))?;
     restore(d)?;
+    // Reveal from Focus with Outline remembered.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
+    d.change(|w, window, cx| w.reveal_in_library(window, cx))?;
+    d.settle()?;
+    d.change(|w, window, cx| w.focus_active(window, cx))?;
     // A link's card, then its address being typed.
     let link = |d: &mut Driver| {
         on_view(d, |v, _, cx| {
@@ -248,13 +290,31 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     restore(d)?;
     table(d, &restore)?;
     restore(d)?;
-    small_window(d)?;
+    small_window(d, &restore)?;
     restore(d)?;
-    // Focus: the sidebar steps aside, the text stays where it was.
+    // Leave the Inspector open in this document, enter Focus in another.
+    on_view(d, |v, window, cx| {
+        if !v.replacements_open() {
+            v.toggle_replacements_panel(window, cx)
+        }
+    })?;
+    d.settle()?;
+    let switch = |d: &mut Driver| {
+        d.change(|w, window, cx| {
+            w.switch_document(false, window, cx);
+            w.confirm_switcher(window, cx);
+        })
+    };
+    switch(d)?;
+    d.settle()?;
+    // Return to a document with the Inspector open while in Focus.
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
+    switch(d)?;
     d.capture_with("focus-mode", json!({}))?;
     restore(d)?;
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
     // The name card on a replaced name, in the body: what it became, where,
     // and the way back.
     d.change(|w, window, cx| {
@@ -558,7 +618,7 @@ fn original_keys(d: &mut Driver) -> Result<()> {
 
 /// The panes in a small window: one at a time beside the text, the one
 /// opened last, and what is being read stays where it was.
-fn small_window(d: &mut Driver) -> Result<()> {
+fn small_window(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result<()> {
     use gpui::{Pixels, px};
     // Where `words` stand in the text being read, from the view's top.
     let at = |d: &mut Driver, words: &str| {
@@ -693,6 +753,7 @@ fn small_window(d: &mut Driver) -> Result<()> {
         "small-names",
         json!({"viewport": [720., 480.], "sidebar_expanded": false}),
     )?;
+    restore(d)?;
     sidebar(d)?;
     off_the_text(d)?;
     d.capture_with("small-sidebar", json!({"viewport": [720., 480.]}))?;

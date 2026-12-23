@@ -1193,9 +1193,20 @@ impl Panel {
             .gap(px(2.))
             .children(Category::ALL.into_iter().map(|category| {
                 let selected = category == self.category;
+                let icon = match category {
+                    Category::General => ui::Icon::Settings,
+                    Category::Detection => ui::Icon::Search,
+                    Category::Recognition => ui::Icon::Ocr,
+                    Category::Spelling => ui::Icon::SpellCheck,
+                    Category::Vault => ui::Icon::Lock,
+                    Category::AiConnector => ui::Icon::Share,
+                    Category::About => ui::Icon::Info,
+                };
+                let label = t(category.label());
                 ui::focus_ring(("settings-category", category as usize), theme)
                     .role(gpui::Role::Tab)
-                    .aria_label(t(category.label()))
+                    .aria_label(label)
+                    .tooltip(ui::style::tooltip(label.to_owned(), theme))
                     .aria_selected(selected)
                     .key_context("SettingsCategories UiControl")
                     .tab_stop(selected)
@@ -1203,8 +1214,12 @@ impl Panel {
                     .when(cfg!(test), |v| {
                         v.debug_selector(move || format!("settings-category-{}", category.label()))
                     })
-                    .map(|v| ui::list_row(v, selected, theme))
-                    .child(div().min_w_0().child(t(category.label())))
+                    .map(|v| ui::navigation_row(v, selected, theme))
+                    .child(ui::navigation_icon(icon, theme))
+                    .child(ui::NavigationLabel(
+                        label.to_owned(),
+                        selected.then(|| self.category_focus.clone()),
+                    ))
                     .on_action(cx.listener(|this, _: &NextCategory, window, cx| {
                         this.step_category(false, window, cx);
                         cx.stop_propagation();
@@ -1227,11 +1242,9 @@ impl Panel {
             .aria_label(t(text::BACK))
             .key_context("UiControl")
             .tab_index(0)
-            .map(|v| ui::list_row(v, false, theme))
-            .gap_2()
-            .text_color(theme.sidebar_palette().header_muted)
-            .child(div().w(px(crate::ui::tokens::ICON)).child("‹"))
-            .child(t(text::BACK))
+            .map(|v| ui::navigation_row(v, false, theme))
+            .child(ui::navigation_icon(ui::Icon::ChevronLeft, theme))
+            .child(div().min_w_0().truncate().child(t(text::BACK)))
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
     }
 
@@ -1254,9 +1267,9 @@ impl Panel {
             .child(
                 div()
                     .px_2()
-                    .pt(px(16.))
+                    .pt(px(14.))
                     .pb(px(8.))
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
+                    .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.header_fg)
                     .child(t(text::SETTINGS)),

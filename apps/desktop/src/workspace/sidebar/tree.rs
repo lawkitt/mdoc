@@ -75,6 +75,9 @@ pub(in crate::workspace) struct VaultTree {
     show_all: bool,
     /// Unfiled documents chosen for Delete, in the order they were chosen.
     selection: Vec<String>,
+    /// A plain click seeds the next range or Ctrl-click, but only a
+    /// modifier gesture marks rows independently of the current document.
+    explicit_selection: bool,
     /// Where a range selection starts.
     anchor: Option<String>,
     /// The row the arrows last moved to: the tree's one Tab stop.
@@ -154,7 +157,7 @@ impl VaultTree {
         let mut rows = vec![Row::ProjectsLabel];
         for project in projects {
             let members = members(documents, &project.id);
-            let expanded = self.expanded(&project.id);
+            let expanded = !members.is_empty() && self.expanded(&project.id);
             rows.push(Row::Project {
                 id: project.id.clone(),
                 expanded,
@@ -214,15 +217,17 @@ impl VaultTree {
 
     // ---- The keyboard -------------------------------------------------------
 
-    /// The tree's one Tab stop: the cursor's row while it is shown, else the
-    /// selected row, else the first.
+    /// Keep a single stop across the two sections, even while tabbing
+    /// through New. Navigation and F6 reset the cursor to the active row.
     pub(in crate::workspace) fn stop(
         &self,
         rows: &[Row],
         selected: Option<&RowKey>,
     ) -> Option<RowKey> {
         let keys: Vec<RowKey> = rows.iter().filter_map(Row::key).collect();
-        (self.cursor.clone().filter(|key| keys.contains(key)))
+        self.cursor
+            .clone()
+            .filter(|key| keys.contains(key))
             .or_else(|| selected.filter(|key| keys.contains(key)).cloned())
             .or_else(|| keys.first().cloned())
     }
@@ -253,6 +258,11 @@ impl VaultTree {
         let RowKey::Project(id) = from else {
             return None;
         };
+        if !rows.iter().any(
+            |row| matches!(row, Row::Project {id: project, documents: 1.., ..} if project == id),
+        ) {
+            return None;
+        }
         if !self.expanded(id) {
             self.expanded.insert(id.clone());
             return Some(TreeEffect::Repaint);
@@ -300,18 +310,43 @@ impl VaultTree {
         &self.selection
     }
 
-    pub(in crate::workspace) fn is_chosen(&self, document: &str) -> bool {
+    fn is_chosen(&self, document: &str) -> bool {
         self.selection.iter().any(|id| id == document)
+    }
+
+    /// An explicit choice includes unchecking the document still open.
+    /// Only without a modifier selection does the current page stand in.
+    pub(super) fn marked(&self, document: &str) -> Option<bool> {
+        self.explicit_selection.then(|| self.is_chosen(document))
+    }
+
+    /// A plain click follows navigation until a modifier makes the selection
+    /// independent. Only a visible Unfiled row can seed the next gesture.
+    pub(super) fn rebase_implicit(&mut self, rows: &[Row], shown: &Shown) {
+        if self.explicit_selection || self.selection.is_empty() {
+            return;
+        }
+        if let Shown::Document(current) = shown
+            && rows
+                .iter()
+                .any(|row| matches!(row, Row::Document { id, project: None } if id == current))
+        {
+            self.choose(current);
+        } else {
+            self.clear_selection();
+        }
     }
 
     /// A plain click on Unfiled row `document`: it alone is chosen.
     pub(in crate::workspace) fn choose(&mut self, document: &str) {
+        self.explicit_selection = false;
         self.selection = vec![document.to_string()];
         self.anchor = Some(document.to_string());
     }
 
     /// ⌘-click (Ctrl-click): add or remove one row.
     pub(in crate::workspace) fn toggle_chosen(&mut self, document: &str) {
+        self.explicit_selection = true;
         if let Some(index) = self.selection.iter().position(|id| id == document) {
             self.selection.remove(index);
         } else {
@@ -337,6 +372,7 @@ impl VaultTree {
             .and_then(|anchor| shown.iter().position(|id| *id == anchor))
             .unwrap_or(to);
         let (low, high) = (from.min(to), from.max(to));
+        self.explicit_selection = true;
         self.selection = shown[low..=high].iter().map(|id| (*id).clone()).collect();
         if self.anchor.is_none() {
             self.anchor = Some(document.to_string());
@@ -346,7 +382,10 @@ impl VaultTree {
     /// Esc, or a click outside Unfiled.
     pub(in crate::workspace) fn clear_selection(&mut self) -> bool {
         self.anchor = None;
-        !std::mem::take(&mut self.selection).is_empty()
+        let changed = self.explicit_selection || !self.selection.is_empty();
+        self.explicit_selection = false;
+        self.selection.clear();
+        changed
     }
 
     /// Keep only chosen documents still in Unfiled.
@@ -357,6 +396,9 @@ impl VaultTree {
             .map(|d| d.id.as_str())
             .collect();
         self.selection.retain(|id| unfiled.contains(id.as_str()));
+        if self.selection.is_empty() {
+            self.clear_selection();
+        }
         if (self.anchor.as_deref()).is_some_and(|anchor| !unfiled.contains(anchor)) {
             self.anchor = None;
         }

@@ -29,12 +29,8 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   open makes of it is in [names-wordings.md](names-wordings.md).
 - A wording no name was picked for keeps its category, which neither the
   table nor the text holds for it; a category is no alias and no wording.
-- `restore` checks that every range and cue position lies on character
-  boundaries, that each list is in source order, that applied ranges do
-  not overlap and each holds a `valid_replacement`, and that every id is a
-  name of the table.
-- `UnknownName` and `Mismatch` open no review, and no save replaces a
-  review that did not open, because it is the only record of what the
+- `restore` opens no review that does not fit its text or names what the
+  table lacks, and no save replaces a review that did not open, because it is the only record of what the
   document's aliases stand for.
 - `render` gives, for each applied occurrence whose text is not the alias
   of the name it shows as, the edit that makes it so. A forgotten name
@@ -57,7 +53,7 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - So text that leaves a closed document carries the aliases its names
   show as now, and its stored text stays as it is (Decision 54).
 - An `owners` pair is read while its first name is no Person or
-  Organization and its second is one, as `set_owner` asks today; a merged
+  Organization and its second is one, as `set_owner` asks; a merged
   owner reads as the name it shows as.
 
 ## What a document may send written out
@@ -68,13 +64,17 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   `NamesNotReplaced`, with three exceptions.
 - Not a name is the document's own mark: a wording inside one of its
   Not a name exclusions is not counted, also when another document
-  replaces it, as today (`not_names_of`). It is the only wording of its
-  table a document sends written out whatever other documents do.
+  replaces it. Only such a wording of its
+  table leaves written out whatever other documents do.
 - An Unfiled document's Keep lets its text leave as written, whatever a
   reply names (#1429). In a Project a Keep is `NamesNotReplaced`.
+- A wording counts as an AI reads it (#2024): with markup, a character
+  reference, a line break or another space inside, and in a footnote label
+  (#1912), but never across two blocks; so does the review.
 - A Keep or Not a name excuses only matches wholly inside it, never
-  `Northwind Medical` around a kept `Northwind`; a character reference
-  in the text excuses none.
+  `Northwind Medical` around a kept `Northwind`, nor what it passes over
+  (link targets, comments, footnote labels). One off its own words isn't
+  saved; one off whole words excuses nothing.
 - A wording counts as written and in capitals (`ANNA PETROVA`), and so
   does a lone word of a person's wording of two or more words (`Anna`,
   `ANNA`). A lone word inside one of the document's replaced occurrences
@@ -87,9 +87,7 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   left beside a person's alias is no name ("Mr PERSON_1"; #2001).
 - What may leave written out is an explicit choice (decision 11 of
   #1955): every other known wording blocks every exit that checks, Copy
-  for AI, Share, the clipboard replace and the connector, whatever another
-  document or a reply does. Nothing is stored or read to excuse one; `left_off`,
-  `DocumentSummary.hidden` and Decisions 55 and 77 are gone.
+  for AI, Share, the clipboard replace and the connector.
 - What the check counts as a whole wording, in capitals too, the review
   proposes, so a refusal always has a mention to act on, by Replace or Not
   a name (reader O on #2014). Inside a replaced occurrence it proposes
@@ -104,8 +102,10 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   alias inside it; on the desktop, Review again on that alias, then
   replace all of it. A whole wording a review opened now would propose:
   on the desktop, close and reopen the document; on the iPhone, Review
-  opens it again. A wording around the document's own Not a name or
-  Keep, and a lone word, name no step yet (#2017).
+  opens it again. Where no alias can stand (`**Dee of 12 Harbour
+  Street**, Leeds`, a word in a footnote label), it says why and what to
+  change. A wording around the document's own Not a name or Keep, and a
+  lone word, name no step yet (#2017).
 - An Undo of a Replace leaves the mark: the occurrence is a proposal
   again. An Undo of a hand mark hands back the name the mark made: its
   wording is held taken back, nobody's, so the word is as it was, known

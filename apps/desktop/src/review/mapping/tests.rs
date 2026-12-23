@@ -1098,3 +1098,204 @@ fn a_forgotten_name_s_alias_never_becomes_plain_text(cx: &mut gpui::TestAppConte
         }
     });
 }
+
+/// A letter with a surname in doubt, nothing replaced.
+fn doubtful_letter(app: &mut DocumentView, cx: &mut Context<DocumentView>) {
+    let source = "Maya Bennett met Daniel Bennett. Acme paid.";
+    app.editor.update(cx, |e, cx| e.set_text(source, cx));
+    app.pii.reviewing = true;
+    let found = [
+        ("Maya Bennett", Category::Person),
+        ("Acme", Category::Organization),
+    ];
+    let found = found.map(|(name, category)| {
+        let at = source.find(name).unwrap();
+        mdoc_pii::Detection {
+            range: at..at + name.len(),
+            category,
+            score: 0.9,
+            recognizer: mdoc_pii::Recognizer::Model,
+        }
+    });
+    app.pii.review.ingest(source, found.to_vec()).unwrap();
+    app.review_changed(cx);
+}
+
+fn open_mayas_card(
+    app: &mut DocumentView,
+    window: &mut gpui::Window,
+    cx: &mut Context<DocumentView>,
+) {
+    let maya = app.pii.review.candidates()[0].id;
+    app.activate_annotation(maya, window, cx);
+}
+
+/// `change` made to Maya's name in the table, as another document makes it.
+fn elsewhere(app: &DocumentView, change: impl FnOnce(&dyn mdoc_pii::names::Names, &str)) {
+    let names = app.pii.review.names();
+    let maya = (names.names().into_iter())
+        .find(|name| name.wordings.iter().any(|(_, w)| &**w == "Maya Bennett"))
+        .unwrap();
+    change(&*names, &maya.id);
+}
+
+/// An open card's alias field takes the alias its name was given
+/// elsewhere; what the user typed there stays, and is what Replace all
+/// gives the name.
+#[gpui::test]
+fn a_followed_alias_never_replaces_what_the_user_typed(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, doubtful_letter);
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        open_mayas_card(app, window, cx);
+        elsewhere(app, |names, maya| {
+            drop(names.rename(maya, "BUYER").unwrap())
+        });
+        app.follow_names(cx);
+        assert_eq!(app.pii.mapping.alias.read(cx).value(), "BUYER");
+        (app.pii.mapping.alias).update(cx, |field, cx| field.set_value("CLIENT".into(), cx));
+        elsewhere(app, |names, maya| {
+            drop(names.rename(maya, "SELLER").unwrap())
+        });
+        app.follow_names(cx);
+        assert_eq!(app.pii.mapping.alias.read(cx).value(), "CLIENT");
+        app.apply_replacements(cx);
+        let text = app.editor.read(cx).text();
+        assert_eq!(text, "CLIENT met Daniel Bennett. ORG_1 paid.");
+    });
+}
+
+/// A follow that changes no text still draws a proposal in its name's
+/// category.
+#[gpui::test]
+fn a_category_followed_with_no_text_to_change_shows_in_its_mark(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, doubtful_letter);
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        let mark = |app: &DocumentView, cx: &gpui::App| {
+            let id = (app.pii.review.candidates().iter())
+                .find(|c| c.range.start == 0)
+                .unwrap()
+                .id;
+            let color = app.editor.read(cx).annotation(id).unwrap().active_color;
+            gpui::Hsla { a: 1., ..color }
+        };
+        let theme = app.theme.get();
+        let [person, organization] =
+            [Category::Person, Category::Organization].map(|category| theme.category(category));
+        assert_ne!(person, organization);
+        assert_eq!(mark(app, cx), person);
+        elsewhere(app, |names, maya| {
+            drop(names.set_category(maya, Category::Organization).unwrap())
+        });
+        app.follow_names(cx);
+        assert_eq!(mark(app, cx), organization);
+    });
+}
+
+/// Replace in an untouched card whose name was forgotten elsewhere hides
+/// it under the new name it has here, never refused over the forgotten
+/// name's alias.
+#[gpui::test]
+fn an_open_card_replaces_a_name_forgotten_elsewhere(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, doubtful_letter);
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        open_mayas_card(app, window, cx);
+        elsewhere(app, |names, maya| names.forget(maya).unwrap());
+        app.follow_names(cx);
+        app.replace_in_scope(cx);
+        let text = app.editor.read(cx).text();
+        assert_eq!(text, "PERSON_2 met Daniel Bennett. Acme paid.");
+        assert_eq!(app.pii.mapping.alias.read(cx).value(), "PERSON_2");
+    });
+}
+
+/// Enter in the names list's Rename with nothing typed leaves the name the
+/// alias it was given elsewhere since the field opened.
+#[gpui::test]
+fn a_rename_field_left_as_it_was_renames_nothing(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, doubtful_letter);
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let maya = app.pii.review.variants()[0].id;
+        let maya = app.pii.review.variant_identity(maya).unwrap();
+        app.edit_header_alias(maya, "PERSON_1".into(), window, cx);
+        elsewhere(app, |names, maya| {
+            drop(names.rename(maya, "BUYER").unwrap())
+        });
+        app.follow_names(cx);
+        app.commit_header_alias(maya, window, cx);
+        assert_eq!(app.pii.review.identity(maya).unwrap().alias, "BUYER");
+        assert!(app.pii.mapping.header_edit.is_none());
+        app.edit_header_alias(maya, "BUYER".into(), window, cx);
+        let field = app.pii.mapping.header_alias.clone();
+        field.update(cx, |field, cx| field.set_value("CLIENT".into(), cx));
+        app.commit_header_alias(maya, window, cx);
+        assert_eq!(app.pii.review.identity(maya).unwrap().alias, "CLIENT");
+    });
+}
+
+/// #2083 on the desktop: Category or Not a name for all of Maya Bennett,
+/// before Apply or after it, leaves the question about "Daniel Bennett" open
+/// and his name as written. Either answer then takes all of it.
+#[gpui::test]
+fn an_action_on_all_of_a_person_never_takes_a_possible_match(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
+    let cases = [true, false].into_iter().flat_map(|category| {
+        [true, false]
+            .into_iter()
+            .flat_map(move |applied| [true, false].map(|same| (category, applied, same)))
+    });
+    for (category, applied, same) in cases {
+        let case = format!("category: {category}, applied: {applied}, same: {same}");
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update_in(cx, |app, window, cx| {
+            app.editor.update(cx, |e, cx| e.set_text(source, cx));
+            app.pii.reviewing = true;
+            (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+            (app.pii.review)
+                .add_manual(source, 0.."Maya Bennett".len(), Category::Person)
+                .unwrap();
+            app.review_changed(cx);
+            if applied {
+                app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+            }
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |app, window, cx| {
+            let maya = app.pii.review.uncertain_mentions()[0].identity;
+            if category {
+                app.change_mapping(MappingAction::Category(maya, Category::Organization), cx);
+            } else {
+                app.not_a_name_identity(maya, cx);
+            }
+            app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |app, window, cx| {
+            assert!(
+                app.editor.read(cx).text().contains("Daniel Bennett,"),
+                "{case}"
+            );
+            let doubt = app.pii.review.uncertain_mentions().remove(0);
+            let drawn = app.editor.read(cx).revision();
+            app.settle_uncertain(doubt, same, drawn, window, cx);
+            app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |app, cx| {
+            let expected = match (category, same) {
+                (true, true) => "ORG_1 signed. Ms ORG_1 agreed. Her husband, ORG_1, objected.",
+                (true, false) => "ORG_1 signed. Ms ORG_1 agreed. Her husband, PERSON_2, objected.",
+                // No one is left to be the same as.
+                _ => "Maya Bennett signed. Ms Bennett agreed. Her husband, PERSON_2, objected.",
+            };
+            assert_eq!(app.editor.read(cx).text(), expected, "{case}");
+        });
+    }
+}

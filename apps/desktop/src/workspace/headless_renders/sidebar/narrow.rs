@@ -8,9 +8,9 @@ use serde_json::json;
 use std::path::Path;
 
 const NAMES: [&str; 3] = [
-    "Settlement agreement Smith v Jones draft 2.md",
-    "Settlement agreement Smith v Jones draft 3.md",
-    "Settlement agreement Smith v Jones final.md",
+    "Vergleichsvereinbarung zwischen Smith und Jones zur Aufteilung des Nachlasses – Entwurf 2.md",
+    "Vergleichsvereinbarung zwischen Smith und Jones zur Aufteilung des Nachlasses – Entwurf 3.md",
+    "Vergleichsvereinbarung zwischen Smith und Jones zur Aufteilung des Nachlasses – Endfassung.md",
 ];
 
 pub(in crate::workspace::headless_renders) fn scenes(
@@ -23,7 +23,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
         let path = folder.join(name);
         std::fs::write(
             &path,
-            "# Settlement agreement\n\nThe parties agree as follows.\n",
+            "# Vergleichsvereinbarung\n\nDie Parteien vereinbaren Folgendes.\n",
         )
         .map_err(|e| e.to_string())?;
         paths.push(path);
@@ -33,6 +33,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
     })?;
     d.settle()?;
     d.resize(1000., 700.)?;
+    let release = super::hold_text(d)?;
     d.change(|w, window, cx| {
         w.sidebar.restore(true, Some(true));
         window.focus(&w.window.focus, cx);
@@ -55,6 +56,37 @@ pub(in crate::workspace::headless_renders) fn scenes(
         w.sidebar.restore_width(None);
         cx.notify();
     })?;
+    // A translated title row, a long file name and the focused heading
+    // after opening Outline from the rail.
+    d.resize(720., 480.)?;
+    d.change(|w, window, cx| {
+        crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Large);
+        w.sidebar.restore(false, Some(false));
+        w.focus_active(window, cx);
+        cx.notify();
+    })?;
+    d.settle()?;
+    d.key(if cfg!(target_os = "macos") {
+        "cmd-shift-o"
+    } else {
+        "ctrl-shift-o"
+    })?;
+    // Keep the panel mounted while changing language with Large text.
+    for language in crate::i18n::Language::all().filter(|language| language.tag() != "de") {
+        super::super::languages::select(d, language.tag())?;
+        d.settle()?;
+    }
+    super::super::languages::select(d, "de")?;
+    d.capture_with("outline-narrow-de", json!({"viewport": [720., 480.]}))?;
+    release(d)?;
+    d.change(|w, window, cx| {
+        crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Default);
+        w.sidebar.restore(true, Some(true));
+        w.focus_active(window, cx);
+        cx.notify();
+    })?;
+    super::super::languages::select(d, "en")?;
+    d.resize(1000., 700.)?;
     // The minimum window with Replacements open: the sidebar collapses by
     // itself and gives the editor its width.
     // The fixture document, live still or opened again from the tree.
@@ -64,6 +96,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
     };
     d.change(|w, window, cx| w.open_vault_document(document, window, cx))?;
     d.settle()?;
+    let release = super::hold_text(d)?;
     d.change(|w, window, cx| {
         let view = w.active_view().expect("the fixture document");
         view.update(cx, |v, cx| {
@@ -87,17 +120,60 @@ pub(in crate::workspace::headless_renders) fn scenes(
         json!({"viewport": [720., 480.], "sidebar_expanded": true, "sidebar_width": 240.}),
     )?;
     d.resize(WIDTH, HEIGHT)?;
-    // Hidden by the user at full width: nothing stays at the window's edge,
-    // and the toggle and ‹ › keep their places in the title row (#1436).
-    d.change(|w, _, cx| {
+    // Explicit compact, then the active document's temporary Library.
+    // Both keep exactly the same space for the reader and Inspector.
+    d.change(|w, window, cx| {
         w.sidebar.restore(false, Some(false));
+        window.focus(&w.window.focus, cx);
         cx.notify();
+    })?;
+    d.capture_with("sidebar-compact", json!({"sidebar_expanded": false}))?;
+    // Settings returns to the editor. F6 through the Inspector enters
+    // the current document in its Project, even from compact (#1452).
+    d.change(|w, window, cx| {
+        w.focus_active(window, cx);
+        w.show_settings(window, cx);
     })?;
     d.settle()?;
-    d.capture_with("sidebar-hidden", json!({"sidebar_expanded": false}))?;
-    d.change(|w, _, cx| {
+    for key in ["escape", "f6", "f6"] {
+        d.key(key)?;
+        d.settle()?;
+    }
+    d.capture_with("sidebar-temporary", json!({"sidebar_expanded": false}))?;
+    // At minimum height, use the overflow and reach Projects by keyboard.
+    d.change(|w, window, cx| {
+        w.sidebar.dismiss();
+        let view = w.active_view().expect("the fixture document");
+        view.update(cx, |v, cx| v.toggle_replacements_panel(window, cx));
+        window.focus(&w.window.focus, cx);
+    })?;
+    d.resize(720., 480.)?;
+    d.capture_with("sidebar-compact-short", json!({"viewport":[720.,480.]}))?;
+    d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
+    for key in ["tab", "down", "down"] {
+        d.key(key)?;
+        d.settle()?;
+    }
+    // GPUI activates a focused button on key-up. Driver::key sends only
+    // the key-down that dispatches an action.
+    d.cx.update_window(d.window, |_, window, cx| {
+        let keystroke =
+            gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).expect("Enter");
+        window.dispatch_keystroke(keystroke.clone(), cx);
+        window.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    d.capture_with("sidebar-projects-short", json!({"viewport":[720.,480.]}))?;
+    release(d)?;
+    d.change(|w, window, cx| {
         w.sidebar.restore(true, Some(true));
+        let view = w.active_view().expect("the fixture document");
+        view.update(cx, |v, cx| v.toggle_replacements_panel(window, cx));
+        window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
-    d.settle()
+    d.resize(WIDTH, HEIGHT)
 }

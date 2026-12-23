@@ -356,6 +356,12 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
         let size = window.viewport_size();
         (f32::from(size.width), f32::from(size.height))
     })?;
+    let choice = d.change(|w, _, cx| {
+        let choice = w.sidebar.choice();
+        w.sidebar.restore(false, Some(false));
+        cx.notify();
+        choice
+    })?;
     d.resize(720., height)?;
     d.capture_with(
         "project-page-narrow",
@@ -365,7 +371,9 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
     let sidebar = d.change(|w, window, cx| {
         let before = w.sidebar.width();
         // Expanded by hand in the narrow window, at its widest.
-        let _ = w.sidebar.toggle(std::time::Instant::now());
+        let _ = w
+            .sidebar
+            .toggle(std::time::Instant::now(), !cx.reduce_motion());
         w.sidebar.begin_resize();
         w.sidebar
             .resize_to(crate::workspace::sidebar::state::MAX_WIDTH);
@@ -381,7 +389,7 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
         w.sidebar.begin_resize();
         w.sidebar.resize_to(sidebar);
         let _ = w.sidebar.end_resize();
-        let _ = w.sidebar.toggle(std::time::Instant::now());
+        w.sidebar.restore(choice.unwrap_or(true), choice);
         w.set_project_layout(false, window, cx);
     })?;
     d.resize(width, height)?;

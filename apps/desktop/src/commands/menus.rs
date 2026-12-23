@@ -63,13 +63,19 @@ pub(crate) fn install(cx: &mut App) {
     let bindings =
         crate::commands::shortcuts::bindings(crate::commands::shortcuts::Owner::Menus, cx);
     cx.bind_keys(bindings);
-    cx.set_menus(menus(&[]));
+    set_live_views(&[], cx);
 }
 
 /// The live views changed: the menu bar is set again with `views` under
 /// Window.
 pub(crate) fn set_live_views(views: &[LiveViewItem], cx: &mut App) {
     cx.set_menus(menus(views));
+    // GPUI registers the literal "Window" with AppKit. Translate that
+    // menu in place after each rebuild, including live language changes.
+    #[cfg(target_os = "macos")]
+    if !cx.is_test() {
+        gpui_macos::set_window_menu_title(crate::i18n::t(text::MENU_WINDOW));
+    }
 }
 
 /// A command as the menu bar lists it: its menu name and its action.
@@ -198,8 +204,10 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
         Menu::new(crate::i18n::t(text::MENU_FORMAT)).items(format_items()),
         Menu::new(crate::i18n::t(text::MENU_VIEW)).items([
             item(&table::HOME),
+            item(&table::REVEAL_IN_LIBRARY),
             item(&table::COMMAND_PALETTE),
             item(&table::TOGGLE_SIDEBAR),
+            item(&table::OUTLINE),
             item(&table::FOCUS),
             MenuItem::separator(),
             item(&table::SHOW_EDIT_VIEW),
@@ -221,9 +229,12 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             item(&table::ORIGINAL_FIT_PAGE),
             item(&table::ORIGINAL_PAPER),
         ]),
-        // GPUI registers the menu named "Window" as the app's Windows menu,
-        // so macOS lists the open windows there, after the live views.
-        Menu::new(text::MENU_WINDOW).items(window_items(views)),
+        Menu::new(if cfg!(target_os = "macos") {
+            text::MENU_WINDOW
+        } else {
+            crate::i18n::t(text::MENU_WINDOW)
+        })
+        .items(window_items(views)),
         Menu::new(crate::i18n::t(text::MENU_HELP)).items(help),
     ]
 }

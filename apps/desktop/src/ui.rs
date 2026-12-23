@@ -53,6 +53,93 @@ pub fn focus_ring(id: impl Into<gpui::ElementId>, theme: Theme) -> Control {
     gpui_pdf::focus_ring(id, theme.focus_ring())
 }
 
+/// Library and Settings share a leading icon column and a neutral current row.
+pub fn navigation_row(row: Control, selected: bool, theme: Theme) -> Control {
+    let p = theme.sidebar_palette();
+    row.relative()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .min_w_0()
+        .min_h(px(34.))
+        .px(px(8.))
+        .gap(px(8.))
+        .rounded(px(7.))
+        .cursor_pointer()
+        .text_size(tokens::text(tokens::TEXT_BODY))
+        .text_color(p.header_fg)
+        .when(selected, |v| {
+            v.bg(theme.sidebar_row_selected())
+                .font_weight(gpui::FontWeight::MEDIUM)
+        })
+        .when(!selected, |v| {
+            let tint = if style::frosted() {
+                theme.frost().hover
+            } else {
+                theme.palette().hover
+            };
+            v.child(NavigationHover(tint))
+        })
+}
+
+/// Keep the hover layer behind the label and independent of the focus ring.
+#[derive(IntoElement)]
+struct NavigationHover(gpui::Hsla);
+
+impl gpui::RenderOnce for NavigationHover {
+    fn render(self, window: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
+        let hover = window.use_state(cx, |_, _| false);
+        let visible = *hover.read(cx);
+        div()
+            .id("navigation-hover")
+            .absolute()
+            .inset_0()
+            .on_hover(move |over, _, cx| {
+                hover.update(cx, |state, cx| {
+                    *state = *over;
+                    cx.notify();
+                })
+            })
+            .when(visible, |v| {
+                v.child(
+                    div().size_full().rounded(px(7.)).bg(self.0).with_animation(
+                        "hover",
+                        Animation::new(Duration::from_millis(80))
+                            .with_easing(gpui::ease_out_quint())
+                            .with_max_fps(tokens::MOTION_FPS),
+                        |fill, progress| fill.opacity(progress),
+                    ),
+                )
+            })
+    }
+}
+
+/// The label takes the remaining width. Keyboard users can read its full
+/// text in place without covering actions or moving the trailing column.
+#[derive(IntoElement)]
+pub struct NavigationLabel(pub String, pub Option<FocusHandle>);
+
+impl gpui::RenderOnce for NavigationLabel {
+    fn render(self, window: &mut gpui::Window, _: &mut App) -> impl IntoElement {
+        let read = self.1.is_some_and(|focus| focus.is_focused(window))
+            && window.last_input_was_keyboard();
+        div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .when(!read, |v| v.truncate())
+            .child(self.0)
+    }
+}
+
+pub fn navigation_icon(icon: Icon, theme: Theme) -> gpui::Svg {
+    gpui::svg()
+        .data(icon.data())
+        .size(px(tokens::ICON))
+        .flex_shrink_0()
+        .text_color(theme.sidebar_palette().header_muted)
+}
+
 /// A common surface for app-owned popovers and dialogs. Callers own sizing/focus.
 pub fn panel(id: impl Into<gpui::ElementId>, theme: Theme) -> gpui::Stateful<gpui::Div> {
     let p = theme.pdf_style();
@@ -233,6 +320,11 @@ pub use mdoc_editor::cycle_focus as cycle;
 
 #[derive(Clone, Copy)]
 pub enum Icon {
+    Mask,
+    Attention,
+    Lock,
+    Info,
+    ChevronLeft,
     Open,
     Save,
     Sun,
@@ -241,6 +333,8 @@ pub enum Icon {
     Anonymous,
     Filter,
     Sidebar,
+    CompactSidebar,
+    Pin,
     Copy,
     Check,
     Ocr,
@@ -284,6 +378,11 @@ pub enum Icon {
 impl Icon {
     pub fn data(self) -> &'static [u8] {
         match self {
+            Self::Mask => include_bytes!("../resources/ui/mask.svg"),
+            Self::Attention => include_bytes!("../resources/ui/attention.svg"),
+            Self::Lock => include_bytes!("../resources/ui/lock.svg"),
+            Self::Info => include_bytes!("../resources/ui/info.svg"),
+            Self::ChevronLeft => include_bytes!("../resources/ui/chevron-left.svg"),
             Self::Open => include_bytes!("../resources/ui/open.svg"),
             Self::Save => include_bytes!("../resources/ui/save.svg"),
             Self::Sun => include_bytes!("../resources/ui/sun.svg"),
@@ -291,6 +390,8 @@ impl Icon {
             Self::Settings => include_bytes!("../resources/ui/settings.svg"),
             Self::Anonymous => include_bytes!("../resources/ui/anonymous.svg"),
             Self::Filter => include_bytes!("../resources/ui/filter.svg"),
+            Self::CompactSidebar => include_bytes!("../resources/ui/sidebar-compact.svg"),
+            Self::Pin => include_bytes!("../resources/ui/pin.svg"),
             Self::Sidebar => include_bytes!("../resources/ui/sidebar.svg"),
             Self::Copy => include_bytes!("../resources/ui/copy.svg"),
             Self::Check => include_bytes!("../resources/ui/check.svg"),

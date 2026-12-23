@@ -74,11 +74,7 @@ impl Workspace {
     ) {
         match kind {
             BannerKind::Ready => self.restart_to_update(window, cx),
-            _ => {
-                window.activate_window();
-                self.settings
-                    .update(cx, |panel, cx| panel.show_updates(window, cx));
-            }
+            _ => self.show_update_settings(window, cx),
         }
     }
 

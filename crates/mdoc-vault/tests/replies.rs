@@ -364,6 +364,34 @@ fn deleting_an_owner_deletes_its_replies() {
     assert!(folder.open().replies().is_empty());
 }
 
+/// What the delete question says (#2069): an Unfiled letter goes with its own
+/// replies, and a Project it was in keeps its own names and replies.
+#[test]
+fn a_project_keeps_its_names_and_replies_after_a_letter_that_left_it_is_deleted() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let letter = unfiled(&vault, "PERSON_1.", &[person("PERSON_1", &["Ann Lee"])]);
+    copied_now(&vault, &letter);
+    let own = save(&vault, ReplyOwner::Document(letter.clone()), "PERSON_1.");
+    let project = new_project(&vault, "Memo", &[]).id;
+    let move_to = |to| {
+        let moved = vault.move_document(&letter, to, &[]).unwrap();
+        assert!(moved.done().is_some());
+    };
+    move_to(Some(project.as_str()));
+    copied_now(&vault, &letter);
+    let from = SharedFrom::Document(letter.clone());
+    let there = (vault.save_shared_reply(&from, "Reply".into(), None, "PERSON_1.".into())).unwrap();
+    assert_eq!(there.owner, ReplyOwner::Project(project.clone()));
+    move_to(None);
+
+    assert!(vault.delete_unfiled_documents(&[letter]).unwrap());
+    assert!(vault.reply(&own.id).is_err());
+    assert_eq!(restored(&vault, &there.id), "Ann Lee.");
+    let kept = vault.names(&Owner::Project(project)).unwrap().names();
+    assert_eq!(kept[0].wordings[0].1.to_string(), "Ann Lee");
+}
+
 /// A crash saving a reply leaves it whole or absent, and the next open
 /// sweeps what the crash left.
 #[test]

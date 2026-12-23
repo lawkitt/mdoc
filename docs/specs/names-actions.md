@@ -10,11 +10,9 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 - Every action takes `.lock`, checks its owner
   ([names-commit.md](names-commit.md)), reads the stored table, applies
   itself, writes it with `revision + 1` and releases (Decision 35).
-- An action that is refused or changes nothing writes nothing.
 - Before it releases, written or not, the handle's table in memory
   becomes the stored one it read: a name an action answers with is one
   the handle's reads know.
-- Reads answer from the handle's table in memory.
 - A handle has one `VaultNames` per owner; a process's windows share
   it.
 - A scan names what it found in one `name_wordings` call.
@@ -22,9 +20,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   so a crash between the two leaves a name unused, never a reference to
   no name.
 - On `NameError::Store` the review changes nothing and shows the failure.
-- After an action the host calls `Review::render`
-  ([names-saved.md](names-saved.md)) in every open document of the owner;
-  no document follows another, and nothing is compared at a save.
+- No document follows another, and nothing is compared at a save: each open
+  one renders from the table ([names-saved.md](names-saved.md)).
 - A save of a document writes its text and references and no name.
 - `reload` reads the stored table. A host calls it when its app or window
   becomes active and before it opens a document, then renders; and before
@@ -33,11 +30,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   afresh for each reply.
 - On `NameError::Gone` the host reloads the document where it is now,
   and the handle drops the `VaultNames` of an owner that is gone.
-- A phone session holds the same `VaultNames` as the app's other open
-  documents of that owner; its save's follow-and-retry loop goes.
-- A dismissed hint is a pair of ids, `Project.dismissed_hint_ids:
-  Vec<(NameId, NameId)>`, not of wordings: a Forget then leaves no
-  wording of the name in its Project's record.
+- A dismissed hint is a pair of ids, not of wordings: a Forget then leaves
+  no wording of the name in its Project's record.
   A phone's save adds them; an Unfiled document's stay in its
   open review and go into a new Project with the move that makes it.
 
@@ -50,20 +44,13 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 - A writer job that reads names (a move, a Project's delete, an export,
   a save of a document or a reply) reads the stored tables under the
   lock when it reaches the head: every action that returned before then
-  is in what it reads. No job folds or writes names first, so rule 2's
-  "names fold into the Project first" has nothing left to do, and
-  `fold_members` goes.
-- The desktop's queued Project write goes (Decision 35):
-  `ProjectsState.unwritten`. The
-  window holds no Project field that waits to be written.
+  is in what it reads.
+- The window holds no Project field that waits to be written.
 - What is left of a Project's record (its name, colour, pin, lists,
   skipped categories and dismissed hints) changes by one
   `Vault::update_project` job on the writer per change. It sets that
   field of the stored record and nothing else, and the window shows it
   after commit (rule 4). A job whose Project is gone is dropped.
-- [ADR 0130](../adr/0130-one-ordering-rule-for-vault-operations.md)
-  rule 1 lets only writer jobs write the Vault; the PR that builds the
-  door amends it (Decision 50).
 
 ## Unused names
 
@@ -89,33 +76,12 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 ## Undo
 
 - A name action leaves its `NameStep` in the acting document's history
-  (Decision 39; `NameStep` in `crates/mdoc-pii/src/names.rs`). `rename`,
-  `set_category`, `merge` and `unmerge` answer it, built under the lock from the table as stored and the revision
-  written, never from the window's copy: after another tab's rename,
-  `from` is that tab's alias.
-- `Names::undo` issues the opposite: `rename` to `from` and
-  `from_custom`, each name of `from` back to its category,
-  `unmerge(name)`, `merge(name, from)`; `redo` issues the action again,
-  with `to_custom` (Decision 86). A `Category` step's `from` is every
-  name the action changed (Decision 72); a member already forgotten is
-  not one, and keeps its category and alias (Decision 83). A step with
-  an empty `from` changed nothing:
-  the history keeps none.
-- Each checks and acts under one lock. `undo` acts only while the table
-  is as the step left it: the alias is `to`; `name`'s group, leaving out
-  its names already forgotten, is the names of `from`, each of category
-  `to` (Decision 83);
-  `name` is linked to `into`; `name` has no link. `redo` acts only while
-  it is as the step found it. Each also acts only while no name it
-  checks has `changed` above its `at`, the revision the action, or the
-  `undo` or `redo` since, wrote; each write sets each `at` to its
-  revision, `before` to the prior `changed`. Otherwise `Changed`, and
-  nothing is written: an Undo never takes back another document's later
-  rename or merge, even one renamed back since (Decision 52).
-- The history then moves another step's `at` for a name the `undo` or
-  `redo` changed, only where that step's `at` for it is at or above the
-  `before` of that write, so only another document's later action
-  blocks it (Decisions 52, 84, 89).
+  (Decision 39), built from the table as stored, never from the window's
+  copy: after another tab's rename, `from` is that tab's alias.
+- An Undo never takes back another document's later rename or merge, even
+  one renamed back since (Decision 52): it acts only while the table is as
+  the step left it, a Redo only while it is as the step found it. The
+  document's own later steps don't block it (Decisions 84, 89).
 - `render` makes the text a name action changes, in the acting document
   too; history never replays it.
 - Undo and Redo bring back a snapshot of the text (`review/history.rs`;

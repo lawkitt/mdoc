@@ -269,13 +269,9 @@ impl DocumentView {
         }
     }
 
-    /// Room for two readable columns beside the panel, if it shows.
-    fn room_to_compare(&self, window: &Window) -> bool {
-        if self.panel_drawn() {
-            self.panel_fits_pair(window)
-        } else {
-            self.could_compare(window)
-        }
+    /// Space actually available to the page or pair in this layout.
+    pub(super) fn reader_width(&self, window: &Window) -> f32 {
+        (self.chrome_width(window) - f32::from(self.replacements_panel_width(window))).max(1.)
     }
 
     /// The panel fits beside an open pair, so a name clicked there may open
@@ -285,9 +281,10 @@ impl DocumentView {
         width - self.panel_width_at(width) >= SIDE_BY_SIDE_WIDTH
     }
 
-    /// Room for them once the panel closes, as opening a pair does.
+    /// Opening a pair can fold the sidebar and close the Inspector. The
+    /// current document bounds still exclude the space they will give up.
     fn could_compare(&self, window: &Window) -> bool {
-        self.chrome_width(window) >= SIDE_BY_SIDE_WIDTH
+        f32::from(window.viewport_size().width) >= SIDE_BY_SIDE_WIDTH
     }
 
     fn has_pair(&self, pair: Pair) -> bool {
@@ -326,7 +323,13 @@ impl DocumentView {
             cx.notify();
             return;
         }
-        if !self.room_to_compare(window) {
+        // A pinned sidebar can put the Inspector aside while it still
+        // reserves space. Leave an Inspector hidden by Focus alone when
+        // the pair already fits.
+        if self.replacements_open()
+            && !self.panel_fits_pair(window)
+            && (!self.panel_aside() || self.reader_width(window) < SIDE_BY_SIDE_WIDTH)
+        {
             self.close_replacements(window, cx);
         }
         let place = self.place(cx);
@@ -423,7 +426,7 @@ impl DocumentView {
         let pair = (self.pair()).filter(|_| self.pair_shown(window).is_none())?;
         let theme = self.theme.get();
         let palette = theme.pdf_style();
-        let says = match (self.could_compare(window), pair) {
+        let says = match (self.panel_drawn() && self.could_compare(window), pair) {
             (true, Pair::Original) => t(text::CLOSE_PANEL_FOR_ORIGINAL),
             (true, Pair::ForAi) => t(text::CLOSE_PANEL_FOR_AI),
             (false, Pair::Original) => t(text::WIDEN_FOR_ORIGINAL),
@@ -633,6 +636,7 @@ impl DocumentView {
 
     /// The pair on screen: asked for, with room for it as last drawn.
     pub(crate) fn pair_shown(&self, window: &Window) -> Option<Pair> {
-        self.pair().filter(|_| self.room_to_compare(window))
+        self.pair()
+            .filter(|_| self.reader_width(window) >= SIDE_BY_SIDE_WIDTH)
     }
 }

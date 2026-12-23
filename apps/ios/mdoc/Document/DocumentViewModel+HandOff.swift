@@ -15,14 +15,14 @@ extension DocumentViewModel {
         case .ready?:
             break
         case .reviewing?:
-            return .namesToDecide(names: identityCounts.toReview, proposals: snapshot.pendingCount)
+            return .namesToDecide(names: identityCounts.toReview, proposals: snapshot.replaceableCount)
         case .unscanned?:
             if findsNames { return .notScanned }
             // Below the floor names are decided by hand: with none left the
             // bar offers Share (#1091 Q4), and its tap asks whether the
             // user checked them (item 48).
             if snapshot.pendingCount > 0 {
-                return .namesToDecide(names: identityCounts.toReview, proposals: snapshot.pendingCount)
+                return .namesToDecide(names: identityCounts.toReview, proposals: snapshot.replaceableCount)
             }
         case nil:
             return .notRead
@@ -69,7 +69,8 @@ extension DocumentViewModel {
             // it proposed shows on the bar, and Replace N and copy counts it.
             if !isEditing { applyReview(session.snapshot()) }
             askingExit = why == .namesNotChecked ? exit : nil
-            refusal = why
+            // The document's own count leaves out what Replace all does.
+            if case .namesToDecide = why, !isEditing { refusal = handOffRefusal ?? why } else { refusal = why }
             // What the tap found, the bar and the menu show too.
             checkSaved()
         } else {
@@ -108,7 +109,9 @@ extension DocumentViewModel {
             exit?()
         case .replaceAndCopy:
             replaceAllPending()
-            guard snapshot.pendingCount == 0 else { return }
+            // A name in doubt was left: its question comes first, and
+            // nothing is copied.
+            guard snapshot.pendingCount == 0 else { return openDoubt() }
             copyForAI { UIPasteboard.general.string = $0 }
         case .review:
             if snapshot.pendingCount > 0 {

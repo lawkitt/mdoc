@@ -178,7 +178,8 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
         .unwrap()
         .id;
     assert_eq!(saved.markdown, "CLIENT replied.", "never rewritten");
-    assert_eq!(saved.bound_ids(), [anna.as_str()]);
+    assert_eq!(saved.tokens.len(), 1);
+    assert_eq!(saved.tokens[0].name, Some(anna));
     assert_eq!(
         vault.restore_reply(&replies[0].id).unwrap().text,
         "Anna Petrova replied."

@@ -84,6 +84,8 @@ pub(crate) const HOME: &str = "Home";
 pub(crate) const COMMAND_PALETTE: &str = "Command palette";
 /// The palette in the menu bar.
 pub(crate) const SEARCH_MENU: &str = "Search";
+pub(crate) const OUTLINE: &str = "Outline";
+pub(crate) const REVEAL_IN_LIBRARY: &str = "Reveal in Library";
 pub(crate) const TOGGLE_SIDEBAR: &str = "Toggle sidebar";
 pub(crate) const TOGGLE_SIDEBAR_MENU: &str = "Toggle Sidebar";
 pub(crate) const FOCUS: &str = "Focus";

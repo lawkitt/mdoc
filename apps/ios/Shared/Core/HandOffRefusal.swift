@@ -16,8 +16,21 @@ enum SavedReadiness: Equatable, Sendable {
     case partlyHidden(wording: String, alias: String)
     /// `alias` spells a name mdoc knows.
     case aliasIsAName(alias: String)
+    /// `wording`, a known name, stands where no alias can (#2024).
+    case changeInText(wording: String, cause: InTextReason)
     /// Marked "exclude from AI" (on a computer): mdoc's own exits refuse it.
     case excludedFromAI
+}
+
+/// Why no alias can take a known name's place in the text (#2024).
+enum InTextReason: Equatable, Sendable {
+    /// Formatting, or a link, starts or ends inside it.
+    case formatting, link
+    /// It is a word in a footnote label.
+    case footnoteLabel
+    /// A letter or digit comes right after it.
+    case runsOn
+    case other
 }
 
 /// Why Copy for AI and Share refuse, in plain words, with the one step that
@@ -46,6 +59,9 @@ enum HandOffRefusal: Equatable, Sendable {
     case partlyHidden(wording: String, alias: String)
     /// `alias` spells a name mdoc knows: rename it (#2016).
     case aliasIsAName(alias: String)
+    /// `wording`, a known name, stands where no alias can take its place:
+    /// change the text, as `cause` says (#2024).
+    case changeInText(wording: String, cause: InTextReason)
     /// Excluded from AI, which only a computer changes.
     case excludedFromAI
     /// Anything else: the text could not be prepared.
@@ -92,6 +108,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .namesNotReplaced(let count): self = .namesWrittenOut(count)
         case .partlyHidden(let wording, let alias): self = .partlyHidden(wording: wording, alias: alias)
         case .aliasIsAName(let alias): self = .aliasIsAName(alias: alias)
+        case .changeInText(let wording, let cause): self = .changeInText(wording: wording, cause: cause)
         case .excludedFromAI: self = .excludedFromAI
         }
     }
@@ -117,6 +134,7 @@ enum HandOffRefusal: Equatable, Sendable {
                 : String(localized: "\(count) known names are written out")
         case .partlyHidden: String(localized: "A known name is only partly hidden")
         case .aliasIsAName: String(localized: "An alias is also a known name")
+        case .changeInText: String(localized: "A known name needs a change in the text")
         case .excludedFromAI: String(localized: "Excluded from AI")
         case .failed: String(localized: "The text couldn't be prepared")
         }
@@ -143,6 +161,16 @@ enum HandOffRefusal: Equatable, Sendable {
             String(localized: "“\(wording)” is only partly hidden. Fix the words of \(alias) to cover all of it.")
         case .aliasIsAName(let alias):
             String(localized: "The alias “\(alias)” is also a name mdoc knows. Choose another alias for it.")
+        case .changeInText(let wording, .formatting):
+            String(localized: "“\(wording)” can't be replaced, because bold or other formatting starts or ends inside it. Remove that formatting, or change the words.")
+        case .changeInText(let wording, .link):
+            String(localized: "“\(wording)” can't be replaced, because a link starts or ends inside it. Remove the link, or change the words.")
+        case .changeInText(let wording, .footnoteLabel):
+            String(localized: "“\(wording)” is in a footnote label, where mdoc can't replace it. Rename the footnote.")
+        case .changeInText(let wording, .runsOn):
+            String(localized: "“\(wording)” can't be replaced, because a letter or digit comes right after it. Put a space after it.")
+        case .changeInText(let wording, .other):
+            String(localized: "“\(wording)” is a name mdoc knows. Mark it by hand, or change it in the text.")
         case .excludedFromAI:
             String(localized: "This document is set to stay out of AI apps. Only mdoc on a computer changes that.")
         case .failed:
@@ -160,7 +188,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .notScanned, .notChecked, .changedSinceReview: findsNames ? .findNames : nil
         case .namesWrittenOut: .review
         case .namesNotChecked: .namesChecked
-        case .notRead, .excludedFromAI, .failed, .partlyHidden, .aliasIsAName: nil
+        case .notRead, .excludedFromAI, .failed, .partlyHidden, .aliasIsAName, .changeInText: nil
         }
     }
 

@@ -141,9 +141,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.window.title.notices_open.set(false);
-        self.settings.update(cx, |panel, cx| {
-            panel.show_category(crate::settings::Category::Vault, window, cx)
-        });
+        self.show_settings_category(crate::settings::Category::Vault, window, cx);
         self.show_recovery_key(cx);
     }
 

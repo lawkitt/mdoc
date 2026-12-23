@@ -1,3 +1,0 @@
-# Found #2013, which 2912000087 and three more show: with the Vault's
-# numbers its Forgets pick other names.
-(3205000027, &[op(Mark, 1, 0, true), op(Mark, 2, 2, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(MoveNew, 2, 0, true), op(DeleteProject, 2, 0, true), op(Mark, 2, 5, true), op(MoveNew, 2, 0, true), op(Save, 2, 0, true), op(Forget, 2, 7, true), op(Forget, 2, 6, true), op(MoveNew, 0, 0, true), op(MoveNew, 2, 0, true), op(Move, 2, 0, true), op(Merge, 2, 8, true), op(Move, 2, 2, true), ])

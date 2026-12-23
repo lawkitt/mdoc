@@ -11,8 +11,9 @@ This file has the table and the door. The rest of the spec:
 - [names-saved.md](names-saved.md): what a document stores;
 - [names-replies.md](names-replies.md): what a reply stores;
 - [names-moves.md](names-moves.md): a move, `admit` and the move's Undo;
-- [names-commit.md](names-commit.md): its commit, reads of one moment,
-  and a review begun before the Vault.
+- [names-commit.md](names-commit.md): its commit, reads of one moment
+  and a review begun before the Vault;
+- [names-wordings.md](names-wordings.md): whose a wording is.
 
 A *name* is [CONTEXT.md](../../CONTEXT.md)'s Identity.
 
@@ -22,11 +23,10 @@ The types are `NamesTable`, `Name` and `Wording` in
 `crates/mdoc-pii/src/names/table.rs`, and `Owner` in
 `crates/mdoc-vault/src/names.rs`.
 
-- A table is a record of its own, sealed at `names/<owner id>.enc` under
-  a new `ObjectKind::Names`, outside the manifest, so a name action does
+- A table is a record of its own, sealed at `names/<owner id>.enc`,
+  outside the manifest, so a name action does
   not bump the revision an open Unfiled document saves against
   (Decision 45). Deleting its Project or Document removes it.
-  `Project.mapping` and `Document.mapping` go.
 - A missing names record is an empty table; one that does not open is
   `VaultError::Damaged`, never empty.
 - Only the door and `admit` ([names-moves.md](names-moves.md)) change a
@@ -47,8 +47,6 @@ The types are `NamesTable`, `Name` and `Wording` in
   its occurrences show that name's alias. A forgotten name shows as
   itself whatever its link: nothing of it is sent or restored under a
   live name's alias.
-- A group's *primary wording*, which a reply restores, is in
-  [names-replies.md](names-replies.md).
 - A *reserved* alias is one only mdoc gives: a generated alias, or a
   Personal document's ([ADR 0129](../adr/0129-personal-documents-restore-only-aliases.md)),
   any word, `_P` and a number (`SURNAME_P1`); alone or inside a longer
@@ -68,10 +66,7 @@ The types are `NamesTable`, `Name` and `Wording` in
   whole Vault, so no two names of a Vault get one alias, and a move, a filing
   or a Project's delete renumbers none. A new Project's first person may be
   `PERSON_47`.
-- `n` is the first number above the last given whose alias no name of the
-  table holds or held and the text does not hold. No number is given twice.
-- A device gives numbers of its own block of `BLOCK`, a million of each
-  category. A Vault has one device today, whose block is the first.
+- No number is given twice. Each device has a block of its own.
 - `device.enc` holds the device's id and its counters. It is read and written
   under `.lock`, before what uses a number. A scan keeps the numbers
   it may need in one write and hands back the rest; a crash leaves a gap.
@@ -90,68 +85,29 @@ The trait `Names` and its types are in `crates/mdoc-pii/src/names.rs`.
 `Vault::names_of` answers a review, each action also checking that its
 document is still the owner's ([names-commit.md](names-commit.md)).
 
-- `Vault::reply_names` and `ReplyHandle::names_table` are in
-  [names-commit.md](names-commit.md).
-- `mdoc-pii` owns the door's types and trait; `mdoc-vault` owns the table,
-  `VaultNames` and `admit`; the reference model and the names list's
-  stand-in implement `Names`.
-- A review holds an `Arc<dyn Names>` and no list of names: every alias,
-  category, wording and link it shows is read through it, and its indexes
-  are built from it. Its identity is a handle on one name of the door.
-- A review refuses a merge of two categories too (Decision 48); Same as
-  for one mention stays allowed.
-- `name` answers for a forgotten name too, with no wording; `alias_holder`
-  answers for earlier aliases; `next_alias` previews and gives nothing.
-- With its block spent, `next_alias` is `None` and giving a number is
-  `NoAlias`.
-- `name_wordings`, one ask each, in order, in one transaction:
-  - no name of that category that is not forgotten holds the wording as
-    text: a new name with a generated alias;
-  - one name the user chose the wording for
-    ([names-wordings.md](names-wordings.md)): that one;
-  - the holders show as one name: the group's root when it holds the
-    wording, else the group's earliest holder (Decisions 24, 46);
-  - otherwise, two holders that are apart, `Several` (Decision 46), and
-    no name is made for that ask: the mention stays a proposal under no
-    name until the user picks one or New alias. The other asks of the
-    call are named as usual.
+- A review keeps no list of names: every alias, category, wording and link
+  it shows is read through the door.
+- The door refuses a merge of two names of different categories, and so
+  does a review (Decision 48); Same as for one mention stays allowed.
+- Two names that show apart and hold one wording are a duplicate
+  (Decision 25): the names list marks each, and only the user merges them.
+- `name_wordings` makes no name for a wording that two names showing apart
+  hold (`Several`, Decision 46), unless the user chose one of them for it
+  ([names-wordings.md](names-wordings.md)): the mention stays a proposal
+  under no name until the user picks one or New alias.
 - An occurrence whose mark Undo took back is not asked: its name comes
   back ([names-actions.md](names-actions.md), Undo; Decision 71).
 - The review, not the table, decides that a wording is a form of a known
-  name, and says so with `add_wording`: it gives the id the name holds it
-  under, else adds it.
-- `new_name` always makes one name, in one transaction, holding
-  `wordings`: New alias for some occurrences, a homonym.
-  With `alias` it takes that alias as `rename` would, refused the same
-  way, and no generated one is spent: today's split under a custom alias
-  (`Mapping::Scoped`). With no wording it is `NoWording`.
-- `rename`: `InvalidAlias` unless `valid_replacement`; `GeneratedAlias`
-  for a reserved alias that the name never held (decision 6 of #1955).
-  The name's own alias changes nothing; its own earlier alias is taken
-  back; another name's alias, current or earlier, is `AliasHeld`
-  (Decision 27). The old alias joins `earlier`. Undo and Redo put back
-  the step's alias, reserved or not. An alias taken back that parses as generated is not
-  `custom`, but Undo and Redo restore the step's (Decision 86).
-- `set_category` is an action, with its opposite (Decision 47). It
-  changes the name `name` shows as and every name whose links pass
-  through that one, as Forget does (Decision 16), so a group's live names
-  share one category; its opposite carries the whole group back
-  (Decision 72).
-- Members already forgotten stay (Decision 83).
-- Each changed name with a generated alias takes its current or latest
-  earlier generated alias of that category (the one it showed last;
-  Decisions 87, 88), else a new one; a custom alias stays.
-- `merge`: `Merged` unless `name` shows as itself, `SameGroup` when `into`
-  shows as `name`, `Forgotten` for either, and `OtherCategory` when the
-  two differ in category: the user changes its category first
-  (Decision 48). It sets the link and nothing else (Decision 15).
-- `unmerge` clears the link of `name`; names merged into it stay with it.
+  name.
+- `rename` takes back an earlier alias of the name's own, never one of
+  another name's, nor a reserved one the name never held (decision 6 of
+  #1955).
+- A group's live names share one category, so `set_category` changes the
+  whole group and its Undo carries the whole group back (Decisions 47, 72).
 - `forget` removes every wording of `name` and of each name whose links
   pass through it (Decision 16) and marks them forgotten; ids, aliases and
   links stay. A name merged into another and forgotten alone then shows its
   own alias, not the group's.
-- Every other action on a forgotten name is `Forgotten`: none adds a
-  wording, renames it or moves its link.
 - A name only proposed when it is forgotten stays proposed
   ([names-wordings.md](names-wordings.md#a-find-still-to-decide)).
 - Every action takes the name given, linked or not. The names list's row
@@ -162,7 +118,3 @@ document is still the owner's ([names-commit.md](names-commit.md)).
   document's marks, by id, and change no table. Not a name leaves the
   table alone: marking the wording again finds the same name, and in
   other documents it stays that name's (Decision 49).
-- `undo` and `redo` of a `NameStep` are in
-  [names-actions.md](names-actions.md).
-- Two names that show apart and hold one wording are a duplicate
-  (Decision 25): computed from `names()`.

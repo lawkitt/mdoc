@@ -46,10 +46,11 @@ pub(super) fn scenes(
         let region = view.read(cx).toolbar_region.clone();
         window.focus(&region, cx);
     })?;
-    d.key("tab")?;
+    d.key("tab")?; // Outline beside the title
+    d.key("tab")?; // the open panel's toggle
     let toggle = d.change(|_, window, cx| {
         assert!(view.read(cx).replacements_open());
-        window.focused(cx).expect("first toolbar control")
+        window.focused(cx).expect("panel toggle")
     })?;
     d.focus_pair("toggle-on", toggle)?;
     let sidebar = d.change(|w, _, cx| {
@@ -296,6 +297,9 @@ fn undo_to(d: &mut Driver, view: &Entity<DocumentView>, before: u64) -> Result<(
 /// The keys in the Names list: on a place, then on the first name.
 fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     let before = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    // Go to Names from Focus, with the Inspector already wanted.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    d.settle()?;
     for (scene, key) in [
         ("names-keys-place", None),
         ("names-keys", Some("secondary-up")),

@@ -33,7 +33,7 @@ impl ReviewText {
         };
         self.step(step, |document, _| {
             document.commit_plans(&planned.plans, None)?;
-            document.refresh();
+            document.replaced();
             Ok(())
         })?;
         Ok((planned.after, planned.proposals))

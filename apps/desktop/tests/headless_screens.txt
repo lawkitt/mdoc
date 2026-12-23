@@ -4,6 +4,7 @@ home-local-note
 document
 navigation-disabled
 navigation-enabled
+outline-empty
 navigation-middle
 document-menu
 more-menu
@@ -53,6 +54,8 @@ copy-refused-find-names
 copy-refused-known-name
 copy-refused-changed
 copy-refused-not-reviewed
+copy-refused-formatting
+copy-refused-footnote
 copy-refused-excluded
 copy-refused-checking
 decision-history
@@ -157,9 +160,13 @@ shelf-empty
 shelf-locked
 narrow-sidebar-names
 sidebar-wide
+outline-narrow-de
 narrow-minimum
 narrow-minimum-sidebar
-sidebar-hidden
+sidebar-compact
+sidebar-temporary
+sidebar-compact-short
+sidebar-projects-short
 home-strip
 language-home-ru
 language-home-zh-Hans
@@ -252,6 +259,7 @@ focus-original
 compare-menu
 compare-original
 compare-for-ai
+outline-over-comparison
 compare-waits
 compare-waits-panel
 compare-names

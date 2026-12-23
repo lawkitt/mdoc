@@ -121,14 +121,6 @@ pub enum ManifestCheck {
     Stale,
 }
 
-/// What a save did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Saved {
-    Written,
-    /// This handle already wrote a newer revision, or deleted the object.
-    Skipped,
-}
-
 pub struct Vault {
     root: PathBuf,
     pub(crate) access: Access,
@@ -506,12 +498,6 @@ impl Vault {
         self.update(id, change)
     }
 
-    /// Save `project` unless this handle wrote, or its file holds, a newer
-    /// revision.
-    pub fn save_project(&self, project: &Project) -> Result<Saved, VaultError> {
-        self.save(project)
-    }
-
     /// A new Document, Unfiled or in an existing Project.
     pub fn create_document(&self, new: NewDocument) -> Result<Document, VaultError> {
         let lock = self.write_lock()?;
@@ -696,14 +682,8 @@ impl Vault {
         self.update(id, |document: &mut Document| document.notes = notes)
     }
 
-    /// Save `document` unless this handle wrote, or its file holds, a newer
-    /// revision. Its Project stays as stored.
-    pub fn save_document(&self, document: &Document) -> Result<Saved, VaultError> {
-        self.save(document)
-    }
-
     /// Delete the Document, everything in its folder and the AI Replies
-    /// saved for it. Later saves of it by this handle are skipped.
+    /// saved for it. Later writes of it are refused.
     pub fn delete_document(&self, id: &str) -> Result<(), VaultError> {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
@@ -911,21 +891,6 @@ impl Vault {
         Ok(lists)
     }
 
-    /// Save `lists` unless this handle wrote, or the file holds, a newer
-    /// revision.
-    pub fn save_user_lists(&self, lists: &UserLists) -> Result<Saved, VaultError> {
-        let lock = self.write_lock()?;
-        let last = match self.state().written.get(USER_LISTS_ID).copied() {
-            Some(Last::Revision(last)) => last,
-            _ => 0,
-        };
-        if last > lists.revision || self.user_lists()?.revision > lists.revision {
-            return Ok(Saved::Skipped);
-        }
-        self.write_user_lists(&lock, lists)?;
-        Ok(Saved::Written)
-    }
-
     fn write_user_lists(&self, _lock: &WriteLock<'_>, lists: &UserLists) -> Result<(), VaultError> {
         let json = serde_json::to_vec(lists).map_err(io::Error::from)?;
         let path = self.user_lists_path();
@@ -973,30 +938,6 @@ impl Vault {
         };
         Ok((stored.revision().max(last).checked_add(1))
             .ok_or_else(|| io::Error::other("A Vault revision overflowed"))?)
-    }
-
-    fn save<R: Record>(&self, record: &R) -> Result<Saved, VaultError> {
-        let id = record.id();
-        if !is_id(id) {
-            return Err(VaultError::InvalidId);
-        }
-        let lock = self.write_lock()?;
-        let last = self.state().written.get(id).copied();
-        if (last).is_some_and(|last| match last {
-            Last::Deleted => true,
-            Last::Revision(last) => last > record.revision(),
-        }) {
-            return Ok(Saved::Skipped);
-        }
-        let stored: R = self.load_record(id)?;
-        // Another handle wrote a newer revision: the caller's copy is stale.
-        if stored.revision() > record.revision() {
-            return Ok(Saved::Skipped);
-        }
-        let mut record = record.clone();
-        record.settle(&stored, record.revision(), now());
-        self.write_record(&lock, &mut record)?;
-        Ok(Saved::Written)
     }
 
     fn load_record<R: Record>(&self, id: &str) -> Result<R, VaultError> {

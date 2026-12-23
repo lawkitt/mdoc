@@ -3,16 +3,21 @@
 //! there, and everything restores again after a move back.
 mod common;
 
-use common::{Folder, copied, copied_now, new_document, new_project, person};
+use common::{Folder, copied, copied_now, new_document, new_project, person, seed};
 use mdoc_pii::names::{NameRef, Names};
 use mdoc_pii::saved::{SavedApplied, SavedReview, SavedWording};
-use mdoc_vault::{Move, NewReply, Owner, ReplyOwner, Vault};
+use mdoc_vault::{Move, NewReply, Owner, ProjectDocuments, ReplyOwner, Vault};
 
 /// "PERSON_1 signed.", PERSON_1 replaced as Anna Petrova, in Project
 /// `project`.
 fn letter(vault: &Vault, project: &str, anna: &NameRef) -> String {
     let new = new_document(Some(project), "Letter", "PERSON_1 signed.");
     let id = vault.create_document(new).unwrap().id;
+    replace(vault, &id, anna);
+    id
+}
+
+fn replace(vault: &Vault, id: &str, anna: &NameRef) {
     let applied = vec![SavedApplied {
         form_of: None,
         id: 1,
@@ -24,8 +29,7 @@ fn letter(vault: &Vault, project: &str, anna: &NameRef) -> String {
         applied,
         ..Default::default()
     };
-    (vault.update_document(&id, |d| d.review = Some(review))).unwrap();
-    id
+    (vault.update_document(id, |d| d.review = Some(review))).unwrap();
 }
 
 /// A reply to a hand copy of `document`.
@@ -149,6 +153,46 @@ fn a_move_to_a_project_that_forgot_a_name_asks_and_a_move_back_restores_it() {
             vault.document(&of.letter).unwrap().markdown,
             before.1.markdown
         );
+    }
+}
+
+/// What Forget's question says (#2063): it reaches the Project's own names.
+/// A letter that came from Unfiled or another Project restores the name
+/// again once it is back there, by a move or its Project's delete.
+#[test]
+fn a_letter_back_where_it_came_from_restores_a_name_its_project_forgot() {
+    for (unfiled, deleted) in [(true, false), (true, true), (false, false)] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let anna = [person("PERSON_1", &["Anna Petrova"])];
+        let home = (!unfiled).then(|| new_project(&vault, "Home", &anna).id);
+        let new = new_document(home.as_deref(), "Letter", "PERSON_1 signed.");
+        let letter = vault.create_document(new).unwrap().id;
+        let own = Owner::Document(letter.clone());
+        if unfiled {
+            seed(&vault, &own, &anna);
+        }
+        let owner = home.clone().map_or(own, Owner::Project);
+        let name = vault.names(&owner).unwrap().names()[0].clone();
+        let anna = NameRef {
+            wording: name.wordings[0].0.clone(),
+            name: name.id,
+        };
+        replace(&vault, &letter, &anna);
+        let reply = reply(&vault, &letter);
+        let there = new_project(&vault, "Lease", &[]).id;
+        done(vault.move_document(&letter, Some(&there), &[]).unwrap());
+        let names = vault.names(&Owner::Project(there.clone())).unwrap();
+        names.forget(&anna.name).unwrap();
+        assert_eq!(restored(&vault, &reply), "PERSON_1 agrees.");
+
+        if deleted {
+            (vault.delete_project(&there, ProjectDocuments::MoveToUnfiled)).unwrap();
+        } else {
+            done(vault.move_document(&letter, home.as_deref(), &[]).unwrap());
+        }
+        assert_eq!(restored(&vault, &reply), "Anna Petrova agrees.");
+        assert_eq!(occurrence(&vault, &letter).as_deref(), Some("Anna Petrova"));
     }
 }
 

@@ -9,6 +9,7 @@ use super::refusal::Step;
 use crate::i18n::{localized, phrase, t};
 use crate::shelf::Readiness;
 use mdoc_pii::Category;
+use mdoc_session::leaving::InTextCause;
 use mdoc_store::settings;
 use std::fmt::Display;
 
@@ -398,6 +399,7 @@ pub(super) fn mapping_refused(error: mdoc_session::review::MappingError) -> Stri
     use mdoc_session::review::MappingError as E;
     match error {
         E::EntityGone => ENTITY_NO_LONGER_AVAILABLE.into(),
+        E::OnlyAsked => mdoc_session::review::ONLY_ASKED.into(),
         E::IdentityGone => IDENTITY_NO_LONGER_AVAILABLE.into(),
         E::CandidateChanged => CANDIDATE_CHANGED.into(),
         E::ReplacementChanged => REPLACEMENT_CHANGED.into(),
@@ -636,7 +638,7 @@ pub(crate) fn reason(
 }
 
 pub(super) const EXCLUDED_FROM_AI: &str = "This document is excluded from AI.";
-/// Copy for AI withheld because its handoff could not be recorded (#1776).
+/// Copy for AI withheld because its exit could not be recorded (#1776).
 pub(super) const HANDOFF_UNRECORDED: &str =
     "mdoc could not save a record of this copy, so nothing was copied. Try again.";
 pub(super) const NO_NAMES_REPLACED: &str = "No names in this document are replaced.";
@@ -663,6 +665,32 @@ pub(super) fn alias_is_a_name(alias: &str) -> String {
         "The alias “{alias}” is also a name mdoc knows. Choose another alias for it.",
         &[("alias", &alias)],
     )
+}
+
+/// Copy for AI refused for `wording`, a known name where no alias can stand,
+/// and what to change in the text (#2024).
+pub(super) fn change_in_text(wording: &str, cause: InTextCause) -> String {
+    let key = match cause {
+        InTextCause::Formatting => {
+            "“{wording}” can't be replaced, because bold or other formatting starts or ends \
+             inside it. Remove that formatting, or change the words."
+        }
+        InTextCause::Link => {
+            "“{wording}” can't be replaced, because a link starts or ends inside it. Remove \
+             the link, or change the words."
+        }
+        InTextCause::FootnoteLabel => {
+            "“{wording}” is in a footnote label, where mdoc can't replace it. Rename the footnote."
+        }
+        InTextCause::RunsOn => {
+            "“{wording}” can't be replaced, because a letter or digit comes right after it. Put a \
+             space after it."
+        }
+        InTextCause::Other => {
+            "“{wording}” is a name mdoc knows. Mark it by hand, or change it in the text."
+        }
+    };
+    phrase(key, &[("wording", &wording)])
 }
 
 /// A selection's copy that replaces its proposals first.

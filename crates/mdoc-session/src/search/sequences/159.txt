@@ -1,3 +1,0 @@
-# Two members rename two names to one custom alias: their door
-# refuses the second (#1621; rollup #1630, finding 1).
-(159, &[op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Rename, 1, 4, true), op(Rename, 0, 1, true), ])

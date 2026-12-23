@@ -35,7 +35,7 @@ impl Workspace {
             }
             return;
         }
-        // What it shows until then reads by the document's latest handoffs.
+        // What it shows until then reads by the document's latest exit records.
         if let (Some(view), Some(vault)) = (self.tab_view(tab), self.vault.vault().cloned()) {
             self.read_box_votes(&view, &vault, cx);
         }
@@ -307,7 +307,10 @@ impl Workspace {
             }),
             Err(VaultError::NotFound { .. }) => self.reply_gone(view, &saved, cx),
             // Its next save says why.
-            Err(_) => {}
+            Err(_) => view.update(cx, |view, cx| {
+                view.reply.unread();
+                cx.notify();
+            }),
         }
     }
 

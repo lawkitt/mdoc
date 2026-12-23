@@ -125,11 +125,12 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_fingerprint: Option<String>,
     /// The review as it stood at the last save (#1091 Decision 16), so a
-    /// reopened Document needs no rescan; `None` until it has one. Format
-    /// 3: positions and references to its owner's table, no alias or
-    /// wording text (#1527 Decision 33). Its ranges are in `markdown` as
-    /// saved with it: restore it only over that text and that table
-    /// (`mdoc_pii::Review::restore_names`). A move clears it.
+    /// reopened Document needs no rescan; `None` until it has one. Format 3:
+    /// positions and references to its owner's table, no alias or wording text
+    /// (#1527 Decision 33). Its ranges are in `markdown` as saved with it:
+    /// restore it only over that text and that table
+    /// (`mdoc_pii::Review::restore_names`). A move rewrites it for the table
+    /// it joins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<SavedReview>,
     /// The Source Original kept in `original.enc`; `None` for a pasted or
@@ -138,8 +139,7 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<Original>,
     /// What its review counted at the last save, so lists show it without
-    /// opening it; `None` until a save says. A move clears it with the
-    /// review.
+    /// opening it; `None` until a save says. A move clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counts: Option<ReviewCounts>,
     /// The user's private notes (#1091 Decision 3), as typed; empty: none.
@@ -466,22 +466,6 @@ impl NameToken {
     }
 }
 
-impl Reply {
-    /// Each id it is bound to, once, in order: its tokens' names.
-    pub fn bound_ids(&self) -> Vec<&str> {
-        let ids: Vec<&str> = (self.tokens.iter())
-            .filter_map(|token| token.name.as_deref())
-            .collect();
-        let mut once: Vec<&str> = Vec::with_capacity(ids.len());
-        for id in ids {
-            if !once.contains(&id) {
-                once.push(id);
-            }
-        }
-        once
-    }
-}
-
 /// What a new AI Reply starts with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewReply {
@@ -554,7 +538,7 @@ impl ExitRecord {
     }
 }
 
-/// An alias a handoff carried and the name it read in the table it left
+/// An alias an exit carried and the name it read in the table it left
 /// from; `None`: no one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HandedAlias {

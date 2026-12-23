@@ -2,8 +2,8 @@ import UIKit
 import XCTest
 @testable import mdoc
 
-/// Ask AI (#1164 decision 11): what it hands the share sheet, when it
-/// refuses, and that the AI connector preview starts off.
+/// Ask AI (#1164 decision 11): what it hands the share sheet, and
+/// when it refuses.
 @MainActor
 final class AskAITests: XCTestCase {
 
@@ -57,15 +57,5 @@ final class AskAITests: XCTestCase {
         model.appLeft()
         model.appReturned()
         XCTAssertFalse(model.showsReplyBanner)
-    }
-
-    /// Settings › AI connector (preview) is off until turned on, and kept.
-    func testThePreviewIsOffByDefault() {
-        let preferences = Fixture.preferences()
-        XCTAssertFalse(preferences.aiConnectorPreview)
-        preferences.aiConnectorPreview = true
-        XCTAssertTrue(preferences.aiConnectorPreview)
-        preferences.reset()
-        XCTAssertFalse(preferences.aiConnectorPreview)
     }
 }

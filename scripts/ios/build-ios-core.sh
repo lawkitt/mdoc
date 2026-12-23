@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/ios/build-ios-core.sh
+# Usage: scripts/ios/build-ios-core.sh [--fetch]
 # Builds the mobile core (crates/mdoc-ffi) for iOS devices and the Simulator
 # and assembles what an iOS app links:
 #   target/ios/MdocCore.xcframework  the core with ONNX Runtime linked in
@@ -32,8 +32,7 @@ targets=(aarch64-apple-ios aarch64-apple-ios-sim)
 rustup target add "${targets[@]}"
 out=target/ios
 deps=$out/deps
-rm -rf "$out/MdocCore.xcframework" "$out/pdfium.xcframework" "$out/swift" "$out/stage"
-mkdir -p "$deps" "$out/swift" "$out/stage"
+mkdir -p "$deps"
 
 # fetch <url> <sha256> <file>: downloads unless a verified copy is there.
 fetch() {
@@ -45,6 +44,17 @@ fetch() {
 }
 
 fetch "$ort_url" "$ort_sha" "$deps/onnxruntime.zip"
+device=pdfium-ios-device-arm64.tgz
+simulator=pdfium-ios-simulator-arm64.tgz
+fetch "$pdfium_base/$device" "$pdfium_device_sha" "$deps/$device"
+fetch "$pdfium_base/$simulator" "$pdfium_simulator_sha" "$deps/$simulator"
+# The Mac fallback retries acquisition separately from compilation.
+if [ "${1:-}" = --fetch ]; then
+  exec cargo fetch --locked --target aarch64-apple-darwin "${targets[@]/#/--target=}"
+fi
+
+rm -rf "$out/MdocCore.xcframework" "$out/pdfium.xcframework" "$out/swift" "$out/stage"
+mkdir -p "$out/swift" "$out/stage"
 rm -rf "$deps/onnxruntime" && mkdir "$deps/onnxruntime"
 unzip -q "$deps/onnxruntime.zip" -d "$deps/onnxruntime"
 ort=$deps/onnxruntime/onnxruntime.xcframework
@@ -53,7 +63,7 @@ ort=$deps/onnxruntime/onnxruntime.xcframework
 # other's compiling.
 cargo build --locked --profile mobile -p mdoc-ffi --lib "${targets[@]/#/--target=}"
 
-# slice <rust-target> <ort-slice> <pdfium-archive> <pdfium-sha>
+# slice <rust-target> <ort-slice> <pdfium-archive>
 slice() {
   local target=$1 stage=$out/stage/$1
   mkdir -p "$stage/lib" "$stage/pdfium.framework"
@@ -63,7 +73,6 @@ slice() {
   libtool -static -no_warning_for_no_symbols -o "$stage/lib/libMdocCore.a" \
     "target/$target/mobile/libmdoc_ffi.a" "$stage/onnxruntime.a"
 
-  fetch "$pdfium_base/$3" "$4" "$deps/$3"
   rm -rf "$stage/pdfium" && mkdir "$stage/pdfium"
   tar -xzf "$deps/$3" -C "$stage/pdfium"
   cp "$stage/pdfium/lib/libpdfium.dylib" "$stage/pdfium.framework/pdfium"
@@ -121,8 +130,8 @@ PLIST
 PLIST
 }
 
-slice aarch64-apple-ios ios-arm64 pdfium-ios-device-arm64.tgz "$pdfium_device_sha"
-slice aarch64-apple-ios-sim ios-arm64_x86_64-simulator pdfium-ios-simulator-arm64.tgz "$pdfium_simulator_sha"
+slice aarch64-apple-ios ios-arm64 "$device"
+slice aarch64-apple-ios-sim ios-arm64_x86_64-simulator "$simulator"
 
 # Swift bindings from the library's UniFFI metadata.
 cargo run --locked -p mdoc-ffi --features bindgen --bin uniffi-bindgen -- \

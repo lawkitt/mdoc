@@ -143,7 +143,7 @@ impl Workspace {
                             return;
                         }
                     }
-                    this.forgot_project_name(&id, &identity, cx);
+                    this.forgot_project_name(&identity);
                     if let Some(page) = this.project_ui.page.as_ref().filter(|page| page.id == id) {
                         window.focus(&page.add.read(cx).focus_handle(cx), cx);
                     }
@@ -231,9 +231,7 @@ impl Workspace {
         {
             self.project_lists_changed(id, &lists, cx);
         }
-        // A reply on show restores with the names as they are now.
-        self.refresh_reply_page(cx);
-        cx.notify();
+        self.project_names_changed(id, cx);
         Forgot::Done
     }
 
@@ -287,6 +285,7 @@ impl Workspace {
             controls: RefCell::new(HashMap::new()),
             grid_width: Default::default(),
             renaming: None,
+            renaming_from: String::new(),
             refusal: None,
             _filter_changes: changes,
         };

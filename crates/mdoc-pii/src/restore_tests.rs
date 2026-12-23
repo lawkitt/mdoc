@@ -1295,3 +1295,129 @@ fn a_forgotten_word_alias_hides_no_live_name() {
     let map = RestoreMap::from_names(vec![anna, carl]);
     assert_eq!(map.known_names("Anna signed."), 1);
 }
+
+/// The review of #2076: an accent is its letter's however it is written, and
+/// a web or email address is found by every spelling of it, never by one
+/// without a mark of its own.
+#[test]
+fn a_known_name_is_found_however_its_characters_are_written() {
+    use Category::{Email, Person, Url};
+    let page = "https://x.invalid/profile/ann_";
+    for (category, known, text, found) in [
+        (Person, "José García", "Jose&#769; García paid.", 1),
+        (Person, "José García", "Jos&#101;\u{301} García paid.", 1),
+        (Url, page, "See https://x.invalid/profile/&#97;nn_ now.", 1),
+        (
+            Url,
+            page,
+            "See https://x.invalid/pro\u{ad}file/ann_ now.",
+            1,
+        ),
+        (Url, page, "See https://x.invalid/profile/ann now.", 0),
+        (
+            Url,
+            "https://x.invalid/?a=1&b=2",
+            "https://x.invalid/?a=1&amp;b=2",
+            1,
+        ),
+        (
+            Email,
+            "ann.lee@\nx.invalid",
+            "Write ann.lee@x.invalid now.",
+            1,
+        ),
+        (
+            Email,
+            "ann.lee@x.invalid",
+            "Write ann.lee@\nx.invalid now.",
+            1,
+        ),
+        (
+            Email,
+            "ann\u{200b}.lee@x.invalid",
+            "To ann.lee@x.invalid.",
+            1,
+        ),
+    ] {
+        let name = crate::tests::view("N_1", category, &[known]);
+        let map = RestoreMap::from_names(vec![name]);
+        assert_eq!(map.known_names(text), found, "{known:?} in {text:?}");
+        assert_eq!(map.unmarked_places(text, &[], &[]).len(), found, "{text:?}");
+    }
+}
+
+/// The clipboard never holds an alias a reply reads as another: a name right
+/// before a digit or letter stays as written, and the check refuses it.
+#[test]
+fn the_clipboard_writes_no_alias_that_runs_on() {
+    let name = crate::tests::view("ORG_1", Category::Organization, &["Elm Row LLP"]);
+    let map = RestoreMap::from_names(vec![name]);
+    for (text, hidden) in [
+        ("Elm *Row LLP*1 paid.", "Elm *Row LLP*1 paid."),
+        ("Elm *Row LLP*s paid.", "Elm *Row LLP*s paid."),
+        ("Elm *Row LLP* 1 paid.", "ORG_1 1 paid."),
+        ("Elm *Row LLP*¹ paid.", "ORG_1¹ paid."),
+    ] {
+        let (replaced, at) = map.pseudonymized(text);
+        assert_eq!(replaced, hidden);
+        let marks = Marks {
+            replaced: (at.iter())
+                .map(|(range, wording, _)| (range.clone(), wording.as_str()))
+                .collect(),
+            excused: Vec::new(),
+        };
+        let left = usize::from(text == hidden);
+        assert_eq!(unmarked(&replaced, &map, &marks), left, "{text:?}");
+    }
+}
+
+/// An alias's edge ends the word beside it, on either side and whatever kind
+/// of name stands there: the "*" that ended "LLP" went with "*Ann* Lee".
+#[test]
+fn a_name_right_beside_an_alias_is_counted() {
+    let view = crate::tests::view;
+    let map = RestoreMap::from_names(vec![
+        view("ORG_1", Category::Organization, &["Elm Row LLP"]),
+        view("ORG_2", Category::Organization, &["Вяз"]),
+        view("PERSON_1", Category::Person, &["Ann Lee"]),
+        view("PERSON_2", Category::Person, &["Bob Penrow"]),
+        view("EMAIL_1", Category::Email, &["bob@elm.invalid"]),
+        view(
+            "ADDRESS_1",
+            Category::Address,
+            &["12 Harbour Street, Leeds"],
+        ),
+        view("URL_1", Category::Url, &["https://elm.invalid/_a_b"]),
+    ]);
+    for (text, original, left) in [
+        ("Elm Row LLPPERSON_1 paid.", "*Ann* Lee", 1),
+        ("ELM ROW LLPPERSON_1 paid.", "*Ann* Lee", 1),
+        ("PERSON_1Вяз paid.", "Ann *Lee*", 1),
+        ("Ms PenrowPERSON_1 paid.", "*Ann* Lee", 1),
+        ("Write bob@elm.invalidPERSON_1.", "*Ann* Lee", 1),
+        // Its "_" are its own: only an address as written has them.
+        ("See https://elm.invalid/_a_bPERSON_1.", "*Ann* Lee", 1),
+        // Only where it touches the alias.
+        ("Elm Row LLPs met PERSON_1.", "Ann Lee", 0),
+        ("Вязы PERSON_1 paid.", "Ann Lee", 0),
+    ] {
+        let at = text.find("PERSON_1").unwrap();
+        let marks = Marks {
+            replaced: vec![(at..at + "PERSON_1".len(), original)],
+            excused: Vec::new(),
+        };
+        assert_eq!(unmarked(text, &map, &marks), left, "{text:?}");
+    }
+    // One replaced in part right beside another alias, by a name still known
+    // or a forgotten one.
+    let text = "12 Harbour Street, ADDRESS_2PERSON_1 paid.";
+    let (address, person) = (text.find("ADDRESS_2"), text.find("PERSON_1"));
+    let (address, person) = (address.unwrap(), person.unwrap());
+    for part in ["Leeds", ""] {
+        let marks = Marks {
+            replaced: vec![(address..person, part), (person..person + 8, "Ann Lee")],
+            excused: Vec::new(),
+        };
+        assert_eq!(unmarked(text, &map, &marks), 1, "{part:?}");
+    }
+}

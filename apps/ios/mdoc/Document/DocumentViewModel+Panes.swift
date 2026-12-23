@@ -67,7 +67,7 @@ extension DocumentViewModel {
         guard pane == .reply, snapshot.reply != nil, !isEditing else { return false }
         switch primaryAction {
         case .handOff: return true
-        case .replaceAll: return replyCoversText
+        case .replaceAll, .review: return replyCoversText
         default: return false
         }
     }

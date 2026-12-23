@@ -46,7 +46,7 @@ impl ShelfRows {
     }
 
     /// Row `index`, if listed ready, checked again as its text is about to
-    /// leave: the Vault's outbound check runs now and records the handoff
+    /// leave: the Vault's outbound check runs now and records the exit
     /// (`Vault::hand_out`), and a row it refuses shows why and hands out
     /// nothing.
     fn checked_again(&mut self, index: usize, window: &mut Window, cx: &App) -> Option<String> {

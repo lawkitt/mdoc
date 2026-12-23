@@ -481,6 +481,8 @@ fn run(seed: u64, ops: &[Op]) -> Result<Reached, Failure> {
 
 /// [`run`], then `fault` before the sequence ends.
 fn run_then(seed: u64, ops: &[Op], fault: Option<Fault>) -> Result<Reached, Failure> {
+    // The search reads refusals and questions in English.
+    assert!(crate::i18n::Language::active() == Default::default());
     /// The finder is the process's: one sequence at a time where tests
     /// share one.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());

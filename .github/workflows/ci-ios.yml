@@ -11,13 +11,12 @@ name: CI iOS
 #                   Xcode and Simulator (scripts/tools.env), then the app in
 #                   the Release configuration, as an archive builds it,
 #                   unsigned and without tests.
-#   ci/ios (ui)     the UI smoke set (mdocUITests, apps/ios/ui-tests.md); the
-#                   unit part's timing test runs only with `timing` (the
-#                   nightly). A failed UI test retries once (ADR 0113): a
-#                   pass on the retry keeps the part green and is named. The
-#                   UI part warms its Simulator up first, and runs once more
-#                   when its test runner failed to start or hung before any
-#                   test (#1065, #1226), warned.
+#   ci/ios (ui)     the UI smoke set (mdocUITests, apps/ios/ui-tests.md). A
+#                   failed UI test retries once (ADR 0113): a pass on the
+#                   retry keeps the part green and is named. The UI part
+#                   warms its Simulator up first, and runs once more when its
+#                   test runner failed to start or hung before any test
+#                   (#1065, #1226), warned.
 # The merge queue calls it for a queue commit that touches the ios or core
 # area, and the nightly. The nightly runs every part; the queue runs the UI
 # part only for an iOS change (queue.yml's `parts`), so a core change's UI
@@ -39,10 +38,6 @@ on:
         description: The core job only, which saves the built core and its cargo cache on main (main-caches.yml).
         type: boolean
         default: false
-      timing:
-        description: Run the timing test too (CoreWiringTests' review tap), as the nightly does.
-        type: boolean
-        default: false
       xcode:
         description: "The Xcode pin (scripts/tools.env, ADR 0124): tests, Xcode 26 on macos-26 (the queue, branches, main's caches); builds, Xcode 27 on xcode-27 (the nightly)."
         type: string
@@ -59,10 +54,6 @@ on:
         default: ""
       build-only:
         description: The core job only.
-        type: boolean
-        default: false
-      timing:
-        description: Run the timing test too.
         type: boolean
         default: false
       xcode:
@@ -271,10 +262,6 @@ jobs:
       ui_retried: ${{ steps.failed.outputs.ui_retried }}
     env:
       PART: ${{ matrix.part }}
-      # The timing test (CoreWiringTests' review tap, in unit) skips unless
-      # set: it only measures speed, so only the nightly runs it. xcodebuild
-      # passes TEST_RUNNER_<name> to the tests as <name>.
-      TEST_RUNNER_MDOC_TIMING_TESTS: ${{ inputs.timing && '1' || '' }}
       # A failed UI test retries once (ADR 0113): the Simulator's timing
       # noise. Unit, Rust, Android and script tests never retry.
       MDOC_IOS_TEST_RETRY: ${{ matrix.part == 'ui' && '1' || '' }}

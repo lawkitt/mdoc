@@ -7,7 +7,7 @@ use common::{Folder, KEY};
 use mdoc_pii::Category;
 use mdoc_vault::{
     Fault, FaultHook, NewDelivery, NewProject, NewReply, ObjectKind, Project, ProjectDocuments,
-    ReplyOwner, Saved, UserLists, Vault, VaultError,
+    ReplyOwner, UserLists, Vault, VaultError,
 };
 use std::{
     collections::BTreeMap,
@@ -106,14 +106,7 @@ fn user_lists_are_sealed_and_survive_a_reopen() {
         copied,
         "never overwritten"
     );
-    // An older revision never overwrites a newer one.
-    let mut newer = saved.clone();
-    newer.revision = 3;
-    newer.lists.add_never("Riverside");
-    assert_eq!(vault.save_user_lists(&newer).unwrap(), Saved::Written);
-    assert_eq!(vault.save_user_lists(&saved).unwrap(), Saved::Skipped);
-    assert_eq!(folder.open().user_lists().unwrap(), newer);
-    assert_eq!(vault.update_user_lists(|_| {}).unwrap().revision, 4);
+    assert_eq!(vault.update_user_lists(|_| {}).unwrap().revision, 2);
 }
 
 // The mobile core's move.
@@ -351,7 +344,6 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them() {
     let vault = folder.open();
     let (kept_project, brief) = saved(&vault, "PERSON_1 wrote.", "Kept");
     let notes = new_document(&vault, Some(&kept_project), "Notes", "No names.");
-    let stale = vault.project(&kept_project).unwrap();
     vault
         .delete_project(&kept_project, ProjectDocuments::MoveToUnfiled)
         .unwrap();
@@ -360,7 +352,10 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them() {
         vault.project(&kept_project),
         Err(VaultError::NotFound { .. })
     ));
-    assert_eq!(vault.save_project(&stale).unwrap(), Saved::Skipped);
+    assert!(matches!(
+        vault.update_project(&kept_project, |_| {}),
+        Err(VaultError::NotFound { .. })
+    ));
     let mut both = vec![brief.clone(), notes.clone()];
     both.sort();
     assert_eq!(ids_in(&vault, None), both);

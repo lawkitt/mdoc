@@ -191,6 +191,18 @@ impl ReplyBox {
         self.reread(reply, own, kept);
     }
 
+    /// The saved reply could not be read with its owner's table: whom its
+    /// tokens name now is not known, and a name forgotten since restores no
+    /// more. The box restores none of them until it is read again.
+    pub fn unread(&mut self) {
+        if let Some(stored) = &mut self.stored
+            && stored.names.as_ref().is_none_or(|names| !names.is_empty())
+        {
+            stored.names = Some(Vec::new());
+            self.stored_at += 1;
+        }
+    }
+
     /// The votes of its document's place as the Vault holds them now.
     pub fn set_votes(&mut self, votes: Votes) {
         if self.votes != votes {

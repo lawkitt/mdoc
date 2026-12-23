@@ -1,67 +1,110 @@
-//! Library | Outline: the sidebar shows the Vault or the active document's
+//! The sidebar shows the Library or the active document's
 //! headings, chosen per document. The outline follows the caret and a row
 //! moves the text to its heading.
+use super::state::Reveal;
 use super::text;
 use crate::ui;
 use crate::workspace::Workspace;
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 
+/// A single Tab stop moves between headings without moving the caret.
+/// On re-entry it follows the caret again, including after a document switch.
+pub(in crate::workspace) struct OutlineFocus {
+    pub(in crate::workspace) target: gpui::FocusHandle,
+    cursor: Option<usize>,
+    scroll: gpui::ScrollHandle,
+}
+
+impl OutlineFocus {
+    pub(in crate::workspace) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let target = cx.focus_handle().tab_stop(true);
+        cx.on_blur(&target, window, |this, _, cx| {
+            this.outline_focus.cursor = None;
+            cx.notify();
+        })
+        .detach();
+        Self {
+            target,
+            cursor: None,
+            scroll: gpui::ScrollHandle::new(),
+        }
+    }
+}
+
 impl Workspace {
-    /// The document the outline would be of: the one shown, not Home.
-    fn outline_view(&self, cx: &gpui::App) -> Option<gpui::Entity<crate::document::DocumentView>> {
-        if self.showing_overview(cx) || self.reply_page.is_some() || self.project_ui.page.is_some()
-        {
+    pub(in crate::workspace) fn outline_view(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<gpui::Entity<crate::document::DocumentView>> {
+        if self.showing_overview(cx) || self.settings.read(cx).open || self.welcome.is_some() {
             return None;
         }
-        self.active_view().filter(|view| {
-            let view = view.read(cx);
-            !view.lifecycle.source_only() && !view.lifecycle.unavailable()
+        self.active_view()
+            .filter(|view| view.read(cx).can_outline())
+    }
+
+    pub(in crate::workspace) fn outline_shown(&self, cx: &gpui::App) -> bool {
+        self.outline_view(cx).is_some_and(|view| {
+            self.sidebar.temporary_outline() || (self.sidebar.visible() && view.read(cx).outline)
         })
     }
 
-    /// Whether the sidebar shows the outline in place of the Library.
-    pub(in crate::workspace) fn outline_shown(&self, cx: &gpui::App) -> bool {
-        self.outline_view(cx)
-            .is_some_and(|view| view.read(cx).outline)
+    pub(in crate::workspace) fn remember_outline(&self, outline: bool, cx: &mut Context<Self>) {
+        if let Some(view) = self.outline_view(cx)
+            && view.read(cx).outline != outline
+        {
+            view.update(cx, |view, cx| {
+                view.outline = outline;
+                cx.notify();
+            });
+        }
     }
 
-    /// The Library | Outline choice, while a document is shown.
-    pub(in crate::workspace) fn outline_switch(
-        &self,
+    pub(in crate::workspace) fn toggle_outline(
+        &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let view = self.outline_view(cx)?;
-        let theme = self.window.theme.get();
-        let outline = view.read(cx).outline;
-        let choose = move |shown: bool| {
-            let view = view.clone();
-            move |_: &mut Self, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
-                view.update(cx, |view, cx| {
-                    view.outline = shown;
-                    cx.notify();
-                });
+    ) {
+        if self.outline_view(cx).is_none() || self.modal_open(cx) || window.has_active_prompt() {
+            return;
+        }
+        let show = !self.outline_shown(cx);
+        self.leave_focus_for_sidebar(window, cx);
+        self.choose_sidebar(show, window, cx);
+    }
+
+    pub(super) fn leave_focus_for_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sidebar.focus() {
+            self.toggle_focus(window, cx);
+        }
+    }
+
+    /// Only a permanent panel changes the document's saved choice.
+    pub(super) fn choose_sidebar(
+        &mut self,
+        show: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sidebar.visible() {
+            if self.outline_shown(cx) != show {
+                self.remember_outline(show, cx);
+                self.checkpoint(window, cx);
             }
-        };
-        // Two quiet text tabs, not another pill.
-        Some(
-            ui::text_tabs("library-outline", text::LIBRARY_OR_OUTLINE, theme)
-                .mx_4()
-                .mb_2()
-                .child(
-                    ui::text_tab(
-                        text::LIBRARY,
-                        crate::i18n::t(text::LIBRARY),
-                        !outline,
-                        theme,
-                    )
-                    .on_click(cx.listener(choose(false))),
-                )
-                .child(
-                    ui::text_tab(text::OUTLINE, crate::i18n::t(text::OUTLINE), outline, theme)
-                        .on_click(cx.listener(choose(true))),
-                )
-                .into_any_element(),
-        )
+        } else {
+            self.remember_sidebar_return(window, cx);
+            self.sidebar.reveal(if show {
+                Reveal::Outline
+            } else {
+                Reveal::Navigation
+            });
+        }
+        if show {
+            window.focus(&self.outline_focus.target, cx);
+            cx.notify();
+        } else {
+            self.focus_library(window, cx);
+        }
     }
 
     /// The active document's headings, the one the caret is under marked.
@@ -83,55 +126,100 @@ impl Workspace {
         }
         let top = headings.iter().map(|h| h.level).min().unwrap_or(1);
         let current = headings.iter().rposition(|h| h.offset <= caret);
+        let focus = &self.outline_focus;
+        let last = headings.len().saturating_sub(1);
+        let stop = focus.cursor.or(current).unwrap_or(0).min(last);
+        let library = ui::control("outline-library", "", theme, true)
+            .aria_label(crate::i18n::t(text::BACK_TO_LIBRARY))
+            .flex()
+            .items_center()
+            .gap_2()
+            .mx_2()
+            .mb_1()
+            .child(
+                gpui::svg()
+                    .data(ui::Icon::ChevronLeft.data())
+                    .size(px(ui::tokens::ICON))
+                    .text_color(p.header_muted),
+            )
+            .child(crate::i18n::t(text::LIBRARY))
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_outline(window, cx)));
+        let panel = div().flex_1().min_h_0().flex().flex_col().child(library);
+        if headings.is_empty() {
+            let empty = crate::i18n::t(text::NO_HEADINGS);
+            return panel
+                .child(
+                    ui::focus_ring("outline-empty", theme)
+                        .track_focus(&focus.target)
+                        .key_context("UiControl")
+                        .role(gpui::Role::Label)
+                        .aria_label(empty)
+                        .mx_2()
+                        .px_2()
+                        .py_1()
+                        .text_color(p.header_muted)
+                        .child(empty),
+                )
+                .into_any_element();
+        }
         let list = div()
             .id("sidebar-outline")
             .role(gpui::Role::Tree)
-            .aria_label(crate::i18n::t(text::OUTLINE))
+            .aria_label(crate::i18n::t(crate::commands::table::OUTLINE.label))
+            .track_scroll(&focus.scroll)
+            .on_action(cx.listener(move |this, _: &ui::SidebarPrevious, _, cx| {
+                this.outline_focus.cursor = Some(stop.saturating_sub(1));
+                cx.notify();
+            }))
+            .on_action(cx.listener(move |this, _: &ui::SidebarNext, _, cx| {
+                this.outline_focus.cursor = Some((stop + 1).min(last));
+                cx.notify();
+            }))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .px_2()
-            .pb_1()
+            .py_1()
             .flex()
             .flex_col()
             .gap(px(1.));
-        if headings.is_empty() {
-            return list
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                        .text_color(p.header_muted)
-                        .child(crate::i18n::t(text::NO_HEADINGS)),
-                )
-                .into_any_element();
-        }
-        list.children(headings.into_iter().enumerate().map(|(i, heading)| {
-            let selected = current == Some(i);
-            let depth = f32::from(heading.level.saturating_sub(top));
-            // The caret lands on the title, past its hidden `## `.
-            let offset = heading.offset + usize::from(heading.level) + 1;
-            let row = ui::focus_ring(("outline-row", i), theme)
-                .role(gpui::Role::TreeItem)
-                .aria_label(heading.title.clone())
-                .key_context("UiControl")
-                .tab_index(0);
-            ui::list_row(row, selected, theme)
-                .pl(px(8. + 12. * depth))
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                .text_color(if selected || depth == 0. {
-                    p.header_fg
-                } else {
-                    p.header_muted
-                })
-                .when(selected, |v| v.font_weight(gpui::FontWeight::MEDIUM))
-                .child(div().flex_1().min_w_0().truncate().child(heading.title))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.go_to_heading(offset, window, cx)),
-                )
-        }))
-        .into_any_element()
+        panel
+            .child(
+                list.children(headings.into_iter().enumerate().map(|(i, heading)| {
+                    let selected = current == Some(i);
+                    let depth = heading.level - top;
+                    let offset = heading.offset;
+                    let row = ui::focus_ring(("outline-row", i), theme)
+                        .role(gpui::Role::TreeItem)
+                        .aria_selected(selected)
+                        .aria_level(usize::from(depth) + 1)
+                        .aria_label(heading.title.clone())
+                        .tooltip(crate::ui::style::tooltip(heading.title.clone(), theme))
+                        .key_context("UiControl OutlineRow")
+                        .when(i == stop, |row| {
+                            ui::reveal_focus(
+                                row.track_focus(&focus.target),
+                                focus.target.clone(),
+                                focus.scroll.clone(),
+                            )
+                        });
+                    ui::navigation_row(row, selected, theme)
+                        .pl(px(8. + 16. * f32::from(depth)))
+                        .text_color(if selected || depth == 0 {
+                            p.header_fg
+                        } else {
+                            p.header_muted
+                        })
+                        .child(ui::NavigationLabel(
+                            heading.title,
+                            (i == stop).then(|| focus.target.clone()),
+                        ))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.go_to_heading(offset, window, cx)
+                        }))
+                })),
+            )
+            .into_any_element()
     }
 
     /// Move the text to a heading: the editor shown, its caret there.
@@ -141,47 +229,28 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.sidebar.dismiss();
         if let Some(view) = self.active_view() {
             view.update(cx, |view, cx| {
                 if view.compare.is_some() {
                     view.close_compare(window, cx);
                 }
                 view.leave_original(window, cx);
-                view.editor
-                    .update(cx, |editor, cx| editor.reveal_offset(offset, cx));
+                view.editor.update(cx, |editor, cx| {
+                    // Both the palette and Outline have the line start. Skip
+                    // indentation, hidden ATX markers and their whitespace.
+                    let text = editor.text();
+                    if let Some(line) = text.get(offset..) {
+                        let title = line
+                            .trim_start_matches(' ')
+                            .trim_start_matches('#')
+                            .trim_start();
+                        editor.reveal_offset(text.len() - title.len(), cx);
+                    }
+                });
                 cx.notify();
             });
         }
         self.focus_active(window, cx);
-    }
-
-    /// Focus: the sidebar and the side panel step aside for the text, the
-    /// header and the reading position stay; again, they come back.
-    pub(in crate::workspace) fn toggle_focus(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let entering = !self.sidebar.focus();
-        let view = self.active_view();
-        let panel_open = view
-            .as_ref()
-            .is_some_and(|view| view.read(cx).replacements_open());
-        let closing = (entering && panel_open)
-            .then(|| view.as_ref().map(|v| v.downgrade()))
-            .flatten();
-        let closes = closing.is_some();
-        let reopen = self.sidebar.set_focus(entering, closing);
-        if let Some(view) = view.filter(|_| closes) {
-            view.update(cx, |view, cx| view.set_panel_open(false, window, cx));
-        }
-        // Ending Focus opens again only the panel it closed, unless a
-        // comparison opened meanwhile needs its room.
-        if let Some(view) = reopen.and_then(|v| v.upgrade())
-            && (view.read(cx).pair().is_none() || view.read(cx).panel_fits_pair(window))
-        {
-            view.update(cx, |view, cx| view.set_panel_open(true, window, cx));
-        }
-        cx.notify();
     }
 }

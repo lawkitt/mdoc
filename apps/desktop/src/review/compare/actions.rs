@@ -68,11 +68,12 @@ impl DocumentView {
                         },
                         _ => return,
                     };
-                    if !this.pii.mapping.open {
+                    if !this.panel_drawn() {
                         if !this.panel_fits_pair(window) {
                             return;
                         }
-                        this.pii.mapping.open_panel(window.focused(cx));
+                        this.inspector = crate::document::Inspector::Review;
+                        this.open_inspector(window, cx);
                     }
                     this.panel_select_mention(id, cx);
                 });

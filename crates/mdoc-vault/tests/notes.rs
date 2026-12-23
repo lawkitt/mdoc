@@ -59,14 +59,11 @@ fn notes_are_kept_through_saves_moves_and_a_reopen() {
     vault
         .update_document(&id, |d| d.markdown = "Anna signed twice.".into())
         .unwrap();
-    // A stale copy saved over it leaves the notes too: it is skipped.
-    let mut stale = noted.clone();
-    stale.notes = String::new();
-    stale.revision = 1;
-    assert_eq!(
-        vault.save_document(&stale).unwrap(),
-        mdoc_vault::Saved::Skipped
-    );
+    // A stale save over it leaves the notes too: it is refused.
+    let stale = vault.update_document_at(&id, None, noted.content_revision, |d| {
+        d.notes = String::new();
+    });
+    assert!(matches!(stale, Err(mdoc_vault::VaultError::Changed)));
     let memo = project(&vault, "Memo", &[]);
     vault
         .move_document(&id, Some(&memo), &[])

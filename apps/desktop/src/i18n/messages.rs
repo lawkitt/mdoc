@@ -763,6 +763,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "देखें",
             "보기",
         ],
+        "Window" => &[
+            "Окно",
+            "Ventana",
+            "Janela",
+            "Fenêtre",
+            "Fenster",
+            "窗口",
+            "ウインドウ",
+            "विंडो",
+            "윈도우",
+        ],
         "About mdoc" => &[
             "О программе mdoc",
             "Acerca de mdoc",
@@ -1224,6 +1235,39 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "サイドバーを折りたたむ",
             "साइडबार समेटें",
             "사이드바 접기",
+        ],
+        "Pin sidebar" => &[
+            "Закрепить боковую панель",
+            "Fijar barra lateral",
+            "Fixar barra lateral",
+            "Épingler la barre latérale",
+            "Seitenleiste anheften",
+            "固定侧边栏",
+            "サイドバーを固定",
+            "साइडबार पिन करें",
+            "사이드바 고정",
+        ],
+        "Reveal in Library" => &[
+            "Показать в библиотеке",
+            "Mostrar en la biblioteca",
+            "Mostrar na biblioteca",
+            "Afficher dans la bibliothèque",
+            "In der Bibliothek anzeigen",
+            "在资料库中显示",
+            "ライブラリで表示",
+            "लाइब्रेरी में दिखाएँ",
+            "라이브러리에 표시",
+        ],
+        "Appearance and Help" => &[
+            "Оформление и справка",
+            "Apariencia y ayuda",
+            "Aparência e ajuda",
+            "Apparence et aide",
+            "Erscheinungsbild und Hilfe",
+            "外观和帮助",
+            "外観とヘルプ",
+            "दिखावट और सहायता",
+            "모양 및 도움말",
         ],
         "Expand sidebar" => &[
             "Развернуть боковую панель",
@@ -1863,16 +1907,16 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "“{title}” की कार्रवाइयाँ",
             "‘{title}’ 작업",
         ],
-        "Project {name}, {documents} documents" => &[
-            "Проект «{name}», документов: {documents}",
-            "Proyecto {name}, documentos: {documents}",
-            "Projeto {name}, documentos: {documents}",
-            "Projet {name}, documents : {documents}",
-            "Projekt {name}, Dokumente: {documents}",
-            "项目“{name}”，{documents} 份文档",
-            "プロジェクト「{name}」、文書 {documents} 件",
-            "प्रोजेक्ट {name}, दस्तावेज़: {documents}",
-            "프로젝트 {name}, 문서 {documents}개",
+        "Active document: {title}" => &[
+            "Активный документ: {title}",
+            "Documento activo: {title}",
+            "Documento ativo: {title}",
+            "Document actif : {title}",
+            "Aktives Dokument: {title}",
+            "当前文档：{title}",
+            "現在の文書：{title}",
+            "सक्रिय दस्तावेज़: {title}",
+            "활성 문서: {title}",
         ],
         "Project “{name}” · its names are kept in the Vault" => &[
             "Проект «{name}» · имена сохраняются в хранилище",
@@ -4990,6 +5034,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "प्रोसेस हो रहा है…",
             "처리 중…",
         ],
+        "Queued" => &[
+            "В очереди",
+            "En cola",
+            "Na fila",
+            "En attente",
+            "In der Warteschlange",
+            "已排队",
+            "待機中",
+            "कतार में",
+            "대기 중",
+        ],
         "Needs attention" => &[
             "Требует внимания",
             "Requiere atención",
@@ -7578,6 +7633,69 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "उपनाम “{alias}” उस नाम से मेल खाता है जिसे mdoc जानता है। कोई दूसरा उपनाम चुनें।",
             "‘{alias}’ 별칭이 mdoc에 알려진 이름과 같습니다. 다른 별칭을 선택하세요.",
         ],
+        "“{wording}” can't be replaced, because bold or other formatting starts or ends inside it. Remove that formatting, or change the words." => {
+            &[
+                "«{wording}» нельзя заменить: внутри начинается или заканчивается выделение жирным или другое форматирование. Уберите его или измените текст.",
+                "No se puede sustituir «{wording}» porque dentro empieza o termina una negrita u otro formato. Quita ese formato o cambia el texto.",
+                "Não é possível substituir “{wording}” porque um negrito ou outra formatação começa ou termina ali dentro. Remova essa formatação ou altere o texto.",
+                "Impossible de remplacer « {wording} » : du gras ou une autre mise en forme commence ou finit à l’intérieur. Retirez cette mise en forme ou modifiez le texte.",
+                "„{wording}“ kann nicht ersetzt werden, weil darin Fettdruck oder eine andere Formatierung beginnt oder endet. Entfernen Sie diese Formatierung oder ändern Sie den Text.",
+                "无法替换“{wording}”，因为粗体或其他格式在其中开始或结束。请移除该格式，或修改文字。",
+                "「{wording}」の途中で太字などの書式が始まるか終わっているため、置換できません。その書式を外すか、文言を変更してください。",
+                "“{wording}” को बदला नहीं जा सकता, क्योंकि बोल्ड या कोई और फ़ॉर्मैटिंग इसके बीच में शुरू या ख़त्म होती है। वह फ़ॉर्मैटिंग हटाएँ या शब्द बदलें।",
+                "‘{wording}’ 안에서 굵게 또는 다른 서식이 시작되거나 끝나기 때문에 바꿀 수 없습니다. 해당 서식을 제거하거나 문구를 수정하세요.",
+            ]
+        }
+        "“{wording}” can't be replaced, because a link starts or ends inside it. Remove the link, or change the words." => {
+            &[
+                "«{wording}» нельзя заменить: внутри начинается или заканчивается ссылка. Уберите ссылку или измените текст.",
+                "No se puede sustituir «{wording}» porque dentro empieza o termina un enlace. Quita el enlace o cambia el texto.",
+                "Não é possível substituir “{wording}” porque um link começa ou termina ali dentro. Remova o link ou altere o texto.",
+                "Impossible de remplacer « {wording} » : un lien commence ou finit à l’intérieur. Retirez le lien ou modifiez le texte.",
+                "„{wording}“ kann nicht ersetzt werden, weil darin ein Link beginnt oder endet. Entfernen Sie den Link oder ändern Sie den Text.",
+                "无法替换“{wording}”，因为链接在其中开始或结束。请移除该链接，或修改文字。",
+                "「{wording}」の途中でリンクが始まるか終わっているため、置換できません。リンクを外すか、文言を変更してください。",
+                "“{wording}” को बदला नहीं जा सकता, क्योंकि कोई लिंक इसके बीच में शुरू या ख़त्म होता है। लिंक हटाएँ या शब्द बदलें।",
+                "‘{wording}’ 안에서 링크가 시작되거나 끝나기 때문에 바꿀 수 없습니다. 링크를 제거하거나 문구를 수정하세요.",
+            ]
+        }
+        "“{wording}” is in a footnote label, where mdoc can't replace it. Rename the footnote." => {
+            &[
+                "«{wording}» стоит в метке сноски, где mdoc не может его заменить. Переименуйте сноску.",
+                "«{wording}» está en la etiqueta de una nota al pie, donde mdoc no puede sustituirlo. Cambia el nombre de la nota.",
+                "“{wording}” está no rótulo de uma nota de rodapé, onde o mdoc não consegue fazer a substituição. Renomeie a nota.",
+                "« {wording} » figure dans le libellé d’une note de bas de page, où mdoc ne peut pas le remplacer. Renommez la note.",
+                "„{wording}“ steht in der Bezeichnung einer Fußnote, wo mdoc es nicht ersetzen kann. Benennen Sie die Fußnote um.",
+                "“{wording}”位于脚注标签中，mdoc 无法在此处替换。请重命名该脚注。",
+                "「{wording}」は脚注ラベルにあるため、mdoc では置換できません。脚注の名前を変更してください。",
+                "“{wording}” एक फ़ुटनोट के लेबल में है, जहाँ mdoc इसे नहीं बदल सकता। फ़ुटनोट का नाम बदलें।",
+                "‘{wording}’은(는) 각주 레이블에 있어 mdoc에서 바꿀 수 없습니다. 각주 이름을 변경하세요.",
+            ]
+        }
+        "“{wording}” can't be replaced, because a letter or digit comes right after it. Put a space after it." => {
+            &[
+                "«{wording}» нельзя заменить, потому что сразу после стоит буква или цифра. Поставьте после пробел.",
+                "«{wording}» no se puede sustituir porque justo después hay una letra o una cifra. Pon un espacio después.",
+                "“{wording}” não pode ser substituído porque há uma letra ou um número logo depois. Coloque um espaço depois.",
+                "« {wording} » ne peut pas être remplacé, car une lettre ou un chiffre le suit directement. Ajoutez une espace après.",
+                "„{wording}“ kann nicht ersetzt werden, weil direkt danach ein Buchstabe oder eine Ziffer steht. Setzen Sie ein Leerzeichen dahinter.",
+                "无法替换“{wording}”，因为其后紧跟着字母或数字。请在其后加一个空格。",
+                "「{wording}」の直後に文字または数字があるため、置換できません。後ろにスペースを入れてください。",
+                "“{wording}” को बदला नहीं जा सकता, क्योंकि इसके ठीक बाद कोई अक्षर या अंक है। इसके बाद एक स्पेस डालें।",
+                "‘{wording}’ 바로 뒤에 글자나 숫자가 있어 바꿀 수 없습니다. 뒤에 공백을 넣으세요.",
+            ]
+        }
+        "“{wording}” is a name mdoc knows. Mark it by hand, or change it in the text." => &[
+            "«{wording}» — известное mdoc имя. Отметьте его вручную или измените в тексте.",
+            "«{wording}» es un nombre que mdoc conoce. Márcalo a mano o cámbialo en el texto.",
+            "“{wording}” é um nome que o mdoc conhece. Marque-o à mão ou altere-o no texto.",
+            "« {wording} » est un nom que mdoc connaît. Marquez-le à la main ou modifiez-le dans le texte.",
+            "„{wording}“ ist ein mdoc bekannter Name. Markieren Sie ihn von Hand oder ändern Sie ihn im Text.",
+            "“{wording}”是 mdoc 已知的名称。请手动标记，或在文本中修改。",
+            "「{wording}」は mdoc が把握している名前です。手動でマークするか、本文で変更してください。",
+            "“{wording}” वह नाम है जिसे mdoc जानता है। उसे हाथ से चिह्नित करें या टेक्स्ट में बदलें।",
+            "‘{wording}’은(는) mdoc에 알려진 이름입니다. 직접 표시하거나 본문에서 수정하세요.",
+        ],
         "Names from {source} would remain visible in the clipboard as parts of names: {left}. Nothing was replaced." => {
             &[
                 "Буфер обмена · {source} · Имена, которые остались бы видны полностью или частично ({left}). Ничего не заменено, содержимое буфера не изменено.",
@@ -8185,6 +8303,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "保存された確認結果が開かず、別名が何を指すかはそこにしか記録されていません",
             "उसकी सेव की गई समीक्षा नहीं खुली और केवल उसी में दर्ज है कि उसके छद्मनाम किसके लिए हैं",
             "저장된 검토가 열리지 않았으며 별칭이 무엇을 나타내는지 기록된 곳은 그뿐입니다",
+        ],
+        "Only a possible match is left of this name. Decide that first." => &[
+            "От этого имени осталось только возможное совпадение. Сначала решите, кто это.",
+            "De este nombre solo queda una posible coincidencia. Decídela primero.",
+            "Deste nome só resta uma possível correspondência. Decida-a primeiro.",
+            "Il ne reste de ce nom qu’une correspondance possible. Tranchez-la d’abord.",
+            "Von diesem Namen ist nur ein möglicher Treffer übrig. Entscheiden Sie zuerst darüber.",
+            "此姓名只剩一处可能的匹配。请先对其做出决定。",
+            "この名前には一致候補しか残っていません。先にそちらを判断してください。",
+            "इस नाम का केवल एक संभावित मिलान बचा है। पहले उसका निर्णय लें।",
+            "이 이름에는 일치 가능 항목만 남아 있습니다. 먼저 그것을 결정하세요.",
         ],
         "This place changed. Open it again to decide." => &[
             "Это место изменилось. Откройте его снова, чтобы принять решение.",
@@ -11789,16 +11918,16 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "रूपरेखा",
             "개요",
         ],
-        "Library or outline" => &[
-            "Библиотека или план",
-            "Biblioteca o esquema",
-            "Biblioteca ou estrutura",
-            "Bibliothèque ou plan",
-            "Bibliothek oder Gliederung",
-            "资料库或大纲",
-            "ライブラリまたは目次",
-            "लाइब्रेरी या रूपरेखा",
-            "라이브러리 또는 개요",
+        "Back to Library" => &[
+            "Назад в библиотеку",
+            "Volver a la biblioteca",
+            "Voltar à biblioteca",
+            "Retour à la bibliothèque",
+            "Zurück zur Bibliothek",
+            "返回资料库",
+            "ライブラリに戻る",
+            "लाइब्रेरी पर वापस जाएँ",
+            "라이브러리로 돌아가기",
         ],
         "Move to…" => &[
             "Переместить в…",
@@ -15548,30 +15677,30 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "दस्तावेज़ मिटाएँ ({count})?",
             "문서 {count}개를 삭제할까요?",
         ],
-        "Its text, original, names and AI replies are deleted from this computer. This cannot be undone." => {
+        "Its text, original, names and AI replies are deleted. Any Project it was in keeps its own names and AI replies. This cannot be undone." => {
             &[
-                "С этого компьютера будут удалены текст и оригинал документа, связанные с ним имена и ответы ИИ. Это действие нельзя отменить.",
-                "Se eliminarán de este equipo el texto y el original del documento, así como los nombres y las respuestas de la IA asociados a él. Esta acción no se puede deshacer.",
-                "O texto, o arquivo original, os nomes e as respostas da IA deste documento serão excluídos deste computador. Não é possível desfazer essa ação.",
-                "Le texte et l’original du document, les noms et les réponses de l’IA associés à ce document seront supprimés de cet ordinateur. Cette action est irréversible.",
-                "Text, Original, Namen und KI-Antworten dieses Dokuments werden von diesem Computer gelöscht. Das lässt sich nicht rückgängig machen.",
-                "此文档的文本、原文、敏感信息和 AI 回复都将从此电脑中删除。此操作无法撤销。",
-                "この文書のテキスト、原本、名前、AI の回答がこのコンピュータから削除されます。この操作は取り消せません。",
-                "इस दस्तावेज़ का टेक्स्ट, मूल फ़ाइल, नाम और AI के जवाब इस कंप्यूटर से मिटा दिए जाएँगे। यह कार्रवाई वापस नहीं ली जा सकती।",
-                "이 문서의 텍스트, 원본, 이름, AI 답변이 이 컴퓨터에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+                "Текст и оригинал документа, связанные с ним имена и ответы ИИ будут удалены. Проекты, в которых он был, сохранят свои имена и ответы ИИ. Это действие нельзя отменить.",
+                "Se eliminarán el texto y el original del documento, así como los nombres y las respuestas de la IA asociados a él. Los proyectos en los que haya estado conservarán sus propios nombres y respuestas de la IA. Esta acción no se puede deshacer.",
+                "O texto, o arquivo original, os nomes e as respostas da IA deste documento serão excluídos. Os projetos em que ele esteve manterão seus próprios nomes e respostas da IA. Não é possível desfazer essa ação.",
+                "Le texte et l’original du document, les noms et les réponses de l’IA associés à ce document seront supprimés. Les projets où il s’est trouvé conserveront leurs propres noms et réponses de l’IA. Cette action est irréversible.",
+                "Text, Original, Namen und KI-Antworten dieses Dokuments werden gelöscht. Projekte, in denen es war, behalten ihre eigenen Namen und KI-Antworten. Das lässt sich nicht rückgängig machen.",
+                "此文档的文本、原文、敏感信息和 AI 回复都将被删除。它曾所属的项目会保留项目自己的敏感信息和 AI 回复。此操作无法撤销。",
+                "この文書のテキスト、原本、名前、AI の回答が削除されます。以前に入っていたプロジェクトには、そのプロジェクトの名前と AI の回答が残ります。この操作は取り消せません。",
+                "इस दस्तावेज़ का टेक्स्ट, मूल फ़ाइल, नाम और AI के जवाब मिटा दिए जाएँगे। यह जिन प्रोजेक्ट में रहा है, उनके अपने नाम और AI के जवाब बने रहेंगे। यह कार्रवाई वापस नहीं ली जा सकती।",
+                "이 문서의 텍스트, 원본, 이름, AI 답변이 삭제됩니다. 문서가 속했던 프로젝트의 이름과 AI 답변은 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
             ]
         }
-        "Their text, originals, names and AI replies are deleted from this computer. This cannot be undone." => {
+        "Their text, originals, names and AI replies are deleted. Any Project they were in keeps its own names and AI replies. This cannot be undone." => {
             &[
-                "С этого компьютера будут удалены тексты и оригиналы документов, связанные с ними имена и ответы ИИ. Это действие нельзя отменить.",
-                "Se eliminarán de este equipo los textos y originales de los documentos, así como los nombres y las respuestas de la IA asociados a ellos. Esta acción no se puede deshacer.",
-                "Os textos, os arquivos originais, os nomes e as respostas da IA desses documentos serão excluídos deste computador. Não é possível desfazer essa ação.",
-                "Les textes et les originaux des documents, les noms et les réponses de l’IA associés à ces documents seront supprimés de cet ordinateur. Cette action est irréversible.",
-                "Texte, Originale, Namen und KI-Antworten dieser Dokumente werden von diesem Computer gelöscht. Das lässt sich nicht rückgängig machen.",
-                "所选文档的文本、原文、敏感信息和 AI 回复都将从此电脑中删除。此操作无法撤销。",
-                "選択した文書のテキスト、原本、名前、AI の回答がこのコンピュータから削除されます。この操作は取り消せません。",
-                "इन दस्तावेज़ों के टेक्स्ट, मूल फ़ाइलें, नाम और AI के जवाब इस कंप्यूटर से मिटा दिए जाएँगे। यह कार्रवाई वापस नहीं ली जा सकती।",
-                "선택한 문서의 텍스트, 원본, 이름, AI 답변이 이 컴퓨터에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+                "Тексты и оригиналы документов, связанные с ними имена и ответы ИИ будут удалены. Проекты, в которых они были, сохранят свои имена и ответы ИИ. Это действие нельзя отменить.",
+                "Se eliminarán los textos y originales de los documentos, así como los nombres y las respuestas de la IA asociados a ellos. Los proyectos en los que hayan estado conservarán sus propios nombres y respuestas de la IA. Esta acción no se puede deshacer.",
+                "Os textos, os arquivos originais, os nomes e as respostas da IA desses documentos serão excluídos. Os projetos em que eles estiveram manterão seus próprios nomes e respostas da IA. Não é possível desfazer essa ação.",
+                "Les textes et les originaux des documents, les noms et les réponses de l’IA associés à ces documents seront supprimés. Les projets où ils se sont trouvés conserveront leurs propres noms et réponses de l’IA. Cette action est irréversible.",
+                "Texte, Originale, Namen und KI-Antworten dieser Dokumente werden gelöscht. Projekte, in denen sie waren, behalten ihre eigenen Namen und KI-Antworten. Das lässt sich nicht rückgängig machen.",
+                "所选文档的文本、原文、敏感信息和 AI 回复都将被删除。它们曾所属的项目会保留项目自己的敏感信息和 AI 回复。此操作无法撤销。",
+                "選択した文書のテキスト、原本、名前、AI の回答が削除されます。以前に入っていたプロジェクトには、そのプロジェクトの名前と AI の回答が残ります。この操作は取り消せません。",
+                "इन दस्तावेज़ों के टेक्स्ट, मूल फ़ाइलें, नाम और AI के जवाब मिटा दिए जाएँगे। ये जिन प्रोजेक्ट में रहे हैं, उनके अपने नाम और AI के जवाब बने रहेंगे। यह कार्रवाई वापस नहीं ली जा सकती।",
+                "선택한 문서의 텍스트, 원본, 이름, AI 답변이 삭제됩니다. 문서가 속했던 프로젝트의 이름과 AI 답변은 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
             ]
         }
         "Delete this reply?" => &[
@@ -15629,16 +15758,16 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "प्रोजेक्ट “{name}” मिटाएँ?",
             "‘{name}’ 프로젝트를 삭제할까요?",
         ],
-        "Its names are deleted from this computer. This cannot be undone." => &[
-            "Имена из этого проекта будут удалены с этого компьютера. Это действие нельзя отменить.",
-            "Los nombres del proyecto se eliminarán de este equipo. Esta acción no se puede deshacer.",
-            "Os nomes deste projeto serão excluídos deste computador. Não é possível desfazer essa ação.",
-            "Les noms du projet seront supprimés de cet ordinateur. Cette action est irréversible.",
-            "Die Namen dieses Projekts werden von diesem Computer gelöscht. Das lässt sich nicht rückgängig machen.",
-            "此项目的敏感信息记录将从此电脑中删除。此操作无法撤销。",
-            "このプロジェクトに登録された名前がこのコンピュータから削除されます。この操作は取り消せません。",
-            "इस प्रोजेक्ट के नाम इस कंप्यूटर से मिटा दिए जाएँगे। यह कार्रवाई वापस नहीं ली जा सकती।",
-            "이 프로젝트에 등록된 이름이 이 컴퓨터에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+        "Its names are deleted with it. This cannot be undone." => &[
+            "Имена этого проекта будут удалены вместе с ним. Это действие нельзя отменить.",
+            "Los nombres del proyecto se eliminarán junto con él. Esta acción no se puede deshacer.",
+            "Os nomes deste projeto serão excluídos junto com ele. Não é possível desfazer essa ação.",
+            "Les noms du projet seront supprimés avec lui. Cette action est irréversible.",
+            "Die Namen dieses Projekts werden mit ihm gelöscht. Das lässt sich nicht rückgängig machen.",
+            "此项目的敏感信息记录将随项目一起删除。此操作无法撤销。",
+            "このプロジェクトに登録された名前も一緒に削除されます。この操作は取り消せません。",
+            "इस प्रोजेक्ट के नाम इसके साथ मिटा दिए जाएँगे। यह कार्रवाई वापस नहीं ली जा सकती।",
+            "이 프로젝트에 등록된 이름도 함께 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
         ],
         "Move its document to Unfiled, keeping its name replacements, or delete it with the Project. This cannot be undone." => {
             &[
@@ -15745,30 +15874,30 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "पुष्टि माँगे जाने के बाद से वे पहचानें बदल गई हैं जिन्हें भूलना था।",
             "확인을 요청한 뒤 기록을 삭제할 대상이 변경되었습니다.",
         ],
-        "Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone." => {
+        "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document that came from Unfiled or another Project can show the originals again once it is back there." => {
             &[
-                "mdoc забудет исходные значения этой сущности в проекте и его документах. Текст документов не изменится. Это действие нельзя отменить.",
-                "mdoc olvidará los valores originales de esta entidad en el proyecto y sus documentos. El texto de los documentos no cambiará. Esta acción no se puede deshacer.",
-                "O mdoc esquecerá os valores originais dessa identidade neste projeto e nos documentos dele. O texto dos documentos não será alterado. Não é possível desfazer essa ação.",
-                "mdoc oubliera les valeurs d’origine de cette entité dans le projet et ses documents. Le texte des documents restera inchangé. Cette action est irréversible.",
-                "mdoc vergisst die Originalwerte dieser Identität in diesem Projekt und seinen Dokumenten. Der Dokumenttext bleibt unverändert. Das lässt sich nicht rückgängig machen.",
-                "将从此项目及其文档中删除为该对象保存的原始值。文档文本保持不变。此操作无法撤销。",
-                "このプロジェクトとその文書から、この対象に登録された元の値を削除します。文書のテキストは変更されません。この操作は取り消せません。",
-                "mdoc इस प्रोजेक्ट और इसके दस्तावेज़ों में इस पहचान से जुड़े मूल मान भूल जाएगा। दस्तावेज़ों का टेक्स्ट नहीं बदलेगा। यह कार्रवाई वापस नहीं ली जा सकती।",
-                "이 프로젝트와 프로젝트 내 문서에서 해당 대상의 원래 값에 대한 기록이 삭제됩니다. 문서 텍스트는 변경되지 않습니다. 이 작업은 되돌릴 수 없습니다.",
+                "mdoc безвозвратно забудет исходные значения этой сущности в этом проекте. Текст документов не изменится. Документ, перемещённый сюда из раздела «Без проекта» или другого проекта, сможет снова показывать исходные значения, когда вернётся обратно.",
+                "mdoc olvidará de forma permanente los valores originales de esta entidad en este proyecto. El texto de los documentos no cambiará. Un documento que vino de «Sin proyecto» o de otro proyecto podrá volver a mostrar los valores originales cuando regrese allí.",
+                "O mdoc esquecerá permanentemente os valores originais dessa identidade neste projeto. O texto dos documentos não será alterado. Um documento que veio de “Sem projeto” ou de outro projeto poderá voltar a mostrar os valores originais quando retornar para lá.",
+                "mdoc oubliera définitivement les valeurs d’origine de cette entité dans ce projet. Le texte des documents restera inchangé. Un document venu de « Sans projet » ou d’un autre projet pourra afficher de nouveau les valeurs d’origine une fois revenu à cet emplacement.",
+                "mdoc vergisst die Originalwerte dieser Identität in diesem Projekt endgültig. Der Dokumenttext bleibt unverändert. Ein Dokument, das aus „Ohne Projekt“ oder einem anderen Projekt stammt, kann die Originalwerte wieder anzeigen, sobald es dorthin zurückkehrt.",
+                "将从此项目中永久删除为该对象保存的原始值。文档文本保持不变。来自“未归类”或其他项目的文档移回原处后，可能会再次显示原始值。",
+                "このプロジェクトから、この対象に登録された元の値を完全に削除します。文書のテキストは変更されません。「未分類」または別のプロジェクトから移動してきた文書は、元の場所に戻すと元の値を再び表示できる場合があります。",
+                "mdoc इस प्रोजेक्ट में इस पहचान से जुड़े मूल मान हमेशा के लिए भूल जाएगा। दस्तावेज़ों का टेक्स्ट नहीं बदलेगा। “बिना प्रोजेक्ट के” या किसी दूसरे प्रोजेक्ट से आया दस्तावेज़ वहाँ वापस जाने पर मूल मान फिर से दिखा सकता है।",
+                "이 프로젝트에서 해당 대상의 원래 값에 대한 기록이 영구 삭제됩니다. 문서 텍스트는 변경되지 않습니다. 미분류나 다른 프로젝트에서 온 문서는 원래 위치로 돌아가면 원래 값을 다시 표시할 수 있습니다.",
             ]
         }
-        "Their originals are forgotten from this Project and its documents. In document text, each merged name shows its own alias again. This cannot be undone." => {
+        "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document that came from Unfiled or another Project can show the originals again once it is back there." => {
             &[
-                "mdoc забудет исходные значения этих сущностей в проекте и его документах. В тексте документов у каждого из объединённых имён снова будет свой псевдоним. Это действие нельзя отменить.",
-                "mdoc olvidará los valores originales de estas entidades en el proyecto y sus documentos. En el texto de los documentos, cada nombre combinado volverá a mostrarse con su propio alias. Esta acción no se puede deshacer.",
-                "O mdoc esquecerá os valores originais dessas identidades neste projeto e nos documentos dele. No texto dos documentos, cada nome mesclado voltará a aparecer com seu próprio pseudônimo. Não é possível desfazer essa ação.",
-                "mdoc oubliera les valeurs d’origine de ces entités dans le projet et ses documents. Dans le texte des documents, chaque nom fusionné apparaîtra de nouveau sous son propre alias. Cette action est irréversible.",
-                "mdoc vergisst die Originalwerte dieser Identitäten in diesem Projekt und seinen Dokumenten. Im Dokumenttext erscheint jeder zusammengeführte Name wieder mit seinem eigenen Pseudonym. Das lässt sich nicht rückgängig machen.",
-                "将从此项目及其文档中删除为这些对象保存的原始值。文档文本中合并过的敏感信息将重新显示各自的别名。此操作无法撤销。",
-                "このプロジェクトとその文書から、対象ごとに登録された元の値を削除します。文書のテキストでは、統合した名前にそれぞれの別名が再び表示されます。取り消しはできません。",
-                "mdoc इस प्रोजेक्ट और इसके दस्तावेज़ों में इन पहचानों से जुड़े मूल मान भूल जाएगा। दस्तावेज़ों के टेक्स्ट में मिलाए गए हर नाम का अपना छद्मनाम फिर से दिखेगा। यह कार्रवाई वापस नहीं ली जा सकती।",
-                "이 프로젝트와 프로젝트 내 문서에서 각 대상의 원래 값에 대한 기록이 삭제됩니다. 문서 텍스트에서는 병합된 이름마다 각자의 별칭이 다시 표시됩니다. 이 작업은 되돌릴 수 없습니다.",
+                "mdoc безвозвратно забудет исходные значения этих сущностей в этом проекте. В тексте документов у каждого из объединённых имён снова будет свой псевдоним. Документ, перемещённый сюда из раздела «Без проекта» или другого проекта, сможет снова показывать исходные значения, когда вернётся обратно.",
+                "mdoc olvidará de forma permanente los valores originales de estas entidades en este proyecto. En el texto de los documentos, cada nombre combinado volverá a mostrarse con su propio alias. Un documento que vino de «Sin proyecto» o de otro proyecto podrá volver a mostrar los valores originales cuando regrese allí.",
+                "O mdoc esquecerá permanentemente os valores originais dessas identidades neste projeto. No texto dos documentos, cada nome mesclado voltará a aparecer com seu próprio pseudônimo. Um documento que veio de “Sem projeto” ou de outro projeto poderá voltar a mostrar os valores originais quando retornar para lá.",
+                "mdoc oubliera définitivement les valeurs d’origine de ces entités dans ce projet. Dans le texte des documents, chaque nom fusionné apparaîtra de nouveau sous son propre alias. Un document venu de « Sans projet » ou d’un autre projet pourra afficher de nouveau les valeurs d’origine une fois revenu à cet emplacement.",
+                "mdoc vergisst die Originalwerte dieser Identitäten in diesem Projekt endgültig. Im Dokumenttext erscheint jeder zusammengeführte Name wieder mit seinem eigenen Pseudonym. Ein Dokument, das aus „Ohne Projekt“ oder einem anderen Projekt stammt, kann die Originalwerte wieder anzeigen, sobald es dorthin zurückkehrt.",
+                "将从此项目中永久删除为这些对象保存的原始值。文档文本中合并过的敏感信息将重新显示各自的别名。来自“未归类”或其他项目的文档移回原处后，可能会再次显示原始值。",
+                "このプロジェクトから、対象ごとに登録された元の値を完全に削除します。文書のテキストでは、統合した名前にそれぞれの別名が再び表示されます。「未分類」または別のプロジェクトから移動してきた文書は、元の場所に戻すと元の値を再び表示できる場合があります。",
+                "mdoc इस प्रोजेक्ट में इन पहचानों से जुड़े मूल मान हमेशा के लिए भूल जाएगा। दस्तावेज़ों के टेक्स्ट में मिलाए गए हर नाम का अपना छद्मनाम फिर से दिखेगा। “बिना प्रोजेक्ट के” या किसी दूसरे प्रोजेक्ट से आया दस्तावेज़ वहाँ वापस जाने पर मूल मान फिर से दिखा सकता है।",
+                "이 프로젝트에서 각 대상의 원래 값에 대한 기록이 영구 삭제됩니다. 문서 텍스트에서는 병합된 이름마다 각자의 별칭이 다시 표시됩니다. 미분류나 다른 프로젝트에서 온 문서는 원래 위치로 돌아가면 원래 값을 다시 표시할 수 있습니다.",
             ]
         }
         "Forget Identities" => &[

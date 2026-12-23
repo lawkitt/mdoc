@@ -6,6 +6,7 @@ pub(super) mod focus_regions;
 pub(super) mod navigation;
 pub(super) mod navigation_ui;
 mod outline_ui;
+mod rail;
 pub(super) mod state;
 pub(super) mod switcher;
 pub(super) mod switcher_ui;
@@ -14,5 +15,6 @@ pub(super) mod tree;
 pub(super) mod tree_ui;
 pub(super) mod view;
 
+pub(in crate::workspace) use outline_ui::OutlineFocus;
 pub(in crate::workspace) use state::Sidebar;
 pub(in crate::workspace) use view::{SidebarControls, can_drop_files};

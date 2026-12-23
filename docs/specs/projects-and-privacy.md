@@ -57,9 +57,10 @@ in [CONTEXT.md](../../CONTEXT.md).
   does not stop it.
 - A saved AI reply restores by the identities its aliases meant when saved,
   whatever a later move or merge did to the aliases.
-- Each AI handoff keeps, sealed with its document, only the aliases sent, each
-  name's id and the Project it left from; a move translates them, deletion
-  removes them (#1776).
+- Each exit's record keeps, sealed, only the aliases sent and ids: of their
+  names, names merged with those, its document, its Project then and a
+  connected app's request; only a delete removes it
+  ([names-replies.md](names-replies.md#what-was-handed-out)).
 - Mobile decrypts an original for viewing into a cache wiped on close and at
   launch. On iOS, encryption at rest adds little beyond Data Protection and
   exists to keep one storage path; do not present it as extra security.
@@ -81,10 +82,10 @@ in [CONTEXT.md](../../CONTEXT.md).
   that group. One whose names two or more groups hold comes apart in the
   document, with a notice
   ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 21).
-- A forgotten name's alias that a moving document's text still shows stays
-  reserved where it goes, and restores nothing there; where that place
-  gives the alias to another name, the move rewrites it to one the place
-  never gave ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
+- A forgotten name a moving document still shows takes its alias where it goes
+  if known there, and restores; else its alias stays reserved and restores
+  nothing, rewritten to one never given there when another name has it
+  ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
   Decision 22).
 - A document's Undo of a merge unmerges it in the Project's table, and every
   member follows ([#1527](https://github.com/lawkitt/mdoc/issues/1527),

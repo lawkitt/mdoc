@@ -17,6 +17,9 @@ pub(in crate::workspace) enum MenuOf {
     Reply(String),
     /// Home's Add: documents, a Project or a reply (#1435).
     HomeAdd,
+    Projects,
+    Unfiled,
+    AppearanceHelp,
 }
 
 /// The open menu.
@@ -170,6 +173,9 @@ impl Workspace {
             MenuOf::Project(project) => self.project_menu_list(project, cx),
             MenuOf::Reply(reply) => self.reply_menu_list(reply, cx),
             MenuOf::HomeAdd => self.home_add_menu_list(),
+            MenuOf::Projects | MenuOf::Unfiled | MenuOf::AppearanceHelp => {
+                self.rail_menu_items(&menu.of)
+            }
         };
         let theme = self.window.theme.get();
         let workspace = cx.entity().downgrade();

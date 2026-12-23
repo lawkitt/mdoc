@@ -24,11 +24,18 @@ and Share never include them. mdoc goes online only for:
 
 Text reaches an AI tool only when you paste it there yourself, or when an AI
 app reads it through the [AI connector](#ai-connector-preview), and that tool's
-own data terms then apply. Each time text leaves, mdoc keeps a record in the
-Vault of the aliases it carried and whom each stood for, so a reply restores
-those names and no others: an alias no record carried names no one. It
-never keeps the text, a title or a time. A record goes only
-when you delete its document or Project.
+own data terms then apply. When a document's text leaves, mdoc keeps a record
+in the Vault of the aliases it carried and whom each stood for, never the text,
+a title or a time. A reply restores those names and no others: an alias no
+record carried names no one. These leave no record, so a reply to them alone
+restores no name: **Replace names** in the menu bar shelf with a Project's
+names, Export Project, the document's label in a link **Ask** opens, the list
+of documents a connected AI app reads, and a copy by hand whose record could
+not be saved.
+
+Deleting a document deletes its records. A Project keeps its own copy of those
+made in it until you delete the Project; the copies for documents that are in
+another Project by then go on to that one.
 
 When mdoc stops on an error it can record (a panic in its own code), it offers
 a masked crash report at the next launch and sends it only if you choose to. On Windows, mdoc keeps itself
@@ -106,7 +113,11 @@ Not Collected", and this section is its privacy policy.
   Pseudonymize text adds its text as a new document and opens it for
   review; it returns no text, so nothing leaves that you have not
   reviewed. Restore text saves nothing; its output, with the real names,
-  goes wherever the shortcut sends it next.
+  goes wherever the shortcut sends it next. With no Project chosen, it
+  asks only when the text seems to come from one Project, and restores once
+  you confirm it; otherwise it restores nothing. The question, in Shortcuts
+  or Siri, shows that Project's name, its number of documents and when it
+  was created, never a document's title.
 - **Crash reports** stay on the phone and show at the next launch. Beta
   testers may also send crash reports and feedback through Apple's
   TestFlight, under TestFlight's terms; never attach client documents.

@@ -268,6 +268,33 @@ impl DocumentView {
         })
     }
 
+    pub(crate) fn can_outline(&self) -> bool {
+        !self.lifecycle.source_only() && !self.lifecycle.unavailable() && !self.lifecycle.loading()
+    }
+
+    fn outline_button(&self, labeled: bool) -> ui::Control {
+        let theme = self.theme.get();
+        let active = self.title.outline.get();
+        let label = t(table::OUTLINE.label);
+        ui::header_icon_untipped("document-outline", label, ui::Icon::List, theme, active)
+            .aria_toggled(active.into())
+            .tooltip(style::tooltip(
+                crate::commands::shortcuts::tip(label, &workspace::ToggleOutline),
+                theme,
+            ))
+            .when(labeled, |button| {
+                button
+                    .w_auto()
+                    .px_2()
+                    .gap_1()
+                    .whitespace_nowrap()
+                    .child(label)
+            })
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(workspace::ToggleOutline), cx)
+            })
+    }
+
     /// The title-bar row above the document: breadcrumb left;
     /// Source, panel toggle, ⋯ and the primary action right.
     pub(super) fn header(
@@ -288,6 +315,16 @@ impl DocumentView {
             t(text::SHOW_REPLACEMENTS)
         };
         let name = self.display_title();
+        // The traffic lights and navigation are in the inset when the sidebar
+        // is hidden. Windows paints three caption buttons alongside this row.
+        let captions = if cfg!(target_os = "windows") {
+            3. * ui::tokens::CAPTION_BUTTON_WIDTH
+        } else {
+            0.
+        };
+        let room = self.chrome_width(window) - self.title.toolbar_inset.get() - captions;
+        let stacked = room < 500.;
+        let labeled = room >= 720.;
         // Right after Move to New Project the Project's name is ready to
         // edit here (#1313): Enter, Tab or a click away saves, Esc keeps it.
         let project =
@@ -341,6 +378,12 @@ impl DocumentView {
         // Keep a long breadcrumb inside the space left by the toolbar.
         let crumb = div()
             .flex()
+            // The title clips long names, but the Outline focus ring paints
+            // outside its button, including at the end of a truncated title.
+            .when(self.can_outline(), |v| {
+                v.py(px(gpui_pdf::FOCUS_RING_OUTSET))
+                    .pr(px(gpui_pdf::FOCUS_RING_OUTSET))
+            })
             .when(self.project_name_field.is_none(), |v| v.overflow_hidden())
             .items_center()
             .gap(px(6.))
@@ -348,9 +391,7 @@ impl DocumentView {
             .flex_shrink(1.)
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .when_some(
-                project.filter(|_| {
-                    self.project_name_field.is_some() || self.chrome_width(window) >= 720.
-                }),
+                project.filter(|_| self.project_name_field.is_some() || labeled),
                 |v, project_name| {
                     v.child(project_name).child(
                         gpui::svg()
@@ -372,6 +413,11 @@ impl DocumentView {
                     .tooltip(crate::ui::style::tooltip(name.to_string(), theme))
                     .child(div().min_w_0().truncate().child(stem.to_string()))
                     .child(div().flex_shrink_0().child(extension.to_string()))
+            })
+            .when(self.can_outline(), |v| {
+                v.child(ui::no_drag(
+                    div().flex_shrink_0().child(self.outline_button(labeled)),
+                ))
             })
             .when_some(self.left_out(), |v, line| {
                 // The left-out line: quiet counts, never a warning.
@@ -406,10 +452,17 @@ impl DocumentView {
             .items_center()
             .gap_1()
             .flex_shrink_0()
+            .flex_wrap()
+            .justify_end()
+            .max_w(px(if stacked {
+                self.chrome_width(window) - 24.
+            } else {
+                room - if labeled { 224. } else { 140. }
+            }))
             .map(|v| match self.pair_shown(window) {
                 Some(pair) => v.child(self.pair_control(pair, cx)),
                 None => v
-                    .children(self.view_switch(has_preview, window, cx))
+                    .children(self.view_switch(has_preview, room < 640., cx))
                     .children(self.compare_button(window, cx)),
             })
             // The Original alone has no panel beside it.
@@ -454,22 +507,36 @@ impl DocumentView {
                 .flex()
                 .items_center()
                 .gap_2()
-                .h(px(style::HEADER_HEIGHT))
+                .min_h(px(style::HEADER_HEIGHT))
                 .flex_shrink_0()
                 .pl(px(16. + self.title.inset.get()))
                 .pr_2()
                 // In the title row (sidebar collapsed) it sits on the window
                 // ground, level with the traffic lights; in the card it has a rule.
                 .when(detached, |v| {
-                    v.h(px(style::CARD_MARGIN + style::HEADER_HEIGHT))
+                    v.min_h(px(style::CARD_MARGIN + style::HEADER_HEIGHT))
                         .pt(px(style::CARD_MARGIN))
                 })
-                .when(!detached, |v| v.border_b_1().border_color(p.border)),
+                .when(!detached && !stacked, |v| {
+                    v.border_b_1().border_color(p.border)
+                }),
             self.title.armed.clone(),
         )
-        .child(crumb.flex_grow(1.))
-        .child(ui::no_drag(controls));
-        ui::title_bar(bar, (!detached).then_some(p.border), window, theme)
+        .child(crumb.flex_grow(1.));
+        let rule = (!detached).then_some(p.border);
+        if stacked {
+            // Leave the title and native caption in the first row. Long
+            // localized actions can use the full width below them.
+            return div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .child(ui::title_bar(bar, None, window, theme))
+                .child(controls.mx_2().pb_2())
+                .when_some(rule, |v, color| v.border_b_1().border_color(color))
+                .into_any_element();
+        }
+        ui::title_bar(bar.child(ui::no_drag(controls)), rule, window, theme)
     }
 
     /// Text · Original · For AI: one radio group in the header. Original
@@ -478,7 +545,7 @@ impl DocumentView {
     fn view_switch(
         &self,
         has_preview: bool,
-        window: &Window,
+        narrow: bool,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         if self.lifecycle.loading() || self.lifecycle.unavailable() || self.lifecycle.source_only()
@@ -487,7 +554,6 @@ impl DocumentView {
         }
         let theme = self.theme.get();
         let current = self.reading_view();
-        let narrow = self.chrome_width(window) < 640.;
         let views = [
             (ReadingView::Text, text::VIEW_TEXT),
             (ReadingView::Original, text::VIEW_ORIGINAL),

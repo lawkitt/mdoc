@@ -272,8 +272,13 @@ final class AppModel {
             library.refresh()
             // Its reply restores from the names as saved now.
             if let model = documents.model(for: id), model.snapshot.reply != nil { model.refresh() }
+            // A first save tried again took its received files (#2040).
+            documents.model(for: id)?.showStoredOriginal()
             // Whether it may leave now, as saved (#1209).
             documents.model(for: id)?.checkSaved()
+        case .joined(let id):
+            // The core's text changed under the one shown (#2040).
+            documents.model(for: id)?.refresh()
         case .failed(let id, let error):
             if let model = documents.model(for: id), navigator.openDocument == id {
                 model.errorMessage = error.localizedDescription
@@ -805,27 +810,37 @@ final class AppModel {
     }
 
     /// Delete Project…: with documents it asks what becomes of them; empty,
-    /// it asks to delete (`Presenter`).
+    /// it asks to delete (`Presenter`). Asked of the Project as it is now,
+    /// not as an older list shows it.
     func askToDeleteProject(_ id: ProjectID) {
+        takeInChanges()
+        library.refresh()
         guard library.project(id) != nil else { return }
-        navigator.present(.deleteProject(id))
+        navigator.present(.deleteProject(id, asked: library.contents(of: id), round: 0))
     }
 
     /// Delete Project, answered: the Project and its own AI replies go, and
     /// its documents go to Unfiled or with it. No Undo: the question was
     /// the confirmation. Its page, if it shows, gives way to All Projects.
-    func deleteProject(_ id: ProjectID, documents choice: ProjectDeletion) {
+    /// Documents or replies that came or went since the question stop it:
+    /// nothing is deleted, and it asks again (#2041). `asked` and `round`
+    /// are the answered question's own, which may be gone by now.
+    func deleteProject(_ id: ProjectID, documents choice: ProjectDeletion, asked: ProjectContents, round: Int) {
         // The question goes even though its alert stops matching first.
-        navigator.dismiss(Presentation.deleteProject(id).id)
+        if case .deleteProject(id, _, _) = navigator.presentation { navigator.dismiss() }
         commitPendingDelete()
         guard let project = library.project(id) else { return }
-        let members = library.documents(in: id).map(\.id)
-        if choice == .deleteDocuments {
-            if let open = navigator.openDocument, members.contains(open) { showStart() }
-            if let working = jobs.current?.documentID, members.contains(working) { jobs.cancel() }
-        }
+        let members = asked.documents
         do {
-            try library.deleteProject(id, documents: choice)
+            guard try library.deleteProject(id, documents: choice, asked: asked) else {
+                refreshDocuments()
+                navigator.present(.deleteProject(id, asked: library.contents(of: id), round: round + 1))
+                return
+            }
+            if choice == .deleteDocuments {
+                if let open = navigator.openDocument, members.contains(open) { showStart() }
+                if let working = jobs.current?.documentID, members.contains(working) { jobs.cancel() }
+            }
         } catch {
             present(error)
         }

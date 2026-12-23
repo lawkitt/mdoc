@@ -47,6 +47,7 @@ impl Workspace {
         self.sidebar_controls.document_menu.is_some() || self.object_menu.is_some()
     }
     pub(in crate::workspace) fn clear_file_drag(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_controls.hover_reveal = None;
         self.sidebar.clear_drag();
         cx.notify();
     }
@@ -81,8 +82,25 @@ impl Workspace {
             self.open_paths_into(paths, Some(project.to_string()), window, cx);
         }
     }
+    pub(in crate::workspace) fn apply_sidebar_choice(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sidebar.narrow()
+            && let Some(view) = self.active_view()
+        {
+            view.update(cx, |view, cx| view.step_panel_aside(window, cx));
+        }
+        self.checkpoint(window, cx);
+    }
     /// The sidebar's edge drag ended: keep the width it left in settings.
-    pub(in crate::workspace) fn end_sidebar_resize(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn end_sidebar_resize(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_sidebar_choice(window, cx);
         if let Some(width) = self.sidebar.end_resize() {
             // Kept for this window when the save fails; the error is logged.
             let _ = self.update_general(move |general| general.sidebar_width = Some(width), cx);
@@ -122,7 +140,8 @@ impl Workspace {
         if let Some(page) = &self.project_ui.page {
             return Shown::ProjectPage(page.id().to_string());
         }
-        if self.showing_home(cx) {
+        // A reply can sit above an unrelated live document.
+        if self.showing_overview(cx) {
             return Shown::Nothing;
         }
         match self
@@ -146,8 +165,6 @@ impl Workspace {
         if self.quit_flow.quitting() {
             return;
         }
-        self.tree
-            .set_cursor(Some(RowKey::Document(document.as_str().to_string())));
         self.open_vault_document(document, window, cx);
     }
     /// How eviction weighs live view `tab`: Home's placeholder and a view
@@ -248,7 +265,7 @@ impl Workspace {
         let selected = self
             .tree
             .selected(&now.rows, &self.tree_shown(cx), &now.documents);
-        let stop = self.tree.stop(&now.rows, selected.as_ref())?;
+        let stop = selected.or_else(|| now.rows.iter().find_map(Row::key))?;
         Some(self.tree_focus(&stop, cx))
     }
     fn carry_out_tree(
@@ -303,6 +320,7 @@ impl Workspace {
         if !unfiled(&from) {
             return self.tree_step(delta, window, cx);
         }
+        self.tree.rebase_implicit(&rows, &self.tree_shown(cx));
         if let RowKey::Document(id) = &from
             && self.tree.selection().is_empty()
         {
@@ -616,6 +634,8 @@ impl Workspace {
     pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
         // The menu of names belongs to the reply it was opened over.
         self.reply_menu = None;
+        self.sidebar.dismiss();
+        self.tree.set_cursor(None);
         let stop = self.place(cx);
         self.note_ai_viewed(&stop);
         self.navigation.arrive(stop, arrival);

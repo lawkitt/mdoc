@@ -5,12 +5,12 @@
 //! gives everything as it reads there; it reads and writes no file, and
 //! the Vault's move writes its answer as one commit.
 use super::{
-    MemoryNames, Name, NamesTable,
+    MemoryNames, Name, NamesTable, Wording,
     admit::{Incoming, IncomingName, Uses, admit},
 };
 use crate::records::{ExitRecord, Reply};
 use mdoc_pii::{
-    Recognizer, Review,
+    Category, Recognizer, Review,
     names::{NameError, NameId, NameRef, Numbers, Standing},
     saved::{RestoreError, SavedAssignment, SavedReview, SavedWording},
 };
@@ -61,13 +61,11 @@ pub enum Refused {
     Review(RestoreError),
 }
 
-/// The names its replies' tokens name, and those its handoffs carried, so
-/// a late reply to that text still restores; a forgotten one never comes
-/// for a handoff's sake (#1776). Never one a carried alias was only one
-/// with (`with`): a move brings no one its document does not use
-/// (#1781), and a reply reads a `with` name the destination never held as
-/// apart (Decision 107; reader T on #2014). A move's own entry names none:
-/// it guards aliases, and its names came for their text.
+/// The names its replies' tokens name, and those its exit records carried, so
+/// a late reply still restores; a forgotten one never comes for a record's
+/// sake (#1776). Never one a carried alias was only one with (`with`): a move
+/// brings no one its document does not use (#1781), and a reply reads a `with`
+/// name the destination never held as apart (Decision 107; reader T on #2014).
 fn answered(carried: &Carried<'_>, from: &NamesTable) -> Vec<NameId> {
     let mut named: Vec<NameId> = Vec::new();
     let tokens = (carried.replies.iter()).flat_map(|reply| &reply.tokens);
@@ -333,6 +331,13 @@ pub fn carry(
         wording: (from.name(&r.name).and_then(|name| name.now(&r.wording)))
             .map_or_else(|| r.wording.clone(), |(now, _)| now.clone()),
     };
+    // A Keep brings no name along, so one whose name is not there keeps what
+    // it was: filed, it is asked about again (#1998).
+    for kept in review.exclusions.iter_mut().filter(|kept| !kept.silent) {
+        let name = kept.name.as_ref().filter(|name| alias(name).is_none());
+        let category = name.and_then(|name| from.name(name)).map(|n| n.category);
+        kept.category = category.or(kept.category);
+    }
     let (review, text) = review.rendered(carried.text, &now, &alias);
     Ok(Carry {
         text,
@@ -343,17 +348,23 @@ pub fn carry(
     })
 }
 
-/// #2006 at a move: a form mdoc joined in this letter to its full name,
+/// #2006 at a move: a person's form mdoc joined in this letter to its full name,
 /// whose words a live name not one with it holds as theirs where it goes,
 /// stays the full name's in this letter alone (`form_of`), and that
 /// table keeps the words theirs: no move gives them away.
 fn keep_forms_apart(review: &mut SavedReview, from: &NamesTable, joins: &NamesTable) {
     let apart = |r: &NameRef| -> Option<NameRef> {
-        let name = from.name(&r.name).filter(|name| !name.forgotten)?;
+        // Only a person has forms: a save reads no other's back.
+        let name = (from.name(&r.name))
+            .filter(|name| !name.forgotten && name.category == Category::Person)?;
         let text = name.text(&r.wording)?;
+        // Another spelling of these words is no fuller name.
+        let another = |wording: &Wording| {
+            (wording.text()).is_some_and(|other| !mdoc_pii::view::same_wording(other, text))
+        };
         let fuller = (name.wordings.iter())
             .filter(|held| held.id != r.wording && !name.lent(&held.id))
-            .any(|held| held.text().is_some_and(|other| other != text));
+            .any(another);
         let there = joins.name(&r.name);
         if !fuller
             || !from.movable(&r.name, text)
@@ -367,7 +378,7 @@ fn keep_forms_apart(review: &mut SavedReview, from: &NamesTable, joins: &NamesTa
         let person = |held: &Name| {
             (held.wordings.iter())
                 .filter(|wording| !held.lent(&wording.id))
-                .any(|wording| wording.text().is_some_and(|other| other != text))
+                .any(another)
         };
         let holder = (joins.names.iter()).find(|held| {
             !held.forgotten

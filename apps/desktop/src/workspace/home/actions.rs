@@ -138,10 +138,10 @@ impl Workspace {
             return;
         }
         // Over the sidebar a Project row takes the files, not Home (review 1).
-        let sidebar = if self.sidebar.visible() {
+        let sidebar = if self.sidebar.temporary() {
             self.sidebar.width()
         } else {
-            0.
+            self.sidebar.reserved()
         };
         let over = event.bounds.contains(&event.event.position)
             && event.event.position.x >= gpui::px(sidebar);
@@ -232,7 +232,7 @@ impl Workspace {
     }
 
     /// Why nothing can be added this run, while the Vault is unavailable.
-    pub(super) fn home_unavailable(&self) -> Option<String> {
+    pub(in crate::workspace) fn home_unavailable(&self) -> Option<String> {
         self.vault.unavailable()
     }
 

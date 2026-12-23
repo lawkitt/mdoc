@@ -96,6 +96,14 @@ impl Workspace {
                 command: Command::PasteText,
             },
         ]);
+        if self.outline_view(cx).is_some() {
+            rows.push(Row {
+                section: text::ACTIONS,
+                label: crate::i18n::t(table::OUTLINE.label).into(),
+                detail: None,
+                command: Command::ToggleOutline,
+            });
+        }
         if has_document {
             rows.extend([
                 Row {
@@ -317,6 +325,12 @@ impl Workspace {
             },
             Row {
                 section: text::GO_TO,
+                label: crate::i18n::t(table::REVEAL_IN_LIBRARY.label).into(),
+                detail: None,
+                command: Command::RevealInLibrary,
+            },
+            Row {
+                section: text::GO_TO,
                 label: crate::i18n::t(table::HOME.label).into(),
                 detail: None,
                 command: Command::Home,
@@ -338,21 +352,14 @@ impl Workspace {
                     command: Command::SettingsCategory(category),
                 }),
         );
-        // The active document's headings (from MiaoYan's table of contents).
-        if let Some(view) = self.active_view().filter(|_| has_document) {
-            let view = view.read(cx);
-            if !view.lifecycle.source_only()
-                && !view.lifecycle.loading()
-                && !view.lifecycle.unavailable()
-            {
-                for heading in mdoc_editor::headings(view.editor.read(cx).text()) {
-                    rows.push(Row {
-                        section: text::GO_TO_HEADING,
-                        label: heading.title,
-                        detail: Some(text::heading_level(heading.level)),
-                        command: Command::Heading(heading.offset),
-                    });
-                }
+        if let Some(view) = self.outline_view(cx) {
+            for heading in mdoc_editor::headings(view.read(cx).editor.read(cx).text()) {
+                rows.push(Row {
+                    section: text::GO_TO_HEADING,
+                    label: heading.title,
+                    detail: Some(text::heading_level(heading.level)),
+                    command: Command::Heading(heading.offset),
+                });
             }
         }
         if query.is_empty() {
@@ -526,15 +533,17 @@ impl Workspace {
                     });
                 }
             }
+            Command::ToggleOutline => self.toggle_outline(window, cx),
+            Command::RevealInLibrary => dispatch(window, cx, table::REVEAL_IN_LIBRARY.action()),
             Command::ToggleSidebar => dispatch(window, cx, table::TOGGLE_SIDEBAR.action()),
             Command::OpenProject => dispatch(window, cx, table::OPEN_PROJECT.action()),
             Command::NewProject => dispatch(window, cx, table::NEW_PROJECT.action()),
             Command::Home => self.show_home(window, cx),
             // The palette opens Settings; only ⌘, and the menu also leave it.
-            Command::Settings => self.settings.update(cx, |panel, cx| panel.show(window, cx)),
-            Command::SettingsCategory(category) => self
-                .settings
-                .update(cx, |panel, cx| panel.show_category(category, window, cx)),
+            Command::Settings => self.show_settings(window, cx),
+            Command::SettingsCategory(category) => {
+                self.show_settings_category(category, window, cx)
+            }
             Command::Shortcuts => dispatch(window, cx, table::KEYBOARD_SHORTCUTS.action()),
             Command::Theme => self.cycle_theme(window, cx),
             // The Markdown editor must be the pane shown: not Before/After,

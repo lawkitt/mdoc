@@ -22,8 +22,8 @@ use crate::{
     App, CoreError,
     kept_exits::KeptExits,
     review::{
-        PlanError, Replacing, Reverted, Reverting, apply_all_plans, keep_shifted, mark_target,
-        marked_category, not_a_name_shifted, occurrences,
+        PlanError, Replacing, Reverted, Reverting, apply_all_plans, doubtful, keep_shifted,
+        mark_target, marked_category, not_a_name_shifted, occurrences,
     },
 };
 pub use history::StepKind;
@@ -96,7 +96,8 @@ pub(crate) struct ReviewText {
     /// Where the review's names live: its owner's table, or a stand-in
     /// until it has one. A review that replaces this one asks it too.
     door: ReviewDoor,
-    /// The last Undo or Redo its names refused: another document changed
+    /// What a Replace left as it was, and why ([`Self::say_run_on`]), or the
+    /// last Undo or Redo its names refused: another document changed
     /// a name since (#1645). Until the next step.
     pub(super) refused: Option<String>,
     /// Its door's revision when it last followed its table (#1696).
@@ -245,7 +246,12 @@ impl ReviewText {
             self.unsaved_exits = exits;
             self.set_door(door);
         }
-        self.reopen(saved)
+        self.reopen(saved)?;
+        // Its proposals too: a merge taken back while it was closed leaves
+        // the surname to neither (#2093).
+        self.follow_table();
+        self.sync_ids();
+        Ok(())
     }
 
     /// The review `saved` from this text in place of the one here, with no
@@ -336,20 +342,23 @@ impl ReviewText {
             return Ok(false);
         }
         self.followed = revision;
-        let text = self.text.clone();
-        self.review.refresh(&text);
-        self.review.regroup();
+        self.follow_table();
         self.render_followed();
         self.sync_ids();
         Ok(true)
     }
 
-    /// Its door's table read as stored; the review follows it in
-    /// [`Self::follow`].
-    pub(crate) fn read_names(&self) -> Result<(), CoreError> {
-        (self.door.names().reload())
-            .map(drop)
-            .map_err(|error| CoreError::review(error.to_string()))
+    /// The review as the table last read is, before what reads its names:
+    /// its text follows in [`Self::follow`].
+    pub(crate) fn follow_table(&mut self) {
+        let text = self.text.clone();
+        self.review.follow_table(&text);
+    }
+
+    /// Its door's table read as stored, and whether that changed it; the
+    /// review follows it in [`Self::follow`].
+    pub(crate) fn read_names(&self) -> Result<bool, CoreError> {
+        (self.door.names().reload()).map_err(|error| CoreError::review(error.to_string()))
     }
 
     /// This state's text in line with the table it last followed, if it
@@ -513,10 +522,18 @@ impl ReviewText {
 
     /// A metadata-only review change as its own step (`checkpoint_review`).
     fn checkpoint<R>(&mut self, change: impl FnOnce(&mut Review) -> R) -> Result<R, CoreError> {
+        self.checkpoint_at(|review, _| change(review))
+    }
+
+    /// `checkpoint`, told the state it makes.
+    fn checkpoint_at<R>(
+        &mut self,
+        change: impl FnOnce(&mut Review, u64) -> R,
+    ) -> Result<R, CoreError> {
         let old = self.review.identity_snapshot();
         let before = self.history;
         self.commit_edits(&[])?;
-        let result = change(&mut self.review);
+        let result = change(&mut self.review, self.history);
         self.review
             .commit_identity_snapshot(before, self.history, old);
         Ok(result)
@@ -622,7 +639,7 @@ impl ReviewText {
 
     /// Pending mentions (variant, range) and applied ids of `identity`.
     fn occurrences(&self, identity: u64) -> (Vec<(u64, Range<usize>)>, Vec<u64>) {
-        occurrences(App::Phone, &self.review, identity)
+        occurrences(&self.review, identity)
     }
 
     fn mention(&self, range: &Range<usize>) -> Result<At, CoreError> {
@@ -810,12 +827,28 @@ impl ReviewText {
             .into_iter()
             .filter(|p| ranges.contains(&(p.range.start, p.range.end)))
             .collect();
+        self.say_run_on(|r| ranges.contains(&(r.start, r.end)));
         if plans.is_empty() {
-            return Ok(());
+            // One in doubt is replaced once the user said whose it is: kept
+            // until now, it asks that again.
+            return match doubtful(&self.review).contains(&range) {
+                true if matches!(at, At::Kept { .. }) => Ok(()),
+                true => Err(CoreError::review(
+                    "This may be another person. Say whose name it is first.",
+                )),
+                false => Ok(()),
+            };
         }
         self.commit_plans(&plans, None)?;
-        self.refresh();
+        self.replaced();
         Ok(())
+    }
+
+    /// After a Replace: what it let an alias stand for is proposed now, as
+    /// the next open would, whose save would refuse this review's.
+    pub(super) fn replaced(&mut self) {
+        self.refresh();
+        self.review.propose_unmarked(&self.text);
     }
 
     /// Replace every proposal and correct applied aliases (`apply_aliases`).
@@ -835,21 +868,30 @@ impl ReviewText {
     /// Its proposals under the names as last read, before they are
     /// replaced.
     fn name_finds(&mut self) -> Result<(), CoreError> {
-        self.refresh();
+        self.follow_table();
         (self.review.bring_up()).map_err(CoreError::review)?;
         Ok(())
     }
 
+    /// Says why this step leaves a proposal among `these` as it is.
+    pub(super) fn say_run_on(&mut self, these: impl Fn(&Range<usize>) -> bool) {
+        let left = self.review.run_on(&self.text, these);
+        self.refused = left.map(mdoc_pii::selection::runs_on_reason);
+    }
+
     fn replace_all_now(&mut self) -> Result<(), CoreError> {
         self.name_finds()?;
+        self.say_run_on(|_| true);
         let plans = apply_all_plans(&self.review, &self.text).map_err(|error| match error {
             PlanError::Overlap => CoreError::review("Candidates overlap. Review them again."),
             PlanError::Refused(why) | PlanError::Pending(why) => CoreError::review(why),
         })?;
-        if !plans.is_empty() {
-            self.commit_plans(&plans, None)?;
+        if plans.is_empty() {
+            self.refresh();
+            return Ok(());
         }
-        self.refresh();
+        self.commit_plans(&plans, None)?;
+        self.replaced();
         Ok(())
     }
 

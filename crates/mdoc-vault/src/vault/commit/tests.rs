@@ -3,7 +3,7 @@
 use super::{Entry, STAGED, commit_path};
 use crate::{
     DocumentOrigin, Fault, FaultHook, NamesTable, NewDocument, NewProject, NewReply, ObjectKind,
-    Owner, ReplyHandle, ReplyOwner, Saved, SourceKind, Stage, Vault, VaultError, WriteStep, new_id,
+    Owner, ReplyHandle, ReplyOwner, SourceKind, Stage, Vault, VaultError, WriteStep, new_id,
 };
 use std::{
     path::Path,
@@ -405,9 +405,9 @@ fn open_finishes_a_commit_before_it_sweeps() {
 }
 
 /// A handle that finishes a commit removing a Document notes the removal:
-/// its old copy of it saves as `Skipped`, as after its own delete.
+/// a late save of it is refused, as after its own delete.
 #[test]
-fn a_finished_removal_skips_an_old_copy() {
+fn a_finished_removal_refuses_a_late_save() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("vault");
     let ids = base(&root);
@@ -432,7 +432,9 @@ fn a_finished_removal_skips_an_old_copy() {
     ));
     drop(lock);
     drop(crashing);
-    assert_eq!(reader.save_document(&old).unwrap(), Saved::Skipped);
+    let late = reader.update_document_at(&old.id, None, old.content_revision, |_| {});
+    assert!(matches!(late, Err(VaultError::NotFound { .. })));
+    assert!(reader.documents().iter().all(|d| d.id != old.id));
     assert!(!crate::manifest::document_path(&root, &ids.document).exists());
 }
 

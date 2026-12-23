@@ -9,6 +9,9 @@ Re-ported from `gpui-pre-macos` 0.3.12 for [#1560](https://github.com/lawkitt/md
 
 Local changes, marked `mdoc patch`:
 
+- `platform.rs`: `set_window_menu_title` renames the registered Window
+  menu and its menu bar item after GPUI's English-name lookup. AppKit
+  keeps its open-window list when mdoc changes language.
 - `platform.rs`: the app delegate answers `applicationShouldTerminate:`
   with the `TerminateReply` of the handler from
   `set_should_terminate_handler` (Now, Cancel, or Later, answered by

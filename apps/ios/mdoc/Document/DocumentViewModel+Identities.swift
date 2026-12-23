@@ -23,8 +23,10 @@ extension DocumentViewModel {
     }
 
     /// The round state button: a proposed name is replaced; after that it
-    /// switches between Replaced and Kept.
+    /// switches between Replaced and Kept. With only a question left on it,
+    /// the button opens that and decides nothing.
     func toggle(_ identity: Identity) {
+        guard !snapshot.onlyDoubtful(identity) else { return openDoubt(of: identity.id) }
         guard identity.state != .replaced || offersKeep else { return }
         let decision: Decision = identity.state == .replaced ? .keep : .replace
         decide(identities: [identity.id], decision)
@@ -38,17 +40,18 @@ extension DocumentViewModel {
         var steps = 0
         for id in ids {
             let before = snapshot.undoStep
-            guard let first = snapshot.mentions(of: id).first else { continue }
+            guard let first = snapshot.mentions(of: id).first(where: { $0.doubt == nil }) else { continue }
             guard decide(first.id, decision, scope: .all) else { break }
             if snapshot.undoStep != before { steps += 1 }
         }
-        guard steps > 0 else { return }
+        // Nothing but mentions in doubt: the question is what is left.
+        guard steps > 0 else { return ids.count == 1 ? openDoubt(of: ids[0]) : () }
         Haptics.decision()
         let verb = decision == .replace ? String(localized: "Replaced") : String(localized: "Kept")
         let text = names.count == 1
             ? "\(verb) \(names[0])"
             : (decision == .replace ? String(localized: "\(steps) replaced") : String(localized: "\(steps) kept"))
-        toast = undoToast(text, steps: steps)
+        toast = undoToast(text + doubtsLeft(of: ids), steps: steps)
     }
 
     /// Not a name for every mention of each identity (ADR 0122), one undo
@@ -56,9 +59,11 @@ extension DocumentViewModel {
     func notAName(identities ids: [IdentityID]) {
         guard !reviewWaitsForJob(), !ids.isEmpty else { return }
         let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
+        // Said as before: with the name gone, a question may be another's.
+        let left = doubtsLeft(of: ids)
         var steps = 0
         for id in ids {
-            guard let first = snapshot.mentions(of: id).first else { continue }
+            guard let first = snapshot.mentions(of: id).first(where: { $0.doubt == nil }) else { continue }
             let before = snapshot.undoStep
             guard perform({ try session.notAName(first.id, scope: .all) }) else { break }
             if snapshot.undoStep != before { steps += 1 }
@@ -68,7 +73,7 @@ extension DocumentViewModel {
         let text = names.count == 1
             ? String(localized: "Not a name: \(names[0])")
             : String(localized: "\(steps) marked Not a name")
-        toast = undoToast(text, steps: steps)
+        toast = undoToast(text + left, steps: steps)
     }
 
     /// Select › Same as: every selected identity joins the one mentioned
@@ -93,11 +98,12 @@ extension DocumentViewModel {
 
     /// Whether `dragged`, a row being dragged, may drop on `target`'s row:
     /// another name of this document (ADR 0106). A row takes no drop of
-    /// itself, nor anything that isn't one of the names.
+    /// itself, nor anything that isn't one of the names; nor does one the
+    /// core lets no name join.
     func canMerge(_ dragged: IdentityID?, into target: IdentityID) -> Bool {
         guard let dragged, dragged != target else { return false }
-        let ids = snapshot.identities.map(\.id)
-        return ids.contains(dragged) && ids.contains(target)
+        let names = snapshot.identities
+        return names.contains { $0.id == dragged } && names.contains { $0.id == target && $0.joinable }
     }
 
     /// A name dropped on another: it joins the target, which keeps its alias
@@ -127,6 +133,13 @@ extension DocumentViewModel {
             $0.setExpanded(true)
             $0.revealReviewed()
         }
+    }
+
+    /// " · 1 to review" after an action on all of some names, or of the
+    /// document's: the mentions in doubt it left out.
+    func doubtsLeft(of ids: [IdentityID]? = nil) -> String {
+        let left = snapshot.identities.filter { ids?.contains($0.id) ?? true }.reduce(0) { $0 + $1.doubts }
+        return left == 0 ? "" : " · " + String(localized: "\(left) to review")
     }
 
     private func undoToast(_ text: String, steps: Int) -> ToastMessage {

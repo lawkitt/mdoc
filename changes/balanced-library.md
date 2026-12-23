@@ -1,0 +1,1 @@
+- **Library follows the open document.** A closed Project marks the document inside it. Expand it with the arrow on the right, or hover for the document count. Library and Settings now use the same row spacing (fixes #2054).

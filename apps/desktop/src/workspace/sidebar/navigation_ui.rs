@@ -1,4 +1,4 @@
-//! The Back and Forward buttons' view, and the mouse's back and forward
+//! The title bar's separator and history buttons, and the mouse's back and forward
 //! buttons; carrying out a stop is in `actions.rs`.
 use crate::workspace::Workspace;
 use crate::{ui, ui::style};
@@ -9,25 +9,24 @@ actions!(mdoc_navigation, [Back, Forward]);
 impl Workspace {
     pub(in crate::workspace) fn navigation_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let mut buttons = div().flex().items_center().gap_1();
-        for (backwards, id, glyph, focus) in [
-            (
-                true,
-                "workspace-back",
-                "‹",
-                &self.sidebar_controls.back_focus,
-            ),
+        let p = theme.sidebar_palette();
+        let mut buttons = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(div().w(px(ui::tokens::RULE)).h(px(16.)).bg(p.border));
+        for (backwards, id, focus) in [
+            (true, "workspace-back", &self.sidebar_controls.back_focus),
             (
                 false,
                 "workspace-forward",
-                "›",
                 &self.sidebar_controls.forward_focus,
             ),
         ] {
             let enabled = self.navigation_target(backwards, cx).is_some();
             let label = self.navigation_label(backwards, cx);
             buttons = buttons.child(
-                ui::control(id, glyph, theme, enabled)
+                ui::control(id, "", theme, enabled)
                     .track_focus(&focus.clone().tab_stop(enabled))
                     .aria_label(label.clone())
                     .when(!enabled, |v| {
@@ -42,11 +41,23 @@ impl Workspace {
                         theme,
                     ))
                     .p_0()
-                    .size(px(crate::ui::tokens::TOOL_HEIGHT))
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_HEADING))
+                    .size(px(ui::tokens::RAIL_BUTTON))
                     .flex()
                     .items_center()
                     .justify_center()
+                    .child(
+                        gpui::svg()
+                            .data(
+                                if backwards {
+                                    ui::Icon::ChevronLeft
+                                } else {
+                                    ui::Icon::ChevronRight
+                                }
+                                .data(),
+                            )
+                            .size(px(ui::tokens::ICON))
+                            .text_color(p.header_muted),
+                    )
                     .when(cfg!(test), |v| v.debug_selector(move || id.into()))
                     .when(enabled, |v| {
                         v.on_click(cx.listener(move |this, _, window, cx| {
@@ -55,7 +66,7 @@ impl Workspace {
                     }),
             );
         }
-        ui::no_drag(buttons).into_any_element()
+        buttons.flex_shrink_0().into_any_element()
     }
     pub(in crate::workspace) fn navigation_mouse(&self, cx: &mut Context<Self>) -> AnyElement {
         let workspace = cx.entity().downgrade();

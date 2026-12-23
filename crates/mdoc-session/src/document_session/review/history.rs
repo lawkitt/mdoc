@@ -374,6 +374,10 @@ impl ReviewText {
         self.review.regroup();
         // Desktop rediscovers proposals after travel (its `Changed`).
         self.refresh();
+        let text = self.text.clone();
+        if self.review.leave_shared(&text) > 0 {
+            self.sync_ids();
+        }
     }
 
     /// After its first save took it onto a table that lacks a name it

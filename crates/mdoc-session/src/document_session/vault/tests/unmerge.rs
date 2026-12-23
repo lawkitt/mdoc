@@ -6,6 +6,10 @@ use super::*;
 use crate::document_session::Category;
 use crate::document_session::review::Scope;
 use crate::document_session::snapshot::{Mention, MentionState};
+use crate::{
+    App,
+    review::{Applying, MappingAction, stage},
+};
 
 const TEXT: &str = "Ann met Bob and Cy. Ann left.";
 
@@ -333,7 +337,7 @@ fn a_document_that_knows_one_of_two_merged_names_follows_their_unmerge() {
 /// letter has not followed yet: it still shows her as Bob. Picking the
 /// category he has already is a step on the phones all the same, since the
 /// mention's words leave Ann's name for his; once nothing was unmerged, it is
-/// none (line 38 of #1963's list).
+/// none. On the desktop it is none either way (line 38 of #1963's list).
 #[test]
 fn a_category_picked_again_is_a_step_only_after_an_unmerge_elsewhere() {
     for unmerged in [true, false] {
@@ -353,6 +357,22 @@ fn a_category_picked_again_is_a_step_only_after_an_unmerge_elsewhere() {
             vault.unmerge_name(project, ann).unwrap();
         }
         let shown = in_order(&letter.snapshot().unwrap()).swap_remove(0);
+        // The desktop's rule, on the same review.
+        if let Some(document) = letter.lock_document().as_mut() {
+            let shown = &mut document.review;
+            let bob = shown.review.applied()[0].step.clone();
+            let again = MappingAction::Category(bob.identity, bob.category);
+            let nothing = &Applying::Nothing;
+            let step = stage(
+                App::Desktop,
+                &mut shown.review,
+                &shown.text,
+                &again,
+                nothing,
+                &[],
+            );
+            assert!(step.unwrap().is_none(), "unmerged elsewhere: {unmerged}");
+        }
         let again = ReviewAction::SetCategory {
             mention: shown.id,
             scope: Scope::All,

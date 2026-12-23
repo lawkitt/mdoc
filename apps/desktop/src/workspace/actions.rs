@@ -104,8 +104,33 @@ impl Workspace {
     }
     /// The shelf, the tray and a comparison's Settings: open the page.
     pub(crate) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.activate_window();
+        self.prepare_settings(window, cx);
         self.settings.update(cx, |panel, cx| panel.show(window, cx));
+    }
+
+    pub(super) fn show_settings_category(
+        &mut self,
+        category: crate::settings::Category,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prepare_settings(window, cx);
+        self.settings
+            .update(cx, |panel, cx| panel.show_category(category, window, cx));
+    }
+
+    pub(super) fn show_update_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prepare_settings(window, cx);
+        self.settings
+            .update(cx, |panel, cx| panel.show_updates(window, cx));
+    }
+
+    fn prepare_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.activate_window();
+        // Settings remembers the focused control until Back or Escape.
+        if self.sidebar.temporary() {
+            self.dismiss_sidebar(window, cx);
+        }
     }
 
     /// ⌘, the menu and the sidebar's Settings: open the page, or leave it.
@@ -315,6 +340,14 @@ impl Workspace {
             TabEvent::NamesReloaded => self.tab_names_reloaded(id, cx),
             TabEvent::CopyStep(step) => {
                 self.run_tab_step(id, *step, window, cx);
+            }
+            TabEvent::ShowInspector
+                if id == self.tabs.active()
+                    && !self.showing_overview(cx)
+                    && self.sidebar.focus() =>
+            {
+                // Keep the focus the document just assigned to its Inspector.
+                self.sidebar.toggle_focus();
             }
             TabEvent::ToggleTheme => self.cycle_theme(window, cx),
             TabEvent::SourceDisplay(display) => {

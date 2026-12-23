@@ -1,0 +1,5 @@
+# Found on 12914f1b (#2010). Document 1's box keeps a reply of the Project
+# it left; Boris is forgotten there while document 2's move into it still
+# lands, and the box went on restoring him. The copy before the box is
+# added: a reply restores only what a copy carried.
+(2601000078, &[op(Mark, 1, 0, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Rename, 1, 4, true), op(Apply, 1, 0, true), op(MoveNew, 1, 0, true), op(Scan, 1, 0, true), op(CopyText, 1, 0, true), op(FillBox, 1, 0, true), op(Move, 1, 0, true), op(Apply, 2, 0, true), op(Move, 2, 2, false), op(Forget, 2, 0, false), ])

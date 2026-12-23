@@ -22,21 +22,18 @@ renders show the screens. Terms are in
 
 ## Shell
 
-- The left sidebar is a stable Vault tree (Search, Home, Projects, Unfiled) and
-  the only document navigation: no tab bar and no open or closed state,
-  because every sidebar failure in the 2026-11 audit came from that split.
-- Recently viewed documents keep their undo and scroll; `⌃Tab` switches by
-  recency.
-- Projects start collapsed and remember their expansion; Unfiled shows its 7
-  most recent and Show all.
-- The Project page uses three segments (`Documents` · `Replies` · `Names`) so
-  names never crowd out documents.
-- The document header holds one primary action at a time; there is no
-  stepper.
-- Every header and ⋯ action is also in the palette and the menu bar.
-- Nothing rests over the text: floating controls hide or move clear of it.
-- Short of room for the text or a comparison, the sidebar and side panel
-  take turns.
+- The sidebar's Vault tree is the only document navigation. No tab bar
+  or separate open state. Recently viewed documents retain undo and scroll.
+  `⌃Tab` switches by recency.
+- Projects start collapsed and remember expansion. Unfiled shows the
+  latest 7 and Show all.
+- Project pages separate Documents, Replies and Names.
+- The document header has one primary action. Every header and ⋯ action
+  also appears in the palette and menu bar.
+- Only temporary Library and Outline cover text, without dimming or reflow.
+  Selection, outside press, Escape or pinning ends the overlay.
+- The sidebar remembers width and expanded or compact choice. It folds to
+  the rail, then hides for reading space. Focus hides both panels.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its
@@ -45,8 +42,9 @@ renders show the screens. Terms are in
   document; another offers Open. The row stays marked while it is open.
 - Only Unfiled documents delete, and Delete always asks first; a
   Project's document shows it dimmed, with Move it to Unfiled first.
-- Dragging a document row onto a Project or Unfiled moves it; files dropped
-  on a Project row import into it, anywhere else into Unfiled.
+- Drop documents on Projects or Unfiled to move them. Drop files to
+  import into Unfiled or onto a specific Project. Holding files over
+  Projects reveals destinations and requires a Project row.
 - The 8 most recently viewed documents stay live; a ninth evicts the oldest
   once saved. Close (`⌘W`) shows Home and keeps the
   window and the view.

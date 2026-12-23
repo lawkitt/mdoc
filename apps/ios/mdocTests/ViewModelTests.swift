@@ -290,10 +290,6 @@ final class DocumentViewModelTests: XCTestCase {
             .compactMap { ($0 as? URL)?.resolvingSymlinksInPath().path } ?? []
         return Set(found.filter { !$0.hasPrefix(libraries) || $0.hasPrefix(ownPath) })
     }
-
-    func testSafeFileNameDropsPathSeparators() {
-        XCTAssertEqual(DocumentViewModel.safeFileName("a/b:c.md"), "a-b-c.md")
-    }
 }
 
 /// Records the title of every continued task a job asks for.

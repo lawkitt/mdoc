@@ -16,12 +16,14 @@ pub mod merge_hints;
 pub mod mrz;
 pub mod names;
 mod propagation;
+mod reading;
 pub mod render;
 pub use identities::{Identity, IdentitySnapshot};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
 pub mod restore;
 pub mod saved;
 pub mod selection;
+mod structure;
 mod syntax;
 pub mod tracking;
 mod uncertain;
@@ -42,6 +44,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
+use structure::Structure;
 use syntax::{plain_text_span, protected_syntax};
 use tracking::{Applied, Assignment, ReplacementPlan, Step, Tracking};
 
@@ -329,7 +332,12 @@ fn safe_span(value: &str) -> bool {
 /// a link's own bracket. An email address may start with `_`
 /// ("_roman@…", #412) where that `_` is no emphasis delimiter, or with
 /// the `\` of an escaped one ("\_roman@…", #746).
-fn detected_span(source: &str, markup: &[view::InlineMarkup], detection: &Detection) -> bool {
+fn detected_span(
+    structure: &Structure<'_>,
+    markup: &[view::InlineMarkup],
+    detection: &Detection,
+) -> bool {
+    let source = structure.source();
     let range = &detection.range;
     // Found whole by its parts or its label, so text may follow its last line.
     let whole = (detection.recognizer == Recognizer::Span
@@ -350,7 +358,7 @@ fn detected_span(source: &str, markup: &[view::InlineMarkup], detection: &Detect
         && !(url && (value.contains("](") || value.contains("][")))
         && !outside_value_syntax(source, markup, range).contains(['<', '>'])
         && view::wrapped_value(source, range, whole)
-        && plain_text_span(source, markup, range.clone())
+        && plain_text_span(structure, markup, range.clone())
 }
 /// `range` of `source` without the formatting detection reads as text.
 fn outside_value_syntax(
@@ -397,6 +405,52 @@ fn exact_boundary(source: &str, range: &Range<usize>, original: &str) -> bool {
     // A zone's document number is glued to its check digit, and on a TD1
     // card to its head too (#495).
     (!left && !right) || mrz::number_at(source, range)
+}
+/// Where aliases stand in a text. An alias took whole words, so a word that
+/// touches it ends there, whatever the two would spell: "Elm Row LLP" of
+/// "Elm Row LLPPERSON_1", where the alias took the "*" of "*Ann* Lee" too.
+#[derive(Clone, Debug, Default)]
+pub struct Aliases {
+    starts: HashSet<usize>,
+    ends: HashSet<usize>,
+}
+impl Aliases {
+    pub fn at<'a>(ranges: impl IntoIterator<Item = &'a Range<usize>>) -> Self {
+        let mut aliases = Self::default();
+        for range in ranges {
+            aliases.starts.insert(range.start);
+            aliases.ends.insert(range.end);
+        }
+        aliases
+    }
+    /// Whether one ends right before `range`, and one starts right after it.
+    pub(crate) fn beside(&self, range: &Range<usize>) -> (bool, bool) {
+        (
+            self.ends.contains(&range.start),
+            self.starts.contains(&range.end),
+        )
+    }
+    /// [`exact_boundary`], an alias's edge ending a word too.
+    pub(crate) fn whole(&self, source: &str, range: &Range<usize>, original: &str) -> bool {
+        whole_beside(source, range, original, self.beside(range))
+    }
+}
+/// [`exact_boundary`], each side of `ended` ending a word whatever stands
+/// there.
+fn whole_beside(source: &str, range: &Range<usize>, original: &str, ended: (bool, bool)) -> bool {
+    let whole = |text: &str, at: &Range<usize>| exact_boundary(text, at, original);
+    whole(source, range)
+        || (ended.0 || whole(&source[..range.end], range))
+            && (ended.1 || whole(&source[range.start..], &(0..range.len())))
+}
+/// Whether the text right after `range` would run on from an alias there:
+/// before a "1", "ORG_1" reads as "ORG_11", another name, and before an "s"
+/// a custom "Buyer" as "Buyers". A passport's zone glues them, and a reply
+/// reads them there.
+fn runs_on(source: &str, range: &Range<usize>) -> bool {
+    (source[range.end..].chars().next()).is_some_and(restore::runs_into)
+        && !mrz::surname_at(source, range)
+        && !mrz::number_at(source, range)
 }
 fn interval_conflict(occupied: &BTreeMap<usize, usize>, range: &Range<usize>) -> bool {
     occupied
@@ -512,7 +566,7 @@ impl Review {
         self.tracking
             .exclusions
             .iter()
-            .filter(|e| !e.silent)
+            .filter(|e| !e.silent && self.stands(e))
             .map(|e| {
                 let identity = e.identity.map(|id| self.shown_as(id));
                 (e.range.clone(), e.original.clone(), identity)
@@ -522,9 +576,27 @@ impl Review {
     /// Where mentions were marked Not a name.
     pub fn not_a_name_ranges(&self) -> Vec<Range<usize>> {
         (self.tracking.exclusions.iter())
-            .filter(|e| e.silent)
+            .filter(|e| e.silent && self.stands(e))
             .map(|e| e.range.clone())
             .collect()
+    }
+    /// What the mention kept at `range` was kept as, with a name here or not.
+    pub fn kept_category(&self, range: &Range<usize>) -> Option<Category> {
+        (self.tracking.exclusions.iter())
+            .find(|e| !e.silent && e.range == *range && self.stands(e))
+            .and_then(|e| self.kept_as(e))
+    }
+    /// What `mark` was made on is found as: its identity's category, else
+    /// the one it was saved with.
+    fn kept_as(&self, mark: &tracking::Exclusion) -> Option<Category> {
+        (mark.identity.and_then(|id| self.identity(id)))
+            .map(|identity| identity.category)
+            .or(mark.category)
+    }
+    /// Whether the text still has what `mark` was made on: one an Undo or an
+    /// edit left behind excuses nothing (#2030).
+    fn stands(&self, mark: &tracking::Exclusion) -> bool {
+        self.source.get(mark.range.clone()) == Some(mark.original.as_ref())
     }
     /// Wordings taken off as Not a name, each with the identity
     /// it was taken from, where no mention of that identity shows the
@@ -576,7 +648,7 @@ impl Review {
             .collect()
     }
     /// Whether every mention of `variant` is taken off as Not a name: its
-    /// wording names nothing any more.
+    /// wording names nothing any more. One in doubt says nobody's name.
     pub(crate) fn silenced(&self, variant: &Variant) -> bool {
         let wording = variant.original.as_ref();
         let excluded = |silent: bool| {
@@ -587,11 +659,19 @@ impl Review {
         };
         excluded(true)
             && !excluded(false)
-            && !self.candidates().iter().any(|c| c.variant == variant.id)
             && !self
                 .applied()
                 .iter()
                 .any(|a| a.step.original_shared().as_ref() == wording)
+            && {
+                let mut left = (self.candidates().iter())
+                    .filter(|c| c.variant == variant.id)
+                    .peekable();
+                left.peek().is_none() || {
+                    let asked = self.uncertain_mentions();
+                    left.all(|c| asked.iter().any(|m| m.range == c.range))
+                }
+            }
     }
     pub fn applied_occurrence(&self, id: u64) -> Option<&Applied> {
         self.tracking.get(id)
@@ -1433,6 +1513,7 @@ impl Review {
         });
         let protected = protected_syntax(source);
         let markup = view::inline_markup(source);
+        let structure = Structure::new(source);
         // Applied replacements and alias text (generated or custom) are this
         // review's own output; a rescan must not alias them again.
         let mut applied: Vec<_> = self
@@ -1466,17 +1547,15 @@ impl Review {
             // one whose emphasis ends inside it ("__init__@…", "___a_@…__"
             // keeps "_a_@…"; #746).
             if detection.category == Category::Email && text.starts_with('_') {
-                let outer = syntax::emphasis_delimiters_at(
-                    source,
-                    detection.range.start,
-                    detection.range.end,
-                );
+                let outer = structure.emphasis_at(detection.range.start, detection.range.end);
                 detection.range.start += outer.min(text.len());
             }
-            if !detected_span(source, &markup, &detection)
-                || syntax::crosses_syntax(&protected, &markup, source, &detection.range)
-                || interval_conflict(&accepted, &detection.range)
-            {
+            // A known wording the exit's check found holds formatting of its
+            // own; a scan's find never does.
+            let taken = detected_span(&structure, &markup, &detection)
+                && !syntax::crosses_syntax(&protected, &markup, source, &detection.range)
+                || !scan && syntax::whole_formatting(&structure, detection.range.clone());
+            if !taken || interval_conflict(&accepted, &detection.range) {
                 continue;
             }
             accepted.insert(detection.range.start, detection.range.end);
@@ -1794,19 +1873,38 @@ impl Review {
         }
         id
     }
-    /// Whether `range` of `source` can be a manual addition: plain text,
-    /// crossing no Markdown syntax. Returns the wording.
+    /// Whether `range` of `source` can be a manual addition: text in one
+    /// paragraph or cell, with each piece of formatting it touches wholly
+    /// inside it. Returns the wording.
     pub fn validate_manual(source: &str, range: Range<usize>) -> Result<&str, String> {
         let protected = protected_syntax(source);
         let markup = view::inline_markup(source);
+        let structure = Structure::new(source);
         source
             .get(range.clone())
             .filter(|value| {
                 manual_span(value)
                     && !protected.iter().any(|syntax| overlaps(&range, syntax))
-                    && plain_text_span(source, &markup, range.clone())
+                    && plain_text_span(&structure, &markup, range.clone())
+                    || !value.contains(['|', '$'])
+                        && syntax::whole_formatting(&structure, range.clone())
             })
             .ok_or_else(|| "Selection crosses Markdown formatting.".into())
+    }
+    /// `range` as a manual addition takes it: widened over the formatting
+    /// at its edges where only that makes it whole.
+    pub fn manual_range(source: &str, range: Range<usize>) -> Result<Range<usize>, String> {
+        match Self::validate_manual(source, range.clone()) {
+            Ok(_) => Ok(range),
+            Err(refused) => {
+                let whole = (source.get(range.clone()).is_some())
+                    .then(|| reading::Reading::of(source).replaceable(source, &range))
+                    .flatten()
+                    .ok_or(refused)?;
+                Self::validate_manual(source, whole.clone())?;
+                Ok(whole)
+            }
+        }
     }
     pub fn add_manual(
         &mut self,
@@ -1956,7 +2054,8 @@ impl Review {
     /// `assigned` overrides occurrence identities staged by a mapping change.
     /// An uncertain mention ([`Review::uncertain_mentions`]) is planned only
     /// with an identity in `assigned`: until the user says whose it is, it
-    /// stays pending (#1880).
+    /// stays pending (#1880). So does one no alias can take the place of
+    /// ([`Self::run_on`]).
     pub fn pending_plans(
         &self,
         source: &str,
@@ -1969,6 +2068,7 @@ impl Review {
         self.candidates()
             .iter()
             .filter(|c| !uncertain.contains(&(c.range.start, c.range.end)))
+            .filter(|c| source.get(c.range.clone()).is_none() || !runs_on(source, &c.range))
             .map(|candidate| {
                 let range = &candidate.range;
                 let group = self
@@ -1990,6 +2090,19 @@ impl Review {
                 })
             })
             .collect()
+    }
+    /// The words of the first proposal among `these` that Replace leaves,
+    /// because an alias there would run on into the text after it.
+    pub fn run_on<'s>(
+        &self,
+        source: &'s str,
+        these: impl Fn(&Range<usize>) -> bool,
+    ) -> Option<&'s str> {
+        (self.candidates().iter())
+            .map(|c| &c.range)
+            .filter(|range| these(range) && source.get((*range).clone()).is_some())
+            .find(|range| runs_on(source, range))
+            .map(|range| &source[range.clone()])
     }
     /// Re-alias applied mentions whose identity alias changed since application.
     pub fn alias_corrections(&self, source: &str) -> Result<Vec<ReplacementPlan>, String> {
@@ -2069,17 +2182,37 @@ impl Review {
             }
         }
         for mention in &mentions {
-            let category = mention
-                .identity
-                .and_then(|id| self.identity(id))
-                .map_or(Category::Other, |i| i.category);
+            let category = self.kept_as(mention).unwrap_or(Category::Other);
             // One its door refuses stays kept.
             let Ok(variant) = self.add_seed(&mention.original, category) else {
                 continue;
             };
             self.set_kept(variant, false);
+            // One its wording gives the same name needs no pin, as one put
+            // back to its original: a pin says the user chose it, and a
+            // surname in doubt would count as answered (#2083).
+            let same = |id: u64| {
+                self.own_identity(variant) == Some(id)
+                    && self.variant_identity(variant) == Some(self.shown_as(id))
+            };
+            if mention.identity.is_some_and(same) {
+                self.tracking.take_back_pin(&mention.range);
+            }
         }
         self.refresh(source);
+        // Nor does a surname in doubt, whoever its wording names now that
+        // another question was answered: no one said whose it is.
+        let asked = self.uncertain_without(&ranges);
+        let asked: Vec<_> = (asked.into_iter().map(|m| m.range))
+            .filter(|r| ranges.contains(&(r.start, r.end)))
+            .filter(|r| self.tracking.assignment(r).is_some())
+            .collect();
+        if !asked.is_empty() {
+            for range in &asked {
+                self.tracking.take_back_pin(range);
+            }
+            self.refresh(source);
+        }
         mentions.len()
     }
 

@@ -1,0 +1,5 @@
+# #2033, a false alarm of the search: opened after a relaunch, the Unfiled
+# document 2 was scanned by mdoc itself, and its own table took all six
+# names. The Project's Forget does not reach that table (Decision 66), so
+# back in Unfiled it names Northwind Ltd again.
+(4708000074, &[op(Mark, 2, 0, true), op(Restart, 0, 0, true), op(CopyOut, 0, 0, true), op(MoveNew, 2, 0, true), op(Apply, 2, 0, true), op(Forget, 2, 0, true), op(Move, 2, 0, true), ])

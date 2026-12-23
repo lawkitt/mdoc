@@ -1,13 +1,14 @@
 //! The Vault tree's view: its rows drawn from the Vault's summaries, a
 //! document row's menu and the move menu's items; what a click, a drag or a key
 //! on them carries out is in `actions.rs`.
+use super::text::DocumentStatus;
 use crate::workspace::object_menu::MenuOf;
 use crate::workspace::{
     Workspace,
-    sidebar::tree::{Row, RowKey},
+    sidebar::tree::{Row, RowKey, Shown},
 };
 use crate::{ui, ui::style};
-use gpui::{AnyElement, App, Context, Window, div, prelude::*, px};
+use gpui::{Animation, AnimationExt, AnyElement, App, Context, Window, div, prelude::*, px};
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{DocumentOrigin, DocumentSummary, ProjectSummary, SourceKind};
 
@@ -90,6 +91,79 @@ pub(in crate::workspace) fn kind_icon(
         )
 }
 
+/// A collapsed Project is a landing point, not the open page.
+struct TreePosition<'a> {
+    selected: Option<RowKey>,
+    stop: Option<RowKey>,
+    hidden: Option<&'a DocumentSummary>,
+}
+
+/// The active page is the entry point. While the arrows move focus, Tab
+/// must leave from that row without visiting the active one a second time.
+#[derive(IntoElement)]
+struct TreeItem {
+    row: ui::Control,
+    focus: gpui::FocusHandle,
+    landing: bool,
+    workspace: gpui::Entity<Workspace>,
+}
+
+impl gpui::RenderOnce for TreeItem {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let workspace = self.workspace.read(cx);
+        let stop = self.focus.is_focused(window)
+            || (self.landing && workspace.focused_tree_row(window).is_none());
+        let focus = self.focus.tab_stop(stop);
+        ui::reveal_focus(
+            self.row.track_focus(&focus).tab_index(0).tab_stop(stop),
+            focus,
+            workspace.tree_scroll().clone(),
+        )
+    }
+}
+
+const TRAILING: f32 = ui::tokens::TOOL_HEIGHT;
+
+fn tree_section(
+    id: &'static str,
+    label: &'static str,
+    theme: style::Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let palette = theme.sidebar_palette();
+    div()
+        .id(id)
+        .when(cfg!(test), |v| v.debug_selector(move || id.into()))
+        .flex()
+        .items_center()
+        .gap_1()
+        .pl(px(8.))
+        .pr(px(4.))
+        .mt(px(14.))
+        .min_h(px(34.))
+        .rounded(px(7.))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
+        .text_color(palette.header_muted)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(crate::i18n::t(label)),
+        )
+}
+
+fn drop_target(row: gpui::StyleRefinement, theme: style::Theme) -> gpui::StyleRefinement {
+    row.bg(theme.sidebar_row_selected())
+        .shadow(vec![gpui::BoxShadow {
+            color: theme.focus_ring(),
+            offset: gpui::point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(2.),
+            inset: true,
+        }])
+}
+
 impl Workspace {
     // ---- The keyboard --------------------------------------------------------
 
@@ -105,7 +179,7 @@ impl Workspace {
     // ---- Drawing ----------------------------------------------------------------
 
     /// The tree's rows.
-    pub(in crate::workspace) fn tree_view(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn tree_view(&self, animate: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.window.theme.get();
         let palette = theme.sidebar_palette();
         if !self.tree_has_vault() {
@@ -124,6 +198,17 @@ impl Workspace {
         let shared = shared_titles(&now.documents);
         let selected = self.tree.selected(&now.rows, &shown, &now.documents);
         let stop = self.tree.stop(&now.rows, selected.as_ref());
+        let hidden = match (&selected, &shown) {
+            (Some(RowKey::Project(_) | RowKey::ShowAll), Shown::Document(id)) => {
+                now.documents.iter().find(|d| &d.id == id)
+            }
+            _ => None,
+        };
+        let position = TreePosition {
+            selected,
+            stop,
+            hidden,
+        };
         let mut elements = Vec::with_capacity(now.rows.len());
         for row in &now.rows {
             let element = match row {
@@ -150,14 +235,30 @@ impl Workspace {
                     let Some(summary) = now.projects.iter().find(|p| &p.id == id) else {
                         continue;
                     };
-                    self.tree_project_row(summary, *expanded, *documents, &selected, &stop, cx)
+                    self.tree_project_row(summary, *expanded, *documents, &position, cx)
                 }
                 Row::Document { id, project } => {
                     let Some(summary) = now.documents.iter().find(|d| &d.id == id) else {
                         continue;
                     };
                     let twin = shared.contains(summary.title.as_str());
-                    self.tree_document_row(summary, project.is_some(), twin, &selected, &stop, cx)
+                    let item =
+                        self.tree_document_row(summary, project.is_some(), twin, &position, cx);
+                    if project.is_some() && animate {
+                        let resizing = self.sidebar.resizing();
+                        div()
+                            .child(item)
+                            .with_animation(
+                                gpui::SharedString::from(format!("tree-disclose-{id}")),
+                                Animation::new(std::time::Duration::from_millis(120))
+                                    .with_easing(gpui::ease_out_quint())
+                                    .with_max_fps(ui::tokens::MOTION_FPS),
+                                move |row, delta| row.when(!resizing, |row| row.opacity(delta)),
+                            )
+                            .into_any_element()
+                    } else {
+                        item
+                    }
                 }
                 Row::UnfiledLabel => {
                     let chosen = (self.tree.selection().iter())
@@ -169,27 +270,40 @@ impl Workspace {
                         .count();
                     self.tree_unfiled_label(chosen, cx)
                 }
-                Row::ShowAll { hidden } => self.tree_show_all(*hidden, &selected, &stop, cx),
+                Row::ShowAll { hidden } => self.tree_show_all(*hidden, &position, cx),
             };
             elements.push(element);
         }
         elements
     }
+    fn tree_item(
+        &self,
+        row: ui::Control,
+        key: &RowKey,
+        position: &TreePosition,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        TreeItem {
+            row,
+            focus: self.tree_focus(key, cx),
+            landing: position.stop.as_ref() == Some(key),
+            workspace: cx.entity(),
+        }
+        .into_any_element()
+    }
+
     /// The common shape of a focusable tree row.
     fn tree_row(
         &self,
         key: &RowKey,
         element_id: String,
         label: String,
-        selected: &Option<RowKey>,
-        stop: &Option<RowKey>,
+        position: &TreePosition,
         cx: &mut Context<Self>,
     ) -> ui::Control {
         let theme = self.window.theme.get();
-        let focus = self
-            .tree_focus(key, cx)
-            .tab_stop(stop.as_ref() == Some(key));
-        let is_selected = selected.as_ref() == Some(key);
+        let active = position.selected.as_ref() == Some(key);
+        let is_selected = active && position.hidden.is_none();
         let menu_key = key.clone();
         let bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
         let drawn = bounds.clone();
@@ -198,33 +312,37 @@ impl Workspace {
             .when(cfg!(test), move |v| {
                 v.debug_selector(move || selector.clone())
             })
-            .map(|v| {
-                ui::reveal_focus(
-                    v.track_focus(&focus),
-                    focus,
-                    self.sidebar_controls.sidebar_scroll.clone(),
-                )
-            })
             .key_context("UiControl SidebarRow")
-            .tab_index(0)
-            .tab_stop(stop.as_ref() == Some(key))
             .role(gpui::Role::TreeItem)
             .aria_selected(is_selected)
             .aria_label(label)
-            .relative()
+            .map(|v| ui::navigation_row(v, is_selected, theme))
+            .pr(px(4.))
             .child(
                 gpui::canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {})
                     .absolute()
                     .inset_0(),
             )
+            // A collapsed Project or Show all stands in for the active
+            // document. Mark it without selecting the container.
+            .when(active && position.hidden.is_some(), |v| {
+                v.child(
+                    div()
+                        .absolute()
+                        .left(px(1.))
+                        .size(px(ui::tokens::NOTICE_DOT))
+                        .rounded_full()
+                        .bg(theme.sidebar_dot()),
+                )
+            })
             // The row a menu acts on stays ringed while it is open (#1431).
             .when(self.menu_target(key), |v| {
                 v.child(
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(px(ui::tokens::RADIUS_ROW))
-                        .border_2()
+                        .rounded(px(7.))
+                        .border_1()
                         .border_color(theme.focus_ring()),
                 )
             })
@@ -240,9 +358,6 @@ impl Workspace {
                 };
                 this.open_object_menu(of, at, false, window, cx);
             }))
-            .map(|v| ui::list_row(v, is_selected, theme))
-            .min_w_0()
-            .gap_1()
             .mb(px(1.))
     }
     fn tree_project_row(
@@ -250,70 +365,65 @@ impl Workspace {
         project: &ProjectSummary,
         expanded: bool,
         documents: usize,
-        selected: &Option<RowKey>,
-        stop: &Option<RowKey>,
+        position: &TreePosition,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.window.theme.get();
-        let palette = theme.sidebar_palette();
         let id = project.id.clone();
         let key = RowKey::Project(id.clone());
-        let menu_open = self.context_menu_open();
+        let hidden = position.hidden.filter(|d| d.project.as_ref() == Some(&id));
+        let label =
+            super::text::project_row(&project.name, documents, hidden.map(|d| d.title.as_str()));
         self.tree_row(
             &key,
             format!("tree-project-{id}"),
-            super::text::project_row(&project.name, documents),
-            selected,
-            stop,
+            label.clone(),
+            position,
             cx,
         )
-        .aria_expanded(expanded)
-        .child(
-            ui::control(
-                gpui::SharedString::from(format!("tree-chevron-{id}")),
-                if expanded { "▾" } else { "▸" },
-                theme,
-                true,
-            )
-            .when(cfg!(test), {
-                let id = id.clone();
-                move |v| v.debug_selector(move || format!("tree-chevron-{id}"))
-            })
-            .tab_stop(false)
-            .aria_label(if expanded {
-                crate::i18n::t(super::text::COLLAPSE_PROJECT)
+        .aria_level(1)
+        .child(ui::navigation_icon(
+            if expanded {
+                ui::Icon::Open
             } else {
-                crate::i18n::t(super::text::EXPAND_PROJECT)
-            })
-            .px_1()
-            .py_0()
-            .on_click(cx.listener({
-                let id = id.clone();
-                move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.toggle_project(&id, window, cx);
-                }
-            })),
-        )
-        .child(crate::ui::style::project_icon(theme).text_color(theme.sidebar_dot()))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(project.name.clone()),
-        )
-        .child(
-            div()
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                .text_color(palette.header_muted)
-                .child(documents.to_string()),
-        )
-        .when(!menu_open, |v| {
-            v.tooltip(style::tooltip(
-                super::text::project_row_tooltip(&project.name),
-                theme,
-            ))
+                ui::Icon::Folder
+            },
+            theme,
+        ))
+        .child(ui::NavigationLabel(
+            project.name.clone(),
+            Some(self.tree_focus(&key, cx)),
+        ))
+        .when(documents > 0, |v| {
+            let (icon, action) = if expanded {
+                (ui::Icon::ChevronDown, super::text::COLLAPSE_PROJECT)
+            } else {
+                (ui::Icon::ChevronRight, super::text::EXPAND_PROJECT)
+            };
+            v.aria_expanded(expanded).child(
+                ui::header_icon_untipped(
+                    gpui::SharedString::from(format!("tree-chevron-{id}")),
+                    crate::i18n::t(action),
+                    icon,
+                    theme,
+                    false,
+                )
+                .when(cfg!(test), {
+                    let id = id.clone();
+                    move |v| v.debug_selector(move || format!("tree-chevron-{id}"))
+                })
+                .tab_stop(false)
+                .on_click(cx.listener({
+                    let id = id.clone();
+                    move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.toggle_project(&id, window, cx);
+                    }
+                })),
+            )
+        })
+        .when(!self.context_menu_open(), |v| {
+            v.tooltip(style::tooltip(label, theme))
         })
         .on_click(cx.listener({
             let id = id.clone();
@@ -337,7 +447,7 @@ impl Workspace {
                 }
             }),
         )
-        .drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_row_selected()))
+        .drag_over::<DocumentDrag>(move |v, _, _, _| drop_target(v, theme))
         .on_drop(cx.listener({
             let id = id.clone();
             move |this, drag: &DocumentDrag, window, cx| {
@@ -345,7 +455,7 @@ impl Workspace {
             }
         }))
         // OS files dropped here are imported into this Project.
-        .drag_over::<gpui::ExternalPaths>(move |v, _, _, _| v.bg(theme.sidebar_row_selected()))
+        .drag_over::<gpui::ExternalPaths>(move |v, _, _, _| drop_target(v, theme))
         .can_drop(crate::workspace::sidebar::can_drop_files)
         .on_drop(cx.listener({
             let id = id.clone();
@@ -354,15 +464,14 @@ impl Workspace {
                 this.drop_on_project(paths, &id, window, cx)
             }
         }))
-        .into_any_element()
+        .map(|row| self.tree_item(row, &key, position, cx))
     }
     fn tree_document_row(
         &self,
         document: &DocumentSummary,
         member: bool,
         twin: bool,
-        selected: &Option<RowKey>,
-        stop: &Option<RowKey>,
+        position: &TreePosition,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.window.theme.get();
@@ -376,104 +485,122 @@ impl Workspace {
             .and_then(|tab| self.tabs.get(tab))
             .and_then(|tab| tab.view())
             .map(|view| view.read(cx));
-        let running =
-            live.is_some_and(|v| v.lifecycle.loading() || v.import.busy() || v.preview.loading());
-        let busy = running || live.is_some_and(|v| v.preview.queued());
+        // A queued DOCX already has a loading preview, but the worker
+        // hasn't started it. A separate import can still be running.
+        let processing = live.is_some_and(|v| {
+            v.lifecycle.loading() || v.import.busy() || (v.preview.loading() && !v.preview.queued())
+        });
+        let queued = live.is_some_and(|v| v.preview.queued() || v.import.auto_pending());
         let error = live.is_some_and(|v| {
             (v.error.is_some() && !v.conversion_cancelled())
                 || v.preview.failed()
                 || v.import.ocr_required().is_some()
                 || v.import.password_prompt().is_some()
         });
-        let pseudonymized = live.is_some_and(|v| v.pseudonymized());
-        let recognized = live.is_some_and(|v| v.recognized());
-        let chosen = !member && self.tree.is_chosen(&document.id);
+        let replaced = match live {
+            Some(v) if !v.lifecycle.loading() => !v.pii.review().applied().is_empty(),
+            _ => document.counts.is_some_and(|counts| counts.replaced > 0),
+        };
+        let states: Vec<_> = [
+            error.then_some(DocumentStatus::Attention),
+            processing.then_some(DocumentStatus::Processing),
+            queued.then_some(DocumentStatus::Queued),
+            replaced.then_some(DocumentStatus::Pseudonymized),
+            live.is_some_and(|v| v.recognized())
+                .then_some(DocumentStatus::Ocr),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let marked = if member {
+            None
+        } else {
+            self.tree.marked(&document.id)
+        };
         let title = document.title.clone();
-        let tooltip = super::text::document_tooltip(&title, recognized, pseudonymized, busy, error);
-        let menu_open = self.context_menu_open();
+        let tooltip = super::text::document_tooltip(
+            &title,
+            kind_label(document),
+            &states,
+            position.selected.as_ref() == Some(&key),
+        );
         let unfiled = !member;
         self.tree_row(
             &key,
             format!("tree-document-{}", document.id),
-            title.clone(),
-            selected,
-            stop,
+            tooltip.clone(),
+            position,
             cx,
         )
-        .when(member, |v| v.pl(px(26.)))
-        .when(chosen, |v| {
-            v.bg(gpui::Hsla {
-                a: 0.18,
-                ..theme.accent()
-            })
-        })
-        .child(kind_icon(
-            gpui::SharedString::from(format!("tree-kind-{}", document.id)),
-            kind_label(document),
+        .aria_level(if member { 2 } else { 1 })
+        .when(member, |v| v.pl(px(8. + 16.)))
+        .when_some(marked, |v, chosen| v.aria_selected(chosen))
+        .child(ui::navigation_icon(
+            if marked == Some(true) {
+                ui::Icon::Check
+            } else {
+                ui::Icon::Document
+            },
             theme,
         ))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                // A title is prose: it fits by losing its end.
-                .truncate()
-                .child(title.clone()),
-        )
+        .child(ui::NavigationLabel(
+            title.clone(),
+            Some(self.tree_focus(&key, cx)),
+        ))
         .when(twin, |v| {
             v.child(
                 div()
                     .flex_shrink_0()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                    .max_w(gpui::relative(0.4))
+                    .truncate()
+                    .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
                     .child(kind_word(document)),
             )
         })
-        .when(recognized, |v| {
-            v.child(crate::workspace::sidebar::view::tab_badge(
-                ui::Icon::Ocr,
-                palette.header_muted,
-            ))
-        })
-        .when(pseudonymized, |v| {
-            v.child(crate::workspace::sidebar::view::tab_badge(
-                ui::Icon::Anonymous,
-                palette.header_muted,
-            ))
-        })
-        .when(busy || error, |v| {
+        .when_some(states.first(), |v, status| {
+            let icon = |icon: ui::Icon, color| {
+                gpui::svg()
+                    .data(icon.data())
+                    .text_color(color)
+                    .size(px(ui::tokens::ICON))
+                    .into_any_element()
+            };
+            let badge = match status {
+                DocumentStatus::Processing => ui::spinner(
+                    gpui::SharedString::from(format!("tree-activity-{}", document.id)),
+                    theme,
+                ),
+                DocumentStatus::Attention => icon(ui::Icon::Attention, theme.sidebar_warning()),
+                DocumentStatus::Queued => icon(ui::Icon::Clock, palette.header_muted),
+                DocumentStatus::Pseudonymized => icon(ui::Icon::Mask, palette.header_muted),
+                DocumentStatus::Ocr => icon(ui::Icon::Ocr, palette.header_muted),
+            };
             v.child(
                 div()
-                    .text_color(if error {
-                        theme.sidebar_warning()
-                    } else {
-                        palette.header_muted
-                    })
-                    .child(if running && !error {
-                        ui::spinner(
-                            gpui::SharedString::from(format!("tree-activity-{}", document.id)),
-                            theme,
-                        )
-                    } else {
-                        div()
-                            .child(if error { "!" } else { "…" })
-                            .into_any_element()
-                    }),
+                    .size(px(TRAILING))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(badge),
             )
         })
-        .when(!menu_open, |v| v.tooltip(style::tooltip(tooltip, theme)))
+        .when(!self.context_menu_open(), |v| {
+            v.tooltip(style::tooltip(tooltip, theme))
+        })
         .on_click(cx.listener({
             let id = id.clone();
             move |this, event: &gpui::ClickEvent, window, cx| {
                 let modifiers = event.modifiers();
-                if unfiled && modifiers.secondary(cx) {
-                    this.tree.toggle_chosen(id.as_str());
-                    cx.notify();
-                    return;
-                }
-                if unfiled && modifiers.shift {
+                if unfiled && (modifiers.secondary(cx) || modifiers.shift) {
                     let rows = this.tree_now().rows;
-                    this.tree.extend_to(&rows, id.as_str());
+                    this.tree.rebase_implicit(&rows, &this.tree_shown(cx));
+                    if modifiers.secondary(cx) {
+                        this.tree.toggle_chosen(id.as_str());
+                    } else {
+                        this.tree.extend_to(&rows, id.as_str());
+                    }
                     cx.notify();
                     return;
                 }
@@ -508,29 +635,17 @@ impl Workspace {
             },
         )
         .when(unfiled, |v| {
-            v.drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_row_selected()))
+            v.drag_over::<DocumentDrag>(move |v, _, _, _| drop_target(v, theme))
                 .on_drop(cx.listener(move |this, drag: &DocumentDrag, window, cx| {
                     this.drop_document(drag.id.clone(), None, window, cx)
                 }))
         })
-        .into_any_element()
+        .map(|row| self.tree_item(row, &key, position, cx))
     }
     /// The Projects label, with New Project.
     fn tree_projects_label(&self) -> AnyElement {
         let theme = self.window.theme.get();
-        let palette = theme.sidebar_palette();
-        div()
-            .id("tree-projects")
-            .when(cfg!(test), |v| v.debug_selector(|| "tree-projects".into()))
-            .flex()
-            .items_center()
-            .gap_1()
-            .px_2()
-            .pt_3()
-            .pb_1()
-            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-            .text_color(palette.header_muted)
-            .child(div().flex_1().child(crate::i18n::t(super::text::PROJECTS)))
+        tree_section("tree-projects", super::text::PROJECTS, theme)
             .child(
                 ui::header_icon_untipped(
                     "tree-new-project",
@@ -551,7 +666,7 @@ impl Workspace {
                 .when(cfg!(test), |v| {
                     v.debug_selector(|| "tree-new-project".into())
                 })
-                .size(px(crate::ui::tokens::ROW_BUTTON))
+                .size(px(TRAILING))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(crate::workspace::NewProject), cx)
                 }),
@@ -562,19 +677,7 @@ impl Workspace {
     /// while several rows are chosen.
     fn tree_unfiled_label(&self, chosen: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.window.theme.get();
-        let palette = theme.sidebar_palette();
-        div()
-            .id("tree-unfiled")
-            .when(cfg!(test), |v| v.debug_selector(|| "tree-unfiled".into()))
-            .flex()
-            .items_center()
-            .gap_1()
-            .px_2()
-            .pt_3()
-            .pb_1()
-            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-            .text_color(palette.header_muted)
-            .child(div().flex_1().child(crate::i18n::t(super::text::UNFILED)))
+        tree_section("tree-unfiled", super::text::UNFILED, theme)
             .when(chosen > 1, |v| {
                 v.child(
                     ui::control(
@@ -587,6 +690,8 @@ impl Workspace {
                         v.debug_selector(|| "tree-delete-chosen".into())
                     })
                     .aria_label(super::text::delete_chosen_label(chosen))
+                    .max_w(gpui::relative(0.55))
+                    .truncate()
                     .px_1()
                     .py_0()
                     .text_color(theme.sidebar_caution())
@@ -615,22 +720,33 @@ impl Workspace {
                     ))
                 })
                 .when(cfg!(test), |v| v.debug_selector(|| "tree-new".into()))
-                .size(px(crate::ui::tokens::ROW_BUTTON))
+                .size(px(TRAILING))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(crate::workspace::New), cx)
                 }),
             )
-            .drag_over::<DocumentDrag>(move |v, _, _, _| v.bg(theme.sidebar_row_selected()))
+            .drag_over::<DocumentDrag>(move |v, _, _, _| drop_target(v, theme))
             .on_drop(cx.listener(|this, drag: &DocumentDrag, window, cx| {
                 this.drop_document(drag.id.clone(), None, window, cx)
             }))
+            .when(
+                self.sidebar.temporary() && !self.sidebar.drag_reveal(),
+                |row| {
+                    row.drag_over::<gpui::ExternalPaths>(move |v, _, _, _| drop_target(v, theme))
+                        .can_drop(super::can_drop_files)
+                        .on_drop(
+                            cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                                this.drop_files(paths, window, cx);
+                            }),
+                        )
+                },
+            )
             .into_any_element()
     }
     fn tree_show_all(
         &self,
         hidden: usize,
-        selected: &Option<RowKey>,
-        stop: &Option<RowKey>,
+        position: &TreePosition,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.window.theme.get().sidebar_palette();
@@ -639,22 +755,33 @@ impl Workspace {
         } else {
             crate::i18n::t(super::text::SHOW_FEWER).to_string()
         };
+        let active = position.hidden.filter(|d| d.project.is_none());
+        let description = match active {
+            Some(doc) => format!("{label}\n{}", super::text::active_document(&doc.title)),
+            None => label.clone(),
+        };
         self.tree_row(
             &RowKey::ShowAll,
             "tree-show-all".into(),
-            label.clone(),
-            selected,
-            stop,
+            description.clone(),
+            position,
             cx,
         )
         .text_color(palette.header_muted)
-        .child(div().pl(px(36.)).child(label))
+        .when(!self.context_menu_open(), |row| {
+            row.tooltip(style::tooltip(description, self.window.theme.get()))
+        })
+        .pl(px(32.))
+        .child(ui::NavigationLabel(
+            label,
+            Some(self.tree_focus(&RowKey::ShowAll, cx)),
+        ))
         .on_click(cx.listener(|this, _, _, cx| {
             this.tree.set_cursor(Some(RowKey::ShowAll));
             this.tree.toggle_show_all();
             cx.notify();
         }))
-        .into_any_element()
+        .map(|row| self.tree_item(row, &RowKey::ShowAll, position, cx))
     }
     /// The move picker, from a document's Move to…: each other Project
     /// (scrolling past eight), Move to New Project, and Move to Unfiled for
