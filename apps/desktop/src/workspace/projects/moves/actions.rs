@@ -429,7 +429,7 @@ impl Workspace {
                 };
                 let undo = (!matches!(moving, Moving::Undo))
                     .then(|| crate::workspace::toasts::Undo::Move(moved.undo.clone(), made));
-                self.show_toast(text, undo, cx);
+                self.show_toast(id, text, undo, window, cx);
                 if moved.apart {
                     self.notices.post(text::merged_names_apart(&title));
                 }

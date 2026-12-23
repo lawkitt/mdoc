@@ -144,7 +144,7 @@ impl Workspace {
                 let clean = exported.as_ref().is_ok_and(|e| e.failed.is_empty());
                 let words = text::exported_notice(&name, exported);
                 if clean {
-                    this.show_toast(words, None, cx);
+                    this.show_toast(&project, words, None, window, cx);
                 } else {
                     this.notices.post(words);
                 }

@@ -434,6 +434,8 @@ impl Render for DocumentView {
             .unwrap_or(0.5)
             .clamp(minimum, 1. - minimum);
         let measured_bounds = self.view_bounds.clone();
+        let bottom = self.toast_bottom.clone();
+        let preview_bottom = bottom.clone();
         let measured_owner = cx.entity().downgrade();
         let detached = self.title.detached.get();
         let body = div().relative().size_full().flex().flex_col().bg(palette.bg).text_color(palette.header_fg).text_size(px(crate::ui::tokens::TEXT_DOCUMENT))
@@ -480,7 +482,8 @@ impl Render for DocumentView {
             .when_some(self.session.ocr_configuration.clone(),|v,config|v.child(div().px_3().py_1().text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION)).text_color(palette.header_muted).child(text::recognized_by(crate::app::models::short_name(settings::Model::Ocr(config.model)),config.dpi,config.minimum_confidence))))
             .children(import_notice).children(clipboard_notice).children(ocr_notice.filter(|_| !show_markdown))
             )
-            .child(div().flex().flex_1().min_h_0()
+            .child(div().relative().flex().flex_1().min_h_0()
+                .child(gpui::canvas(move |bounds, _, _| bottom.set(bounds.bottom()), |_, _, _, _| {}).absolute().inset_0())
                 .when(!self.lifecycle.source_only() && show_markdown, |row| row.child(div().relative().flex().flex_1().min_w_0().h_full().flex().flex_col().text_size(px(crate::ui::tokens::TEXT_DOCUMENT * self.zoom))
                     .when(self.search.open(), |column| column.child(search_bar))
                     .child(if self.lifecycle.loading() || self.lifecycle.unavailable() {
@@ -519,6 +522,11 @@ impl Render for DocumentView {
                     .id("original-card-scroll").overflow_y_scroll().child(div().min_h(gpui::relative(1.)).w_full().flex().items_center().justify_center().child(match self.preview.password() { Some(password) => self.original_password_card(password, window, cx), None => self.preview_status(theme) }))))
                 .when_some(self.preview.pdf().cloned().filter(|_| show_original), |row, pdf| row.child(div().track_focus(&self.preview_region).on_action(cx.listener(Self::next_comment)).on_action(cx.listener(Self::previous_comment)).when(!narrow_preview, |v| v.w(px(content_width * (1. - split)))).when(narrow_preview, |v| v.flex_1()).flex_shrink_0().min_w_0().h_full().flex().flex_col().border_l_1().border_color(palette.border)
                     .child(div().flex_1().min_h_0().child(if pdf.read(cx).is_locked() { div().p_6().child(t(text::PDF_PASSWORD_PROTECTED)).into_any_element() } else { pdf.into_any_element() }))
+                    .when(preview_notice.is_some(), |column| column.on_children_prepainted(move |children, _, _| {
+                        if let Some(strip) = children.last() {
+                            preview_bottom.set(strip.top());
+                        }
+                    }))
                     .children(preview_notice)))
 )
             .children(setup_notice.filter(|_| !(show_markdown && self.lifecycle.source_only() && self.import.ocr_required().is_some()))).children(error_notice).children(refusal_notice)

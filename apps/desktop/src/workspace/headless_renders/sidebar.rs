@@ -6,7 +6,7 @@ pub(super) mod tree;
 use super::{Driver, Result};
 
 /// Keep the capture's Tab walk from indenting the text across scenes.
-fn hold_text(d: &mut Driver) -> Result<impl FnOnce(&mut Driver) -> Result<()> + use<>> {
+pub(super) fn hold_text(d: &mut Driver) -> Result<impl FnOnce(&mut Driver) -> Result<()> + use<>> {
     let (editor, read_only) = d.change(|w, _, cx| {
         let editor = w
             .active_view()
