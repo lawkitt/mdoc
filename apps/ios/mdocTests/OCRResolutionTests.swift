@@ -10,6 +10,17 @@ import XCTest
 /// `MDOC_OCR_DPI` lists resolutions, such as `150` or `150,200,300`
 /// (`TEST_RUNNER_MDOC_OCR_DPI` through xcodebuild).
 final class OCRResolutionTests: XCTestCase {
+    /// Downloads the OCR model's files and has the core verify and install them.
+    private static func installOCR(into core: Core) async throws {
+        let setup = try XCTUnwrap(core.setup as? RealSetup)
+        for request in try setup.downloadRequests(for: "ocr-english-russian") {
+            let (file, response) = try await URLSession.shared.download(from: request.url)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, request.url.absoluteString)
+            _ = try setup.install(request, from: file)
+        }
+        XCTAssertNotNil(setup.ocrPaths(), "OCR is not installed")
+    }
+
     func testResolution() async throws {
         let environment = ProcessInfo.processInfo.environment
         let resolutions = (environment["MDOC_OCR_DPI"] ?? "").split(separator: ",").compactMap { UInt16($0) }
@@ -18,7 +29,7 @@ final class OCRResolutionTests: XCTestCase {
         let storage = try Fixture.temporaryStorage()
         defer { try? FileManager.default.removeItem(at: storage.root) }
         let core = try RealCore.make(storage: storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
-        try await OCRResumeTests.installOCR(into: core)
+        try await Self.installOCR(into: core)
         let paths = try XCTUnwrap((core.setup as? RealSetup)?.ocrPaths())
 
         let (corpus, output) = Self.folders(environment)
