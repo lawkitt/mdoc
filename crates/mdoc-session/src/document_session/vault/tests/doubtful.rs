@@ -512,3 +512,26 @@ fn no_question_asks_about_another_word_of_an_organization() {
         "Then the ORG_1 Board met."
     );
 }
+
+/// Kept, then taken back after another question was answered, it is a
+/// question again: no answer about Clara says whose Daniel's surname is.
+#[test]
+fn a_surname_kept_during_another_answer_is_asked_about_again() {
+    let text = "Maya Bennett signed. I met Daniel Bennett, then Clara Bennett.";
+    for answer in ["answer-same", "answer-other"] {
+        let mut letters = Letters::new();
+        letters.write("A", text);
+        letters.play("A", "scan Maya Bennett").unwrap();
+        letters.play("A", "keep-one Bennett#0").unwrap();
+        letters.play("A", &format!("{answer} Bennett#1")).unwrap();
+        letters.play("A", "replace-one Bennett#0").unwrap();
+        letters.play("A", "all").unwrap();
+        let view = letters.open["A"].snapshot().unwrap();
+        assert!(
+            view.text.contains("Daniel Bennett,"),
+            "{answer}: {}",
+            view.text
+        );
+        assert_eq!(asked(&letters, "A").len(), 1, "{answer}");
+    }
+}

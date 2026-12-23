@@ -2090,6 +2090,19 @@ impl Review {
             }
         }
         self.refresh(source);
+        // Nor does a surname in doubt, whoever its wording names now that
+        // another question was answered: no one said whose it is.
+        let asked = self.uncertain_without(&ranges);
+        let asked: Vec<_> = (asked.into_iter().map(|m| m.range))
+            .filter(|r| ranges.contains(&(r.start, r.end)))
+            .filter(|r| self.tracking.assignment(r).is_some())
+            .collect();
+        if !asked.is_empty() {
+            for range in &asked {
+                self.tracking.take_back_pin(range);
+            }
+            self.refresh(source);
+        }
         mentions.len()
     }
 

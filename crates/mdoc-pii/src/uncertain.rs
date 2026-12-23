@@ -40,6 +40,14 @@ impl Review {
     /// after a change to the name it was found for (#2083), if that is still
     /// a person's or holds the full name the word is a form of (#2090).
     pub fn uncertain_mentions(&self) -> Vec<UncertainMention> {
+        self.uncertain_without(&HashSet::new())
+    }
+    /// [`Self::uncertain_mentions`] as they would be were `unpinned` pinned
+    /// to no one.
+    pub(crate) fn uncertain_without(
+        &self,
+        unpinned: &HashSet<(usize, usize)>,
+    ) -> Vec<UncertainMention> {
         // Proposed for a name mdoc knows: neither a scan's own find nor the
         // user's. A Project's firm or town is no person's form, whatever
         // word stands beside it ("Leeds Station").
@@ -53,7 +61,8 @@ impl Review {
                 self.variant(c.variant).is_some_and(|v| {
                     (known_form(v) || v.category == Category::Person && v.priority == 0)
                         && !v.original.contains(char::is_whitespace)
-                }) && self.tracking.assignment(&c.range).is_none()
+                }) && (unpinned.contains(&(c.range.start, c.range.end))
+                    || self.tracking.assignment(&c.range).is_none())
             })
             .collect();
         if lone.is_empty() {
