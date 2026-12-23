@@ -44,7 +44,7 @@ pub use gpui_pdf::FocusRing as Control;
 pub use menus::{MenuItem, MenuRun, menu, menu_divider, menu_item, menu_row, menu_row_because};
 pub use motion::fade_in;
 pub use popover::{MenuFocus, MenuPanel, Placement, popover};
-pub use segmented::{segment, segment_look, segmented, segmented_track, text_tab, text_tabs};
+pub use segmented::{segment, segment_control, segmented, segmented_track, text_tab, text_tabs};
 pub use sheet::{sheet_panel, sheet_scrim};
 pub use title_bar::{no_drag, notice_bell, title_bar, title_drag};
 

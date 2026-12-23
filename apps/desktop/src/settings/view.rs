@@ -626,25 +626,8 @@ impl Panel {
         cx: &App,
     ) -> ui::Control {
         let id = id.into();
-        let segment = Self::radio(id.clone(), label, selected, theme);
+        let segment = ui::segment_control(id.clone(), label, selected, theme);
         self.reveal(id, segment, true, cx)
-    }
-
-    pub(super) fn radio(
-        id: gpui::ElementId,
-        label: impl Into<gpui::SharedString>,
-        selected: bool,
-        theme: Theme,
-    ) -> ui::Control {
-        let segment = ui::focus_ring(id, theme)
-            .role(gpui::Role::RadioButton)
-            .aria_label(label)
-            .aria_toggled(selected.into())
-            .key_context("UiControl")
-            .tab_index(0)
-            .tab_stop(true)
-            .flex_shrink_0();
-        ui::segment_look(segment, selected, theme)
     }
 
     fn spelling_section(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {

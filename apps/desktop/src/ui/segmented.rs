@@ -44,26 +44,26 @@ fn raised(theme: Theme) -> gpui::Hsla {
 }
 
 /// One option: the chosen one raised on the page colour.
-pub fn segment(label: &'static str, selected: bool, theme: Theme) -> gpui::Stateful<gpui::Div> {
-    let option = div()
-        .id(label)
-        .role(gpui::Role::RadioButton)
-        .aria_label(crate::i18n::t(label))
-        .aria_toggled(selected.into())
-        .tab_stop(true)
-        .key_context("UiControl")
-        .child(crate::i18n::t(label));
-    segment_look(option, selected, theme)
+pub fn segment(label: &'static str, selected: bool, theme: Theme) -> super::Control {
+    let title = crate::i18n::t(label);
+    segment_control(label.into(), title, selected, theme).child(title)
 }
 
-/// One option's look, on any control.
-pub fn segment_look<E: Styled + InteractiveElement + FluentBuilder>(
-    option: E,
+/// Settings supplies its own label content.
+pub fn segment_control(
+    id: gpui::ElementId,
+    label: impl Into<gpui::SharedString>,
     selected: bool,
     theme: Theme,
-) -> E {
+) -> super::Control {
     let p = theme.pdf_style();
-    option
+    super::focus_ring(id, theme)
+        .role(gpui::Role::RadioButton)
+        .aria_label(label)
+        .aria_toggled(selected.into())
+        .key_context("UiControl")
+        .tab_index(0)
+        .flex_shrink_0()
         .px(px(10.))
         // Inside the track's 2 px: the whole control is a control's height.
         .h(px(super::tokens::CONTROL_HEIGHT - 4.))
