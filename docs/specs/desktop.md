@@ -82,17 +82,15 @@ renders show the screens. Terms are in
   "Reviewed", not "Ready": whether a document may leave is checked when it
   leaves. Move to Unfiled is in a member's menu. Text previews wait for
   their opt-in (#1879).
-- The Inspector shows Review, Replies and Notes. Private Notes autosave
-  on pause and close and stay out of AI requests.
+- Inspector tabs are Review, Replies and Notes. Notes autosave on pause
+  and close. AI never receives them.
 
 ## Replies
 
-- Replies shows saved answers and, with applied aliases or a draft,
-  the reply box first. Warnings about unscanned documents and names
-  still written out link to Review.
+- Replies lists saved answers. With applied aliases or a draft, the box
+  comes first. Document warnings link to Review.
 - The box and Paste AI Reply save settled replies as "Reply to <document
-  title>". Editing replaces the reply, clearing keeps it. Reopening starts
-  with an empty box.
+  title>". Editing replaces the reply, clearing keeps it. The box reopens empty.
 - The Reply page is read-only and rebuilt from the Vault each time it shows,
   so a move, merge or forget shows at once. Replies are not renamed, and
   Delete reply asks first.
