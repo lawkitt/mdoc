@@ -138,8 +138,13 @@ renders show the screens. Terms are in
 ## Review
 
 - Keep “Check for anything missed before sharing.” beside Replace.
-- Review numbers places in document order. For AI excerpts, tips and
-  spoken labels mask unreplaced names and never restore originals.
+  No surface claims the text is safe to share.
+- Review numbers places in document order. In For AI, place excerpts,
+  their tips and spoken labels mask unreplaced names and never restore
+  originals.
+- Review’s name headers and possible-match row (seen and spoken), the
+  name card and the on-page alias hover tip (“Original: …”) show
+  originals only on this computer.
 - Category colour carries no state. A dotted line needs review, blue
   means replaced (alias instead in For AI), none means kept. Tips give state.
 - The 336 pt card scrolls into view, sparing its cell. Wording, position,
