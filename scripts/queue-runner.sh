@@ -404,8 +404,11 @@ poll() {
   listed=$listing
   polled=true
   [ -z "$run_pid" ] || is_listed "$run_sha" || stop_dropped
-  if [ "$job" = macos ] && [ -n "$run_pid" ] && [ "$(hosted_need "$run_sha" "$mac_kind")" = decided ]; then
-    stop_mac "hosted CI finished first"
+  if [ "$job" = macos ] && [ -n "$run_pid" ]; then
+    case "$(hosted_need "$run_sha" "$mac_kind")" in
+      passed) stop_mac "hosted CI finished first" success ;;
+      failed) stop_mac "hosted CI failed" ;;
+    esac
   fi
   # Commits that left the queue leave the build queue.
   while read -r ct n sha branch; do
@@ -458,10 +461,10 @@ hosted_parts() { # sha
   bounded gh api "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" --jq '.jobs[]
     | (.name | split(" / ") | last) as $name
     | (if ($name == "ci/macos (checks)" or $name == "ci/macos (tests)") then "macos"
-       elif ($name == "ci/ios (core)" or $name == "ci/ios (unit)" or $name == "ci/ios (ui)") then (if $name == "ci/ios (ui)" then "ios-ui" else "ios" end)
+       elif ($name == "ci/ios (core)" or $name == "ci/ios (unit)" or $name == "ci/ios (ui)") then ("ios-" + ($name | capture("[(](?<part>[^)]+)").part))
        elif $name == "ci/ios" and .conclusion == "success" then "ios-pass"
        else empty end) as $kind
-    | "\(.status) \(.conclusion // "-") \(if (.runner_name // "") == "" then "none" else "runner" end) \(.created_at | fromdateiso8601) \($kind)"'
+    | "\(.status) \(.conclusion // "-") \(if (.runner_name // "") == "" then "none" else "runner" end) \(.created_at | fromdateiso8601) \($kind) \(.id)"'
 }
 
 hosted_need() { # sha [macos|ios] [already fetched rows]
@@ -469,13 +472,13 @@ hosted_need() { # sha [macos|ios] [already fetched rows]
   if [ "$#" -ge 3 ]; then parts=$3; else parts=$(hosted_parts "$1") || parts=''; fi
   awk -v k="${2:-macos}" -v t="${EPOCHSECONDS:-$(date +%s)}" -v w="$hosted_wait_s" '
     k == "ios" && $5 == "ios-pass" { finished = 1 }
-    $5 == "ios-ui" { $5 = "ios" }
+    $5 ~ /^ios-(unit|core|ui)$/ { $5 = "ios" }
     NF == 0 || ($5 ? $5 : "macos") != k { next }
     { n++ }
     $2 == "success" { ok++ }
     $2 == "failure" || $2 == "timed_out" { bad = 1 }
     $3 == "none" && ($2 == "cancelled" || ($1 != "completed" && t - $4 >= w)) { due = 1 }
-    END { if (bad || finished || (k == "macos" && n > 1 && ok == n)) print "decided"; else if (due) print "due"; else print "wait" }' <<<"$parts"
+    END { if (bad) print "failed"; else if (finished || (k == "macos" && n > 1 && ok == n)) print "passed"; else if (due) print "due"; else print "wait" }' <<<"$parts"
 }
 
 # Why this Mac starts no job now, or nothing.
@@ -542,7 +545,11 @@ stop_mac() { # why
   log "${run_sha:0:7}: stopping its job: $1"
   echo "queue-runner: stopped: $1" >>"$run_dir/log.txt"
   kill_job "$run_pid"
-  finish error "Stopped: $1"
+  if [ "${2:-}" = success ]; then
+    finish success "Hosted tests passed first. Local run stopped."
+  else
+    finish error "Stopped: $1"
+  fi
 }
 
 # The queue branch can name the previous entry in a stack. Only narrow
@@ -559,30 +566,71 @@ needs_ios_ui() { # branch sha merge-base
   return 0
 }
 
+# Only reuse a completed sibling from the current Queue run. Carry its
+# check ID to the gate so a superseding retry invalidates the combination.
+ios_sibling() { # hosted rows
+  awk '
+    $5 == "ios-unit" || $5 == "ios-ui" {
+      if ($1 == "completed" && $2 == "success" && $6 ~ /^[1-9][0-9]*$/) { n++; part=substr($5,5); id=$6 }
+    }
+    END { if (n == 1) print part, id }' <<<"$1"
+}
+
+# Only publish a change of reason or a heartbeat. Keep fluctuating load
+# readings from triggering a workflow every poll.
+mac_wait() { # sha reason
+  local now=${EPOCHSECONDS:-$(date +%s)} key="$1/$mac_kind/${2%% *}"
+  if [ "${wait_key:-}" != "$key" ] || [ $((now - wait_at)) -ge "$heartbeat_s" ]; then
+    post "$1" pending "Waiting for Mac: $2"
+    if $post_ok; then wait_key=$key wait_at=$now; fi
+  fi
+}
+
 # Starts the oldest queued commit hosted CI has no runner for. One hosted CI
 # has decided is done with.
 start_next_mac() {
-  local ct n sha branch targets parts why
+  local ct n sha branch targets parts why need
   waiting=''
   while read -r ct n sha branch targets; do
     [ -n "$sha" ] || continue
     parts=$(hosted_parts "$sha") || continue
     for mac_kind in $targets; do
       is_done "$sha/$mac_kind" && continue
-      case "$(hosted_need "$sha" "$mac_kind" "$parts")" in
-        decided) mark_done "$sha/$mac_kind" ;;
+      context="ci/$mac_kind (Mac)"
+      need=$(hosted_need "$sha" "$mac_kind" "$parts")
+      case "$need" in
+        passed | failed)
+          if [[ ${wait_key:-} == "$sha/$mac_kind/"* ]]; then
+            if [ "$need" = passed ]; then
+              post "$sha" success "Hosted tests passed before the Mac started."
+            else
+              post "$sha" error "Hosted tests failed before the Mac started."
+            fi
+            wait_key=''
+          fi
+          mark_done "$sha/$mac_kind"
+          ;;
         wait) continue ;;
         due)
           why=$(mac_blocked)
           if [ -z "$why" ] && ! mac_build_lock try; then why="local build in progress"; fi
           if [ -n "$why" ]; then
             waiting="${sha:0:7} has no hosted runner, but this Mac starts no job: $why"
+            mac_wait "$sha" "$why"
             return 1
           fi
-          context="ci/$mac_kind (Mac)"
+          wait_key='' sibling=''
           if [ "$mac_kind" = ios ]; then
             ios_parts=all
-            if is_done "$sha/ios-unit" && [[ $parts != *" ios-ui"* ]]; then ios_parts=unit; fi
+            if is_done "$sha/ios-unit" && [[ $parts != *" ios-ui"* ]]; then
+              ios_parts=unit
+            else
+              sibling=$(ios_sibling "$parts")
+              case "$sibling" in
+                "unit "*) ios_parts=ui ;;
+                "ui "*) ios_parts=unit ;;
+              esac
+            fi
             steps='setup ios'
           else
             steps='setup lint scripts ffi test'
@@ -1180,7 +1228,17 @@ check_job() {
   # The job got past its checkout.
   case "$rc" in 0 | 1) checkout_failed='' ;; esac
   case "$rc" in
-    0) finish success "Passed in $(duration "$elapsed")" ;;
+    0)
+      if [ -n "${sibling:-}" ]; then
+        local latest
+        if ! latest=$(hosted_parts "$run_sha") ||
+          ! grep -Eq "^completed success runner [0-9]+ ios-$sibling$" <<<"$latest"; then
+          finish error "Hosted iOS result changed. Waiting for hosted CI."
+          return
+        fi
+      fi
+      finish success "Passed in $(duration "$elapsed")${sibling:+ with hosted $sibling}"
+      ;;
     1)
       read -r step _ 2>/dev/null <"$run_dir/.step" || step='?'
       if [ "$step" = android ]; then
@@ -1221,7 +1279,11 @@ stop_dropped() {
   log "${run_sha:0:7} $run_branch: left the queue ($why); stopping its job"
   echo "queue-runner: stopped: $why" >>"$run_dir/log.txt"
   kill_job "$run_pid"
-  finish error "Stopped: $why"
+  if [ "$job" = macos ] && [ "$why" = "merged before this job finished" ]; then
+    finish success "Hosted checks cleared the gate. Local run stopped."
+  else
+    finish error "Stopped: $why"
+  fi
 }
 
 # The build queue, oldest commit first: by commit time, then by history

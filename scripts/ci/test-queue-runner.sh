@@ -369,8 +369,8 @@ EOF
   need due "completed cancelled none $now" "completed success runner $now"
   need wait "completed cancelled runner $now" "in_progress - runner $((now - 400))"
   need wait "completed success runner $now" "queued - none $now"
-  need decided "completed success runner $now" "completed success runner $now"
-  need decided "completed failure runner $now" "queued - none $((now - 400))"
+  need passed "completed success runner $now" "completed success runner $now"
+  need failed "completed failure runner $now" "queued - none $((now - 400))"
   # shellcheck disable=SC2034 # read by mac_blocked
   state=$tmp/mac-state home=$tmp min_free_gb=0 max_load=20 power="'AC Power'" busy=3
   mkdir -p "$state"
@@ -895,11 +895,11 @@ chmod +x "$tmp/bin/pmset" "$tmp/bin/sysctl" "$tmp/bin/xcrun"
 mhome=$LOCAL_CI_HOME/queue-macos
 lost=$(prefix=mac/main/ qc 41 lost src/lib.rs)
 hosted=$(prefix=mac/main/ qc 42 hosted src/lib.rs)
-sleeper=$(prefix=mac/main/ qc 50 sleeper src/lib.rs)
+sleeper=$(prefix=mac/main/ qc 56 sleeper src/lib.rs)
 badsetup=$(prefix=mac/main/ qc 40 badsetup Cargo.lock)
 mdocs=$(prefix=mac/main/ qc 44 docs docs/a.md)
 mfork=$(prefix=mac/main/ qc 45 mfork src/lib.rs)
-for n in 40 41 42 50 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
+for n in 40 41 42 56 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
 echo "45 User true" >>"$FAKE/prs.tsv"
 printf '%s\n' "completed success runner 0" "completed cancelled none 0" | tee "$FAKE/hosted-$lost" "$FAKE/hosted-$sleeper" "$FAKE/hosted-$badsetup" >"$FAKE/hosted-$mfork"
 printf '%s\n' "completed success runner 0" "completed success runner 0" >"$FAKE/hosted-$hosted"
@@ -907,7 +907,11 @@ imix=$(prefix=mac/main/ qc 46 imix Cargo.lock)
 ired=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 47 ired)
 inoruntime=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 48 inoruntime)
 ipass=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 49 ipass)
-for n in 46 47 48 49; do echo "$n User false"; done >>"$FAKE/prs.tsv"
+onlyui=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 54 onlyui)
+onlyunit=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 55 onlyunit)
+printf '%s\n' "completed success runner 0 ios-unit 100" "queued - none 0 ios-ui 101" >"$FAKE/hosted-$onlyui"
+printf '%s\n' "completed success runner 0 ios-ui 200" "queued - none 0 ios-unit 201" >"$FAKE/hosted-$onlyunit"
+for n in 46 47 48 49 54 55; do echo "$n User false"; done >>"$FAKE/prs.tsv"
 for h in "$imix" "$ired" "$inoruntime" "$ipass"; do
   echo "completed cancelled none 0 ios" >"$FAKE/hosted-$h"
 done
@@ -923,7 +927,9 @@ check "iOS failure cannot turn green" has "$ired" "$I" "failure	Failed in iOS si
 check "missing runtime is no result" has "$inoruntime" "$I" "error	Runner error*"
 check "iOS changes run both parts" has "$ipass" "$I" "success	Passed in *"
 check "only the recorded matching simulator is removed" [ "$(cat "$FAKE/deleted")" = 03000000-1111-2222-3333-000000000001 ]
-check "exactly the queue's parts" [ "$(tr '\n' ' ' <"$FAKE/ios")" = "unit all all all " ]
+check "UI paired with hosted unit" has "$onlyui" "$I" "success	Passed in * with hosted unit 100*"
+check "unit paired with hosted UI" has "$onlyunit" "$I" "success	Passed in * with hosted ui 200*"
+check "exactly the queue's parts" [ "$(tr '\n' ' ' <"$FAKE/ios")" = "unit all all all ui unit " ]
 check "the Mac tests a commit hosted CI had no runner for" has "$lost" "$M" "success	Passed in *"
 check "with what hosted ci/macos runs" [ "$(ran lost)" = "setup lint test-tier-scripts mobile---ffi test-tier-rust " ]
 check "on half the cores" grep -q "^lost test-tier-rust .* threads=5/5/5 " "$FAKE/just.log"

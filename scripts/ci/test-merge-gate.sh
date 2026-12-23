@@ -747,6 +747,19 @@ eq "$(mac_progress ios 'none 0 -' "$((made + 125))" "$workers")" Mac_eligible
 eq "$(mac_progress ios "pending $made -" "$((made + 125))" "$workers")" Mac_running
 dropped=$(jq '.jobs += [.jobs[0] + {name:"ios / ci/ios (ui)",status:"completed",conclusion:"cancelled"}]' <<<"$workers")
 eq "$(mac_progress ios 'none 0 -' "$made" "$dropped")" Mac_eligible
+busy="waiting $made local_build_in_progress"
+eq "$(mac_progress ios "$busy" "$made" "$dropped")" Mac:_local_build_in_progress
+eq "$(mac_progress ios "$busy" "$((made + 601))" "$dropped")" Mac_eligible
+eq "$(mac_job "$busy" "infra 10 9" "$made")" ""
+local_check() {
+  mac_status "ci/ios (Mac)" "$(jq -nc --arg msg "$1" '{statuses:[{context:"ci/ios (Mac)",state:"success",description:$msg,created_at:"2026-11-02T11:50:00Z"}]}')" "$2"
+}
+pair='Passed in 3m with hosted unit 15'
+proved='{"check_runs":[{"name":"ios / ci/ios (unit)","id":15,"conclusion":"success"}]}'
+eq "$(local_check "$pair" "$proved")" "success $made -"
+eq "$(local_check "$pair" "${proved/15/16}")" "none $made -"
+eq "$(local_check "$pair" "${proved/success/failure}")" "none $made -"
+eq "$(local_check 'Hosted tests passed first. Local run stopped.' "$proved")" "none $made -"
 eq "$(mac_progress macos 'none 0 -' "$made" "$workers")" -
 eq "$(queue_gate - <<<"ios pending Mac_eligible_in_90s -")" "pending|Waiting: ios (Mac eligible in 90s)|-"
 # The Mac's fallback for ci/macos (#1940): its result against the hosted one.

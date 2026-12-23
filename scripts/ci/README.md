@@ -57,12 +57,26 @@ See [CI](../../docs/specs/ci.md) for the merge rules.
   `scripts/dev/mac-build.sh cargo build`. The runner also checks for
   existing compiler processes. An unwrapped command started later can
   still compete with it.
-- The Mac tests iOS changes with `scripts/ci/ci-mac-ios.sh all`, or
-  `unit` for a core change without iOS files. Each part gets a disposable
-  simulator on the queue runtime. Run
+- The Mac can supply just the missing iOS part. Hosted unit includes
+  unsigned Release. A mixed result must still have the same green hosted
+  check ID when the gate reads it. A hosted win ends local work and only
+  the hosted result counts. Each part gets a disposable simulator. Run
   `MDOC_XCODE=builds scripts/ci/ci-mac-ios.sh all` to reproduce Nightly.
   This command never changes GitHub status. Hosted Nightly and release
   workflows keep their own verdicts.
+
+## Routine checks from the Mac
+
+On a trusted, pushed `mac/` branch, run `scripts/ci/ci-pc.sh lint` or
+`scripts/ci/ci-pc.sh rust` from a clean checkout. The PC keeps its own
+build cache on E: outside the Windows queue checkout. The script also
+accepts `check-bin` and `scripts`. These development checks publish no
+CI statuses. Keep platform-specific work on the matching machine.
+
+The nightly CI report samples the last 25 settled queue entries in each
+window. Use `scripts/ci/ci-stats.sh --since <UTC-time>` to exclude older
+runner versions. Compare the number of local starts with local results
+actually accepted by the gate before changing fallback timing.
 
 ## Trying it
 

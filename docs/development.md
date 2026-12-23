@@ -230,7 +230,7 @@ runners = { windows = '`fleet run windows -- powershell -NoProfile -Command "Get
 
 [machines.macbook-air]
 setup = "Never set `CARGO_TARGET_DIR`: this worktree builds into its own `target/` (a shared one gives stale builds). First build is cold."
-notes = "Reproduce a hosted iOS failure with Xcode 27.2 (ADR 0124): a queue or branch failure on the iOS 26.2 Simulator runtime (the default), a nightly one with `MDOC_XCODE=builds` (iOS 27.2)."
+notes = "For routine Rust checks on a trusted pushed mac/ branch, prefer scripts/ci/ci-pc.sh lint and scripts/ci/ci-pc.sh rust from the Mac. Reserve the Air for native checks and queue fallback. Reproduce a hosted iOS failure with Xcode 27.2 (ADR 0124): a queue or branch failure on the iOS 26.2 Simulator runtime (the default), a nightly one with `MDOC_XCODE=builds` (iOS 27.2)."
 builds = ["rust", "macos", "ios"]
 
 [machines.windows]
