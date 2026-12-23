@@ -558,6 +558,27 @@ impl RestoreMap {
         out.push_str(&text[last..]);
         (out, replaced)
     }
+    /// Which of `places` in `text` hold a name [`Self::pseudonymized`] would
+    /// take out again, also as detection reads the text ("&#1103;Anna" is
+    /// "яAnna"): none in "契約Anna Petrovaと" (#2082).
+    pub fn finds(&self, text: &str, places: &[Range<usize>]) -> Vec<bool> {
+        let mut grown = 0;
+        let found: Vec<Range<usize>> = (self.pseudonymized(text).1.into_iter())
+            .map(|(alias, wording, _)| {
+                let start = alias.start.strict_add_signed(-grown);
+                grown += alias.len().cast_signed() - wording.len().cast_signed();
+                start..start + wording.len()
+            })
+            .collect();
+        let view = super::view::View::new(text);
+        (places.iter())
+            .map(|place| {
+                let read = view.view_range(place.clone());
+                (found.iter()).any(|at| at.start <= place.start && place.end <= at.end)
+                    && super::exact_boundary(&view.text, &read, &view.text[read.clone()])
+            })
+            .collect()
+    }
     /// A title as a window over any app shows it (#1913): each known wording
     /// replaced by its name's alias wherever it stands, joined to letters or
     /// digits too. Title and wording are compared folded ([`Folded`]): in

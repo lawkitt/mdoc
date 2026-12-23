@@ -35,8 +35,7 @@ The text is kept as received, never restored.
 - An alias starts and ends where no Latin letter, digit of any script or `_`
   stands beside it; a combining mark before it is read by its letter, and a
   hyphen ends it. So `PERSON_1は` and `замPERSON_1` hold `PERSON_1`; `BUYERS`,
-  `BUYERÉ` and `PERSON_1２` hold none (#2082). A custom alias starts right
-  after no Cyrillic or Greek letter either (`ПромOKбанк`). A loose spelling stands apart
+  `BUYERÉ` and `PERSON_1２` hold none (#2082). A loose spelling stands apart
   from every script's letters, but for a Cyrillic ending: "Date 1月5日" is no
   `DATE_1`. Every reader of aliases uses this rule (`mdoc_pii::restore`).
 - A token names its own name, never the name it shows as: links are
@@ -71,7 +70,8 @@ The types are `ExitRecord` and `HandedAlias` in
 - A record holds each alias the document's review shows in the text, with
   its name's id. Any other alias there, in any spelling, is the document's
   own word: held as no one's, so a reply reads it as no one; not held where
-  an exit recorded before it left named the person who has it now. It
+  an exit recorded before it left named the person who has it now, or had
+  it before a Rename and no other name of the table ever did. It
   holds no text, wording, title or time; one already kept is not added. One
   commit writes it to its owner's file (the document's own while
   Unfiled), its document's and its Project's.
@@ -117,18 +117,19 @@ The types are `ExitRecord` and `HandedAlias` in
 - A binding belongs to its place in the text (decision 9.5):
   `ReplyChange::Edit` keeps the binding of each token in the unchanged
   start and end, and a new token reads by its votes; `Replaced`, a paste
-  over the whole reply, keeps none. The box says which. A place the start
-  and the end give to two names reads by its votes too (#2082).
+  over the whole reply, keeps none. The box says which.
 - Nothing else changes a reply's `markdown` or its tokens' ids, a move
   included.
-- Promote to Document restores the reply as above; promoted into Unfiled,
+- Promote to Document restores the reply as above, but only where the
+  document's names could take it out again (`RestoreMap::finds`).
+  Elsewhere, as in `契約PERSON_1と`, the alias stays: no review would
+  propose the name there and no exit would count it. The document starts
+  with a record of whose each alias left is, where its table holds it.
+  Once a name is read right beside other letters (the open half of #2082),
+  promotion restores there too.
+- Promoted into Unfiled,
   the new document's table starts with the names the reply's tokens
   restore, admitted with `admit` ([names-moves.md](names-moves.md)).
-- Its review starts with each name put back as a proposal of whose alias
-  stood there, also where no scan reads one, as in `契約Anna Petrovaと`
-  (#2082). `SavedAssignment.restored` marks the place until an edit inside
-  the name. One neither replaced, kept nor Not a name keeps the document from
-  being Ready. A connector's delivery is promoted alike.
 
 ## Naming an alias in one reply
 

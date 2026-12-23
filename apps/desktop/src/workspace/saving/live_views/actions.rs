@@ -428,14 +428,11 @@ impl Workspace {
                                 editor.set_cursor(caret, cx);
                             });
                             // Its review comes back as it was: no rescan.
-                            // One never reviewed (a promoted reply's, say)
-                            // proposes its table's names.
-                            let reviewed =
-                                (review.as_ref()).is_some_and(|review| !review.only_restored());
+                            // One without a stored review (a promoted
+                            // reply's, say) proposes its table's names.
                             if let Some(review) = review {
                                 view.restore_stored_review(review, cx);
-                            }
-                            if !reviewed && !view.pii.unopened {
+                            } else {
                                 view.follow_names(cx);
                             }
                             view.owe_if_left_mid_edit(cx);

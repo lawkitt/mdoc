@@ -61,9 +61,7 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
 - Readiness, `check_selection` and a review's proposals of known names
   read every wording of the owner's table, through `RestoreMap` built
   from `Names::names()`. A document that holds one is
-  `NamesNotReplaced`, with three exceptions. So is one with a name mdoc put
-  back that nobody decided, whatever letters stand beside it
-  ([names-replies.md](names-replies.md#changing-a-reply)).
+  `NamesNotReplaced`, with three exceptions.
 - Not a name is the document's own mark: a wording inside one of its
   Not a name exclusions is not counted, also when another document
   replaces it. It is the only wording of its

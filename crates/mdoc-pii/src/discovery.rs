@@ -45,9 +45,6 @@ pub struct DiscoveryInput {
     /// ([`Cue`]); `None` counts every mention.
     pub(super) cues: Vec<Option<Vec<Cue>>>,
     pub(super) excluded: HashSet<(usize, usize)>,
-    /// Where mdoc put a name back itself: a mention, whatever stands beside
-    /// it.
-    pub(super) restored: HashSet<(usize, usize)>,
     pub(super) matcher: Option<Arc<AhoCorasick>>,
 }
 pub struct DiscoveryResult {
@@ -223,20 +220,6 @@ impl DiscoveryInput {
                 .checked_sub(1)
                 .is_some_and(|i| held_reach[i] >= range.end)
         };
-        // What stands beside a name decides whether it is one, but not where
-        // mdoc put it back itself (#2082).
-        let put_back: Vec<_> = (hits.iter())
-            .filter(|(index, range)| {
-                self.restored.contains(&(range.start, range.end))
-                    && self.enabled[*index]
-                    && !crate::intersects(&self.applied, range)
-                    && !self.excluded.contains(&(range.start, range.end))
-                    && !inside_kept(range)
-                    && !crosses_syntax(&protected, &view.markup, source, range)
-                    && plain_text_span(source, &view.markup, range.clone())
-            })
-            .cloned()
-            .collect();
         hits.retain(|(index, range)| {
             self.enabled[*index]
                 && !crate::intersects(&self.applied, range)
@@ -263,8 +246,6 @@ impl DiscoveryInput {
                     .as_ref()
                     .is_none_or(|cues| cues.iter().any(|cue| cue.labels(source, range)))
         });
-        hits.retain(|hit| !put_back.contains(hit));
-        hits.extend(put_back);
         // A hit inside a longer one never splits it, whatever its priority: a
         // manual "Raman" leaves "Priya Raman" whole (Same as… may link them).
         // Sorted by start then longest first, an earlier hit reaching as far

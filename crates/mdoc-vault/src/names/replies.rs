@@ -6,8 +6,10 @@
 use super::NamesTable;
 use crate::records::{HandedAlias, NameToken, Reply};
 use crate::replies::{self, Read, Votes};
-use mdoc_pii::names::NameId;
-use mdoc_pii::restore::{RestoreMap, RestoredText, Spelling, alias_places, read_spellings};
+use mdoc_pii::names::{NameId, NameView};
+use mdoc_pii::restore::{
+    RestoreMap, RestoredText, Spelling, alias_key, alias_places, read_spellings,
+};
 use std::{collections::HashSet, ops::Range};
 
 /// What a table reads of a reply and of a text for AI.
@@ -35,9 +37,13 @@ pub trait TableReplies {
     /// holds. A token of a forgotten or unknown name, or of a group with
     /// no wording, names no one.
     fn restore_reply(&self, reply: &Reply) -> RestoredText;
-    /// [`Self::restore_reply`], with each place it put a name back and the
-    /// name whose alias stood there.
-    fn restore_places(&self, reply: &Reply) -> (RestoredText, Vec<(Range<usize>, NameId)>);
+    /// `reply` as the text of a new document whose names are `own`
+    /// (#2082): restored where `own` finds the wording again in the
+    /// finished text, as a review and every exit will look for it;
+    /// elsewhere, as right beside another script's letters, the alias stays
+    /// as the reply has it. With each alias left that `own` has, and whose
+    /// it is there.
+    fn restore_document(&self, reply: &Reply, own: &NamesTable) -> (String, Vec<HandedAlias>);
     /// `markdown` restored as saving it read by `votes` would restore it
     /// now, for a reply not saved yet.
     fn restore_preview(&self, markdown: &str, votes: &Votes) -> RestoredText;
@@ -98,12 +104,7 @@ impl TableReplies for NamesTable {
         let views = self.views();
         for handed in &mut handed {
             let Some(id) = &handed.name else { continue };
-            let shown = replies::group(&views, id);
-            handed.with = (views.iter())
-                .filter(|name| &name.id != id && !name.forgotten)
-                .filter(|name| replies::group(&views, &name.id) == shown)
-                .map(|name| name.id.clone())
-                .collect();
+            handed.with = others(&views, id);
         }
         handed
     }
@@ -116,18 +117,71 @@ impl TableReplies for NamesTable {
         restore_tokens(self, &reply.markdown, &reply.tokens)
     }
 
-    fn restore_places(&self, reply: &Reply) -> (RestoredText, Vec<(Range<usize>, NameId)>) {
-        let map = RestoreMap::from_names(self.views());
-        let restored = self.restore_reply(reply);
-        let places = (restored.restored.iter())
-            .map(|(range, at)| (range.clone(), map.names()[*at].id.clone()))
-            .collect();
-        (restored, places)
+    fn restore_document(&self, reply: &Reply, own: &NamesTable) -> (String, Vec<HandedAlias>) {
+        let views = own.views();
+        let names = RestoreMap::from_names(views.clone());
+        // Those a restore reads: in order, each over some of the text.
+        let mut end = 0;
+        let mut tokens = reply.tokens.clone();
+        tokens.retain(|token| {
+            let written = reply.markdown.get(token.start..token.end);
+            let reads = token.start >= end && written.is_some_and(|written| !written.is_empty());
+            end = if reads { token.end } else { end };
+            reads
+        });
+        let mut left: Vec<HandedAlias> = Vec::new();
+        loop {
+            let restored = restore_tokens(self, &reply.markdown, &tokens);
+            let places: Vec<_> = (restored.restored.iter())
+                .map(|(place, _)| place.clone())
+                .collect();
+            let found = names.finds(&restored.text, &places);
+            if !found.contains(&false) {
+                return (restored.text, left);
+            }
+            // Each place back to its token of the reply. One left as
+            // written may change what its neighbour stands beside, so the
+            // text is read again.
+            let mut grown = 0;
+            for (place, found) in places.iter().zip(found) {
+                let start = place.start.strict_add_signed(-grown);
+                let token = (tokens.iter_mut())
+                    .find(|token| token.start == start)
+                    .expect("a restored token");
+                grown += place.len().cast_signed() - (token.end - token.start).cast_signed();
+                let Some(name) = token.name.take_if(|_| !found) else {
+                    continue;
+                };
+                let alias = alias_key(&views, &reply.markdown[token.start..token.end]);
+                let holder = (own.alias_holder(&alias)).filter(|holder| {
+                    replies::group(&views, holder) == replies::group(&views, &name)
+                });
+                if let Some(holder) = holder
+                    && !left.iter().any(|seen| seen.alias == alias)
+                {
+                    left.push(HandedAlias {
+                        with: others(&views, holder),
+                        name: Some(holder.to_string()),
+                        alias,
+                    });
+                }
+            }
+        }
     }
 
     fn restore_preview(&self, markdown: &str, votes: &Votes) -> RestoredText {
         restore_tokens(self, markdown, &self.name_tokens(markdown, votes, &[]))
     }
+}
+
+/// The other live names of the group `id` is in.
+fn others(views: &[NameView], id: &str) -> Vec<NameId> {
+    let shown = replies::group(views, id);
+    (views.iter())
+        .filter(|name| name.id != id && !name.forgotten)
+        .filter(|name| replies::group(views, &name.id) == shown)
+        .map(|name| name.id.clone())
+        .collect()
 }
 
 /// Each token of `markdown` written exactly as a name's alias, current or

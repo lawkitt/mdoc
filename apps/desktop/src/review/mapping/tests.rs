@@ -1098,32 +1098,3 @@ fn a_forgotten_name_s_alias_never_becomes_plain_text(cx: &mut gpui::TestAppConte
         }
     });
 }
-
-/// #2082: a replacement taken back is to decide again also where its alias
-/// stands right beside other letters, which no scan reads a name out of, and
-/// so once more after another Replace.
-#[gpui::test]
-fn a_replacement_taken_back_beside_other_letters_is_to_decide(cx: &mut gpui::TestAppContext) {
-    let (app, cx) = crate::document::tests::boot(cx);
-    app.update(cx, |app, cx| {
-        applied_person(app, "Ann Lee met Bob.", &["Ann Lee"], cx);
-        app.editor.update(cx, |editor, cx| {
-            let revision = editor.revision();
-            let edit = [(8..9, "は".to_string())];
-            assert!(editor.replace_ranges(revision, &edit, cx));
-        });
-        let edit = (app.editor.read(cx).last_transaction().cloned()).unwrap();
-        app.pii_transaction(&edit, cx);
-        for _ in 0..2 {
-            assert_eq!(app.editor.read(cx).text(), "PERSON_1はmet Bob.");
-            let id = app.pii.review.applied()[0].id;
-            app.undo_replacements([id].into(), cx);
-            assert_eq!(app.editor.read(cx).text(), "Ann Leeはmet Bob.");
-            let proposed: Vec<_> = (app.pii.review.candidates().iter())
-                .map(|candidate| (candidate.range.start, candidate.range.end))
-                .collect();
-            assert_eq!(proposed, [(0, 7)]);
-            app.apply_aliases(cx);
-        }
-    });
-}

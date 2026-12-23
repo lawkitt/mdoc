@@ -125,12 +125,6 @@ impl Review {
             replaced,
             excused: Vec::new(),
         };
-        // A name mdoc put back counts right beside other letters too.
-        let put_back = (self.restored_written_out().iter()).any(|range| {
-            let over = |at: &Range<usize>| at.start < range.end && range.start < at.end;
-            over(&reach) && !planned.plans.iter().any(|plan| over(&plan.range))
-        });
-        let known_names = crate::restore::unmarked(&after, known, &marks);
         let not = NotClean {
             proposals: planned.proposals,
             // Text the review does not hold counts as changed, as does an
@@ -139,7 +133,7 @@ impl Review {
             changed_since_scan: *self.source != *source
                 || self.awaiting_discovery()
                 || self.unscanned_in(&reach),
-            known_names: known_names.max(usize::from(put_back)),
+            known_names: crate::restore::unmarked(&after, known, &marks),
         };
         Ok(if not == NotClean::default() {
             SelectionCheck::Clean

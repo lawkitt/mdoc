@@ -389,12 +389,8 @@ impl Review {
     /// The names the user gave a mention of `wording` here: none of them is
     /// who another mention of it is.
     fn told_apart(&self, wording: &str) -> Vec<NameId> {
-        let of_wording = (self.candidates.by_original(wording))
-            .and_then(|variant| self.variant_identity(variant));
         let pins = (self.tracking.assignments.iter())
             .filter(|pin| self.source.get(pin.range.clone()) == Some(wording))
-            // One mdoc put back as its wording's own name tells nobody apart.
-            .filter(|pin| !(pin.restored && of_wording == Some(self.shown_as(pin.identity))))
             .filter_map(|pin| self.key_of(pin.identity));
         let replaced = (self.applied().iter())
             .filter(|applied| applied.step.pinned && applied.step.original() == wording)
