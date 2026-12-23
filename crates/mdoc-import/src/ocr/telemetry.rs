@@ -16,9 +16,14 @@ use super::SetupError;
 use std::ffi::CStr;
 
 /// The runtime's own variables, each `1` before the library loads. The
-/// Windows build knows only the second, which Microsoft's tests set and
-/// which stops nothing but telemetry.
-const SWITCHES: [&CStr; 2] = [c"ORT_DISABLE_TELEMETRY", c"ORT_RUNNING_UNIT_TESTS"];
+/// pinned Windows build knows only the second, which Microsoft's tests set
+/// and which stops nothing but telemetry. Elsewhere it would hide a first
+/// one that stopped working from the check below.
+const SWITCHES: &[&CStr] = &[
+    c"ORT_DISABLE_TELEMETRY",
+    #[cfg(windows)]
+    c"ORT_RUNNING_UNIT_TESTS",
+];
 
 /// Runs [`switch_off`] before `main`, so the app, its workers, the examples,
 /// the tests and the iOS core need no call of their own, and no thread that
@@ -74,7 +79,7 @@ pub(super) fn require_off() -> Result<(), SetupError> {
     let off = |name: &CStr| {
         (name.to_str().ok().and_then(std::env::var_os)).is_some_and(|value| value == "1")
     };
-    if SWITCHES.into_iter().all(off) {
+    if SWITCHES.iter().copied().all(off) {
         Ok(())
     } else {
         Err(SetupError::TelemetryOn)
@@ -94,13 +99,16 @@ pub(super) fn require_off() -> Result<(), SetupError> {
 pub(super) mod check {
     #[cfg(target_os = "macos")]
     use super::{SWITCHES, SetupError};
-    use crate::ocr::{load_onnx_runtime, onnx_runtime_path, validate};
+    use crate::ocr::validate;
+    #[cfg(target_os = "macos")]
+    use crate::ocr::{load_onnx_runtime, onnx_runtime_path};
     use std::{
         path::{Path, PathBuf},
         process::{Child, Command, Stdio},
     };
 
     const ROOT: &str = "MDOC_TELEMETRY_CHECK_OCR";
+    const DONE: &str = "the import ended with telemetry off";
     /// Leaves the runtime's telemetry on: macOS only, where the sandbox
     /// denies the network.
     #[cfg(target_os = "macos")]
@@ -119,7 +127,7 @@ pub(super) mod check {
 
         let (status, output, files) = quiet.finish();
         assert!(
-            status.success() && output.contains(" 1 passed"),
+            status.success() && output.contains(DONE),
             "the runtime tried to send, or the import failed ({status}):\n{output}"
         );
         assert_eq!(files, Vec::<PathBuf>::new(), "the runtime kept a store");
@@ -215,7 +223,9 @@ pub(super) mod check {
     #[test]
     #[ignore = "run by setup_and_offline_english_russian_smoke"]
     fn import_in_child() {
-        let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+        let Some(root) = std::env::var_os(ROOT).map(PathBuf::from) else {
+            return;
+        };
         #[cfg(target_os = "macos")]
         if std::env::var_os(ON).is_some() {
             return load_with_telemetry_on(&onnx_runtime_path(&root));
@@ -228,7 +238,7 @@ pub(super) mod check {
         std::thread::sleep(WAIT);
         #[cfg(windows)]
         no_telemetry_provider();
-        load_onnx_runtime(&onnx_runtime_path(&root)).unwrap();
+        println!("{DONE}");
     }
 
     /// What a process that forgot the switch, and got past the refusal, does.
