@@ -13,36 +13,6 @@ use std::ops::Range;
 const MIN_PANEL: f32 = 260.;
 const MAX_PANEL: f32 = 480.;
 
-fn panel_summary(
-    scanning: bool,
-    pending: usize,
-    applied: usize,
-    kept: usize,
-    doubts: usize,
-) -> String {
-    if crate::i18n::Language::active() == Default::default() {
-        return replacement_summary(scanning, pending, applied, kept, doubts);
-    }
-    if scanning {
-        return t("Scanning…").into();
-    }
-    let parts: Vec<_> = [
-        (pending, "{n} places to replace"),
-        (doubts, "{n} possible matches"),
-        (applied, "{n} places replaced"),
-        (kept, "{n} kept"),
-    ]
-    .into_iter()
-    .filter(|(n, _)| *n > 0)
-    .map(|(n, key)| phrase(key, &[("n", &n)]))
-    .collect();
-    if parts.is_empty() {
-        t("Nothing to replace yet").into()
-    } else {
-        parts.join(" · ")
-    }
-}
-
 impl DocumentView {
     /// The panel while the selected model is missing: consent, progress and
     /// retry in place of the review.
@@ -486,8 +456,19 @@ impl DocumentView {
         let rows_height = px(ROW_HEIGHT * count as f32);
         let kept = self.kept_mention_count(cx);
         let applied = self.pii.review.applied().len();
-        let doubts = self.replacement_projection(cx).doubts;
-        let summary = panel_summary(busy, pending.saturating_sub(doubts), applied, kept, doubts);
+        let projection = self.replacement_projection(cx);
+        // A forgotten name still has places but no item in Review.
+        let listed: usize = projection.rows.iter().map(|r| r.applied).sum();
+        let summary = replacement_summary(
+            busy,
+            (self.pending_name_count(cx), self.pending_place_count(cx)),
+            (
+                (listed == applied).then(|| self.applied_name_count(cx)),
+                applied,
+            ),
+            kept,
+            projection.doubts,
+        );
         let search_focused =
             gpui::Focusable::focus_handle(mapping.search.read(cx), cx).is_focused(window);
         let upgrade = self.pii.review.applied().iter().any(|a| {
@@ -733,6 +714,8 @@ impl DocumentView {
                         .text_color(palette.header_muted)
                         .child(if searching {
                             t(text::NO_MATCHING_REPLACEMENTS)
+                        } else if !self.names_searched() {
+                            t("Find names first.")
                         } else {
                             t(text::NOTHING_FOUND)
                         })

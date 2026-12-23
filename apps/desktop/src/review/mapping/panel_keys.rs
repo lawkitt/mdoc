@@ -59,11 +59,11 @@ impl DocumentView {
     pub(super) fn cursor_of((row, item): &super::panel::PanelEntry) -> Option<PanelCursor> {
         match item {
             PanelItem::Header => Some(PanelCursor::Header(row.id)),
-            PanelItem::Mention(annotation, _) => Some(PanelCursor::Mention(*annotation)),
+            PanelItem::Mention(annotation, ..) => Some(PanelCursor::Mention(*annotation)),
             PanelItem::Category { .. }
             | PanelItem::KeepQuestion(_)
             | PanelItem::KeepAnswers(_)
-            | PanelItem::Kept(_)
+            | PanelItem::Kept(..)
             | PanelItem::Doubt(..)
             | PanelItem::Hint(_) => None,
         }

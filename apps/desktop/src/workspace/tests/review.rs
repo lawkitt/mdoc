@@ -36,3 +36,35 @@ fn copy_for_ai_before_a_scan_offers_find_names(cx: &mut TestAppContext) {
         assert_eq!(refusal.step, Some(crate::review::refusal::Step::FindNames));
     });
 }
+
+/// The fixture's two applied names sit in each other's context. The
+/// inspector still has local identity controls, separate from the excerpts.
+#[gpui::test]
+fn review_excerpts_for_ai_never_announce_originals(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    cx.simulate_accessibility_activation();
+    active(&tabs, cx).update_in(cx, |view, window, cx| {
+        view.show_for_ai(true, window, cx);
+        view.go_to_names(window, cx);
+        view.set_all_identities_expanded(true, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let mut excerpts = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(|node| node["aria"]["label"].as_str())
+        .filter(|label| label.contains(" met "))
+        .peekable();
+    assert!(excerpts.peek().is_some(), "missing fixture context");
+    for excerpt in excerpts {
+        assert!(
+            !excerpt.contains("Petrova") && !excerpt.contains("Northwind"),
+            "{excerpt}"
+        );
+    }
+}

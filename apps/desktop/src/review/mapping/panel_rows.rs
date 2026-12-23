@@ -57,52 +57,73 @@ fn start_drag(
     }
 }
 
-/// Panel row surfaces: a band for open groups, a stronger fill for the
-/// selected mention, and a guide line tying mentions to their header. The
-/// guide is blue only for applied mentions, dimmed unless selected.
-struct RowColors {
-    hover: Hsla,
-    selected: Hsla,
-    guide: Hsla,
-    guide_selected: Hsla,
-    guide_applied: Hsla,
-    guide_applied_selected: Hsla,
+/// Both the tooltip and the spoken label use exactly the row's excerpt.
+/// Keep the match in view by clipping the lead from the left.
+#[derive(Default)]
+pub(super) struct Excerpt {
+    pub(super) cell: String,
+    pub(super) before: String,
+    pub(super) word: String,
+    pub(super) after: String,
 }
-impl RowColors {
-    fn new(theme: crate::ui::style::Theme) -> Self {
-        let p = theme.pdf_style();
-        Self {
-            hover: Hsla {
-                a: 0.35,
-                ..p.placeholder_bg
-            },
-            selected: p.placeholder_bg,
-            guide: Hsla {
-                a: 0.45,
-                ..p.header_muted
-            },
-            guide_selected: p.header_fg,
-            guide_applied: Hsla {
-                a: 0.45,
-                ..theme.applied()
-            },
-            guide_applied_selected: theme.applied(),
-        }
+
+impl Excerpt {
+    fn text(&self) -> String {
+        format!("{}{}{}{}", self.cell, self.before, self.word, self.after)
     }
-    fn guide_for(&self, applied: bool, selected: bool) -> Hsla {
-        match (applied, selected) {
-            (true, true) => self.guide_applied_selected,
-            (true, false) => self.guide_applied,
-            (false, true) => self.guide_selected,
-            (false, false) => self.guide,
-        }
+
+    fn draw(self, color: Hsla) -> gpui::Div {
+        let table = !self.cell.is_empty();
+        div()
+            .min_w_0()
+            .flex_1()
+            .flex()
+            .whitespace_nowrap()
+            .when(table, |v| {
+                v.child(
+                    div()
+                        .flex_shrink_0()
+                        .max_w(gpui::relative(0.25))
+                        .truncate()
+                        .child(self.cell),
+                )
+            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .max_w(gpui::relative(if table { 0.15 } else { 0.32 }))
+                    .overflow_hidden()
+                    .text_ellipsis_start()
+                    .child(self.before),
+            )
+            .child(div().min_w_0().flex_1().truncate().child(
+                StyledText::new(format!("{}{}", self.word, self.after)).with_highlights([(
+                    0..self.word.len(),
+                    HighlightStyle {
+                        color: Some(color),
+                        font_weight: Some(gpui::FontWeight::SEMIBOLD),
+                        ..Default::default()
+                    },
+                )]),
+            ))
     }
+}
+
+fn number(n: usize, theme: style::Theme) -> gpui::Div {
+    div()
+        .flex_shrink_0()
+        .min_w(px(14.))
+        .flex()
+        .justify_end()
+        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
+        .text_color(theme.pdf_style().header_muted)
+        .child(n.to_string())
 }
 
 /// The header text's left edge; the guide sits on it and mention content
 /// starts [`MENTION_INSET`] after (one indent level).
 const ROW_INSET: f32 = 12.;
-pub(super) const MENTION_INSET: f32 = ROW_INSET + 22.;
+pub(super) const MENTION_INSET: f32 = ROW_INSET + 6.;
 /// An entity row's mention count fits four digits; a longer one widens the
 /// cell rather than squeezing the chevron beside it (#308).
 pub(super) const COUNT_WIDTH: f32 = 28.;
@@ -115,7 +136,7 @@ fn guide(color: Hsla) -> gpui::Div {
         .left(px(ROW_INSET))
         .top_0()
         .bottom_0()
-        .w(px(2.))
+        .w(px(1.))
         .bg(color)
 }
 
@@ -143,8 +164,11 @@ impl DocumentView {
     ) -> AnyElement {
         let id = row.id;
         let muted = self.theme.get().pdf_style().header_muted;
-        let hover = RowColors::new(self.theme.get()).hover;
-        let selected = matches!(mention, PanelItem::Mention(annotation, _)
+        let hover = Hsla {
+            a: 0.35,
+            ..self.theme.get().pdf_style().placeholder_bg
+        };
+        let selected = matches!(mention, PanelItem::Mention(annotation, ..)
             if self.mention_selected(annotation));
         // The row the keys are on is ringed while the list has them.
         let keys = self.pii.mapping.focus.is_focused(window);
@@ -158,8 +182,15 @@ impl DocumentView {
             ring(content, self.theme.get().focus_ring())
         });
         // Flat, full-width rows: the list cursor drives the keyboard.
+        // GPUI retains an open tooltip by element id. A Text tip must
+        // disappear when switching to For AI, even under a still pointer.
         let base = div()
-            .id(SharedString::from(format!("replacement-entry-{index}")))
+            .id(SharedString::from(format!(
+                "replacement-entry-{index}-{}-{}-{}",
+                self.pii.for_ai,
+                self.pii.review.revision(),
+                self.editor.read(cx).revision()
+            )))
             .role(gpui::Role::Button)
             .cursor_pointer()
             .when(!selected, |v| v.hover(move |s| s.bg(hover)))
@@ -169,7 +200,7 @@ impl DocumentView {
             .relative()
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(5.))
             .children(ring)
             // Every row of a group accepts drops for that group.
             .drag_over::<PanelDrag>(move |s, drag, _, _| {
@@ -193,12 +224,12 @@ impl DocumentView {
             PanelItem::Category { entities, mentions } => {
                 self.category_row(index, row.category, entities, mentions)
             }
-            PanelItem::Mention(annotation, range) => {
-                self.mention_row(base, &row, annotation, range, cx)
+            PanelItem::Mention(annotation, range, n) => {
+                self.mention_row(base, &row, annotation, range, n, cx)
             }
             PanelItem::Header => self.header_row(base, &row, window, cx),
-            PanelItem::Kept(range) => self.kept_row(base, &row, range, cx),
-            PanelItem::Doubt(range, name) => self.doubt_row(base, range, &name, cx),
+            PanelItem::Kept(range, n) => self.kept_row(base, &row, range, n, cx),
+            PanelItem::Doubt(range, _) => self.doubt_row(base, range, cx),
             PanelItem::Hint(hint) => self.hint_row(index, hint, cx),
             PanelItem::KeepQuestion(places) => self.keep_question_row(index, places),
             PanelItem::KeepAnswers(places) => self.keep_answers_row(index, places, cx),
@@ -234,6 +265,7 @@ impl DocumentView {
             .w_full()
             .h(px(ROW_HEIGHT))
             .px(px(ROW_INSET))
+            .when(index > 0, |v| v.border_t_1().border_color(palette.border))
             .pb(px(6.))
             .flex()
             .items_end()
@@ -364,30 +396,18 @@ impl DocumentView {
                 .into_any_element()
         } else {
             let alias = row.alias.clone();
-            let applied = row.applied > 0;
             div()
                 .id(SharedString::from(format!("header-alias-{id}")))
                 .when(cfg!(test), |v| {
                     v.debug_selector(move || format!("header-alias-{id}"))
                 })
                 .flex_shrink_0()
-                .max_w(px(140.))
+                .max_w(gpui::relative(0.37))
                 .truncate()
-                .px(px(5.))
-                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                .font_family(style::markdown_style(theme).mono.family.clone())
+                .font_weight(gpui::FontWeight::MEDIUM)
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                .text_color(if applied {
-                    theme.applied()
-                } else {
-                    palette.header_muted
-                })
-                .when(applied, |v| {
-                    v.bg(Hsla {
-                        a: 0.14,
-                        ..theme.applied()
-                    })
-                })
+                .text_color(theme.applied())
+                .tooltip(style::tooltip(row.alias.clone(), theme))
                 .cursor(gpui::CursorStyle::IBeam)
                 .child(row.alias.clone())
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -478,6 +498,12 @@ impl DocumentView {
             v.debug_selector(move || format!("identity-{id}"))
         })
         .px(px(ROW_INSET))
+        .when(expanded, |v| {
+            v.bg(Hsla {
+                a: 0.48,
+                ..palette.placeholder_bg
+            })
+        })
         .when(mapping.key_moving && link_hint, |v| {
             v.border_1().border_color(palette.header_muted)
         })
@@ -537,13 +563,14 @@ impl DocumentView {
         base: gpui::Stateful<gpui::Div>,
         row: &ReplacementRow,
         range: Range<usize>,
+        n: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id;
         let theme = self.theme.get();
         let palette = theme.pdf_style();
-        let colors = RowColors::new(theme);
-        let (before, word, after) = self.readable_mention(&range, cx);
+        let excerpt = self.readable_mention(&range, cx);
+        let word = excerpt.text();
         let start = range.start;
         let tick_range = range.clone();
         base.aria_label(localized(
@@ -558,7 +585,9 @@ impl DocumentView {
         .pr_3()
         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
         .text_color(palette.header_muted)
-        .child(guide(colors.guide_for(false, false)))
+        .child(guide(palette.border))
+        .child(number(n, theme))
+        .tooltip(style::tooltip(word.clone(), theme))
         .child(
             self.tick_box(
                 SharedString::from(format!("kept-tick-{start}")),
@@ -573,13 +602,7 @@ impl DocumentView {
                 v.debug_selector(move || format!("kept-tick-{start}"))
             }),
         )
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .text_ellipsis()
-                .child(format!("{before}{word}{after}")),
-        )
+        .child(excerpt.draw(palette.header_fg))
         .on_click(cx.listener(move |this, _, window, cx| this.open_kept_row(start, window, cx)))
         .into_any_element()
     }
@@ -591,17 +614,17 @@ impl DocumentView {
         &self,
         base: gpui::Stateful<gpui::Div>,
         range: Range<usize>,
-        name: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
-        let colors = RowColors::new(theme);
+        let excerpt = self.readable_mention(&range, cx);
+        let shown = excerpt.text();
         let start = range.start;
         base.aria_label(localized(
             "{word}: possible match, review on its card",
-            &[("word", &name)],
-            || text::possible_match_of(name),
+            &[("word", &shown)],
+            || text::possible_match_of(&shown),
         ))
         .when(cfg!(test), |v| {
             v.debug_selector(move || format!("doubt-{start}"))
@@ -609,20 +632,14 @@ impl DocumentView {
         .pl(px(MENTION_INSET))
         .pr_3()
         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-        .child(guide(colors.guide_for(false, false)))
-        // Where a checkbox would be: this place is not ticked or kept.
-        .child(div().flex_shrink_0().size(px(15.)))
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .text_ellipsis()
-                .text_color(palette.header_fg)
-                .child(name.to_string()),
-        )
+        .child(guide(palette.border))
+        .tooltip(style::tooltip(shown, theme))
+        .child(excerpt.draw(theme.proposed()))
         .child(
             div()
                 .flex_shrink_0()
+                .max_w(gpui::relative(0.54))
+                .truncate()
                 .text_color(palette.header_muted)
                 .child(t(text::POSSIBLE_MATCH_ROW)),
         )
@@ -652,6 +669,7 @@ impl DocumentView {
         row: &ReplacementRow,
         annotation: u64,
         range: Range<usize>,
+        n: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme.get();
@@ -669,29 +687,28 @@ impl DocumentView {
                 .original
                 .clone()
         };
-        let (before, word, after) = self.readable_mention(&range, cx);
-        let (first, words, room) = match before.split_once(" · ") {
-            Some((first, words)) => (Some(format!("{first} · ")), words.to_owned(), 0.3),
-            None => (None, before.clone(), 0.45),
-        };
-        let colors = RowColors::new(theme);
+        let excerpt = self.readable_mention(&range, cx);
+        let shown = excerpt.text();
+        let palette = theme.pdf_style();
         let state = if applied {
             theme.applied()
         } else {
-            theme.category(row.category)
+            theme.proposed()
         };
         base.aria_label(format!(
-            "{original}: {before}{word}{after}{}",
+            "{n}. {shown}{}",
             if applied { t(text::COMMA_APPLIED) } else { "" }
         ))
+        .tooltip(style::tooltip(shown, theme))
         .when(cfg!(test), |v| {
             v.debug_selector(move || format!("mention-{annotation}"))
         })
         .pl(px(MENTION_INSET))
         .pr_3()
         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-        .when(current, |v| v.bg(colors.selected))
-        .child(guide(colors.guide_for(applied, current)))
+        .when(current, |v| v.bg(palette.placeholder_bg))
+        .child(guide(palette.border))
+        .child(number(n, theme))
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if this.pii.mapping.hover_mention(annotation, *hovered) {
                 cx.notify();
@@ -700,8 +717,8 @@ impl DocumentView {
         .child(
             self.tick_box(
                 SharedString::from(format!("mention-tick-{annotation}")),
-                localized("Replace {word}", &[("word", &word)], || {
-                    text::replace_word(&word)
+                localized("Replace {word}", &[("word", &excerpt.word)], || {
+                    text::replace_word(&excerpt.word)
                 }),
                 ui::Check::On,
                 cx,
@@ -711,37 +728,7 @@ impl DocumentView {
                 v.debug_selector(move || format!("mention-tick-{annotation}"))
             }),
         )
-        // Cut at both ends, so the name shows, and a table row's first cell.
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .flex()
-                .whitespace_nowrap()
-                .children(first.map(|first| {
-                    (div().flex_shrink_0().max_w(gpui::relative(0.3)))
-                        .truncate()
-                        .child(first)
-                }))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .max_w(gpui::relative(room))
-                        .overflow_hidden()
-                        .text_ellipsis_start()
-                        .child(words),
-                )
-                .child(div().min_w_0().flex_1().truncate().child(
-                    StyledText::new(format!("{word}{after}")).with_highlights([(
-                        0..word.len(),
-                        HighlightStyle {
-                            color: Some(state),
-                            font_weight: Some(gpui::FontWeight::MEDIUM),
-                            ..Default::default()
-                        },
-                    )]),
-                )),
-        )
+        .child(excerpt.draw(state))
         // A mention row opens the popup on that mention.
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_from_panel(annotation, window, cx);
