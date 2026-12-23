@@ -33,16 +33,17 @@ The text is kept as received, never restored.
 - A looser spelling of a generated alias (`date-1` for `DATE_1`) is that
   alias.
 - A run of `_` beside an alias joins it to a word only where a letter or
-  digit of any script stands on the run's other side (#2119): `_PERSON_1_`
-  and `_BUYER_` are read, `PERSON_1_x` and `MAX_BUYER` are not, nor with the
-  `_` escaped (`MAX\_BUYER`, `BUYER\_2`). Every reader of aliases asks this,
-  a rename's check of the text too. `_PERSON_1は_` is not read yet, as
-  `PERSON_1は` isn't (#2082).
-- Its limits: a document that writes `_PERSON_1_` itself, or a form blank
-  `Person 1____`, where mdoc gave PERSON_1 to someone before this rule, now
-  restores them there. Replies saved before it keep what they read until
-  edited. A connector's part cut at an escaped `\_`, or inside a run of over
-  100 `_`, between an alias and a word may show the alias.
+  digit of any script stands on its other side (#2119): `_PERSON_1_` and
+  `_BUYER_` are read, `PERSON_1_x`, `MAX_BUYER` and, escaped, `MAX\_BUYER`
+  are not. A rename's check of the text asks this too. `_PERSON_1は_` is not
+  read yet (#2082).
+- Its limits: a document's own `_PERSON_1_` or form blank `Person 1____`,
+  where mdoc gave PERSON_1 to someone before this rule, now restores them.
+  Replies saved before it keep what they read until edited. A connector's
+  part cut at a `\_`, or in a run of over 100 `_`, may show an alias. A name
+  only before an escaped `_` and a word (an imported bold
+  `Ann Lee_contract.docx`) stays an alias in answers to a hand copy or a
+  connector's read, and Copy for AI omits its aliases note.
 - A token names its own name, never the name it shows as: links are
   followed when it restores. A record keeps the other live names its
   alias's name was one with (`with`): text sent while X was merged into Y

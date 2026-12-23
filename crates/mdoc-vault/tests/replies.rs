@@ -727,6 +727,8 @@ fn an_alias_beside_underscores_restores() {
         "_BUYER_x_",
         "_BUYER__2_",
         r"CO\_BUYER",
+        r"CO\\_BUYER",
+        r"CO\\\_BUYER",
         r"**OLD\_\_BUYER**",
         r"BUYER\_2",
         r"PERSON_1\_x",

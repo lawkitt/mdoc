@@ -1413,17 +1413,17 @@ fn offsets(wording: &str, original: &str) -> Vec<usize> {
     at
 }
 
-/// `text` before the run of `_` at its end, each written `_` or, escaped,
-/// `\_`: `CO` of `CO\_`.
+/// `text` before the run of `_` at its end, each with the backslashes that
+/// escape it: `CO` of `CO\_`, and of `CO\\\_`, an escape escaped again.
 pub fn before_run(mut text: &str) -> &str {
     while let Some(rest) = text.strip_suffix('_') {
-        text = rest.strip_suffix('\\').unwrap_or(rest);
+        text = rest.trim_end_matches('\\');
     }
     text
 }
 /// `text` after the run of `_` at its start, as [`before_run`].
 pub fn after_run(mut text: &str) -> &str {
-    while let Some(rest) = text.strip_prefix("\\_").or(text.strip_prefix('_')) {
+    while let Some(rest) = text.trim_start_matches('\\').strip_prefix('_') {
         text = rest;
     }
     text
