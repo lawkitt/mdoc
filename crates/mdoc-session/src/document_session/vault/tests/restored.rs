@@ -108,6 +108,7 @@ fn a_restored_name_no_review_would_find_stays_its_alias() {
         ("Петров", "- [ ] замPERSON_1 подписал"),
         ("Петров", "&#1103;PERSON_1 подписал."),
         ("أحمد", "وPERSON_1 وقع."),
+        (ANNA, "3PERSON_1 agreed."),
     ];
     let restored = [
         (ANNA, "PERSON_1 agreed."),
@@ -121,6 +122,7 @@ fn a_restored_name_no_review_would_find_stays_its_alias() {
         ("Tanaka", "замPERSON_1 подписал."),
         ("田中太郎", "PERSON_1は同意した。"),
         ("Петров", "PERSON_1は同意した。"),
+        ("田中太郎", "第3PERSON_1は同意した。"),
     ];
     let rows = (left.iter().map(|row| (row, false))).chain(restored.iter().map(|r| (r, true)));
     for ((name, reply), back) in rows {
@@ -154,12 +156,13 @@ fn a_restored_name_no_review_would_find_stays_its_alias() {
 #[test]
 fn an_alias_left_in_a_document_still_restores_once_copied() {
     let reply = "PERSON_1 agreed.";
-    for by in WAYS {
+    let left = ["PERSON_1у передали.", "3PERSON_1 передали."];
+    for (by, left) in WAYS.into_iter().flat_map(|by| left.map(|left| (by, left))) {
         for step in ["none", "rename", "merge", "move", "forget"] {
-            let case = format!("{by:?} {step}");
+            let case = format!("{left} {by:?} {step}");
             let scratch = Scratch::new();
             let vault = vault(&scratch);
-            let made = made(&vault, "Петров", "PERSON_1у передали.", by);
+            let made = made(&vault, "Петров", left, by);
             let mut shows = "Петров";
             match (step, &made.project) {
                 ("rename", Some(project)) => {
@@ -198,7 +201,7 @@ fn an_alias_left_in_a_document_still_restores_once_copied() {
                 }
                 _ => {}
             }
-            assert!(sent(&vault, &made.id).ends_with("PERSON_1у передали."));
+            assert!(sent(&vault, &made.id).ends_with(left), "{case}");
             for to in [&made.id, &made.letter] {
                 let expected = reply.replace("PERSON_1", shows);
                 assert_eq!(answered(&vault, to, reply), expected, "{case}");

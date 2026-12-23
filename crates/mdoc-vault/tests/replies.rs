@@ -1211,7 +1211,8 @@ fn a_word_like_an_alias_beside_another_script_restores_no_one() {
         "ΑΒBUYER",
         "PERSON_1２は",
         "PERSON_1٢",
-        "第2PERSON_1は",
+        "第2Person 1は",
+        "第2BUYERは",
         "PERSON_1_値",
         "PERSON_12は",
         "Date 1月5日",
@@ -1220,6 +1221,19 @@ fn a_word_like_an_alias_beside_another_script_restores_no_one() {
     ] {
         let (restored, _) = vault.restore_text(&letter, written).unwrap();
         assert_eq!(restored.text, written);
+    }
+}
+
+/// A digit right before an alias mdoc numbered makes no other alias of it
+/// (#2082).
+#[test]
+fn a_numbered_alias_right_after_a_digit_restores() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, letter) = sale(&vault);
+    for written in ["第3PERSON_1は", "１PERSON_1 agreed.", "¹PERSON_1 agreed."] {
+        let (restored, _) = vault.restore_text(&letter, written).unwrap();
+        assert_eq!(restored.text, written.replace("PERSON_1", "Anna Petrova"));
     }
 }
 

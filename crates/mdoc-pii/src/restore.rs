@@ -1457,9 +1457,10 @@ fn before(text: &str, at: usize) -> Option<char> {
     let mark = |c: &char| unicode_normalization::char::is_combining_mark(*c);
     text[..at].chars().rev().find(|c| !mark(c))
 }
-/// Whether an alias may start at `at`.
-fn alias_start(text: &str, at: usize) -> bool {
-    !before(text, at).is_some_and(continues_alias)
+/// Whether an alias may start at `at`: one mdoc numbered right after a digit
+/// too, which makes no other of it ("第3PERSON_1", #2082).
+fn alias_start(text: &str, at: usize, numbered: bool) -> bool {
+    !before(text, at).is_some_and(|c| continues_alias(c) && !(numbered && c.is_numeric()))
 }
 /// Whether `c` is a letter of a script whose words take no other script's
 /// inside them, so a custom alias right after one is part of a word
@@ -1477,10 +1478,10 @@ fn alias_end(text: &str, at: usize) -> bool {
 /// Whether the alias written at `range` stands there as one, no part of a
 /// longer word.
 pub fn alias_stands(text: &str, range: &Range<usize>) -> bool {
-    let custom = || parse_alias(&text[range.clone()]).is_none();
-    alias_start(text, range.start)
+    let numbered = parse_alias(&text[range.clone()]).is_some();
+    alias_start(text, range.start, numbered)
         && alias_end(text, range.end)
-        && !(before(text, range.start).is_some_and(joins_custom) && custom())
+        && (numbered || !before(text, range.start).is_some_and(joins_custom))
 }
 /// Whether `range` is a token glued to a machine-readable zone's document
 /// head, as a surname's alias stands there, a filler after it
@@ -1731,7 +1732,7 @@ fn generated_tokens<'w>(
         }
         // Glued to the letters before it, a token is only a zone's surname
         // (checked once its end is known).
-        let glued = !alias_start(text, at);
+        let glued = !alias_start(text, at, true);
         if glued && !bytes[at].is_ascii_uppercase() {
             at += 1;
             continue;

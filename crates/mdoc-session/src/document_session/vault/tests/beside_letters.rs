@@ -141,3 +141,22 @@ fn hide_name_takes_only_the_name_selected() {
     session.replace_all().unwrap();
     assert_eq!(session.snapshot().unwrap().text, "PERSON_1签署。");
 }
+
+/// Hidden right after a digit, a name comes back in the answer, and an alias
+/// the document's own text spells there is given to no one else.
+#[test]
+fn a_name_right_after_a_digit_comes_back() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let text = "第3田中太郎は同意した。";
+    let (_, id) = knowing(&vault, "田中太郎", Category::Person, text);
+    assert!(sent(&vault, &id).ends_with("第3PERSON_1は同意した。"));
+    assert_eq!(answered(&vault, &id, "第3PERSON_1は同意した。"), text);
+
+    let session = session("第3PERSON_1 met Bob Hart.", "Letter");
+    let bob = at("第3PERSON_1 met Bob Hart.", "Bob Hart", 0);
+    session.add_selection(bob, Some(Category::Person)).unwrap();
+    session.replace_all().unwrap();
+    let left = session.snapshot().unwrap().text;
+    assert_eq!(left, "第3PERSON_1 met PERSON_2.");
+}
