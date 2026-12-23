@@ -48,35 +48,18 @@ See [CI](../../docs/specs/ci.md) for the merge rules.
 
 ## Mac fallback
 
-- Each unassigned Queue worker becomes eligible after two minutes, or
-  immediately if GitHub drops it without a runner. The gate shows the
-  remaining wait at the last refresh. Eligibility still requires an idle,
-  powered Mac and a trusted change. A desktop pass cannot clear iOS.
-- Heavy `just` steps share a per-user lock across checkouts. The queue
-  runner takes it exclusively. For direct commands use
-  `scripts/dev/mac-build.sh cargo build`. The runner also checks for
-  existing compiler processes. An unwrapped command started later can
-  still compete with it.
-- The Mac can supply just the missing iOS part. Hosted unit includes
-  unsigned Release. A mixed result must still have the same green hosted
-  check ID when the gate reads it. A hosted win ends local work and only
-  the hosted result counts. Each part gets a disposable simulator. Run
-  `MDOC_XCODE=builds scripts/ci/ci-mac-ios.sh all` to reproduce Nightly.
-  This command never changes GitHub status. Hosted Nightly and release
-  workflows keep their own verdicts.
-
-## Routine checks from the Mac
-
-On a trusted, pushed `mac/` branch, run `scripts/ci/ci-pc.sh lint` or
-`scripts/ci/ci-pc.sh rust` from a clean checkout. The PC keeps its own
-build cache on E: outside the Windows queue checkout. The script also
-accepts `check-bin` and `scripts`. These development checks publish no
-CI statuses. Keep platform-specific work on the matching machine.
-
-The nightly CI report samples the last 25 settled queue entries in each
-window. Use `scripts/ci/ci-stats.sh --since <UTC-time>` to exclude older
-runner versions. Compare the number of local starts with local results
-actually accepted by the gate before changing fallback timing.
+- An idle, powered Mac takes trusted jobs after two minutes without
+  a worker, immediately on unassigned cancellation. It checks existing
+  compilers and locks out heavy builds. Wrap direct commands with
+  `scripts/dev/mac-build.sh cargo build` to respect that lock.
+- Desktop cannot clear iOS. Combining local and hosted iOS requires
+  the same passing hosted job ID at decision time. Unit includes Release.
+  Reproduce Nightly with `MDOC_XCODE=builds scripts/ci/ci-mac-ios.sh all`.
+- For routine checks on a trusted pushed `mac/` branch, use
+  `scripts/ci/ci-pc.sh lint` (also `rust`, `check-bin`, `scripts`).
+  It uses a separate Windows checkout and publishes no statuses.
+- Nightly samples 25 settled entries per window. Use
+  `scripts/ci/ci-stats.sh --since <UTC-time>` for a rollout.
 
 ## Trying it
 
@@ -90,8 +73,7 @@ actually accepted by the gate before changing fallback timing.
 
 ## The PC's runners
 
-Two copies of `../queue-runner.sh`, one per job; `queue-runner-setup.ps1`'s
-header names their tasks, homes and output folders.
+See `queue-runner-setup.ps1` for tasks, homes and output folders.
 
 - **Check:** `status.txt` in each output folder has a `heartbeat:` line
   from the last 5 minutes and no `offline:` line; `queue-runner.sh status`

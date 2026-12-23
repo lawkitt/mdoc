@@ -414,12 +414,13 @@ gather() { # from to dir
         if ($4 == "Running") ran=1
         if ($4 == "Waiting") busy=1
         if ($0 ~ / with hosted (unit|ui) [0-9]+$/) mixed=1
-        if ($0 ~ /Local run stopped|hosted CI finished first/) stopped=1
+        if ($0 ~ /Local run stopped|hosted CI finished first/) stopped=$3
       }
-      $1 == "merge-gate" && ($2 == "success" || $2 == "failure") {
-        print started, sha, $3, ran+0, busy+0, stopped+0, ($0 ~ /macos \(Mac\)/), ($0 ~ /ios \(Mac\)/), mixed+0, ($2 == "success")
-        exit
-      }' <<<"$st" >>"$dir/mac"
+      $1 == "merge-gate" && !ended && ($2 == "success" || $2 == "failure") {
+        ended=$3; desktop=($0 ~ /macos \(Mac\)/); ios=($0 ~ /ios \(Mac\)/); green=($2=="success")
+        local_run=ran+0; blocked=busy+0; combined=mixed+0
+      }
+      END { if (ended) print started, sha, ended, local_run, blocked, stopped+0, desktop, ios, combined, green }' <<<"$st" >>"$dir/mac"
     gate=$(awk '$1 == "merge-gate" { $1 = ""; sub(/^ /, ""); print }' <<<"$st")
     line=$(queue_seconds "$at" <<<"$gate")
     [ -z "$line" ] || echo "$at $line $sha" >>"$dir/queue"
@@ -510,14 +511,14 @@ report() { # from to dir
   return "$rc"
 }
 
-# Keep the sample descriptive. A fast hosted result can stop a fallback
-# after the gate has passed, so count only stops observed by decision time.
+# Hosted wins can stop local work after the gate passes. Count the stop
+# once the runner acknowledged it, never in an earlier nightly window.
 report_mac() {
   local n m p
   awk -v f="$1" -v t="$2" '$1 >= f && $3 <= t' "$3/mac" | tail -25 >"$3/mac.now"
   read -r n m p <<<"$(awk '$10 {print $3-$1}' "$3/mac.now" | summary)"
-  awk -v green="$n" -v median="$(minutes "$m")" '
-    { ran+=$4; busy+=$5; stopped+=$6; if ($10) { desktop+=$7; ios+=$8; mixed+=$8*$9 } }
+  awk -v t="$2" -v green="$n" -v median="$(minutes "$m")" '
+    { ran+=$4; busy+=$5; stopped+=($6>0 && $6<=t); if ($10) { desktop+=$7; ios+=$8; mixed+=$8*$9 } }
     END {
       printf "Mac      last %d/25 settled entries, %d green (median %s min), %d started locally, %d blocked, %d stopped early, green via Mac: %d desktop, %d iOS (%d mixed)\n",
         NR, green, median, ran, busy, stopped, desktop, ios, mixed

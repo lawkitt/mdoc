@@ -265,7 +265,7 @@ fetch_statuses() {
         "ci/ios (Mac) pending $((s + 12)) Waiting for Mac: local build in progress" \
         "ci/ios (Mac) pending $((s + 100)) Running checkout (0m00s)" \
         "ci/ios (Mac) pending $((s + 200)) Running iOS simulator (all)" \
-        "ci/ios (Mac) success $((s + 1199)) Hosted tests passed first. Local run stopped." \
+        "ci/ios (Mac) success $((s + 1210)) Hosted tests passed first. Local run stopped." \
         "ci/windows success $((s + 900)) Passed in 14m00s" "merge-gate pending $((s + 5)) Waiting: macos, windows, ios"
       ;;
     q2)
