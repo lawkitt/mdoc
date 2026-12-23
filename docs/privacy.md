@@ -9,9 +9,10 @@ no Copy button, and mdoc never writes it to a plain file; keep it to open the
 Vault on a new computer. A document's notes stay on your computer: Copy for AI
 and Share never include them. mdoc goes online only for:
 
-- **Model downloads**, after you approve them: the text recognition runtime and
-  models from GitHub, and the pseudonymization model from Hugging Face. Each file
-  is checked against a pinned SHA-256 digest. After that mdoc works offline.
+- **Model downloads**, after you approve them: the ONNX Runtime from NuGet,
+  Microsoft's package site, the PDF library and the text recognition models from
+  GitHub, and the pseudonymization model from Hugging Face. Each file is checked
+  against a pinned SHA-256 digest. After that mdoc works offline.
 - **The update check** at startup: one anonymous request to the GitHub Releases
   API, carrying no document data. A dot on the Settings button and a banner
   tell you when a newer release exists. Turn the check off in
@@ -21,6 +22,9 @@ and Share never include them. mdoc goes online only for:
   and required to carry the mdoc developer's Apple signature. It replaces the
   installed app when you restart or quit mdoc. On Windows mdoc never downloads
   updates; **View release** opens the release page.
+
+mdoc switches off the telemetry of the ONNX Runtime, the Microsoft library it
+uses to find names and recognize text.
 
 Text reaches an AI tool only when you paste it there yourself, or when an AI
 app reads it through the [AI connector](#ai-connector-preview), and that tool's

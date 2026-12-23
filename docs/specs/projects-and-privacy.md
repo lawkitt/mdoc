@@ -1,16 +1,16 @@
 # Projects and privacy
 
 Mappings, the Vault and its key, restoring AI replies, what never leaves
-the device, and crash reports. The user-facing summary is
-[privacy.md](../privacy.md); keep it true when a rule here changes. Terms are
-in [CONTEXT.md](../../CONTEXT.md).
+the device, and crash reports. Keep the user-facing summary,
+[privacy.md](../privacy.md), true to these rules. Terms:
+[CONTEXT.md](../../CONTEXT.md).
 
 ## Mappings
 
 - Pseudonymization is the only replacement behaviour: no anonymization mode
   and no shared category markers.
-- Never offer realistic fake names, because they are harder to restore and
-  collide with real names.
+- Never offer realistic fake names: they are harder to restore and collide
+  with real names.
 - Detection never changes text: applying proposals is explicit and
   undoable, and linking two wordings needs a user action unless the form is
   a unique propagated one.
@@ -129,7 +129,7 @@ in [CONTEXT.md](../../CONTEXT.md).
 - A device transfer ([ADR 0127](../adr/0127-cross-device-p2p-vault-transfer.md))
   sends a bundle sealed under a one-time pairing key, over a direct connection
   on the local network or as a file the user moves; it contacts no relay or
-  other third party.
+  third party.
 - A transfer never rewrites aliases: a Project whose aliases clash with the
   local one arrives as a separate copy.
 - The desktop MCP connector ([ADR 0126](../adr/0126-local-mcp-ai-connector.md))
@@ -155,7 +155,8 @@ in [CONTEXT.md](../../CONTEXT.md).
 - The update check is one unauthenticated GET to the GitHub Releases API
   with an mdoc User-Agent; it sends nothing but what the request itself
   carries.
-- There is no telemetry and no server endpoint.
+- There is no telemetry or server endpoint. The ONNX Runtime's is switched
+  off; `just smoke-ocr` checks it.
 - Decision history and the menu bar shelf never write document text to
   disk.
 
