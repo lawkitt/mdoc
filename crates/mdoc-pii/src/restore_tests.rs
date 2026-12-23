@@ -1439,6 +1439,8 @@ fn a_known_name_ends_where_another_script_starts() {
         ("王小明", "由王小明签署。"),
         ("김철수", "김철수은 서명했다."),
         ("สมชาย", "สมชายลงนามแล้ว"),
+        // A tone mark may make another word of it: asked about.
+        ("นก", "นก็"),
         // The word before it ends in a vowel sign.
         ("สมชาย", "ที่ดีสมชาย"),
         ("タナカ", "タナカさんは"),
@@ -1456,7 +1458,6 @@ fn a_known_name_ends_where_another_script_starts() {
         ("Петров", "Петрову передали."),
         ("ジョン", "ジョンソン"),
         ("นก", "ในการ"),
-        ("นก", "นก็"),
         // One letter beside its own script's, a word's part far more often.
         ("王", "王先生签署。"),
         ("이", "차이를"),

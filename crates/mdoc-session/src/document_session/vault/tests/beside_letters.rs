@@ -41,6 +41,8 @@ fn a_known_name_beside_another_script_waits_for_the_user() {
         ("Tanaka", Person, "замTanakaу передали."),
         ("田中太郎", Person, "マネージャー田中太郎は契約した。"),
         ("王小明", Person, "由王小明签署。"),
+        // Full-width characters, as most Japanese contracts have.
+        ("田中太郎", Person, "第１条（契約）田中太郎は同意した。"),
         ("김철수", Person, "김철수은 서명했다."),
         ("สมชาย", Person, "ที่ดีสมชายลงนาม"),
         ("03-1234-5678", Phone, "電話03-1234-5678まで。"),

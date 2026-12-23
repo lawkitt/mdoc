@@ -5,14 +5,14 @@ use std::sync::LazyLock;
 /// Whether `left` and `right`, side by side in a text, are of one word.
 /// Letters of two scripts never are ("Tanaka|は"), nor are two of a script
 /// that writes no space between words, or puts endings right after one
-/// ("王小明|签署", "김철수|은"), nor such a letter and a digit. A vowel or
-/// tone sign is of the letter before it ("นก" is no word of "นการ").
+/// ("王小明|签署", "김철수|은"), nor such a letter and a digit. A vowel sign
+/// is of the letter before it ("นก" is no word of "นการ").
 pub(crate) fn joined(left: char, right: char) -> bool {
-    if left.is_alphanumeric() && sign(right) {
-        return true;
-    }
     if !left.is_alphanumeric() || !right.is_alphanumeric() {
         return false;
+    }
+    if sign(right) {
+        return true;
     }
     let latin = |c: char| matches!(c, '\0'..='\u{7f}' | '\u{c0}'..='\u{24f}');
     let cyrillic = |c: char| matches!(c, '\u{400}'..='\u{52f}');
@@ -31,17 +31,18 @@ pub(crate) fn joined(left: char, right: char) -> bool {
 /// Whether `a` and `b` are letters of one script that writes no space
 /// between words, or puts endings right after one.
 pub(crate) fn one_unspaced(a: char, b: char) -> bool {
-    match (Script::of(a), Script::of(b)) {
-        (Script::Letter(a), Script::Letter(b)) => a == b && a < KATAKANA,
-        _ => false,
-    }
+    a.is_alphanumeric()
+        && b.is_alphanumeric()
+        && match (Script::of(a), Script::of(b)) {
+            (Script::Letter(a), Script::Letter(b)) => a == b && a < KATAKANA,
+            _ => false,
+        }
 }
 
-/// A Thai or Lao vowel or tone sign written after its consonant, some of
-/// them letters to Unicode.
+/// A Thai or Lao vowel written after its consonant, a letter to Unicode.
 fn sign(c: char) -> bool {
-    matches!(c, '\u{e30}'..='\u{e3a}' | '\u{e45}' | '\u{e47}'..='\u{e4e}'
-        | '\u{eb0}'..='\u{ebc}' | '\u{ec8}'..='\u{ece}')
+    matches!(c, '\u{e30}'..='\u{e3a}' | '\u{e45}' | '\u{e4d}'
+        | '\u{eb0}'..='\u{ebc}' | '\u{ecd}')
 }
 
 /// The scripts before it write no space between words, or an ending right
