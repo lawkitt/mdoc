@@ -427,6 +427,18 @@ fn toolbar(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     choose(d, AskWith::CopyForAi)?;
     d.capture("document-toolbar-copy-last")?;
     undo_to(d, view, history)?;
+    // Focus keeps navigation but has no temporary Library reservation.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    super::languages::select(d, "ru")?;
+    d.resize(720., 480.)?;
+    d.capture_with(
+        "document-toolbar-focus-ru",
+        json!({"viewport": [720., 480.]}),
+    )?;
+    undo_to(d, view, history)?;
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    super::languages::select(d, "en")?;
+    d.resize(WIDTH, HEIGHT)?;
     choose(d, AskWith::Claude)?;
     d.change(|_, window, cx| view.update(cx, |v, cx| v.show_ask(None, None, window, cx)))?;
     d.capture("document-toolbar-app-last")?;

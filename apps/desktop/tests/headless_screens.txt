@@ -8,6 +8,7 @@ document-toolbar-disabled
 document-toolbar-copied
 document-toolbar-copy-last
 document-toolbar-app-last
+document-toolbar-focus-ru
 document-toolbar-large-ru
 document-toolbar-large-hi
 document-toolbar-large-ja

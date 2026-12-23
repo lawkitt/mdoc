@@ -166,10 +166,7 @@ impl Workspace {
                     command: Command::GoToNames,
                 });
             }
-            if self
-                .active_view()
-                .is_some_and(|v| v.read(cx).can_copy_markdown())
-            {
+            if self.replies_view(cx).is_some() {
                 rows.push(Row {
                     section: text::ACTIONS,
                     label: crate::i18n::t(table::REPLIES.label).into(),
@@ -485,7 +482,13 @@ impl Workspace {
             Command::OpenFiles => dispatch(window, cx, table::OPEN.action()),
             Command::PasteText => self.paste_as_new_tab(window, cx),
             Command::Pseudonymize => dispatch(window, cx, table::PSEUDONYMIZE.action()),
-            Command::Replies => dispatch(window, cx, table::REPLIES.action()),
+            // The menu handler stays disabled until the frame after the
+            // palette closes. Open the same destination directly.
+            Command::Replies => {
+                if let Some(view) = self.replies_view(cx) {
+                    view.update(cx, |view, cx| view.show_replies(window, cx));
+                }
+            }
             Command::GoToNames => dispatch(window, cx, table::GO_TO_NAMES.action()),
             Command::PseudonymizeClipboard => {
                 dispatch(window, cx, table::PSEUDONYMIZE_CLIPBOARD.action())

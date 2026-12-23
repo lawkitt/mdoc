@@ -50,12 +50,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.remember_ask(with, cx);
-        if with == AskWith::CopyForAi {
-            self.copy_tab_for_ai(tab, window, cx);
-            cx.notify();
+        // A saved Copy choice is readable, but only apps can be asked.
+        if crate::ai::ask::app(with).is_none() {
             return;
         }
+        self.remember_ask(with, cx);
         if self.ai.connector.is_none() {
             return;
         }

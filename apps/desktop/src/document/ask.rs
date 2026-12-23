@@ -207,11 +207,12 @@ impl DocumentView {
         let open = self.ask.open || self.ask.unfiled.is_some();
         let label = if compact { "Use with AI" } else { "Ask AI" };
         let success = compact && copied;
+        let shown = t(ui::copy_label(success, label));
         let button = control("header-ask", true, success)
             .track_focus(&self.ask.more_focus)
-            .aria_label(t(label))
+            .aria_label(shown)
             .when(open, |v| v.bg(p.placeholder_bg))
-            .child(t(ui::copy_label(success, label)))
+            .child(shown)
             .when(!success, |v| {
                 v.child(
                     gpui::svg()

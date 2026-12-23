@@ -383,12 +383,11 @@ impl DocumentView {
             + usize::from(self.history.open);
         let title_room = if self.project_name_field.is_some() {
             212.
-        } else if self.title.detached.get() {
-            // The rail reserves room for the temporary Library as well
-            // as navigation. Let the title use that space until it opens.
-            96.
         } else {
-            128.
+            // Only borrow space actually left free by the temporary
+            // Library reservation. In Focus the two insets are equal.
+            let spare = self.title.toolbar_inset.get() - self.title.inset.get();
+            128. - spare.clamp(0., 32.)
         };
         let icon_label = |label| width(label) + tokens::ICON + 24.;
         let menu_label = |label| width(label) + tokens::ICON_SMALL + 24.;
