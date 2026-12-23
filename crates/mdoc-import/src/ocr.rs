@@ -1,5 +1,6 @@
 //! Explicit, app-managed OCR setup. Only `install` is allowed to use the network.
 pub mod manifest;
+mod telemetry;
 use std::{
     fs::{self, File},
     io::Read,
@@ -46,6 +47,11 @@ pub enum SetupError {
     RuntimeOpen(String),
     #[error("{} is not an ONNX Runtime library: {error}. Retry setup.", path.display())]
     NotRuntime { path: PathBuf, error: String },
+    /// See [`telemetry`]: this process did not switch it off.
+    #[error(
+        "The ONNX Runtime was not loaded, because its telemetry is not switched off. Restart mdoc, then retry."
+    )]
+    TelemetryOn,
     #[error("{} failed its integrity check. Retry OCR setup.", .0.display())]
     Integrity(PathBuf),
     #[error("{}: {source}", path.display())]
@@ -271,6 +277,9 @@ impl Source {
 /// its v1.32.0 assets could not be downloaded or hashed; once they can, they
 /// go first in each `sources` list with their own archive and library pins.
 /// One package holds every platform's library: 184 MB.
+///
+/// Before raising the version: `just smoke-ocr` on macOS and Windows, which
+/// checks that the new runtime's telemetry stays off ([`telemetry`]).
 const fn onnx_runtime_nuget(archive_library: &'static str) -> Source {
     Source {
         url: "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.32.0/microsoft.ml.onnxruntime.1.32.0.nupkg",
@@ -601,15 +610,19 @@ static ORT_LOADED: std::sync::Mutex<Option<Result<(), SetupError>>> = std::sync:
 /// handle, which aborts the release build. A library that cannot be opened
 /// (missing, damaged, refused by library validation) therefore never reaches
 /// ort and stays retryable; a failure inside ort lasts until restart.
+///
+/// Refuses while the runtime's [`telemetry`] could send.
 pub fn load_onnx_runtime(path: &Path) -> Result<(), SetupError> {
     let mut loaded = ORT_LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(result) = loaded.as_ref() {
         return result.clone();
     }
+    telemetry::require_off()?;
     probe_onnx_runtime(path)?;
     let result = ort::init_from(path)
         .map(|builder| {
-            builder.with_name("mdoc").commit();
+            // Beside the switches, which alone cover the first event.
+            builder.with_name("mdoc").with_telemetry(false).commit();
         })
         .map_err(|e| SetupError::RuntimeInit(e.to_string()));
     *loaded = Some(result.clone());
@@ -1223,5 +1236,6 @@ mod tests {
             );
             assert_eq!(fs::read(pdf).unwrap(), original);
         }
+        telemetry::check::sends_nothing(dir.path());
     }
 }

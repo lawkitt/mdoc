@@ -65,8 +65,12 @@ ttf-parser = "0.25"
 hayro-ccitt = "0.5"
 
 [target.'cfg(windows)'.dependencies]
-# Recognition defaults read the keyboard layouts.
-windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+# Recognition defaults read the keyboard layouts; the ONNX Runtime's telemetry
+# is switched off in the environment (ocr/telemetry.rs).
+windows-sys = { version = "0.61", features = [
+    "Win32_System_Environment",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
 # HEIC through WIC (image_pdf::heic::wic): COM interfaces, which windows-sys
 # lacks. The same 0.62 as GPUI's; Win32_Graphics_Imaging is the one feature
 # it doesn't already enable (the PROPVARIANT pair reads the orientation).

@@ -1,7 +1,9 @@
 //! Opt-in same-process OCR + GLiNER2 probe; reuses an installed, offline OCR bundle.
 use anyhow::{Context, Result, ensure};
 use gliner2_rs::{ExecutionMode, Precision, SchemaTask, SpanConfig, SpanEngine};
-use mdoc_pseudonymization_qualification::{model, peak_rss_bytes, sha256_file, verify_model};
+use mdoc_pseudonymization_qualification::{
+    model, peak_rss_bytes, sha256_file, telemetry_is_off, verify_model,
+};
 use pdf_inspector::vision::{
     ModelArtifactKind, ModelDownloadPolicy, ModelStore, OcrMode, OcrOptions, OcrPdfOptions,
     PP_OCR_CYRILLIC, process_pdf_with_ocr,
@@ -75,6 +77,7 @@ fn main() -> Result<()> {
         std::env::var("GLINER2_DEVICE").as_deref() == Ok("cpu"),
         "qualification requires GLINER2_DEVICE=cpu"
     );
+    telemetry_is_off()?;
     let output = Path::new(&args[3]);
     ensure!(!output.exists(), "output already exists");
     let ocr = Path::new(&args[1]);

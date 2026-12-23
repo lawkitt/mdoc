@@ -1,14 +1,17 @@
 name: OCR smoke
 
 # The OCR smoke test on both shipped targets when a PR changes the AnyDoc or
-# pdf-inspector pin (ADR 0001): real runtime and model downloads, English and
-# Russian recognition. It never decides a merge; a pin PR is enqueued once
-# both jobs pass. By hand for any commit:
+# pdf-inspector pin (ADR 0001), or the ONNX Runtime's, which is in ocr.rs:
+# real runtime and model downloads, English and Russian recognition, and the
+# check that the runtime's telemetry stays off (#1974). It never decides a
+# merge; a pin PR is enqueued once both jobs pass. By hand for any commit:
 # `gh workflow run ocr-smoke.yml -f ref=<branch or SHA>`.
 on:
   pull_request:
     paths:
       - crates/mdoc-import/Cargo.toml
+      - crates/mdoc-import/src/ocr.rs
+      - crates/mdoc-import/src/ocr/telemetry.rs
       - .github/workflows/ocr-smoke.yml
   workflow_dispatch:
     inputs:
