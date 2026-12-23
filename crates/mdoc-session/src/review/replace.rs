@@ -1,5 +1,5 @@
 //! Replacing proposals and taking replacements back, as an app commits them.
-use crate::app::App;
+use super::doubt::doubtful;
 use mdoc_pii::{
     IdentitySnapshot, Review,
     tracking::{Applied, ReplacementPlan},
@@ -151,16 +151,10 @@ pub fn not_a_name_shifted(
 }
 
 /// The mentions of identity `identity` an action on all of it reaches:
-/// pending ones by variant and range, and replaced ones by id.
-pub fn occurrences(
-    app: App,
-    review: &Review,
-    identity: u64,
-) -> (Vec<(u64, Range<usize>)>, Vec<u64>) {
-    let doubtful = match app.leaves_a_doubtful_mention_out() {
-        true => doubtful(review),
-        false => Vec::new(),
-    };
+/// pending ones by variant and range, and replaced ones by id. One in doubt
+/// waits for its own answer.
+pub fn occurrences(review: &Review, identity: u64) -> (Vec<(u64, Range<usize>)>, Vec<u64>) {
+    let doubtful = doubtful(review);
     let pending = (review.candidates().iter())
         .filter(|c| !doubtful.contains(&c.range))
         .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity))
@@ -171,13 +165,6 @@ pub fn occurrences(
         .map(|a| a.id)
         .collect();
     (pending, applied)
-}
-
-/// The mentions with a question of their own: Same or Different person.
-pub(super) fn doubtful(review: &Review) -> Vec<Range<usize>> {
-    (review.uncertain_mentions().into_iter())
-        .map(|mention| mention.range)
-        .collect()
 }
 
 /// Why Replace all has no plan.

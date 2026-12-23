@@ -1413,6 +1413,11 @@ impl EditorState {
         self.annotation_active
     }
 
+    /// The host's occurrence `id` as it was last given.
+    pub fn annotation(&self, id: u64) -> Option<&SourceAnnotation> {
+        self.annotations.iter().find(|a| a.id == id)
+    }
+
     pub fn annotation_bounds(&self, id: u64) -> Option<Bounds<Pixels>> {
         (self.annotation_revision == self.content_gen)
             .then(|| {

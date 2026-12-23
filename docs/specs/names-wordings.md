@@ -91,6 +91,20 @@ agree.
   Once the person who holds them is forgotten, the replaced occurrence
   reads as a forgotten name's: it keeps its own alias and restores no
   words (#2005).
+- A lone surname inside someone else's full name ("Bennett" in "Daniel
+  Bennett" beside Maya Bennett) is a question. While Maya is a person, no
+  change to her ends it, here or elsewhere (#2083). Replace all leaves
+  "Daniel Bennett" alone. A Keep taken back asks again.
+  - Half the name still goes out after some changes to her as an
+    organization (#2090), or at a sentence start
+    ([#1891](https://github.com/lawkitt/mdoc/issues/1891)).
+  - It asks about her full name as written here, else as her table has it,
+    else the surname alone. It never asks by a forgotten name.
+  - Same person gives his whole name her alias and category. If she is
+    neither mentioned here nor known by a full name not taken off here, he
+    gets his own alias, and no other name joins hers.
+  - Neither answer moves any other place, except his own name where another
+    letter knows it, which Same person merges into hers.
 - Before Fix the words, one whose live name was corrected elsewhere stays
   with it, so the same correction is the same person's in both documents.
 - It stays proposed in every state Undo and Redo reach, of the name it had

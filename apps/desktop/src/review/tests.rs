@@ -1035,3 +1035,42 @@ fn replace_says_why_it_leaves_a_name_before_a_digit(cx: &mut gpui::TestAppContex
         assert_eq!(refusal.step, None);
     });
 }
+
+/// The card's question where the known person was made an organization
+/// since: Same person takes the whole other name under her alias and
+/// category, Different person makes it someone else's, and Undo asks again.
+#[gpui::test]
+fn a_doubt_is_settled_beside_an_organization(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett met Daniel Bennett. Acme paid.";
+    for (same, replaced) in [
+        (true, "ORG_2 met ORG_2. ORG_1 paid."),
+        (false, "ORG_2 met PERSON_2. ORG_1 paid."),
+    ] {
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update(cx, |app, cx| {
+            let found = [
+                ("Maya Bennett", Category::Person),
+                ("Acme", Category::Organization),
+            ];
+            reviewed(app, source, &found, false, cx);
+            let maya = crate::names::called(&app.pii.review, "PERSON_1").unwrap();
+            app.categorize_identity(maya, Category::Organization, cx);
+        });
+        cx.run_until_parked();
+        for again in [false, true] {
+            answer_card(&app, cx, "Daniel Bennett", same);
+            app.update_in(cx, |app, window, cx| {
+                assert!(app.pii.mapping.field_error.is_none());
+                if !again {
+                    let editor = app.editor.clone();
+                    editor.update(cx, |e, cx| e.undo(&mdoc_editor::Undo, window, cx));
+                }
+            });
+            cx.run_until_parked();
+        }
+        app.update_in(cx, |app, window, cx| {
+            app.apply_all_pii(&PiiApplyAll, window, cx);
+            assert_eq!(app.editor.read(cx).text(), replaced);
+        });
+    }
+}

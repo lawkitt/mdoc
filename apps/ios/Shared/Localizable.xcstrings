@@ -1,6 +1,70 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Choose another place" : {
+
+    },
+    "Leave empty to confirm the Project the text seems to come from." : {
+
+    },
+    "Nothing was restored: mdoc needs you to confirm the Project this text seems to come from." : {
+
+    },
+    "Restore with the names of the Project “%@”? It has %lld documents and was created %@." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restore with the names of the Project “%1$@”? It has %2$lld document and was created %3$@."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restore with the names of the Project “%1$@”? It has %2$lld documents and was created %3$@."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Restore with this document" : {
+
+    },
+    "Restore with this Project" : {
+
+    },
+    "Restores an AI reply with the real names, using a Project's names. With no Project chosen, mdoc asks you to confirm the one the text seems to come from. Nothing is saved; the restored text goes wherever the shortcut sends it next." : {
+
+    },
+    "That document is no longer in Unfiled." : {
+
+    },
+    "This text seems to come from" : {
+
+    },
+    "This text seems to come from an Unfiled document. Share it to Restore with mdoc to see which one." : {
+
+    },
+    "Unfiled · changed %@" : {
+
+    },
+    "Unfiled · changed %@ · PDF" : {
+
+    },
+    "Unfiled · changed %@ · Photo" : {
+
+    },
+    "Unfiled · changed %@ · Scan" : {
+
+    },
+    "Unfiled · changed %@ · Word" : {
+
+    },
     "You forgot %@ in “%@”." : {
 
     },
@@ -121,6 +185,28 @@
     },
     "%lld documents" : {
 
+    },
+    "%lld documents · created %@" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld document · created %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld documents · created %2$@"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld GB" : {
 
@@ -388,9 +474,6 @@
     "Leave empty for a new Unfiled document." : {
 
     },
-    "Leave empty for the document or Project the text came from." : {
-
-    },
     "Project no longer in mdoc" : {
 
     },
@@ -398,9 +481,6 @@
 
     },
     "Restore text" : {
-
-    },
-    "Restores an AI reply with the real names, using a Project's names, or those of the document or Project the text came from. Nothing is saved; the restored text goes wherever the shortcut sends it next." : {
 
     },
     "That Project is no longer in mdoc." : {
@@ -535,12 +615,6 @@
     "Import Again" : {
 
     },
-    "Its %lld documents can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way." : {
-
-    },
-    "Its document can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way." : {
-
-    },
     "Keeps the reply in mdoc with %@." : {
 
     },
@@ -620,9 +694,6 @@
 
     },
     "Reply: %@" : {
-
-    },
-    "Restore with" : {
 
     },
     "Restores the reply with another Project's or document's names." : {
@@ -1872,10 +1943,84 @@
     "Your edits to it will be lost." : {
 
     },
-    "“%@” has no documents. Its names and its AI replies are deleted with it." : {
+    "“%@” is already in mdoc" : {
 
     },
-    "“%@” is already in mdoc" : {
+    "1 possible match" : {
+
+    },
+    "Different person" : {
+
+    },
+    "Opens its question." : {
+
+    },
+    "Review 1 name" : {
+
+    },
+    "Review %lld names" : {
+
+    },
+    "Review possible match" : {
+
+    },
+    "Same person" : {
+
+    },
+    "%lld possible matches" : {
+
+    },
+    "The Project's documents or AI replies changed before it was deleted, so nothing was deleted. Choose again for them as they are now." : {
+
+    },
+    "“%@” gets an alias of its own." : {
+
+    },
+    "1 saved AI reply will be permanently deleted." : {
+
+    },
+    "%lld saved AI replies will be permanently deleted." : {
+
+    },
+    "1 saved AI reply will be permanently deleted, even if you move the documents to Unfiled." : {
+
+    },
+    "%lld saved AI replies will be permanently deleted, even if you move the documents to Unfiled." : {
+
+    },
+    "Its document can move to Unfiled, or be deleted with it." : {
+
+    },
+    "Its %lld documents can move to Unfiled, or be deleted with it." : {
+
+    },
+    "“%@” has no documents. Its names are deleted with it." : {
+
+    },
+    "Is %@ the same person as %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Is %1$@ the same person as %2$@?"
+          }
+        }
+      }
+    },
+    "“%@” becomes %@ too." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” becomes %2$@ too."
+          }
+        }
+      }
+    },
+    "1 saved AI reply will be permanently deleted, even if you move the document to Unfiled." : {
+
+    },
+    "%lld saved AI replies will be permanently deleted, even if you move the document to Unfiled." : {
 
     }
   },

@@ -12,7 +12,6 @@ use mdoc_pii::{
     Category,
     decisions::{Decision, Mentions},
 };
-use mdoc_session::App as Core;
 use mdoc_session::review::{
     Reverted, Reverting, carried, keep_shifted, not_a_name_shifted, occurrences,
 };
@@ -36,8 +35,9 @@ pub(super) struct AliasTarget {
     pub suggested: bool,
 }
 impl DocumentView {
-    fn all_alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
+    fn all_alias_targets(&self, query: &str, owner: bool, cx: &App) -> Vec<AliasTarget> {
         let review = &self.pii.review;
+        let names = self.replacement_projection(cx);
         let active = self.selected_entity();
         let original = self.active_original();
         let suggestions: std::collections::HashSet<_> = original
@@ -71,6 +71,7 @@ impl DocumentView {
             .filter_map(|(id, (original, matches))| {
                 let i = review.identity(id)?;
                 if Some(id) == active
+                    || (!owner && names.only_asked.contains(&id))
                     || (owner && !matches!(i.category, Category::Person | Category::Organization))
                     || (!matches && !i.alias.to_lowercase().contains(query))
                 {
@@ -93,8 +94,8 @@ impl DocumentView {
     }
     /// The alias menu's names: other categories wait behind one row,
     /// unless searched for.
-    pub(super) fn alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
-        let mut targets = self.all_alias_targets(query, owner);
+    pub(super) fn alias_targets(&self, query: &str, owner: bool, cx: &App) -> Vec<AliasTarget> {
+        let mut targets = self.all_alias_targets(query, owner, cx);
         if !owner && query.is_empty() && !self.pii.mapping.pickers.others {
             let category = self.own_category();
             targets.retain(|t| Some(t.category) == category);
@@ -102,12 +103,12 @@ impl DocumentView {
         targets
     }
     /// How many names of other categories the alias menu holds back.
-    pub(super) fn other_category_targets(&self) -> usize {
+    pub(super) fn other_category_targets(&self, cx: &App) -> usize {
         if self.pii.mapping.pickers.others {
             return 0;
         }
         let category = self.own_category();
-        (self.all_alias_targets("", false).iter())
+        (self.all_alias_targets("", false, cx).iter())
             .filter(|t| Some(t.category) != category)
             .count()
     }
@@ -118,7 +119,7 @@ impl DocumentView {
     }
     pub(super) fn step_alias_choice(&mut self, backwards: bool, cx: &mut Context<Self>) {
         let query = self.alias_query(cx);
-        let count = self.alias_targets(&query, false).len();
+        let count = self.alias_targets(&query, false, cx).len();
         if count == 0 {
             return;
         }
@@ -159,7 +160,7 @@ impl DocumentView {
         {
             return;
         }
-        let targets = self.alias_targets(&self.alias_query(cx), false);
+        let targets = self.alias_targets(&self.alias_query(cx), false, cx);
         if let Some(target) = self.pii.mapping.target_index.and_then(|i| targets.get(i)) {
             self.link_to_entity(target.id, cx);
         } else {
@@ -458,15 +459,16 @@ impl DocumentView {
         if review.identity(id).is_some_and(|i| i.alias == value) {
             return true;
         }
-        if review
-            .active_identities()
-            .into_iter()
-            .any(|other| other != id && review.identity(other).is_some_and(|i| i.alias == value))
+        if let Some(other) = (review.active_identities().into_iter())
+            .find(|other| *other != id && review.identity(*other).is_some_and(|i| i.alias == value))
         {
+            // Not in the choices below while only possible matches are left.
+            let why = match self.replacement_projection(cx).only_asked.contains(&other) {
+                true => mdoc_session::review::ONLY_ASKED,
+                false => text::CHOOSE_EXISTING_ENTITY,
+            };
             self.pii.mapping.show_alias_choices();
-            self.pii
-                .mapping
-                .set_field_error(Some(text::CHOOSE_EXISTING_ENTITY.into()));
+            self.pii.mapping.set_field_error(Some(why.into()));
             cx.notify();
             return false;
         }
@@ -969,7 +971,7 @@ impl DocumentView {
     /// Replacements panel's row menu.
     pub(crate) fn not_a_name_identity(&mut self, id: u64, cx: &mut Context<Self>) {
         // Its possible matches stay questions of their own.
-        let (candidates, applied) = occurrences(Core::Desktop, &self.pii.review, id);
+        let (candidates, applied) = occurrences(&self.pii.review, id);
         let kept = self
             .kept_of(id)
             .into_iter()
@@ -1260,10 +1262,7 @@ impl DocumentView {
                 .unwrap()
                 .alias
                 .clone();
-            self.pii
-                .mapping
-                .alias
-                .update(cx, |input, cx| input.set_value(alias, cx));
+            self.pii.mapping.give_alias(alias, cx);
             self.pii.mapping.set_field_error(None);
             window.focus(&self.pii.focus, cx);
         } else if alias_field.is_focused(window)

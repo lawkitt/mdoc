@@ -26,7 +26,7 @@ use std::{
 mod probes;
 
 /// Letters that share names, each with the words a scan or a user may take.
-const LETTERS: [(&str, &[&str]); 15] = [
+const LETTERS: [(&str, &[&str]); 18] = [
     (
         "Mr Ann Lee met Bob. Lee paid.",
         &["Mr Ann Lee", "Ann Lee", "Lee", "Bob", "Ann"],
@@ -73,6 +73,19 @@ const LETTERS: [(&str, &[&str]); 15] = [
         "ANN LEE met BOB. LEE paid Bob.",
         &["ANN LEE", "LEE", "BOB", "Bob", "ANN"],
     ),
+    // A surname inside somebody else's full name, which is asked about.
+    (
+        "Maya Hart came. Ms Hart sat. Her son, Daniel Hart, left.",
+        &["Maya Hart", "Maya Hart", "Hart", "Daniel Hart"],
+    ),
+    (
+        "Maya Hart ran. Rob Hart sat. Her son, Daniel Hart, met Ms Hart.",
+        &["Maya Hart", "Rob Hart", "Hart", "Daniel Hart"],
+    ),
+    (
+        "Анна Петрова тут. Госпожа Петрова там. Её сын, Даниил Петров, ушёл.",
+        &["Анна Петрова", "Анна Петрова", "Петрова", "Петров"],
+    ),
     // Formatting, a wrapped line and a footnote label around a name (#2024,
     // #1912).
     (
@@ -88,10 +101,12 @@ const LETTERS: [(&str, &[&str]); 15] = [
         &["Elm Row LLP", "Elm", "Dee"],
     ),
 ];
+/// The first names of those [`LETTERS`] never name in full to a scan.
+const OTHERS: [&str; 2] = ["Daniel ", "Даниил "];
 const TITLES: [&str; 2] = ["Mr", "Ms"];
 
 /// A step by which the user decides whose the words are that it names.
-const DECIDES: [&str; 15] = [
+const DECIDES: [&str; 19] = [
     "mark",
     "new",
     "same",
@@ -107,6 +122,10 @@ const DECIDES: [&str; 15] = [
     "list-rename",
     "list-merge",
     "unmerge",
+    "org",
+    "org-one",
+    "answer-same",
+    "answer-other",
 ];
 
 /// Sequences that still panic, each with what its panic says, as another in
@@ -505,9 +524,15 @@ fn sequence(seed: u64) -> Vec<String> {
         1 if near[0] == 0 => near = &[0, 1, 11],
         _ => {}
     }
-    // And names with formatting, a wrapped line or a footnote label (#2024).
-    if Random(seed.wrapping_mul(0x0F0A_3A77).wrapping_add(6)).below(5) == 0 {
+    // And surnames in doubt, with the actions that must not settle one.
+    let mut doubts = Random(seed.wrapping_mul(0x0D0B_7F15).wrapping_add(5));
+    let doubtful = doubts.below(4) == 0;
+    if doubtful {
         near = &[12, 13, 14];
+    }
+    // And names with formatting, a wrapped line or a footnote label (#2024).
+    if !doubtful && Random(seed.wrapping_mul(0x0F0A_3A77).wrapping_add(6)).below(5) == 0 {
+        near = &[15, 16, 17];
     }
     let names = &["A", "B", "C"][..1 + random.below(3)];
     let mut letters = Vec::new();
@@ -579,6 +604,33 @@ fn sequence(seed: u64) -> Vec<String> {
         if (4..=36).contains(&verb) && random.below(3) == 0 {
             steps.push(format!("{name}: undo"));
             steps.push(format!("{name}: redo"));
+        }
+        if doubtful && doubts.below(2) == 0 {
+            let (name, _, words, _) = letters[doubts.below(letters.len())];
+            let word = words[doubts.below(words.len())];
+            let step = match doubts.below(7) {
+                0 | 1 => format!("org {word}"),
+                2 => format!("org-one {word}"),
+                3 => format!("not {word}"),
+                verb => {
+                    // The surname in the other full name.
+                    let asked = match words[1] {
+                        "Rob Hart" => "Hart",
+                        "Maya Hart" => "Hart#1",
+                        _ => "Петров",
+                    };
+                    if verb == 6 {
+                        // Kept, and asked about again.
+                        steps.push(format!("{name}: keep-one {asked}"));
+                    }
+                    let does = ["answer-same", "answer-other", "replace-one"][verb - 4];
+                    format!("{does} {asked}")
+                }
+            };
+            steps.push(format!("{name}: {step}"));
+            if doubts.below(2) == 0 {
+                steps.push(format!("{name}: all"));
+            }
         }
         if exits.below(2) == 0 {
             let who = names[exits.below(names.len())];
@@ -731,6 +783,9 @@ struct Walk {
     corrected: bool,
     /// Words the user decided whose they are, in any letter.
     decided: BTreeSet<String>,
+    /// The letters where the user took a surname alone for a name, or acted
+    /// on one in doubt.
+    halved: BTreeSet<String>,
     /// The words each alias showed, by its Project, or its letter Unfiled.
     read: BTreeSet<Word>,
     /// The steps that Undo can take back.
@@ -825,6 +880,7 @@ impl Walk {
             texts: BTreeMap::new(),
             corrected: false,
             decided: BTreeSet::new(),
+            halved: BTreeSet::new(),
             read: BTreeSet::new(),
             steps: Vec::new(),
             redo: Vec::new(),
@@ -876,6 +932,7 @@ impl Walk {
         if let Some((found, text)) =
             (act.strip_prefix("draft ")).and_then(|draft| draft.split_once(" = "))
         {
+            self.halve(letter, "scan", found);
             self.letters.draft(letter, found, text);
             self.texts.insert(letter.into(), text.into());
             // What it replaced, it accepted, as `all` does.
@@ -889,6 +946,7 @@ impl Walk {
         }
         let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
         if let ("early" | "early-filed", Some((found, text))) = (verb, rest.split_once(" = ")) {
+            self.halve(letter, "scan", found);
             self.begin_early(letter, found, text, verb == "early-filed")?;
             return Ok(true);
         }
@@ -896,6 +954,7 @@ impl Walk {
             return self.exit(step, letter, verb, rest);
         }
         let before = self.views()?;
+        self.halve(letter, verb, rest);
         let landings = self.landings(letter, verb);
         // A rename to a reserved alias, and every table as it stood.
         let asked = rest.split_once('|').map(|(_, alias)| alias.to_owned());
@@ -908,13 +967,16 @@ impl Walk {
             "forget" => self.forget_of(letter, rest),
             _ => Vec::new(),
         };
+        // Replace on a surname in doubt says to answer it first.
+        let asks = verb.starts_with("replace")
+            && (self.letters.mention(letter, rest)).is_some_and(|m| m.doubt.is_some());
         match self.letters.play(letter, act) {
             Ok(()) => {}
             Err(Undone::Missing) => return Ok(false),
             // What the user may ask and mdoc may decline; a save after it
             // may not be refused.
             Err(Undone::Refused(why)) => {
-                let may = DECIDES.contains(&verb) || verb == "forget";
+                let may = DECIDES.contains(&verb) || verb == "forget" || asks;
                 if let Some((alias, tables)) = &asked {
                     self.a_refused_rename_changes_no_name(alias, tables)?;
                 }
@@ -999,6 +1061,8 @@ impl Walk {
         self.log += &format!("  {step:<34} {}\n", shown(&after));
         self.read_now(letter, act, &before, &after, marks_before);
         self.one_person_stays_one(letter, act, &before, &after)?;
+        self.an_action_moves_only_whom_it_names(letter, act, &before, &after)?;
+        self.no_alias_stands_for_half_a_name(&after)?;
         self.a_lone_surname_is_its_letter_s(&after)?;
         self.an_alias_restores_its_own_words(&after)?;
         self.opens_as_it_was(&after)?;
@@ -2081,10 +2145,29 @@ impl Walk {
         after: &Views,
     ) -> Result<(), Broken> {
         let verb = act.split(' ').next().unwrap();
+        // Same person is a merge where another letter knows the other name.
         let names = [
-            "merge", "same-all", "unmerge", "undo", "redo", "move", "back", "unfile", "delete",
+            "merge",
+            "same-all",
+            "unmerge",
+            "undo",
+            "redo",
+            "move",
+            "back",
+            "unfile",
+            "delete",
+            "answer-same",
         ];
-        let here = ["scan", "mark", "fix", "new", "same", "rename-one", "not"];
+        let here = [
+            "scan",
+            "mark",
+            "fix",
+            "new",
+            "same",
+            "rename-one",
+            "not",
+            "org-one",
+        ];
         for (letter, was) in before {
             if names.contains(&verb) || (letter == acted && here.contains(&verb)) {
                 continue;
@@ -2117,10 +2200,122 @@ impl Walk {
         Ok(())
     }
 
+    /// An action on a name, or the answer to a question, leaves everyone
+    /// else the alias they had (#2083).
+    fn an_action_moves_only_whom_it_names(
+        &self,
+        acted: &str,
+        act: &str,
+        before: &Views,
+        after: &Views,
+    ) -> Result<(), Broken> {
+        let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
+        let names = [
+            "not",
+            "not-one",
+            "keep",
+            "keep-one",
+            "org",
+            "org-one",
+            "replace",
+            "replace-one",
+            "answer-same",
+            "answer-other",
+            "all",
+        ];
+        if !names.contains(&verb) {
+            return Ok(());
+        }
+        let named = self.mention_of(before, acted, rest);
+        for (letter, was) in before {
+            for one in was.iter().filter(|p| !p.forgotten && !p.alias.is_empty()) {
+                // An answer names its own place, every other action a name.
+                let is_it = named.as_ref().is_some_and(|named| match verb {
+                    "answer-same" | "answer-other" => *letter == acted && one.at == named.at,
+                    _ => one.alias == named.alias,
+                });
+                // One forgotten in the table is named anew, perhaps as
+                // somebody known there.
+                let is_it = is_it
+                    || self.letters.forgotten(letter, &one.alias)
+                    || named
+                        .as_ref()
+                        .is_some_and(|n| self.letters.forgotten(acted, &n.alias));
+                let now = (after[letter].iter()).find(|p| p.at == one.at && !p.forgotten);
+                // The other name, known in another letter, goes with it.
+                let is_it = is_it || verb == "answer-same" && letter != acted;
+                // One still asked about has no alias of its own yet.
+                let asks = |p: &Place| {
+                    let half =
+                        (OTHERS.iter()).any(|o| self.texts[letter][..p.at.start].ends_with(o));
+                    half && p.state == MentionState::Proposed
+                };
+                if let Some(now) = now
+                    && !is_it
+                    && !asks(now)
+                    && now.alias != one.alias
+                {
+                    let what = format!(
+                        "{letter} after {act}: {} {} is {}",
+                        one.words, one.alias, now.alias
+                    );
+                    return Err(("an action moves only whom it names", what));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Notes a step of `letter` that itself takes a surname alone.
+    fn halve(&mut self, letter: &str, verb: &str, rest: &str) {
+        let lone = |words: &str| !words.is_empty() && !words.contains(' ');
+        let (one, other) = rest.split_once('|').unwrap_or((rest, ""));
+        let takes = match verb {
+            "scan" | "mark" => rest.split('|').any(lone),
+            "fix" => lone(other),
+            "new" | "same" | "same-all" | "merge" | "rename" | "rename-one" | "org" | "org-one" => {
+                (self.letters.mention(letter, one)).is_some_and(|m| m.doubt.is_some())
+            }
+            _ => false,
+        };
+        if takes {
+            self.halved.insert(letter.into());
+        }
+    }
+
+    /// No alias stands for the surname alone in somebody else's full name,
+    /// but where the user acted on that very mention, or marked the surname.
+    fn no_alias_stands_for_half_a_name(&self, views: &Views) -> Result<(), Broken> {
+        for (letter, places) in views {
+            let text = &self.texts[letter];
+            let half = |p: &&Place| {
+                p.state == MentionState::Replaced
+                    && OTHERS
+                        .iter()
+                        .any(|first| text[..p.at.start].ends_with(first))
+            };
+            if let Some(half) = places.iter().find(half)
+                && !self.halved.contains(letter)
+            {
+                let what = format!("{letter}: {} in {}", half.words, shown(views));
+                return Err(("no alias stands for half a name", what));
+            }
+        }
+        Ok(())
+    }
+
     /// A lone surname still waiting, and not decided by the user, is the one
     /// full name's of its own letter that it fits.
     fn a_lone_surname_is_its_letter_s(&self, views: &Views) -> Result<(), Broken> {
         for (letter, places) in views {
+            // One that two people there share stays whose it was when the
+            // user takes one of them off (#2083).
+            if OTHERS
+                .iter()
+                .any(|first| self.texts[letter].contains(first))
+            {
+                continue;
+            }
             // An organization or an address has no surname.
             let known = |p: &&Place| {
                 p.state != MentionState::Kept

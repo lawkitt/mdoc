@@ -1798,7 +1798,9 @@ fn a_surname_inside_another_full_name_waits_for_the_user() {
 
     // A separate person: two identities, apart out and back.
     let before_separate = review.identity_snapshot();
-    let separate = review.separate_uncertain(source, &mention).unwrap();
+    let separate = review
+        .separate_uncertain(source, &mention, Category::Person)
+        .unwrap();
     let daniel = review.variant_identity(separate).unwrap();
     assert_ne!(daniel, maya);
     let daniel_alias = alias(&review, daniel);
@@ -1814,7 +1816,7 @@ fn a_surname_inside_another_full_name_waits_for_the_user() {
         .unwrap();
     let mention_there = separated.uncertain_mentions().remove(0);
     separated
-        .separate_uncertain(source, &mention_there)
+        .separate_uncertain(source, &mention_there, Category::Person)
         .unwrap();
     let sent = crate::restore::tests::apply_pending(&mut separated, source, 1);
     let daniel_there = separated
@@ -1919,8 +1921,16 @@ fn a_surname_inside_another_full_name_waits_however_it_comes() {
     let mention = review.uncertain_mentions().remove(0);
     let sent = crate::restore::tests::apply_pending(&mut review, source, 1);
     review.refresh(&sent);
-    assert!(review.separate_uncertain(&sent, &mention).is_err());
-    assert!(review.separate_uncertain(source, &mention).is_err());
+    assert!(
+        review
+            .separate_uncertain(&sent, &mention, Category::Person)
+            .is_err()
+    );
+    assert!(
+        review
+            .separate_uncertain(source, &mention, Category::Person)
+            .is_err()
+    );
 }
 
 #[test]

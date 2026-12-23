@@ -175,7 +175,6 @@ impl DocumentSession {
         document.create_in_vault(&vault)?;
         let mut pending = document.vault_pending()?;
         pending.by_hand = self.by_hand.load(Ordering::Relaxed);
-        pending.imported = document.import_unwritten;
         let written = pending.write(&vault)?;
         let project = written.project.as_ref().map(|p| vault.project_info(p));
         let id = written.id.clone();
@@ -201,8 +200,10 @@ impl DocumentSession {
     }
 
     /// Save what changed since the last save, as `save_into_vault` does;
-    /// none when nothing did, no document is read, or the document was
-    /// never saved into the Vault (its first save is `save_into_vault`).
+    /// none when nothing did, no document is read, or the document neither
+    /// joined a Project nor had a first save tried (`save_into_vault`). One
+    /// with either has a first save owed, made here (#2040): into the
+    /// record a failed one made, if it got that far, never a second one.
     /// Several review actions before it make one save. Safe to call from
     /// any thread while review actions go on: an action during the save is
     /// not in it and stays unsaved. A save that fails keeps the change
@@ -216,14 +217,17 @@ impl DocumentSession {
         let by_hand = self.by_hand.load(Ordering::Relaxed);
         if let Some(document) = self.lock_document().as_mut() {
             document.run_owed_rules(by_hand);
-            document.record_kept_exits(&vault);
+            if document.saved.is_none() {
+                document.create_in_vault(&vault)?;
+            } else {
+                document.record_kept_exits(&vault);
+            }
         }
         let mut pending = {
             let guard = self.lock_document();
             match guard.as_ref() {
                 Some(document)
-                    if document.saved.is_some()
-                        && (document.has_unsaved_changes() || document.ready_owed(by_hand))
+                    if (document.has_unsaved_changes() || document.ready_owed(by_hand))
                         && (document.vault.as_ref()).is_some_and(|p| p.id.is_some()) =>
                 {
                     document.vault_pending()?
@@ -537,7 +541,7 @@ impl Document {
             by_hand: false,
             checked: self.names_checked(),
             review: self.review.saved_review()?,
-            imported: false,
+            imported: self.import_unwritten,
         })
     }
 

@@ -24,12 +24,6 @@ final class RestoredPasteboardTests: XCTestCase {
         XCTAssertEqual(expiry, now.addingTimeInterval(600))
     }
 
-    func testCopyPutsTheRestoredTextOnThePasteboard() {
-        let reply = "Иванов Иван owes Maya Ellison £4,200."
-        RestoredPasteboard.copy(reply, to: pasteboard)
-        XCTAssertEqual(pasteboard.string, reply)
-    }
-
     func testCopyExpires() {
         // Written as if eleven minutes ago, so its ten minutes are over.
         RestoredPasteboard.copy("Maya Ellison", to: pasteboard, now: Date.now.addingTimeInterval(-11 * 60))

@@ -75,8 +75,21 @@ impl DocumentView {
     pub(crate) fn follow_names(&mut self, cx: &mut Context<Self>) {
         if follow::follow_names(&mut Following { view: self, cx }) {
             self.review_changed(cx);
+        } else {
+            self.sync_annotations(cx);
         }
+        self.follow_alias_field(cx);
         cx.notify();
+    }
+    /// The card's alias field shows its name's alias now, unless the user
+    /// typed in it: left as it was, the next Replace would take the old
+    /// alias for a rename.
+    fn follow_alias_field(&mut self, cx: &mut Context<Self>) {
+        if let Some((alias, _)) = self.selected_name()
+            && self.pii.mapping.alias_outdated(&alias, cx)
+        {
+            self.pii.mapping.give_alias(alias, cx);
+        }
     }
     /// Read its table as stored, before an action: whether another handle
     /// changed it since. None, the error told, when it can't be read.
@@ -98,6 +111,8 @@ impl DocumentView {
             cx.emit(crate::workspace::TabEvent::NamesReloaded);
         }
         let named = changed.map(|_| self.pii.review.bring_up());
+        // A forgotten name's finds have a new name, with its own alias.
+        self.follow_alias_field(cx);
         if let Some(Err(error)) = &named {
             self.pii.error = Some(error.clone());
             cx.notify();

@@ -807,6 +807,14 @@ impl Tracking {
             })
             .collect()
     }
+    /// Takes back the pin the current step gave `range`, as if never given:
+    /// its Undo brings none back.
+    pub(crate) fn take_back_pin(&mut self, range: &Range<usize>) {
+        self.assignments.retain(|a| a.range != *range);
+        if let Some(delta) = self.current.and_then(|id| self.journal.get_mut(&id)) {
+            delta.added_assignments.retain(|a| a.range != *range);
+        }
+    }
     /// The pin of `range`, if any, saved under `name` from now on.
     pub(crate) fn name_pin(&mut self, range: &Range<usize>, name: Option<crate::names::NameRef>) {
         let index = self

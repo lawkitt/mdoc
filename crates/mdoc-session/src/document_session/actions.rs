@@ -9,6 +9,7 @@ use super::{Document, DocumentSession, no_document, review::Scope, span};
 use crate::{
     CoreError, ReviewError,
     document_session::{Category, DocumentPhase, ReviewSnapshot},
+    review::{ONLY_ASKED, only_asked},
     text::TextRange,
 };
 
@@ -73,6 +74,12 @@ pub enum ReviewAction {
     NewAlias {
         mention: u64,
     },
+    /// The answer to `Mention::doubt`: its full name is the known person's
+    /// (`same`), or a person's of its own.
+    AnswerDoubt {
+        mention: u64,
+        same: bool,
+    },
     SetOwner {
         identity: String,
         owner: Option<String>,
@@ -120,6 +127,9 @@ pub struct HandOff {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionInfo {
     pub title: String,
+    /// Its record in the Vault, also when the first save made one and
+    /// failed before its text was in it (#2040).
+    pub vault_id: Option<String>,
     pub project_id: Option<String>,
     pub scanned: bool,
     pub phase: DocumentPhase,
@@ -230,6 +240,7 @@ impl DocumentSession {
         let proposed = document.proposed();
         Some(SessionInfo {
             title: document.title.clone(),
+            vault_id: (document.vault.as_ref()).and_then(|place| place.id.clone()),
             project_id: document.project().map(str::to_owned),
             scanned: document.scanned,
             phase: DocumentPhase::of(document.scanned, proposed),
@@ -295,6 +306,10 @@ impl Document {
         if let Some(identity) =
             (self.review.identity_with_alias(alias)).filter(|other| Some(*other) != own)
         {
+            // Same as is no way to a name only a question is left of.
+            if only_asked(&self.review.review, &self.review.text).contains(&identity) {
+                return Err(CoreError::review(ONLY_ASKED).into());
+            }
             let alias = alias.to_owned();
             let identity = self.review.name_ids().id(identity);
             return Err(ReviewError::AliasTaken { alias, identity });
@@ -323,7 +338,7 @@ impl Document {
         // As the names are stored now: another handle may have forgotten,
         // merged or renamed one since this document last read them. Its text
         // follows later: the action's places are in the text as shown.
-        self.review.read_names()?;
+        let changed = self.review.read_names()?;
         // Refused before anything waiting is named: it changes no name.
         if let A::Rename {
             mention,
@@ -335,7 +350,11 @@ impl Document {
             self.rename_refused(&range, *scope, alias.trim())?;
         }
         // What is still to decide is as the table has it before an action on
-        // it; Undo and Redo reach a state already there.
+        // it; Undo and Redo reach a state already there. Followed only when
+        // another handle changed it: an action refused changes nothing.
+        if changed && !matches!(action, A::Undo | A::Redo) {
+            self.review.follow_table();
+        }
         let review = &mut self.review.review;
         match action {
             A::Undo | A::Redo => Ok(false),
@@ -422,6 +441,10 @@ impl Document {
             A::NewAlias { mention } => {
                 let range = self.mention(mention)?;
                 self.review.new_alias(range)?;
+            }
+            A::AnswerDoubt { mention, same } => {
+                let range = self.mention(mention)?;
+                self.review.answer_doubt(range, same)?;
             }
             A::SetOwner { identity, owner } => {
                 let identity = self.identity(&identity)?;

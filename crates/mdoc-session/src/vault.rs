@@ -178,6 +178,15 @@ pub enum ProjectDocuments {
     Delete,
 }
 
+impl From<ProjectDocuments> for mdoc_vault::ProjectDocuments {
+    fn from(documents: ProjectDocuments) -> Self {
+        match documents {
+            ProjectDocuments::MoveToUnfiled => Self::MoveToUnfiled,
+            ProjectDocuments::Delete => Self::Delete,
+        }
+    }
+}
+
 /// Where a move left a document.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DocumentMove {
@@ -353,13 +362,29 @@ impl Vault {
     /// A delete stopped part way is finished by deleting again.
     pub fn delete_project(&self, id: String, documents: ProjectDocuments) -> Result<(), CoreError> {
         let _writes = self.lock_writes();
-        let documents = match documents {
-            ProjectDocuments::MoveToUnfiled => mdoc_vault::ProjectDocuments::MoveToUnfiled,
-            ProjectDocuments::Delete => mdoc_vault::ProjectDocuments::Delete,
-        };
         // The ones that moved keep no counts until their next save, so lists
         // read them from their record (`document_info`).
-        Ok(self.store.delete_project(&id, documents)?)
+        Ok(self.store.delete_project(&id, documents.into())?)
+    }
+
+    /// `delete_project` as it was asked about: `members` its documents and
+    /// `replies` its own AI Replies (`replies_of_project`). False, with
+    /// nothing deleted, when it holds others by now.
+    pub fn delete_project_with(
+        &self,
+        id: String,
+        documents: ProjectDocuments,
+        members: Vec<String>,
+        replies: Vec<String>,
+    ) -> Result<bool, CoreError> {
+        let _writes = self.lock_writes();
+        Ok((self.store).delete_project_with(&id, documents.into(), &members, &replies)?)
+    }
+
+    /// The ids of Project `id`'s own AI Replies, deleted with it whatever
+    /// becomes of its documents.
+    pub fn replies_of_project(&self, id: String) -> Vec<String> {
+        self.store.replies_of_project(&id)
     }
 
     /// Every document, most recently updated first.

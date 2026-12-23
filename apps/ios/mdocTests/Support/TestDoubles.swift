@@ -114,6 +114,9 @@ final class SlowJobs: mdoc.DocumentSession, @unchecked Sendable {
         try base.link(identity, into: target)
     }
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot { try base.newAlias(candidate) }
+    func answerDoubt(_ candidate: CandidateID, same: Bool) throws -> DocumentSnapshot {
+        try base.answerDoubt(candidate, same: same)
+    }
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot {
         try base.setOwner(identity, to: owner)
     }

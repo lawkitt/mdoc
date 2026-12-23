@@ -25,7 +25,7 @@ pub mod writer;
 
 pub use app::App;
 pub use document_session::{
-    Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, DocumentSession,
+    Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, DocumentSession, Doubt,
     FixWordsDraft, HandCopy, HandOff, HistoryStep, IdentityRow, ImportOptions, JobProgress,
     JobStage, LinkHint, Mention, MentionState, ProposedName, ReviewAction, ReviewSnapshot,
     SavedVaultChange, SavedVaultDocument, Scope, SelectionCheck, SelectionReplaced, SessionInfo,

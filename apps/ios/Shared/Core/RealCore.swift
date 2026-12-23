@@ -282,6 +282,11 @@ final class RealLibrary: Library, @unchecked Sendable {
     func snapshot() -> LibrarySnapshot {
         let projects = vault.projects().map(ProjectSummary.init)
         let stored = vault.documents()
+        // A first save still running, or one that failed, may have made one
+        // of these: the core tells its id once the record is made.
+        for session in lock.withLock({ Array(sessions.values) }) {
+            session.knowRecord()
+        }
         let rows = lock.withLock {
             stored.map { info in
                 let id = ids[info.id] ?? DocumentID(rawValue: info.id)
@@ -416,18 +421,22 @@ final class RealLibrary: Library, @unchecked Sendable {
         let vaultID = try session.delete { [self] vaultID in
             if let vaultID {
                 try core { try vault.deleteDocument(id: vaultID) }
-            } else if let input = session.pendingInput {
-                // An import not yet read: OCR's kept pages go first, found by
-                // the source files' digests, then the files.
-                let kept = storage.url(.ocr).path
-                switch input {
-                case .file(let url, _): try core { try discardKeptImport(kept: kept, source: url.path) }
-                case .images(let urls): try core { try discardKeptImages(kept: kept, images: urls.map(\.path)) }
-                case .text: break
-                }
+            } else {
+                try discardKept(session)
             }
         }
         forget(document, vaultID: vaultID)
+    }
+
+    /// An import not yet read: OCR's kept pages go before its files do,
+    /// found by the source files' digests.
+    private func discardKept(_ session: RealSession) throws {
+        let kept = storage.url(.ocr).path
+        switch session.pendingInput {
+        case .file(let url, _): try core { try discardKeptImport(kept: kept, source: url.path) }
+        case .images(let urls): try core { try discardKeptImages(kept: kept, images: urls.map(\.path)) }
+        case .text, nil: break
+        }
     }
 
     /// A deleted or discarded document's session goes, with the save that
@@ -534,12 +543,20 @@ final class RealLibrary: Library, @unchecked Sendable {
         return lock.withLock { found.map { ids[$0.id] ?? DocumentID(rawValue: $0.id) } }
     }
 
+    func ownReplies(of projectID: ProjectID) -> Set<ReplyID> {
+        Set(vault.repliesOfProject(id: projectID.rawValue).map(ReplyID.init))
+    }
+
     /// Delete Project. Its documents' sessions follow as a move's and a
     /// delete's do: a moved one saves what its taps changed first and opens
-    /// again in Unfiled; a deleted one goes through `deleteDocument`, so
-    /// nothing saves it again. An import not read yet that was to join the
-    /// Project lands in Unfiled, or is deleted with the rest.
-    func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion) throws {
+    /// again in Unfiled; a deleted one ends, so nothing saves it again. An
+    /// import not read yet that was to join the Project lands in Unfiled,
+    /// or is deleted with the rest.
+    ///
+    /// Only what was `asked` about goes (#2041): the lists are compared
+    /// first, and the Vault compares its own again under its write lock,
+    /// where the Restore extension's replies land too.
+    func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool {
         let id = projectID.rawValue
         // Even a delete that fails may have moved or deleted some.
         defer {
@@ -547,12 +564,41 @@ final class RealLibrary: Library, @unchecked Sendable {
             noteChange()
         }
         let (members, imports) = contents(of: id)
+        // Before an import's finished OCR pages go, which come first: with
+        // its files deleted too, nothing could find them (`discardKept`).
+        guard Set(members.map(\.1) + imports.map(\.id)) == asked.documents,
+              ownReplies(of: projectID) == asked.replies else { return false }
+        do {
+            try delete(id, documents, members: members, imports: imports, replies: asked.replies.map(\.rawValue))
+            return true
+        } catch is ProjectChanged {
+            return false
+        }
+    }
+
+    /// The Project holds other documents or replies than were asked about.
+    private struct ProjectChanged: Error {}
+
+    private func deleteAsked(_ id: String, _ documents: ProjectDocuments, members: [String], replies: [String]) throws {
+        guard try core({ try vault.deleteProjectWith(id: id, documents: documents, members: members, replies: replies) })
+        else { throw ProjectChanged() }
+    }
+
+    private func delete(
+        _ id: String, _ documents: ProjectDeletion, members: [(String, DocumentID)], imports: [RealSession],
+        replies: [String]
+    ) throws {
         switch documents {
         case .deleteDocuments:
-            for document in imports.map(\.id) + members.map(\.1) {
-                try deleteDocument(document)
+            // Every session ends with the one delete, or none does.
+            let open = lock.withLock { members.compactMap { sessions[$0.1] } }
+            try ending((open + imports)[...]) {
+                for session in imports where session.vaultID == nil { try discardKept(session) }
+                try deleteAsked(
+                    id, .delete, members: members.map(\.0) + imports.compactMap(\.vaultID), replies: replies)
             }
-            try core { try vault.deleteProject(id: id, documents: .delete) }
+            for (vaultID, document) in members { forget(document, vaultID: vaultID) }
+            for session in imports { forget(session.id, vaultID: session.vaultID) }
         case .moveToUnfiled:
             var open = lock.withLock { members.compactMap { vaultID, document in sessions[document].map { (vaultID, $0) } } }
             for (_, session) in open {
@@ -563,6 +609,12 @@ final class RealLibrary: Library, @unchecked Sendable {
                 // in Unfiled, or saved in the Project since it was listed,
                 // moves with the rest.
                 try holdingSaves(imports[...]) {
+                    // One read already may have joined the Project before a
+                    // first save that failed (#2040): saved in it now, it
+                    // moves with the rest, or refuses the delete.
+                    for session in imports where session.isRead {
+                        try session.savePendingHeld()
+                    }
                     let leaving = imports.filter { $0.leaveProject(id) }
                     open += imports.filter { session in !leaving.contains { $0 === session } }
                         .compactMap { session in session.vaultID.map { ($0, session) } }
@@ -570,7 +622,8 @@ final class RealLibrary: Library, @unchecked Sendable {
                         // Their records land in Unfiled first: a stop before
                         // the Project goes leaves none naming it once gone.
                         try pending.place(leaving.map(\.id), in: nil)
-                        try core { try vault.deleteProject(id: id, documents: .moveToUnfiled) }
+                        let saved = imports.compactMap { session in leaving.contains { $0 === session } ? nil : session.vaultID }
+                        try deleteAsked(id, .moveToUnfiled, members: members.map(\.0) + saved, replies: replies)
                     } catch {
                         leaving.forEach { $0.rejoin(id) }
                         try? pending.place(leaving.map(\.id), in: id)
@@ -618,6 +671,13 @@ final class RealLibrary: Library, @unchecked Sendable {
         }
     }
 
+    /// Runs `body`, a delete of all of `sessions`' documents, while none of
+    /// them saves; they end once it succeeds.
+    private func ending(_ sessions: ArraySlice<RealSession>, _ body: () throws -> Void) throws {
+        guard let first = sessions.first else { return try body() }
+        _ = try first.delete { _ in try ending(sessions.dropFirst(), body) }
+    }
+
     /// Runs `body` while none of `sessions` saves.
     private func holdingSaves<T>(_ sessions: ArraySlice<RealSession>, _ body: () throws -> T) rethrows -> T {
         guard let first = sessions.first else { return try body() }
@@ -652,6 +712,11 @@ final class RealLibrary: Library, @unchecked Sendable {
                 unsaved[id] = save
             }
         }
+    }
+
+    /// Whether a save of `id` waits for the phone to unlock.
+    fileprivate func holdsSave(of id: DocumentID) -> Bool {
+        lock.withLock { unsaved[id] != nil }
     }
 
     /// Every document's taps saved now; the first failure is thrown once
@@ -839,9 +904,15 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     private var chosenPlace: (title: String, projectID: String?)
     private var kind: SourceKind = .text
     private var original: OriginalSource = .none
-    /// Its id in the Vault, once its first save made it or it was opened
-    /// from there.
+    /// Its id in the Vault, once its first save made its record or it was
+    /// opened from there.
     private var savedID: String?
+    /// An import whose text no save has written yet: its received files
+    /// stay until one does.
+    private var firstSaveOwed: Bool
+    /// The import could not join its Project: the save that joins it tells
+    /// the app.
+    private var joinFailed = false
     /// OCR began on this import and has not finished: the core keeps its
     /// finished pages, so recognition resumes with the rest.
     private var ocrStarted: Bool
@@ -884,6 +955,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         self.source = source
         chosenPlace = (title, projectID)
         self.ocrStarted = ocrStarted
+        firstSaveOwed = source != nil
         saver = SaveScheduler(queue: library.saveQueue)
         if let source {
             kind = source.kind
@@ -894,7 +966,10 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// The core's title, Project and phase; nil before the import is read.
     var info: MdocFFI.SessionInfo? { ffi.info() }
 
-    /// Its Vault id, once saved.
+    /// Its import is read: the core holds its text.
+    fileprivate var isRead: Bool { lock.withLock { source == nil } }
+
+    /// Its Vault id, once its first save made its record.
     var vaultID: String? { lock.withLock { savedID } }
 
     /// Opens a saved document from the Vault: its review as saved, its
@@ -1061,7 +1136,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
                 id: CandidateID(rawValue: String(mention.id)),
                 identityID: IdentityID(rawValue: mention.identity ?? Self.noIdentity + String(mention.id)),
                 range: SourceRange(mention.range), original: mention.original, alias: mention.alias ?? "",
-                category: mention.category, state: mention.state)
+                category: mention.category, state: mention.state,
+                doubt: mention.doubt.map { Doubt(name: $0.name, known: $0.known, joins: $0.joins) })
         }
         // Names kept everywhere follow the active identities, under Kept
         // (ADR 0098's Show filter).
@@ -1069,7 +1145,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             Identity(
                 id: IdentityID(rawValue: row.id), alias: row.alias, category: row.category,
                 primaryWording: row.originals.first ?? row.alias, variants: row.originals,
-                mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) })
+                mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) },
+                doubts: Int(row.doubts), joinable: row.joinable)
         }
         let replies = savedReplies(projectID: projectID)
         let reply = reply(of: replies)
@@ -1191,28 +1268,16 @@ final class RealSession: DocumentSession, @unchecked Sendable {
                     options: ImportOptions(ocr: ocr, nativeTextOnly: false, password: nil), progress: reporter)
             }
         }
-        lock.withLock {
-            self.source = nil
-            ocrStarted = false
-        }
         // Camera pages are a scan; the core takes every image as a photo.
         if kind == .scan {
             try core { try ffi.setSourceKind(kind: .scan) }
         }
-        try saveAfterJob { [self] in
-            // Joining and the first save are one step under the save lock:
-            // a Project deleted meanwhile (`leaveProject`) is deleted
-            // either before it, which leaves the import Unfiled, or after.
-            try saving.withLock {
-                // Deleted meanwhile: nothing joins the Project.
-                guard !lock.withLock({ ended }) else { return }
-                // Started from a Project: it joins it before its first save.
-                if let projectID = chosen.projectID, vaultID == nil {
-                    _ = try core { try ffi.joinProject(vault: library.vault, projectId: projectID) }
-                }
-                try saveHeld()
-            }
+        // Read: from here on any save may be its first.
+        lock.withLock {
+            self.source = nil
+            ocrStarted = false
         }
+        try saveAfterJob { [self] in try save() }
         return snapshot()
     }
 
@@ -1372,10 +1437,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     /// Saves, then opens the document again from the Vault: its names
     /// lined up with its Project's as they are now, so a name another
-    /// document added since is proposed. Undo starts afresh.
+    /// document added since is proposed. Undo starts afresh. Not while a
+    /// save waits for the phone to unlock: the Vault's text is the older
+    /// one, or none yet (#2040).
     func lineUpWithProject() throws -> DocumentSnapshot {
         try saveChanges()
-        guard let vaultID else { return snapshot() }
+        guard let vaultID, !library.holdsSave(of: id) else { return snapshot() }
         try holdingSave { try reopen(vaultID: vaultID, kind: nil) }
         return snapshot()
     }
@@ -1586,6 +1653,10 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try review(.newAlias(mention: Self.mention(candidate)))
     }
 
+    func answerDoubt(_ candidate: CandidateID, same: Bool) throws -> DocumentSnapshot {
+        try review(.answerDoubt(mention: Self.mention(candidate), same: same))
+    }
+
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot {
         try review(.setOwner(identity: Self.identity(identity), owner: owner.map(Self.identity)))
     }
@@ -1702,29 +1773,66 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     }
 
     private func savePendingNow() throws {
-        let saved = try saving.withLock {
-            guard !lock.withLock({ ended }) else { return nil as SavedVaultChange? }
-            ffi.setNoNameFinder(noNameFinder: library.findsNoNames)
-            let saved = try core { try ffi.savePendingIntoVault(vault: library.vault) }
-            if let saved { recordSaved(vaultID: saved.id) }
-            return saved
+        if try saving.withLock({ try savePendingHeld() }) {
+            library.report(.saved(id))
         }
-        guard let saved else { return }
-        library.report(.saved(id))
+    }
+
+    /// What is unsaved, saved for a caller that holds `saving`; false when
+    /// nothing was.
+    @discardableResult
+    fileprivate func savePendingHeld() throws -> Bool {
+        guard !lock.withLock({ ended }),
+              let saved = try writing({ try ffi.savePendingIntoVault(vault: library.vault) }) else { return false }
+        recordSaved(vaultID: saved.id)
+        return true
     }
 
     /// The save that ends a job: the first one makes the document in the
     /// Vault, Unfiled unless it joined a Project.
     private func save() throws {
-        try saving.withLock { try saveHeld() }
+        try saving.withLock {
+            guard !lock.withLock({ ended }) else { return }
+            let saved = try writing { try ffi.saveIntoVault(vault: library.vault) }
+            recordSaved(vaultID: saved.id)
+        }
     }
 
-    /// `save`, for a caller that holds `saving`.
-    private func saveHeld() throws {
-        guard !lock.withLock({ ended }) else { return }
+    /// Runs `save`, a core save, for a caller that holds `saving`. An
+    /// import started from a Project joins it first, whichever save is its
+    /// first (#2040): one step under the save lock, so a Project deleted
+    /// meanwhile (`leaveProject`) goes either before it, which leaves the
+    /// import Unfiled, or after. A first save that fails may have made the
+    /// document's record: the document is known by it from then on, so the
+    /// lists show it once and Delete removes that record too.
+    private func writing<T>(_ save: () throws -> T) throws -> T {
+        let joining = lock.withLock { source == nil && savedID == nil ? chosenPlace.projectID : nil }
+        if let joining {
+            do {
+                _ = try core { try ffi.joinProject(vault: library.vault, projectId: joining) }
+            } catch {
+                lock.withLock { joinFailed = true }
+                throw error
+            }
+            let late = lock.withLock {
+                defer { joinFailed = false }
+                return joinFailed
+            }
+            if late { library.report(.joined(id)) }
+        }
         ffi.setNoNameFinder(noNameFinder: library.findsNoNames)
-        let saved = try core { try ffi.saveIntoVault(vault: library.vault) }
-        recordSaved(vaultID: saved.id)
+        do {
+            return try core(save)
+        } catch {
+            knowRecord()
+            throw error
+        }
+    }
+
+    /// The record a first save made, known also while that save still runs.
+    fileprivate func knowRecord() {
+        guard lock.withLock({ firstSaveOwed && savedID == nil }), let made = ffi.info()?.vaultId else { return }
+        keep(vaultID: made)
     }
 
     /// Runs `body` while no save of this session runs, nor starts.
@@ -1732,14 +1840,22 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try saving.withLock(body)
     }
 
-    private func recordSaved(vaultID: String) {
+    /// The document has a record in the Vault: its id, and its Project,
+    /// which the core holds from now on.
+    private func keep(vaultID: String) {
         library.noteChange()
         library.keepID(self, vaultID: vaultID)
-        let first = lock.withLock {
-            let first = savedID == nil
+        lock.withLock {
             savedID = vaultID
-            // The core holds its Project from now on.
             chosenPlace.projectID = nil
+        }
+    }
+
+    private func recordSaved(vaultID: String) {
+        keep(vaultID: vaultID)
+        let first = lock.withLock {
+            let first = firstSaveOwed
+            firstSaveOwed = false
             if first {
                 // The received files go with the import: the original is
                 // viewed from the Vault.

@@ -399,6 +399,7 @@ pub(super) fn mapping_refused(error: mdoc_session::review::MappingError) -> Stri
     use mdoc_session::review::MappingError as E;
     match error {
         E::EntityGone => ENTITY_NO_LONGER_AVAILABLE.into(),
+        E::OnlyAsked => mdoc_session::review::ONLY_ASKED.into(),
         E::IdentityGone => IDENTITY_NO_LONGER_AVAILABLE.into(),
         E::CandidateChanged => CANDIDATE_CHANGED.into(),
         E::ReplacementChanged => REPLACEMENT_CHANGED.into(),

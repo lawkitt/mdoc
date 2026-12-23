@@ -18,14 +18,6 @@ impl App {
         self == Self::Desktop
     }
 
-    /// Line 6, Keep, Not a name, Category or Rename for all of a name, with
-    /// a lone mention that may be another person's. Desktop: that mention is
-    /// left out, and waits for its own answer. Phone: it goes with the rest
-    /// (#2043).
-    pub(crate) fn leaves_a_doubtful_mention_out(self) -> bool {
-        self == Self::Desktop
-    }
-
     /// Lines 9 and 10, a mark on a selection. Desktop: refused when it cuts
     /// a word or part of a proposal, or covers a replaced name. Phone: its
     /// ends go to whole words where that leaves a name to hide; otherwise it
@@ -53,13 +45,5 @@ impl App {
     /// mentions here show under the other's alias.
     pub(crate) fn hands_words_over_before_it_looks(self) -> bool {
         self == Self::Phone
-    }
-
-    /// Line 39, a change of whose a mention is that is refused, such as a
-    /// merge across categories, after a follow that rewrote no text (#2047).
-    /// Desktop: the refusal brings the proposals' aliases and categories up
-    /// to date. Phone: they stay as they were.
-    pub(crate) fn refreshes_after_a_refusal(self) -> bool {
-        self == Self::Desktop
     }
 }

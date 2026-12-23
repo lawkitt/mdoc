@@ -193,6 +193,8 @@ pub(super) struct MappingUi {
     selected: Option<Selection>,
     search: Entity<text_field::SearchInput>,
     pub(super) alias: Entity<text_field::SearchInput>,
+    /// What [`Self::give_alias`] last put there: any other text is typed.
+    alias_given: String,
     target: Entity<text_field::SearchInput>,
     /// Mentions applied by the last Apply replacements and the state it created.
     applied: Option<(usize, u64)>,
@@ -210,8 +212,9 @@ pub(super) struct MappingUi {
     /// The selection came from the panel: no popup.
     pub(super) panel_selected: bool,
     pub(super) panel_menu: Option<PanelMenu>,
-    /// The group whose alias is being renamed in place, and its draft.
-    pub(super) header_edit: Option<u64>,
+    /// The group whose alias is being renamed in place, with the alias its
+    /// field was opened with, and its draft.
+    pub(super) header_edit: Option<(u64, String)>,
     pub(super) header_alias: Entity<text_field::SearchInput>,
     /// Hides the footer's after-action notice once it times out.
     notice: Option<gpui::Task<()>>,
@@ -248,8 +251,18 @@ impl MappingUi {
         self.pickers.alias = false;
         self.field_error = None;
         self.confirm_keep = None;
+        self.give_alias(String::new(), cx);
+    }
+    /// The alias field shows `alias`, a name's own.
+    pub(super) fn give_alias(&mut self, alias: String, cx: &mut Context<DocumentView>) {
+        self.alias_given.clone_from(&alias);
         self.alias
-            .update(cx, |input, cx| input.set_value(String::new(), cx));
+            .update(cx, |input, cx| input.set_value(alias, cx));
+    }
+    /// The alias field holds a name's alias other than `alias`, and nothing
+    /// typed.
+    pub(super) fn alias_outdated(&self, alias: &str, cx: &gpui::App) -> bool {
+        self.alias_given != alias && self.alias.read(cx).value() == self.alias_given
     }
     pub(super) fn begin_review(&mut self) {
         self.open = true;
@@ -500,6 +513,7 @@ impl MappingUi {
             selected: None,
             search: input(text::FIND_ALIAS_OR_ORIGINAL),
             alias: input(text::ALIAS),
+            alias_given: String::new(),
             target: input(text::FIND_AN_IDENTITY),
             applied: None,
             expanded: Default::default(),

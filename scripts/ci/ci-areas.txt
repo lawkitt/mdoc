@@ -105,6 +105,7 @@ core                  scripts/setup.sh
 core                  scripts/dev/install-actionlint.sh
 core                  scripts/dev/install-shfmt.sh
 core                  scripts/dev/doctor.sh
+core                  scripts/dev/mac-build.sh
 
 # The CI machinery, after core so the table's own script stays
 # core. Their checks are lint (ubuntu), which runs on every commit, and the

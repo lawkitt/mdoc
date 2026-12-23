@@ -1,6 +1,6 @@
 //! Changing whose the mentions are: a rename, a category, an owner, a merge,
 //! and mentions given to another name or split off.
-use super::replace::doubtful;
+use super::doubt::{doubtful, only_asked};
 use crate::app::App;
 use mdoc_pii::{Category, IdentitySnapshot, Review, names::NameView, tracking::ReplacementPlan};
 use std::{
@@ -56,6 +56,8 @@ pub enum MappingError {
     CandidateChanged,
     ReplacementChanged,
     ReplacementGone,
+    /// Only an open question is left of the name to join (`only_asked`).
+    OnlyAsked,
     /// Another name holds the alias, or held it (Decision 27).
     AliasHeld(String),
     /// The review refused this alias, in its own words.
@@ -66,6 +68,9 @@ pub enum MappingError {
     /// The review's own words.
     Refused(String),
 }
+
+/// Why no one can be joined to a name of `only_asked`'s.
+pub const ONLY_ASKED: &str = "Only a possible match is left of this name. Decide that first.";
 
 impl From<String> for MappingError {
     fn from(why: String) -> Self {
@@ -81,6 +86,7 @@ impl std::fmt::Display for MappingError {
             Self::CandidateChanged => "Candidate changed. Review it again.",
             Self::ReplacementChanged => "Replacement changed. Review it again.",
             Self::ReplacementGone => "Replacement is no longer available.",
+            Self::OnlyAsked => ONLY_ASKED,
             Self::AliasHeld(alias) => {
                 return write!(
                     f,
@@ -143,8 +149,7 @@ fn stage_from(
     let Prepared {
         mut plans,
         assignments,
-    } = prepare(app, review, text, action, held)
-        .map_err(|refused| refuse(app, review, before, refused))?;
+    } = prepare(review, text, action, held)?;
     let now = left_with(review, action, &plans, &assignments);
     let applies = !matches!(applying, Applying::Nothing);
     let mut applied = Vec::new();
@@ -152,8 +157,7 @@ fn stage_from(
         let assigned: HashMap<_, _> = (assignments.iter())
             .map(|(range, id)| ((range.start, range.end), *id))
             .collect();
-        let mut pending = (review.pending_plans(text, &assigned))
-            .map_err(|refused| refuse(app, review, before, refused.into()))?;
+        let mut pending = review.pending_plans(text, &assigned)?;
         pending.retain(|plan| match applying {
             Applying::Ranges(ranges) => ranges.contains(&(plan.range.start, plan.range.end)),
             _ => true,
@@ -205,22 +209,6 @@ fn stage_from(
         assignments,
         applies,
     }))
-}
-
-/// `refused` before any mention's words were handed over: the desktop goes
-/// back to `before` even where nothing changed, which brings the proposals up
-/// to date. A refusal after that goes back only where something did
-/// ([`stage`]).
-fn refuse(
-    app: App,
-    review: &mut Review,
-    before: &IdentitySnapshot,
-    refused: MappingError,
-) -> MappingError {
-    if app.refreshes_after_a_refusal() {
-        review.restore_identity_snapshot(before.clone());
-    }
-    refused
 }
 
 /// The identity `action` leaves its mentions with.
@@ -277,14 +265,27 @@ impl Staged {
     }
 }
 
+/// The name `action` joins mentions to, but for one of their own.
+fn joined(action: &MappingAction) -> Option<u64> {
+    match action {
+        MappingAction::Merge(_, target) => Some(*target),
+        MappingAction::Scoped { target, .. }
+        | MappingAction::AssignCandidate(_, _, target)
+        | MappingAction::AssignApplied(_, target) => *target,
+        MappingAction::Rename(..) | MappingAction::Category(..) | MappingAction::Owner(..) => None,
+    }
+}
+
 /// The policy change `action` makes, and what it rewrites and moves.
 fn prepare(
-    app: App,
     review: &mut Review,
     text: &str,
     action: &MappingAction,
     held: &[NameView],
 ) -> Result<Prepared, MappingError> {
+    if joined(action).is_some_and(|name| only_asked(review, text).contains(&name)) {
+        return Err(MappingError::OnlyAsked);
+    }
     let mut assignments = Vec::new();
     // Whose each identity's replaced mentions, and each replaced mention by
     // its id, are now.
@@ -326,10 +327,10 @@ fn prepare(
             }
             // An uncertain mention waits for its own Same or Different
             // person, which a change made for the name doesn't give it
-            // (#1891 item 1).
-            let doubtful = match app.leaves_a_doubtful_mention_out() {
-                true => doubtful(review),
-                false => Vec::new(),
+            // (#1891 item 1); one made for that mention alone does.
+            let doubtful = match scope {
+                Reach::Mention => Vec::new(),
+                Reach::Entity | Reach::Wording => doubtful(review),
             };
             for c in review.candidates() {
                 if ranges.contains(&(c.range.start, c.range.end))
