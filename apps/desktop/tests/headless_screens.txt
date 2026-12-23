@@ -2,6 +2,14 @@ home
 home-notice
 home-local-note
 document
+document-toolbar-ready
+document-toolbar-pending
+document-toolbar-copy-last
+document-toolbar-app-last
+document-toolbar-large-ru
+document-toolbar-large-hi
+document-toolbar-large-ja
+document-toolbar-replies
 navigation-disabled
 navigation-enabled
 outline-empty

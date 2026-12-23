@@ -1,17 +1,15 @@
-//! The document's header: its filled button (Convert, Pseudonymize, Apply or
-//! Share), the ⋯ menu and the Markdown and Source switch. Also what the tab
-//! keeps beside it: the empty page a blank tab shows and the check for it,
-//! zoom, the theme key, a click below the text, and the tab's F6 regions.
+//! Document title, outbound actions and Replies, the reading and review
+//! controls, and the tab's F6 regions.
 use super::DocumentView;
 use crate::commands::table;
-use crate::document::ReadingView;
 use crate::document::text;
+use crate::document::{Inspector, ReadingView};
 use crate::i18n::t;
 use crate::{
     document::spelling::ToggleDocumentSpelling,
     review::PiiApplyAll,
     ui,
-    ui::style,
+    ui::{style, tokens},
     workspace::{
         self, CancelProjectName, ConfirmProjectName, Import, Open, ProjectEvent, TabEvent,
         ToggleTheme,
@@ -19,15 +17,14 @@ use crate::{
 };
 use gpui::{App, Context, Focusable, Window, div, prelude::*, px};
 
-/// The document header's one filled button.
+/// The next review action or progress beside the reading controls.
 enum Primary {
     None,
     Convert,
     Pseudonymize,
     Scanning,
     Apply(usize),
-    /// Applied: the header opens the Inspector's Share tab.
-    Share,
+    Replaced,
 }
 
 impl DocumentView {
@@ -152,7 +149,7 @@ impl DocumentView {
                 Primary::None
             };
         }
-        if self.lifecycle.loading() || self.lifecycle.unavailable() || !self.can_copy_markdown() {
+        if !self.can_copy_markdown() {
             return Primary::None;
         }
         if self.pii.scanning() {
@@ -163,9 +160,8 @@ impl DocumentView {
             // Names, as the Review tab counts, never the places (#1314).
             return Primary::Apply(self.pending_name_count(cx));
         }
-        // Inspector: sharing lives in the Share tab.
         if self.has_applied_aliases() {
-            return Primary::Share;
+            return Primary::Replaced;
         }
         if self.editor.read(cx).text().trim().is_empty() {
             return Primary::None;
@@ -173,7 +169,7 @@ impl DocumentView {
         Primary::Pseudonymize
     }
 
-    fn primary_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    fn review_control(&self, narrow: bool, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let theme = self.theme.get();
         let modifier = if cfg!(target_os = "macos") {
             "⌘"
@@ -200,7 +196,7 @@ impl DocumentView {
                     .into_any_element()
             }
             Primary::Pseudonymize => {
-                ui::filled_button("primary-action", t(text::FIND_NAMES), theme, true)
+                ui::primary_button("primary-action", t(text::FIND_NAMES), theme, true)
                     .whitespace_nowrap()
                     .tooltip(crate::ui::style::tooltip(
                         crate::commands::shortcuts::tip(
@@ -214,8 +210,6 @@ impl DocumentView {
                     .into_any_element()
             }
             Primary::Apply(n) => {
-                // Keep the element's generated focus handle when Apply becomes
-                // Share (and back on Undo), so chrome shortcuts still dispatch.
                 // Only doubts left: the places still to decide, which a name's
                 // row no longer counts (#1880).
                 let label = if self.only_uncertain_left() {
@@ -223,49 +217,83 @@ impl DocumentView {
                 } else {
                     text::replace_names_label(n, self.pending_place_count(cx))
                 };
-                ui::filled_button("primary-action", label, theme, true)
-                    .whitespace_nowrap()
+                ui::control("primary-action", "", theme, true)
+                    .aria_label(label.clone())
+                    .tooltip(style::tooltip(
+                        crate::commands::shortcuts::tip(label.clone(), &PiiApplyAll),
+                        theme,
+                    ))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme.proposed())
+                    .child(
+                        gpui::svg()
+                            .data(ui::Icon::Attention.data())
+                            .size(px(tokens::ICON))
+                            .flex_shrink_0()
+                            .text_color(theme.proposed()),
+                    )
+                    .child(div().min_w_0().truncate().child(label))
                     .when(cfg!(test), |v| v.debug_selector(|| "primary-apply".into()))
-                    .child(ui::key_hint(format!("{modifier}↩")))
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(PiiApplyAll), cx))
+                    .when(!narrow, |v| v.child(ui::key_hint(format!("{modifier}↩"))))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        // Apply can remove its own button. Keep subsequent
+                        // shortcuts in the document's action scope.
+                        window.focus(&this.toolbar_region, cx);
+                        this.apply_all_pii(&PiiApplyAll, window, cx)
+                    }))
                     .into_any_element()
             }
-            // Reviewed: the next step is the copy itself, at once; Share
-            // and the reply wait in the inspector.
-            Primary::Share => {
-                let label = t(table::COPY_FOR_AI.label);
-                let copied = self.copy_feedback.is_some() && self.copied_for_ai;
-                ui::filled_button("primary-action", "", theme, true)
-                    .whitespace_nowrap()
-                    .aria_label(t(ui::copy_label(copied, table::COPY_FOR_AI.label)))
-                    // "Copied" takes the label's place, not its width.
-                    .relative()
-                    .child(div().when(copied, |v| v.opacity(0.)).child(label))
-                    .when(copied, |v| {
-                        v.child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .gap(px(6.))
-                                .child(
-                                    gpui::svg()
-                                        .data(ui::Icon::Check.data())
-                                        .size(px(ui::tokens::ICON_SMALL))
-                                        .text_color(theme.palette().on_primary),
-                                )
-                                .child(t(ui::text::COPIED)),
-                        )
-                    })
-                    .when(cfg!(test), |v| v.debug_selector(|| "primary-share".into()))
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::review::CopyForAi), cx)
-                    })
+            Primary::Replaced => {
+                let names = self.applied_name_count(cx);
+                let places = self.pii.review().applied().len();
+                let count = crate::i18n::localized(
+                    "{names} names in {places} places",
+                    &[("names", &names), ("places", &places)],
+                    || match (names, places) {
+                        (1, 1) => "1 name in 1 place".into(),
+                        (1, _) => format!("1 name in {places} places"),
+                        _ => format!("{names} names in {places} places"),
+                    },
+                );
+                div()
+                    .text_size(tokens::text(tokens::TEXT_SMALL))
+                    .text_color(theme.pdf_style().header_muted)
+                    .truncate()
+                    .child(count)
                     .into_any_element()
             }
         })
+    }
+
+    /// Opening the destination never invokes Paste. Let Share mount its
+    /// editor before transferring focus. A setup card or a document with
+    /// no reply box keeps focus on the panel instead.
+    pub(crate) fn show_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.inspector = Inspector::Share;
+        self.open_inspector(window, cx);
+        self.pii.dismiss_popup();
+        let panel = self.replacements_focus();
+        window.focus(&panel, cx);
+        let view = cx.entity().downgrade();
+        window.on_next_frame(move |window, _| {
+            window.on_next_frame(move |window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    if panel.is_focused(window)
+                        && this.inspector == Inspector::Share
+                        && this.panel_drawn()
+                        && let Some(editor) = this.reply_box()
+                        && panel.contains(&editor.read(cx).focus_handle(cx), window)
+                    {
+                        this.focus_reply_box(window, cx);
+                    }
+                });
+            });
+        });
     }
 
     pub(crate) fn can_outline(&self) -> bool {
@@ -295,8 +323,8 @@ impl DocumentView {
             })
     }
 
-    /// The title-bar row above the document: breadcrumb left;
-    /// Source, panel toggle, ⋯ and the primary action right.
+    /// Title and actions share the drag row until even the compact menu
+    /// would crowd out the title. Reading controls have their own row.
     pub(super) fn header(
         &mut self,
         window: &mut Window,
@@ -323,7 +351,46 @@ impl DocumentView {
             0.
         };
         let room = self.chrome_width(window) - self.title.toolbar_inset.get() - captions;
-        let stacked = room < 500.;
+        let document = self.can_copy_markdown();
+        let ask = self.ask_shown();
+        let show_panel = reviewable && self.reading_view() != ReadingView::Original;
+        let width = |label: &'static str| {
+            let mut run = window.text_style().to_run(label.len());
+            run.font.weight = gpui::FontWeight::MEDIUM;
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(label.into(), tokens::text(tokens::TEXT_BODY), &[run], None)
+                    .width,
+            )
+        };
+        // Reserve the row padding, a draggable gap, Outline and enough of
+        // the breadcrumb to recognise the document even in Large text.
+        let icons = 1
+            + usize::from(show_panel)
+            + usize::from(self.title.notices.get() > 0)
+            + usize::from(self.history.open);
+        let title_room = if self.project_name_field.is_some() {
+            212.
+        } else {
+            128.
+        };
+        let icon_label = |label| width(label) + tokens::ICON + 24.;
+        let menu_label = |label| width(label) + tokens::ICON_SMALL + 24.;
+        let available = room
+            - title_room
+            - icons as f32 * (tokens::TOOL_HEIGHT + 4.)
+            - icon_label(t("Replies"));
+        let copy = icon_label(t(table::COPY_FOR_AI.label));
+        // Give the title another control's width before showing both actions.
+        let compact =
+            ask.is_some() && available < copy + menu_label(t("Ask AI")) + tokens::CONTROL_HEIGHT;
+        let minimum = if compact {
+            menu_label(t("Use with AI"))
+        } else {
+            copy
+        };
+        let stacked = document && available < minimum;
         let labeled = room >= 720.;
         // Right after Move to New Project the Project's name is ready to
         // edit here (#1313): Enter, Tab or a click away saves, Esc keeps it.
@@ -447,28 +514,34 @@ impl DocumentView {
                 (self.reply_origin_line(cx))
                     .map(|line| ui::no_drag(div().flex_shrink_0().child(line))),
             );
-        let controls = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .flex_shrink_0()
-            .flex_wrap()
-            .justify_end()
-            .max_w(px(if stacked {
-                self.chrome_width(window) - 24.
-            } else {
-                room - if labeled { 224. } else { 140. }
-            }))
-            .map(|v| match self.pair_shown(window) {
-                Some(pair) => v.child(self.pair_control(pair, cx)),
-                None => v
-                    .children(self.view_switch(has_preview, room < 640., cx))
-                    .children(self.compare_button(window, cx)),
-            })
-            // The Original alone has no panel beside it.
-            .when(
-                reviewable && self.reading_view() != ReadingView::Original,
-                |v| {
+        let controls =
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .flex_shrink_0()
+                .justify_end()
+                .children(ui::notice_bell(&self.title, theme))
+                .when(self.history.open, |v| v.child(self.history_button(cx)))
+                .when(document, |v| {
+                    let active = self.panel_drawn() && self.inspector == Inspector::Share;
+                    v.child(self.outbound(ask, compact, cx)).child(
+                        ui::header_icon_untipped(
+                            "header-replies",
+                            t("Replies"),
+                            ui::Icon::Reply,
+                            theme,
+                            active,
+                        )
+                        .w_auto()
+                        .px_2()
+                        .gap_1()
+                        .whitespace_nowrap()
+                        .child(t("Replies"))
+                        .on_click(cx.listener(|this, _, window, cx| this.show_replies(window, cx))),
+                    )
+                })
+                .when(show_panel, |v| {
                     v.child(
                         ui::header_icon_untipped(
                             "header-panel",
@@ -490,14 +563,8 @@ impl DocumentView {
                             this.toggle_replacements_panel(window, cx)
                         })),
                     )
-                },
-            )
-            .children(ui::notice_bell(&self.title, theme))
-            // What you did lives in the palette; its popover shows here.
-            .when(self.history.open, |v| v.child(self.history_button(cx)))
-            .children(self.ask_button(cx))
-            .child(self.more_button(cx))
-            .children(self.primary_button(cx).map(|b| div().ml_2().child(b)));
+                })
+                .child(self.more_button(cx));
         let detached = self.title.detached.get();
         let bar = ui::title_drag(
             div()
@@ -522,21 +589,48 @@ impl DocumentView {
                 }),
             self.title.armed.clone(),
         )
-        .child(crumb.flex_grow(1.));
+        .child(crumb.flex_1().min_w_0());
         let rule = (!detached).then_some(p.border);
+        let mut header = div().flex().flex_col().flex_shrink_0();
         if stacked {
-            // Leave the title and native caption in the first row. Long
-            // localized actions can use the full width below them.
-            return div()
-                .flex()
-                .flex_col()
-                .flex_shrink_0()
-                .child(ui::title_bar(bar, None, window, theme))
-                .child(controls.mx_2().pb_2())
-                .when_some(rule, |v, color| v.border_b_1().border_color(color))
-                .into_any_element();
+            header = header.child(ui::title_bar(bar, None, window, theme)).child(
+                controls
+                    .flex_wrap()
+                    .mx_2()
+                    .pb_2()
+                    .when_some(rule, |v, color| v.border_b_1().border_color(color)),
+            );
+        } else {
+            header = header.child(ui::title_bar(
+                bar.child(ui::no_drag(controls)),
+                rule,
+                window,
+                theme,
+            ));
         }
-        ui::title_bar(bar.child(ui::no_drag(controls)), rule, window, theme)
+        let narrow = self.chrome_width(window) < 640.;
+        let review = self.review_control(narrow, cx);
+        if document || review.is_some() {
+            header = header.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_3()
+                    .min_h(px(style::HEADER_HEIGHT))
+                    .border_b_1()
+                    .border_color(p.border)
+                    .map(|v| match self.pair_shown(window) {
+                        Some(pair) => v.child(self.pair_control(pair, cx)),
+                        None => v
+                            .children(self.view_switch(has_preview, narrow && has_preview, cx))
+                            .children(self.compare_button(window, cx)),
+                    })
+                    .child(div().flex_1())
+                    .children(review),
+            );
+        }
+        header.into_any_element()
     }
 
     /// Text · Original · For AI: one radio group in the header. Original
@@ -676,6 +770,13 @@ impl DocumentView {
         (self.lifecycle.source_only() || !self.can_copy_markdown() || !scanned).then_some(reason)
     }
 
+    /// A refusal with a recovery step stays actionable. Paste requires
+    /// aliases even when a scan made a zero-replacement copy eligible.
+    pub(super) fn copy_disabled(&self, cx: &App) -> Option<&'static str> {
+        self.copy_for_ai_reason()
+            .filter(|_| self.copy_step(cx).is_none())
+    }
+
     /// The shown document's own rows of its menu (#1431): what acts on its
     /// text. The window adds Move to… and Delete…, and draws the one menu
     /// its ⋯ and its sidebar row's right-click both open.
@@ -685,11 +786,7 @@ impl DocumentView {
         let has_text = copy && !self.editor.read(cx).text().is_empty();
         let alias_reason = self.alias_actions_reason();
         let aliases = copy && alias_reason.is_none();
-        // A document scanned with nothing to replace may leave too, and a
-        // refusal with a step is offered, not greyed out: its notice
-        // carries the step.
-        let copy_reason = self.copy_for_ai_reason();
-        let for_ai = copy && (copy_reason.is_none() || self.copy_step(cx).is_some());
+        let copy_reason = self.copy_disabled(cx);
         // Notes live in the Inspector, beside the text.
         let notes = copy && self.notes_available();
         let spelling = !self.spelling_control_off();
@@ -723,7 +820,7 @@ impl DocumentView {
                 dispatch(table::COPY_FOR_AI.make),
             )
             .shortcut(table::COPY_FOR_AI.key())
-            .enabled(for_ai, copy_reason),
+            .enabled(copy_reason.is_none(), copy_reason),
             MenuItem::new(
                 "more-paste-reply",
                 Icon::Reply,

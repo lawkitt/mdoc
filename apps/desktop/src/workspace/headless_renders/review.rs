@@ -42,11 +42,20 @@ pub(super) fn scenes(
         })
     })?;
     d.capture("review")?;
+    d.change(|_, window, cx| window.focus(&view.read(cx).toolbar_region.clone(), cx))?;
+    d.resize(720., 480.)?;
+    d.capture_with(
+        "document-toolbar-pending",
+        json!({"viewport": [720., 480.]}),
+    )?;
+    d.resize(WIDTH, HEIGHT)?;
     d.change(|_, window, cx| {
         let region = view.read(cx).toolbar_region.clone();
         window.focus(&region, cx);
     })?;
     d.key("tab")?; // Outline beside the title
+    d.key("tab")?; // Copy for AI
+    d.key("tab")?; // Replies
     d.key("tab")?; // the open panel's toggle
     let toggle = d.change(|_, window, cx| {
         assert!(view.read(cx).replacements_open());
@@ -338,7 +347,95 @@ pub(super) fn before_after(d: &mut Driver, view: &Entity<DocumentView>) -> Resul
     })?;
     d.capture("before-after")?;
     d.change(|_, window, cx| view.update(cx, |v, cx| v.close_compare(window, cx)))?;
-    Ok(())
+    toolbar(d, view)
+}
+
+/// Use the reviewed fixture and change only the sandbox's in-memory
+/// preferences. Opening a menu never connects to either app.
+fn toolbar(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    use crate::ui::tokens::set_interface_size;
+    use mdoc_store::settings::{AskWith, InterfaceSize};
+    let (name, connector, open, inspector) = d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let open = v.replacements_open();
+            if open {
+                v.close_replacements(window, cx);
+            }
+            window.focus(&v.toolbar_region, cx);
+            let name = v.session.name.replace("Services Agreement – Schedule of retained services and payment terms – final draft.md".into());
+            cx.notify();
+            (name, v.preferences.borrow().current.as_ref().unwrap().ai_connector, open, v.inspector)
+        })
+    })?;
+    d.capture("document-toolbar-ready")?;
+    let choose = |d: &mut Driver, ask| {
+        d.change(|_, window, cx| {
+            view.update(cx, |v, cx| {
+                let mut prefs = v.preferences.borrow_mut();
+                let ai = &mut prefs.current.as_mut().unwrap().ai_connector;
+                ai.preview = true;
+                ai.ask = ask;
+                window.focus(&v.toolbar_region, cx);
+                cx.notify();
+            })
+        })
+    };
+    choose(d, AskWith::CopyForAi)?;
+    d.capture("document-toolbar-copy-last")?;
+    choose(d, AskWith::Claude)?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.show_ask(None, None, window, cx)))?;
+    d.capture("document-toolbar-app-last")?;
+    d.key("escape")?;
+    set_interface_size(InterfaceSize::Large);
+    for (language, width) in [("ru", 720.), ("hi", 600.), ("ja", 720.)] {
+        super::languages::select(d, language)?;
+        d.resize(width, 480.)?;
+        d.change(|_, window, cx| view.update(cx, |v, cx| v.show_ask(None, None, window, cx)))?;
+        d.capture_with(
+            &format!("document-toolbar-large-{language}"),
+            json!({"viewport": [width, 480.]}),
+        )?;
+        d.key("escape")?;
+    }
+    set_interface_size(InterfaceSize::Default);
+    super::languages::select(d, "en")?;
+    // Escape returns to the outbound menu button. The next control
+    // reveals the reply editor, including when the inspector was closed.
+    d.settle()?;
+    d.key("tab")?;
+    d.settle()?;
+    // GPUI activates a button on key release.
+    d.key("enter")?;
+    d.cx.update_window(d.window, |_, window, cx| {
+        let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+        window.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    d.capture_with(
+        "document-toolbar-replies",
+        json!({"viewport": [720., 480.]}),
+    )?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.session.name = name;
+            v.preferences
+                .borrow_mut()
+                .current
+                .as_mut()
+                .unwrap()
+                .ai_connector = connector;
+            if !open {
+                v.close_replacements(window, cx);
+            }
+            v.inspector = inspector;
+            window.focus(&v.toolbar_region, cx);
+            cx.notify();
+        })
+    })?;
+    d.resize(WIDTH, HEIGHT)
 }
 
 /// #303: at the window's minimum size (`src/main.rs`), the applied alias

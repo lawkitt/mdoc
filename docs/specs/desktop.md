@@ -28,8 +28,14 @@ renders show the screens. Terms are in
 - Projects start collapsed and remember expansion. Unfiled shows the
   latest 7 and Show all.
 - Project pages separate Documents, Replies and Names.
-- The document header has one primary action. Every header and ⋯ action
-  also appears in the palette and menu bar.
+- Copy for AI is a one-time copy. Ask AI always requires an explicit app
+  choice, even after the same app was used. Use with AI groups them when
+  space is tight.
+- Replies opens the inspector without reading the clipboard or replacing
+  a draft. Only Paste AI Reply requests a paste.
+- The view switch and review action stay together below the document title.
+  Review counts never promise that the document can leave.
+- Every header and ⋯ action also appears in the palette and menu bar.
 - Only temporary Library and Outline cover text, without dimming or reflow.
   Selection, outside press, Escape or pinning ends the overlay.
 - The sidebar remembers width and expanded or compact choice. It folds to
