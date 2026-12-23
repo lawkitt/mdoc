@@ -38,7 +38,7 @@ fn an_alias_written_in_the_letter_names_nobody() {
 /// there, and a reply gives it back.
 #[test]
 fn an_alias_in_italics_is_read_as_one() {
-    let text = "_PERSON_1_ and __BUYER__ are blanks. _Ann Lee_ signed.";
+    let text = "_PERSON_1_ and __BUYER__ are blanks, _SELLER_-led. _Ann Lee_ signed.";
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let (letter, saved) = saved(&vault, None, text, &["Ann Lee"], "Letter");
@@ -48,6 +48,7 @@ fn an_alias_in_italics_is_read_as_one() {
         alias: alias.into(),
     };
     letter.review(rename("BUYER")).unwrap_err();
+    letter.review(rename("SELLER")).unwrap_err();
     let sent = letter.snapshot().unwrap().text;
     assert_eq!(sent, text.replace("Ann Lee", "PERSON_2"));
     letter.record_copy(vault.clone(), sent.clone()).unwrap();
