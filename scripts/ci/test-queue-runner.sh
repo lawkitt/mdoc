@@ -369,8 +369,8 @@ EOF
   need due "completed cancelled none $now" "completed success runner $now"
   need wait "completed cancelled runner $now" "in_progress - runner $((now - 400))"
   need wait "completed success runner $now" "queued - none $now"
-  need decided "completed success runner $now" "completed success runner $now"
-  need decided "completed failure runner $now" "queued - none $((now - 400))"
+  need passed "completed success runner $now" "completed success runner $now"
+  need failed "completed failure runner $now" "queued - none $((now - 400))"
   # shellcheck disable=SC2034 # read by mac_blocked
   state=$tmp/mac-state home=$tmp min_free_gb=0 max_load=20 power="'AC Power'" busy=3
   mkdir -p "$state"
@@ -383,6 +383,33 @@ EOF
   check "not on battery" [ "$(power="'Battery Power'" && mac_blocked)" = "not on AC power" ]
   # shellcheck disable=SC2016 # expands in the eval
   check "not below the disk floor" eval '[[ $(min_free_gb=100000000 && mac_blocked) == *"a job starts at 100000000 GB" ]]'
+  # shellcheck disable=SC2034 # read by mac_wait
+  heartbeat_s=240 mac_kind=ios
+  # shellcheck disable=SC2329,SC2034 # called by mac_wait
+  post() {
+    echo "$*" >>"$state/posted"
+    post_ok=true
+  }
+  mac_wait abc "disk 35 GB free; a job starts at 40 GB"
+  mac_wait abc "disk 34 GB free; a job starts at 40 GB"
+  check "disk fluctuations do not repeat a status" [ "$(cat "$state/posted")" = "abc pending Waiting for Mac: disk 35 GB free; a job starts at 40 GB" ]
+  mac_wait abc "local build in progress"
+  check "a new reason updates the status" grep -q 'Waiting for Mac: local build in progress' "$state/posted"
+  # shellcheck disable=SC2034 # read by is_listed
+  listed="main/1 abc"
+  mac_kind=macos
+  mac_wait abc "paused"
+  close_mac_waits
+  check "both blocked areas survive a poll" test -f "$state/wait-abc-ios"
+  check "desktop also waiting" test -f "$state/wait-abc-macos"
+  # shellcheck disable=SC2329 # called by close_mac_waits
+  g() { [ "$3" = abc ]; }
+  listed=''
+  mac_wait def "paused"
+  close_mac_waits
+  check "both waits close on merge" [ "$(grep -c '^abc success Hosted' "$state/posted")" = 2 ]
+  check "the dropped wait closes" grep -q '^def error Left the queue' "$state/posted"
+  check "no stale waits" test ! -f "$state/wait-abc-ios"
   : >"$state/paused"
   check "not while paused" [ "$(mac_blocked)" = paused ]
   exit "$failures"
@@ -895,11 +922,11 @@ chmod +x "$tmp/bin/pmset" "$tmp/bin/sysctl" "$tmp/bin/xcrun"
 mhome=$LOCAL_CI_HOME/queue-macos
 lost=$(prefix=mac/main/ qc 41 lost src/lib.rs)
 hosted=$(prefix=mac/main/ qc 42 hosted src/lib.rs)
-sleeper=$(prefix=mac/main/ qc 50 sleeper src/lib.rs)
+sleeper=$(prefix=mac/main/ qc 56 sleeper src/lib.rs)
 badsetup=$(prefix=mac/main/ qc 40 badsetup Cargo.lock)
 mdocs=$(prefix=mac/main/ qc 44 docs docs/a.md)
 mfork=$(prefix=mac/main/ qc 45 mfork src/lib.rs)
-for n in 40 41 42 50 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
+for n in 40 41 42 56 44; do echo "$n User false"; done >>"$FAKE/prs.tsv"
 echo "45 User true" >>"$FAKE/prs.tsv"
 printf '%s\n' "completed success runner 0" "completed cancelled none 0" | tee "$FAKE/hosted-$lost" "$FAKE/hosted-$sleeper" "$FAKE/hosted-$badsetup" >"$FAKE/hosted-$mfork"
 printf '%s\n' "completed success runner 0" "completed success runner 0" >"$FAKE/hosted-$hosted"
@@ -907,7 +934,11 @@ imix=$(prefix=mac/main/ qc 46 imix Cargo.lock)
 ired=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 47 ired)
 inoruntime=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 48 inoruntime)
 ipass=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 49 ipass)
-for n in 46 47 48 49; do echo "$n User false"; done >>"$FAKE/prs.tsv"
+onlyui=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 54 onlyui)
+onlyunit=$(at=apps/ios/ci-behavior prefix=mac/main/ qc 55 onlyunit)
+printf '%s\n' "completed success runner 0 ios-unit 100" "queued - none 0 ios-ui 101" >"$FAKE/hosted-$onlyui"
+printf '%s\n' "completed success runner 0 ios-ui 200" "queued - none 0 ios-unit 201" >"$FAKE/hosted-$onlyunit"
+for n in 46 47 48 49 54 55; do echo "$n User false"; done >>"$FAKE/prs.tsv"
 for h in "$imix" "$ired" "$inoruntime" "$ipass"; do
   echo "completed cancelled none 0 ios" >"$FAKE/hosted-$h"
 done
@@ -923,7 +954,9 @@ check "iOS failure cannot turn green" has "$ired" "$I" "failure	Failed in iOS si
 check "missing runtime is no result" has "$inoruntime" "$I" "error	Runner error*"
 check "iOS changes run both parts" has "$ipass" "$I" "success	Passed in *"
 check "only the recorded matching simulator is removed" [ "$(cat "$FAKE/deleted")" = 03000000-1111-2222-3333-000000000001 ]
-check "exactly the queue's parts" [ "$(tr '\n' ' ' <"$FAKE/ios")" = "unit all all all " ]
+check "UI paired with hosted unit" has "$onlyui" "$I" "success	Passed in * with hosted unit 100*"
+check "unit paired with hosted UI" has "$onlyunit" "$I" "success	Passed in * with hosted ui 200*"
+check "exactly the queue's parts" [ "$(tr '\n' ' ' <"$FAKE/ios")" = "unit all all all ui unit " ]
 check "the Mac tests a commit hosted CI had no runner for" has "$lost" "$M" "success	Passed in *"
 check "with what hosted ci/macos runs" [ "$(ran lost)" = "setup lint test-tier-scripts mobile---ffi test-tier-rust " ]
 check "on half the cores" grep -q "^lost test-tier-rust .* threads=5/5/5 " "$FAKE/just.log"

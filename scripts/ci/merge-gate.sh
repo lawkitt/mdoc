@@ -609,6 +609,39 @@ pc_job() { # pc-status-line hosted-verdict hosted-dispatched third-party commit-
   fi
 }
 
+# A hosted win closes a pending status, never supplies a local verdict.
+# A retry can replace even the successful sibling. Require the latest
+# check for that part on this commit to pass, never an older success.
+mac_status() { # context status-json checks-json
+  local desc part id state at url
+  read -r state at url <<<"$(status_of "$1" <<<"$2")"
+  desc=$(jq -r --arg c "$1" 'first(.statuses[]? | select(.context == $c) | .description) // ""' <<<"$2")
+  case "$state $desc" in
+    "pending Waiting for Mac: "*)
+      desc=${desc#Waiting for Mac: }
+      desc=${desc%%;*}
+      if [[ $desc =~ ^(load\ [0-9]+|disk\ ([0-9]+|[?])\ GB\ free)$ ]] ||
+        [[ $desc = "local build in progress" || $desc = "not on AC power" || $desc = paused ]]; then
+        echo "waiting $at ${desc// /_}"
+      else
+        echo "waiting $at unavailable"
+      fi
+      return
+      ;;
+    "success Hosted "*) state=none ;;
+    "success "*" with hosted "*)
+      read -r part id <<<"${desc##* with hosted }"
+      if [[ $1 != "ci/ios (Mac)" || ! $part =~ ^(unit|ui)$ || ! $id =~ ^[1-9][0-9]*$ ]] ||
+        ! jq -e --arg name "ios / ci/ios ($part)" --arg id "$id" '
+        [.check_runs[]? | select(.name == $name)] | max_by(.id)
+        | (.id >= ($id|tonumber)) and .conclusion == "success"' <<<"$3" >/dev/null; then
+        state=none
+      fi
+      ;;
+  esac
+  echo "$state $at $url"
+}
+
 # The Mac's say on desktop or iOS: `<verdict> Mac <url>` when its result
 # finished before any hosted one, or when it is still testing a commit whose
 # hosted tries are used up; else nothing, and hosted_verdict's line stands.
@@ -629,12 +662,26 @@ mac_job() { # mac-status-line hosted-verdict-line now
   esac
 }
 
+# A live heartbeat in the other area supersedes a previous block reason.
+mac_worker() { # area status-line now status-json
+  local other=macos label=desktop state at
+  if [ "$1" = macos ]; then other=ios label=iOS; fi
+  if [[ $2 == none* || $2 == waiting* ]]; then
+    read -r state at _ <<<"$(mac_status "ci/$other (Mac)" "$4" '{}')"
+    if [ "$state" = pending ] && [ $(($3 - at)) -lt $((silent_min * 60)) ]; then
+      echo "waiting $at ${label}_running"
+      return
+    fi
+  fi
+  echo "$2"
+}
+
 # Only the Queue's unassigned Mac workers have a fallback clock. The
 # check-run clock can start before its dependencies finish. Read the jobs
 # once per commit, and keep the normal pending text on a failed lookup.
 mac_progress() { # area status-line now jobs-json
-  local state at left
-  read -r state at _ <<<"$2"
+  local state at left why
+  read -r state at why <<<"$2"
   if [ "$state" = pending ] && [ $(($3 - at)) -lt $((silent_min * 60)) ]; then
     echo Mac_running
     return
@@ -650,6 +697,8 @@ mac_progress() { # area status-line now jobs-json
     echo -
   elif [ "$left" -gt 0 ]; then
     echo "Mac_eligible_in_${left}s"
+  elif [ "$state" = waiting ] && [ $(($3 - at)) -lt $((silent_min * 60)) ]; then
+    echo "Mac:_$why"
   else echo Mac_eligible; fi
 }
 
@@ -1137,7 +1186,7 @@ queue_pass() {
           fi
           macstatus=''
           if [[ $job = macos || $job = ios ]] && [ "$third" = false ]; then
-            macstatus=$(status_of "ci/$job (Mac)" <<<"$status")
+            macstatus=$(mac_status "ci/$job (Mac)" "$status" "$checks")
             mline=$(mac_job "$macstatus" "$line" "$t")
             # Local Xcode uses a newer compiler. Never mask a real hosted
             # iOS failure, even while the aggregate job is still pending.
@@ -1169,6 +1218,7 @@ queue_pass() {
                   read -r _ runid _ <<<"$macrun"
                   if [[ $runid =~ ^[0-9]+$ ]]; then macjobs=$(fetch_run_jobs "$runid") || macjobs='{}'; fi
                 fi
+                macstatus=$(mac_worker "$job" "$macstatus" "$t" "$status")
                 where=$(mac_progress "$job" "$macstatus" "$t" "$macjobs")
               fi
               ;;

@@ -70,6 +70,10 @@ run unit ok 0
 grep -q 'only-testing:mdocTests' "$TRACE"
 if grep -Eq 'mdocUITests|retry-tests' "$TRACE"; then die "unit ran UI or retried"; fi
 grep -qx -- '--no-deps ios-release' "$TRACE"
+run ui ok 0
+grep -q 'only-testing:mdocUITests' "$TRACE"
+if grep -Eq 'only-testing:mdocTests|ios-release' "$TRACE"; then die "UI repeated hosted unit work"; fi
+run ui mdocUITests 1
 run all ok 0 builds
 grep -q '|1|.*only-testing:mdocUITests.*-retry-tests-on-failure' "$TRACE"
 run all mdocUITests 1

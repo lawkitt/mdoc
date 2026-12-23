@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/ci/ci-mac-ios.sh unit | all
+# Usage: scripts/ci/ci-mac-ios.sh unit | ui | all
 # The queue's iOS parts, serially on the Mac. MDOC_XCODE=builds replays
 # Nightly (all, timing on). No status writes here. Exit 75 leaves the
 # decision to hosted CI when this Mac cannot run the requested tests.
@@ -10,8 +10,8 @@ fi
 source "$(dirname "$0")/../lib.sh"
 
 case "${1:-}" in
-  unit | all) ;;
-  *) die "usage: scripts/ci/ci-mac-ios.sh unit | all" ;;
+  unit | ui | all) ;;
+  *) die "usage: scripts/ci/ci-mac-ios.sh unit | ui | all" ;;
 esac
 unset TEST_RUNNER_MDOC_TIMING_TESTS
 case "${MDOC_XCODE:-}" in
@@ -137,8 +137,11 @@ print("mac-ios: %d passed, %d skipped" % (r["passedTests"], r["skippedTests"]))
   fi
 )
 
-part mdocTests
-just --no-deps ios-release
-if [ "$1" = all ]; then
+# Hosted unit owns the unsigned Release build too.
+if [ "$1" != ui ]; then
+  part mdocTests
+  just --no-deps ios-release
+fi
+if [ "$1" != unit ]; then
   part mdocUITests -retry-tests-on-failure -test-iterations 2
 fi

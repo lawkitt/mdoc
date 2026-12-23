@@ -48,21 +48,18 @@ See [CI](../../docs/specs/ci.md) for the merge rules.
 
 ## Mac fallback
 
-- Each unassigned Queue worker becomes eligible after two minutes, or
-  immediately if GitHub drops it without a runner. The gate shows the
-  remaining wait at the last refresh. Eligibility still requires an idle,
-  powered Mac and a trusted change. A desktop pass cannot clear iOS.
-- Heavy `just` steps share a per-user lock across checkouts. The queue
-  runner takes it exclusively. For direct commands use
-  `scripts/dev/mac-build.sh cargo build`. The runner also checks for
-  existing compiler processes. An unwrapped command started later can
-  still compete with it.
-- The Mac tests iOS changes with `scripts/ci/ci-mac-ios.sh all`, or
-  `unit` for a core change without iOS files. Each part gets a disposable
-  simulator on the queue runtime. Run
-  `MDOC_XCODE=builds scripts/ci/ci-mac-ios.sh all` to reproduce Nightly.
-  This command never changes GitHub status. Hosted Nightly and release
-  workflows keep their own verdicts.
+- An idle, powered Mac takes trusted jobs after two minutes without
+  a worker, immediately on unassigned cancellation. It checks existing
+  compilers and locks out heavy builds. Wrap direct commands with
+  `scripts/dev/mac-build.sh cargo build` to respect that lock.
+- Desktop cannot clear iOS. Combining local and hosted iOS requires
+  the same or a newer passing job for that part. Unit includes Release.
+  Reproduce Nightly with `MDOC_XCODE=builds scripts/ci/ci-mac-ios.sh all`.
+- For routine checks on a trusted pushed `mac/` branch, use
+  `scripts/ci/ci-pc.sh lint` (also `rust`, `check-bin`, `scripts`).
+  It uses a separate Windows checkout and publishes no statuses.
+- Nightly samples 25 settled entries per window. Use
+  `scripts/ci/ci-stats.sh --since <UTC-time>` for a rollout.
 
 ## Trying it
 
@@ -76,8 +73,7 @@ See [CI](../../docs/specs/ci.md) for the merge rules.
 
 ## The PC's runners
 
-Two copies of `../queue-runner.sh`, one per job; `queue-runner-setup.ps1`'s
-header names their tasks, homes and output folders.
+See `queue-runner-setup.ps1` for tasks, homes and output folders.
 
 - **Check:** `status.txt` in each output folder has a `heartbeat:` line
   from the last 5 minutes and no `offline:` line; `queue-runner.sh status`
