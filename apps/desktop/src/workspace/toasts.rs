@@ -34,6 +34,12 @@ struct Toast {
     close_focus: FocusHandle,
 }
 
+impl Toast {
+    fn in_use(&self, window: &Window) -> bool {
+        self.hovered || self.undo_focus.is_focused(window) || self.close_focus.is_focused(window)
+    }
+}
+
 #[derive(Default)]
 pub(in crate::workspace) struct Toasts {
     next: u64,
@@ -100,15 +106,24 @@ impl Workspace {
         } else {
             SHOWN
         };
+        let id = repeat.as_ref().map_or(self.toasts.next, |last| last.id);
+        let handle = self.window.window_handle;
         let timeout = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(shown).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
+            // Undo must expire even when the window isn't painting.
+            let _ = cx.update_window(handle, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.toasts
+                        .shown
+                        .retain(|toast| toast.id != id || toast.in_use(window));
+                    cx.notify();
+                });
+            });
         });
         if let Some(last) = repeat {
             last.timeout = timeout;
             return;
         }
-        let id = self.toasts.next;
         self.toasts.next += 1;
         self.toasts.shown.push_back(Toast {
             id,
@@ -180,11 +195,7 @@ impl Workspace {
             if obscured {
                 toast.hovered = false;
             }
-            !toast.timeout.is_ready()
-                || !obscured
-                    && (toast.hovered
-                        || toast.undo_focus.is_focused(window)
-                        || toast.close_focus.is_focused(window))
+            !toast.timeout.is_ready() || !obscured && toast.in_use(window)
         });
         if obscured || self.toasts.shown.is_empty() {
             return None;
