@@ -4,7 +4,9 @@
 use super::*;
 use crate::leaving::{self, ClipboardRefused, InTextCause};
 
-const TEXTS: [(&str, &str); 10] = [
+const TEXTS: [(&str, &str); 11] = [
+    // First, while the table has no other spelling of it.
+    ("Dee met _Ann&nbsp;Lee_ today.", "Dee met _PERSON_1_ today."),
     ("Dee met **Ann Lee** today.", "Dee met **PERSON_1** today."),
     ("Dee met **Ann** Lee today.", "Dee met PERSON_1 today."),
     ("Dee met *Ann* **Lee** today.", "Dee met PERSON_1 today."),
@@ -68,6 +70,37 @@ fn a_known_name_is_replaced_and_taken_back_as_it_was_written() {
             "{text:?}: {reply}"
         );
     }
+}
+
+/// Every name is proposed at once, one inside a wording nothing can replace
+/// too ("LEE" of "*Dee of ANN* LEE"): opened in another window later, the
+/// letter gives no name more, so this one still saves.
+#[test]
+fn a_letter_opened_again_changes_nothing() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let door = (vault.store())
+        .names(&mdoc_vault::Owner::Project(project.clone()))
+        .unwrap();
+    mdoc_pii::names::Names::new_name(door.as_ref(), Category::Person.into(), &["Ann Lee"], None)
+        .unwrap();
+    let text = "Ann Lee paid.\n\n**Dee of Ann**  Lee\n\nSee *Dee of ANN* LEE\\. And";
+    let letter = session(text, "Letter");
+    letter.join_project(vault.clone(), project).unwrap();
+    letter.add_candidates(Vec::new()).unwrap();
+    let id = letter.save_into_vault(vault.clone()).unwrap().id;
+    let (letter, _) = reopened(&vault, &id);
+    letter.replace_all().unwrap();
+    letter.save_into_vault(vault.clone()).unwrap();
+    let (_, other) = reopened(&vault, &id);
+    assert!(
+        (other.mentions.iter()).all(|m| m.state == MentionState::Replaced),
+        "{:?}",
+        other.mentions
+    );
+    letter.undo().unwrap();
+    letter.save_into_vault(vault).unwrap();
 }
 
 /// A lone surname split by bold, which nothing proposes: the refusal names
@@ -203,4 +236,38 @@ fn a_letter_with_two_spellings_of_a_name_moves_and_saves() {
             assert_eq!(again.text.matches(&names[0].0).count(), 2, "{case}");
         }
     }
+}
+
+/// Only a person has forms: a company's shorter wording that another company
+/// holds where the letter goes is no form kept apart, which a save would
+/// refuse to read back.
+#[test]
+fn a_company_s_two_wordings_move_and_save() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = |name: &str, wordings: &[&str]| {
+        let id = vault.create_project(name.into()).unwrap().id;
+        let door = (vault.store())
+            .names(&mdoc_vault::Owner::Project(id.clone()))
+            .unwrap();
+        let company = Category::Organization.into();
+        mdoc_pii::names::Names::new_name(door.as_ref(), company, wordings, None).unwrap();
+        id
+    };
+    let sale = project("Sale", &["Elm Row LLP", "Elm Row"]);
+    let lease = project("Lease", &["Elm Row", "Elm Row Trust"]);
+    let letter = session("Elm Row LLP paid. We told Elm Row so.", "Letter");
+    letter.join_project(vault.clone(), sale).unwrap();
+    letter.add_candidates(Vec::new()).unwrap();
+    letter.replace_all().unwrap();
+    let id = letter.save_into_vault(vault.clone()).unwrap().id;
+    let moved = |allowed| (vault.move_document(id.clone(), Some(lease.clone()), allowed)).unwrap();
+    if let crate::vault::MoveAnswer::Asks { names } = moved(Vec::new()) {
+        moved(names.into_iter().map(|name| name.id).collect());
+    }
+    let (letter, opened) = reopened(&vault, &id);
+    let end = opened.text.len() as u64;
+    let end = TextRange { start: end, end };
+    letter.type_text(end, " More.".into()).unwrap();
+    letter.save_into_vault(vault).unwrap();
 }

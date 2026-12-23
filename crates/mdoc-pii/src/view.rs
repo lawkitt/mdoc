@@ -295,7 +295,7 @@ fn unformatted(text: &str) -> Option<String> {
         return None;
     }
     let joined = unquoted(text);
-    Structure::new(&joined).unformatted(joined != text)
+    Structure::alone(&joined).unformatted(joined != text)
 }
 
 /// Adds `text` to `words` as Markdown reads it: an escaped mark is the mark,
@@ -1573,6 +1573,16 @@ pub(crate) fn invisible(c: char) -> bool {
             | '\u{fe00}'..='\u{fe0f}'
             | '\u{feff}'
     )
+}
+
+/// An [`invisible`] character that is written between two words, not inside
+/// one, as a hyphen or a joiner is.
+pub(crate) fn direction_mark(c: char) -> bool {
+    invisible(c)
+        && !matches!(
+            c,
+            '\u{ad}' | '\u{34f}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+        )
 }
 
 /// The character references in `text`: where each starts, its length and

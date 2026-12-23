@@ -23,6 +23,9 @@ use crate::{
 };
 use std::{borrow::Cow, cell::OnceCell, ops::Range};
 
+/// How many pieces of formatting are looked at beside a name.
+const PIECES: usize = 5;
+
 pub(crate) struct Reading<'s> {
     plain: View,
     /// Over `plain`'s text; `None` where it reads the same.
@@ -55,11 +58,17 @@ pub(crate) enum Part {
 
 impl<'s> Reading<'s> {
     pub fn of(source: &'s str) -> Self {
+        Self::read(source, false)
+    }
+
+    /// `alone`: a wording, without the definitions its text may have.
+    fn read(source: &'s str, alone: bool) -> Self {
         let plain = View::new(source);
         let scan = Scan::of(
             &plain.text,
             &plain.line_break_tags(source),
             &plain.rewritten(source),
+            alone,
         );
         let beside = scan.beside(&plain.text);
         let mut passed: Vec<Range<usize>> = (scan.passed.iter())
@@ -116,6 +125,43 @@ impl<'s> Reading<'s> {
         };
         let range = over.map_or(range.clone(), |view| view.source_range(range));
         self.plain.source_range(range)
+    }
+
+    /// Whether `range` of `part`'s text stands there as whole words. What the
+    /// reading passes over parts two words all the same: "Row LLP[1]",
+    /// "Row LLP\u{200e}and". A lone word is parted by a direction mark alone:
+    /// "Lee" of "Lee\u{ad}way" is no name.
+    pub fn stands(&self, source: &str, part: Part, range: &Range<usize>, lone: bool) -> bool {
+        let view = match part {
+            Part::Plain => Some(&self.plain),
+            Part::Flow => self.flow.as_ref(),
+            Part::Asides => self.beside.as_ref(),
+            Part::Labels => self.labels.as_ref(),
+        };
+        let text = view.map_or("", |view| view.text.as_str());
+        let whole = |text: &str, range: &Range<usize>| {
+            crate::exact_boundary(text, range, &text[range.clone()])
+        };
+        whole(text, range) || {
+            let at = self.source_range(part, range.clone());
+            let direction = |c: Option<char>| !lone || c.is_some_and(view::direction_mark);
+            let (left, right) = self.parted(&at);
+            let left = left && direction(source[..at.start].chars().next_back());
+            let right = right && direction(source[at.end..].chars().next());
+            (left || whole(&text[..range.end], range))
+                && (right || whole(&text[range.start..], &(0..range.len())))
+        }
+    }
+
+    /// Whether something it passes over ends right before `range` of the
+    /// source, and whether something starts right after it.
+    pub fn parted(&self, range: &Range<usize>) -> (bool, bool) {
+        let before = self.passed.partition_point(|p| p.start < range.start);
+        let after = self.passed.partition_point(|p| p.start < range.end);
+        (
+            (self.passed[..before].iter().rev().take(PIECES)).any(|p| p.end == range.start),
+            (self.passed.get(after)).is_some_and(|p| p.start == range.end),
+        )
     }
 
     /// `source` as its web and email addresses are looked for in it, where
@@ -226,7 +272,6 @@ impl<'s> Reading<'s> {
 
     /// `found`, then `found` with ever more of the formatting beside it.
     pub(crate) fn widened(&self, found: &Range<usize>) -> impl Iterator<Item = Range<usize>> {
-        const PIECES: usize = 5;
         let mut starts = vec![found.start];
         while let Some(piece) = (starts.last()).and_then(|at| {
             (starts.len() <= PIECES)
@@ -286,7 +331,7 @@ pub(crate) fn flow(wording: &str) -> Cow<'_, str> {
         return Cow::Borrowed(wording);
     }
     let wording = view::unquoted(wording);
-    let reading = Reading::of(&wording);
+    let reading = Reading::read(&wording, true);
     let text = reading.flow_text();
     Cow::Owned(text.trim().to_string())
 }
@@ -344,8 +389,9 @@ struct Scan {
 
 impl Scan {
     /// `breaks`: the ", " that stand for a `<br>` in `text`; `literal`: what
-    /// stands for a character reference or the like, never syntax.
-    fn of(text: &str, breaks: &[Range<usize>], literal: &[Range<usize>]) -> Self {
+    /// stands for a character reference or the like, never syntax; `alone`:
+    /// its links' definitions are elsewhere.
+    fn of(text: &str, breaks: &[Range<usize>], literal: &[Range<usize>], alone: bool) -> Self {
         let is_literal = |at: usize| {
             let next = literal.partition_point(|r| r.end <= at);
             literal.get(next).is_some_and(|r| r.start <= at)
@@ -459,11 +505,17 @@ impl Scan {
                         !reference.starts_with('[')
                             || reference.starts_with("[^")
                             || reference == "[]"
+                            || alone
                             || (definitions.get_or_init(|| definitions_in(text)))
                                 .contains(&label_key(reference))
                     });
                     scan.pass(at..end.unwrap_or(at + 1), end.is_some());
                     at = end.unwrap_or(at + 1);
+                }
+                // The whole run, so a long one is read once.
+                '=' | '_' => {
+                    spaced = false;
+                    at += run(c);
                 }
                 _ => {
                     spaced = false;
@@ -490,7 +542,7 @@ impl Scan {
             if words.start >= words.end || words.start < last {
                 continue;
             }
-            let inner = Self::of(&text[words.clone()], &[], &[]);
+            let inner = Self::of(&text[words.clone()], &[], &[], false);
             more |= !inner.edits.is_empty();
             edits.push((last..words.start, "\n".to_string()));
             edits.extend(

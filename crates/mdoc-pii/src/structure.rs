@@ -17,6 +17,8 @@ use std::{
 /// The Markdown of one source, read when it is first asked about.
 pub(crate) struct Structure<'s> {
     source: &'s str,
+    /// A wording, whose links' definitions are elsewhere in its text.
+    alone: bool,
     read: OnceCell<Read>,
 }
 
@@ -167,7 +169,16 @@ impl<'s> Structure<'s> {
     pub fn new(source: &'s str) -> Self {
         Self {
             source,
+            alone: false,
             read: OnceCell::new(),
+        }
+    }
+
+    /// A wording by itself: "[Elm][r] Row LLP" holds a link.
+    pub fn alone(source: &'s str) -> Self {
+        Self {
+            alone: true,
+            ..Self::new(source)
         }
     }
 
@@ -176,7 +187,7 @@ impl<'s> Structure<'s> {
     }
 
     fn read(&self) -> &Read {
-        self.read.get_or_init(|| Read::of(self.source))
+        self.read.get_or_init(|| Read::of(self.source, self.alone))
     }
 
     /// Whether plain text can take the place of `range` with everything
@@ -215,8 +226,7 @@ impl<'s> Structure<'s> {
             return false;
         }
         let cut = |r: &Range<usize>| crate::overlaps(r, range) && !holds(range, r);
-        let folds = &part.folds[part.folds.partition_point(|f| f.end <= range.start)..];
-        if folds.first().is_some_and(cut) || folds.iter().any(|f| f.start < range.end && cut(f)) {
+        if touching(&part.folds, range, |fold| fold).any(cut) {
             return false;
         }
         // Inside a tag, a target or an address, or cutting one.
@@ -398,27 +408,26 @@ impl<'s> Structure<'s> {
     /// `range` widened over each piece of formatting it cuts into.
     pub fn around(&self, range: Range<usize>) -> Range<usize> {
         let read = self.read();
-        let Some(part) = read.parts.get(read.part_at(range.start)) else {
-            return range;
-        };
-        let mut pieces: Vec<Range<usize>> = touching(&read.halves, &part.range, |half| &half.at)
-            .filter(|half| half.at.start < half.other.start && half.kind != Kind::Image)
-            .map(|half| half.at.start..half.other.end)
-            .chain(
-                touching(&read.lone, &part.range, |lone| &lone.at)
-                    .filter(|lone| lone.kind == LoneKind::Address)
-                    .map(|lone| lone.at.clone()),
-            )
-            .collect();
-        // Outermost last: one widened over may cut into the one around it.
-        pieces.sort_by_key(|piece| piece.len());
         let mut wide = range;
-        for piece in pieces {
-            if crate::overlaps(&piece, &wide) && !holds(&piece, &wide) {
-                wide = wide.start.min(piece.start)..wide.end.max(piece.end);
+        // One it cuts into has a half in it. One widened over may cut into
+        // the one around that.
+        loop {
+            let halves = touching(&read.halves, &wide, |half| &half.at)
+                .filter(|half| half.kind != Kind::Image)
+                .map(|half| half.at.start.min(half.other.start)..half.at.end.max(half.other.end));
+            let addresses = touching(&read.lone, &wide, |lone| &lone.at)
+                .filter(|lone| lone.kind == LoneKind::Address)
+                .map(|lone| lone.at.clone());
+            let next = (halves.chain(addresses))
+                .filter(|piece| !holds(piece, &wide))
+                .fold(wide.clone(), |wide, piece| {
+                    wide.start.min(piece.start)..wide.end.max(piece.end)
+                });
+            if next == wide {
+                return wide;
             }
+            wide = next;
         }
-        wide
     }
 
     /// The length of the emphasis delimiters at `at` whose emphasis ends
@@ -591,7 +600,7 @@ enum Until {
 }
 
 impl Read {
-    fn of(source: &str) -> Self {
+    fn of(source: &str, alone: bool) -> Self {
         let mut read = Self {
             parts: parts(source),
             ..Self::default()
@@ -599,7 +608,7 @@ impl Read {
         let mut defined = OnceCell::new();
         let parts = std::mem::take(&mut read.parts);
         for part in parts.iter().filter(|part| !part.raw) {
-            Inline::new(source, part, &mut read, &mut defined).read();
+            Inline::new(source, part, &mut read, &mut defined, alone).read();
         }
         read.parts = parts;
         read.runs.sort_by_key(|run| run.at.start);
@@ -900,6 +909,8 @@ struct Inline<'a, 's> {
     out: &'a mut Read,
     /// The links and footnotes the source defines.
     defined: &'a mut OnceCell<HashSet<String>>,
+    /// [`Structure::alone`].
+    alone: bool,
     marks: Vec<Mark>,
     brackets: Vec<Bracket>,
     /// Where each run of backticks stands, by its length, in order.
@@ -918,6 +929,7 @@ impl<'a, 's> Inline<'a, 's> {
         part: &'a Part,
         out: &'a mut Read,
         defined: &'a mut OnceCell<HashSet<String>>,
+        alone: bool,
     ) -> Self {
         let mut ticks: HashMap<usize, Vec<usize>> = HashMap::new();
         let bytes = source.as_bytes();
@@ -936,6 +948,7 @@ impl<'a, 's> Inline<'a, 's> {
             part,
             out,
             defined,
+            alone,
             marks: Vec::new(),
             brackets: Vec::new(),
             ticks,
@@ -1219,14 +1232,14 @@ impl<'a, 's> Inline<'a, 's> {
             return Some((end, LoneKind::Target));
         }
         let defined = self.defined.get_or_init(|| definitions_in(source));
-        if defined.is_empty() {
+        if defined.is_empty() && !self.alone {
             return None;
         }
         if next == Some(&b'[')
             && let Some(end) = end
-            && source[after..end].len() > 2
+            && (self.alone || source[after..end].len() > 2)
         {
-            return (defined.contains(&label_key(&source[after..end])))
+            return (self.alone || defined.contains(&label_key(&source[after..end])))
                 .then_some((end, LoneKind::Label));
         }
         let words = &source[words];

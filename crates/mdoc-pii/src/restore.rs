@@ -676,20 +676,26 @@ impl RestoreMap {
     /// `excused`, as [`unmarked`] counts them, each with its name's
     /// category: where a review proposes them (reader O on #2014, item 3),
     /// formatting at a wording's edge included. One whose formatting holds
-    /// other text too can't be replaced, and is left out. A lone word it
-    /// counts is not proposed: as a find it would make a name of its own.
+    /// other text too can't be replaced: it is left out, and hides none
+    /// inside it ("LEE" of "*Dee of ANN* LEE"), which the next open would
+    /// find once the text around it is replaced. A lone word it counts is
+    /// not proposed: as a find it would make a name of its own.
     pub fn unmarked_places(
         &self,
         text: &str,
         excused: &[Range<usize>],
     ) -> Vec<(Range<usize>, Category)> {
         let reading = Reading::of(text);
-        (self.originals_in(&reading, text, excused).into_iter())
-            .filter(|(range, _)| !bare_token(&text[range.clone()]))
+        let mut found: Vec<_> = (self.wordings_in(&reading, text, excused).into_iter())
             .filter_map(|(range, owner)| {
-                let range = reading.replaceable(text, &range)?;
-                Some((range, self.identities[self.shown[owner]].category))
+                let whole = reading.replaceable(text, &range)?;
+                Some((range, (whole, owner)))
             })
+            .collect();
+        leftmost_longest(&mut found);
+        (found.into_iter())
+            .filter(|(range, _)| !bare_token(&text[range.clone()]))
+            .map(|(_, (range, owner))| (range, self.identities[self.shown[owner]].category))
             .collect()
     }
     fn leftover_places(
@@ -962,7 +968,21 @@ impl RestoreMap {
         text: &str,
         excused: &[Range<usize>],
     ) -> Vec<(Range<usize>, usize)> {
-        let mut patterns = Patterns::default();
+        let mut found = self.wordings_in(reading, text, excused);
+        leftmost_longest(&mut found);
+        found
+    }
+    /// [`Self::originals_in`] before overlaps are settled.
+    fn wordings_in(
+        &self,
+        reading: &Reading,
+        text: &str,
+        excused: &[Range<usize>],
+    ) -> Vec<(Range<usize>, usize)> {
+        let mut patterns = Patterns {
+            whole: true,
+            ..Patterns::default()
+        };
         for (index, identity) in self.identities.iter().enumerate() {
             let raw = matches!(identity.category, Category::Url | Category::Email);
             for original in &identity.originals {
@@ -1000,19 +1020,8 @@ impl RestoreMap {
                 }
             }
         }
-        // Whole words first, then the leftmost and longest of those: a longer
-        // match that is not a whole word must not hide a shorter one that is.
         let mut found = patterns.found_in(reading, text);
         found.retain(|(range, _)| !excused.iter().any(|e| reading.excuses(e, range)));
-        found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
-        let mut last = 0;
-        found.retain(|(range, _)| {
-            let keep = range.start >= last;
-            if keep {
-                last = range.end;
-            }
-            keep
-        });
         found
     }
     /// Alias tokens of `text` written exactly as an identity's current or
@@ -1193,6 +1202,20 @@ struct PartlyCovered<'a> {
     place: Range<usize>,
 }
 
+/// Leaves the leftmost and longest of `found`, whole words all: a longer
+/// match that is not a whole word must not hide a shorter one that is.
+fn leftmost_longest<T>(found: &mut Vec<(Range<usize>, T)>) {
+    found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
+    let mut last = 0;
+    found.retain(|(range, _)| {
+        let keep = range.start >= last;
+        if keep {
+            last = range.end;
+        }
+        keep
+    });
+}
+
 /// What is looked for in a [`Reading`], each with its identity's index.
 #[derive(Default)]
 struct Patterns {
@@ -1201,6 +1224,9 @@ struct Patterns {
     /// Web and email addresses, looked for in the source as written too: a
     /// reading may drop a mark that is their own ("…/page_").
     raw: Vec<(String, usize)>,
+    /// They are whole wordings, which stand beside what the reading passes
+    /// over too ([`Reading::stands`]).
+    whole: bool,
 }
 
 impl Patterns {
@@ -1245,7 +1271,7 @@ impl Patterns {
             found.extend(
                 (matcher.find_overlapping_iter(text))
                     .map(|m| (m.start()..m.end(), self.owners[m.pattern().as_usize()]))
-                    .filter(|(range, _)| super::exact_boundary(text, range, &text[range.clone()]))
+                    .filter(|(range, _)| reading.stands(source, part, range, !self.whole))
                     .map(|(range, owner)| (reading.source_range(part, range), owner))
                     .filter(|(range, _)| source.get(range.clone()).is_some_and(|t| !t.is_empty())),
             );

@@ -1,7 +1,7 @@
 //! Immutable, cancellable candidate discovery; reusable cached matcher.
 use super::{
     exact_boundary, interval_conflict,
-    propagation::{bare_initials, glued, initials_glued, sentence_start},
+    propagation::{bare_initials, glue, glued, initials_glued, sentence_start},
     syntax::{crosses_syntax, plain_text_span, protected_syntax, whole_formatting},
 };
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
@@ -137,10 +137,7 @@ impl DiscoveryInput {
             matcher.find_overlapping_iter(text).filter_map(move |hit| {
                 let pattern = hit.pattern().as_usize() / 3;
                 let at = hit.start()..hit.end();
-                if raw_only[pattern]
-                    || at.is_empty()
-                    || !exact_boundary(text, &at, &text[at.clone()])
-                {
+                if raw_only[pattern] || at.is_empty() || !reading.stands(source, part, &at, false) {
                     return None;
                 }
                 let found = reading.source_range(part, at);
@@ -257,7 +254,12 @@ impl DiscoveryInput {
                 && !self.excluded.contains(&(range.start, range.end))
                 && !inside_kept(range)
                 && exact_boundary(source, range, &self.originals[*index])
-                && (source[range.clone()] == *self.originals[*index] || !glued(source, range))
+                && (source[range.clone()] == *self.originals[*index]
+                    // Emphasis around it is no glue ("_Ann&nbsp;Lee_").
+                    || {
+                        let (glue, parted) = (glue(source, range), reading.parted(range));
+                        (!glue.0 || parted.0) && (!glue.1 || parted.1)
+                    })
                 && (!self.url[*index] || manual(*index) || crate::web::whole(source, range))
                 && (manual(*index) || !shielded(range))
                 && (!crosses_syntax(&protected, &view.markup, source, range)

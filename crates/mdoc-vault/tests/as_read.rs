@@ -6,8 +6,8 @@ mod common;
 use common::Folder;
 use mdoc_pii::{
     Category, Review,
-    names::Names,
-    restore::InTextCause,
+    names::{How, Names},
+    restore::{InTextCause, RestoreMap},
     saved::{SavedApplied, SavedExclusion, SavedReview},
 };
 use mdoc_vault::{Owner, Readiness, Vault, WrittenOut};
@@ -254,6 +254,83 @@ fn a_place_no_alias_can_take_is_named() {
             }),
             "{text:?}"
         );
+    }
+}
+
+/// What reads as nothing beside a name ends it all the same: an invisible
+/// character, as Persian writes between a word and its ending, a source's
+/// number in brackets, a mark of formatting.
+#[test]
+fn a_name_ends_at_what_the_reading_passes_over() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let elm = "Elm Row LLP";
+    for (known, text, written) in [
+        (elm, "Paid by Elm Row LLP\u{200e}and Dee.", elm),
+        (elm, "Paid by Elm Row LLP&zwnj;and Dee.", elm),
+        (elm, "Paid by Dee\u{200d}Elm Row LLP.", elm),
+        ("بانک ملت", "بانک ملت\u{200c}ها", "بانک ملت"),
+        (elm, "Paid by **Elm** Row LLP[1].", "**Elm** Row LLP"),
+        (elm, "Paid by Elm\nRow LLP[1][2].", "Elm\nRow LLP"),
+        (elm, "Paid by [1]Elm\nRow LLP.", "Elm\nRow LLP"),
+        (elm, "Paid by Elm\nRow LLP**1**.", "Elm\nRow LLP"),
+    ] {
+        let project = matter(&vault, Category::Organization, known);
+        let id = letter(&vault, Some(&project), text, &[]);
+        assert!(vault.text_for_ai(&id).is_err(), "{text:?}");
+        assert_eq!(proposed(&vault, &project, text), [written], "{text:?}");
+        let door = vault.names(&Owner::Project(project)).unwrap();
+        let (left, count) = RestoreMap::from_names(door.names()).pseudonymize(text);
+        assert_eq!(count, 1, "{text:?}");
+        assert_eq!(left, text.replace(written, &door.names()[0].alias));
+    }
+    // A letter there does not, written as a character reference too.
+    for text in ["Paid by Elm\nRow LLPs.", "Paid by Elm\nRow LLP&#97;."] {
+        let project = matter(&vault, Category::Organization, elm);
+        assert!(proposed(&vault, &project, text).is_empty(), "{text:?}");
+    }
+}
+
+/// A lone surname ends at a direction mark, but not at a hyphen the reader
+/// doesn't see.
+#[test]
+fn a_surname_ends_at_a_direction_mark() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    for (text, count) in [
+        ("We told Lee\u{200f}Ann so.", 1),
+        ("We told Dee\u{61c}Lee so.", 1),
+        ("The Lee\u{ad}way is wide.", 0),
+    ] {
+        let project = matter(&vault, Category::Person, "Ann Lee");
+        let id = letter(&vault, Some(&project), text, &[]);
+        let ready = match count {
+            0 => Readiness::Ready,
+            _ => Readiness::NamesNotReplaced(count),
+        };
+        assert_eq!(vault.readiness(&id).unwrap(), ready, "{text:?}");
+    }
+}
+
+/// A wording kept from a letter with its link's label reads without it in
+/// another letter's reply, where the label's definition isn't.
+#[test]
+fn a_reply_never_reads_a_link_s_label() {
+    for wordings in [
+        &["Elm Row LLP", "[Elm][r] Row LLP"][..],
+        &["[Elm][r] Row LLP"],
+        &["[Elm][] Row LLP"],
+    ] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let project = matter(&vault, Category::Organization, wordings[0]);
+        let door = vault.names(&Owner::Project(project)).unwrap();
+        for other in &wordings[1..] {
+            let name = door.names()[0].id.clone();
+            door.add_wording(&name, other, How::Found).unwrap();
+        }
+        let reply = RestoreMap::from_names(door.names()).restore_in_place("ORG_1 agreed.");
+        assert_eq!(reply.text, "Elm Row LLP agreed.");
     }
 }
 

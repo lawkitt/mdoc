@@ -137,6 +137,57 @@ fn an_alias_leaves_what_is_around_it_as_it_was() {
     );
 }
 
+/// A wording is read without its formatting, and with each mark that is none.
+#[test]
+fn a_mark_that_is_no_formatting_stays_in_a_wording() {
+    for (written, read) in [
+        // "_" inside a word.
+        ("Elm_Row_LLP", "Elm_Row_LLP"),
+        // One half in a link, the other out of it.
+        ("Elm [*Row](x)* LLP", "Elm *Row* LLP"),
+        // Two runs whose lengths add up to three.
+        ("*Elm**Row LLP*", "Elm**Row LLP"),
+        // An escaped one.
+        ("*Elm\\* Row LLP*", "Elm* Row LLP"),
+    ] {
+        assert_eq!(view::wording(written), read);
+    }
+}
+
+/// Where the text around a value would no longer be what it is, no alias
+/// takes its place, as the parser confirms.
+#[test]
+fn no_alias_stands_where_it_changes_the_text_around_it() {
+    for (text, value) in [
+        // The "**" after a full stop closes nothing; after a letter it would.
+        ("**Elm Row Ltd.**now", "Elm Row Ltd."),
+        // Part of a table whose header is not read as one.
+        (
+            "<b>Elm</b> | Row\n|---|---|\nLLP | a",
+            "Row\n|---|---|\nLLP",
+        ),
+        // One bracket of a link's target, and the end of one in "<...>".
+        ("[a](b(Elm)Row)", "Elm)Row"),
+        ("[a](<Elm> \"Row LLP\")", "Elm> \"Row LLP"),
+    ] {
+        let start = text.find(value).unwrap();
+        let at = start..start + value.len();
+        let hidden = format!("{}X_1{}", &text[..at.start], &text[at.end..]);
+        assert_ne!(
+            around(text, &at, 3).unwrap(),
+            around(&hidden, &(at.start..at.start + 3), 3).unwrap(),
+            "{text:?}: it changes nothing"
+        );
+        assert!(
+            !Structure::new(text).takes(&at, Inside::Own, &[]),
+            "{text:?}"
+        );
+    }
+    // Half a quote's line break: its ">" would be left as text.
+    let text = "> Paid by Elm\n> Row LLP.";
+    assert!(!Structure::new(text).takes(&(10..14), Inside::Own, &[]));
+}
+
 fn elm() -> RestoreMap {
     let name = crate::tests::view("ORG_1", Category::Organization, &["Elm Row LLP"]);
     RestoreMap::from_names(vec![name])
@@ -165,5 +216,25 @@ fn many_names_in_one_block_cost_no_more_each() {
     let started = Instant::now();
     assert_eq!(elm().unmarked_places(&text, &[]).len(), 4_000);
     // Under 0.2 s in a debug build; read again for each, over an hour.
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}
+
+/// Nor does a long run of a mark that is no formatting, nor how far a name's
+/// handles reach in a long paragraph.
+#[test]
+fn a_long_text_is_not_read_again_for_each_of_its_marks() {
+    let started = Instant::now();
+    for text in [
+        "=".repeat(400_000),
+        "a_".repeat(200_000) + &"_".repeat(200_000) + "a",
+    ] {
+        Reading::of(&text);
+    }
+    let text = "Dee **and** ".repeat(20_000);
+    let structure = Structure::new(&text);
+    for at in (0..text.len()).step_by(120) {
+        assert_eq!(structure.around(at..at + 6), at..at + 11);
+    }
+    // Under 1 s in a debug build; before, over a minute.
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
