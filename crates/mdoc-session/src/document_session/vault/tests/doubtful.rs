@@ -1366,25 +1366,30 @@ fn a_name_split_by_bold_or_a_line_break_is_asked_about_whole() {
 /// #1891: where no alias can take the whole name, no half of it is replaced
 /// either, and an answer says why not.
 #[test]
-fn a_name_half_in_other_bold_text_is_left_whole() {
-    let text = "Maya Bennett came. **Her husband, Daniel** Bennett objected.";
-    let session = session(text, "Letter");
-    propose(&session, &["Maya Bennett"]);
-    let view = session.review(ReviewAction::ReplaceAll).unwrap();
-    assert_eq!(view.text, text.replace("Maya Bennett", "PERSON_1"));
-    assert_ne!(view.phase, crate::DocumentPhase::Ready);
-    let mention = starting(&view, "Bennett objected");
-    for same in [true, false] {
-        let answer = session.review(ReviewAction::AnswerDoubt { mention, same });
-        assert!(
-            matches!(
-                &answer,
-                Err(crate::ReviewError::InText { wording, cause: InTextCause::Formatting })
-                    if wording == "Daniel Bennett"
-            ),
-            "same {same}"
-        );
-        assert_eq!(session.snapshot().unwrap().mentions, view.mentions);
+fn a_name_no_alias_can_take_is_left_whole() {
+    for text in [
+        "Maya Bennett came. **Her husband, Daniel** Bennett objected.",
+        "Maya Bennett came.\n\n[See](https://x.invalid \"She wrote about the lease; her husband, \
+         Daniel\nBennett objected.\")",
+    ] {
+        let session = session(text, "Letter");
+        propose(&session, &["Maya Bennett"]);
+        let view = session.review(ReviewAction::ReplaceAll).unwrap();
+        assert_eq!(view.text, text.replace("Maya Bennett", "PERSON_1"));
+        assert_ne!(view.phase, crate::DocumentPhase::Ready);
+        let mention = starting(&view, "Bennett objected");
+        for same in [true, false] {
+            let answer = session.review(ReviewAction::AnswerDoubt { mention, same });
+            assert!(
+                matches!(
+                    &answer,
+                    Err(crate::ReviewError::InText { wording, cause: InTextCause::Formatting })
+                        if wording == "Daniel Bennett"
+                ),
+                "{text:?}, same {same}"
+            );
+            assert_eq!(session.snapshot().unwrap().mentions, view.mentions);
+        }
     }
 }
 
@@ -1414,6 +1419,10 @@ fn no_question_joins_words_of_two_blocks() {
         (link, None),
         (short, None),
         (wrapped, Some("Maya Cole")),
+        // A word the letter writes in lower case too is no first name.
+        ("He said Tomorrow Bennett leaves, and tomorrow came.", None),
+        // Quotes written as `&quot;` start no sentence.
+        ("&quot;Daniel Bennett&quot; left.", Some("Daniel Bennett")),
     ] {
         let mut letters = Letters::new();
         let known = ["Maya Bennett", "Марина Петрова"][usize::from(lines.contains("Петрова"))];

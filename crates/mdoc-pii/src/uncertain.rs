@@ -111,14 +111,14 @@ impl Review {
                 (person && wording.contains(char::is_whitespace)).then(|| (id, wording.clone()))
             }),
         );
-        // One known only as another spelling of a mark taken back is nobody:
-        // the mark undone on "Daniel **Bennett**" leaves "Daniel Bennett"
-        // proposed, which would settle the first place unasked (#1891).
-        let undone: HashSet<u64> = (self.variants().iter())
+        // Another spelling of a mark taken back makes nobody known: the mark
+        // undone on "Daniel **Bennett**" leaves "Daniel Bennett" proposed,
+        // which would settle the first place unasked (#1891).
+        let undone: HashSet<&str> = (self.variants().iter())
             .filter(|v| self.spells_cancelled_mark(v.id))
-            .filter_map(|v| self.own_identity(v.id))
+            .map(|v| v.original.as_ref())
             .collect();
-        names.retain(|(id, _)| !undone.contains(id));
+        names.retain(|(_, wording)| !undone.contains(wording.as_ref()));
         for (id, _) in &mut names {
             *id = self.shown_as(*id);
         }
