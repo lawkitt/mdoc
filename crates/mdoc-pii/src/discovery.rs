@@ -1,6 +1,6 @@
 //! Immutable, cancellable candidate discovery; reusable cached matcher.
 use super::{
-    exact_boundary, interval_conflict,
+    interval_conflict,
     propagation::{bare_initials, glue, glued, initials_glued, sentence_start},
     syntax::{crosses_syntax, plain_text_span, protected_syntax, whole_formatting},
 };
@@ -130,7 +130,18 @@ impl DiscoveryInput {
         });
         // As an exit's check reads the text (#2024), so what it counts is
         // proposed: with formatting, a line break or another space inside.
-        let reading = crate::reading::Reading::of(source);
+        let reading = crate::reading::Reading::with(source, &self.applied);
+        let whole = |index: usize, range: &Range<usize>| {
+            (reading.aliases()).whole(source, range, &self.originals[index])
+        };
+        // Read up to the alias right after it, which is no part of it.
+        let web_whole = |range: &Range<usize>| {
+            let end = match reading.aliases().beside(range).1 {
+                true => range.end,
+                false => source.len(),
+            };
+            crate::web::whole(&source[..end], range)
+        };
         let read = reading.parts().flat_map(|(part, text)| {
             let (reading, matcher, originals) = (&reading, &matcher, &self.originals);
             let raw_only = &self.raw_only;
@@ -201,9 +212,7 @@ impl DiscoveryInput {
                         .is_some_and(|header| amount_header(&header)))
         };
         let url_hit = |index: usize, range: &Range<usize>| {
-            self.url[index]
-                && exact_boundary(source, range, &self.originals[index])
-                && (manual(index) || crate::web::whole(source, range))
+            self.url[index] && whole(index, range) && (manual(index) || web_whole(range))
         };
         // A web address, proposed, kept or replaced, holds what is inside it.
         let mut shields: Vec<Range<usize>> = hits
@@ -253,14 +262,14 @@ impl DiscoveryInput {
                 && !crate::intersects(&self.applied, range)
                 && !self.excluded.contains(&(range.start, range.end))
                 && !inside_kept(range)
-                && exact_boundary(source, range, &self.originals[*index])
+                && whole(*index, range)
                 && (source[range.clone()] == *self.originals[*index]
                     // Emphasis around it is no glue ("_Ann&nbsp;Lee_").
                     || {
                         let (glue, parted) = (glue(source, range), reading.parted(range));
                         (!glue.0 || parted.0) && (!glue.1 || parted.1)
                     })
-                && (!self.url[*index] || manual(*index) || crate::web::whole(source, range))
+                && (!self.url[*index] || manual(*index) || web_whole(range))
                 && (manual(*index) || !shielded(range))
                 && (!crosses_syntax(&protected, &view.markup, source, range)
                     && plain_text_span(&reading.structure, &view.markup, range.clone())

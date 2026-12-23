@@ -16,6 +16,7 @@
 //! in a wording and in a text alike. Only what a find would replace is
 //! checked against the text's structure ([`Reading::replaceable`]).
 use crate::{
+    Aliases,
     restore::InTextCause,
     structure::{Structure, definitions_in, label_key, target_end},
     syntax,
@@ -44,6 +45,8 @@ pub(crate) struct Reading<'s> {
     asides: Vec<Range<usize>>,
     /// The source's grammar, read once a find asks for it.
     protected: OnceCell<Vec<Range<usize>>>,
+    /// Of the source: where its aliases stand.
+    aliases: Aliases,
     pub structure: Structure<'s>,
 }
 
@@ -89,8 +92,22 @@ impl<'s> Reading<'s> {
             passed,
             asides,
             protected: OnceCell::new(),
+            aliases: Aliases::default(),
             structure: Structure::new(source),
         }
+    }
+
+    /// [`Self::of`] a text that holds an alias at each of `aliases`.
+    pub fn with<'a>(source: &'s str, aliases: impl IntoIterator<Item = &'a Range<usize>>) -> Self {
+        Self {
+            aliases: Aliases::at(aliases),
+            ..Self::of(source)
+        }
+    }
+
+    /// Where the source's aliases stand.
+    pub fn aliases(&self) -> &Aliases {
+        &self.aliases
     }
 
     /// Its texts, those that read otherwise than the ones before.
@@ -125,7 +142,7 @@ impl<'s> Reading<'s> {
     /// reading passes over parts two words all the same: "Row LLP[1]",
     /// "Row LLP\u{200e}and". A lone word is parted by a direction mark, or by
     /// any of them written as a reference ("Lee&shy;and"): "Lee" of
-    /// "Lee\u{ad}way" is no name.
+    /// "Lee\u{ad}way" is no name. An alias's edge parts any two.
     pub fn stands(&self, source: &str, part: Part, range: &Range<usize>, lone: bool) -> bool {
         let view = match part {
             Part::Plain => Some(&self.plain),
@@ -134,10 +151,8 @@ impl<'s> Reading<'s> {
             Part::Labels => self.labels.as_ref(),
         };
         let text = view.map_or("", |view| view.text.as_str());
-        let whole = |text: &str, range: &Range<usize>| {
-            crate::exact_boundary(text, range, &text[range.clone()])
-        };
-        whole(text, range) || {
+        let original = &text[range.clone()];
+        crate::exact_boundary(text, range, original) || {
             let at = self.source_range(part, range.clone());
             // All it passes over there: "_Lee_\u{200e}and".
             let wide = self.widened(&at).last().unwrap_or(at.clone());
@@ -146,8 +161,8 @@ impl<'s> Reading<'s> {
             let (left, right) = self.parted(&at);
             let left = left && ends(&source[wide.start..at.start]);
             let right = right && ends(&source[at.end..wide.end]);
-            (left || whole(&text[..range.end], range))
-                && (right || whole(&text[range.start..], &(0..range.len())))
+            let alias = self.aliases.beside(&at);
+            crate::whole_beside(text, range, original, (left || alias.0, right || alias.1))
         }
     }
 

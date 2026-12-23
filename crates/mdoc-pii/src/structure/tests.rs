@@ -203,7 +203,7 @@ fn no_text_stops_the_reading() {
             "| Fee | Term |\n| --- | --- |\n| 100 | late |\n> <Late fee. ORG_1 pays",
         ),
     ] {
-        assert_eq!(elm().unmarked_places(text, &[]).len(), 1, "{text:?}");
+        assert_eq!(elm().unmarked_places(text, &[], &[]).len(), 1, "{text:?}");
         assert_eq!(elm().pseudonymize(text).0, hidden);
     }
 }
@@ -214,7 +214,7 @@ fn many_names_in_one_block_cost_no_more_each() {
     let table = "| Payer | Paid |\n| --- | --- |\n".to_string();
     let text = table + &"| **Elm** Row LLP | paid 100 |\n".repeat(4_000);
     let started = Instant::now();
-    assert_eq!(elm().unmarked_places(&text, &[]).len(), 4_000);
+    assert_eq!(elm().unmarked_places(&text, &[], &[]).len(), 4_000);
     // Under 0.2 s in a debug build; read again for each, over an hour.
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }

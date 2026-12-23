@@ -1,5 +1,5 @@
 //! Manual additions: the span a lawyer's selection would replace.
-use super::{Review, exact_boundary, overlaps};
+use super::{Aliases, Review, overlaps};
 use std::ops::Range;
 
 /// Brackets and quotes that stay when both halves are inside the span.
@@ -87,7 +87,8 @@ impl Review {
             .filter(|r| source[r.clone()].chars().any(char::is_alphanumeric))
             .ok_or("Select identifying text.")?;
         let whole = Self::manual_range(source, range.clone())?;
-        if !exact_boundary(source, &range, &source[range.clone()]) {
+        let aliases = Aliases::at(self.applied().iter().map(|a| &a.range));
+        if !aliases.whole(source, &range, &source[range.clone()]) {
             return Err("Select whole words.".into());
         }
         let range = whole;

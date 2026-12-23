@@ -2,7 +2,7 @@
 //! AI often reshapes placeholders, so generated aliases match leniently; an
 //! alias-shaped token that matches nothing is reported, never guessed.
 use super::{
-    Category, Review,
+    Aliases, Category, Review,
     names::How,
     reading::{self, Part, Reading},
     view::{self, View},
@@ -664,7 +664,7 @@ impl RestoreMap {
         excused: &[Range<usize>],
         replaced: &[Range<usize>],
     ) -> usize {
-        let reading = Reading::of(text);
+        let reading = Reading::with(text, replaced);
         let places = self.leftover_places(&reading, text, excused, replaced);
         self.aliases_of(&places).len()
     }
@@ -686,8 +686,9 @@ impl RestoreMap {
         &self,
         text: &str,
         excused: &[Range<usize>],
+        replaced: &[Range<usize>],
     ) -> Vec<(Range<usize>, Category)> {
-        let reading = Reading::of(text);
+        let reading = Reading::with(text, replaced);
         let mut found: Vec<_> = (self.wordings_in(&reading, text, excused).into_iter())
             .filter_map(|(range, owner)| {
                 let whole = reading.replaceable(text, &range)?;
@@ -845,6 +846,9 @@ impl RestoreMap {
         // written out between them can name anyone: two occurrences put
         // back side by side never count alone.
         let rebuilt = Rebuilt::of(text, marks);
+        let aliases = Aliases::at(marks.replaced.iter().map(|(range, _)| range));
+        let put_back_at =
+            Aliases::at((rebuilt.pieces.iter().filter(|p| p.replaced)).map(|piece| &piece.at));
         // A wording many occurrences stand for is looked up once.
         let mut put_back: HashMap<&str, Vec<&Piece>> = HashMap::new();
         for piece in rebuilt.pieces.iter().filter(|p| p.replaced) {
@@ -866,7 +870,7 @@ impl RestoreMap {
                         let Some(span) = rebuilt.matches(start, wording) else {
                             continue;
                         };
-                        if !super::exact_boundary(&rebuilt.text, &span, wording) {
+                        if !put_back_at.whole(&rebuilt.text, &span, wording) {
                             continue;
                         }
                         let rest: String = (rebuilt.text[span.clone()].char_indices())
@@ -896,7 +900,7 @@ impl RestoreMap {
                         continue;
                     }
                     let span = range.start - prefix.len()..range.end + suffix.len();
-                    if !super::exact_boundary(text, &span, &text[span.clone()]) {
+                    if !aliases.whole(text, &span, &text[span.clone()]) {
                         continue;
                     }
                     let covered = |at: usize| {
@@ -1251,10 +1255,14 @@ impl Patterns {
                 found.extend(
                     (raw.find_overlapping_iter(text))
                         .map(|m| (m.start()..m.end(), self.raw[m.pattern().as_usize()].1))
-                        .filter(|(at, _)| super::exact_boundary(text, at, &text[at.clone()]))
-                        .map(|(at, owner)| match read {
-                            Some(view) if text != source => (view.source_range(at), owner),
-                            _ => (at, owner),
+                        .filter_map(|(at, owner)| {
+                            let found = match read {
+                                Some(view) if text != source => view.source_range(at.clone()),
+                                _ => at.clone(),
+                            };
+                            let beside = reading.aliases().beside(&found);
+                            super::whole_beside(text, &at, &text[at.clone()], beside)
+                                .then_some((found, owner))
                         }),
                 );
             }
@@ -1478,7 +1486,7 @@ pub fn unmarked(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> usize {
         .iter()
         .map(|(range, _)| range.clone())
         .collect();
-    let reading = Reading::of(text);
+    let reading = Reading::with(text, &replaced);
     let places = names.leftover_places(&reading, text, &marks.excused, &replaced);
     let mut aliases = names.aliases_of(&places);
     aliases.extend(names.partly_replaced(&reading, text, marks));
@@ -1535,7 +1543,8 @@ pub enum InTextCause {
 /// one an alias spells, then one around such a mark, then a lone word.
 /// `None` where it counts nothing.
 pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<WrittenOut> {
-    let reading = Reading::of(text);
+    let replaced: Vec<Range<usize>> = (marks.replaced.iter()).map(|(r, _)| r.clone()).collect();
+    let reading = Reading::with(text, &replaced);
     let in_text = |range: &Range<usize>| WrittenOut::InText {
         wording: reading.words(text, range),
         cause: reading.why_in_text(text, range),
@@ -1556,7 +1565,6 @@ pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<
             at: part.alias,
         });
     }
-    let replaced: Vec<Range<usize>> = (marks.replaced.iter()).map(|(r, _)| r.clone()).collect();
     let mut places = names.leftover_places(&reading, text, &marks.excused, &replaced);
     places.sort_by_key(|place| place.range.start);
     let marked = |r: &Range<usize>| marks.excused.iter().any(|e| super::overlaps(e, r));

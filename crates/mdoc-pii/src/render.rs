@@ -283,7 +283,7 @@ impl Review {
             .collect();
         let overlaps =
             |r: &std::ops::Range<usize>| held.iter().any(|h| h.start < r.end && r.start < h.end);
-        let found: Vec<crate::Detection> = (names.unmarked_places(text, &excused))
+        let found: Vec<crate::Detection> = (names.unmarked_places(text, &excused, &replaced))
             .into_iter()
             .filter(|(range, _)| !overlaps(range))
             .map(|(range, category)| crate::Detection {

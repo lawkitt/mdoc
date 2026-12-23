@@ -524,10 +524,11 @@ impl Vault {
             // user let that text leave as written, whatever a reply names
             // since (#1429). A Project counts no Keep.
             let unfiled = document.project.is_none();
+            let aliases = mdoc_pii::Aliases::at(review.applied.iter().map(|a| &a.range));
             known.exempt = (review.exclusions.iter())
                 .filter(|exclusion| exclusion.silent || unfiled)
                 // One an Undo or a move left behind excuses nothing (#2030).
-                .filter(|e| mdoc_pii::view::whole_words_at(&document.markdown, &e.range))
+                .filter(|e| mdoc_pii::view::whole_words_at(&document.markdown, &e.range, &aliases))
                 .map(|exclusion| exclusion.range.clone())
                 .collect();
             // How its names show in the table now (Decision 54).

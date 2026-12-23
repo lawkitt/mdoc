@@ -406,6 +406,43 @@ fn exact_boundary(source: &str, range: &Range<usize>, original: &str) -> bool {
     // card to its head too (#495).
     (!left && !right) || mrz::number_at(source, range)
 }
+/// Where aliases stand in a text. An alias took whole words, so a word that
+/// touches it ends there, whatever the two would spell: "Elm Row LLP" of
+/// "Elm Row LLPPERSON_1", where the alias took the "*" of "*Ann* Lee" too.
+#[derive(Clone, Debug, Default)]
+pub struct Aliases {
+    starts: HashSet<usize>,
+    ends: HashSet<usize>,
+}
+impl Aliases {
+    pub fn at<'a>(ranges: impl IntoIterator<Item = &'a Range<usize>>) -> Self {
+        let mut aliases = Self::default();
+        for range in ranges {
+            aliases.starts.insert(range.start);
+            aliases.ends.insert(range.end);
+        }
+        aliases
+    }
+    /// Whether one ends right before `range`, and one starts right after it.
+    pub(crate) fn beside(&self, range: &Range<usize>) -> (bool, bool) {
+        (
+            self.ends.contains(&range.start),
+            self.starts.contains(&range.end),
+        )
+    }
+    /// [`exact_boundary`], an alias's edge ending a word too.
+    pub(crate) fn whole(&self, source: &str, range: &Range<usize>, original: &str) -> bool {
+        whole_beside(source, range, original, self.beside(range))
+    }
+}
+/// [`exact_boundary`], each side of `ended` ending a word whatever stands
+/// there.
+fn whole_beside(source: &str, range: &Range<usize>, original: &str, ended: (bool, bool)) -> bool {
+    let whole = |text: &str, at: &Range<usize>| exact_boundary(text, at, original);
+    whole(source, range)
+        || (ended.0 || whole(&source[..range.end], range))
+            && (ended.1 || whole(&source[range.start..], &(0..range.len())))
+}
 /// Whether the text right after `range` would run on from an alias there:
 /// before a "1", "ORG_1" reads as "ORG_11", another name, and before an "s"
 /// a custom "Buyer" as "Buyers". A passport's zone glues them, and a reply

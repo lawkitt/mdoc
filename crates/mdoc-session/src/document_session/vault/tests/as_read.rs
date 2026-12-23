@@ -153,6 +153,77 @@ fn a_replace_proposes_what_it_let_an_alias_stand_for() {
     }
 }
 
+/// Replacing a name takes the formatting that ended the word before it. That
+/// word still ends there: its name stays proposed and the letter waits.
+#[test]
+fn a_name_right_before_an_alias_stays_proposed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let door = (vault.store())
+        .names(&mdoc_vault::Owner::Project(project.clone()))
+        .unwrap();
+    for (category, words) in [
+        (Category::Person, "Ann Lee"),
+        (Category::Person, "Bob Penrow"),
+        (Category::Organization, "Elm Row LLP"),
+        (Category::Email, "bob@elm.invalid"),
+        (Category::Url, "https://elm.invalid/doc"),
+        (Category::Phone, "(4999) 555-015"),
+    ] {
+        mdoc_pii::names::Names::new_name(door.as_ref(), category.into(), &[words], None).unwrap();
+    }
+    for (left, taken) in [
+        ("Elm Row LLP", "*Ann* Lee"),
+        ("Elm Row LLP", "[Ann](https://x.invalid) Lee"),
+        ("Elm Row LLP", "(4999) 555-015"),
+        ("Bob Penrow", "**Ann** Lee"),
+        ("bob@elm.invalid", "*Ann* Lee"),
+        ("https://elm.invalid/doc", "<b>Ann</b> Lee"),
+    ] {
+        let text = format!("So {left}{taken} paid.");
+        for not_a_name in [false, true] {
+            let letter = session(&text, "Letter");
+            (letter.join_project(vault.clone(), project.clone())).unwrap();
+            letter.add_candidates(Vec::new()).unwrap();
+            let replaced = letter.replace(at(&text, taken, 0), Scope::This).unwrap();
+            let still = |snapshot: &ReviewSnapshot| -> Vec<String> {
+                (snapshot.mentions.iter())
+                    .filter(|m| m.state == MentionState::Proposed)
+                    .map(|m| m.original.clone())
+                    .collect()
+            };
+            assert_eq!(still(&replaced), [left], "{}", replaced.text);
+            let id = letter.save_into_vault(vault.clone()).unwrap().id;
+            assert!(vault.text_for_ai(id.clone()).is_err(), "{}", replaced.text);
+            assert_eq!(still(&reopened(&vault, &id).1), [left], "{text:?}");
+            if not_a_name {
+                // Said to be no name, it may leave as written.
+                let mention = (letter.snapshot().unwrap().mentions.iter())
+                    .find(|m| m.state == MentionState::Proposed)
+                    .unwrap()
+                    .id;
+                let scope = Scope::This;
+                (letter.review(ReviewAction::NotAName { mention, scope })).unwrap();
+            } else {
+                // Its own alias would run on, so it waits for a space.
+                let refused = letter.replace_all().unwrap();
+                assert_eq!(refused.text, replaced.text);
+                let why = refused.refused.unwrap();
+                assert!(why.ends_with("Put a space after it."), "{why}");
+                let end = (3 + left.len()) as u64;
+                let gap = TextRange { start: end, end };
+                letter.type_text(gap, " ".into()).unwrap();
+                letter.add_candidates(Vec::new()).unwrap();
+                assert_eq!(letter.replace_all().unwrap().proposed, 0, "{text:?}");
+            }
+            letter.save_into_vault(vault.clone()).unwrap();
+            let sent = vault.text_for_ai(id).unwrap();
+            assert_eq!(sent.contains(left), not_a_name, "{sent}");
+        }
+    }
+}
+
 /// A Replace all with nothing to replace looks for nothing: a letter that
 /// waits for its scan shows no names another has taught its Project since.
 #[test]

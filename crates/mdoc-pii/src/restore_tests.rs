@@ -1342,7 +1342,7 @@ fn a_known_name_is_found_however_its_characters_are_written() {
         let name = crate::tests::view("N_1", category, &[known]);
         let map = RestoreMap::from_names(vec![name]);
         assert_eq!(map.known_names(text), found, "{known:?} in {text:?}");
-        assert_eq!(map.unmarked_places(text, &[]).len(), found, "{text:?}");
+        assert_eq!(map.unmarked_places(text, &[], &[]).len(), found, "{text:?}");
     }
 }
 
@@ -1369,4 +1369,49 @@ fn the_clipboard_writes_no_alias_that_runs_on() {
         let left = usize::from(text == hidden);
         assert_eq!(unmarked(&replaced, &map, &marks), left, "{text:?}");
     }
+}
+
+/// An alias's edge ends the word beside it, on either side and whatever kind
+/// of name stands there: the "*" that ended "LLP" went with "*Ann* Lee".
+#[test]
+fn a_name_right_beside_an_alias_is_counted() {
+    let view = crate::tests::view;
+    let map = RestoreMap::from_names(vec![
+        view("ORG_1", Category::Organization, &["Elm Row LLP"]),
+        view("ORG_2", Category::Organization, &["Вяз"]),
+        view("PERSON_1", Category::Person, &["Ann Lee"]),
+        view("PERSON_2", Category::Person, &["Bob Penrow"]),
+        view("EMAIL_1", Category::Email, &["bob@elm.invalid"]),
+        view(
+            "ADDRESS_1",
+            Category::Address,
+            &["12 Harbour Street, Leeds"],
+        ),
+    ]);
+    for (text, original, left) in [
+        ("Elm Row LLPPERSON_1 paid.", "*Ann* Lee", 1),
+        ("ELM ROW LLPPERSON_1 paid.", "*Ann* Lee", 1),
+        ("PERSON_1Вяз paid.", "Ann *Lee*", 1),
+        ("Ms PenrowPERSON_1 paid.", "*Ann* Lee", 1),
+        ("Write bob@elm.invalidPERSON_1.", "*Ann* Lee", 1),
+        // Only where it touches the alias.
+        ("Elm Row LLPs met PERSON_1.", "Ann Lee", 0),
+        ("Вязы PERSON_1 paid.", "Ann Lee", 0),
+    ] {
+        let at = text.find("PERSON_1").unwrap();
+        let marks = Marks {
+            replaced: vec![(at..at + "PERSON_1".len(), original)],
+            excused: Vec::new(),
+        };
+        assert_eq!(unmarked(text, &map, &marks), left, "{text:?}");
+    }
+    // One replaced in part, the rest of it right beside another alias.
+    let text = "12 Harbour Street, ADDRESS_2PERSON_1 paid.";
+    let (address, person) = (text.find("ADDRESS_2"), text.find("PERSON_1"));
+    let (address, person) = (address.unwrap(), person.unwrap());
+    let marks = Marks {
+        replaced: vec![(address..person, "Leeds"), (person..person + 8, "Ann Lee")],
+        excused: Vec::new(),
+    };
+    assert_eq!(unmarked(text, &map, &marks), 1);
 }

@@ -265,10 +265,10 @@ pub fn same_wording(a: &str, b: &str) -> bool {
 /// Whether `range` still stands in `source` as whole words: a mark an Undo,
 /// an edit or a move left behind may not (#2030). Which words they were is
 /// checked when a review is saved, as a saved mark holds none.
-pub fn whole_words_at(source: &str, range: &Range<usize>) -> bool {
+pub fn whole_words_at(source: &str, range: &Range<usize>, aliases: &crate::Aliases) -> bool {
     source
         .get(range.clone())
-        .is_some_and(|text| !text.is_empty() && crate::exact_boundary(source, range, text))
+        .is_some_and(|text| !text.is_empty() && aliases.whole(source, range, text))
 }
 
 /// `text`, a wording, without a quote's marks at its wrapped lines' starts:
