@@ -231,6 +231,8 @@ pub struct Review {
     /// The identity here of the name each merged identity shows as, as the
     /// door's table links them: its mentions are that one's (#1438).
     roots: BTreeMap<u64, u64>,
+    /// Its text, read for its questions.
+    kept: uncertain::Kept,
 }
 
 /// A review's door: a table of its own until its document's owner gives

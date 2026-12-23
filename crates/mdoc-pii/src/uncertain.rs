@@ -13,13 +13,14 @@
 
 use super::{
     Category, Review, Variant,
-    propagation::{Around, People, name_around, parse_form},
+    propagation::{Around, People, TextRead, name_around, parse_form},
     reading::Reading,
     restore::InTextCause,
 };
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
+    sync::{Arc, Mutex},
 };
 
 /// A pending mention that may be a known person or someone else.
@@ -37,6 +38,34 @@ pub struct UncertainMention {
     pub words: String,
     /// The sentence it stands in, to show for the decision.
     pub sentence: Range<usize>,
+}
+
+/// The text as it was last read for its questions, which a frame of the
+/// desktop asks for up to seven times. It holds the text it read and is
+/// used for that text alone, so no edit, Undo or change from elsewhere has
+/// to drop it. A copy of the review reads its own.
+#[derive(Default)]
+pub(crate) struct Kept(Mutex<Option<(Arc<str>, TextRead)>>);
+
+impl Kept {
+    fn read<R>(&self, source: &Arc<str>, ask: impl FnOnce(&TextRead) -> R) -> R {
+        let mut kept = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // The same text is told by its pointer; another is compared.
+        let (_, read) = match kept.take().filter(|(text, _)| text == source) {
+            Some(same) => kept.insert(same),
+            None => kept.insert((source.clone(), TextRead::of(source))),
+        };
+        ask(read)
+    }
+}
+
+impl Clone for Kept {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 impl Review {
@@ -156,26 +185,28 @@ impl Review {
             })
             .collect();
         let longer = |range: &Range<usize>| self.written_longer(range);
-        let around = Around::new(&self.source, people, covered, &longer);
-        lone.into_iter()
-            .filter_map(|c| {
-                let identity = (self.occurrence_identity(c.variant, &c.range))
-                    .filter(|id| form(c.variant) || known.contains(id))?;
-                let known = !form(c.variant);
-                let anothers = |word: &Range<usize>| {
-                    (whose.get(&(word.start, word.end))).is_some_and(|other| *other != identity)
-                };
-                let (name, words) = name_around(&around, &c.range, known, anothers)?;
-                Some(UncertainMention {
-                    range: c.range.clone(),
-                    variant: c.variant,
-                    identity,
-                    sentence: sentence(&self.source, &name),
-                    name,
-                    words,
+        self.kept.read(&self.source, |read| {
+            let around = Around::new(&self.source, read, people, covered, &longer);
+            lone.into_iter()
+                .filter_map(|c| {
+                    let identity = (self.occurrence_identity(c.variant, &c.range))
+                        .filter(|id| form(c.variant) || known.contains(id))?;
+                    let known = !form(c.variant);
+                    let anothers = |word: &Range<usize>| {
+                        (whose.get(&(word.start, word.end))).is_some_and(|other| *other != identity)
+                    };
+                    let (name, words) = name_around(&around, &c.range, known, anothers)?;
+                    Some(UncertainMention {
+                        range: c.range.clone(),
+                        variant: c.variant,
+                        identity,
+                        sentence: sentence(&self.source, &name),
+                        name,
+                        words,
+                    })
                 })
-            })
-            .collect()
+                .collect()
+        })
     }
     /// Whether `variant` is a form of a full name its own name holds: a
     /// person's, whatever category another letter gave them.

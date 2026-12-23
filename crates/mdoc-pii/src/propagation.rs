@@ -1933,7 +1933,7 @@ pub(crate) fn name_around(
     known: bool,
     anothers: impl Fn(&Range<usize>) -> bool,
 ) -> Option<(Range<usize>, String)> {
-    (around.reading.places(around.source, range))
+    (around.read.reading.places(around.source, range))
         .find_map(|place| name_around_in(around, place, known, &anothers))
 }
 
@@ -1942,8 +1942,7 @@ pub(crate) fn name_around(
 fn name_around_in(
     &Around {
         source,
-        ref reading,
-        ref words,
+        read: TextRead { reading, words },
         ref people,
         ref covered,
         applied_on,
@@ -2033,12 +2032,32 @@ fn name_around_in(
     Some((whole, text[pair].to_string()))
 }
 
+/// What the text alone says to [`name_around`], whoever is known.
+pub(crate) struct TextRead {
+    reading: Reading<'static>,
+    /// Its words, as written.
+    words: HashSet<Box<str>>,
+}
+
+impl TextRead {
+    pub fn of(source: &str) -> Self {
+        let mut words = HashSet::new();
+        for word in TOKEN.find_iter(source) {
+            if !words.contains(word.as_str()) {
+                words.insert(Box::from(word.as_str()));
+            }
+        }
+        Self {
+            reading: Reading::owned(source),
+            words,
+        }
+    }
+}
+
 /// What [`name_around`] reads of a document, once for all its questions.
 pub(crate) struct Around<'a> {
     source: &'a str,
-    reading: Reading<'a>,
-    /// Its words, as written.
-    words: HashSet<&'a str>,
+    read: &'a TextRead,
     people: People,
     covered: Vec<Range<usize>>,
     /// How much longer than its text a range was before its names were
@@ -2049,14 +2068,14 @@ pub(crate) struct Around<'a> {
 impl<'a> Around<'a> {
     pub fn new(
         source: &'a str,
+        read: &'a TextRead,
         people: People,
         covered: Vec<Range<usize>>,
         applied_on: &'a dyn Fn(&Range<usize>) -> Option<isize>,
     ) -> Self {
         Self {
             source,
-            reading: Reading::of(source),
-            words: TOKEN.find_iter(source).map(|t| t.as_str()).collect(),
+            read,
             people,
             covered,
             applied_on,

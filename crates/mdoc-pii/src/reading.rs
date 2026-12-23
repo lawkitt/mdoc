@@ -61,6 +61,15 @@ pub(crate) enum Part {
 
 impl<'s> Reading<'s> {
     pub fn of(source: &'s str) -> Self {
+        Self::over(source, Structure::new(source))
+    }
+
+    /// [`Self::of`] a text it holds itself, to be kept.
+    pub fn owned(source: &str) -> Reading<'static> {
+        Reading::over(source, Structure::new(source.to_owned()))
+    }
+
+    fn over(source: &str, structure: Structure<'s>) -> Self {
         let plain = View::new(source);
         let scan = Scan::of(
             &plain.text,
@@ -93,7 +102,7 @@ impl<'s> Reading<'s> {
             asides,
             protected: OnceCell::new(),
             aliases: Aliases::default(),
-            structure: Structure::new(source),
+            structure,
         }
     }
 
@@ -216,7 +225,7 @@ impl<'s> Reading<'s> {
         [
             of(Part::Flow, &self.flow).or(Some(plain)),
             of(Part::Asides, &self.beside).filter(|_| formatted),
-            (formatted || self.plain.text != source).then_some((None, source)),
+            (formatted || !self.plain.is_source()).then_some((None, source)),
         ]
         .into_iter()
         .flatten()

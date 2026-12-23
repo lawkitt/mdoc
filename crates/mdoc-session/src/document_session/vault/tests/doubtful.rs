@@ -1585,3 +1585,50 @@ fn an_answer_over_somebody_s_alias_says_why_not() {
         assert_eq!(session.snapshot().unwrap().mentions, view.mentions);
     }
 }
+
+/// The text is read once for its questions and kept: each change of it, here
+/// or from another letter, is asked about as it stands, never as it was.
+#[test]
+fn a_question_is_of_the_text_as_it_stands() {
+    let mut letters = Letters::new();
+    let first = "Maya Bennett came. Her husband, Daniel **Bennett** objected.";
+    letters.write("A", first);
+    letters.write("B", "Maya Bennett called.");
+    letters.play("A", "scan Maya Bennett").unwrap();
+    letters.play("B", "scan Maya Bennett").unwrap();
+    let stands = |letters: &Letters, maya: &str, name: &str| {
+        let view = letters.open["A"].snapshot().unwrap();
+        let formatted = name.replace(" Bennett", " **Bennett**");
+        assert_eq!(
+            view.text,
+            format!("{maya} came. Her husband, {formatted} objected.")
+        );
+        let names: Vec<_> = (asked(letters, "A").into_iter().map(|(name, _)| name)).collect();
+        assert_eq!(names, [name], "{}", view.text);
+    };
+    let replace = |letters: &Letters, was: &str, by: &str| {
+        let session = &letters.open["A"];
+        let start = session.snapshot().unwrap().text.find(was).unwrap() as u64;
+        let end = start + was.len() as u64;
+        (session.type_text(TextRange { start, end }, by.into())).unwrap();
+        session.end_typing();
+    };
+    stands(&letters, "Maya Bennett", "Daniel Bennett");
+    // As long as before, so every place stays where it was.
+    replace(&letters, "Daniel", "Robert");
+    stands(&letters, "Maya Bennett", "Robert Bennett");
+    letters.play("A", "undo").unwrap();
+    stands(&letters, "Maya Bennett", "Daniel Bennett");
+    letters.play("A", "redo").unwrap();
+    stands(&letters, "Maya Bennett", "Robert Bennett");
+    letters.play("A", "all").unwrap();
+    stands(&letters, "PERSON_1", "Robert Bennett");
+    letters.play("B", "all").unwrap();
+    let rename = "list-rename Maya Bennett|THE-FIRST-CLAIMANT";
+    letters.play("B", rename).unwrap();
+    stands(&letters, "THE-FIRST-CLAIMANT", "Robert Bennett");
+    replace(&letters, "Robert", "Li");
+    stands(&letters, "THE-FIRST-CLAIMANT", "Li Bennett");
+    letters.play("A", "undo").unwrap();
+    stands(&letters, "THE-FIRST-CLAIMANT", "Robert Bennett");
+}

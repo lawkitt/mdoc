@@ -1189,6 +1189,7 @@ impl SavedReview {
             awaiting_discovery,
             scanned: Default::default(),
             roots: Default::default(),
+            kept: Default::default(),
         };
         review.set_names(door);
         review.sync_identity_variants();

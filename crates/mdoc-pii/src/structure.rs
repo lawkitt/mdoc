@@ -8,6 +8,7 @@
 //! guessed at. `structure/tests.rs` holds it against a real parser.
 use crate::{syntax, view};
 use std::{
+    borrow::Cow,
     cell::OnceCell,
     collections::{HashMap, HashSet},
     ops::Range,
@@ -16,7 +17,7 @@ use std::{
 
 /// The Markdown of one source, read when it is first asked about.
 pub(crate) struct Structure<'s> {
-    source: &'s str,
+    source: Cow<'s, str>,
     read: OnceCell<Read>,
 }
 
@@ -164,19 +165,19 @@ pub(crate) enum Inside {
 }
 
 impl<'s> Structure<'s> {
-    pub fn new(source: &'s str) -> Self {
+    pub fn new(source: impl Into<Cow<'s, str>>) -> Self {
         Self {
-            source,
+            source: source.into(),
             read: OnceCell::new(),
         }
     }
 
-    pub fn source(&self) -> &'s str {
-        self.source
+    pub fn source(&self) -> &str {
+        &self.source
     }
 
     fn read(&self) -> &Read {
-        self.read.get_or_init(|| Read::of(self.source))
+        self.read.get_or_init(|| Read::of(&self.source))
     }
 
     /// Whether plain text can take the place of `range` with everything
@@ -189,7 +190,7 @@ impl<'s> Structure<'s> {
         inside: Inside,
         joins: &[view::InlineMarkup],
     ) -> bool {
-        let (source, read) = (self.source, self.read());
+        let (source, read) = (self.source(), self.read());
         let value = &source[range.clone()];
         let slashes = |text: &str| text.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1;
         // The value's first character would be escaped, or the one after it
@@ -474,7 +475,7 @@ impl<'s> Structure<'s> {
     /// some or is `changed` already: marks, tags and targets go, an escape is
     /// its character.
     pub fn unformatted(&self, changed: bool) -> Option<String> {
-        let (source, read) = (self.source, self.read());
+        let (source, read) = (self.source(), self.read());
         let [part] = read.parts.as_slice() else {
             return None;
         };
