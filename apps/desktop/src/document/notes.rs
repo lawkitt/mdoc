@@ -136,8 +136,7 @@ impl DocumentView {
         let text = self.notes.text.clone();
         let scroll = self.notes.scroll.clone();
         let editor = cx.new(|cx| {
-            let mut editor =
-                super::new_editor(window, cx).with_placeholder_fn(|| t(text::EMPTY_HINT));
+            let mut editor = super::new_editor(window, cx);
             editor.set_plain_text(true);
             editor.set_autoscroll(scroll);
             editor.set_text(text, cx);
@@ -230,7 +229,20 @@ impl DocumentView {
                     .flex_col()
                     .gap_2()
                     .child(
-                        muted(t(text::NOTES_PRIVATE))
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .px_2()
+                            .flex_shrink_0()
+                            .child(
+                                gpui::svg()
+                                    .data(ui::Icon::Lock.data())
+                                    .size(px(ui::tokens::ICON))
+                                    .flex_shrink_0()
+                                    .text_color(p.header_muted),
+                            )
+                            .child(muted(t(text::NOTES_PRIVATE)).flex_1().min_w_0())
                             .when(cfg!(test), |v| v.debug_selector(|| "notes-private".into())),
                     )
                     .child(
@@ -241,15 +253,25 @@ impl DocumentView {
                             .when(cfg!(test), |v| v.debug_selector(|| "notes-box".into()))
                             .key_context("NotesBox")
                             .flex_1()
-                            .min_h(px(120.))
+                            .min_h_0()
+                            .relative()
                             .overflow_y_scroll()
                             .track_scroll(&self.notes.scroll)
                             .px_2()
                             .py_1()
                             .rounded(px(crate::ui::tokens::RADIUS_ROW))
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(p.bg)
+                            // The shared editor paints its placeholder at half opacity.
+                            .when(self.notes.text.is_empty(), |v| {
+                                v.child(
+                                    div()
+                                        .absolute()
+                                        .top_1()
+                                        .left_2()
+                                        .right_2()
+                                        .text_color(p.header_muted)
+                                        .child(t(text::EMPTY_HINT)),
+                                )
+                            })
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                             .cursor_text()
                             .on_click(move |_, window, cx| window.focus(&focus, cx))

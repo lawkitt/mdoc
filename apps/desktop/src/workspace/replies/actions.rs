@@ -1,6 +1,6 @@
 //! Saved replies' actions: saving a reply from its box or Paste AI Reply,
 //! showing, refreshing, copying, promoting and deleting it on the Reply page.
-use crate::workspace::replies::{ReplyPage, ReplySave, reply_detail, text, unrestored};
+use crate::workspace::replies::{ReplyPage, ReplySave, text, unrestored};
 use crate::workspace::{
     Workspace,
     saving::autosave::Write,
@@ -790,12 +790,13 @@ impl Workspace {
             };
             let rows: Vec<_> = (replies.into_iter())
                 .map(|reply| SavedReplyRow {
-                    detail: reply_detail(
-                        &reply.owner,
-                        reply.source_app.as_deref(),
-                        reply.created,
-                        &titles,
-                    ),
+                    document_title: match &reply.owner {
+                        ReplyOwner::Document(id) => titles.get(id).cloned(),
+                        ReplyOwner::Project(_) => None,
+                    },
+                    owner: reply.owner,
+                    source_app: reply.source_app,
+                    created: reply.created,
                     id: reply.id,
                     title: reply.title,
                 })

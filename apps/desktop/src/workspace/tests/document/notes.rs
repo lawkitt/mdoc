@@ -69,9 +69,9 @@ fn notes_save_reload_and_never_leave_for_an_ai(cx: &mut TestAppContext) {
         NOTES
     );
 
-    // Never in what leaves for an AI: Share's Copy for AI.
+    // Never in what leaves for an AI: the header's Copy for AI.
     click_toolbar(cx, "inspector-share");
-    click_toolbar(cx, "share-copy-for-ai");
+    click_toolbar(cx, "primary-share");
     let clipboard = cx
         .read_from_clipboard()
         .and_then(|item| item.text())

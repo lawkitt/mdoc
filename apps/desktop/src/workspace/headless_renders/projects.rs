@@ -1,4 +1,4 @@
-//! Projects: the Open Project list, the Share tab, the ⋯ menu, the move
+//! Projects: the Open Project list, the Replies tab, the ⋯ menu, the move
 //! menu they open and Ask's Unfiled card with no Project, one and a shared
 //! one, a move into a Project with its toast,
 //! the Project page's three segments and its ⋯ menu,
@@ -183,8 +183,8 @@ fn live_mentions(state: &Value) -> Result<()> {
     )
 }
 
-/// The Unfiled fixture document's Share tab, ⋯ menu, the move menu they
-/// open and Ask's Unfiled card, with no Project (the window's copy only,
+/// The Unfiled fixture document's Replies tab, ⋯ menu, the move menu under ⋯ and
+/// Ask's Unfiled card, with no Project (the window's copy only,
 /// put back after), with `project` and with it shared (#1312). The Project
 /// menu's Move to Project… opens the same menu under ⋯. "AI connector
 /// (preview)" is on throughout, for Ask, and off again after.
@@ -208,15 +208,8 @@ fn move_menus(d: &mut Driver, project: &str) -> Result<()> {
         })?;
         d.capture(name)
     };
-    let menu = |d: &mut Driver, name: &str, under_more: bool| -> Result<()> {
-        d.change(|w, window, cx| {
-            if under_more {
-                w.open_move_menu_under_more(tab, window, cx);
-            } else {
-                let at = view.read(cx).share_move_bounds.get().bottom_left();
-                w.open_move_menu(tab, at, window, cx);
-            }
-        })?;
+    let menu = |d: &mut Driver, name: &str| -> Result<()> {
+        d.change(|w, window, cx| w.open_move_menu_under_more(tab, window, cx))?;
         d.capture(name)?;
         d.change(|w, window, cx| w.close_document_menu(window, cx))
     };
@@ -237,7 +230,7 @@ fn move_menus(d: &mut Driver, project: &str) -> Result<()> {
         kept
     })?;
     share(d, "share-project-none")?;
-    menu(d, "more-move-menu-none", true)?;
+    menu(d, "more-move-menu-none")?;
     ask(d, "ask-unfiled-none")?;
     d.change(|w, _, cx| {
         w.projects.finish_load(kept);
@@ -245,19 +238,18 @@ fn move_menus(d: &mut Driver, project: &str) -> Result<()> {
     })?;
     // One Project.
     share(d, "share-project-one")?;
-    menu(d, "share-move-menu", false)?;
     d.change(|w, window, cx| {
         let b = view.read(cx).more_bounds.get();
         w.toggle_tab_menu(tab, gpui::point(b.right(), b.bottom()), window, cx);
     })?;
     d.capture("more-menu-move")?;
     d.change(|w, window, cx| w.close_object_menu(true, window, cx))?;
-    menu(d, "more-move-menu", true)?;
+    menu(d, "more-move-menu")?;
     ask(d, "ask-unfiled-one")?;
     // The Project shared with AI apps.
     d.change(|w, _, cx| w.share_with_ai(project, cx))?;
     share(d, "share-project-shared")?;
-    menu(d, "share-move-menu-shared", false)?;
+    menu(d, "more-move-menu-shared")?;
     ask(d, "ask-unfiled-shared")?;
     d.change(|w, _, cx| w.stop_sharing_with_ai(cx))?;
     preview(d, false)?;

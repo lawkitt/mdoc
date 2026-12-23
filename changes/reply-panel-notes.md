@@ -1,0 +1,1 @@
+- **Replies opens with the reply box.** Find saved answers just below it and write private Notes in a quieter panel (fixes #2114).

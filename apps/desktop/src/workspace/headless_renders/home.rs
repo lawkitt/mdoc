@@ -280,6 +280,20 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     }
     d.capture("sample-text")?;
     d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.show_replies(window, cx));
+    })?;
+    d.capture("replies-saved")?;
+    super::languages::select(d, "ru")?;
+    d.capture("replies-saved-ru")?;
+    super::languages::select(d, "en")?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.close_replacements(window, cx));
+    })?;
+    d.change(|w, window, cx| {
         if let Some(view) = w.active_view() {
             view.update(cx, |v, cx| v.show_for_ai(true, window, cx));
         }

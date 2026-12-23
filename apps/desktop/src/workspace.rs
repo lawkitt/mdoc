@@ -116,7 +116,7 @@ pub(super) enum TabEvent {
     Save(SaveEvent),
     Project(ProjectEvent),
     Reply(ReplyEvent),
-    /// Copy for AI, from the Share tab, the menu or its shortcut: the
+    /// Copy for AI, from the header, the menu or its shortcut: the
     /// window checks it as the shelf does before anything is copied.
     CopyForAi,
     /// Text left the tab as it is (a hand copy, Copy text, Export text):
@@ -145,7 +145,7 @@ pub(super) enum TabEvent {
     /// An action read the tab's table as stored and found it changed
     /// elsewhere: the window follows it as at an activation.
     NamesReloaded,
-    /// A refused Copy for AI's step, from its notice or the Share tab: the
+    /// A refused Copy for AI's step, from its notice: the
     /// window runs it unless the document is kept from AI.
     CopyStep(crate::review::refusal::Step),
     /// The user asked to see this document's Inspector.
@@ -216,13 +216,8 @@ pub(super) enum ProjectEvent {
     /// Keep a dismissed merge hint, as its (shorter, fuller) names' ids, in
     /// the tab's Project.
     DismissHint(String, String),
-    /// Move to New Project, from Share.
-    MoveToNew,
     /// The breadcrumb's Project name field ends: saved, or not (Esc).
     FinishRename { save: bool },
-    /// Open the move menu at this point: Share's Move to Project…, the ⋯
-    /// menu's (#1312).
-    MoveMenu(gpui::Point<gpui::Pixels>),
     /// Restoring or pseudonymizing found no mapping in the tab; a locked
     /// Vault may hold it.
     MappingMissing,

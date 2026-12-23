@@ -16,8 +16,8 @@
 //! tests take each gate's check out (`crate::exits`) and assert that its
 //! exits then fail and every other exit still passes.
 //!
-//! A refusal's step is an exit too: "Replace N and copy" on the
-//! Share tab, in the "Not copied" notice and on a shelf row replaces the
+//! A refusal's step is an exit too: "Replace N and copy" in the
+//! "Not copied" notice and on a shelf row replaces the
 //! pending names and then asks Copy for AI. Such an exit `resolves`: in a
 //! scenario its step fixes, it may hand out text, but only what the
 //! Vault's check gives for the document then.
@@ -42,8 +42,6 @@
 //!   clean.
 //! - Export Markdown (⋯ menu, File menu, shortcut, palette) is the same
 //!   raw copy, written to a file the user picks.
-//! - By the maintainer's ruling, neither is offered under the
-//!   Share tab's "Send to an AI", which offers only checked exits.
 //! - Export Project is the recovery export: Markdown, notes
 //!   and decrypted originals, real names by design. Notes never leave any
 //!   other way.
@@ -88,8 +86,8 @@ struct Exit {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Via {
-    /// The Share tab's Copy for AI button.
-    ShareButton,
+    /// The header's Copy for AI button.
+    HeaderButton,
     /// The document header's ⋯ menu.
     MoreMenu,
     /// File › Copy for AI: the menu bar dispatches the action.
@@ -135,11 +133,11 @@ enum Placement {
 /// Every way text leaves mdoc for an AI, on desktop.
 const EXITS: &[Exit] = &[
     Exit {
-        name: "Share tab › Copy for AI",
+        name: "Header › Copy for AI",
         gate: Gate::EditorCopyForAi,
-        via: Via::ShareButton,
-        // Its button shows "Replace N and copy" while names are pending.
-        resolves: true,
+        via: Via::HeaderButton,
+        // A refusal offers recovery in the notice.
+        resolves: false,
     },
     Exit {
         name: "⋯ › Copy for AI",
@@ -389,7 +387,7 @@ struct Fixture<'a> {
     shelf: Option<(gpui::WindowHandle<ShelfView>, usize)>,
     /// The companion, opened so, and the row's index in its shelf rows.
     companion: Option<(gpui::WindowHandle<CompanionView>, usize)>,
-    /// The Share tab's click never reached Copy for AI.
+    /// The header's click never reached Copy for AI.
     missed_click: bool,
 }
 
@@ -882,7 +880,7 @@ fn hand_out(via: Via, fixture: &mut Fixture<'_>) -> Handed {
         .write_to_clipboard(gpui::ClipboardItem::new_string(BEFORE.into()));
     let mut out = Handed::default();
     match via {
-        Via::ShareButton => {
+        Via::HeaderButton => {
             fixture.focus_letter();
             let view = active(&fixture.tabs, fixture.cx);
             view.update_in(fixture.cx, |view, window, cx| {
@@ -893,7 +891,7 @@ fn hand_out(via: Via, fixture: &mut Fixture<'_>) -> Handed {
                 view.copy_refusal = None;
                 cx.notify();
             });
-            click_toolbar(fixture.cx, "share-copy-for-ai");
+            click_toolbar(fixture.cx, "primary-share");
             written(fixture.cx);
             let reached = fixture.cx.update(|_, cx| {
                 let view = view.read(cx);

@@ -68,10 +68,9 @@ renders show the screens. Terms are in
   in this run, else Documents, never the working directory.
 - Move to New Project works for any Vault document. A move clears the review,
   so the moved document scans again, and its toast offers Undo for 10 s.
-- A document menu's Move to…, Share's Move to Project… and the Project
-  menu open one move menu: every Project and
-  Unfiled, where it is now ticked and off, then New Project. Ask on an
-  Unfiled document offers the shared Project first, then a new one.
+- Document and Project move menus list every Project and Unfiled
+  (current location checked and disabled), then New Project. For Unfiled,
+  Ask offers the shared Project first, then a new one.
 - New Project asks for a name, trimmed and numbered when taken, as on the
   phones, and opens the empty Project's page once it is written.
 - An empty Project's delete asks Delete or Cancel; a non-empty one adds Move
@@ -83,14 +82,16 @@ renders show the screens. Terms are in
   "Reviewed", not "Ready": whether a document may leave is checked when it
   leaves. Move to Unfiled is in a member's menu. Text previews wait for
   their opt-in (#1879).
-- Notes are an Inspector tab beside Review and Share, saved as typing
-  pauses and on close.
+- The Inspector shows Review, Replies and Notes. Private Notes autosave
+  on pause and close and stay out of AI requests.
 
 ## Replies
 
-- A reply pasted into the reply box or by Paste AI Reply is saved once it
-  settles, titled "Reply to <document title>". An edit in the box replaces it,
-  clearing keeps it, and a reopened document's box is empty.
+- Replies shows saved answers and, with applied aliases or a draft,
+  the reply box first.
+- The box and Paste AI Reply save settled replies as "Reply to <document
+  title>". Editing replaces the reply, clearing keeps it. Reopening starts
+  with an empty box.
 - The Reply page is read-only and rebuilt from the Vault each time it shows,
   so a move, merge or forget shows at once. Replies are not renamed, and
   Delete reply asks first.
@@ -164,7 +165,7 @@ renders show the screens. Terms are in
 
 - Every control is reachable and activated by keyboard alone on both
   platforms, without a screen reader or Full Keyboard Access. ⌘J goes
-  to the Names list. ⇧F10 (⌃↩, Menu) opens the right-click menu at the caret.
+  to the Review list. ⇧F10 (⌃↩, Menu) opens the right-click menu at the caret.
 - Text reaches 4.5:1 and essential non-text 3:1 on every ground it is drawn
   on, in both themes; a new colour joins `style::contrast_tests`.
 - Animation honours Reduce Motion and refreshes at most 30 fps.
