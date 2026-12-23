@@ -146,7 +146,8 @@ fn a_restored_name_no_review_would_find_stays_its_alias() {
 
 /// Copied for AI, that document's alias still restores: in a reply to it,
 /// and in one to the letter, whose Project it shares; also once the name
-/// was renamed, merged, or the document moved. A forgotten one does not.
+/// was merged, or the document moved. A renamed person's, whose earlier
+/// alias may be the text's own word, and a forgotten one's name no one.
 #[test]
 fn an_alias_left_in_a_document_still_restores_once_copied() {
     let reply = "PERSON_1 agreed.";
@@ -163,6 +164,7 @@ fn an_alias_left_in_a_document_still_restores_once_copied() {
                     let owner = mdoc_vault::Owner::Project(project.clone());
                     let names = vault.store().names(&owner).unwrap();
                     names.rename(&anna, "CLIENT").unwrap();
+                    shows = "PERSON_1";
                 }
                 ("merge", Some(project)) => {
                     saved(

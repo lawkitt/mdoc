@@ -1348,6 +1348,32 @@ fn an_alias_left_by_promotion_names_no_one_where_another_name_had_it() {
     assert_eq!(restores_from(&vault, Document(new), reply), reply);
 }
 
+/// #2082: a letter's own word that was a person's alias for a while stays
+/// that word once they are renamed again, in replies to the letter and to
+/// the Project.
+#[test]
+fn a_letters_own_word_is_no_one_once_a_name_no_longer_has_it() {
+    use mdoc_vault::SharedFrom::{Document, Project};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = new_project(&vault, "Sale", &[person("PERSON_1", &["Anna Petrova"])]).id;
+    let owner = Owner::Project(project.clone());
+    let anna = holder(&vault, &owner, "PERSON_1");
+    let own = "PERSON_1 signed. Any CLIENT may appeal.";
+    let letter = ready(&vault, &project, own, &[(0..8, &anna)]);
+    let second = ready(&vault, &project, "PERSON_1 paid.", &[(0..8, &anna)]);
+    for alias in ["CLIENT", "TENANT"] {
+        (vault.names(&owner).unwrap()).rename(&anna, alias).unwrap();
+        vault.hand_out(&letter).unwrap();
+        vault.hand_out(&second).unwrap();
+    }
+    let reply = "TENANT agreed. Any CLIENT may appeal.";
+    for from in [Document(letter), Project(project)] {
+        let restored = restores_from(&vault, from, reply);
+        assert_eq!(restored, "Anna Petrova agreed. Any CLIENT may appeal.");
+    }
+}
+
 /// #2082: promotion says whose an alias is only where it left one that the
 /// document's names hold. One the answer made up, one Who is gave a name in
 /// that reply alone, and one typed into the document later stay no one's.

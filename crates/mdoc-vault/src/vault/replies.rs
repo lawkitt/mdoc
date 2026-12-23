@@ -456,11 +456,11 @@ impl Vault {
                 aliases: left,
                 request: None,
             };
-            let records = super::exits::RecordsFile {
-                records: vec![record],
-            };
-            let plain = serde_json::to_vec(&records).map_err(std::io::Error::from)?;
-            entries.push(put(ObjectKind::Records, plain));
+            entries.extend(self.record_entries(
+                &document.id,
+                document.project.as_deref(),
+                &record,
+            )?);
         }
         self.commit(lock, entries)?;
         Ok(document)

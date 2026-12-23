@@ -516,12 +516,9 @@ impl Vault {
             .collect())
     }
 
-    /// Records the aliases an exit from `document` carried under `owner`,
-    /// in its document's file and, in a Project, the Project's, as one
-    /// commit: of one made before the document was filed, the Project it is
-    /// in now, whose replies then count it though the document is deleted
-    /// (reader AC on #2027). A record equal to one a file keeps is not added
-    /// there.
+    /// Records the aliases an exit from `document` carried under `owner`, as
+    /// one commit: of one made before the document was filed, in the Project
+    /// it is in now ([`Self::record_entries`]).
     fn record_exit(
         &self,
         lock: &WriteLock<'_>,
@@ -540,6 +537,27 @@ impl Vault {
             aliases,
             request,
         };
+        let home = match owner {
+            Owner::Project(project) => Some(project.clone()),
+            Owner::Document(_) => self.document(document)?.project,
+        };
+        let entries = self.record_entries(document, home.as_deref(), &record)?;
+        if !entries.is_empty() {
+            self.commit(lock, entries)?;
+        }
+        Ok(())
+    }
+
+    /// The writes that keep `record` in `document`'s file and in that of the
+    /// Project `home` it is in, whose replies then count it though the
+    /// document is deleted (reader AC on #2027). A record equal to one a
+    /// file keeps is not added there.
+    pub(super) fn record_entries(
+        &self,
+        document: &str,
+        home: Option<&str>,
+        record: &ExitRecord,
+    ) -> Result<Vec<Entry>, VaultError> {
         let same = |kept: &ExitRecord| {
             kept.made_under == record.made_under
                 && kept.document == record.document
@@ -548,11 +566,7 @@ impl Vault {
                 && (record.aliases.iter()).all(|alias| kept.aliases.contains(alias))
         };
         let mut files = vec![(ObjectKind::Records, document)];
-        let home = match owner {
-            Owner::Project(project) => Some(project.clone()),
-            Owner::Document(_) => self.document(document)?.project,
-        };
-        if let Some(project) = &home {
+        if let Some(project) = home {
             files.push((ObjectKind::ProjectRecords, project));
         }
         let mut entries = Vec::new();
@@ -568,10 +582,7 @@ impl Vault {
                 plain: serde_json::to_vec(&file).map_err(io::Error::from)?,
             });
         }
-        if !entries.is_empty() {
-            self.commit(lock, entries)?;
-        }
-        Ok(())
+        Ok(entries)
     }
 }
 

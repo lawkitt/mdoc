@@ -70,8 +70,7 @@ The types are `ExitRecord` and `HandedAlias` in
 - A record holds each alias the document's review shows in the text, with
   its name's id. Any other alias there, in any spelling, is the document's
   own word: held as no one's, so a reply reads it as no one; not held where
-  an exit recorded before it left named the person who has it now, or had
-  it before a Rename and no other name of the table ever did. It
+  an exit recorded before it left named the person who has it now. It
   holds no text, wording, title or time; one already kept is not added. One
   commit writes it to its owner's file (the document's own while
   Unfiled), its document's and its Project's.

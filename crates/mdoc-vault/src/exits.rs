@@ -21,10 +21,9 @@ use std::{collections::HashSet, ops::Range};
 /// shows (`mdoc_pii::Review::placed_aliases`). What an exit's record holds.
 ///
 /// `before`: what the document's exits before this one handed out. An alias
-/// of no one's by which one of them named the person who has it still, or
-/// had it before a rename and no other name ever did, means them, as after
-/// a cut and a paste of it: left out. Told as the text leaves, never at a
-/// later write, which another exit may come before.
+/// of no one's by which one of them named the person who has it still means
+/// them, as after a cut and a paste of it: left out. Told as the text
+/// leaves, never at a later write, which another exit may come before.
 pub fn carried<'a>(
     table: &NamesTable,
     text: &str,
@@ -33,17 +32,10 @@ pub fn carried<'a>(
     before: impl IntoIterator<Item = &'a HandedAlias>,
 ) -> Vec<HandedAlias> {
     let mut handed = table.handed_aliases(text, shown, placed);
-    // Forgotten names hold theirs too, and merged ones.
-    let only = |id: &str, alias: &str| {
-        let mut holders = (table.names.iter())
-            .filter(|name| name.alias == alias || name.earlier.iter().any(|held| held == alias));
-        holders.next().is_some_and(|name| name.id == id) && holders.next().is_none()
-    };
     let named: HashSet<&str> = (before.into_iter())
         .filter(|was| {
-            (was.name.as_deref().and_then(|id| table.name(id))).is_some_and(|name| {
-                !name.forgotten && (name.alias == was.alias || only(&name.id, &was.alias))
-            })
+            (was.name.as_deref().and_then(|id| table.name(id)))
+                .is_some_and(|name| !name.forgotten && name.alias == was.alias)
         })
         .map(|was| was.alias.as_str())
         .collect();
