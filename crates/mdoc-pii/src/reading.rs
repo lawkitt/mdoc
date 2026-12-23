@@ -238,8 +238,11 @@ impl<'s> Reading<'s> {
         if self.label(source, range).is_some() {
             return InTextCause::FootnoteLabel;
         }
-        if self.replaceable(source, range).is_some() {
-            return InTextCause::Other;
+        if let Some(whole) = self.replaceable(source, range) {
+            return match crate::runs_on(source, &whole) {
+                true => InTextCause::RunsOn,
+                false => InTextCause::Other,
+            };
         }
         if self.structure.meets_image(range) {
             return InTextCause::Formatting;

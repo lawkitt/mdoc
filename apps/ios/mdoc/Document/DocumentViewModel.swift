@@ -518,10 +518,11 @@ final class DocumentViewModel {
         let wasReviewing = isReviewing
         let replaced = perform { try session.replaceAllPending() }
         // One tap changed them all: says so, with Undo (ADR 0098).
-        if replaced && count > 0 {
-            if wasReviewing { endReview() }
+        let done = count - snapshot.pendingCount
+        if replaced && done > 0 {
+            if wasReviewing && snapshot.refused == nil { endReview() }
             toast = ToastMessage(
-                text: String(localized: "\(count) replaced"),
+                text: snapshot.refused ?? String(localized: "\(done) replaced"),
                 actionTitle: String(localized: "Undo"), action: { [weak self] in self?.undoTapped() })
         }
     }
@@ -817,6 +818,8 @@ final class DocumentViewModel {
             return false
         }
         namesMayHaveChanged?(self)
+        // Words this Replace left as they are, and why.
+        if undoable, let refused = snapshot.refused { toast = ToastMessage(text: refused) }
         if undoable && snapshot.canUndo && snapshot.undoStep != before {
             registerSystemUndo()
             if isReviewing { updateReview { $0.changed() } }

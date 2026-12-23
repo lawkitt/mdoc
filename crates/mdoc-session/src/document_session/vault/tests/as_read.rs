@@ -271,3 +271,77 @@ fn a_company_s_two_wordings_move_and_save() {
     letter.type_text(end, " More.".into()).unwrap();
     letter.save_into_vault(vault).unwrap();
 }
+
+/// An alias right before a digit reads as another: "ORG_1" and "1" are
+/// "ORG_11". So Replace leaves the name and says what to do, nothing of it
+/// leaves, and a space after it is all it takes.
+#[test]
+fn a_name_right_before_a_digit_is_left_and_named() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let door = (vault.store())
+        .names(&mdoc_vault::Owner::Project(project.clone()))
+        .unwrap();
+    for n in 1..=12 {
+        let words = match n {
+            1 => "Elm Row L.L.P.".to_owned(),
+            2 => "Oak Row LLP".to_owned(),
+            n => format!("Firm{n} Sons{n}"),
+        };
+        let category = Category::Organization.into();
+        mdoc_pii::names::Names::new_name(door.as_ref(), category, &[&words], None).unwrap();
+    }
+    for (text, wording, hidden) in [
+        (
+            "Oak Row LLP paid Elm Row L.L.P.1 today.",
+            "Elm Row L.L.P.",
+            "ORG_2 paid Elm Row L.L.P.1 today.",
+        ),
+        (
+            "Elm Row L.L.P. paid Oak *Row LLP*1 today.",
+            "Oak *Row LLP*",
+            "ORG_1 paid Oak *Row LLP*1 today.",
+        ),
+    ] {
+        let why = format!(
+            "“{wording}” can't be replaced, because a letter or digit comes right after it. Put \
+             a space after it."
+        );
+        let letter = session(text, "Letter");
+        (letter.join_project(vault.clone(), project.clone())).unwrap();
+        letter
+            .add_candidates(vec![Candidate {
+                range: at(text, wording, 0),
+                category: Category::Organization,
+                score: 0.9,
+            }])
+            .unwrap();
+        // A selection's own Replace and Copy copies nothing of it.
+        let all = TextRange {
+            start: 0,
+            end: text.len() as u64,
+        };
+        let refused = letter.replace_selection(all).unwrap_err();
+        assert!(refused.to_string().contains(&why), "{refused}");
+        let replaced = letter.replace_all().unwrap();
+        assert_eq!(replaced.text, hidden);
+        assert_eq!(replaced.refused.as_deref(), Some(why.as_str()));
+        let id = letter.save_into_vault(vault.clone()).unwrap().id;
+        assert!(vault.text_for_ai(id.clone()).is_err(), "{text:?}");
+        // With a space after it, it is replaced like any other.
+        let now = replaced.text.find(wording).unwrap() + wording.len();
+        let gap = TextRange {
+            start: now as u64,
+            end: now as u64,
+        };
+        letter.type_text(gap, " ".into()).unwrap();
+        letter.add_candidates(Vec::new()).unwrap();
+        let replaced = letter.replace_all().unwrap();
+        assert_eq!(replaced.refused, None);
+        assert!(!replaced.text.contains("Row"), "{}", replaced.text);
+        letter.save_into_vault(vault.clone()).unwrap();
+        let left = vault.text_for_ai(id).unwrap();
+        assert!(!left.contains("Row"), "{left}");
+    }
+}

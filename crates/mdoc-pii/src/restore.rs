@@ -550,7 +550,9 @@ impl RestoreMap {
         for (found, owner) in self.originals_in(&reading, text, &[]) {
             // Where formatting holds other words too, no alias can stand: the
             // name stays, and the check of what leaves refuses it (#2024).
+            // So does one before a letter or digit, which would run on.
             let range = match reading.replaceable(text, &found) {
+                Some(range) if super::runs_on(text, &range) => continue,
                 Some(range) => range,
                 None if reading.holds_markup(&found) => continue,
                 None => found,
@@ -1423,6 +1425,12 @@ fn word_end(text: &str, at: usize) -> bool {
         .next()
         .is_none_or(|c| !word_char(c) || is_cyrillic(c))
 }
+/// Whether an alias right before `c` would read as another or as none: a
+/// Latin letter, or a digit of any script, which an AI may write as ASCII.
+/// Never a note's raised digit: a name with a footnote is ordinary text.
+pub(crate) fn runs_into(c: char) -> bool {
+    c.is_ascii_alphabetic() || c.is_numeric() && !crate::view::note_marker(c)
+}
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{04FF}' | '\u{0500}'..='\u{052F}')
 }
@@ -1513,6 +1521,8 @@ pub enum InTextCause {
     Link,
     /// It is a word in a footnote label.
     FootnoteLabel,
+    /// A letter or digit right after it would run on from the alias.
+    RunsOn,
     /// Anything else: an alias could stand there, but none is proposed
     /// around a word the document marks Not a name, nor for a lone word:
     /// the user marks it by hand.
@@ -1530,10 +1540,14 @@ pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<
         wording: reading.words(text, range),
         cause: reading.why_in_text(text, range),
     };
+    let fits = |range: &Range<usize>| {
+        let whole = reading.replaceable(text, range);
+        whole.is_some_and(|whole| !super::runs_on(text, &whole))
+    };
     let mut partly = names.partly_covered(&reading, text, marks);
     partly.sort_by_key(|part| part.alias.start);
     if let Some(part) = partly.into_iter().next() {
-        if reading.replaceable(text, &part.place).is_none() {
+        if !fits(&part.place) {
             return Some(in_text(&part.place));
         }
         let wording = part.wording.to_string();
@@ -1549,7 +1563,7 @@ pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<
     let alias_of = |r: &Range<usize>| replaced.iter().find(|at| super::overlaps(at, r));
     let whole = || places.iter().filter(|place| place.whole).map(|p| &p.range);
     let clear = || whole().filter(|r| !marked(r) && alias_of(r).is_none());
-    if let Some(range) = clear().find(|r| reading.replaceable(text, r).is_some()) {
+    if let Some(range) = clear().find(|r| fits(r)) {
         let wording = text[range.clone()].to_string();
         return Some(WrittenOut::Whole { wording });
     }

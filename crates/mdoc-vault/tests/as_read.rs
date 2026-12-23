@@ -239,6 +239,20 @@ fn a_place_no_alias_can_take_is_named() {
             "Lee",
             InTextCause::Other,
         ),
+        (
+            Category::Organization,
+            "Elm Row LLP",
+            "Elm *Row LLP*1 paid.",
+            "Elm Row LLP",
+            InTextCause::RunsOn,
+        ),
+        (
+            Category::Organization,
+            "Elm Row L.L.P.",
+            "Elm Row L.L.P.1 paid.",
+            "Elm Row L.L.P.",
+            InTextCause::RunsOn,
+        ),
     ] {
         let project = matter(&vault, category, known);
         let id = letter(&vault, Some(&project), text, &[]);

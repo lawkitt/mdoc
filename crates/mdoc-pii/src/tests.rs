@@ -4905,3 +4905,69 @@ fn a_kept_mention_replaced_saves_by_name() {
     let saved = review.save_names(&text).expect("recorded by name");
     assert_eq!(saved.applied.len(), 1);
 }
+
+/// An alias is never written where a reply reads another one: right before
+/// a digit ("ORG_11") or a letter (a custom "Buyer" and "Buyers"). What
+/// stands before it changes no name, so "8(4999) 555-015" is replaced.
+#[test]
+fn an_alias_is_never_written_where_it_runs_on() {
+    for (source, wording, category, replaced) in [
+        (
+            "Elm L.L.P.1 paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            None,
+        ),
+        (
+            "Elm L.L.P.s paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            None,
+        ),
+        (
+            "Elm L.L.P. 1 paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            Some("ORG_1 1 paid."),
+        ),
+        // Digits of other scripts, which an AI may write as ASCII.
+        (
+            "Elm L.L.P.１ paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            None,
+        ),
+        (
+            "Elm L.L.P.١ paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            None,
+        ),
+        // A footnote's mark holds nothing back.
+        (
+            "Elm L.L.P.¹ paid.",
+            "Elm L.L.P.",
+            Category::Organization,
+            Some("ORG_1¹ paid."),
+        ),
+        (
+            "Call 8(4999) 555-015 now.",
+            "(4999) 555-015",
+            Category::Phone,
+            Some("Call 8PHONE_1 now."),
+        ),
+    ] {
+        let mut review = Review::default();
+        let start = source.find(wording).unwrap();
+        let range = start..start + wording.len();
+        (review.ingest(source, vec![detection(range.clone(), category)])).unwrap();
+        let mut text = source.to_owned();
+        for (range, alias) in plan_all(&review, source).unwrap() {
+            text.replace_range(range, &alias);
+        }
+        assert_eq!(text, replaced.unwrap_or(source));
+        let left = replaced.is_none().then_some(wording);
+        assert_eq!(review.run_on(source, |_| true), left, "{source:?}");
+        assert_eq!(review.run_on(source, |r| r.start > start), None);
+    }
+}

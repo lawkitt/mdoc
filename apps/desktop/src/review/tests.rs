@@ -985,3 +985,53 @@ fn settle_before_apply(same: bool, cx: &mut gpui::TestAppContext) {
         );
     });
 }
+
+/// A name right before a digit, where its alias would read as another's:
+/// Replace leaves it and says what to do, on its card and for all, and so
+/// does the refused copy, whose "Replace 1 name and copy" would do nothing.
+#[gpui::test]
+fn replace_says_why_it_leaves_a_name_before_a_digit(cx: &mut gpui::TestAppContext) {
+    const WHY: &str = "“Elm L.L.P.” can't be replaced, because a letter or digit comes right \
+                       after it. Put a space after it.";
+    let source = "Oak Hill Ltd paid Elm L.L.P.1 today.";
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+        let finds = ["Oak Hill Ltd", "Elm L.L.P."].map(|name| {
+            let start = source.find(name).unwrap();
+            mdoc_pii::Detection {
+                range: start..start + name.len(),
+                category: Category::Organization,
+                score: 0.9,
+                recognizer: mdoc_pii::Recognizer::Model,
+            }
+        });
+        app.pii.review.ingest(source, finds.to_vec()).unwrap();
+        app.pii.reviewing = true;
+        app.review_changed(cx);
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let glued = (app.pii.review.candidates().iter())
+            .find(|c| c.range.start > 0)
+            .unwrap()
+            .id;
+        app.activate_annotation(glued, window, cx);
+        let before = app.editor.read(cx).history_id();
+        app.replace_in_scope(cx);
+        assert_eq!(app.pii.error.as_deref(), Some(WHY));
+        assert_eq!(app.editor.read(cx).history_id(), before, "no empty step");
+        app.pii.error = None;
+        app.apply_all_pii(&PiiApplyAll, window, cx);
+        let text = app.editor.read(cx).text();
+        assert_eq!(text, "ORG_1 paid Elm L.L.P.1 today.");
+        assert_eq!(app.pii.error.as_deref(), Some(WHY));
+        assert_eq!(app.copy_step(cx), None);
+        let left = refusal::Refusal::of(crate::shelf::Readiness::LeftToReview(1), true, false);
+        app.copy_for_ai_refused(left, cx);
+        let refusal = app.copy_refusal.clone().unwrap();
+        assert_eq!(refusal.reason(), WHY);
+        assert_eq!(refusal.step, None);
+    });
+}

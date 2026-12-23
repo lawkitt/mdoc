@@ -217,9 +217,11 @@ pub struct ReviewSnapshot {
     /// Changes when `text` does, and only then: an app keeps what it built
     /// from the text (its Markdown styling) while this stays.
     pub text_revision: u64,
-    /// The last Undo or Redo the names refused, for the app to say:
-    /// another document changed the name since, and the text shows the
-    /// names as they are now (#1645). Cleared by the next step.
+    /// What the last step refused, for the app to say: words Replace left,
+    /// because an alias there would run on into the text after them; or an
+    /// Undo or Redo of a name another document changed since, where the
+    /// text shows the names as they are now (#1645). Cleared by the next
+    /// step.
     pub refused: Option<String>,
 }
 

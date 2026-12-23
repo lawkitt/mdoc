@@ -2126,6 +2126,7 @@ extension InTextReason {
         case .formatting: .formatting
         case .link: .link
         case .footnoteLabel: .footnoteLabel
+        case .runsOn: .runsOn
         case .other: .other
         }
     }

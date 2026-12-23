@@ -212,6 +212,7 @@ impl ReviewText {
                     .into_iter()
                     .filter(|p| assigned.contains_key(&(p.range.start, p.range.end)))
                     .collect();
+                document.say_run_on(|r| assigned.contains_key(&(r.start, r.end)));
                 if !plans.is_empty() {
                     let edits: Vec<_> = plans
                         .iter()

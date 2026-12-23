@@ -681,6 +681,10 @@ pub(super) fn change_in_text(wording: &str, cause: InTextCause) -> String {
         InTextCause::FootnoteLabel => {
             "“{wording}” is in a footnote label, where mdoc can't replace it. Rename the footnote."
         }
+        InTextCause::RunsOn => {
+            "“{wording}” can't be replaced, because a letter or digit comes right after it. Put a \
+             space after it."
+        }
         InTextCause::Other => {
             "“{wording}” is a name mdoc knows. Mark it by hand, or change it in the text."
         }

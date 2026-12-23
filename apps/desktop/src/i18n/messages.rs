@@ -7672,6 +7672,19 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
                 "‘{wording}’은(는) 각주 레이블에 있어 mdoc에서 바꿀 수 없습니다. 각주 이름을 변경하세요.",
             ]
         }
+        "“{wording}” can't be replaced, because a letter or digit comes right after it. Put a space after it." => {
+            &[
+                "«{wording}» нельзя заменить, потому что сразу после стоит буква или цифра. Поставьте после пробел.",
+                "«{wording}» no se puede sustituir porque justo después hay una letra o una cifra. Pon un espacio después.",
+                "“{wording}” não pode ser substituído porque há uma letra ou um número logo depois. Coloque um espaço depois.",
+                "« {wording} » ne peut pas être remplacé, car une lettre ou un chiffre le suit directement. Ajoutez une espace après.",
+                "„{wording}“ kann nicht ersetzt werden, weil direkt danach ein Buchstabe oder eine Ziffer steht. Setzen Sie ein Leerzeichen dahinter.",
+                "无法替换“{wording}”，因为其后紧跟着字母或数字。请在其后加一个空格。",
+                "「{wording}」の直後に文字または数字があるため、置換できません。後ろにスペースを入れてください。",
+                "“{wording}” को बदला नहीं जा सकता, क्योंकि इसके ठीक बाद कोई अक्षर या अंक है। इसके बाद एक स्पेस डालें।",
+                "‘{wording}’ 바로 뒤에 글자나 숫자가 있어 바꿀 수 없습니다. 뒤에 공백을 넣으세요.",
+            ]
+        }
         "“{wording}” is a name mdoc knows. Mark it by hand, or change it in the text." => &[
             "«{wording}» — известное mdoc имя. Отметьте его вручную или измените в тексте.",
             "«{wording}» es un nombre que mdoc conoce. Márcalo a mano o cámbialo en el texto.",

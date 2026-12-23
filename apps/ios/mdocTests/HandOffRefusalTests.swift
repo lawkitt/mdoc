@@ -119,6 +119,39 @@ final class HandOffRefusalTests: XCTestCase {
         XCTAssertEqual(model.toast?.actionTitle, "Undo", "one undoable step")
     }
 
+    /// A name right before a digit, where its alias would read as another's:
+    /// Replace N and copy replaces the rest, says what to do with it, and
+    /// copies nothing.
+    func testANameBeforeADigitIsLeftAndNamed() throws {
+        let (core, storage) = try Fixture.core()
+        let letter = "Write to ann.baker@example.invalid about Elm *Row LLP*1 today."
+        let session = try core.library.importDocument(.text(letter), title: "Letter", into: nil)
+        _ = try session.recognize(observer: TestObserver())
+        _ = try session.scan(observer: TestObserver())
+        let model = DocumentViewModel(
+            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: storage)
+        let text = model.snapshot.markdown
+        let start = text[..<(try XCTUnwrap(text.range(of: "Elm *Row LLP*"))).lowerBound].utf8.count
+        model.markSelection(SourceRange(start: start, end: start + "Elm *Row LLP*".utf8.count), as: .organization)
+        XCTAssertEqual(model.snapshot.pendingCount, 2)
+
+        UIPasteboard.general.string = ""
+        model.take(.replaceAndCopy(2))
+
+        XCTAssertTrue(model.snapshot.markdown.hasSuffix("EMAIL_1 about Elm *Row LLP*1 today."), model.snapshot.markdown)
+        let why = "“Elm *Row LLP*” can't be replaced, because a letter or digit comes right after it. Put a space after it."
+        XCTAssertEqual(model.toast?.text, why)
+        XCTAssertEqual(model.toast?.actionTitle, "Undo", "the email was replaced")
+        XCTAssertEqual(UIPasteboard.general.string, "")
+        XCTAssertEqual(HandOffRefusal.changeInText(wording: "Elm *Row LLP*", cause: .runsOn).detail, why)
+
+        // The rest replaced, another tap changes nothing and says so again.
+        model.toast = nil
+        model.replaceAllPending()
+        XCTAssertEqual(model.toast?.text, why)
+        XCTAssertNil(model.toast?.actionTitle)
+    }
+
     /// A name another document of the Project replaced after this review
     /// began: the open review lacks it, so Review opens the document again
     /// from the Vault, which proposes it, and the bar opens on it.

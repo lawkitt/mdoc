@@ -626,6 +626,12 @@ impl DocumentView {
                 return;
             }
         };
+        let left = self.left_running_on(cx, |r| ranges.contains(&(r.start, r.end)));
+        if plans.is_empty() && left.is_some() {
+            self.pii.error = left;
+            cx.notify();
+            return;
+        }
         let edits: Vec<_> = plans
             .iter()
             .map(|p| (p.range.clone(), p.after.to_string()))
@@ -640,7 +646,7 @@ impl DocumentView {
         self.record_decision(before, Decision::Apply(applied), cx);
         self.pii.mapping.record_apply(before, after);
         self.pii.review.refresh(self.editor.read(cx).text());
-        self.pii.error = None;
+        self.pii.error = left;
         self.review_changed(cx);
         self.restore_active_replacement(active, &edits, cx);
         cx.notify();

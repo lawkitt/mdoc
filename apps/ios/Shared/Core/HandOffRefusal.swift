@@ -28,6 +28,8 @@ enum InTextReason: Equatable, Sendable {
     case formatting, link
     /// It is a word in a footnote label.
     case footnoteLabel
+    /// A letter or digit comes right after it.
+    case runsOn
     case other
 }
 
@@ -165,6 +167,8 @@ enum HandOffRefusal: Equatable, Sendable {
             String(localized: "“\(wording)” can't be replaced, because a link starts or ends inside it. Remove the link, or change the words.")
         case .changeInText(let wording, .footnoteLabel):
             String(localized: "“\(wording)” is in a footnote label, where mdoc can't replace it. Rename the footnote.")
+        case .changeInText(let wording, .runsOn):
+            String(localized: "“\(wording)” can't be replaced, because a letter or digit comes right after it. Put a space after it.")
         case .changeInText(let wording, .other):
             String(localized: "“\(wording)” is a name mdoc knows. Mark it by hand, or change it in the text.")
         case .excludedFromAI:

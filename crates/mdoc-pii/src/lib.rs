@@ -406,6 +406,15 @@ fn exact_boundary(source: &str, range: &Range<usize>, original: &str) -> bool {
     // card to its head too (#495).
     (!left && !right) || mrz::number_at(source, range)
 }
+/// Whether the text right after `range` would run on from an alias there:
+/// before a "1", "ORG_1" reads as "ORG_11", another name, and before an "s"
+/// a custom "Buyer" as "Buyers". A passport's zone glues them, and a reply
+/// reads them there.
+fn runs_on(source: &str, range: &Range<usize>) -> bool {
+    (source[range.end..].chars().next()).is_some_and(restore::runs_into)
+        && !mrz::surname_at(source, range)
+        && !mrz::number_at(source, range)
+}
 fn interval_conflict(occupied: &BTreeMap<usize, usize>, range: &Range<usize>) -> bool {
     occupied
         .range(..=range.start)
@@ -2000,7 +2009,8 @@ impl Review {
     /// `assigned` overrides occurrence identities staged by a mapping change.
     /// An uncertain mention ([`Review::uncertain_mentions`]) is planned only
     /// with an identity in `assigned`: until the user says whose it is, it
-    /// stays pending (#1880).
+    /// stays pending (#1880). So does one no alias can take the place of
+    /// ([`Self::run_on`]).
     pub fn pending_plans(
         &self,
         source: &str,
@@ -2013,6 +2023,7 @@ impl Review {
         self.candidates()
             .iter()
             .filter(|c| !uncertain.contains(&(c.range.start, c.range.end)))
+            .filter(|c| source.get(c.range.clone()).is_none() || !runs_on(source, &c.range))
             .map(|candidate| {
                 let range = &candidate.range;
                 let group = self
@@ -2034,6 +2045,19 @@ impl Review {
                 })
             })
             .collect()
+    }
+    /// The words of the first proposal among `these` that Replace leaves,
+    /// because an alias there would run on into the text after it.
+    pub fn run_on<'s>(
+        &self,
+        source: &'s str,
+        these: impl Fn(&Range<usize>) -> bool,
+    ) -> Option<&'s str> {
+        (self.candidates().iter())
+            .map(|c| &c.range)
+            .filter(|range| these(range) && source.get((*range).clone()).is_some())
+            .find(|range| runs_on(source, range))
+            .map(|range| &source[range.clone()])
     }
     /// Re-alias applied mentions whose identity alias changed since application.
     pub fn alias_corrections(&self, source: &str) -> Result<Vec<ReplacementPlan>, String> {

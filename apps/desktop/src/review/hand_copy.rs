@@ -22,6 +22,7 @@ use mdoc_pii::{
     restore::{Restorable, RestoreMap},
     selection::SelectionCheck,
 };
+use mdoc_session::leaving::InTextCause;
 use std::ops::Range;
 
 /// The text a copy is taken from.
@@ -224,10 +225,12 @@ impl DocumentView {
             editor.revision(),
             editor.history_id(),
         );
-        let planned = match self.pii.review.selection_plans(&source, range) {
+        let planned = match (self.pii.review).selection_plans(&source, range.clone()) {
             Ok(planned) => planned,
             Err(error) => {
-                self.pii.error = Some(error);
+                let left = self.pii.review.selected_run_on(&source, &range);
+                let why = left.map(|left| text::change_in_text(left, InTextCause::RunsOn));
+                self.pii.error = why.or(Some(error));
                 cx.notify();
                 return;
             }
