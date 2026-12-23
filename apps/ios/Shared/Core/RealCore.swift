@@ -564,7 +564,10 @@ final class RealLibrary: Library, @unchecked Sendable {
             noteChange()
         }
         let (members, imports) = contents(of: id)
-        guard Set(members.map(\.1) + imports.map(\.id)) == asked.documents else { return false }
+        // Before an import's finished OCR pages go, which come first: with
+        // its files deleted too, nothing could find them (`discardKept`).
+        guard Set(members.map(\.1) + imports.map(\.id)) == asked.documents,
+              ownReplies(of: projectID) == asked.replies else { return false }
         do {
             try delete(id, documents, members: members, imports: imports, replies: asked.replies.map(\.rawValue))
             return true
