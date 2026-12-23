@@ -164,6 +164,14 @@ sidebar-compact
 sidebar-temporary
 sidebar-compact-short
 sidebar-projects-short
+sidebar-no-share
+sidebar-shared
+sidebar-shared-ru
+sidebar-shared-rail
+sidebar-shared-temporary-hi
+sidebar-shared-hidden
+sidebar-shared-revealed-zh
+sidebar-delivery-after-stop
 home-strip
 language-home-ru
 language-home-zh-Hans

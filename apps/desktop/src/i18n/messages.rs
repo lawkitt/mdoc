@@ -12661,6 +12661,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "{mb} MB",
             "{mb} MB",
         ],
+        "AI apps" => &[
+            "Приложения ИИ",
+            "Aplicaciones de IA",
+            "Apps de IA",
+            "Applications d’IA",
+            "KI-Apps",
+            "AI 应用",
+            "AI アプリ",
+            "AI ऐप",
+            "AI 앱",
+        ],
         "Shared with AI apps" => &[
             "Доступно приложениям ИИ",
             "Compartido con aplicaciones de IA",

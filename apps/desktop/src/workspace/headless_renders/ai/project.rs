@@ -40,7 +40,7 @@ fn capture(d: &mut Driver, name: &str, expected: Value) -> Result<()> {
     d.capture_with(name, expected)
 }
 
-fn preview(d: &mut Driver, on: bool) -> Result<()> {
+pub(in crate::workspace::headless_renders) fn preview(d: &mut Driver, on: bool) -> Result<()> {
     d.change(|w, window, cx| {
         if let Some(preferences) = w.window.preferences.borrow_mut().current.as_mut() {
             preferences.ai_connector.preview = on;
@@ -103,12 +103,15 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
             markdown: "The statement is public.".into(),
         },
     )?;
-    // The delivery's badge on the AI card, then its Reply page, as its
+    // The delivery's badge in the Library, then its Reply page, as its
     // notification's click opens it (without bringing the window forward).
     if notes.borrow().len() != 1 {
         return Err("the delivery's notification".into());
     }
     capture(d, "ai-delivery-badge", on_page())?;
+    d.change(|w, _, cx| w.stop_sharing_with_ai(cx))?;
+    capture(d, "sidebar-delivery-after-stop", on_page())?;
+    d.change(|w, _, cx| w.share_with_ai(project, cx))?;
     let Answer::Ok(wire::Done::Delivered { reply, .. }) = &delivered else {
         return Err("the delivery".into());
     };
