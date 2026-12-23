@@ -51,12 +51,13 @@ impl Review {
         &self,
         unpinned: &HashSet<(usize, usize)>,
     ) -> Vec<UncertainMention> {
-        // Proposed for a name mdoc knows: neither a scan's own find nor the
-        // user's. A Project's firm or town is no person's form, whatever
-        // word stands beside it ("Leeds Station").
+        // Proposed for a name mdoc knows: not by the user, and by a scan
+        // only as a form of the full name it joined. A Project's firm or
+        // town is no person's form, whatever word stands beside it ("Leeds
+        // Station").
         let known_form = |v: &Variant| {
-            let person = || v.category == Category::Person || self.form_of_its_name(v);
-            v.managed || !v.detected && v.priority == 0 && person()
+            let person = || !v.detected && v.category == Category::Person;
+            v.managed || v.priority == 0 && (person() || self.form_of_its_name(v))
         };
         let form = |id: u64| self.variant(id).is_some_and(known_form);
         let lone: Vec<_> = (self.candidates().iter())

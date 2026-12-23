@@ -616,3 +616,17 @@ fn a_mark_never_joins_a_name_only_a_question_is_left_of() {
         );
     }
 }
+
+/// A new scan that finds the bare surname answers nothing: the question
+/// stays, and no half of "Daniel Hart" is replaced.
+#[test]
+fn a_scan_never_ends_a_question_after_not_a_name() {
+    let text = "Maya Hart ran. Rob Hart sat. Her son, Daniel Hart, met Ms Hart.";
+    let mut letters = Letters::new();
+    letters.write("A", text);
+    for step in ["mark Rob Hart", "not Hart", "scan Hart"] {
+        letters.play("A", step).unwrap();
+    }
+    assert_eq!(asked(&letters, "A").len(), 1);
+    assert_eq!(sent(&mut letters, "A").0, text);
+}
