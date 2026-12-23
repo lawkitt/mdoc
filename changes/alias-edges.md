@@ -12,3 +12,6 @@
   `王先生` still leaves (#2082).
 - **Promote to Document keeps an alias inside a longer word**, as in `PERSON_1у`,
   because mdoc could not find the name there again to protect it (#2082).
+- **A document held back for one word of a known name now says so.** With
+  `Anna Petrova` known, `Petrova signed.` was refused with nothing to act on;
+  mdoc now names the word and says to mark it by hand (#2017).

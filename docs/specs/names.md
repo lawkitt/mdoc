@@ -13,7 +13,9 @@ This file has the table and the door. The rest of the spec:
 - [names-moves.md](names-moves.md): a move, `admit` and the move's Undo;
 - [names-commit.md](names-commit.md): its commit, reads of one moment
   and a review begun before the Vault;
-- [names-wordings.md](names-wordings.md): whose a wording is.
+- [names-wordings.md](names-wordings.md): whose a wording is;
+- [names-edges.md](names-edges.md): where a wording and an alias end in
+  the letters around them.
 
 A *name* is [CONTEXT.md](../../CONTEXT.md)'s Identity.
 

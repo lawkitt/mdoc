@@ -32,16 +32,8 @@ The text is kept as received, never restored.
   `CLIENT-led` carried for two people) is no one too.
 - A looser spelling of a generated alias (`date-1` for `DATE_1`) is that
   alias.
-- An alias starts and ends where no Latin letter, digit of any script or `_`
-  stands beside it; a combining mark before it is read by its letter, and a
-  hyphen ends it. So `PERSON_1は` and `замPERSON_1` hold `PERSON_1`; `BUYERS`,
-  `BUYERÉ` and `PERSON_1２` hold none (#2082). One mdoc numbered also starts
-  after a digit (`第3PERSON_1`) and ends before the next (`ORG_1PERSON_1`) or
-  before a raised digit, a note's mark:
-  `PERSON_1²` is not `PERSON_12`. Known gap: an AI that writes that mark plain
-  names whoever is `PERSON_12`. A loose spelling stands apart
-  from every script's letters, but for a Cyrillic ending: "Date 1月5日" is no
-  `DATE_1`. Every reader of aliases uses this rule (`mdoc_pii::restore`).
+- [names-edges.md](names-edges.md) says where an alias starts and ends in
+  the letters around it (#2082).
 - A token names its own name, never the name it shows as: links are
   followed when it restores. A record keeps the other live names its
   alias's name was one with (`with`): text sent while X was merged into Y

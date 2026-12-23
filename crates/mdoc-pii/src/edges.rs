@@ -1,4 +1,5 @@
-//! Where a wording ends in the letters around it (#2082).
+//! Where a wording ends in the letters around it (#2082,
+//! docs/specs/names-edges.md).
 use regex::RegexSet;
 use std::sync::LazyLock;
 

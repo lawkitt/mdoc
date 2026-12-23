@@ -108,20 +108,6 @@ agree.
 - It stays proposed in every state Undo and Redo reach, of the name it had
   there.
 
-## Where a wording ends
-
-- Every reader asks one rule (`exact_boundary`): the scan, the exits' check,
-  the clipboard, a selection, Promote to Document. A wording is no part of a
-  longer word: `Tanaka` is not in `Tanakas`, nor `Петров` in `Петрову`.
-- It ends where another script starts (`замTanaka`), and beside its own
-  where that writes no space between words or adds endings: Han, Hiragana,
-  Hangul, Thai, Lao, Khmer, Burmese (`田中太郎は契約`, `由王小明签署`; #2082). A
-  Katakana wording ends like a Latin one.
-- **One letter is the exception:** beside letters of its own script it does
-  not count, being a word's part far more often (`이` of `차이를`). So
-  `王先生` leaves where only `王` is known, while `林さん` is held back
-  (the maintainer, 23 December).
-
 ## Who holds one wording
 
 - A wording two names hold that show apart, none of them having decided it,

@@ -15,3 +15,6 @@
 - **Hide name hides only the name you select in Japanese, Chinese, Korean and
   Thai text.** Before, it hid every letter up to the next space or full stop
   (#2082).
+- **A document held back for one word of a known name now says so.** With
+  `Anna Petrova` known, `Petrova signed.` was refused with nothing to act on;
+  mdoc now names the word and says to mark it by hand (#2017).
