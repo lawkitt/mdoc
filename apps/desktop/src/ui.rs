@@ -434,9 +434,8 @@ impl Icon {
     }
 }
 
-/// Reveal a control inside a scrolling panel when it gains focus, without
-/// moving document state. Revealing only on arrival leaves the wheel free to
-/// move a focused control away.
+/// Reveal a newly focused control or one a shrinking panel would hide.
+/// Ordinary wheel scrolling stays free to move the focused control away.
 pub fn reveal_focus<E: ParentElement + Styled>(
     control: E,
     focus: FocusHandle,
@@ -459,20 +458,25 @@ pub fn reveal_focus_with_margin<E: ParentElement + Styled>(
             move |bounds, window, cx| {
                 let focused = focus.contains_focused(window, cx);
                 let viewport = scroll.bounds();
-                let ready = viewport.size.height > px(0.);
-                // Whether the control was focused when it last drew. The state
-                // lives only while the control draws in consecutive frames, so a
-                // control that was unmounted counts focus on return as new.
-                let arrived = window.with_global_id(
+                let height = viewport.size.height;
+                let reveal = window.with_global_id(
                     gpui::ElementId::Name(format!("reveal-{focus:?}").into()),
                     |id, window| {
-                        window.with_element_state(id, |was: Option<bool>, _| {
-                            let was = was.unwrap_or(false);
-                            (focused && !was && ready, focused && (was || ready))
+                        window.with_element_state(id, |last: Option<(gpui::Pixels, bool)>, _| {
+                            if !focused || height <= px(0.) {
+                                return (false, (px(0.), false));
+                            }
+                            let (previous, was_visible) = last.unwrap_or_default();
+                            let reveal = previous == px(0.) || (height < previous && was_visible);
+                            let visible = bounds.top() >= viewport.top()
+                                && bounds.bottom() <= viewport.bottom();
+                            // The deferred offset takes effect on the next frame,
+                            // which may already be another step of a resize.
+                            (reveal, (height, visible || reveal))
                         })
                     },
                 );
-                if !arrived {
+                if !reveal {
                     return;
                 }
                 // Reveal the outside outline too, rather than scrolling its

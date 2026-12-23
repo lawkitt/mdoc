@@ -508,7 +508,7 @@ impl DocumentView {
                 .when(kept_only, |v| v.text_color(palette.header_muted))
                 .child(row.original.to_string()),
         )
-        .child(self.with_dropdown(category, menu, cx))
+        .child(self.with_dropdown(category, menu, Some(px(8.)), cx))
         .child(alias)
         .child(chevron)
         .on_mouse_down(
@@ -817,27 +817,15 @@ impl DocumentView {
                 ui::reveal_focus(row, self.pii.popup_control_focus(key, cx), scroll.clone())
             }))
             // Not a name for the whole identity, last.
-            .child(
-                div()
-                    .h(px(1.))
-                    .my_1()
-                    .bg(self.theme.get().pdf_style().border),
-            )
+            .child(self.category_menu_divider())
             .child(ui::reveal_focus(
-                self.menu_row(
-                    "panel-not-a-name",
-                    t(text::NOT_A_NAME),
-                    "",
-                    None,
-                    enabled,
-                    cx,
-                )
-                .aria_label(t(text::NOT_A_NAME))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close_category_for_change(window, cx);
-                    this.not_a_name_identity(id, cx);
-                })),
+                self.menu_action_row("panel-not-a-name", t(text::NOT_A_NAME), "", enabled, cx)
+                    .aria_label(t(text::NOT_A_NAME))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_category_for_change(window, cx);
+                        this.not_a_name_identity(id, cx);
+                    })),
                 self.pii.popup_control_focus("panel-not-a-name", cx),
                 scroll.clone(),
             ))

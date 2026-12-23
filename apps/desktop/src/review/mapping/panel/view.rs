@@ -320,7 +320,7 @@ impl DocumentView {
             .into_any_element()
         });
         // Anchored at the button's left; the menu snaps inside the window.
-        self.with_dropdown(button, menu, cx)
+        self.with_dropdown(button, menu, None, cx)
     }
     pub(crate) fn replacements_panel_width(&self, window: &Window) -> gpui::Pixels {
         if self.panel_drawn() {
@@ -392,6 +392,18 @@ impl DocumentView {
         // a panel no longer shown would keep the name card open on clicks
         // where it used to be.
         self.pii.mapping.bounds.set(None);
+        // A resize can remove the virtual row that owns an open menu.
+        // Check after layout, when the new set of rows is known.
+        if let Some(PanelMenu::Category(id)) = self.pii.mapping.panel_menu {
+            cx.defer_in(window, move |this, window, cx| {
+                let mapping = &this.pii.mapping;
+                if mapping.panel_menu == Some(PanelMenu::Category(id))
+                    && !mapping.category_menu.menu_focus.is_rendered(window)
+                {
+                    this.close_panel_menu(window, cx);
+                }
+            });
+        }
         if !self.panel_drawn() {
             return None;
         }
