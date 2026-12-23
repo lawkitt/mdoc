@@ -182,6 +182,18 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ui::PreviousRegion, window, cx| {
                 this.cycle_region(true, window, cx)
             }))
+            // Replies is also available when focus is in the Library.
+            .on_action(
+                cx.listener(|this, _: &crate::document::ShowReplies, window, cx| {
+                    if !this.modal_open(cx)
+                        && !this.showing_overview(cx)
+                        && let Some(view) = this.active_view()
+                        && view.read(cx).can_copy_markdown()
+                    {
+                        view.update(cx, |view, cx| view.show_replies(window, cx));
+                    }
+                }),
+            )
             // From the Library, where no document hears it.
             .on_action(
                 cx.listener(|this, _: &crate::document::GoToNames, window, cx| {

@@ -3,7 +3,6 @@
 //! for a destination Project first on an Unfiled document.
 use super::DocumentView;
 use crate::commands::table;
-use crate::document::text;
 use crate::i18n::t;
 use crate::ui::MenuPanel;
 use crate::ui::tokens;
@@ -22,6 +21,8 @@ pub(crate) struct AskHeader {
     pub(crate) shared: Option<(String, String)>,
     /// The open menu or card holds focus, so Tab and Esc work in it.
     focus: gpui::FocusHandle,
+    /// When Copy folds into the menu its focus follows it.
+    copy_focus: gpui::FocusHandle,
     /// The menu button, which focus returns to.
     more_focus: gpui::FocusHandle,
     /// The button's bounds, so a press on it is left to its toggle.
@@ -35,6 +36,7 @@ impl AskHeader {
             unfiled: None,
             shared: None,
             focus: cx.focus_handle(),
+            copy_focus: cx.focus_handle(),
             more_focus: cx.focus_handle().tab_stop(true),
             bounds: Default::default(),
         }
@@ -53,21 +55,18 @@ impl DocumentView {
         shown.then_some(ai.ask)
     }
 
-    /// Choice `with`, from the menu: the window carries it
-    /// out, or, for an Unfiled document, asks first ([`Self::offer_move`]).
-    pub(crate) fn ask(&mut self, with: AskWith, window: &mut Window, cx: &mut Context<Self>) {
-        // Chosen from the menu: focus goes back to its button.
-        if self.ask.open {
-            window.focus(&self.ask.more_focus, cx);
+    /// Copy follows the direct button, without saving an app choice.
+    fn ask(&mut self, with: AskWith, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_ask(window, cx);
+        if with == AskWith::CopyForAi {
+            self.copy_for_ai(&crate::review::CopyForAi, window, cx);
+        } else {
+            cx.emit(TabEvent::Ask {
+                with,
+                move_to_new: false,
+                into: None,
+            });
         }
-        self.ask.open = false;
-        self.ask.unfiled = None;
-        cx.emit(TabEvent::Ask {
-            with,
-            move_to_new: false,
-            into: None,
-        });
-        cx.notify();
     }
 
     /// The window found the document Unfiled: the card offers to move it
@@ -135,16 +134,31 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// Keep the two outbound actions together. A saved choice only marks
-    /// a menu row, including when the previous choice was Copy.
+    /// Only a saved app choice gets a tick. The first control keeps
+    /// its width while showing the document's existing copy feedback.
     pub(super) fn outbound(
         &self,
         last: Option<AskWith>,
         compact: bool,
+        first_width: f32,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let theme = self.theme.get();
         let p = theme.pdf_style();
+        let copied = self.copy_feedback.is_some() && self.copied_for_ai;
+        let control = |id: &'static str, enabled, success| {
+            let button = ui::control(id, "", theme, enabled)
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .h(px(tokens::CONTROL_HEIGHT - 2.))
+                .whitespace_nowrap()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .when(success, |v| v.min_w(px(first_width - 4.)));
+            ui::copied_look(button, success, p.header_fg, theme)
+        };
         let mut group = div()
             .flex()
             .items_center()
@@ -152,39 +166,35 @@ impl DocumentView {
             .rounded(px(tokens::RADIUS_CONTROL))
             .border_1()
             .border_color(p.border);
-        if !compact || last.is_none() {
+        if compact {
+            if self.ask.copy_focus.is_focused(window) {
+                window.focus(&self.ask.more_focus, cx);
+            }
+        } else {
             let disabled = self.copy_disabled(cx);
-            let copied = self.copy_feedback.is_some() && self.copied_for_ai;
             let label = t(table::COPY_FOR_AI.label);
             let tip = disabled.map_or_else(
                 || crate::commands::shortcuts::tip(label, &crate::review::CopyForAi),
                 |reason| format!("{label} · {reason}"),
             );
-            let icon = if copied {
-                ui::Icon::Check
-            } else {
-                ui::Icon::Copy
-            };
-            let copy = ui::control("header-copy", "", theme, disabled.is_none())
-                .flex()
-                .items_center()
-                .gap_1()
-                .h(px(tokens::CONTROL_HEIGHT - 2.))
-                .whitespace_nowrap()
-                .font_weight(gpui::FontWeight::MEDIUM)
+            let shown = t(ui::copy_label(copied, table::COPY_FOR_AI.label));
+            let copy = control("header-copy", disabled.is_none(), copied)
+                .track_focus(&self.ask.copy_focus.clone().tab_stop(disabled.is_none()))
                 .aria_label(if disabled.is_some() {
                     tip.clone()
                 } else {
-                    t(ui::copy_label(copied, table::COPY_FOR_AI.label)).to_owned()
+                    shown.to_owned()
                 })
                 .tooltip(ui::style::tooltip(tip, theme))
-                .child(
-                    gpui::svg()
-                        .data(icon.data())
-                        .size(px(tokens::ICON))
-                        .text_color(p.header_fg),
-                )
-                .child(label)
+                .when(!copied, |v| {
+                    v.child(
+                        gpui::svg()
+                            .data(ui::Icon::Copy.data())
+                            .size(px(tokens::ICON))
+                            .text_color(p.header_fg),
+                    )
+                })
+                .child(shown)
                 .when(cfg!(test), |v| v.debug_selector(|| "primary-share".into()))
                 .when(disabled.is_none(), |v| {
                     v.on_click(cx.listener(|this, _, window, cx| {
@@ -195,29 +205,21 @@ impl DocumentView {
         }
         let Some(last) = last else { return group };
         let open = self.ask.open || self.ask.unfiled.is_some();
-        let label = if compact {
-            t("Use with AI")
-        } else {
-            t("Ask AI")
-        };
-        let button = ui::control("header-ask", label, theme, true)
+        let label = if compact { "Use with AI" } else { "Ask AI" };
+        let success = compact && copied;
+        let button = control("header-ask", true, success)
             .track_focus(&self.ask.more_focus)
-            .flex()
-            .items_center()
-            .gap_1()
-            .h(px(tokens::CONTROL_HEIGHT - 2.))
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .whitespace_nowrap()
+            .aria_label(t(label))
             .when(open, |v| v.bg(p.placeholder_bg))
-            .when(!open, |v| {
-                v.tooltip(ui::style::tooltip(t(text::MORE_WAYS_TO_ASK).into(), theme))
+            .child(t(ui::copy_label(success, label)))
+            .when(!success, |v| {
+                v.child(
+                    gpui::svg()
+                        .data(ui::Icon::ChevronDown.data())
+                        .size(px(tokens::ICON_SMALL))
+                        .text_color(p.header_muted),
+                )
             })
-            .child(
-                gpui::svg()
-                    .data(ui::Icon::ChevronDown.data())
-                    .size(px(tokens::ICON_SMALL))
-                    .text_color(p.header_muted),
-            )
             .when(cfg!(test), |v| v.debug_selector(|| "header-ask".into()))
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.ask.open || this.ask.unfiled.is_some() {
@@ -239,7 +241,12 @@ impl DocumentView {
         };
         group
             .when(!compact, |v| {
-                v.child(div().w(px(tokens::RULE)).h(px(tokens::ICON)).bg(p.border))
+                v.child(
+                    div()
+                        .w(px(tokens::RULE))
+                        .h(px(tokens::ICON))
+                        .when(!open, |line| line.bg(p.border)),
+                )
             })
             .child(
                 div()
@@ -322,7 +329,7 @@ impl DocumentView {
                 ui::menu_row_because(
                     id,
                     crate::ai::ask::label(with),
-                    Some(with == last),
+                    (with != AskWith::CopyForAi).then_some(with == last),
                     theme,
                     reason.is_none(),
                     reason.map(Into::into),

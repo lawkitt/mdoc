@@ -166,6 +166,17 @@ impl Workspace {
                     command: Command::GoToNames,
                 });
             }
+            if self
+                .active_view()
+                .is_some_and(|v| v.read(cx).can_copy_markdown())
+            {
+                rows.push(Row {
+                    section: text::ACTIONS,
+                    label: crate::i18n::t(table::REPLIES.label).into(),
+                    detail: None,
+                    command: Command::Replies,
+                });
+            }
             if notes {
                 rows.push(Row {
                     section: text::ACTIONS,
@@ -474,6 +485,7 @@ impl Workspace {
             Command::OpenFiles => dispatch(window, cx, table::OPEN.action()),
             Command::PasteText => self.paste_as_new_tab(window, cx),
             Command::Pseudonymize => dispatch(window, cx, table::PSEUDONYMIZE.action()),
+            Command::Replies => dispatch(window, cx, table::REPLIES.action()),
             Command::GoToNames => dispatch(window, cx, table::GO_TO_NAMES.action()),
             Command::PseudonymizeClipboard => {
                 dispatch(window, cx, table::PSEUDONYMIZE_CLIPBOARD.action())

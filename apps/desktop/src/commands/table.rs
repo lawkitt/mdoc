@@ -330,6 +330,7 @@ pub(crate) const SIDE_BY_SIDE: Command =
     Command::new(text::SIDE_BY_SIDE, || Box::new(document::ToggleCompare));
 pub(crate) const GO_TO_NAMES: Command =
     Command::new(text::GO_TO_NAMES, || Box::new(document::GoToNames)).menu(text::GO_TO_NAMES_MENU);
+pub(crate) const REPLIES: Command = Command::new(text::REPLIES, || Box::new(document::ShowReplies));
 pub(crate) const NOTES: Command = Command::new(text::NOTES, || Box::new(document::ShowNotes));
 pub(crate) const OPEN_SOURCE_REPLY: Command = Command::new(text::OPEN_SOURCE_REPLY, || {
     Box::new(document::OpenSourceReply)

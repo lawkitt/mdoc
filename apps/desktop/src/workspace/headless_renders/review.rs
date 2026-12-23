@@ -26,12 +26,51 @@ pub(super) fn scenes(
     })?;
     d.capture("more-menu")?;
     d.change(|w, window, cx| w.close_object_menu(true, window, cx))?;
+    // Restore the fixture after the preceding Tab walks.
+    let (text, _) = super::fixture()?;
+    d.change(|_, _, cx| {
+        view.read(cx)
+            .editor
+            .clone()
+            .update(cx, |e, cx| e.set_text(text.clone(), cx));
+    })?;
+    // A scan with no replacements yet disables Copy and explains why.
+    d.resize(600., 480.)?;
+    let preview = d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let previous = {
+                let mut prefs = v.preferences.borrow_mut();
+                std::mem::replace(
+                    &mut prefs.current.as_mut().unwrap().ai_connector.preview,
+                    true,
+                )
+            };
+            v.pii.show_scan(Some((2, 12)));
+            v.show_ask(None, None, window, cx);
+            previous
+        })
+    })?;
+    d.capture_with(
+        "document-toolbar-disabled",
+        json!({"viewport": [600., 480.], "scanning": true}),
+    )?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            // A Tab in the editor edits text, which saves itself. Restore the
-            // fixture before review.
-            let (text, _) = super::fixture().expect("public fixture");
-            v.editor.update(cx, |e, cx| e.set_text(text.clone(), cx));
+            v.pii.show_scan(None);
+            v.close_replacements(window, cx);
+            v.preferences
+                .borrow_mut()
+                .current
+                .as_mut()
+                .unwrap()
+                .ai_connector
+                .preview = preview;
+            v.close_ask(window, cx);
+        })
+    })?;
+    d.resize(WIDTH, HEIGHT)?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
             v.pii
                 .review_mut()
                 .ingest(&text, detections.to_vec())
@@ -41,13 +80,16 @@ pub(super) fn scenes(
             v.toggle_replacements_panel(window, cx);
         })
     })?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
     d.capture("review")?;
+    undo_to(d, view, history)?;
     d.change(|_, window, cx| window.focus(&view.read(cx).toolbar_region.clone(), cx))?;
     d.resize(720., 480.)?;
     d.capture_with(
         "document-toolbar-pending",
         json!({"viewport": [720., 480.]}),
     )?;
+    undo_to(d, view, history)?;
     d.resize(WIDTH, HEIGHT)?;
     d.change(|_, window, cx| {
         let region = view.read(cx).toolbar_region.clone();
@@ -367,7 +409,9 @@ fn toolbar(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
             (name, v.preferences.borrow().current.as_ref().unwrap().ai_connector, open, v.inspector)
         })
     })?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
     d.capture("document-toolbar-ready")?;
+    undo_to(d, view, history)?;
     let choose = |d: &mut Driver, ask| {
         d.change(|_, window, cx| {
             view.update(cx, |v, cx| {
@@ -382,10 +426,28 @@ fn toolbar(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     };
     choose(d, AskWith::CopyForAi)?;
     d.capture("document-toolbar-copy-last")?;
+    undo_to(d, view, history)?;
     choose(d, AskWith::Claude)?;
     d.change(|_, window, cx| view.update(cx, |v, cx| v.show_ask(None, None, window, cx)))?;
     d.capture("document-toolbar-app-last")?;
     d.key("escape")?;
+    // Draw the existing feedback without writing a clipboard.
+    d.resize(600., 480.)?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.copied_for_ai = true;
+            v.show_copy_feedback(cx);
+        })
+    })?;
+    d.capture_with("document-toolbar-copied", json!({"viewport": [600., 480.]}))?;
+    undo_to(d, view, history)?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.copied_for_ai = false;
+            v.copy_feedback = None;
+            cx.notify();
+        })
+    })?;
     set_interface_size(InterfaceSize::Large);
     for (language, width) in [("ru", 720.), ("hi", 600.), ("ja", 720.)] {
         super::languages::select(d, language)?;

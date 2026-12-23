@@ -169,6 +169,17 @@ impl DocumentView {
         Primary::Pseudonymize
     }
 
+    fn apply_from_toolbar(
+        &mut self,
+        action: &PiiApplyAll,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The shortcut and the click can both remove the focused button.
+        window.focus(&self.toolbar_region, cx);
+        self.apply_all_pii(action, window, cx);
+    }
+
     fn review_control(&self, narrow: bool, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let theme = self.theme.get();
         let modifier = if cfg!(target_os = "macos") {
@@ -229,6 +240,8 @@ impl DocumentView {
                     .flex_shrink(1.)
                     .min_w_0()
                     .font_weight(gpui::FontWeight::MEDIUM)
+                    .border_1()
+                    .border_color(theme.pdf_style().border)
                     .text_color(theme.proposed())
                     .child(
                         gpui::svg()
@@ -240,11 +253,9 @@ impl DocumentView {
                     .child(div().min_w_0().truncate().child(label))
                     .when(cfg!(test), |v| v.debug_selector(|| "primary-apply".into()))
                     .when(!narrow, |v| v.child(ui::key_hint(format!("{modifier}↩"))))
+                    .on_action(cx.listener(Self::apply_from_toolbar))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        // Apply can remove its own button. Keep subsequent
-                        // shortcuts in the document's action scope.
-                        window.focus(&this.toolbar_region, cx);
-                        this.apply_all_pii(&PiiApplyAll, window, cx)
+                        this.apply_from_toolbar(&PiiApplyAll, window, cx)
                     }))
                     .into_any_element()
             }
@@ -372,6 +383,10 @@ impl DocumentView {
             + usize::from(self.history.open);
         let title_room = if self.project_name_field.is_some() {
             212.
+        } else if self.title.detached.get() {
+            // The rail reserves room for the temporary Library as well
+            // as navigation. Let the title use that space until it opens.
+            96.
         } else {
             128.
         };
@@ -380,11 +395,9 @@ impl DocumentView {
         let available = room
             - title_room
             - icons as f32 * (tokens::TOOL_HEIGHT + 4.)
-            - icon_label(t("Replies"));
+            - icon_label(t(table::REPLIES.label));
         let copy = icon_label(t(table::COPY_FOR_AI.label));
-        // Give the title another control's width before showing both actions.
-        let compact =
-            ask.is_some() && available < copy + menu_label(t("Ask AI")) + tokens::CONTROL_HEIGHT;
+        let compact = ask.is_some() && available < copy + menu_label(t("Ask AI"));
         let minimum = if compact {
             menu_label(t("Use with AI"))
         } else {
@@ -471,15 +484,19 @@ impl DocumentView {
             )
             .child({
                 // A long file name keeps its extension; hover shows it whole.
-                let (stem, extension) = split_extension(&name);
+                let extension = extension(&name);
                 div()
                     .id("document-name")
-                    .flex()
                     .min_w_0()
+                    .truncate()
+                    .when(!extension.is_empty(), |v| {
+                        v.text_overflow(gpui::TextOverflow::Truncate(
+                            format!("…\u{2009}{extension}").into(),
+                        ))
+                    })
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .tooltip(crate::ui::style::tooltip(name.to_string(), theme))
-                    .child(div().min_w_0().truncate().child(stem.to_string()))
-                    .child(div().flex_shrink_0().child(extension.to_string()))
+                    .child(name.to_string())
             })
             .when(self.can_outline(), |v| {
                 v.child(ui::no_drag(
@@ -525,21 +542,24 @@ impl DocumentView {
                 .when(self.history.open, |v| v.child(self.history_button(cx)))
                 .when(document, |v| {
                     let active = self.panel_drawn() && self.inspector == Inspector::Share;
-                    v.child(self.outbound(ask, compact, cx)).child(
-                        ui::header_icon_untipped(
-                            "header-replies",
-                            t("Replies"),
-                            ui::Icon::Reply,
-                            theme,
-                            active,
+                    v.child(self.outbound(ask, compact, minimum, window, cx))
+                        .child(
+                            ui::header_icon_untipped(
+                                "header-replies",
+                                t(table::REPLIES.label),
+                                ui::Icon::Reply,
+                                theme,
+                                active,
+                            )
+                            .w_auto()
+                            .px_2()
+                            .gap_1()
+                            .whitespace_nowrap()
+                            .child(t(table::REPLIES.label))
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(table::REPLIES.action(), cx)
+                            }),
                         )
-                        .w_auto()
-                        .px_2()
-                        .gap_1()
-                        .whitespace_nowrap()
-                        .child(t("Replies"))
-                        .on_click(cx.listener(|this, _, window, cx| this.show_replies(window, cx))),
-                    )
                 })
                 .when(show_panel, |v| {
                     v.child(
@@ -616,7 +636,7 @@ impl DocumentView {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .px_3()
+                    .px_4()
                     .min_h(px(style::HEADER_HEIGHT))
                     .border_b_1()
                     .border_color(p.border)
@@ -1056,9 +1076,8 @@ impl DocumentView {
     }
 }
 
-/// A file name as its stem and its extension with the dot; a title without
-/// one is all stem.
-fn split_extension(name: &str) -> (&str, &str) {
+/// Preserve the extension as part of the ellipsis, in the same text run.
+fn extension(name: &str) -> &str {
     (name.rfind('.'))
         .filter(|&dot| {
             let extension = &name[dot + 1..];
@@ -1066,5 +1085,5 @@ fn split_extension(name: &str) -> (&str, &str) {
                 && (2..=5).contains(&extension.len())
                 && extension.bytes().all(|b| b.is_ascii_alphanumeric())
         })
-        .map_or((name, ""), |dot| name.split_at(dot))
+        .map_or("", |dot| &name[dot..])
 }

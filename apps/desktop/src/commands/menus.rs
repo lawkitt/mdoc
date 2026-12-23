@@ -217,6 +217,7 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
             item(&table::SIDE_BY_SIDE),
             MenuItem::separator(),
             item(&table::GO_TO_NAMES),
+            item(&table::REPLIES),
             item(&table::NOTES),
             item(&table::OPEN_SOURCE_REPLY),
             MenuItem::separator(),

@@ -4,6 +4,8 @@ home-local-note
 document
 document-toolbar-ready
 document-toolbar-pending
+document-toolbar-disabled
+document-toolbar-copied
 document-toolbar-copy-last
 document-toolbar-app-last
 document-toolbar-large-ru
