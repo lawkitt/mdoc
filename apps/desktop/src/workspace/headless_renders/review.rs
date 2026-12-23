@@ -159,13 +159,13 @@ fn card_category_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()>
     d.capture("card-category-menu")?;
     // Each capture walks Tab through the menu.
     d.change(|_, window, cx| window.focus(&last, cx))?;
+    d.settle()?;
+    d.resize(720., 306.)?;
     short_category_menu(d, "card-category-menu-short")?;
     d.key("escape")
 }
 
 fn short_category_menu(d: &mut Driver, name: &str) -> Result<()> {
-    d.settle()?;
-    d.resize(720., 306.)?;
     d.capture_with(name, json!({"viewport": [720., 306.]}))?;
     d.resize(WIDTH, HEIGHT)
 }
@@ -315,9 +315,12 @@ fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     // The menu takes the keys from the list and gives them back on Escape.
     d.change(|_, window, cx| view.update(cx, |v, cx| v.go_to_names(window, cx)))?;
     d.settle()?;
-    let at = d.change(|_, _, cx| view.read(cx).render_name_point(cx))?;
-    right_click(d, at.ok_or("no visible name header")?)?;
-    d.settle()?;
+    let open_menu = |d: &mut Driver| {
+        let at = d.change(|_, _, cx| view.read(cx).render_name_point(cx))?;
+        right_click(d, at.ok_or("no visible name header")?)?;
+        d.settle()
+    };
+    open_menu(d)?;
     let choice = d.change(|_, window, cx| window.focused(cx).expect("current category"))?;
     d.key("down")?;
     d.settle()?;
@@ -338,6 +341,15 @@ fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     })?;
     d.capture("names-category-menu")?;
     d.change(|_, window, cx| view.update(cx, |v, cx| v.render_category_menu_end(window, cx)))?;
+    d.settle()?;
+    d.resize(720., 306.)?;
+    // The compact header and wrapped footer can leave room for just the
+    // group heading. Losing the anchor closes the menu and reveals the
+    // keyboard row, where a reader can open it again.
+    if d.change(|_, window, cx| view.read(cx).replacements_focus().is_focused(window))? {
+        open_menu(d)?;
+        d.key("up")?; // From Person, wrap to Not a name.
+    }
     short_category_menu(d, "names-category-menu-short")?;
     d.key("escape")?;
     d.settle()?;

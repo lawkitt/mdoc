@@ -263,19 +263,28 @@ impl DocumentView {
                 .menu_return
                 .take()
                 .filter(|_| self.pii.popup.is_some());
+            let unmounted = !category.menu_focus.is_rendered(window);
             if category.menu_focus.contains_focused(window, cx)
-                || (!category.menu_focus.is_rendered(window)
+                || (unmounted
                     && window
                         .focused(cx)
                         .is_some_and(|focus| !focus.is_rendered(window)))
             {
                 // A focus-only alias dropdown can disappear when we open.
-                let target = match &back {
-                    Some(row) if row.is_rendered(window) => row,
-                    Some(_) => &self.pii.focus,
-                    None => &self.pii.mapping.focus,
-                };
-                window.focus(target, cx);
+                match &back {
+                    Some(row) if row.is_rendered(window) => window.focus(row, cx),
+                    Some(_) if self.pii.focus.is_rendered(window) => {
+                        window.focus(&self.pii.focus, cx)
+                    }
+                    _ if self.pii.mapping.focus.is_rendered(window) => {
+                        // A shorter list can lose both the anchor and the keyboard row.
+                        if unmounted {
+                            self.pii.mapping.landing.get_or_insert(0);
+                        }
+                        window.focus(&self.pii.mapping.focus, cx);
+                    }
+                    _ => window.focus(&self.editor.read(cx).focus_handle(cx), cx),
+                }
             }
             cx.notify();
             return true;
