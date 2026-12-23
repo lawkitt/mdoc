@@ -59,6 +59,8 @@ extension DocumentViewModel {
     func notAName(identities ids: [IdentityID]) {
         guard !reviewWaitsForJob(), !ids.isEmpty else { return }
         let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
+        // Said as before: with the name gone, a question may be another's.
+        let left = doubtsLeft(of: ids)
         var steps = 0
         for id in ids {
             guard let first = snapshot.mentions(of: id).first(where: { $0.doubt == nil }) else { continue }
@@ -71,7 +73,7 @@ extension DocumentViewModel {
         let text = names.count == 1
             ? String(localized: "Not a name: \(names[0])")
             : String(localized: "\(steps) marked Not a name")
-        toast = undoToast(text, steps: steps)
+        toast = undoToast(text + left, steps: steps)
     }
 
     /// Select › Same as: every selected identity joins the one mentioned
