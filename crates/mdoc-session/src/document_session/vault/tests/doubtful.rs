@@ -657,3 +657,518 @@ fn no_one_joins_a_name_only_a_question_is_left_of() {
     assert!(sent.ends_with("PERSON_1 left."), "{sent}");
     assert_eq!(reply, text);
 }
+
+/// Whose each mention in `letter` is, in its order: its words, alias and
+/// state.
+fn whose(letters: &Letters, letter: &str) -> Vec<String> {
+    let view = letters.open[letter].snapshot().unwrap();
+    (view.mentions.iter())
+        .map(|m| {
+            let alias = m.alias.clone().unwrap_or_default();
+            format!("{} {alias} {:?}", m.original, m.state)
+        })
+        .collect()
+}
+
+/// A scan of `letter` that finds `names`, each at its `nth` place.
+fn found(letters: &Letters, letter: &str, names: &[(&str, usize)]) {
+    let session = &letters.open[letter];
+    let text = session.snapshot().unwrap().text;
+    let found = names.iter().map(|(name, nth)| Candidate {
+        range: at(&text, name, *nth),
+        category: Category::Person,
+        score: 0.9,
+    });
+    session.add_candidates(found.collect()).unwrap();
+}
+
+/// Who proposes the lone surname: propagation from the full names, the scan
+/// itself as the model does, or the table, where another letter has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lone {
+    Propagated,
+    Scanned,
+    Known,
+}
+
+/// #2093: a lone surname two people named here have is neither's when one of
+/// them is no person any more, through Undo, Redo and a second Undo, in the
+/// open letter as in one opened again, and a reply never says whose it was.
+#[test]
+fn an_undo_gives_a_shared_surname_to_nobody() {
+    for lone in [Lone::Propagated, Lone::Scanned, Lone::Known] {
+        a_shared_surname_through_undo(lone);
+    }
+}
+
+fn a_shared_surname_through_undo(lone: Lone) {
+    const TEXT: &str = "Maya Bennett met Daniel Bennett. Bennett left.";
+    const NAMES: [(&str, usize); 3] = [("Maya Bennett", 0), ("Daniel Bennett", 0), ("Bennett", 2)];
+    let cases = [
+        "A: org Maya Bennett",
+        "B: org Maya Bennett",
+        "A: keep Maya Bennett",
+        "A: not Maya Bennett",
+        "A: forget Maya Bennett",
+    ];
+    for step in cases {
+        for (replaced, reopen) in [(false, false), (true, false), (false, true), (true, true)] {
+            let case = format!("{lone:?}, {step}, replaced {replaced}, reopen {reopen}");
+            // A kept name is still in the letter as written.
+            if replaced && (step.contains("keep") || step.contains("not")) {
+                continue;
+            }
+            // Opened again, the letter has no words of a forgotten name.
+            if replaced && reopen && step.contains("forget") {
+                continue;
+            }
+            let mut letters = Letters::new();
+            if lone == Lone::Known {
+                letters.write("C", TEXT);
+                found(&letters, "C", &NAMES);
+                letters.play("C", "all").unwrap();
+            }
+            letters.write("A", TEXT);
+            letters.write("B", "Maya Bennett called.");
+            letters.play("B", "scan Maya Bennett").unwrap();
+            let names = if lone == Lone::Scanned { 3 } else { 2 };
+            found(&letters, "A", &NAMES[..names]);
+            letters.play("A", "save").unwrap();
+            if replaced {
+                letters.play("A", "replace Maya Bennett").unwrap();
+            }
+            // Forgotten while only proposed, Maya is found anew: a name of
+            // her own again, with another alias.
+            let forgotten = step.contains("forget") && !replaced;
+            let whose = |letters: &Letters, letter| {
+                let mut who = whose(letters, letter);
+                who.retain(|m| !(forgotten && m.starts_with("Maya")));
+                who
+            };
+            let first = whose(&letters, "A");
+            assert!(
+                first[first.len() - 1].starts_with("Bennett PERSON_"),
+                "{case}: {first:?}"
+            );
+            let (by, act) = step.split_once(": ").unwrap();
+            letters.play(by, act).unwrap();
+            letters.play("A", "save").unwrap();
+            if reopen {
+                letters.play("A", "reopen").unwrap();
+            }
+            let stood = whose(&letters, "A");
+            assert_eq!(stood.last(), first.last(), "{case}");
+
+            letters.play("A", "replace Daniel Bennett").unwrap();
+            let done = whose(&letters, "A");
+            letters.play("A", "undo").unwrap();
+            assert_eq!(whose(&letters, "A"), stood, "{case}: undo");
+            letters.play("A", "redo").unwrap();
+            assert_eq!(whose(&letters, "A"), done, "{case}: redo");
+            letters.play("A", "undo").unwrap();
+            // The change to Maya, or the Replace before it, taken back too.
+            if letters.play("A", "undo").is_ok() {
+                let back = whose(&letters, "A");
+                assert_eq!(back.last(), first.last(), "{case}: second undo");
+                // The table's own edits are no step of the letter.
+                if by == "A" && !step.contains("forget") {
+                    assert_eq!(back, first, "{case}: second undo");
+                }
+                letters.play("A", "redo").unwrap();
+            }
+            let open = whose(&letters, "A");
+            assert_eq!(open, stood, "{case}");
+            letters.play("A", "reopen").unwrap();
+            assert_eq!(whose(&letters, "A"), open, "{case}: opened again");
+
+            let (text, reply) = sent(&mut letters, "A");
+            assert!(
+                reply.ends_with(". Bennett left."),
+                "{case}: {text} / {reply}"
+            );
+        }
+    }
+}
+
+/// A surname is its one person's once another letter makes them known.
+#[test]
+fn a_surname_joins_its_one_person_known_later() {
+    let mut letters = Letters::new();
+    letters.write(
+        "A",
+        "Мария Петрова тут. С ней Иван Петров пришёл. Потом Петров ушёл.",
+    );
+    letters.play("A", "scan Мария Петрова").unwrap();
+    letters.write("B", "Иван Петров звонил.");
+    letters.play("B", "scan Иван Петров").unwrap();
+    letters.play("A", "reopen").unwrap();
+    assert_eq!(
+        whose(&letters, "A"),
+        [
+            "Мария Петрова PERSON_1 Proposed",
+            "Иван Петров PERSON_3 Proposed",
+            "Петров PERSON_3 Proposed"
+        ]
+    );
+}
+
+/// #2097: a scan does not guess. A lone surname that two people written
+/// here have, found by the scan itself, goes to neither once the other no
+/// longer counts, whether it stood there before or is typed after.
+#[test]
+fn a_scan_gives_a_shared_surname_to_nobody() {
+    let letters_of = [
+        (
+            "Maya Bennett met Daniel Bennett.",
+            ["Maya Bennett", "Daniel Bennett", "Bennett"],
+            "Bennett left.",
+        ),
+        (
+            "Олег Петров тут. С ним Иван Петров.",
+            ["Олег Петров", "Иван Петров", "Петров"],
+            "Петров ушёл.",
+        ),
+    ];
+    for (text, [other, left, lone], sentence) in letters_of {
+        let all = [(other, 0), (left, 0), (lone, 2)];
+        for step in ["not", "org", "keep"] {
+            for (typed_after, reopen) in
+                [(false, false), (true, false), (false, true), (true, true)]
+            {
+                let case = format!("{step} {other}, typed after {typed_after}, reopen {reopen}");
+                let mut letters = Letters::new();
+                if typed_after {
+                    letters.write("A", text);
+                    found(&letters, "A", &all[..2]);
+                } else {
+                    letters.write("A", &format!("{text} {sentence}"));
+                    found(&letters, "A", &all);
+                }
+                letters.play("A", &format!("{step} {other}")).unwrap();
+                if reopen {
+                    letters.play("A", "reopen").unwrap();
+                }
+                let after = if typed_after { sentence } else { "OK." };
+                letters.play("A", &format!("type {after}")).unwrap();
+                found(&letters, "A", &all[1..]);
+                let (sent, reply) = sent(&mut letters, "A");
+                let restored = reply.trim_end_matches(" OK.");
+                assert!(
+                    restored.ends_with(&format!(". {sentence}")),
+                    "{case}: {sent} / {reply}"
+                );
+                assert!(!sent.contains(&format!(". {sentence}")), "{case}: {sent}");
+            }
+        }
+    }
+}
+
+/// #2093, #2097: once the letter names one person with the surname, the other
+/// typed over or the two merged, it is theirs, whenever it was written.
+#[test]
+fn a_shared_surname_is_the_one_persons_who_is_left() {
+    let whole = "Maya Bennett met Daniel Bennett. Bennett left.";
+    let without = "Maya Bennett met Daniel Bennett.";
+    for (text, typed) in [(whole, "OK."), (without, "Bennett left.")] {
+        for merged in [false, true] {
+            for undo in [false, true] {
+                let mut letters = Letters::new();
+                letters.write("A", text);
+                found(&letters, "A", &[("Maya Bennett", 0), ("Daniel Bennett", 0)]);
+                letters.play("A", "save").unwrap();
+                if merged {
+                    let step = "list-merge Maya Bennett|Daniel Bennett";
+                    letters.play("A", step).unwrap();
+                } else {
+                    let session = &letters.open["A"];
+                    let words = TextRange { start: 0, end: 12 };
+                    session.type_text(words, "Someone".into()).unwrap();
+                    session.end_typing();
+                }
+                letters.play("A", &format!("type {typed}")).unwrap();
+                if undo {
+                    found(&letters, "A", &[("Daniel Bennett", 0)]);
+                    letters.play("A", "replace Daniel Bennett").unwrap();
+                    letters.play("A", "undo").unwrap();
+                } else {
+                    let nth = if merged { 2 } else { 1 };
+                    found(&letters, "A", &[("Daniel Bennett", 0), ("Bennett", nth)]);
+                }
+                letters.play("A", "save").unwrap();
+                let (text, reply) = sent(&mut letters, "A");
+                let reply = reply.trim_end_matches(" OK.");
+                assert!(
+                    reply.ends_with(". Daniel Bennett left."),
+                    "merged {merged}, undo {undo}: {text} / {reply}"
+                );
+            }
+        }
+    }
+}
+
+/// The one typed over comes back by Undo, or by Redo: two people here have
+/// the surname again, and it is neither's.
+#[test]
+fn a_surname_is_shared_again_when_its_other_person_returns() {
+    let text = "Maya Bennett met Daniel Bennett. Bennett left.";
+    for redo in [false, true] {
+        let mut letters = Letters::new();
+        letters.write("A", text);
+        found(&letters, "A", &[("Maya Bennett", 0), ("Daniel Bennett", 0)]);
+        let typed = |letters: &Letters, end: u64, words: &str| {
+            let session = &letters.open["A"];
+            let range = TextRange { start: 0, end };
+            session.type_text(range, words.into()).unwrap();
+            session.end_typing();
+        };
+        typed(&letters, 12, "Someone");
+        letters.play("A", "replace Daniel Bennett").unwrap();
+        if redo {
+            typed(&letters, 7, "Maya Bennett");
+            letters.play("A", "undo").unwrap();
+        }
+        letters.play("A", "undo").unwrap();
+        let who = whose(&letters, "A");
+        assert_eq!(who[1], "Bennett PERSON_2 Proposed", "one is left: {who:?}");
+        let back = if redo {
+            ["redo", "redo"].as_slice()
+        } else {
+            &["undo"]
+        };
+        for step in back {
+            letters.play("A", step).unwrap();
+        }
+        let (text, reply) = sent(&mut letters, "A");
+        let reply = reply.trim_end_matches(" OK.");
+        assert_eq!(
+            reply, "Maya Bennett met Daniel Bennett. Bennett left.",
+            "redo {redo}: {text}"
+        );
+    }
+}
+
+/// Two people here have the surname, so it is not a third one's either, whom
+/// another letter gave it to: not while both count, nor once one is taken
+/// off. That letter, and one that names them, read as before.
+#[test]
+fn a_shared_surname_is_no_persons_of_another_letter() {
+    let letters_of = [
+        (
+            "Elizabeth Bennett sat. Bennett ran.",
+            "Elizabeth Bennett",
+            "Maya Bennett met Daniel Bennett. Bennett left.",
+            ["Maya Bennett", "Daniel Bennett", "Bennett"],
+        ),
+        // The one the table gives it to is one of the two.
+        (
+            "Maya Bennett sat. Bennett ran.",
+            "Maya Bennett",
+            "Maya Bennett met Daniel Bennett. Bennett left.",
+            ["Maya Bennett", "Daniel Bennett", "Bennett"],
+        ),
+        (
+            "Глеб Петров тут. Петров там.",
+            "Глеб Петров",
+            "Иван Петров и Олег Петров тут. Петров ушёл.",
+            ["Иван Петров", "Олег Петров", "Петров"],
+        ),
+    ];
+    for (first, known, text, [one, other, lone]) in letters_of {
+        for scanned in [2, 3] {
+            for step in ["", "not", "org", "keep"] {
+                let case = format!("{known}, {scanned}, {step}");
+                let mut letters = Letters::new();
+                letters.write("C", first);
+                found(&letters, "C", &[(known, 0)]);
+                letters.play("C", "all").unwrap();
+                letters.write("A", text);
+                found(&letters, "A", &[(one, 0), (other, 0), (lone, 2)][..scanned]);
+                if !step.is_empty() {
+                    letters.play("A", &format!("{step} {one}")).unwrap();
+                    letters.play("A", &format!("replace {other}")).unwrap();
+                    letters.play("A", "undo").unwrap();
+                }
+                let (sent_text, reply) = sent(&mut letters, "A");
+                assert_eq!(reply, text, "{case}: {sent_text}");
+                letters.write("D", first);
+                for letter in ["C", "D"] {
+                    let (_, reply) = sent(&mut letters, letter);
+                    let surname = first.split_once(". ").unwrap().1;
+                    let named = surname.replacen(lone, known, 1);
+                    assert!(reply.ends_with(&named), "{case}: {letter}: {reply}");
+                }
+            }
+        }
+    }
+}
+
+/// Another spelling of one person is no second one: kept or taken off as Not
+/// a name, it leaves the surname theirs.
+#[test]
+fn two_spellings_of_one_person_share_no_surname() {
+    for (text, spelling, person, lone, nth) in [
+        (
+            "Анна Петрова тут. Нет Анны Петровой. Петрова ушла.",
+            "Анны Петровой",
+            "Анна Петрова",
+            "Петрова",
+            1,
+        ),
+        (
+            "M. Bennett called. Maya Bennett came. Bennett left.",
+            "M. Bennett",
+            "Maya Bennett",
+            "Bennett",
+            2,
+        ),
+        (
+            "Иван Иванович Петров тут. Иван Петров там. Петров ушёл.",
+            "Иван Петров",
+            "Иван Иванович Петров",
+            "Петров",
+            2,
+        ),
+    ] {
+        for step in ["keep", "not"] {
+            let mut letters = Letters::new();
+            letters.write("A", text);
+            found(&letters, "A", &[(spelling, 0), (person, 0), (lone, nth)]);
+            letters
+                .play("A", &format!("{step}-one {spelling}"))
+                .unwrap();
+            found(&letters, "A", &[(person, 0), (lone, nth)]);
+            let who = whose(&letters, "A");
+            let alias = |name: &str| {
+                let words = format!("{name} PERSON_");
+                let found = who.iter().find_map(|m| m.strip_prefix(&words));
+                found.map(|rest| rest.split(' ').next().unwrap().to_owned())
+            };
+            assert!(alias(person).is_some(), "{step} {spelling}: {who:?}");
+            assert_eq!(alias(lone), alias(person), "{step} {spelling}: {who:?}");
+        }
+    }
+}
+
+/// Initials and a surname after a title that two people here fit are
+/// nobody's either, once one of them is taken off.
+#[test]
+fn shared_initials_and_a_titled_surname_are_nobodys() {
+    for (text, one, other, form) in [
+        (
+            "Maya Bennett met Mark Bowen. Then M.B. left.",
+            "Maya Bennett",
+            "Mark Bowen",
+            "M.B.",
+        ),
+        (
+            "Мария Петрова и Михаил Павлов тут. МП ушёл.",
+            "Мария Петрова",
+            "Михаил Павлов",
+            "МП",
+        ),
+        (
+            "D. Bennett called. Maya Bennett came. Bennett left.",
+            "D. Bennett",
+            "Maya Bennett",
+            "Bennett",
+        ),
+        (
+            "Maya Bennett met Daniel Bennett. Ms Bennett left.",
+            "Daniel Bennett",
+            "Maya Bennett",
+            "Bennett",
+        ),
+    ] {
+        for step in ["not", "org", "keep"] {
+            for undo in [false, true] {
+                let mut letters = Letters::new();
+                letters.write("A", text);
+                let nth = if form == "Bennett" { 2 } else { 0 };
+                found(&letters, "A", &[(one, 0), (other, 0), (form, nth)]);
+                letters.play("A", &format!("{step} {one}")).unwrap();
+                if undo {
+                    letters.play("A", &format!("replace {other}")).unwrap();
+                    letters.play("A", "undo").unwrap();
+                } else {
+                    found(&letters, "A", &[(other, 0), (form, nth)]);
+                }
+                let (sent, reply) = sent(&mut letters, "A");
+                assert_eq!(reply, text, "{step} {one}, undo {undo}: {sent}");
+                assert!(!sent.contains(form) || step != "org", "{step}: {sent}");
+            }
+        }
+    }
+}
+
+/// #2097: a surname whose one person the letter names is theirs by a scan,
+/// also when another letter has someone else of that surname.
+#[test]
+fn a_scan_gives_a_surname_to_its_one_person() {
+    let mut letters = Letters::new();
+    letters.write("B", "Daniel Bennett called.");
+    letters.play("B", "scan Daniel Bennett").unwrap();
+    letters.write("A", "Maya Bennett met Zed. Bennett left.");
+    found(&letters, "A", &[("Maya Bennett", 0), ("Bennett", 1)]);
+    letters.play("A", "type OK.").unwrap();
+    found(&letters, "A", &[("Maya Bennett", 0), ("Bennett", 1)]);
+    let who = whose(&letters, "A");
+    let alias = |m: &String| {
+        m.split(' ')
+            .find(|w| w.starts_with("PERSON_"))
+            .map(str::to_owned)
+    };
+    assert_eq!(alias(&who[0]), alias(who.last().unwrap()), "{who:?}");
+}
+
+/// #2009: a surname only one person here ever had joins them when an Undo
+/// takes back the mark that held it, also beside a firm of that name.
+#[test]
+fn an_undo_joins_a_surname_one_person_has() {
+    let cases: [(&str, &[&str]); 3] = [
+        // Another letter has her, so her name is proposed again.
+        (
+            "Cy and Ann Lee wrote. Lee left.",
+            &["scan Lee", "mark Ann Lee", "undo"],
+        ),
+        (
+            "Cy and Ann Lee wrote. Lee left. Lee Holdings paid.",
+            &["firm", "scan Lee", "mark Ann Lee", "undo"],
+        ),
+        // The walk's script on the issue.
+        (
+            "Mr Ann Lee met Bob. Lee paid.",
+            &["scan Ann|Lee", "mark Mr Ann Lee", "scan Ann Lee", "undo"],
+        ),
+    ];
+    for (text, steps) in cases {
+        let mut letters = Letters::new();
+        letters.write("A", text);
+        letters.write("B", "Ann Lee called.");
+        letters.play("B", "scan Ann Lee").unwrap();
+        letters.play("B", "all").unwrap();
+        for step in steps {
+            if *step == "firm" {
+                let found = Candidate {
+                    range: at(text, "Lee Holdings", 0),
+                    category: Category::Organization,
+                    score: 0.9,
+                };
+                letters.open["A"].add_candidates(vec![found]).unwrap();
+            } else {
+                letters.play("A", step).unwrap();
+            }
+        }
+        for reopen in [false, true] {
+            if reopen {
+                letters.play("A", "reopen").unwrap();
+            }
+            let who = whose(&letters, "A");
+            let people = &who[..2];
+            assert_eq!(
+                people,
+                ["Ann Lee PERSON_1 Proposed", "Lee PERSON_1 Proposed"],
+                "{text}, reopen {reopen}"
+            );
+        }
+    }
+}

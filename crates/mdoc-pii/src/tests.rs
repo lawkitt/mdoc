@@ -2389,7 +2389,8 @@ fn a_marks_links_stay_automatic_and_follow_its_undo() {
 }
 
 /// Review of #372: a form that replaced text keeps its link; one that left
-/// a name can join it again; a respelled wording follows the form.
+/// a name joins it again only once those it fits are one; a respelled
+/// wording follows the form.
 #[test]
 fn applied_forms_stay_and_detached_forms_can_rejoin() {
     let source = "Maya Bennett signed. Ms Bennett agreed.";
@@ -2437,11 +2438,23 @@ fn applied_forms_stay_and_detached_forms_can_rejoin() {
         review.variant_identity(proposed(&review, "BENNETT").id),
         own
     );
-    // Daniel kept everywhere: Maya is the one candidate again.
-    let daniel = proposed(&review, "Daniel Bennett").id;
-    review.keep(daniel, None);
+    // Daniel kept everywhere: a scan does not guess that Maya is meant
+    // (#2097).
+    let daniel = proposed(&review, "Daniel Bennett");
+    let kept: Vec<_> = (daniel.mentions.iter())
+        .map(|at| (daniel.id, at.clone()))
+        .collect();
+    review.keep_mentions(kept);
     review.ingest(source, Vec::new()).unwrap();
-    assert_eq!(review.variant_identity(short), maya);
+    assert_eq!(review.variant_identity(short), own);
+    // Merged into one, the two are the one person it fits.
+    let mut review = ingest_names(source, &["Maya Bennett", "Daniel Bennett"]);
+    let [maya, daniel] = ["Maya Bennett", "Daniel Bennett"]
+        .map(|name| review.variant_identity(proposed(&review, name).id).unwrap());
+    review.merge_identity(daniel, maya).unwrap();
+    review.ingest(source, Vec::new()).unwrap();
+    let short = proposed(&review, "Bennett").id;
+    assert_eq!(review.variant_identity(short), Some(maya));
 }
 
 /// Review of #372: marking an ordinary word by hand counts every mention.

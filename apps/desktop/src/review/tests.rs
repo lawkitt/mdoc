@@ -1024,3 +1024,112 @@ fn a_doubt_is_settled_beside_an_organization(cx: &mut gpui::TestAppContext) {
         });
     }
 }
+
+/// #2093: "Bennett" may be Maya or Daniel. With Maya no person here any
+/// more, an Undo of Daniel's Replace in his card, and a name another
+/// document of the Project adds, leave it a name of its own.
+#[gpui::test]
+fn a_surname_two_people_have_stays_its_own(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett met Daniel Bennett. Bennett left. Oslo waits.";
+    for organization in [true, false] {
+        for added in [false, true] {
+            let (app, cx) = crate::document::tests::boot(cx);
+            app.update(cx, |app, cx| {
+                // The model finds the lone one too.
+                app.editor.update(cx, |e, cx| e.set_text(source, cx));
+                app.pii.reviewing = true;
+                let found = ["Maya Bennett", "Daniel Bennett", "Bennett left"].map(|name| {
+                    let at = source.find(name).unwrap();
+                    let name = name.trim_end_matches(" left");
+                    mdoc_pii::Detection {
+                        range: at..at + name.len(),
+                        category: Category::Person,
+                        score: 0.9,
+                        recognizer: mdoc_pii::Recognizer::Model,
+                    }
+                });
+                app.pii.review.ingest(source, found.to_vec()).unwrap();
+                app.review_changed(cx);
+                let maya = crate::names::called(&app.pii.review, "PERSON_1").unwrap();
+                match organization {
+                    true => app.categorize_identity(maya, Category::Organization, cx),
+                    false => app.not_a_name_identity(maya, cx),
+                }
+            });
+            cx.run_until_parked();
+            app.update_in(cx, |app, window, cx| {
+                if added {
+                    let names = app.pii.review.names();
+                    (names.new_name(Category::Organization, &["Oslo"], None)).unwrap();
+                    app.follow_names(cx);
+                    return;
+                }
+                let at = source.find("Daniel").unwrap();
+                let daniel = (app.pii.review.candidates().iter()).find(|c| c.range.start == at);
+                app.activate_annotation(daniel.unwrap().id, window, cx);
+                app.replace_in_scope(cx);
+                assert!(app.editor.read(cx).text().contains("met PERSON_2."));
+            });
+            cx.run_until_parked();
+            app.update_in(cx, |app, window, cx| {
+                if !added {
+                    let editor = app.editor.clone();
+                    editor.update(cx, |e, cx| e.undo(&mdoc_editor::Undo, window, cx));
+                }
+            });
+            cx.run_until_parked();
+            app.update_in(cx, |app, window, cx| {
+                app.apply_all_pii(&PiiApplyAll, window, cx);
+                let text = app.editor.read(cx).text();
+                assert!(text.contains("met PERSON_2. PERSON_3 left."), "{text}");
+            });
+        }
+    }
+}
+
+/// Maya typed over, "Bennett" is Daniel's after an Undo of his Replace. The
+/// next Undo brings her back, and it is neither's again.
+#[gpui::test]
+fn an_undo_that_brings_a_person_back_shares_the_surname_again(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett met Daniel Bennett. Bennett left.";
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        app.editor.update(cx, |e, cx| e.set_text(source, cx));
+        app.pii.reviewing = true;
+        let found = ["Maya Bennett", "Daniel Bennett"].map(|name| {
+            let at = source.find(name).unwrap();
+            mdoc_pii::Detection {
+                range: at..at + name.len(),
+                category: Category::Person,
+                score: 0.9,
+                recognizer: mdoc_pii::Recognizer::Model,
+            }
+        });
+        app.pii.review.ingest(source, found.to_vec()).unwrap();
+        app.review_changed(cx);
+        app.editor.update(cx, |e, cx| {
+            let revision = e.revision();
+            assert!(e.replace_ranges(revision, &[(0..12, "Someone".into())], cx));
+        });
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let at = app.editor.read(cx).text().find("Daniel").unwrap();
+        let daniel = (app.pii.review.candidates().iter()).find(|c| c.range.start == at);
+        app.activate_annotation(daniel.unwrap().id, window, cx);
+        app.replace_in_scope(cx);
+    });
+    cx.run_until_parked();
+    for _ in 0..2 {
+        app.update_in(cx, |app, window, cx| {
+            let editor = app.editor.clone();
+            editor.update(cx, |e, cx| e.undo(&mdoc_editor::Undo, window, cx));
+        });
+        cx.run_until_parked();
+    }
+    app.update_in(cx, |app, window, cx| {
+        app.apply_all_pii(&PiiApplyAll, window, cx);
+        let text = app.editor.read(cx).text();
+        assert_eq!(text, "PERSON_1 met PERSON_2. PERSON_3 left.");
+    });
+}

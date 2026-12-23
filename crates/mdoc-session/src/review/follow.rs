@@ -81,10 +81,14 @@ impl Travel {
     }
 
     /// The review followed it to `text`: a known wording whose mark an Undo
-    /// took back is a proposal again (#1955, decision 11).
+    /// took back is a proposal again (#1955, decision 11), and a surname two
+    /// people have again is neither's.
     pub fn lands(&mut self, review: &mut Review, text: &str) {
         if let Some(marks) = self.marks.take() {
             review.propose_taken_back(text, marks);
+        }
+        if self.forgotten.is_some() {
+            review.leave_shared(text);
         }
     }
 }
