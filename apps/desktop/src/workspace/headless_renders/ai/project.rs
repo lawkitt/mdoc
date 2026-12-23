@@ -109,8 +109,21 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         return Err("the delivery's notification".into());
     }
     capture(d, "ai-delivery-badge", on_page())?;
+    d.change(|w, _, cx| {
+        w.sidebar.restore(false, Some(false));
+        cx.notify();
+    })?;
+    capture(d, "sidebar-delivery-rail", on_page())?;
+    d.change(|w, _, cx| {
+        w.sidebar.restore(true, Some(true));
+        cx.notify();
+    })?;
+    d.settle()?;
+    // Stop elsewhere while the Library's Stop button has keyboard focus.
+    d.change(|w, window, cx| window.focus(&w.sidebar_controls.stop_sharing_focus, cx))?;
+    d.settle()?;
     d.change(|w, _, cx| w.stop_sharing_with_ai(cx))?;
-    capture(d, "sidebar-delivery-after-stop", on_page())?;
+    d.capture_with("sidebar-delivery-after-stop", on_page())?;
     d.change(|w, _, cx| w.share_with_ai(project, cx))?;
     let Answer::Ok(wire::Done::Delivered { reply, .. }) = &delivered else {
         return Err("the delivery".into());

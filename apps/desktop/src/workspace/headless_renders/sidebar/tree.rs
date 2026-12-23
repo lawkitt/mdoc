@@ -251,6 +251,7 @@ fn sharing(d: &mut Driver, open: &str, shared: &str) -> Result<()> {
     d.capture_with("sidebar-shared-rail", json!({"viewport":[720.,480.]}))?;
     d.resize(600., 460.)?;
     d.change(|w, window, cx| {
+        w.sidebar.restore_width(Some(200));
         w.sidebar
             .reveal(crate::workspace::sidebar::state::Reveal::Navigation);
         window.focus(&w.sidebar_controls.shared_focus, cx);
@@ -269,6 +270,7 @@ fn sharing(d: &mut Driver, open: &str, shared: &str) -> Result<()> {
     )?;
     d.change(|w, window, cx| {
         w.sidebar.dismiss();
+        w.sidebar.restore_width(None);
         w.toggle_focus(window, cx);
         window.focus(&w.sidebar_controls.toggle_focus, cx);
     })?;

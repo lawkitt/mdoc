@@ -11,16 +11,12 @@ use std::collections::HashMap;
 /// The newest activity lines the Project page lists.
 pub(in crate::workspace) const ACTIVITY_SHOWN: usize = 100;
 
-pub(in crate::workspace) fn sharing_color(theme: style::Theme) -> gpui::Hsla {
-    tokens::Family::Organization.color(theme)
-}
-
 pub(in crate::workspace) fn sharing_link(theme: style::Theme) -> gpui::Svg {
     gpui::svg()
         .data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"><path d="M10 6l2-2a5.66 5.66 0 0 1 8 8l-2 2M6 10l-2 2a5.66 5.66 0 0 0 8 8l2-2M8 16l8-8"/></svg>"#)
         .size(px(tokens::ICON))
         .flex_shrink_0()
-        .text_color(sharing_color(theme))
+        .text_color(theme.palette().sharing)
 }
 
 pub(in crate::workspace) fn sharing_label(name: &str) -> String {
@@ -30,36 +26,6 @@ pub(in crate::workspace) fn sharing_label(name: &str) -> String {
 impl Workspace {
     pub(in crate::workspace) fn shared_project(&self) -> Option<&Project> {
         self.projects.project(&self.ai_shared()?)
-    }
-
-    pub(in crate::workspace) fn arrival_label(&self) -> Option<String> {
-        let count = self.ai.project.unseen().len();
-        (count > 0).then(|| text::new_from_ai_apps(count))
-    }
-
-    /// A delivery can outlive the share that brought it.
-    pub(in crate::workspace) fn ai_arrivals(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let badge = self.ai_badge(cx)?;
-        let theme = self.window.theme.get();
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .px_2()
-                .gap_2()
-                .min_h(px(tokens::SIDEBAR_ROW_HEIGHT))
-                .text_color(theme.sidebar_palette().header_muted)
-                .child(ui::navigation_icon(ui::Icon::Bell, theme))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(crate::i18n::t(text::AI_APPS)),
-                )
-                .child(badge)
-                .into_any_element(),
-        )
     }
 
     pub(in crate::workspace) fn ai_indicator(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -82,54 +48,29 @@ impl Workspace {
             .child(sharing_link(theme))
             .child(
                 div()
-                    .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(tokens::text(tokens::TEXT_SMALL))
-                            .text_color(sharing_color(theme))
-                            .child(crate::i18n::t(text::SHARED_WITH_AI_APPS)),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .child(project.name.clone()),
-                    ),
+                    .truncate()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(project.name.clone()),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_project(&id, window, cx);
             }));
         let stop = [crate::i18n::t(text::STOP_SHARING), &project.name].join(text::SEPARATOR);
-        let stop = ui::control("ai-stop-sharing", "", theme, true)
+        let stop = ui::control("ai-stop-sharing", crate::i18n::t(text::STOP), theme, true)
+            .track_focus(&self.sidebar_controls.stop_sharing_focus)
             .when(cfg!(test), |v| {
                 v.debug_selector(|| "ai-stop-sharing".into())
             })
             .aria_label(stop.clone())
             .tooltip(style::tooltip(stop, theme))
-            .p_0()
-            .size(px(tokens::RAIL_BUTTON))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .size(px(tokens::ICON))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(theme.sidebar_palette().header_muted)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .size(px(tokens::NOTICE_DOT))
-                            .rounded(px(1.))
-                            .bg(theme.sidebar_palette().header_fg),
-                    ),
-            )
+            .text_size(tokens::text(tokens::TEXT_SMALL))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .min_h(px(tokens::SMALL_BUTTON))
+            .rounded(px(tokens::RADIUS_ROW))
+            .border_1()
+            .border_color(theme.card_border())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.stop_sharing_with_ai(cx);
                 if this.sidebar.temporary() {
@@ -140,9 +81,17 @@ impl Workspace {
         Some(
             div()
                 .flex()
-                .items_center()
-                .child(open)
-                .child(stop)
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .px_2()
+                        .truncate()
+                        .text_size(tokens::text(tokens::TEXT_SMALL))
+                        .text_color(theme.palette().sharing)
+                        .child(crate::i18n::t(text::SHARED_WITH_AI_APPS)),
+                )
+                .child(div().flex().items_center().gap_1().child(open).child(stop))
                 .into_any_element(),
         )
     }

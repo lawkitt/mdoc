@@ -100,16 +100,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // In a very narrow window, opening the marked toggle replaces
-        // it with a disabled pin. Land on the link as the rail does.
-        if self.sidebar.temporary()
-            && !self.sidebar.can_pin()
-            && self.sidebar_controls.toggle_focus.is_focused(window)
-            && self.ai_shared().is_some()
-        {
-            window.focus(&self.sidebar_controls.shared_focus, cx);
-            return;
-        }
         let Some(index) = self
             .sidebar_controls
             .rail
@@ -174,11 +164,10 @@ impl Workspace {
             ),
             Projects => (icon(Icon::Folder), t(text::PROJECTS).into(), None),
             Unfiled => (icon(Icon::Inbox), t(text::UNFILED).into(), None),
-            Arrivals => (
-                icon(Icon::Bell),
-                self.arrival_label().expect("an arrival"),
-                None,
-            ),
+            Arrivals => {
+                let (glyph, _, label) = self.latest_arrival().expect("an arrival");
+                (icon(glyph), label, None)
+            }
             Sharing => {
                 let Some(project) = self.shared_project() else {
                     return gpui::Empty.into_any_element();

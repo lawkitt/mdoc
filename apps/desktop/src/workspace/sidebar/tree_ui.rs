@@ -402,8 +402,16 @@ impl Workspace {
         ))
         .when(shared, |v| {
             v.child(
-                crate::workspace::ai::project::view::sharing_link(theme)
-                    .size(px(ui::tokens::ICON_SMALL)),
+                div()
+                    .when(documents == 0, |v| v.size(px(TRAILING)))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        crate::workspace::ai::project::view::sharing_link(theme)
+                            .size(px(ui::tokens::ICON_SMALL)),
+                    ),
             )
         })
         .when(documents > 0, |v| {

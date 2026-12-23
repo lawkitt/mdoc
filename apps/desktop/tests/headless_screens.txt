@@ -171,6 +171,7 @@ sidebar-shared-rail
 sidebar-shared-temporary-hi
 sidebar-shared-hidden
 sidebar-shared-revealed-zh
+sidebar-delivery-rail
 sidebar-delivery-after-stop
 home-strip
 language-home-ru

@@ -17,6 +17,7 @@ use mdoc_store::session_store::ThemeChoice;
 pub(in crate::workspace) struct SidebarControls {
     pub(super) rail: [gpui::FocusHandle; 10],
     pub(in crate::workspace) shared_focus: gpui::FocusHandle,
+    pub(in crate::workspace) stop_sharing_focus: gpui::FocusHandle,
     pub(in crate::workspace) hovered: Option<usize>,
     pub(in crate::workspace) hover_reveal: Option<gpui::Task<()>>,
     pub(super) reveal_return: Option<gpui::FocusHandle>,
@@ -58,6 +59,7 @@ impl SidebarControls {
         Self {
             hovered: None,
             shared_focus: cx.focus_handle().tab_stop(true),
+            stop_sharing_focus: cx.focus_handle().tab_stop(true),
             rail: std::array::from_fn(|_| cx.focus_handle()),
             hover_reveal: None,
             reveal_return: None,
@@ -121,7 +123,7 @@ fn sidebar_toggle(
                     .size(px(ui::tokens::NOTICE_DOT + 2.))
                     .border_1()
                     .border_color(theme.sidebar_bg())
-                    .bg(crate::workspace::ai::project::view::sharing_color(theme)),
+                    .bg(theme.palette().sharing),
             )
         })
         .tooltip(style::tooltip(
@@ -168,10 +170,30 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn sidebar(
-        &self,
-        window: &Window,
+        &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The companion can end the share while either control has focus.
+        if (self.sidebar_controls.shared_focus.is_focused(window)
+            || self.sidebar_controls.stop_sharing_focus.is_focused(window))
+            && self.ai_shared().is_none()
+        {
+            window.focus(&self.sidebar_controls.toggle_focus, cx);
+        }
+        // The toggle becomes a disabled pin when the Library cannot fit.
+        // Enter the same row as F6, regardless of sharing.
+        if self.sidebar.temporary()
+            && !self.sidebar.can_pin()
+            && !self.sidebar.drag_reveal()
+            && self.sidebar_controls.toggle_focus.is_focused(window)
+        {
+            if self.sidebar.temporary_outline() {
+                window.focus(&self.outline_focus.target, cx);
+            } else {
+                self.focus_library(window, cx);
+            }
+        }
         let theme = self.window.theme.get();
         let expanded = self.sidebar.visible();
         // Settings owns the window while open (#1430): its own list, no
@@ -590,7 +612,7 @@ impl Workspace {
             .pt_1()
             .flex_shrink_0()
             .children(card)
-            .children(self.ai_arrivals(cx))
+            .children(self.ai_badge(cx))
             .children(self.ai_indicator(cx))
             .child(
                 div()
