@@ -1576,12 +1576,12 @@ pub(crate) fn invisible(c: char) -> bool {
 }
 
 /// An [`invisible`] character that is written between two words, not inside
-/// one, as a hyphen or a joiner is.
+/// one, as a hyphen or a joiner written as itself is.
 pub(crate) fn direction_mark(c: char) -> bool {
     invisible(c)
         && !matches!(
             c,
-            '\u{ad}' | '\u{34f}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+            '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
         )
 }
 

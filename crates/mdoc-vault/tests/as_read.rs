@@ -306,8 +306,8 @@ fn a_name_ends_at_what_the_reading_passes_over() {
     }
 }
 
-/// A lone surname ends at a direction mark, but not at a hyphen the reader
-/// doesn't see.
+/// A lone surname ends at a direction mark, or at any mark written as a
+/// reference, but not at a hyphen the reader doesn't see.
 #[test]
 fn a_surname_ends_at_a_direction_mark() {
     let folder = Folder::new();
@@ -315,6 +315,13 @@ fn a_surname_ends_at_a_direction_mark() {
     for (text, count) in [
         ("We told Lee\u{200f}Ann so.", 1),
         ("We told Dee\u{61c}Lee so.", 1),
+        ("We told Dee\u{34f}Lee so.", 1),
+        // Written as a reference, any of them, as "&" itself would.
+        ("We told Lee&lrm;and Dee.", 1),
+        ("We told Dee&shy;Lee so.", 1),
+        ("We told Ann&#8203;Lee so.", 1),
+        // Beside a mark of formatting too.
+        ("We told _Lee_\u{200e}and Dee.", 1),
         ("The Lee\u{ad}way is wide.", 0),
     ] {
         let project = matter(&vault, Category::Person, "Ann Lee");

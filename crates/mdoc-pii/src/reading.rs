@@ -129,8 +129,9 @@ impl<'s> Reading<'s> {
 
     /// Whether `range` of `part`'s text stands there as whole words. What the
     /// reading passes over parts two words all the same: "Row LLP[1]",
-    /// "Row LLP\u{200e}and". A lone word is parted by a direction mark alone:
-    /// "Lee" of "Lee\u{ad}way" is no name.
+    /// "Row LLP\u{200e}and". A lone word is parted by a direction mark, or by
+    /// any of them written as a reference ("Lee&shy;and"): "Lee" of
+    /// "Lee\u{ad}way" is no name.
     pub fn stands(&self, source: &str, part: Part, range: &Range<usize>, lone: bool) -> bool {
         let view = match part {
             Part::Plain => Some(&self.plain),
@@ -144,10 +145,13 @@ impl<'s> Reading<'s> {
         };
         whole(text, range) || {
             let at = self.source_range(part, range.clone());
-            let direction = |c: Option<char>| !lone || c.is_some_and(view::direction_mark);
+            // All it passes over there: "_Lee_\u{200e}and".
+            let wide = self.widened(&at).last().unwrap_or(at.clone());
+            let ends =
+                |passed: &str| !lone || passed.contains(|c| c == '&' || view::direction_mark(c));
             let (left, right) = self.parted(&at);
-            let left = left && direction(source[..at.start].chars().next_back());
-            let right = right && direction(source[at.end..].chars().next());
+            let left = left && ends(&source[wide.start..at.start]);
+            let right = right && ends(&source[at.end..wide.end]);
             (left || whole(&text[..range.end], range))
                 && (right || whole(&text[range.start..], &(0..range.len())))
         }
