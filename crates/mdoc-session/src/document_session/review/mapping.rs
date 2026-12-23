@@ -261,7 +261,7 @@ impl ReviewText {
         let doubt = (self.review.uncertain_mentions().into_iter())
             .find(|mention| mention.range == range)
             .ok_or_else(|| CoreError::review("This place changed. Open it again to decide."))?;
-        if let Some(cause) = doubt.in_text(&self.text) {
+        if let Some(cause) = self.review.refuses_answer(&self.text, &doubt) {
             let wording = doubt.words;
             return Err(ReviewError::InText { wording, cause });
         }

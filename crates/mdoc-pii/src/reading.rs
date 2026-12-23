@@ -210,11 +210,12 @@ impl<'s> Reading<'s> {
         source: &'t str,
         range: &'t Range<usize>,
     ) -> impl Iterator<Item = (Option<Part>, &'t str, Range<usize>)> {
-        let of = |view: &'t Option<View>| view.as_ref().unwrap_or(&self.plain).text.as_str();
+        let of = |part, view: &'t Option<View>| Some((Some(part), view.as_ref()?.text.as_str()));
+        let plain = (Some(Part::Plain), self.plain.text.as_str());
         let formatted = self.flow.is_some();
         [
-            Some((Some(Part::Flow), of(&self.flow))),
-            formatted.then(|| (Some(Part::Asides), of(&self.beside))),
+            of(Part::Flow, &self.flow).or(Some(plain)),
+            of(Part::Asides, &self.beside).filter(|_| formatted),
             (formatted || self.plain.text != source).then_some((None, source)),
         ]
         .into_iter()
@@ -281,6 +282,11 @@ impl<'s> Reading<'s> {
                 false => InTextCause::Other,
             };
         }
+        self.what_is_inside(source, range)
+    }
+
+    /// The formatting or the link inside `range` of `source`, as a reason.
+    pub fn what_is_inside(&self, source: &str, range: &Range<usize>) -> InTextCause {
         if self.structure.meets_image(range) {
             return InTextCause::Formatting;
         }

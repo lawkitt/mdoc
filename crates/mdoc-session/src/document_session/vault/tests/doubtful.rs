@@ -1510,3 +1510,78 @@ fn two_known_people_s_words_are_asked_about_after_formatting() {
     let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
     assert!(names.contains(&"Daniel Bennett".to_string()), "{names:?}");
 }
+
+/// #1891: a line is as long as its author wrote it: her alias, shorter than
+/// her name, ends no question, nor does a letter opened again, a second
+/// Replace all, or her name forgotten since.
+#[test]
+fn an_alias_on_a_wrapped_line_ends_no_question() {
+    let line = "wrote a letter to her husband, Daniel\nBennett, today.";
+    for steps in [
+        &["all"][..],
+        &["all", "all"],
+        &["all", "reopen", "all"],
+        &["all", "forget Maya Bennett", "all"],
+        &["all", "forget Maya Bennett", "reopen", "all"],
+    ] {
+        let mut letters = Letters::new();
+        letters.write("A", &format!("Maya Bennett {line}"));
+        letters.play("A", "scan Maya Bennett").unwrap();
+        for step in steps {
+            letters.play("A", step).unwrap();
+        }
+        let view = letters.open["A"].snapshot().unwrap();
+        assert!(view.text.ends_with(line), "{steps:?}: {}", view.text);
+        let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+        assert_eq!(names, ["Daniel Bennett"], "{steps:?}");
+        assert_ne!(view.phase, crate::DocumentPhase::Ready, "{steps:?}");
+    }
+}
+
+/// #1891: a citation right after the name is none of its letters.
+#[test]
+fn a_formatted_name_before_a_citation_is_asked_about() {
+    for name in [
+        "Daniel **Bennett**[1]",
+        "**Daniel** Bennett[1]",
+        "**Daniel Bennett**[1]",
+        "Daniel **Bennett**<sup>2</sup>",
+    ] {
+        let mut letters = Letters::new();
+        let line = format!("Her husband, {name}, objected.");
+        letters.write("A", &format!("Maya Bennett came. {line}"));
+        letters.play("A", "scan Maya Bennett").unwrap();
+        letters.play("A", "all").unwrap();
+        let view = letters.open["A"].snapshot().unwrap();
+        assert_eq!(view.text, format!("PERSON_1 came. {line}"));
+        let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+        assert_eq!(names, ["Daniel Bennett"], "{name}");
+    }
+}
+
+/// #1891: an answer never does nothing in silence: with somebody's alias
+/// inside the name's formatting, it says what to change.
+#[test]
+fn an_answer_over_somebody_s_alias_says_why_not() {
+    let text = "Maya Bennett came. Ann Lee left. Her husband, \
+                [Daniel](https://x.invalid \"Ann Lee\") Bennett objected.";
+    let session = session(text, "Letter");
+    propose(&session, &["Maya Bennett", "Ann Lee"]);
+    let view = session.review(ReviewAction::ReplaceAll).unwrap();
+    let mention = starting(&view, "Bennett objected");
+    for same in [true, false] {
+        let answer = session.review(ReviewAction::AnswerDoubt { mention, same });
+        assert!(
+            matches!(
+                &answer,
+                Err(crate::ReviewError::InText {
+                    cause: InTextCause::Link,
+                    ..
+                })
+            ),
+            "same {same}: {:?}",
+            answer.map(|view| view.text)
+        );
+        assert_eq!(session.snapshot().unwrap().mentions, view.mentions);
+    }
+}

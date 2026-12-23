@@ -1946,6 +1946,7 @@ fn name_around_in(
         ref words,
         ref people,
         ref covered,
+        applied_on,
     }: &Around,
     (part, text, at): (Option<Part>, &str, Range<usize>),
     known: bool,
@@ -1956,9 +1957,7 @@ fn name_around_in(
     if !lone || known && !people.candidates(&form).proposed {
         return None;
     }
-    let (before, after) = line_around(text, &at);
-    let line_start = at.start - before.len();
-    let blank = |gap: &str| !gap.is_empty() && gap.chars().all(|c| c == ' ' || c == '\t');
+    let blank = |c: char| c == ' ' || c == '\t';
     let in_source = |read: &Range<usize>| {
         part.map_or(read.clone(), |part| {
             reading.source_range(part, read.clone())
@@ -1984,7 +1983,7 @@ fn name_around_in(
     // length as read, without a link's address: a short one ends in words of
     // its own ("Kind Regards", "Tenant: Bennett" above "Landlord: Cole").
     let one_line = |first: &Range<usize>, second: &Range<usize>| {
-        const WRAPPED: usize = 50;
+        const WRAPPED: isize = 50;
         let gap = in_source(first).end..in_source(second).start;
         let between = source.get(gap.clone()).unwrap_or_default();
         let wrapped = || {
@@ -1993,18 +1992,30 @@ fn name_around_in(
                 Some(Part::Flow) => (Part::Flow, text),
                 _ => (Part::Plain, reading.plain_text()),
             };
-            let read = text.get(reading.read_range(part, line));
-            read.is_some_and(|read| read.trim().chars().count() >= WRAPPED)
+            let read = text.get(reading.read_range(part, line.clone()));
+            // As its author wrote it: an alias is shorter than most names.
+            // One that stands for a forgotten name says no length.
+            read.zip(applied_on(&line)).is_none_or(|(read, longer)| {
+                read.trim().chars().count() as isize + longer >= WRAPPED
+            })
         };
         !between.to_ascii_lowercase().contains("<br") && (!between.contains('\n') || wrapped())
     };
-    let previous = (TOKEN.find_iter(before).last())
-        .map(|t| line_start + t.start()..line_start + t.end())
-        .filter(|word| blank(&text[word.end..at.start]) && other(word) && one_line(word, &at))
+    // The word beside it alone is looked at: a paragraph, one line as read,
+    // may hold thousands of these.
+    let before = text[..at.start].trim_end_matches(blank);
+    let beside = before.rfind(char::is_whitespace).map_or(0, |i| i + 1);
+    let previous = (TOKEN.find_iter(&before[beside..]).last())
+        .map(|t| beside + t.start()..beside + t.end())
+        .filter(|word| word.end == before.len() && before.len() < at.start)
+        .filter(|word| other(word) && one_line(word, &at))
         .map(|word| word.start..at.end);
-    let next = (TOKEN.find_iter(after).next())
-        .map(|t| at.end + t.start()..at.end + t.end())
-        .filter(|word| blank(&text[at.end..word.start]) && other(word) && one_line(&at, word))
+    let after = text[at.end..].trim_start_matches(blank);
+    let beside = text.len() - after.len();
+    let next = (TOKEN.find(&after[..after.find(char::is_whitespace).unwrap_or(after.len())]))
+        .map(|t| beside + t.start()..beside + t.end())
+        .filter(|word| word.start == beside && at.end < beside)
+        .filter(|word| other(word) && one_line(&at, word))
         .map(|word| at.start..word.end);
     // Each side on its own: "Contact Maya Chen" starts a sentence with
     // "Contact Maya", yet "Maya Chen" is someone else.
@@ -2012,7 +2023,10 @@ fn name_around_in(
         let name = &text[pair.clone()];
         parse_whole(name).is_some_and(|whole| !people.candidates(&whole).proposed)
             && !sentence_start(text, pair.start)
-            && exact_boundary(text, pair, name)
+            && match part {
+                Some(part) => reading.stands(source, part, pair, false),
+                None => exact_boundary(text, pair, name),
+            }
     })?;
     let written = in_source(&pair);
     let whole = reading.replaceable(source, &written).unwrap_or(written);
@@ -2027,16 +2041,25 @@ pub(crate) struct Around<'a> {
     words: HashSet<&'a str>,
     people: People,
     covered: Vec<Range<usize>>,
+    /// How much longer than its text a range was before its names were
+    /// replaced; none where nothing says.
+    applied_on: &'a dyn Fn(&Range<usize>) -> Option<isize>,
 }
 
 impl<'a> Around<'a> {
-    pub fn new(source: &'a str, people: People, covered: Vec<Range<usize>>) -> Self {
+    pub fn new(
+        source: &'a str,
+        people: People,
+        covered: Vec<Range<usize>>,
+        applied_on: &'a dyn Fn(&Range<usize>) -> Option<isize>,
+    ) -> Self {
         Self {
             source,
             reading: Reading::of(source),
             words: TOKEN.find_iter(source).map(|t| t.as_str()).collect(),
             people,
             covered,
+            applied_on,
         }
     }
 }
