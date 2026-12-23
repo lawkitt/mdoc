@@ -348,12 +348,8 @@ extension DocumentViewModel {
         else { return }
         updateReview { $0.select(now.id, counts: false) }
         // With no one left to join, he got an alias of his own (#2083).
-        let joined =
-            same
-            && (now.identityID == candidate.identityID
-                || snapshot.candidates.contains { $0.identityID == now.identityID && $0.original != doubt.name })
         toast = undoToast(
-            joined ? String(localized: "Same as \(doubt.known)") : String(localized: "Split off as \(now.alias)"))
+            same && doubt.joins ? String(localized: "Same as \(doubt.known)") : String(localized: "Split off as \(now.alias)"))
     }
 
     /// The review bar on `identity`'s first mention in doubt, or the

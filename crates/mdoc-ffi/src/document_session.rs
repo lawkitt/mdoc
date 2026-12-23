@@ -369,6 +369,10 @@ pub struct Doubt {
     pub name: String,
     /// The known person's name: "Maya Bennett".
     pub known: String,
+    /// Whether Same person gives the whole name the known one's alias. With
+    /// no one left to join, it gets an alias of its own, as Different
+    /// person does.
+    pub joins: bool,
 }
 
 /// One mention in the text, in source order.

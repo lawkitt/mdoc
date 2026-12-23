@@ -1137,7 +1137,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
                 identityID: IdentityID(rawValue: mention.identity ?? Self.noIdentity + String(mention.id)),
                 range: SourceRange(mention.range), original: mention.original, alias: mention.alias ?? "",
                 category: mention.category, state: mention.state,
-                doubt: mention.doubt.map { Doubt(name: $0.name, known: $0.known) })
+                doubt: mention.doubt.map { Doubt(name: $0.name, known: $0.known, joins: $0.joins) })
         }
         // Names kept everywhere follow the active identities, under Kept
         // (ADR 0098's Show filter).

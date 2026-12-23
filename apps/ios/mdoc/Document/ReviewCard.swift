@@ -151,7 +151,7 @@ struct ReviewCard: View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs)) : AnyLayout(HStackLayout(spacing: Space.xs))
         return layout {
-            Text("Is \(doubt.name) the same person as \(doubt.known)?")
+            Text(doubt.question)
                 .font(Typography.chip)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

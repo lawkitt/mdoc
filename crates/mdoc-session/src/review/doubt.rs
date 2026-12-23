@@ -74,7 +74,11 @@ fn table_name(review: &Review, identity: u64) -> Option<String> {
 /// mentioned here besides the questions, or by a full name in the table that
 /// was not taken off here as Not a name.
 pub fn stands(review: &Review, source: &str, identity: u64) -> bool {
-    let open = doubtful(review);
+    stands_beside(&doubtful(review), review, source, identity)
+}
+
+/// [`stands`], where `open` is [`doubtful`]'s.
+pub fn stands_beside(open: &[Range<usize>], review: &Review, source: &str, identity: u64) -> bool {
     let pending = (review.candidates().iter())
         .filter(|c| !open.contains(&c.range))
         .any(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity));

@@ -34,8 +34,12 @@ enum CandidateMenu {
 
     /// The header's words: the name, an arrow and the alias, monospaced on
     /// its category's tint as a replaced name is in the document.
+    /// A name in doubt has no alias yet: the header asks whose it is.
     static func header(for candidate: Candidate) -> NSAttributedString {
         let body = UIFont.preferredFont(forTextStyle: .subheadline)
+        if let doubt = candidate.doubt {
+            return NSAttributedString(string: doubt.question, attributes: [.font: body, .foregroundColor: UIColor.label])
+        }
         let alias = UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .medium)
         let text = NSMutableAttributedString(
             string: "\(candidate.shownName) → ", attributes: [.font: body, .foregroundColor: UIColor.label])
@@ -149,7 +153,7 @@ private final class MenuHeader: UIView {
         let fitted = label.sizeThatFits(CGSize(width: Self.maxWidth - 2 * Space.s, height: .greatestFiniteMagnitude))
         frame.size = CGSize(width: ceil(fitted.width) + 2 * Space.s, height: ceil(fitted.height) + 2 * Space.xs)
         isAccessibilityElement = true
-        accessibilityLabel = "\(candidate.shownName) → \(candidate.alias)"
+        accessibilityLabel = candidate.doubt?.question ?? "\(candidate.shownName) → \(candidate.alias)"
     }
 
     @available(*, unavailable)

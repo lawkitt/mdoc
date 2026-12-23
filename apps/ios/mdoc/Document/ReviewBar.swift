@@ -488,7 +488,10 @@ private struct ButtonAccessibility: ViewModifier {
             content.accessibilityIdentifier("review-replace")
         case .samePerson:
             content
-                .accessibilityHint(Text("“\(candidate.shownName)” becomes \(candidate.alias) too."))
+                .accessibilityHint(
+                    candidate.doubt?.joins == false
+                        ? Text("“\(candidate.shownName)” gets an alias of its own.")
+                        : Text("“\(candidate.shownName)” becomes \(candidate.alias) too."))
                 .accessibilityIdentifier("review-same-person")
         case .differentPerson:
             content

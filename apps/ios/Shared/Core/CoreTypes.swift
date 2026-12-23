@@ -367,6 +367,12 @@ struct Doubt: Hashable, Sendable {
     var name: String
     /// The known person: "Maya Bennett".
     var known: String
+    /// Whether Same person gives the whole name the known one's alias; with
+    /// no one left to join, it gets an alias of its own.
+    var joins = true
+
+    /// "Is Daniel Bennett the same person as Maya Bennett?"
+    var question: String { String(localized: "Is \(name) the same person as \(known)?") }
 }
 
 struct Identity: Identifiable, Hashable, Sendable {

@@ -203,7 +203,9 @@ fn a_question_outlives_the_name_it_asks_about() {
                 assert_ne!(view.phase, crate::DocumentPhase::Ready, "{case}");
 
                 let mention = (view.mentions.iter()).find(|m| m.doubt.is_some());
-                let mention = mention.unwrap().id;
+                let mention = mention.unwrap();
+                assert_eq!(mention.doubt.as_ref().unwrap().joins, !alone, "{case}");
+                let mention = mention.id;
                 (letters.open["A"].review(ReviewAction::AnswerDoubt { mention, same })).unwrap();
                 let (text, reply) = sent(&mut letters, "A");
                 assert!(!text.contains("Daniel"), "{case}: {text}");

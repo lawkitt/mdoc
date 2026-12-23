@@ -3,7 +3,10 @@
 //! hints and the undo history's ends. Swift and Kotlin keep only view state
 //! beside it.
 use super::review::{Focus, ReviewText, Step, StepKind};
-use crate::{review::asked_name, text::TextRange};
+use crate::{
+    review::{asked_name, stands_beside},
+    text::TextRange,
+};
 use std::collections::HashMap;
 
 /// `mdoc_pii::Category`, as the platforms see it.
@@ -82,6 +85,10 @@ pub struct Doubt {
     pub name: String,
     /// The known person's name: "Maya Bennett".
     pub known: String,
+    /// Whether Same person gives the whole name the known one's alias. With
+    /// no one left to join, it gets an alias of its own, as Different
+    /// person does.
+    pub joins: bool,
 }
 
 /// One mention in the text, in source order.
@@ -259,9 +266,12 @@ pub(super) fn of(
             .and_then(|id| review.identity(id))
             .map(|i| i.alias.clone())
     };
-    let doubts: HashMap<_, _> = (review.uncertain_mentions().into_iter())
+    let asked = review.uncertain_mentions();
+    let open: Vec<_> = asked.iter().map(|m| m.range.clone()).collect();
+    let doubts: HashMap<_, _> = (asked.into_iter())
         .map(|m| {
             let doubt = Doubt {
+                joins: stands_beside(&open, review, &document.text, m.identity),
                 name: document.text.get(m.name).unwrap_or_default().to_owned(),
                 known: asked_name(review, m.identity),
             };
