@@ -14,6 +14,8 @@
 use super::{
     Category, Review, Variant,
     propagation::{Around, People, name_around, parse_form},
+    reading::Reading,
+    restore::InTextCause,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -35,6 +37,19 @@ pub struct UncertainMention {
     pub words: String,
     /// The sentence it stands in, to show for the decision.
     pub sentence: Range<usize>,
+}
+
+impl UncertainMention {
+    /// Why neither answer can be given in `source`, when no alias can take
+    /// the whole name's place: only a change of the text ends the question.
+    pub fn in_text(&self, source: &str) -> Option<InTextCause> {
+        Review::validate_manual(source, self.name.clone()).err()?;
+        // Its name can't be marked by hand either, as `Other` would say.
+        Some(match Reading::of(source).why_in_text(source, &self.name) {
+            InTextCause::Other => InTextCause::Formatting,
+            cause => cause,
+        })
+    }
 }
 
 impl Review {
@@ -96,6 +111,14 @@ impl Review {
                 (person && wording.contains(char::is_whitespace)).then(|| (id, wording.clone()))
             }),
         );
+        // One known only as another spelling of a mark taken back is nobody:
+        // the mark undone on "Daniel **Bennett**" leaves "Daniel Bennett"
+        // proposed, which would settle the first place unasked (#1891).
+        let undone: HashSet<u64> = (self.variants().iter())
+            .filter(|v| self.spells_cancelled_mark(v.id))
+            .filter_map(|v| self.own_identity(v.id))
+            .collect();
+        names.retain(|(id, _)| !undone.contains(id));
         for (id, _) in &mut names {
             *id = self.shown_as(*id);
         }

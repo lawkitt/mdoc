@@ -3,7 +3,7 @@
 //! the step it makes. This one is one mention, All the whole identity.
 use super::{At, ReviewText, Scope};
 use crate::{
-    App, CoreError,
+    App, CoreError, ReviewError,
     review::{Applying, MappingAction, Reach, answer_doubt, asked_name, stage, stands},
 };
 use mdoc_pii::Category;
@@ -257,10 +257,14 @@ impl ReviewText {
 
     /// The question of the mention in doubt at `range`, answered: its whole
     /// full name is the known person's (`same`), or a person's of its own.
-    pub fn answer_doubt(&mut self, range: Range<usize>, same: bool) -> Result<(), CoreError> {
+    pub fn answer_doubt(&mut self, range: Range<usize>, same: bool) -> Result<(), ReviewError> {
         let doubt = (self.review.uncertain_mentions().into_iter())
             .find(|mention| mention.range == range)
             .ok_or_else(|| CoreError::review("This place changed. Open it again to decide."))?;
+        if let Some(cause) = doubt.in_text(&self.text) {
+            let wording = doubt.words;
+            return Err(ReviewError::InText { wording, cause });
+        }
         // With no one left to join, he is split off by either answer.
         let same = same && stands(&self.review, &self.text, doubt.identity);
         let (kind, subject) = match same {
@@ -271,7 +275,7 @@ impl ReviewText {
             false => (super::StepKind::NewAlias, String::new()),
         };
         let step = self.mention_step(kind, subject, &range, doubt.identity);
-        self.step(step, |document, step| {
+        let answered = self.step(step, |document, step| {
             let source = document.text.clone();
             let variant = document
                 .checkpoint_at(|review, at| answer_doubt(review, &source, &doubt, same, at))?
@@ -288,7 +292,8 @@ impl ReviewText {
                 identity,
             };
             Ok(())
-        })
+        });
+        Ok(answered?)
     }
 
     /// Belongs to…: a contact's or identifier's owner, a person or an

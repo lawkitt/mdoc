@@ -432,7 +432,9 @@ impl DocumentView {
         match settled {
             None => return,
             Some(Err(error)) => {
-                self.pii.mapping.field_error = Some(error);
+                let in_text = (mention.in_text(&source))
+                    .map(|cause| text::change_in_text(&mention.words, cause));
+                self.pii.mapping.field_error = Some(in_text.unwrap_or(error));
                 cx.notify();
                 return;
             }

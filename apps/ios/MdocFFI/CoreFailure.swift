@@ -42,6 +42,8 @@ public enum CoreFailure: Error, Equatable, Sendable {
     /// Rename to an alias a name of the Project holds or held, and no
     /// identity of the document has: the name's id.
     case aliasHeld(alias: String, by: String)
+    /// An answer about a name no alias can take the place of: change the text.
+    case inText(wording: String, cause: InTextCause)
     /// The mention or identity named is not in the review now.
     case nameNotFound
     /// The core refused the change, in its own words.
@@ -74,6 +76,7 @@ public enum CoreFailure: Error, Equatable, Sendable {
             case .PendingProposals(let count): .pendingProposals(count: count)
             case .AliasTaken(let alias, let identity): .aliasTaken(alias: alias, identity: identity)
             case .AliasHeld(let alias, let by): .aliasHeld(alias: alias, by: by)
+            case .InText(let wording, let cause): .inText(wording: wording, cause: cause)
             case .NotFound: .nameNotFound
             case .Refused(let message): .refused(message)
             case .Storage(let message): .storage(message)

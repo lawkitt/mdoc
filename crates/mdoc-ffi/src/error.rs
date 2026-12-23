@@ -1,4 +1,5 @@
 //! The bindings of the core's errors.
+use crate::document_session::InTextCause;
 pub use mdoc_session::{CoreError, ReviewError};
 /// Why a core call failed, in the words of the crate that failed.
 #[uniffi::remote(Error)]
@@ -57,6 +58,9 @@ pub enum ReviewError {
     /// Rename to an alias a name of its door holds or held that no
     /// identity of the document has (Decision 27): `by`, that name's id.
     AliasHeld { alias: String, by: String },
+    /// An answer about `wording`, a full name no alias can take the place of
+    /// where it stands: change the text, as `cause` says.
+    InText { wording: String, cause: InTextCause },
     /// The mention or identity named is not in the review now.
     NotFound,
     /// The core refused the change (a retired or malformed alias, a

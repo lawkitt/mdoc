@@ -17,8 +17,8 @@ use super::{
         split_full_name_inflected, surname_forms,
     },
     intersects,
-    restore::parse_alias,
     reading::{Part, Reading},
+    restore::parse_alias,
     safe_span,
     syntax::protected_syntax,
 };
@@ -1934,11 +1934,11 @@ pub(crate) fn name_around(
     anothers: impl Fn(&Range<usize>) -> bool,
 ) -> Option<(Range<usize>, String)> {
     (around.reading.places(around.source, range))
-        .find_map(|place| name_around_in(around, place, range, known, &anothers))
+        .find_map(|place| name_around_in(around, place, known, &anothers))
 }
 
 /// [`name_around`], as `part`'s `text` reads it, or the source as written,
-/// where `range` is at `at`.
+/// where the range is at `at`.
 fn name_around_in(
     &Around {
         source,
@@ -1948,7 +1948,6 @@ fn name_around_in(
         ref covered,
     }: &Around,
     (part, text, at): (Option<Part>, &str, Range<usize>),
-    range: &Range<usize>,
     known: bool,
     anothers: &impl Fn(&Range<usize>) -> bool,
 ) -> Option<(Range<usize>, String)> {
@@ -1981,22 +1980,31 @@ fn name_around_in(
                     && !parse_form(&written).is_some_and(|f| people.candidates(&f).proposed))
             && !words.contains(lower.as_str())
     };
-    // The next line's first word is his only where the line was wrapped:
-    // short lines start with a label ("Tenant: Bennett", "Landlord: Cole").
-    let same_line = |word: &Range<usize>| {
+    // Two lines hold one name only where the upper one was wrapped, its
+    // length as read, without a link's address: a short one ends in words of
+    // its own ("Kind Regards", "Tenant: Bennett" above "Landlord: Cole").
+    let one_line = |first: &Range<usize>, second: &Range<usize>| {
         const WRAPPED: usize = 50;
-        let next = in_source(word).start;
-        let gap = source.get(range.end..next).unwrap_or_default();
-        let long = || line_around(source, range).0.chars().count() >= WRAPPED;
-        !gap.to_ascii_lowercase().contains("<br") && (!gap.contains('\n') || long())
+        let gap = in_source(first).end..in_source(second).start;
+        let between = source.get(gap.clone()).unwrap_or_default();
+        let wrapped = || {
+            let line = source[..gap.start].rfind('\n').map_or(0, |i| i + 1)..gap.start;
+            let (part, text) = match part {
+                Some(Part::Flow) => (Part::Flow, text),
+                _ => (Part::Plain, reading.plain_text()),
+            };
+            let read = text.get(reading.read_range(part, line));
+            read.is_some_and(|read| read.trim().chars().count() >= WRAPPED)
+        };
+        !between.to_ascii_lowercase().contains("<br") && (!between.contains('\n') || wrapped())
     };
     let previous = (TOKEN.find_iter(before).last())
         .map(|t| line_start + t.start()..line_start + t.end())
-        .filter(|word| blank(&text[word.end..at.start]) && other(word))
+        .filter(|word| blank(&text[word.end..at.start]) && other(word) && one_line(word, &at))
         .map(|word| word.start..at.end);
     let next = (TOKEN.find_iter(after).next())
         .map(|t| at.end + t.start()..at.end + t.end())
-        .filter(|word| blank(&text[at.end..word.start]) && other(word) && same_line(word))
+        .filter(|word| blank(&text[at.end..word.start]) && other(word) && one_line(&at, word))
         .map(|word| at.start..word.end);
     // Each side on its own: "Contact Maya Chen" starts a sentence with
     // "Contact Maya", yet "Maya Chen" is someone else.

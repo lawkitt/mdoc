@@ -4,6 +4,7 @@
 use super::{play::Letters, *};
 use crate::document_session::review::Scope;
 use crate::document_session::snapshot::MentionState::Proposed;
+use crate::leaving::InTextCause;
 use crate::vault::SharedFrom;
 
 const TEXT: &str = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
@@ -1312,13 +1313,13 @@ fn a_name_split_by_bold_or_a_line_break_is_asked_about_whole() {
     let en = (
         "Maya Bennett",
         "Daniel Bennett",
-        "Her husband, ",
+        "She wrote to the landlord about the lease and her husband, ",
         " objected.",
     );
     let ru = (
         "Марина Коваленко",
         "Даниил Коваленко",
-        "Её муж, ",
+        "Она написала арендодателю о договоре аренды, а её муж, ",
         " возразил.",
     );
     for (known, other, before, after) in [en, ru] {
@@ -1375,7 +1376,14 @@ fn a_name_half_in_other_bold_text_is_left_whole() {
     let mention = starting(&view, "Bennett objected");
     for same in [true, false] {
         let answer = session.review(ReviewAction::AnswerDoubt { mention, same });
-        assert!(answer.is_err(), "same {same}");
+        assert!(
+            matches!(
+                &answer,
+                Err(crate::ReviewError::InText { wording, cause: InTextCause::Formatting })
+                    if wording == "Daniel Bennett"
+            ),
+            "same {same}"
+        );
         assert_eq!(session.snapshot().unwrap().mentions, view.mentions);
     }
 }
@@ -1393,15 +1401,24 @@ fn no_question_joins_words_of_two_blocks() {
         letters.play("A", "scan Maya Bennett").unwrap();
         assert!(asked(&letters, "A").is_empty(), "{gap:?}");
     }
-    let wrapped = "Her sister wrote to the landlord about the lease and Maya\nCole answered.";
+    // 50 characters and 49, as an AI reads them.
+    let wrapped = "He wrote to the landlord about the lease, and Maya\nCole answered.";
+    let short = "He wrote to the landlord about the lease and Maya\nCole answered.";
+    let link = "See [the lease](https://x.invalid/a/long/address/of/one) of Maya\nCole House";
     for (lines, question) in [
         ("Tenant: Bennett\nLandlord: Lee", None),
         ("Tenant: Bennett<br>Landlord: Lee", None),
+        ("With Kind Regards\nMaya", None),
+        ("Send it to Harbour House<br>Bennett", None),
+        ("С Уважением\nПетрова", None),
+        (link, None),
+        (short, None),
         (wrapped, Some("Maya Cole")),
     ] {
         let mut letters = Letters::new();
-        letters.write("A", &format!("Maya Bennett came.\n\n{lines}"));
-        letters.play("A", "scan Maya Bennett").unwrap();
+        let known = ["Maya Bennett", "Марина Петрова"][usize::from(lines.contains("Петрова"))];
+        letters.write("A", &format!("{known} came.\n\n{lines}"));
+        letters.play("A", &format!("scan {known}")).unwrap();
         let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
         assert_eq!(names, Vec::from_iter(question), "{lines:?}");
     }
@@ -1422,7 +1439,7 @@ fn a_name_beside_the_text_is_asked_about() {
                 let case = format!("{place:?}, {name:?}, {answer}");
                 let line = |name: &str| {
                     format!(
-                        "PERSON_1 came.\n\nHer husband {} left.",
+                        "PERSON_1 came.\n\nShe wrote about the lease, and her husband {} left.",
                         place.replace("NAME", name)
                     )
                 };
@@ -1443,4 +1460,44 @@ fn a_name_beside_the_text_is_asked_about() {
             }
         }
     }
+}
+
+/// #1891: an Undo of the answer brings its question back where the text
+/// spells the name in two ways: the other spelling makes nobody known.
+#[test]
+fn an_undone_answer_is_asked_about_again_beside_another_spelling() {
+    let both = ["Daniel **Bennett**", "Daniel Bennett"];
+    for [first, second] in [both, [both[1], both[0]]] {
+        for answer in ["answer-same", "answer-other"] {
+            let case = format!("{first:?}, {answer}");
+            let mut letters = Letters::new();
+            let rest = format!("Her husband, {first} objected. Later {second} left.");
+            letters.write("A", &format!("Maya Bennett came.\n\n{rest}"));
+            let answer = format!("{answer} Bennett");
+            for step in ["scan Maya Bennett", &answer, "undo", "all"] {
+                letters.play("A", step).unwrap();
+            }
+            let (sent, _) = sent(&mut letters, "A");
+            assert!(
+                sent.contains(&format!("husband, {first} objected")),
+                "{case}: {sent}"
+            );
+            // With two people of the surname here, it is asked of neither.
+            let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+            assert_eq!(names, ["Daniel Bennett"], "{case}");
+        }
+    }
+}
+
+/// #1891: "Daniel" of a known Daniel Smith beside Maya's "Bennett" is asked
+/// about after and in formatting too, which moves where the text reads.
+#[test]
+fn two_known_people_s_words_are_asked_about_after_formatting() {
+    let mut letters = Letters::new();
+    let text = "**Maya Bennett** and **Daniel Smith** came. Then we saw Daniel **Bennett**.";
+    letters.write("A", text);
+    letters.play("A", "scan Maya Bennett").unwrap();
+    letters.play("A", "scan Daniel Smith").unwrap();
+    let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+    assert!(names.contains(&"Daniel Bennett".to_string()), "{names:?}");
 }
