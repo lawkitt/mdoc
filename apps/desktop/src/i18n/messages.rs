@@ -12683,6 +12683,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "AI से दस्तावेज़",
             "AI가 보낸 문서",
         ],
+        "AI apps have access" => &[
+            "У ИИ есть доступ",
+            "Compartido con IA",
+            "Compartilhado com IA",
+            "Partagé avec l’IA",
+            "KI-Apps haben Zugriff",
+            "已与 AI 应用共享",
+            "AI アプリと共有中",
+            "AI ऐप के साथ साझा",
+            "AI 앱과 공유 중",
+        ],
         "Shared with AI apps" => &[
             "Доступно приложениям ИИ",
             "Compartido con aplicaciones de IA",

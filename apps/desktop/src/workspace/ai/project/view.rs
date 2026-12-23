@@ -97,7 +97,7 @@ impl Workspace {
                         .truncate()
                         .text_size(tokens::text(tokens::TEXT_SMALL))
                         .text_color(theme.palette().sharing)
-                        .child(crate::i18n::t(text::SHARED_WITH_AI_APPS)),
+                        .child(crate::i18n::t(text::AI_APPS_HAVE_ACCESS)),
                 )
                 .child(div().flex().items_center().gap_1().child(open).child(stop))
                 .into_any_element(),

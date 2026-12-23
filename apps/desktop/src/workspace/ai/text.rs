@@ -7,7 +7,9 @@ use std::fmt::Display;
 
 // The AI project.
 
-/// The indicator's label, and the Project page's AI line.
+/// One line even at the Library's minimum width with Large text.
+pub(crate) const AI_APPS_HAVE_ACCESS: &str = "AI apps have access";
+/// The indicator's full label and the Project page's AI line.
 pub(crate) const SHARED_WITH_AI_APPS: &str = "Shared with AI apps";
 /// The indicator's control that opens Project `name`.
 pub(crate) fn open_project(name: impl Display) -> String {

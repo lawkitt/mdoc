@@ -149,6 +149,7 @@ impl Workspace {
 
     fn rail_button(&self, button: Button, stop: bool, cx: &mut Context<Self>) -> AnyElement {
         use Button::*;
+        const SIDE: f32 = 34.;
         let theme = self.window.theme.get();
         let icon = |glyph| ui::navigation_icon(glyph, theme);
         let (icon, label, action): (_, String, Option<Box<dyn gpui::Action>>) = match button {
@@ -248,7 +249,7 @@ impl Workspace {
             .child(icon.when(selected, |v| v.text_color(palette.header_fg)))
             .track_focus(&focus.clone().tab_stop(stop))
             .tab_stop(stop)
-            .size(px(34.))
+            .size(px(SIDE))
             .rounded(px(7.))
             .relative()
             .when(!self.context_menu_open(), |v| {
@@ -261,11 +262,13 @@ impl Workspace {
                     .inset_0(),
             )
             .when_some(dot, |v, color| {
+                // Center the dot on the icon's top-right corner.
+                let inset = px((SIDE - ui::tokens::ICON - ui::tokens::NOTICE_DOT) / 2.);
                 v.child(
                     div()
                         .absolute()
-                        .right_0()
-                        .top_0()
+                        .right(inset)
+                        .top(inset)
                         .size(px(ui::tokens::NOTICE_DOT))
                         .rounded_full()
                         .bg(color),
