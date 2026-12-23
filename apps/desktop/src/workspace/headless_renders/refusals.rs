@@ -113,6 +113,32 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         "copy-refused-checking",
         Refusal::of(Readiness::Checking, true, false),
     )?;
+    // One name already replaced, another still pending in the same document.
+    use mdoc_store::settings::InterfaceSize;
+    crate::ui::tokens::set_interface_size(InterfaceSize::Large);
+    super::languages::select(d, "ru")?;
+    d.resize(720., 480.)?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.copy_refusal = None;
+            let text = v.editor.read(cx).text().to_owned();
+            let name = "Boris Ivanov";
+            let start = text.find(name).unwrap();
+            v.pii
+                .review_mut()
+                .add_manual(&text, start..start + name.len(), Category::Person)
+                .unwrap();
+            v.review_changed(cx);
+            v.show_replies(window, cx);
+        })
+    })?;
+    d.capture_with(
+        "replies-mixed-large-ru",
+        serde_json::json!({"viewport":[720.,480.]}),
+    )?;
+    crate::ui::tokens::set_interface_size(InterfaceSize::Default);
+    super::languages::select(d, "en")?;
+    d.resize(super::WIDTH, super::HEIGHT)?;
     // A known name where no alias can stand (#2024): what to change.
     for (name, text, wording, cause) in [
         (

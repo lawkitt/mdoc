@@ -15,13 +15,11 @@ use std::fmt::Display;
 
 // ---- The toolbar's scan -------------------------------------------------------
 
+pub(super) const FINDING_NAMES: &str = "Finding names…";
+
 /// The running scan's stages, as the toolbar shows them in turn.
-pub(super) const SCAN_STAGES: [&str; 4] = [
-    "Reading…",
-    "Analyzing…",
-    "Finding names…",
-    "Linking mentions…",
-];
+pub(super) const SCAN_STAGES: [&str; 4] =
+    ["Reading…", "Analyzing…", FINDING_NAMES, "Linking mentions…"];
 
 /// A scan of several windows: the one being read.
 pub(super) fn finding_names_of(done: usize, windows: usize) -> String {
@@ -467,7 +465,7 @@ pub(super) const UNCHECKED_DOCUMENT: &str = "This document hasn't been checked f
 pub(super) const FIND_NAMES_FIRST: &str =
     "Start with Find names. Replace names with aliases to restore them in a reply.";
 pub(super) const CHOOSE_NAMES: &str =
-    "Choose which names to replace with aliases. Paste a reply to restore the names.";
+    "Choose which names to replace with aliases, so a reply can restore them.";
 pub(super) const NO_REPLY_ALIASES: &str =
     "There are no aliases to restore. Mark any missed names in the document.";
 pub(super) const AI_REPLY_HEADING: &str = "Paste AI reply";

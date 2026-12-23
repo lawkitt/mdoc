@@ -290,7 +290,7 @@ impl DocumentView {
             .filter(|row| row.mentions > row.applied)
             .count()
     }
-    /// The places still to replace, as the Names tab's footer counts them:
+    /// The places still to replace, as the Review tab's footer counts them:
     /// pending mentions but the ones that may be someone else.
     pub(crate) fn pending_place_count(&self, cx: &App) -> usize {
         (self.pii.review.remaining()).saturating_sub(self.replacement_projection(cx).doubts)

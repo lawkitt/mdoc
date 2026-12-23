@@ -12037,7 +12037,7 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "पहले “नाम ढूँढें” चुनें। जवाब में नाम बहाल करने के लिए उन्हें छद्मनामों से बदलें।",
             "먼저 이름을 찾으세요. 이름을 별칭으로 바꾸면 답변에서 복원할 수 있습니다.",
         ],
-        "Choose which names to replace with aliases. Paste a reply to restore the names." => &[
+        "Choose which names to replace with aliases, so a reply can restore them." => &[
             "Выберите, какие имена заменить псевдонимами, чтобы вернуть их в ответе.",
             "Elige qué nombres sustituir por alias para restaurarlos en una respuesta.",
             "Escolha quais nomes substituir por pseudônimos para restaurá-los na resposta.",

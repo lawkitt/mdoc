@@ -81,7 +81,7 @@ impl DocumentView {
 
     pub(super) fn share_panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
-        let eligible = self.has_applied_aliases() || self.reply.exists();
+        let aliases = self.has_applied_aliases();
         let link = self.project.link().cloned();
         ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
@@ -113,8 +113,10 @@ impl DocumentView {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .children(self.reply_guidance(eligible, cx))
-                    .when(eligible, |v| v.children(self.reply_section(window, cx)))
+                    .children(self.reply_guidance(aliases, cx))
+                    .when(aliases || self.reply.exists(), |v| {
+                        v.children(self.reply_section(window, cx))
+                    })
                     .when(!self.saved_replies.is_empty(), |v| {
                         v.child(self.saved_answers(cx))
                     })
@@ -154,22 +156,27 @@ impl DocumentView {
 
     /// A due whole-document scan may never run without a model. Only a
     /// completed search can clear this warning, even after replacements.
-    fn reply_guidance(&self, eligible: bool, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let review = &self.pii.review;
-        let pending = review.remaining() > 0;
-        let applied = !review.applied().is_empty();
+    fn reply_guidance(&self, aliases: bool, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let pending = self.pending_decision_count(cx);
+        let applied = !self.pii.review.applied().is_empty();
+        let scanning = self.pii.scanning();
         let scanned = self.names_searched();
         let unchecked = applied && !scanned;
-        let left = if applied && !pending {
-            self.names_not_replaced(cx)
-        } else {
+        let left = if !applied {
             0
+        } else if pending > 0 {
+            pending
+        } else {
+            self.names_not_replaced(cx)
         };
-        if eligible && !unchecked && left == 0 {
+        let warn = unchecked || left > 0;
+        if aliases && !warn {
             return None;
         }
         let theme = self.theme.get();
-        let empty = if pending {
+        let help = if scanning {
+            text::FINDING_NAMES
+        } else if pending > 0 {
             text::CHOOSE_NAMES
         } else if !scanned {
             text::FIND_NAMES_FIRST
@@ -194,14 +201,20 @@ impl DocumentView {
                     )
                 })
                 .when(left > 0, |v| {
-                    v.child(counted(
-                        "{n} names are still written out in the document.",
-                        left,
-                        text::not_replaced,
-                    ))
+                    v.child(
+                        div()
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "replies-written-out".into())
+                            })
+                            .child(counted(
+                                "{n} names are still written out in the document.",
+                                left,
+                                text::not_replaced,
+                            )),
+                    )
                 })
-                .when(!eligible, |v| v.child(t(empty)))
-                .when(left > 0 || pending || !scanned, |v| {
+                .when(!aliases, |v| v.child(t(help)))
+                .when(warn || (!scanning && (pending > 0 || !scanned)), |v| {
                     v.child(
                         ui::link_button(
                             "replies-review",
@@ -210,6 +223,7 @@ impl DocumentView {
                             true,
                         )
                         .px_0()
+                        .when(cfg!(test), |v| v.debug_selector(|| "replies-review".into()))
                         .map(|control| self.share_control(control, true, cx))
                         .on_click(cx.listener(|this, _, window, cx| this.go_to_names(window, cx))),
                     )
