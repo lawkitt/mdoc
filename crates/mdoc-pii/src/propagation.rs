@@ -912,11 +912,18 @@ impl People {
     /// These people beside `others`, whom the text names too but who take no
     /// form: each only blocks one that fits them as well. One whose name is
     /// a form of someone's here, or theirs of it («Анны Петровой», "M.
-    /// Bennett"), is the same person.
+    /// Bennett"), is the same person. Initials say so only of someone with
+    /// no other full name: Maya's "M. Bennett" does not make Mark her.
     fn beside(mut self, others: &[(u64, Arc<str>)]) -> Self {
         for (owner, wording) in others {
             let other = Self::new([(*owner, wording.as_ref())]);
-            let one = self.has_form(wording) || (self.0.iter()).any(|p| other.has_form(&p.wording));
+            let shown = |p: &Person| self.2.get(&p.owner).copied().unwrap_or(p.owner);
+            let theirs = |p: &Person| other.has_form(&p.wording);
+            let named_apart = |p: &Person| {
+                !p.full && (self.0.iter()).any(|q| q.full && shown(q) == shown(p) && !theirs(q))
+            };
+            let one =
+                self.has_form(wording) || (self.0.iter()).any(|p| theirs(p) && !named_apart(p));
             if one {
                 continue;
             }
@@ -2034,9 +2041,9 @@ impl Review {
     }
     pub(super) fn people(&self) -> People {
         let names = self.known_people();
-        let people =
-            People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))).beside(&self.others_named());
-        self.grouped(people).reading(&self.source)
+        self.grouped(People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))))
+            .beside(&self.others_named())
+            .reading(&self.source)
     }
     /// People the text names who take no form of their name: marked Keep or
     /// Not a name, replaced and forgotten since, or made an Organization,
@@ -2401,8 +2408,9 @@ impl Review {
         self.relink(&people, false, Links::Join, except)
     }
     /// After an Undo or Redo to `text`, which may bring back someone typed
-    /// over: a surname two people here have again leaves the one it joined
-    /// while they stood alone (#2093). No other form moves, so the state
+    /// over, or after the table changed, which may part two merged names: a
+    /// surname two people here have again leaves the one it joined while
+    /// they stood alone (#2093). No other form moves, so the state
     /// reached is as it was left. How many moved.
     pub fn leave_shared(&mut self, text: &str) -> usize {
         if self.awaiting_discovery() {
@@ -2462,7 +2470,9 @@ impl Review {
                     Some(target) => Some(target),
                     // Neither of two people here, and nobody else's who is
                     // not: the table's "Bennett" is Elizabeth Bennett's.
-                    None if people.is_shared(&v.original, surname)
+                    // One that stands nowhere here changes nothing.
+                    None if !v.mentions.is_empty()
+                        && people.is_shared(&v.original, surname)
                         && self.is_form_of_name(current, &v.original) =>
                     {
                         None
@@ -2567,6 +2577,7 @@ impl Review {
     /// the table gives it to one person: that one stands here too, or not.
     fn is_theirs_shared(&self, people: &People, v: &super::Variant) -> bool {
         self.mark_priority(v) == 0
+            && !v.mentions.is_empty()
             && people.is_shared(&v.original, self.surname_only(v))
             && (self.own_identity(v.id)).is_some_and(|own| self.is_form_of_name(own, &v.original))
     }

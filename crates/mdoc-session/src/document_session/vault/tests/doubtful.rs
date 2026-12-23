@@ -931,6 +931,91 @@ fn a_shared_surname_the_user_joined_stays_joined_in_the_next_letter() {
     }
 }
 
+/// "M. Bennett" is Maya's by the user's word. It fits Mark Bennett too, but
+/// that makes them no one person: with him taken off, "Bennett" is neither's.
+#[test]
+fn initials_two_people_share_do_not_make_them_one() {
+    let text = "Maya Bennett met Mark Bennett. M. Bennett wrote. Bennett left.";
+    for apart in [false, true] {
+        let mut letters = Letters::new();
+        letters.write("A", text);
+        found(&letters, "A", &[("Maya Bennett", 0), ("Mark Bennett", 0)]);
+        // Joined as a wording, or as a name of its own merged into hers.
+        let join = if apart { "list-merge" } else { "same-all" };
+        for step in [
+            &format!("{join} M. Bennett|Maya Bennett"),
+            "not Mark Bennett",
+            "replace Maya Bennett",
+            "undo",
+        ] {
+            letters.play("A", step).unwrap();
+        }
+        let (text, reply) = sent(&mut letters, "A");
+        assert!(
+            reply.ends_with(". Bennett left."),
+            "{join}: {text} / {reply}"
+        );
+    }
+}
+
+/// Two names merged, "Bennett" is theirs. The merge taken back in the names
+/// list, they are two people again and it is neither's, once the letter
+/// follows or is opened again.
+#[test]
+fn a_merge_taken_back_shares_the_surname_again() {
+    for step in ["follow", "reopen"] {
+        let mut letters = Letters::new();
+        letters.write("A", "Maya Bennett met Daniel Bennett. Bennett left.");
+        found(&letters, "A", &[("Maya Bennett", 0), ("Daniel Bennett", 0)]);
+        letters.play("A", "save").unwrap();
+        let merge = "list-merge Maya Bennett|Daniel Bennett";
+        letters.play("A", merge).unwrap();
+        letters.open["A"].follow_names().unwrap();
+        found(&letters, "A", &[("Daniel Bennett", 0), ("Bennett", 2)]);
+        let who = whose(&letters, "A");
+        assert_eq!(who[2], "Bennett PERSON_2 Proposed", "{step}: {who:?}");
+        // To reopen, it is closed while another letter takes the merge back.
+        let shut = (step == "reopen").then(|| letters.open.remove("A").unwrap());
+        let id = shut.map(|shut| shut.save_into_vault(letters.vault.clone()).unwrap().id);
+        letters.write("B", "Oslo waits.");
+        letters.play("B", "unmerge Maya Bennett").unwrap();
+        if let Some(id) = id {
+            let session = DocumentSession::new();
+            (session.open_from_vault(letters.vault.clone(), id)).unwrap();
+            letters.open.insert("A".into(), session);
+        } else {
+            letters.open["A"].follow_names().unwrap();
+        }
+        // Shown so at once, before any action.
+        let who = whose(&letters, "A");
+        assert_eq!(who[1], "Daniel Bennett PERSON_2 Proposed", "{step}");
+        assert_ne!(who[2], "Bennett PERSON_2 Proposed", "{step}");
+        let (text, reply) = sent(&mut letters, "A");
+        assert!(
+            reply.ends_with(". Bennett left."),
+            "{step}: {text} / {reply}"
+        );
+    }
+}
+
+/// A letter that names two people with the surname, but never it alone,
+/// gives it to no one: another letter's "Bennett" stays Elizabeth's.
+#[test]
+fn a_surname_not_in_the_text_changes_no_name() {
+    let mut letters = Letters::new();
+    letters.write("C", "Elizabeth Bennett sat. Bennett ran.");
+    found(&letters, "C", &[("Elizabeth Bennett", 0)]);
+    letters.play("C", "all").unwrap();
+    letters.write("A", "Maya Bennett met Daniel Bennett.");
+    found(&letters, "A", &[("Maya Bennett", 0), ("Daniel Bennett", 0)]);
+    for step in ["all", "undo", "redo", "reopen"] {
+        letters.play("A", step).unwrap();
+    }
+    letters.write("D", "Bennett called.");
+    found(&letters, "D", &[("Bennett", 0)]);
+    assert_eq!(whose(&letters, "D"), ["Bennett PERSON_1 Proposed"]);
+}
+
 /// The one typed over comes back by Undo, or by Redo: two people here have
 /// the surname again, and it is neither's.
 #[test]

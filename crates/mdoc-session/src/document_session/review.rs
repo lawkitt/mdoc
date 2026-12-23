@@ -245,7 +245,12 @@ impl ReviewText {
             self.unsaved_exits = exits;
             self.set_door(door);
         }
-        self.reopen(saved)
+        self.reopen(saved)?;
+        // Its proposals too: a merge taken back while it was closed leaves
+        // the surname to neither (#2093).
+        self.follow_table();
+        self.sync_ids();
+        Ok(())
     }
 
     /// The review `saved` from this text in place of the one here, with no

@@ -55,13 +55,15 @@ impl Review {
     /// rename, merge, Unmerge or Forget made elsewhere included (#1696).
     /// Each proposal takes its name's category and alias, also when no text
     /// is to change: what reads it, a doubtful surname's question first,
-    /// reads the name as the table has it (#2047).
+    /// reads the name as the table has it (#2047). A surname two people here
+    /// have again, as after an Unmerge, is neither's (#2093).
     pub fn follow_table(&mut self, text: &str) {
         // Before the refresh, which finds a proposal's places by its
         // category.
         self.sync_identity_variants();
         self.refresh(text);
         self.regroup();
+        self.leave_shared(text);
     }
 
     /// The render of `text`, this review's text now: each replaced
