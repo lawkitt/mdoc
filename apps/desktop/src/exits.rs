@@ -11,7 +11,7 @@
 use std::cell::Cell;
 
 /// A place an exit's text is checked. Exits that share one check share
-/// its gate: the Share tab's button, the menus, the shortcut and the
+/// its gate: the header button, the menus, the shortcut and the
 /// palette all reach the editor's Copy for AI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gate {

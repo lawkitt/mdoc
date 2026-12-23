@@ -414,7 +414,7 @@ impl DocumentView {
         if self.pii.setup {
             return Some(self.pii_setup_panel(window, cx));
         }
-        // Inspector: Review | Share | Notes.
+        // Inspector: Review | Replies | Notes.
         if self.inspector == crate::document::Inspector::Share {
             return Some(self.share_panel(window, cx));
         }

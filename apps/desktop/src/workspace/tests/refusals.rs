@@ -477,6 +477,12 @@ fn a_mark_by_hand_alone_is_not_reviewed(cx: &mut TestAppContext) {
     view.update(cx, |view, _| view.pii.set_reviewing(true));
     mark_by_hand(&view, cx, "Anna Petrova");
     cx.dispatch_action(crate::review::PiiConfirm);
+    view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
+    draw(cx);
+    assert!(
+        cx.debug_bounds("replies-unchecked").is_some(),
+        "Replies must warn before a copy is attempted"
+    );
     let (_, refused, copied) = leaves(&view, cx);
     assert!(refused.is_some());
     assert_eq!(copied, "before");
@@ -489,12 +495,54 @@ fn a_mark_by_hand_alone_is_not_reviewed(cx: &mut TestAppContext) {
     // A scan that finds no other name.
     view.update(cx, |view, cx| view.scan_finding(Vec::new(), cx));
     cx.run_until_parked();
+    view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("share-reply-box").is_some());
+    assert!(cx.debug_bounds("replies-unchecked").is_none());
     let (_, refused, copied) = leaves(&view, cx);
     assert_eq!(refused, None);
     assert!(
         copied.ends_with("PERSON_1 wrote about the lease."),
         "{copied}"
     );
+}
+
+/// Replies still leads back to the pending name after a first replacement.
+#[gpui::test]
+fn replies_warns_about_a_name_found_after_another_was_replaced(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        TEXT,
+        &[("Anna Petrova", Person)],
+    );
+    let view = active(&tabs, cx);
+    view.update(cx, |view, cx| {
+        let name = "Boris Ivanov";
+        let start = view.editor.read(cx).text().find(name).unwrap();
+        view.scan_finding(
+            vec![mdoc_pii::Detection {
+                range: start..start + name.len(),
+                category: Person,
+                score: 1.,
+                recognizer: mdoc_pii::Recognizer::Model,
+            }],
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("share-reply-box").is_some());
+    assert!(cx.debug_bounds("replies-written-out").is_some());
+    click_toolbar(cx, "replies-review");
+    draw(cx);
+    assert!(cx.debug_bounds("review-rescan").is_some());
 }
 
 /// Done when: a copy refused for a known name the text hides only in part,

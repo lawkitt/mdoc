@@ -236,10 +236,34 @@ pub(in crate::workspace) fn reply_detail(
     created: u64,
     titles: &std::collections::HashMap<String, String>,
 ) -> String {
+    let title = match owner {
+        ReplyOwner::Document(id) => titles.get(id).map(String::as_str),
+        ReplyOwner::Project(_) => None,
+    };
+    format_detail(owner, title, source_app, created)
+}
+
+impl crate::review::SavedReplyRow {
+    pub(crate) fn detail(&self) -> String {
+        format_detail(
+            &self.owner,
+            self.document_title.as_deref(),
+            self.source_app.as_deref(),
+            self.created,
+        )
+    }
+}
+
+fn format_detail(
+    owner: &ReplyOwner,
+    title: Option<&str>,
+    source_app: Option<&str>,
+    created: u64,
+) -> String {
     let from = match owner {
-        ReplyOwner::Document(document) => titles
-            .get(document)
-            .map_or_else(|| t(text::FROM_A_DOCUMENT).to_string(), text::from_document),
+        ReplyOwner::Document(_) => {
+            title.map_or_else(|| t(text::FROM_A_DOCUMENT).to_string(), text::from_document)
+        }
         ReplyOwner::Project(_) => t(text::FROM_THE_PROJECT).to_string(),
     };
     [

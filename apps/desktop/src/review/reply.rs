@@ -1,4 +1,4 @@
-//! Restore in place: the Share panel's "AI reply" box restores a
+//! Restore in place: the inspector's "AI reply" box restores a
 //! pasted reply at once, with Restore's matching rules, and the
 //! view switcher's read-only Reply segment shows the result, following the
 //! mapping live. A reply in the box is saved to the Vault once it settles
@@ -9,13 +9,15 @@ use super::restore::UNRESOLVED_ID;
 use mdoc_pii::restore::RestoredText;
 pub(crate) use mdoc_session::reply_box::{ReplyBox, ReplyEffect};
 
-/// A saved reply as Share lists it.
+/// The inspector keeps the source facts so language changes reach open tabs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SavedReplyRow {
     pub id: String,
     pub title: String,
-    /// Where it came from and when.
-    pub detail: String,
+    pub owner: mdoc_vault::ReplyOwner,
+    pub document_title: Option<String>,
+    pub source_app: Option<String>,
+    pub created: u64,
 }
 
 /// A restored reply's marks: a restored name as Text draws one, over a

@@ -26,8 +26,6 @@ impl ProjectLink {
 pub(in crate::workspace) struct Projects {
     projects: Vec<Project>,
     loaded: bool,
-    /// How many there are, for the documents' Share tab (#1312).
-    count: std::rc::Rc<std::cell::Cell<usize>>,
     /// Documents a move or a delete is rewriting: their autosaves wait
     /// until they load again.
     pub(in crate::workspace) moving: HashSet<mdoc_store::document_id::VaultId>,
@@ -46,23 +44,12 @@ impl Projects {
     pub(in crate::workspace) fn finish_load(&mut self, projects: Vec<Project>) {
         self.projects = projects;
         self.loaded = true;
-        self.counted();
-    }
-
-    /// How many Projects there are, kept current as they change.
-    pub(in crate::workspace) fn count(&self) -> std::rc::Rc<std::cell::Cell<usize>> {
-        self.count.clone()
-    }
-
-    pub(super) fn counted(&self) {
-        self.count.set(self.projects.len());
     }
 
     /// The Vault is gone for this run: no Projects.
     pub(in crate::workspace) fn clear(&mut self) {
         self.projects.clear();
         self.loaded = false;
-        self.counted();
     }
 
     pub(in crate::workspace) fn project(&self, id: &str) -> Option<&Project> {
@@ -103,7 +90,6 @@ impl Projects {
             Some(kept) => *kept = project,
             None => self.projects.push(project),
         }
-        self.counted();
     }
 
     /// A move wrote `project`: take its revision, keeping what this window
@@ -113,13 +99,11 @@ impl Projects {
             Some(kept) => kept.revision = project.revision,
             None => self.projects.push(project),
         }
-        self.counted();
     }
 
     pub(in crate::workspace) fn remove(&mut self, id: &str) -> bool {
         let before = self.projects.len();
         self.projects.retain(|project| project.id != id);
-        self.counted();
         self.projects.len() != before
     }
 }

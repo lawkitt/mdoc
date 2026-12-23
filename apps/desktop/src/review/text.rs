@@ -1,7 +1,7 @@
 //! The words the pseudonymization review shows: the toolbar's scan, the
 //! Replacements panel and its setup card, the replacement popup, the field
 //! chooser, the view switcher and Side by side, the Inspector's tabs and
-//! Share, the AI reply, the Project's names, refusals and the clipboard's
+//! Replies, the AI reply, the Project's names, refusals and the clipboard's
 //! notices, each a constant or a function, with their counts and plurals
 //! worded here.
 use super::mapping::PanelFilter;
@@ -15,13 +15,11 @@ use std::fmt::Display;
 
 // ---- The toolbar's scan -------------------------------------------------------
 
+pub(super) const FINDING_NAMES: &str = "Finding names…";
+
 /// The running scan's stages, as the toolbar shows them in turn.
-pub(super) const SCAN_STAGES: [&str; 4] = [
-    "Reading…",
-    "Analyzing…",
-    "Finding names…",
-    "Linking mentions…",
-];
+pub(super) const SCAN_STAGES: [&str; 4] =
+    ["Reading…", "Analyzing…", FINDING_NAMES, "Linking mentions…"];
 
 /// A scan of several windows: the one being read.
 pub(super) fn finding_names_of(done: usize, windows: usize) -> String {
@@ -72,8 +70,8 @@ pub(super) const PDF: &str = "PDF";
 pub(super) const CONVERTED: &str = "converted";
 pub(super) const MARKDOWN: &str = "Markdown";
 pub(super) const SOURCE_SHOWN: &str = "source shown";
-pub(super) const REVIEW_TAB: &str = "Names tab";
-pub(super) const SHARE_TAB: &str = "Share tab";
+pub(super) const REVIEW_TAB: &str = "Review tab";
+pub(super) const SHARE_TAB: &str = "Replies tab";
 pub(super) const NOTES_TAB: &str = "Notes tab";
 pub(super) const POPUP_OPEN: &str = "popup open";
 pub(super) const BEFORE_AFTER_VIEW: &str = "before/after view";
@@ -227,16 +225,6 @@ pub(super) fn replacement_summary(
         "Nothing to replace yet".to_string()
     } else {
         parts.join(" · ")
-    }
-}
-
-/// "2 names in 3 places", or "2 names" when each appears once (#1314).
-pub(super) fn names_in_places(names: usize, places: usize) -> String {
-    let unit = if names == 1 { "name" } else { "names" };
-    if places == names {
-        format!("{names} {unit}")
-    } else {
-        format!("{names} {unit} in {places} places")
     }
 }
 
@@ -410,90 +398,28 @@ pub(super) fn mapping_refused(error: mdoc_session::review::MappingError) -> Stri
     }
 }
 
-// ---- The Inspector's tabs and Share ------------------------------------------------------------
+// ---- The Inspector's tabs and Replies ------------------------------------------------------------
 
 /// The Review tab's label: how many names still wait for a decision, none
 /// once every one is decided.
 pub(super) fn review_tab_label(pending: usize) -> String {
+    // The tab is a noun. The Review action remains a verb.
+    let tab = crate::i18n::translation(REVIEW_TAB).unwrap_or("Review");
     match pending {
-        0 => "Names".to_string(),
-        n => format!("Names · {n}"),
+        0 => tab.to_string(),
+        n => format!("{tab} · {n}"),
     }
 }
 
-pub(super) const SHARE: &str = "Share";
 pub(super) const NOTES: &str = "Notes";
 pub(super) const INSPECTOR: &str = "Inspector";
-pub(super) const SEND_TO_AN_AI: &str = "Send to an AI";
-pub(super) const ADDS_A_SHORT_NOTE: &str =
-    "Adds a short note asking the AI to keep every alias exactly as written.";
-pub(super) const PROJECT: &str = "Project";
 pub(super) fn open_project(name: impl Display) -> String {
     format!("Open Project {}", name)
 }
-pub(super) const KEPT_WITH_THE_DOCUMENT: &str =
-    "Kept with the document, encrypted on this computer.";
-pub(super) const UNFILED_NAMES_KEPT: &str = "Unfiled. Its names are kept with it, encrypted on this computer; in a Project, its documents share them.";
-pub(super) const MOVE_TO_PROJECT: &str = crate::commands::table::MOVE_TO_PROJECT.label;
-pub(super) const MOVE_TO_NEW_PROJECT: &str = crate::commands::table::MOVE_TO_NEW_PROJECT.label;
-/// Share's copy button when names are left: it counts names.
-pub(super) fn replace_names_and_copy(names: usize) -> String {
-    let unit = if names == 1 { "name" } else { "names" };
-    format!("Replace {names} {unit} and copy")
-}
-pub(super) const COPY_FOR_AI: &str = crate::commands::table::COPY_FOR_AI.label;
-
-/// The Share status while only possible matches are left to decide.
-pub(super) fn decide_first(names: usize) -> String {
-    let it = if names == 1 { "it" } else { "them" };
-    format!(
-        "{} — review {it} first.",
-        crate::document::text::still_to_decide(names)
-    )
-}
-
-/// The Share status for `pending` proposals, `applied` replacements, `kept`
-/// mentions and `left` known names still in the text as written. It counts
-/// `names`, the Review tab's unit: those still to replace while any is,
-/// then those replaced (#1314). Unless `scanned`, names may be left
-/// unfound (#1821).
-pub(super) fn share_status(
-    names: usize,
-    pending: usize,
-    applied: usize,
-    kept: usize,
-    left: usize,
-    scanned: bool,
-) -> String {
-    let unit = if names == 1 { "name" } else { "names" };
-    if pending > 0 {
-        let them = if names == 1 { "it" } else { "them" };
-        return format!(
-            "{} still to replace — replace {them} first.",
-            names_in_places(names, pending)
-        );
-    }
-    if applied == 0 {
-        return "Nothing is replaced yet.".to_string();
-    }
-    let applied = format!("{names} {unit}");
-    let kept = if kept > 0 {
-        format!(" · {kept} kept")
-    } else {
-        String::new()
-    };
-    let unchecked = if scanned {
-        ""
-    } else {
-        " This document hasn't been checked for other names."
-    };
-    match left {
-        0 if scanned => format!(
-            "{applied} replaced{kept}. Copy for AI uses the aliases; Text shows the real names so you can read."
-        ),
-        0 => format!("{applied} replaced{kept}.{unchecked}"),
-        1 => format!("{applied} replaced{kept}. 1 name not replaced.{unchecked}"),
-        n => format!("{applied} replaced{kept}. {n} names not replaced.{unchecked}"),
+pub(super) fn not_replaced(names: usize) -> String {
+    match names {
+        1 => "1 name is still written out in the document.".into(),
+        n => format!("{n} names are still written out in the document."),
     }
 }
 
@@ -535,16 +461,22 @@ pub(super) fn replaced_with(alias: impl Display) -> String {
 
 // ---- The AI reply ------------------------------------------------------------------------------
 
-pub(super) const AI_REPLY_HEADING: &str = "PASTE AI REPLY";
+pub(super) const UNCHECKED_DOCUMENT: &str = "This document hasn't been checked for other names.";
+pub(super) const FIND_NAMES_FIRST: &str =
+    "Start with Find names. Replace names with aliases to restore them in a reply.";
+pub(super) const CHOOSE_NAMES: &str =
+    "Choose which names to replace with aliases, so a reply can restore them.";
+pub(super) const NO_REPLY_ALIASES: &str =
+    "There are no aliases to restore. Mark any missed names in the document.";
+pub(super) const AI_REPLY_HEADING: &str = "Paste AI reply";
 pub(super) const AI_REPLY: &str = "AI reply";
 pub(super) const NOTHING_CAN_BE_RESTORED: &str =
     "No aliases are applied, so nothing can be restored.";
-pub(super) const PASTE_THE_AIS_ANSWER: &str =
-    "Paste the AI's answer: the real names come back here at once.";
+pub(super) const PASTE_THE_AIS_ANSWER: &str = "Names are restored as you paste.";
 pub(super) const COPY_REPLY: &str = "Copy reply";
 pub(super) const OPEN_REPLY: &str = "Open reply";
 pub(super) const NEXT_UNRECOGNIZED: &str = "Next unrecognized";
-pub(super) const SAVED_REPLIES_HEADING: &str = "SAVED REPLIES";
+pub(super) const SAVED_REPLIES_HEADING: &str = "Saved replies";
 pub(super) const PASTE_THE_AIS_REPLY: &str = "Paste the AI's reply here";
 
 /// "N values restored · M unrecognized".

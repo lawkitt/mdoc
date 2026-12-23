@@ -109,8 +109,7 @@ pub(crate) struct ShelfDocument {
     /// Distinct names its text holds by an alias, per category, in
     /// [`Category::ALL`] order: the breakdown hovering "24 replaced" shows.
     pub replaced: Vec<(Category, usize)>,
-    /// Mentions its text holds by an alias: "24 replaced", the count the
-    /// editor's Share tab shows.
+    /// Mentions its text holds by an alias, as in “24 replaced”.
     pub mentions: usize,
     /// Copy for AI's text; only a ready document has it.
     for_ai: Option<String>,

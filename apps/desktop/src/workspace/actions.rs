@@ -316,12 +316,8 @@ impl Workspace {
             TabEvent::Project(ProjectEvent::DismissHint(from, into)) => {
                 self.dismiss_project_hint(id, from, into, cx)
             }
-            TabEvent::Project(ProjectEvent::MoveToNew) => self.move_to_new_project(id, window, cx),
             TabEvent::Project(ProjectEvent::FinishRename { save }) => {
                 self.finish_rename(*save, window, cx)
-            }
-            TabEvent::Project(ProjectEvent::MoveMenu(at)) => {
-                self.open_move_menu(id, *at, window, cx)
             }
             TabEvent::CopyForAi => self.copy_tab_for_ai(id, window, cx),
             TabEvent::Left(text) => self.record_left(id, text.clone(), cx),

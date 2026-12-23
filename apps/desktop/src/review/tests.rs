@@ -308,9 +308,7 @@ fn live_names(app: &DocumentView) -> Vec<crate::names::Held> {
         .collect()
 }
 
-/// #301: a lone word of a replaced full name, its proposal kept, keeps Share
-/// from saying the names are aliases, and the shelf from listing the tab as
-/// ready.
+/// #301: a lone word of a replaced full name still counts as written out.
 #[gpui::test]
 fn share_counts_a_lone_first_name_left_after_apply(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
@@ -346,12 +344,8 @@ fn share_counts_a_lone_first_name_left_after_apply(cx: &mut gpui::TestAppContext
     app.read_with(cx, |app, cx| {
         assert!(app.editor.read(cx).text().contains("Марина обратилась"));
         assert_eq!(app.names_not_replaced(cx), 1);
-        assert_eq!(
-            app.share_status(cx),
-            "1 name replaced. 1 name not replaced."
-        );
     });
-    // Replacing the leftover by hand makes the line true again.
+    // Replacing the leftover by hand clears the warning.
     app.update(cx, |app, cx| {
         let text = app
             .editor
@@ -363,10 +357,6 @@ fn share_counts_a_lone_first_name_left_after_apply(cx: &mut gpui::TestAppContext
     cx.run_until_parked();
     app.read_with(cx, |app, cx| {
         assert_eq!(app.names_not_replaced(cx), 0);
-        assert!(
-            app.share_status(cx)
-                .ends_with("Text shows the real names so you can read.")
-        );
     });
 }
 

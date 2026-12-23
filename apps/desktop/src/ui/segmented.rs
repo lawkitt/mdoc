@@ -1,6 +1,6 @@
 //! Choices side by side, one chosen: the segmented control (the header's
 //! view switch) and quiet text tabs (Library | Outline, the Inspector's
-//! Review | Share | Notes).
+//! Review | Replies | Notes).
 use super::style::Theme;
 use gpui::{div, prelude::*, px};
 

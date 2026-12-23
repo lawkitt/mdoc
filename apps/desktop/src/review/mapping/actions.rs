@@ -23,7 +23,7 @@ impl DocumentView {
                 || !self.pii.review().variants().is_empty()
                 || !self.pii.review().applied().is_empty())
     }
-    /// View › Go to Names: the Names list, opened if needed, takes the keys
+    /// View › Go to Review: the list, opened if needed, takes the keys
     /// on the row it was on, else its first; wherever they were.
     pub(crate) fn go_to_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_show_replacements() {
@@ -57,7 +57,7 @@ impl DocumentView {
         if opening {
             self.pii.reviewing = true;
             self.sync_annotations(cx);
-            // The search is drawn on Names alone; on Share or Notes the
+            // The search is drawn in Review alone. In Replies or Notes the
             // panel takes focus, so Tab goes on from something shown.
             let focus = match self.inspector {
                 crate::document::Inspector::Review => {

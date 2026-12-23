@@ -1,4 +1,4 @@
-//! Restoring an AI reply: the Reply view beside Share, Share
+//! Restoring an AI reply: the Reply view beside Replies, Replies
 //! with a name left after Apply and a saved reply reopened from the
 //! public Claude fixture.
 use crate::workspace::headless_renders::{Driver, Result};
@@ -6,8 +6,8 @@ use crate::{document::DocumentView, review::PiiApplyAll};
 use gpui::Entity;
 use serde_json::{Value, json};
 
-/// A reply with one invented alias, in the Reply view beside Share, then
-/// Share alone.
+/// A reply with one invented alias, in the Reply view beside Replies, then
+/// the inspector alone.
 pub(in crate::workspace::headless_renders) fn reply_view(
     d: &mut Driver,
     view: &Entity<DocumentView>,
@@ -22,6 +22,9 @@ pub(in crate::workspace::headless_renders) fn reply_view(
         })
     })?;
     d.settle()?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    d.capture("replies-empty")?;
+    super::undo_to(d, view, history)?;
     // Copied first, as a user does before asking an AI: the reply's alias
     // is one that copy carried, so it restores (#1955 decision 10).
     d.change(|_, window, cx| {
@@ -30,13 +33,17 @@ pub(in crate::workspace::headless_renders) fn reply_view(
         })
     })?;
     d.settle()?;
+    let alias = d.change(|_, _, cx| {
+        let v = view.read(cx);
+        let names = v.pii.review().names().names();
+        names
+            .into_iter()
+            .find(|n| !n.forgotten && !n.wordings.is_empty())
+            .expect("a name with a wording")
+            .alias
+    })?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            let names = v.pii.review().names().names();
-            let alias = (names.into_iter())
-                .find(|n| !n.forgotten && !n.wordings.is_empty())
-                .expect("a name with a wording")
-                .alias;
             let reply = format!(
                 "## Summary\n\n{alias} keeps the deposit. PERSON_99 is not named in \
                  the document, so the reply view leaves it marked.\n"
@@ -52,12 +59,29 @@ pub(in crate::workspace::headless_renders) fn reply_view(
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             v.close_compare(window, cx);
-            // Start this Share Tab walk in the panel. The document editor's
+            // Start this Tab walk in the panel. The document editor's
             // Tab indents text and intentionally stays in its own region.
             window.focus(&v.replacements_focus(), cx);
         })
     })?;
+    super::undo_to(d, view, history)?;
     d.capture_with("share-reply", json!({"reply_unresolved": 1}))?;
+    super::undo_to(d, view, history)?;
+    for (screen, lines) in [("replies-draft", 1), ("replies-long", 16)] {
+        d.change(|_, window, cx| {
+            view.update(cx, |v, cx| {
+                let answer =
+                    format!("{alias} keeps the deposit. The notice period is seven days.\n")
+                        .repeat(lines);
+                v.fill_reply(&answer, window, cx);
+                v.close_compare(window, cx);
+                v.focus_reply_box(window, cx);
+            })
+        })?;
+        d.capture_with(screen, json!({"reply_unresolved":0}))?;
+        super::undo_to(d, view, history)?;
+    }
+    compact(d, view)?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             v.fill_reply("", window, cx);
@@ -65,11 +89,69 @@ pub(in crate::workspace::headless_renders) fn reply_view(
             cx.notify();
         })
     })?;
-    Ok(())
+    d.capture("inspector-review")?;
+    super::undo_to(d, view, history)
+}
+
+fn compact(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    use crate::ui::tokens::set_interface_size;
+    use crate::workspace::headless_renders::{HEIGHT, WIDTH, languages};
+    use mdoc_store::settings::InterfaceSize;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    let title = d.change(|_, _, cx| view.update(cx, |v, cx| {
+        cx.notify();
+        v.session.name.replace("Services Agreement – Schedule of retained services and payment terms – final draft.md".into())
+    }))?;
+    set_interface_size(InterfaceSize::Large);
+    for (language, width, suffix) in [
+        ("ru", 720., "ru"),
+        ("hi", 720., "hi"),
+        ("ja", 720., "ja"),
+        ("ru", 600., "narrow"),
+    ] {
+        languages::select(d, language)?;
+        d.resize(width, 480.)?;
+        d.change(|_, window, cx| view.update(cx, |v, cx| v.show_replies(window, cx)))?;
+        d.settle()?;
+        d.capture_with(
+            &format!("replies-large-{suffix}"),
+            json!({"viewport":[width,480.],"reply_unresolved":0}),
+        )?;
+        super::undo_to(d, view, history)?;
+        if width == 720. {
+            d.change(|_, window, cx| view.update(cx, |v, cx| v.show_notes(window, cx)))?;
+            d.capture_with(
+                &format!("document-notes-large-{suffix}"),
+                json!({"viewport":[width,480.],"reply_unresolved":0}),
+            )?;
+            super::undo_to(d, view, history)?;
+            d.change(|_, window, cx| {
+                view.update(cx, |v, cx| {
+                    v.inspector = crate::document::Inspector::Review;
+                    window.focus(&v.replacements_focus(), cx);
+                    cx.notify();
+                })
+            })?;
+            d.capture_with(
+                &format!("inspector-review-large-{suffix}"),
+                json!({"viewport":[width,480.],"reply_unresolved":0}),
+            )?;
+            super::undo_to(d, view, history)?;
+        }
+    }
+    set_interface_size(InterfaceSize::Default);
+    languages::select(d, "en")?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.session.name = title;
+            cx.notify();
+        })
+    })?;
+    d.resize(WIDTH, HEIGHT)
 }
 
 /// #301: after Apply, a lone first name of a replaced full name is left
-/// (its proposal kept), and Share counts it instead of saying the names are
+/// (its proposal kept), and Replies counts it instead of saying the names are
 /// aliases now.
 pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> Result<()> {
     let text = "Павлова Марина Сергеевна работала аналитиком. Марина обратилась в суд.";
@@ -109,8 +191,6 @@ pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> 
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
-            // The finds stand for a scan's (#1821).
-            v.pii.add_scan(Default::default());
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.inspector = crate::document::Inspector::Share;
             window.focus(&v.replacements_focus(), cx);
@@ -125,6 +205,33 @@ pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> 
             "{text}"
         );
         assert_eq!(view.names_not_replaced(cx), 1, "{text}");
+    })?;
+    // Replacements without a scan, as with a name marked by hand.
+    let view = d.change(|w, _, _| w.active_view().unwrap())?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    d.capture("replies-unchecked")?;
+    super::undo_to(d, &view, history)?;
+    use crate::workspace::headless_renders::{HEIGHT, WIDTH, languages};
+    use mdoc_store::settings::InterfaceSize;
+    crate::ui::tokens::set_interface_size(InterfaceSize::Large);
+    languages::select(d, "ru")?;
+    d.resize(720., 480.)?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.show_replies(window, cx)))?;
+    d.capture_with(
+        "replies-unchecked-large-ru",
+        json!({"viewport":[720., 480.]}),
+    )?;
+    super::undo_to(d, &view, history)?;
+    crate::ui::tokens::set_interface_size(InterfaceSize::Default);
+    languages::select(d, "en")?;
+    d.resize(WIDTH, HEIGHT)?;
+    // A completed scan clears just the unchecked warning.
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.pii.add_scan(Default::default());
+            window.focus(&v.replacements_focus(), cx);
+            cx.notify();
+        })
     })?;
     d.capture("share-leftover")
 }

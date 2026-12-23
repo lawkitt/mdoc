@@ -231,7 +231,6 @@ impl Workspace {
                     ocr: self.intake.ocr_state.clone(),
                     title: self.window.title.clone(),
                     input_languages: self.intake.input_languages,
-                    projects: self.projects.count(),
                 },
                 window,
                 cx,

@@ -175,8 +175,6 @@ pub(crate) struct DocumentView {
     pub(crate) more_focus: gpui::FocusHandle,
     /// The More button's bounds, so a press on it is left to its toggle.
     pub(crate) more_bounds: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
-    /// Share's Move to Project… button, which its menu opens under.
-    pub(crate) share_move_bounds: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
     /// Whether the last frame drew the Markdown and the original panes: a
     /// narrow window shows one of them (F6 skips the hidden one).
     panes_drawn: std::cell::Cell<(bool, bool)>,
@@ -230,13 +228,13 @@ pub(crate) struct DocumentView {
     pub(crate) copied_reply: bool,
     /// The tab's AI reply and its restoration.
     pub(crate) reply: review::ReplyBox,
-    /// The Share panel's reply box, made when Share first draws.
+    /// The reply box, made when Replies first draws.
     pub(crate) reply_box: Option<(Entity<EditorState>, Subscription)>,
     /// The reply box's scroll, which keeps its caret in view.
     pub(crate) reply_scroll: gpui::ScrollHandle,
     /// Saves the box's reply once it settles.
     pub(crate) reply_save: Option<gpui::Task<()>>,
-    /// The saved replies Share lists: the Project's, or this document's own
+    /// Saved answers in Replies: the Project's, or this document's own
     /// while Unfiled; the workspace keeps them current.
     pub(crate) saved_replies: Vec<review::SavedReplyRow>,
     /// The Project this tab's mapping belongs to.
@@ -248,9 +246,6 @@ pub(crate) struct DocumentView {
     /// The Project page's name field, shown in the header's breadcrumb
     /// right after Move to New Project (#1313); the workspace owns it.
     pub(crate) project_name_field: Option<Entity<text_field::SearchInput>>,
-    /// How many Projects the window holds: Share offers Move to Project…
-    /// once one besides this document's own exists (#1312).
-    pub(crate) projects: Rc<Cell<usize>>,
     /// The result of Pseudonymize Clipboard, for a few seconds.
     pub(crate) clipboard_notice: review::restore::ClipboardNotice,
     /// The before/after view replaces the editor while open.
@@ -308,8 +303,6 @@ pub(crate) struct DocumentViewDependencies {
     pub(crate) title: style::TitleBar,
     /// Keyboard input source languages (`recognition::input_source_languages`).
     pub(crate) input_languages: fn() -> Vec<recognition::Language>,
-    /// How many Projects the window holds (`Projects::count`).
-    pub(crate) projects: Rc<Cell<usize>>,
 }
 
 /// All desktop editors share the same live menu language, including the
@@ -441,7 +434,6 @@ impl DocumentView {
             comments_region: cx.focus_handle(),
             more_focus: cx.focus_handle().tab_stop(true),
             more_bounds: Default::default(),
-            share_move_bounds: Default::default(),
             panes_drawn: std::cell::Cell::new((true, false)),
             closing: dependencies.closing,
             background: Vec::new(),
@@ -482,7 +474,6 @@ impl DocumentView {
             project_names_open: false,
             project_term: None,
             project_name_field: None,
-            projects: dependencies.projects.clone(),
             clipboard_notice: Default::default(),
             compare: None,
             view_bounds: Rc::new(Cell::new(gpui::Bounds::default())),

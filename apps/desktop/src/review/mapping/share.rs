@@ -1,49 +1,51 @@
-//! The Inspector's Share tab: everything that takes the
-//! pseudonymized document out, and an AI reply box that restores in place
-//! with Copy reply and Open as tab.
+//! Inspector tabs, reply entry and saved answers.
 use super::Selection;
-use crate::i18n::{Language, phrase, t};
-use crate::review::text::{self, review_tab_label, share_status};
+use crate::i18n::{phrase, t};
+use crate::review::text::{self, review_tab_label};
 use crate::review::view::{counted, localized};
 use crate::{
     document::{DocumentView, Inspector},
-    review::refusal::Step,
     review::{APPLIED_ID, KEPT_ID},
     ui,
     ui::style,
+    ui::tokens,
 };
 use gpui::{AnyElement, App, Context, Focusable, Window, div, prelude::*, px};
 
 impl DocumentView {
-    /// Review | Share | Notes, the Inspector's tabs.
+    /// Review | Replies | Notes, the Inspector's tabs.
     pub(crate) fn inspector_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
+        let pending = self.pending_decision_count(cx);
         let tab = |id: &'static str, label: String, which: Inspector| {
+            let focus = self.share_focus(id.into(), true, cx);
             ui::text_tab(id, label, self.inspector == which, theme)
                 .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
-                .tab_index(0)
+                .track_focus(&focus)
+                .flex_shrink_0()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.inspector = which;
-                    window.focus(&this.pii.mapping.focus, cx);
+                    window.focus(&focus, cx);
                     cx.notify();
                 }))
         };
-        // Quiet text tabs, as the sidebar's Library | Outline.
-        let pending = self.pending_decision_count(cx);
-        let names = if pending == 0 {
-            t("Names").to_string()
-        } else {
-            counted("Names · {n}", pending, review_tab_label)
-        };
-        ui::text_tabs("inspector-tabs", t(text::INSPECTOR), theme)
+
+        ui::text_tabs("inspector-tabs", text::INSPECTOR, theme)
             .flex_shrink_0()
-            .mx_4()
-            .mt_3()
-            .mb_2()
-            .child(tab("inspector-review", names, Inspector::Review))
+            .flex_wrap()
+            .gap_x_3()
+            .gap_y_1()
+            .mx_3()
+            .mt_2()
+            .when(self.inspector == Inspector::Review, |row| row.mb_2())
+            .child(tab(
+                "inspector-review",
+                review_tab_label(pending),
+                Inspector::Review,
+            ))
             .child(tab(
                 "inspector-share",
-                t(text::SHARE).into(),
+                t("Replies").into(),
                 Inspector::Share,
             ))
             .child(tab(
@@ -68,7 +70,7 @@ impl DocumentView {
     }
 
     fn share_control(&self, control: ui::Control, enabled: bool, cx: &App) -> ui::Control {
-        let id = gpui::Element::id(&control).expect("a Share control has an id");
+        let id = gpui::Element::id(&control).expect("a Replies control has an id");
         let focus = self.share_focus(id, enabled, cx);
         ui::reveal_focus(
             control.track_focus(&focus),
@@ -79,34 +81,8 @@ impl DocumentView {
 
     pub(super) fn share_panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
-        let p = theme.pdf_style();
         let aliases = self.has_applied_aliases();
-        // A document scanned with nothing to replace may leave too.
-        let copy_for_ai = self.copy_for_ai_reason().is_none();
-        // What Copy for AI needs first shows on the button, the count with
-        // it, before the click.
-        let step = self.copy_step(cx);
-        let copy_enabled = copy_for_ai || step.is_some();
-        let copied = self.copy_feedback.is_some();
-        let section = |title: &'static str| {
-            div()
-                .pt_3()
-                .pb_1()
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(p.header_muted)
-                .child(title.to_uppercase())
-        };
-        let note = |text: String| {
-            div()
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                .text_color(p.header_muted)
-                .child(text)
-        };
-        let status = self.share_status(cx);
         let link = self.project.link().cloned();
-        // Only a document in the Vault can move into a Project.
-        let movable = self.session.document.vault.is_some();
         ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
             .overflow_hidden()
@@ -122,10 +98,9 @@ impl DocumentView {
             .min_h_0()
             .flex()
             .flex_col()
-            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
+            .text_size(tokens::text(tokens::TEXT_BODY))
             .w(self.replacements_panel_width(window))
             .child(self.inspector_tabs(cx))
-            .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
             .child(
                 div()
                     .id("share-body")
@@ -134,252 +109,172 @@ impl DocumentView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .px_3()
-                    .pb_3()
+                    .py_3()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(section(t(text::SEND_TO_AN_AI)))
-                    .child(
-                        div()
-                            .when(cfg!(test), |v| v.debug_selector(|| "share-status".into()))
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                            .child(status),
-                    )
-                    .child(
-                        // The header has the filled one.
-                        ui::primary_button(
-                            "share-copy-for-ai",
-                            self.share_copy_label(step, copied, cx),
-                            theme,
-                            copy_enabled,
-                        )
-                        .map(|control| self.share_control(control, copy_enabled, cx))
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "share-copy-for-ai".into())
-                        })
-                        .min_h(px(32.))
-                        .justify_center()
-                        // A short window scrolls the tab; it never squeezes
-                        // the button.
-                        .flex_shrink_0()
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.share_copy(step, copy_for_ai, window, cx)
-                            },
-                        )),
-                    )
-                    .child(note(t(text::ADDS_A_SHORT_NOTE).into()))
-                    // Only checked exits: Copy Markdown and Export Markdown
-                    // hand the text out as it is, so they stay in the
-                    // header's ⋯ menu, the File menu, their shortcuts and
-                    // the palette (Vault & Projects item 29).
+                    .gap_3()
+                    .children(self.reply_guidance(aliases, cx))
                     .when(aliases || self.reply.exists(), |v| {
-                        v.children(self.reply_section(cx))
+                        v.children(self.reply_section(window, cx))
                     })
-                    .child(section(t(text::PROJECT)))
-                    .child(match &link {
-                        Some(link) => ui::control("share-project-page", "", theme, true)
-                            .map(|control| self.share_control(control, true, cx))
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "share-project-page".into())
-                            })
-                            .aria_label(localized(
-                                "Open Project {name}",
-                                &[("name", &link.name)],
-                                || text::open_project(&link.name),
-                            ))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(crate::workspace::TabEvent::Project(
-                                    crate::workspace::ProjectEvent::OpenPage,
-                                ))
-                            }))
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(style::project_icon(theme))
-                            .child(div().flex_1().truncate().child(link.name.clone()))
-                            .into_any_element(),
-                        None if !movable => {
-                            note(t(text::KEPT_WITH_THE_DOCUMENT).into()).into_any_element()
-                        }
-                        None => note(t(text::UNFILED_NAMES_KEPT).into()).into_any_element(),
+                    .when(!self.saved_replies.is_empty(), |v| {
+                        v.child(self.saved_answers(cx))
                     })
-                    // A row, so the buttons keep their label width like Copy
-                    // Markdown instead of stretching into a field. Move to
-                    // Project… shows once another Project exists (#1312).
-                    .when(movable, |v| {
-                        let others = self
-                            .projects
-                            .get()
-                            .saturating_sub(usize::from(link.is_some()));
-                        let bounds = self.share_move_bounds.clone();
+                    // The breadcrumb is plain text and can disappear at compact widths.
+                    .when_some(link, |v, link| {
                         v.child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .when(others > 0, |row| {
-                                    row.child(
-                                        div()
-                                            .relative()
-                                            .child(
-                                                gpui::canvas(
-                                                    move |b, _, _| bounds.set(b),
-                                                    |_, _, _, _| {},
-                                                )
-                                                .absolute()
-                                                .inset_0(),
-                                            )
-                                            .child(
-                                                ui::action_control(
-                                                    "share-move-to-project",
-                                                    t(text::MOVE_TO_PROJECT),
-                                                    theme,
-                                                    true,
-                                                )
-                                                .map(|control| {
-                                                    self.share_control(control, true, cx)
-                                                })
-                                                .when(cfg!(test), |v| {
-                                                    v.debug_selector(|| {
-                                                        "share-move-to-project".into()
-                                                    })
-                                                })
-                                                .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    window.focus(&this.pii.mapping.focus, cx);
-                                                    let at =
-                                                        this.share_move_bounds.get().bottom_left();
-                                                    cx.emit(crate::workspace::TabEvent::Project(
-                                                        crate::workspace::ProjectEvent::MoveMenu(
-                                                            at,
-                                                        ),
-                                                    ));
-                                                })),
-                                            ),
-                                    )
+                            ui::control("share-project-page", "", theme, true)
+                                .map(|control| self.share_control(control, true, cx))
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(|| "share-project-page".into())
                                 })
-                                .child(
-                                    ui::primary_button(
-                                        "share-new-project",
-                                        t(text::MOVE_TO_NEW_PROJECT),
-                                        theme,
-                                        true,
-                                    )
-                                    .map(|control| self.share_control(control, true, cx))
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(|| "share-new-project".into())
-                                    })
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            // The button leaves with the click; the panel
-                                            // stays in every view, so shortcuts keep a
-                                            // focused target (#79).
-                                            window.focus(&this.pii.mapping.focus, cx);
-                                            cx.emit(crate::workspace::TabEvent::Project(
-                                                crate::workspace::ProjectEvent::MoveToNew,
-                                            ));
-                                        },
-                                    )),
-                                ),
+                                .aria_label(localized(
+                                    "Open Project {name}",
+                                    &[("name", &link.name)],
+                                    || text::open_project(&link.name),
+                                ))
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    cx.emit(crate::workspace::TabEvent::Project(
+                                        crate::workspace::ProjectEvent::OpenPage,
+                                    ))
+                                }))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(style::project_icon(theme))
+                                .px_0()
+                                .child(div().flex_1().min_w_0().child(phrase(
+                                    "Replies are saved in “{name}”",
+                                    &[("name", &link.name)],
+                                )))
+                                .flex_shrink_0(),
                         )
                     }),
             )
             .into_any_element()
     }
-}
 
-impl DocumentView {
-    /// The Share tab's copy button: Copy for AI, or the step it needs
-    /// first. "Replace N names and copy" counts names, as the status above
-    /// it and the header's Apply do (#1314); the step keeps the places, so
-    /// a button drawn for another count still replaces nothing.
-    pub(in crate::review) fn share_copy_label(
-        &self,
-        step: Option<Step>,
-        copied: bool,
-        cx: &App,
-    ) -> String {
-        match step {
-            Some(Step::ReplaceAndCopy(_)) => counted(
-                "Replace {n} names and copy",
-                self.pending_name_count(cx),
-                text::replace_names_and_copy,
-            ),
-            Some(Step::FindNames) => t("Find names").into(),
-            Some(Step::Review) => t("Review").into(),
-            None => t(ui::copy_label(
-                copied && self.copied_for_ai,
-                text::COPY_FOR_AI,
-            ))
-            .into(),
-        }
-    }
-
-    /// The Share tab's status line. It says the names are aliases only
-    /// while readiness finds none left as written (#301), after a scan
-    /// (#1821).
-    pub(in crate::review) fn share_status(&self, cx: &App) -> String {
-        // Only possible matches left: a question to answer, not a
-        // replacement to apply.
-        if self.only_uncertain_left() {
-            return counted(
-                "{n} names still need a decision. Review them first.",
-                self.pending_decision_count(cx),
-                text::decide_first,
-            );
-        }
-        let pending = self.pii.review.remaining();
-        let applied = self.pii.review.applied().len();
-        let left = if pending == 0 && applied > 0 {
-            self.names_not_replaced(cx)
-        } else {
-            0
-        };
-        let names = if pending > 0 {
-            self.pending_decision_count(cx)
-        } else {
-            self.applied_name_count(cx)
-        };
-        let kept = self.kept_mention_count(cx);
+    /// A due whole-document scan may never run without a model. Only a
+    /// completed search can clear this warning, even after replacements.
+    fn reply_guidance(&self, aliases: bool, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let pending = self.pending_decision_count(cx);
+        let applied = !self.pii.review.applied().is_empty();
+        let scanning = self.pii.scanning();
         let scanned = self.names_searched();
-        if Language::active() == Language::default() {
-            return share_status(names, pending, applied, kept, left, scanned);
+        let unchecked = applied && !scanned;
+        let left = if !applied {
+            0
+        } else if pending > 0 {
+            pending
+        } else {
+            self.names_not_replaced(cx)
+        };
+        let warn = unchecked || left > 0;
+        if aliases && !warn {
+            return None;
         }
-        if pending > 0 {
-            let key = if names == pending {
-                "{n} names still to replace. Replace them first."
-            } else {
-                "{n} names in {places} places still to replace. Replace them first."
-            };
-            return phrase(key, &[("n", &names), ("places", &pending)]);
-        }
-        if applied == 0 {
-            return t("Nothing is replaced yet.").into();
-        }
-        // A scan and no names left written out are both needed before
-        // describing the copy as using aliases. Keep both warnings otherwise.
-        let mut parts = vec![phrase("{n} names replaced", &[("n", &names)])];
-        if kept > 0 {
-            parts.push(phrase("{n} kept", &[("n", &kept)]));
-        }
-        if left > 0 {
-            parts.push(phrase("{n} names not replaced.", &[("n", &left)]));
-        }
-        if !scanned {
-            parts.push(t("This document hasn't been checked for other names.").into());
-        } else if left == 0 {
-            parts.push(
-                t("Copy for AI uses the aliases. Text shows the real names so you can read.")
-                    .into(),
-            );
-        }
-        parts.join(" · ")
+        let theme = self.theme.get();
+        let help = if scanning {
+            text::FINDING_NAMES
+        } else if pending > 0 {
+            text::CHOOSE_NAMES
+        } else if !scanned {
+            text::FIND_NAMES_FIRST
+        } else {
+            text::NO_REPLY_ALIASES
+        };
+        Some(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap_1()
+                .text_color(theme.pdf_style().header_muted)
+                .when(unchecked, |v| {
+                    v.child(
+                        div()
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "replies-unchecked".into())
+                            })
+                            .child(t(text::UNCHECKED_DOCUMENT)),
+                    )
+                })
+                .when(left > 0, |v| {
+                    v.child(
+                        div()
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "replies-written-out".into())
+                            })
+                            .child(counted(
+                                "{n} names are still written out in the document.",
+                                left,
+                                text::not_replaced,
+                            )),
+                    )
+                })
+                .when(!aliases, |v| v.child(t(help)))
+                .when(warn || (!scanning && (pending > 0 || !scanned)), |v| {
+                    v.child(
+                        ui::link_button(
+                            "replies-review",
+                            t(crate::commands::table::GO_TO_NAMES.label),
+                            theme,
+                            true,
+                        )
+                        .px_0()
+                        .when(cfg!(test), |v| v.debug_selector(|| "replies-review".into()))
+                        .map(|control| self.share_control(control, true, cx))
+                        .on_click(cx.listener(|this, _, window, cx| this.go_to_names(window, cx))),
+                    )
+                }),
+        )
     }
 
-    /// The "AI reply" box under Copy for AI: pasting restores at
-    /// once into the Reply view; the summary counts what came back.
-    fn reply_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn saved_answers(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let theme = self.theme.get();
+        div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .pt_2()
+            .child(
+                div()
+                    .text_size(tokens::text(tokens::TEXT_LEAD))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(t(text::SAVED_REPLIES_HEADING)),
+            )
+            .children(self.saved_replies.iter().enumerate().map(|(index, row)| {
+                let id = row.id.clone();
+                let key = format!("share-saved-reply-{index}");
+                let detail = row.detail();
+                ui::control(gpui::SharedString::from(key.clone()), "", theme, true)
+                    .map(|control| self.share_control(control, true, cx))
+                    .when(cfg!(test), move |v| v.debug_selector(move || key.clone()))
+                    .aria_label(format!("{} · {detail}", row.title))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .py_1()
+                    .px_0()
+                    .child(div().w_full().truncate().child(row.title.clone()))
+                    .child(
+                        div()
+                            .w_full()
+                            .text_size(tokens::text(tokens::TEXT_SMALL))
+                            .text_color(theme.pdf_style().header_muted)
+                            .child(detail),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(crate::workspace::TabEvent::Reply(
+                            crate::workspace::ReplyEvent::Open(id.clone()),
+                        ));
+                    }))
+            }))
+    }
+
+    fn reply_section(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.reply_box()?.clone();
         let theme = self.theme.get();
         let p = theme.pdf_style();
@@ -390,7 +285,7 @@ impl DocumentView {
         let copied = self.copy_feedback.is_some() && self.copied_reply;
         let muted = |text: String| {
             div()
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                .text_size(tokens::text(tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
                 .child(text)
         };
@@ -400,11 +295,8 @@ impl DocumentView {
             .gap_2()
             .child(
                 div()
-                    .pt_3()
-                    .pb_1()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
+                    .text_size(tokens::text(tokens::TEXT_TITLE))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(p.header_muted)
                     .child(t(text::AI_REPLY_HEADING)),
             )
             .child(
@@ -415,34 +307,53 @@ impl DocumentView {
                         v.debug_selector(|| "share-reply-box".into())
                     })
                     .key_context("ReplyBox")
-                    .min_h(px(72.))
-                    .max_h(px(180.))
+                    .min_h(px(104.))
+                    .max_h(px(if window.viewport_size().height <= px(520.) {
+                        112.
+                    } else {
+                        180.
+                    }))
                     .overflow_y_scroll()
                     .track_scroll(&self.reply_scroll)
-                    .px_2()
-                    .py_1()
-                    .rounded(px(crate::ui::tokens::RADIUS_ROW))
+                    .px_3()
+                    .py_2()
+                    .rounded(px(tokens::RADIUS_ROW))
                     .border_1()
                     .border_color(p.border)
                     .bg(p.bg)
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
+                    .text_size(tokens::text(tokens::TEXT_BODY))
                     .cursor_text()
                     .on_click(cx.listener(|this, _, window, cx| this.focus_reply_box(window, cx)))
+                    .relative()
+                    .when(editor.read(cx).text().is_empty(), |v| {
+                        v.child(
+                            div()
+                                .absolute()
+                                .top_2()
+                                .left_3()
+                                .right_3()
+                                .text_color(p.header_muted)
+                                .child(t(text::PASTE_THE_AIS_REPLY)),
+                        )
+                    })
                     .child(editor),
-            )
-            .when(!exists, |v| {
-                v.child(muted(t(text::PASTE_THE_AIS_ANSWER).into()))
-            });
+            );
         Some(
             div()
+                .flex_shrink_0()
                 .flex()
                 .flex_col()
                 .gap_2()
+                // Reveal the field without pushing document warnings out
+                // of short windows just to show the hint below it.
                 .child(ui::reveal_focus(
                     input,
                     focus,
                     self.pii.mapping.share_scroll.clone(),
                 ))
+                .when(!exists, |v| {
+                    v.child(muted(t(text::PASTE_THE_AIS_ANSWER).into()))
+                })
                 .when(exists, |v| {
                     v.child(
                         div()
@@ -481,124 +392,75 @@ impl DocumentView {
                             }),
                     )
                 })
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            ui::primary_button(
-                                "share-copy-reply",
-                                t(ui::copy_label(copied, text::COPY_REPLY)),
-                                theme,
-                                restorable,
-                            )
-                            .whitespace_nowrap()
-                            .map(|control| self.share_control(control, restorable, cx))
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "share-copy-reply".into())
-                            })
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    if restorable {
-                                        this.copy_reply(cx)
-                                    }
-                                },
-                            )),
-                        )
-                        .child(
-                            ui::primary_button(
-                                "share-open-reply",
-                                t(text::OPEN_REPLY),
-                                theme,
-                                restorable,
-                            )
-                            .whitespace_nowrap()
-                            .map(|control| self.share_control(control, restorable, cx))
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "share-open-reply".into())
-                            })
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    if restorable {
-                                        this.open_saved_reply(cx)
-                                    }
-                                },
-                            )),
-                        )
-                        // Bordered like its neighbors, not a bare text
-                        // control beside them (U25).
-                        .when(exists && unresolved > 0, |v| {
-                            v.child(
-                                ui::primary_button(
-                                    "share-next-unrecognised",
-                                    t(text::NEXT_UNRECOGNIZED),
-                                    theme,
-                                    true,
-                                )
-                                .map(|control| self.share_control(control, true, cx))
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "share-next-unrecognised".into())
-                                })
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| this.next_unrecognised(window, cx),
-                                )),
-                            )
-                        }),
-                )
-                // Saved replies: the Project's, or this document's own while
-                // Unfiled; each opens on its Reply page.
-                .when(!self.saved_replies.is_empty(), |v| {
+                .when(exists, |v| {
                     v.child(
                         div()
-                            .pt_3()
-                            .pb_1()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(p.header_muted)
-                            .child(t(text::SAVED_REPLIES_HEADING)),
-                    )
-                    .children(self.saved_replies.iter().enumerate().map(|(index, row)| {
-                        let id = row.id.clone();
-                        let key = format!("share-saved-reply-{index}");
-                        let focus = self.share_focus(
-                            gpui::SharedString::from(key.clone()).into(),
-                            true,
-                            cx,
-                        );
-                        let row = div()
                             .flex()
-                            .flex_col()
+                            .flex_wrap()
+                            .gap_2()
                             .child(
-                                ui::control(
-                                    gpui::SharedString::from(key.clone()),
-                                    row.title.clone(),
+                                ui::primary_button(
+                                    "share-copy-reply",
+                                    t(ui::copy_label(copied, text::COPY_REPLY)),
                                     theme,
-                                    true,
+                                    restorable,
                                 )
-                                .track_focus(&focus)
-                                .when(cfg!(test), move |v| v.debug_selector(move || key.clone()))
-                                .truncate()
+                                .px_2()
+                                .whitespace_nowrap()
+                                .map(|control| self.share_control(control, restorable, cx))
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(|| "share-copy-reply".into())
+                                })
                                 .on_click(cx.listener(
-                                    move |_, _, _, cx| {
-                                        cx.emit(crate::workspace::TabEvent::Reply(
-                                            crate::workspace::ReplyEvent::Open(id.clone()),
-                                        ));
+                                    move |this, _, _, cx| {
+                                        if restorable {
+                                            this.copy_reply(cx)
+                                        }
                                     },
                                 )),
                             )
                             .child(
-                                div()
+                                ui::primary_button(
+                                    "share-open-reply",
+                                    t(text::OPEN_REPLY),
+                                    theme,
+                                    restorable,
+                                )
+                                .px_2()
+                                .whitespace_nowrap()
+                                .map(|control| self.share_control(control, restorable, cx))
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(|| "share-open-reply".into())
+                                })
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        if restorable {
+                                            this.open_saved_reply(cx)
+                                        }
+                                    },
+                                )),
+                            )
+                            // Bordered like its neighbors, not a bare text
+                            // control beside them (U25).
+                            .when(unresolved > 0, |v| {
+                                v.child(
+                                    ui::primary_button(
+                                        "share-next-unrecognised",
+                                        t(text::NEXT_UNRECOGNIZED),
+                                        theme,
+                                        true,
+                                    )
                                     .px_2()
-                                    .text_size(crate::ui::tokens::text(
-                                        crate::ui::tokens::TEXT_CAPTION,
-                                    ))
-                                    .text_color(p.header_muted)
-                                    .truncate()
-                                    .child(row.detail.clone()),
-                            );
-                        ui::reveal_focus(row, focus, self.pii.mapping.share_scroll.clone())
-                    }))
+                                    .map(|control| self.share_control(control, true, cx))
+                                    .when(cfg!(test), |v| {
+                                        v.debug_selector(|| "share-next-unrecognised".into())
+                                    })
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.next_unrecognised(window, cx),
+                                    )),
+                                )
+                            }),
+                    )
                 })
                 .into_any_element(),
         )
@@ -689,11 +551,11 @@ impl DocumentView {
                             })
                             .px_2()
                             .py_1()
-                            .rounded(px(crate::ui::tokens::RADIUS_SMALL * 1.5))
+                            .rounded(px(tokens::RADIUS_SMALL * 1.5))
                             .bg(p.floating)
                             .text_color(p.text)
-                            .shadow(crate::ui::tokens::floating_shadow(theme))
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                            .shadow(tokens::floating_shadow(theme))
+                            .text_size(tokens::text(tokens::TEXT_SMALL))
                             .max_w((window.viewport_size().width - px(16.)).min(px(480.)))
                             .flex()
                             .items_center()

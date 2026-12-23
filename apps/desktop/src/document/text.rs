@@ -138,8 +138,8 @@ pub(crate) fn left_out(line: impl Display) -> String {
     phrase("Left out of the text: {line}", &[("line", &line)])
 }
 
-pub(crate) const HIDE_REPLACEMENTS: &str = "Hide Names, Share and Notes";
-pub(crate) const SHOW_REPLACEMENTS: &str = "Show Names, Share and Notes";
+pub(crate) const HIDE_REPLACEMENTS: &str = "Hide Review, Replies and Notes";
+pub(crate) const SHOW_REPLACEMENTS: &str = "Show Review, Replies and Notes";
 pub(crate) const MORE_ACTIONS: &str = "Document actions";
 /// Why a menu row is off.
 pub(crate) const CONVERT_FIRST: &str = "Convert the document to text first.";
@@ -634,10 +634,8 @@ pub(crate) const IGNORE_IN_THIS_DOCUMENT: &str = "Ignore in this document";
 pub(crate) const ADD_TO_DICTIONARY: &str = "Add to dictionary";
 
 /// What the tab says with no notes to edit yet.
-pub(crate) const EMPTY_HINT: &str =
-    "Notes about this document: deadlines, who to call, what to check. Only you see them.";
-pub(crate) const NOTES_PRIVATE: &str =
-    "Private to this computer. Never sent with Copy for AI or Share.";
+pub(crate) const EMPTY_HINT: &str = "Add a note…";
+pub(crate) const NOTES_PRIVATE: &str = "Only on this computer. Never sent to AI.";
 pub(crate) const NOTES_UNAVAILABLE: &str = "Notes are kept once the document is saved in mdoc.";
 pub(crate) const FROM_A_DELETED_REPLY: &str = "From a deleted AI reply";
 pub(crate) const FROM_AI_REPLY: &str = "From AI reply";
