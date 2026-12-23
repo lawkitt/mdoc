@@ -277,7 +277,7 @@ pub(super) fn of(
         .map(|m| {
             let doubt = Doubt {
                 joins: !only_asked.contains(&m.identity),
-                name: document.text.get(m.name).unwrap_or_default().to_owned(),
+                name: m.words,
                 known: asked_name(review, m.identity),
             };
             ((m.range.start, m.range.end), doubt)

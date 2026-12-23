@@ -13,7 +13,7 @@
 
 use super::{
     Category, Review, Variant,
-    propagation::{People, name_around, parse_form},
+    propagation::{Around, People, name_around, parse_form},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -29,8 +29,10 @@ pub struct UncertainMention {
     pub variant: u64,
     /// The known person it joins by its wording: Maya Bennett's identity.
     pub identity: u64,
-    /// The other full name it stands in: "Daniel Bennett".
+    /// The other full name it stands in, as written: "Daniel **Bennett**".
     pub name: Range<usize>,
+    /// That name's words: "Daniel Bennett".
+    pub words: String,
     /// The sentence it stands in, to show for the decision.
     pub sentence: Range<usize>,
 }
@@ -111,6 +113,7 @@ impl Review {
                 Some(((c.range.start, c.range.end), identity))
             })
             .collect();
+        let around = Around::new(&self.source, people, covered);
         lone.into_iter()
             .filter_map(|c| {
                 let identity = (self.occurrence_identity(c.variant, &c.range))
@@ -119,13 +122,14 @@ impl Review {
                 let anothers = |word: &Range<usize>| {
                     (whose.get(&(word.start, word.end))).is_some_and(|other| *other != identity)
                 };
-                let name = name_around(&self.source, &people, &covered, &c.range, known, anothers)?;
+                let (name, words) = name_around(&around, &c.range, known, anothers)?;
                 Some(UncertainMention {
                     range: c.range.clone(),
                     variant: c.variant,
                     identity,
                     sentence: sentence(&self.source, &name),
                     name,
+                    words,
                 })
             })
             .collect()
@@ -144,9 +148,7 @@ impl Review {
     /// names, each counted once however often it appears.
     pub fn uncertain_people(&self) -> usize {
         let mentions = self.uncertain_mentions();
-        let names: HashSet<&str> = (mentions.iter())
-            .filter_map(|m| self.source.get(m.name.clone()))
-            .collect();
+        let names: HashSet<&str> = mentions.iter().map(|m| m.words.as_str()).collect();
         names.len()
     }
     /// Settle `mention` apart: its full name is marked as a name of its

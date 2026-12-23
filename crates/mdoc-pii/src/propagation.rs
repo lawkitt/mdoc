@@ -18,6 +18,7 @@ use super::{
     },
     intersects,
     restore::parse_alias,
+    reading::{Part, Reading},
     safe_span,
     syntax::protected_syntax,
 };
@@ -1914,7 +1915,8 @@ fn find_forms_with(
 
 /// Someone else's full name that a known person's lone first name or
 /// surname at `range` stands in (#1880): "Daniel Bennett" beside a known
-/// "Maya Bennett". The other word is next to it on the line, capitalised,
+/// "Maya Bennett". The other word is next to it as an AI reads the text,
+/// whatever formatting or wrapped line stands between (#1891), capitalised,
 /// outside `covered`, and no title, particle, patronymic or known person's
 /// form; the document never writes it in lower case ("When Bennett", "Maya
 /// brought" are no names), and the two do not start a sentence. Nobody
@@ -1922,53 +1924,95 @@ fn find_forms_with(
 /// a form of someone in `people`; one found as such may outlive them.
 /// `anothers`: whether a word is proposed only as a form of somebody else:
 /// "Daniel" of a Daniel Smith beside "Bennett" of Maya is nobody's name.
+/// The name as written, with the formatting only it has, and its words.
 pub(crate) fn name_around(
-    source: &str,
-    people: &People,
-    covered: &[Range<usize>],
+    &Around {
+        source,
+        ref reading,
+        ref words,
+        ref people,
+        ref covered,
+    }: &Around,
     range: &Range<usize>,
     known: bool,
     anothers: impl Fn(&Range<usize>) -> bool,
-) -> Option<Range<usize>> {
-    let form = parse_form(source.get(range.clone())?)?;
+) -> Option<(Range<usize>, String)> {
+    let text = reading.flow_text();
+    let at = reading.read_range(Part::Flow, range.clone());
+    let form = parse_form(text.get(at.clone())?)?;
     let lone = matches!(form, Form::Word { titled: false, .. });
     if !lone || known && !people.candidates(&form).proposed {
         return None;
     }
-    let (before, after) = line_around(source, range);
-    let line_start = range.start - before.len();
+    let (before, after) = line_around(text, &at);
+    let line_start = at.start - before.len();
     let blank = |gap: &str| !gap.is_empty() && gap.chars().all(|c| c == ' ' || c == '\t');
     let other = |word: &Range<usize>| {
-        let text = crate::view::unwrapped(&source[word.clone()]);
-        let read = read_name(&text);
+        let written = crate::view::unwrapped(&text[word.clone()]);
+        let read = read_name(&written);
         let lower = read.to_lowercase();
+        let place = reading.source_range(Part::Flow, word.clone());
         read.chars().next().is_some_and(char::is_uppercase)
             && read.chars().count() > 1
-            && !is_title(&text)
-            && !is_particle(&text)
+            && !is_title(&written)
+            && !is_particle(&written)
             && !common_word(&lower)
             && !patronymic_like(&lower)
-            && (anothers(word)
-                || !intersects(covered, word)
-                    && !parse_form(&text).is_some_and(|f| people.candidates(&f).proposed))
-            && !TOKEN.find_iter(source).any(|t| t.as_str() == lower)
+            && (anothers(&place)
+                || !intersects(covered, &place)
+                    && !parse_form(&written).is_some_and(|f| people.candidates(&f).proposed))
+            && !words.contains(lower.as_str())
+    };
+    // The next line's first word is his only where the line was wrapped:
+    // short lines start with a label ("Tenant: Bennett", "Landlord: Cole").
+    let same_line = |word: &Range<usize>| {
+        const WRAPPED: usize = 50;
+        let next = reading.source_range(Part::Flow, word.clone()).start;
+        let gap = source.get(range.end..next).unwrap_or_default();
+        let long = || line_around(source, range).0.chars().count() >= WRAPPED;
+        !gap.to_ascii_lowercase().contains("<br") && (!gap.contains('\n') || long())
     };
     let previous = (TOKEN.find_iter(before).last())
         .map(|t| line_start + t.start()..line_start + t.end())
-        .filter(|word| blank(&source[word.end..range.start]) && other(word))
-        .map(|word| word.start..range.end);
+        .filter(|word| blank(&text[word.end..at.start]) && other(word))
+        .map(|word| word.start..at.end);
     let next = (TOKEN.find_iter(after).next())
-        .map(|t| range.end + t.start()..range.end + t.end())
-        .filter(|word| blank(&source[range.end..word.start]) && other(word))
-        .map(|word| range.start..word.end);
+        .map(|t| at.end + t.start()..at.end + t.end())
+        .filter(|word| blank(&text[at.end..word.start]) && other(word) && same_line(word))
+        .map(|word| at.start..word.end);
     // Each side on its own: "Contact Maya Chen" starts a sentence with
     // "Contact Maya", yet "Maya Chen" is someone else.
-    previous.into_iter().chain(next).find(|pair| {
-        let text = &source[pair.clone()];
-        parse_whole(text).is_some_and(|whole| !people.candidates(&whole).proposed)
-            && !sentence_start(source, pair.start)
-            && exact_boundary(source, pair, text)
-    })
+    let pair = previous.into_iter().chain(next).find(|pair| {
+        let name = &text[pair.clone()];
+        parse_whole(name).is_some_and(|whole| !people.candidates(&whole).proposed)
+            && !sentence_start(text, pair.start)
+            && exact_boundary(text, pair, name)
+    })?;
+    let written = reading.source_range(Part::Flow, pair.clone());
+    let whole = reading.replaceable(source, &written).unwrap_or(written);
+    Some((whole, text[pair].to_string()))
+}
+
+/// What [`name_around`] reads of a document, once for all its questions.
+pub(crate) struct Around<'a> {
+    source: &'a str,
+    reading: Reading<'a>,
+    /// Its words, as written.
+    words: HashSet<&'a str>,
+    people: People,
+    covered: Vec<Range<usize>>,
+}
+
+impl<'a> Around<'a> {
+    pub fn new(source: &'a str, people: People, covered: Vec<Range<usize>>) -> Self {
+        Self {
+            source,
+            reading: Reading::of(source),
+            words: TOKEN.find_iter(source).map(|t| t.as_str()).collect(),
+            people,
+            covered,
+        }
+    }
 }
 
 /// Spans of the forms of full person names `names` in `source`, found as
