@@ -373,7 +373,7 @@ impl Render for Workspace {
             )
             .children(self.project_list(cx))
             .children(self.switcher_view(cx))
-            .children(self.toasts_view(cx))
+            .children(self.toasts_view(window, cx))
             .children(self.ai_prompt_view(window, cx))
             .children(self.object_menu_view(cx))
             .children(self.alias_menu_view(cx))

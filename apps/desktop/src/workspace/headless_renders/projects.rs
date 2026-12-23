@@ -32,11 +32,14 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         w.move_tab(tab, Some(id.clone()), window, cx);
     })?;
     d.settle()?;
+    let release = super::sidebar::hold_text(d)?;
     // It says where the fixture went, with Undo.
     d.capture_with(
         "project-move-toast",
         json!({"move_toast": "“Services Agreement” moved to “Public fixture”."}),
     )?;
+    notices(d)?;
+    release(d)?;
     d.change(|w, window, cx| {
         w.dismiss_toast(cx);
         // A closed member beside the open one, and a fixed creation date.
@@ -167,6 +170,114 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     d.capture("keychain-explainer")?;
     d.change(|w, window, cx| w.cancel_unlock(window, cx))?;
     Ok(id)
+}
+
+/// Keep the move's real Undo while exercising the narrow Inspector and
+/// a translated message with a long document title.
+fn notices(d: &mut Driver) -> Result<()> {
+    use crate::workspace::{projects::text, toasts::Undo};
+    use mdoc_store::settings::InterfaceSize;
+
+    let view = d.change(|w, _, _| w.active_view().unwrap())?;
+    let (undo, made) = d
+        .change(|w, _, _| w.toasts.take_move_undo())?
+        .ok_or("move Undo")?;
+    let title =
+        "Services Agreement between North Street Associates and the City of London – revised terms";
+    let (name, inspector, open) = d.change(|_, window, cx| {
+        crate::ui::tokens::set_interface_size(InterfaceSize::Large);
+        view.update(cx, |v, cx| {
+            let was = (
+                v.session.name.replace(title.into()),
+                v.inspector,
+                v.replacements_open(),
+            );
+            v.inspector = crate::document::Inspector::Share;
+            if !was.2 {
+                v.toggle_replacements_panel(window, cx);
+            }
+            v.ensure_reply_box(window, cx);
+            v.focus_reply_box(window, cx);
+            cx.notify();
+            was
+        })
+    })?;
+    for (scene, language, width) in [
+        ("notice-reply-ru", "ru", 720.),
+        ("notice-reply-hi", "hi", 600.),
+        ("notice-reply-zh", "zh-Hans", 540.),
+    ] {
+        super::languages::select(d, language)?;
+        d.resize(width, 480.)?;
+        let message = text::moved(title, &text::quoted_name("Public fixture"), 2);
+        d.change(|w, window, cx| {
+            w.dismiss_toast(cx);
+            w.show_toast(
+                message.clone(),
+                Some(Undo::Move(undo.clone(), made.clone())),
+                cx,
+            );
+            view.update(cx, |v, cx| v.focus_reply_box(window, cx));
+        })?;
+        d.capture_with(
+            scene,
+            json!({"viewport": [width, 480.], "move_toast": message}),
+        )?;
+    }
+    super::languages::select(d, "en")?;
+    d.resize(super::WIDTH, super::HEIGHT)?;
+    d.change(|w, window, cx| {
+        crate::ui::tokens::set_interface_size(InterfaceSize::Default);
+        w.dismiss_toast(cx);
+        view.update(cx, |v, cx| {
+            v.session.name = name;
+            v.inspector = inspector;
+            if open != v.replacements_open() {
+                v.toggle_replacements_panel(window, cx);
+            }
+            cx.notify();
+        });
+        w.focus_active(window, cx);
+    })?;
+    let message = text::moved_back("Witness statement", crate::i18n::t(text::UNFILED));
+    d.change(|w, _, cx| w.show_toast(message.clone(), None, cx))?;
+    d.capture_with("notice-document", json!({"move_toast": message}))?;
+    d.change(|w, window, cx| {
+        view.update(cx, |v, cx| {
+            v.show_pair(crate::document::comparing::Pair::ForAi, window, cx);
+        });
+        w.dismiss_toast(cx);
+        w.show_toast(
+            text::moved(
+                "Services Agreement",
+                &text::quoted_name("Public fixture"),
+                0,
+            ),
+            Some(Undo::Move(undo, made)),
+            cx,
+        );
+        w.show_toast(message.clone(), None, cx);
+        w.show_toast(message.clone(), None, cx);
+    })?;
+    d.capture_with("notice-compare-repeat", json!({"move_toast": message}))?;
+    d.change(|w, window, cx| {
+        w.dismiss_toast(cx);
+        view.update(cx, |v, cx| {
+            v.show_reading_view(crate::document::ReadingView::Text, window, cx);
+            let checking =
+                crate::review::refusal::Refusal::of(crate::shelf::Readiness::Checking, true, false);
+            v.copy_for_ai_refused(checking, cx);
+        });
+        w.show_toast(message.clone(), None, cx);
+    })?;
+    d.capture_with("notice-checking", json!({"move_toast": message}))?;
+    d.change(|w, _, cx| {
+        w.dismiss_toast(cx);
+        view.update(cx, |v, cx| {
+            v.copy_refusal = None;
+            cx.notify();
+        });
+    })
 }
 
 /// The Project has names, and every one has mentions in its open member,

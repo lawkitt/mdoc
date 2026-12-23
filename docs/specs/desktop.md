@@ -65,8 +65,10 @@ renders show the screens. Terms are in
   the same bytes twice in one open import once.
 - Export text starts in the folder of the last file imported or exported
   in this run, else Documents, never the working directory.
-- Move to New Project works for any Vault document. A move clears the review,
-  so the moved document scans again, and its toast offers Undo for 10 s.
+- Any Vault document can move to a new Project. Moving clears review
+  and restarts scanning.
+- Confirmations float over the page once, clear of Replies. Toasts last
+  4 seconds (6 with Undo), longer during hover or keyboard focus.
 - A document menu's Move to…, Share's Move to Project… and the Project
   menu open one move menu: every Project and
   Unfiled, where it is now ticked and off, then New Project. Ask on an

@@ -69,6 +69,12 @@ share-project-shared
 share-move-menu-shared
 ask-unfiled-shared
 project-move-toast
+notice-document
+notice-compare-repeat
+notice-checking
+notice-reply-ru
+notice-reply-hi
+notice-reply-zh
 project-page
 project-document-menu
 project-page-list
