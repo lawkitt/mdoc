@@ -11,7 +11,7 @@ use crate::review::view::{counted, localized};
 use crate::ui::MenuPanel;
 use crate::{
     document::DocumentView,
-    review::{APPLIED_ID, KEPT_ID, PiiClosePopup, PiiConfirm, Popup},
+    review::{APPLIED_ID, PiiClosePopup, PiiConfirm, Popup},
     ui::style,
 };
 use gpui::{
@@ -40,14 +40,6 @@ fn replace_label(n: usize) -> String {
         t("Replace here").to_owned()
     } else {
         counted("Replace in {n} places", n, text::replace_in)
-    }
-}
-
-fn all_places_label(n: usize) -> String {
-    if n == 1 {
-        counted("{n} mentions", n, text::mentions)
-    } else {
-        counted("All {n} places", n, text::all_places)
     }
 }
 
@@ -483,18 +475,14 @@ impl DocumentView {
             .filter(|m| m.identity == id && doubt.as_ref() != Some(m))
             .collect();
         let mentions = self.popup_occurrences(id);
-        // Stepping crosses kept places. Alias changes skip them, and a
-        // kept card's Review again and Replace reach only kept places.
-        let places = (mentions.len() > 1 && doubt.is_none()).then(|| {
-            mentions
-                .iter()
-                .filter(|(id, _)| (id & KEPT_ID != 0) == kept)
-                .count()
-        });
         let index = mentions
             .iter()
             .position(|(a, _)| *a == annotation)
             .unwrap_or(0);
+        // Stepping includes kept places. Renaming acts on live ranges only.
+        let (scoped_candidates, scoped_applied) = self.scoped_mentions();
+        let pending = scoped_candidates.len();
+        let replaced = scoped_applied.len();
         let draft = mapping.alias.read(cx).value().trim().to_string();
         let changed = draft != alias;
         let input_focused = mapping.alias.read(cx).focus_handle(cx).is_focused(window);
@@ -927,8 +915,8 @@ impl DocumentView {
             // Where a decision applies, beside where it is, and above the
             // alias so its menu never hides it. A fresh addition keeps its
             // scope too.
-            .when_some(places, |v, places| {
-                v.child(self.scope_control(places, &alias, enabled, cx))
+            .when(mentions.len() > 1 && doubt.is_none(), |v| {
+                v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
             })
             // What AI sees: the alias, a button to rename or choose another,
             // and whose name it already stands for; a kept name says so.
@@ -1020,7 +1008,7 @@ impl DocumentView {
                                                 identity,
                                                 &draft,
                                                 changed,
-                                                places,
+                                                pending + replaced,
                                                 targets,
                                                 enabled,
                                                 cx,
@@ -1098,9 +1086,6 @@ impl DocumentView {
                     // Replace; replaced, Review again or Keep; kept, Review
                     // again or Replace. Replace, filled, is always on the
                     // right; the places a choice reaches are the radios'.
-                    let (scoped_candidates, scoped_applied) = self.scoped_mentions();
-                    let pending = scoped_candidates.len();
-                    let replaced = scoped_applied.len();
                     let kept_here = if kept {
                         self.scoped_kept(mapping.scope).len()
                     } else {
@@ -1870,13 +1855,11 @@ impl DocumentView {
         identity: &mdoc_pii::Identity,
         draft: &str,
         changed: bool,
-        places: Option<usize>,
+        selected_count: usize,
         targets: Arc<[popup::AliasTarget]>,
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let here = self.pii.mapping.scope == Scope::Mention;
-        let selected_count = if here { 1 } else { places.unwrap_or(1) };
         let new_alias = self.pii.review.next_alias(identity.category);
         let count = targets.len();
         let others = if draft.is_empty() || !changed {
@@ -1893,12 +1876,8 @@ impl DocumentView {
             cx,
         )
         // A menu shifted up to fit the window can cover both radios.
-        .when_some(places, |v, places| {
-            v.child(self.menu_heading(if here {
-                t(text::ONLY_HERE).to_owned()
-            } else {
-                all_places_label(places)
-            }))
+        .when(self.pii.mapping.scope == Scope::Mention, |v| {
+            v.child(self.menu_heading(t(text::ONLY_HERE)))
         })
         .when(changed && !draft.is_empty(), |v| {
             v.child(
@@ -2121,7 +2100,8 @@ impl DocumentView {
         )
         .into_any_element()
     }
-    /// All is the default, even when the stepper also visits kept places.
+    /// `( This one | All N )`: the popup's one scope, and the only place its
+    /// count appears. All, the whole entity, is the default.
     fn scope_control(
         &self,
         mentions: usize,
@@ -2159,9 +2139,8 @@ impl DocumentView {
                         t(text::ONLY_HERE).to_string(),
                         t(text::ONLY_THIS_MENTION).to_string(),
                     ),
-                    _ if mentions == 1 => (all_places_label(mentions), alias.to_owned()),
                     _ => (
-                        all_places_label(mentions),
+                        counted("All {n} places", mentions, text::all_places),
                         localized(
                             "All {n} mentions of {alias}, in every spelling",
                             &[("n", &mentions), ("alias", &alias)],
