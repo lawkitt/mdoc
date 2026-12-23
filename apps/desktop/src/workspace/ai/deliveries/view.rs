@@ -8,19 +8,27 @@ use crate::workspace::{
 use gpui::{AnyElement, Context, div, prelude::*};
 
 impl Workspace {
-    pub(in crate::workspace) fn latest_arrival(&self) -> Option<(Icon, &'static str, String)> {
+    pub(in crate::workspace) fn arrival_badge(&self) -> Option<(Icon, &'static str, String)> {
         let arrivals = self.ai.project.unseen();
-        let (icon, kind) = match arrivals.last()? {
+        let (latest, earlier) = arrivals.split_last()?;
+        let summary = text::new_from_ai_apps(arrivals.len());
+        if earlier
+            .iter()
+            .any(|item| std::mem::discriminant(item) != std::mem::discriminant(latest))
+        {
+            return Some((Icon::Download, t("From AI"), summary));
+        }
+        let (icon, kind) = match latest {
             Arrived::Reply(_) => (Icon::Reply, t("AI reply")),
             Arrived::Document(_) => (Icon::Document, t("Document from AI")),
             Arrived::Review(_) => (Icon::Attention, t("Needs review")),
         };
-        let label = [kind, &text::new_from_ai_apps(arrivals.len())].join(text::SEPARATOR);
+        let label = [kind, &summary].join(text::SEPARATOR);
         Some((icon, kind, label))
     }
 
     pub(in crate::workspace) fn ai_badge(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (icon, kind, label) = self.latest_arrival()?;
+        let (icon, kind, label) = self.arrival_badge()?;
         let theme = self.window.theme.get();
         let row = ui::focus_ring("ai-badge", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "ai-badge".into()))

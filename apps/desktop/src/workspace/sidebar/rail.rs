@@ -165,7 +165,7 @@ impl Workspace {
             Projects => (icon(Icon::Folder), t(text::PROJECTS).into(), None),
             Unfiled => (icon(Icon::Inbox), t(text::UNFILED).into(), None),
             Arrivals => {
-                let (glyph, _, label) = self.latest_arrival().expect("an arrival");
+                let (glyph, _, label) = self.arrival_badge().expect("an arrival");
                 (icon(glyph), label, None)
             }
             Sharing => {
@@ -195,6 +195,13 @@ impl Workspace {
         let selected = button == Home && self.showing_home(cx)
             || button == Projects && self.project_ui.page.is_some();
         let palette = theme.sidebar_palette();
+        let dot = match button {
+            Arrivals => Some(palette.header_fg),
+            Settings if crate::app::updater::state(cx).marks_settings() => {
+                Some(theme.sidebar_warning())
+            }
+            _ => None,
+        };
         let index = button as usize;
         let control = ui::focus_ring(("rail", index), theme)
             .role(gpui::Role::Button)
@@ -253,20 +260,17 @@ impl Workspace {
                     .absolute()
                     .inset_0(),
             )
-            .when(
-                button == Settings && crate::app::updater::state(cx).marks_settings(),
-                |v| {
-                    v.child(
-                        div()
-                            .absolute()
-                            .right_0()
-                            .top_0()
-                            .size(px(ui::tokens::NOTICE_DOT))
-                            .rounded_full()
-                            .bg(theme.sidebar_warning()),
-                    )
-                },
-            )
+            .when_some(dot, |v, color| {
+                v.child(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .top_0()
+                        .size(px(ui::tokens::NOTICE_DOT))
+                        .rounded_full()
+                        .bg(color),
+                )
+            })
             .on_action(
                 cx.listener(move |this, _: &ui::SidebarPrevious, window, cx| {
                     this.step_rail(button, -1, window, cx)

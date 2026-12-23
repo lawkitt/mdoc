@@ -199,6 +199,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
 /// Share the other Project while reading the fixture document. The headless
 /// connector has no listener and the translated titles live only in the view.
 fn sharing(d: &mut Driver, open: &str, shared: &str) -> Result<()> {
+    use crate::workspace::ai::project::Arrived;
     use crate::workspace::headless_renders::ai::project::preview;
     preview(d, true)?;
     let original = d.change(|w, window, cx| {
@@ -231,12 +232,24 @@ fn sharing(d: &mut Driver, open: &str, shared: &str) -> Result<()> {
     )?;
     d.resize(720., 480.)?;
     d.change(|w, window, cx| {
+        w.sidebar.restore_width(Some(200));
+        let now = std::time::Instant::now();
+        w.ai.project.arrived(Arrived::Document("lease".into()), now);
+        w.ai.project.arrived(Arrived::Document("annex".into()), now);
+        w.ai.project.arrived(Arrived::Reply("summary".into()), now);
         if !w.sidebar.visible() {
             w.toggle_sidebar(window, cx);
         }
         window.focus(&w.sidebar_controls.shared_focus, cx);
+        cx.notify();
     })?;
     d.capture_with("sidebar-shared-ru", json!({"viewport":[720.,480.]}))?;
+    d.change(|w, _, cx| {
+        w.ai.project.seen(Some("summary"), Some("annex"));
+        w.ai.project.seen(None, Some("lease"));
+        w.sidebar.restore_width(None);
+        cx.notify();
+    })?;
     translated(d, "hi", "कार्यालय के किराये से संबंधित विवाद की सुनवाई के दस्तावेज़")?;
     d.change(|w, window, cx| {
         w.sidebar.restore(false, Some(false));

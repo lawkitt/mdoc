@@ -31,7 +31,10 @@ impl Workspace {
     pub(in crate::workspace) fn ai_indicator(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let project = self.shared_project()?;
         let theme = self.window.theme.get();
-        let id = project.id.clone();
+        let open_project = || {
+            let id = project.id.clone();
+            cx.listener(move |this, _, window, cx| this.open_project(&id, window, cx))
+        };
         let label = sharing_label(&text::open_project(&project.name));
         let open = ui::control("ai-project-open", "", theme, true)
             .when(cfg!(test), |v| {
@@ -39,9 +42,10 @@ impl Workspace {
             })
             .track_focus(&self.sidebar_controls.shared_focus)
             .aria_label(label.clone())
-            .tooltip(style::tooltip(label, theme))
+            .tooltip(style::tooltip(label.clone(), theme))
             .flex()
             .items_center()
+            .pr_0()
             .gap_2()
             .min_w_0()
             .flex_1()
@@ -53,9 +57,7 @@ impl Workspace {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(project.name.clone()),
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_project(&id, window, cx);
-            }));
+            .on_click(open_project());
         let stop = [crate::i18n::t(text::STOP_SHARING), &project.name].join(text::SEPARATOR);
         let stop = ui::control("ai-stop-sharing", crate::i18n::t(text::STOP), theme, true)
             .track_focus(&self.sidebar_controls.stop_sharing_focus)
@@ -67,6 +69,7 @@ impl Workspace {
             .text_size(tokens::text(tokens::TEXT_SMALL))
             .font_weight(gpui::FontWeight::MEDIUM)
             .whitespace_nowrap()
+            .px_1()
             .min_h(px(tokens::SMALL_BUTTON))
             .rounded(px(tokens::RADIUS_ROW))
             .border_1()
@@ -85,6 +88,11 @@ impl Workspace {
                 .gap_1()
                 .child(
                     div()
+                        .id("ai-sharing-status")
+                        .cursor_pointer()
+                        .hover(move |s| s.underline())
+                        .tooltip(style::tooltip(label, theme))
+                        .on_click(open_project())
                         .px_2()
                         .truncate()
                         .text_size(tokens::text(tokens::TEXT_SMALL))
