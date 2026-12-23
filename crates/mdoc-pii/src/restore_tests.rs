@@ -1295,3 +1295,61 @@ fn a_forgotten_word_alias_hides_no_live_name() {
     let map = RestoreMap::from_names(vec![anna, carl]);
     assert_eq!(map.known_names("Anna signed."), 1);
 }
+
+/// #2082: a known name is seen right beside letters of another script, or
+/// of one that writes no spaces, and inside a word it is not.
+#[test]
+fn a_known_name_ends_where_another_script_starts() {
+    let known = |name: &str, text: &str| {
+        let map = RestoreMap::from_names(vec![identity("PERSON_1", Category::Person, &[name])]);
+        let seen = map.known_names(text);
+        assert_eq!(map.pseudonymize(text).0 != text, seen == 1, "{text}");
+        seen
+    };
+    for (name, text) in [
+        ("Tanaka", "契約Tanakaは同意した。"),
+        ("Tanaka", "замTanakaу"),
+        ("田中太郎", "田中太郎は契約した。"),
+        ("王小明", "由王小明签署。"),
+        ("김철수", "김철수은 서명했다."),
+        ("สมชาย", "สมชายลงนามแล้ว"),
+        // The word before it ends in a vowel sign.
+        ("สมชาย", "ที่ดีสมชาย"),
+        ("タナカ", "タナカさんは"),
+        ("Петров", "Петровは契約した。"),
+        ("林", "林さんは"),
+        ("王", "Mr王 signed"),
+        ("03-1234-5678", "電話03-1234-5678まで。"),
+    ] {
+        assert_eq!(known(name, text), 1, "{text}");
+    }
+    for (name, text) in [
+        ("Tanaka", "Tanakas"),
+        ("Tanaka", "Tanakaé"),
+        ("Tanaka", "Tanaka2"),
+        ("Петров", "Петрову передали."),
+        ("ジョン", "ジョンソン"),
+        ("นก", "ในการ"),
+        ("นก", "นก็"),
+        // One letter beside its own script's, a word's part far more often.
+        ("王", "王先生签署。"),
+        ("이", "차이를"),
+        ("タナカ", "タナカー"),
+        ("03-1234-5678", "103-1234-5678"),
+        ("สม", "สมี"),
+    ] {
+        assert_eq!(known(name, text), 0, "{text}");
+    }
+}
+
+/// #2082: a name put back is found only where a known wording covers all of
+/// it: one that overlaps it would leave the rest written out.
+#[test]
+fn a_name_found_in_part_is_not_found() {
+    let map = RestoreMap::from_names(vec![
+        identity("PERSON_1", Category::Person, &["Anna Petrova"]),
+        identity("PERSON_2", Category::Person, &["Gala Anna"]),
+    ]);
+    let text = "Gala Anna Petrova, Anna Petrova";
+    assert_eq!(map.finds(text, &[5..17, 19..31]), [false, true]);
+}

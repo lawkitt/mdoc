@@ -5,6 +5,7 @@ mod candidates;
 pub mod columns;
 pub mod decisions;
 mod discovery;
+mod edges;
 mod edited;
 mod finds;
 pub mod fix_words;
@@ -375,23 +376,22 @@ fn manual_span(value: &str) -> bool {
         && value.chars().any(char::is_alphanumeric)
         && !value.chars().any(|ch| "\n\r[]<>`|$".contains(ch))
 }
-/// Whether `range` is whole words; a note marker after a word ("Durnell¹")
-/// is a word of its own.
+/// Whether `range` is whole words ([`edges::joined`]); a note marker after a
+/// word ("Durnell¹") is a word of its own.
 fn exact_boundary(source: &str, range: &Range<usize>, original: &str) -> bool {
-    let left = original.chars().next().is_some_and(char::is_alphanumeric)
-        && source[..range.start]
-            .chars()
-            .next_back()
-            .is_some_and(char::is_alphanumeric)
+    // One letter of a script that writes no spaces is a part of far more
+    // words than it is a name: "이" of "차이를", but not "林" of "林さん"
+    // (#2082).
+    let lone = original.chars().nth(1).is_none();
+    let joined =
+        |left, right| edges::joined(left, right) || lone && edges::one_unspaced(left, right);
+    let left = (source[..range.start].chars().next_back())
+        .zip(original.chars().next())
+        .is_some_and(|(before, first)| joined(before, first))
         && !mrz::surname_at(source, range);
-    let right = original
-        .chars()
-        .next_back()
-        .is_some_and(char::is_alphanumeric)
-        && source[range.end..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphanumeric() && !view::note_marker(c))
+    let right = (original.chars().next_back())
+        .zip(source[range.end..].chars().next())
+        .is_some_and(|(last, after)| joined(last, after) && !view::note_marker(after))
         // A mis-decoded no-break space glued to the word ends it (#489).
         && !view::mojibake_space(&source[range.end..]);
     // A zone's document number is glued to its check digit, and on a TD1

@@ -6,18 +6,18 @@ use crate::vault::Readiness;
 use mdoc_pii::names::Names;
 use mdoc_vault::{Exit, NewDelivery, SharedFrom};
 
-const ANNA: &str = "Anna Petrova";
+pub(super) const ANNA: &str = "Anna Petrova";
 
 /// How a restored text becomes a document.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum By {
+pub(super) enum By {
     /// Promote to Document, of a reply saved in a Project or Unfiled.
     Promote { filed: bool },
     /// A connected app's answer, landed as a document.
     Delivery,
 }
 
-const WAYS: [By; 3] = [
+pub(super) const WAYS: [By; 3] = [
     By::Promote { filed: true },
     By::Promote { filed: false },
     By::Delivery,
@@ -25,15 +25,15 @@ const WAYS: [By; 3] = [
 
 /// What [`made`] gives: the letter, the document its answer became, and
 /// their Project.
-struct Made {
-    letter: String,
-    id: String,
-    project: Option<String>,
+pub(super) struct Made {
+    pub letter: String,
+    pub id: String,
+    pub project: Option<String>,
 }
 
 /// `name` replaced in a letter that left for an AI, whose answer `reply`
 /// became a document.
-fn made(vault: &Arc<Vault>, name: &str, reply: &str, by: By) -> Made {
+pub(super) fn made(vault: &Arc<Vault>, name: &str, reply: &str, by: By) -> Made {
     let filed = by != By::Promote { filed: false };
     let project = filed.then(|| vault.create_project("Lease".into()).unwrap().id);
     let text = format!("{name} signed.");
@@ -79,7 +79,7 @@ fn made(vault: &Arc<Vault>, name: &str, reply: &str, by: By) -> Made {
 
 /// Document `id` scanned with nothing found, every proposal replaced, and
 /// copied for AI: what leaves.
-fn sent(vault: &Arc<Vault>, id: &str) -> String {
+pub(super) fn sent(vault: &Arc<Vault>, id: &str) -> String {
     let (session, _) = reopened(vault, id);
     session.add_candidates(Vec::new()).unwrap();
     if !session.snapshot().unwrap().mentions.is_empty() {
@@ -91,33 +91,36 @@ fn sent(vault: &Arc<Vault>, id: &str) -> String {
 }
 
 /// `reply` to Document `id`, restored.
-fn answered(vault: &Vault, id: &str, reply: &str) -> String {
+pub(super) fn answered(vault: &Vault, id: &str, reply: &str) -> String {
     let from = SharedFrom::Document(id.into());
     let store = vault.store();
     let saved = store.save_shared_reply(&from, "Reply".into(), None, reply.into());
     store.restore_reply(&saved.unwrap().id).unwrap().text
 }
 
-/// The document never holds a name no review could find: right beside
-/// letters, as written or as a character reference reads, the alias stays.
-/// It gets Ready, and no name leaves.
+/// The document never holds a name no review could find: as a part of a
+/// longer word, as written or as a character reference reads, the alias
+/// stays. It gets Ready, and no name leaves.
 #[test]
 fn a_restored_name_no_review_would_find_stays_its_alias() {
     let left = [
-        (ANNA, "契約PERSON_1と締結。"),
-        (ANNA, "- [ ] 由PERSON_1签署"),
-        (ANNA, "[契約](https://a.example/契約PERSON_1と)"),
-        (ANNA, "&#1103;PERSON_1 agreed."),
-        ("Tanaka", "PERSON_1у передали."),
-        ("Tanaka", "замPERSON_1 подписал."),
-        ("田中太郎", "PERSON_1は同意した。"),
-        ("Петров", "PERSON_1は同意した。"),
+        ("Петров", "PERSON_1у передали."),
+        ("Петров", "- [ ] замPERSON_1 подписал"),
+        ("Петров", "&#1103;PERSON_1 подписал."),
+        ("أحمد", "وPERSON_1 وقع."),
     ];
     let restored = [
         (ANNA, "PERSON_1 agreed."),
         (ANNA, "契約「PERSON_1」と**PERSON_1**、PERSON_1。"),
         (ANNA, "Tom &amp; PERSON_1 agreed."),
         ("田中太郎", "| 名 |\n|---|\n| PERSON_1 |"),
+        (ANNA, "契約PERSON_1と締結。"),
+        (ANNA, "- [ ] 由PERSON_1签署"),
+        (ANNA, "&#1103;PERSON_1 agreed."),
+        ("Tanaka", "PERSON_1у передали."),
+        ("Tanaka", "замPERSON_1 подписал."),
+        ("田中太郎", "PERSON_1は同意した。"),
+        ("Петров", "PERSON_1は同意した。"),
     ];
     let rows = (left.iter().map(|row| (row, false))).chain(restored.iter().map(|r| (r, true)));
     for ((name, reply), back) in rows {
@@ -138,10 +141,10 @@ fn a_restored_name_no_review_would_find_stays_its_alias() {
     // Each place by itself.
     let scratch = Scratch::new();
     let vault = vault(&scratch);
-    let reply = "契約PERSON_1と締結。 PERSON_1 agreed.";
-    let id = made(&vault, ANNA, reply, WAYS[0]).id;
+    let reply = "PERSON_1у передали. PERSON_1 agreed.";
+    let id = made(&vault, "Петров", reply, WAYS[0]).id;
     let text = vault.store().document(&id).unwrap().markdown;
-    assert_eq!(text, "契約PERSON_1と締結。 Anna Petrova agreed.");
+    assert_eq!(text, "PERSON_1у передали. Петров agreed.");
 }
 
 /// Copied for AI, that document's alias still restores: in a reply to it,
@@ -156,8 +159,8 @@ fn an_alias_left_in_a_document_still_restores_once_copied() {
             let case = format!("{by:?} {step}");
             let scratch = Scratch::new();
             let vault = vault(&scratch);
-            let made = made(&vault, ANNA, "契約PERSON_1と締結。", by);
-            let mut shows = ANNA;
+            let made = made(&vault, "Петров", "PERSON_1у передали.", by);
+            let mut shows = "Петров";
             match (step, &made.project) {
                 ("rename", Some(project)) => {
                     let anna = vault.project_names(project.clone()).unwrap()[0].id.clone();
@@ -195,11 +198,29 @@ fn an_alias_left_in_a_document_still_restores_once_copied() {
                 }
                 _ => {}
             }
-            assert!(sent(&vault, &made.id).ends_with("契約PERSON_1と締結。"));
+            assert!(sent(&vault, &made.id).ends_with("PERSON_1у передали."));
             for to in [&made.id, &made.letter] {
                 let expected = reply.replace("PERSON_1", shows);
                 assert_eq!(answered(&vault, to, reply), expected, "{case}");
             }
         }
     }
+}
+
+/// An Unfiled document's own names decide, not the letter's: one it does not
+/// have, "Gala Anna", hides no part of the name put back.
+#[test]
+fn a_new_documents_own_names_decide_what_it_finds() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let text = "Anna Petrova met Gala Anna.";
+    let (_, letter) = saved(&vault, None, text, &[ANNA, "Gala Anna"], "Letter");
+    let sent = vault.text_for_ai(letter.id.clone()).unwrap();
+    assert!(sent.ends_with("PERSON_1 met PERSON_2."), "{sent}");
+    let store = vault.store();
+    let from = SharedFrom::Document(letter.id);
+    let reply = "Gala PERSON_1 agreed.";
+    let saved = store.save_shared_reply(&from, "Reply".into(), None, reply.into());
+    let new = store.promote_reply(&saved.unwrap().id).unwrap();
+    assert_eq!(new.markdown, "Gala Anna Petrova agreed.");
 }

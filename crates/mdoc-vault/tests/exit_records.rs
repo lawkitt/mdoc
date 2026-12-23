@@ -82,7 +82,12 @@ fn holder(vault: &Vault, owner: &Owner, alias: &str) -> String {
 /// A Ready "PERSON_1 signed." in a Project where Anna Petrova is
 /// `PERSON_1`; the Document's id, the Project's and Anna's.
 fn letter(vault: &Vault) -> (String, String, String) {
-    let project = new_project(vault, "Petrova", &[person("PERSON_1", &["Anna Petrova"])]).id;
+    letter_of(vault, "Anna Petrova")
+}
+
+/// [`letter`], its `PERSON_1` being `wording`.
+fn letter_of(vault: &Vault, wording: &str) -> (String, String, String) {
+    let project = new_project(vault, "Petrova", &[person("PERSON_1", &[wording])]).id;
     let anna = holder(vault, &Owner::Project(project.clone()), "PERSON_1");
     let letter = ready(vault, &project, "PERSON_1 signed.", &[(0..8, &anna)]);
     (letter, project, anna)
@@ -717,11 +722,16 @@ fn a_custom_alias_no_generated_spelling_reads_names_its_holder() {
 /// An Unfiled document "PERSON_1 wrote." whose own `PERSON_1` is Nina
 /// Bell, Ready and handed out to AI there.
 fn unfiled_copied(vault: &Vault) -> String {
+    unfiled_copied_of(vault, "Nina Bell")
+}
+
+/// [`unfiled_copied`], its `PERSON_1` being `wording`.
+fn unfiled_copied_of(vault: &Vault, wording: &str) -> String {
     let id = (vault.create_document(new_document(None, "Note", "PERSON_1 wrote.")))
         .unwrap()
         .id;
     let own = Owner::Document(id.clone());
-    common::seed(vault, &own, &[person("PERSON_1", &["Nina Bell"])]);
+    common::seed(vault, &own, &[person("PERSON_1", &[wording])]);
     let applied = SavedApplied {
         form_of: None,
         id: 1,
@@ -1273,11 +1283,12 @@ fn a_reply_in_japanese_finds_the_place_an_english_one_does() {
 }
 
 /// A reply to `letter`, an answer to its copy, promoted: the new document
-/// holds "契約PERSON_1と締結。" as it stands, PERSON_1 Anna's alias.
+/// holds "PERSON_1у передали." as it stands, PERSON_1 Петров's alias, as no
+/// review would find "Петрову".
 fn promoted(vault: &Vault, letter: &str) -> String {
     vault.hand_out(letter).unwrap();
     let from = mdoc_vault::SharedFrom::Document(letter.into());
-    let text = "契約PERSON_1と締結。";
+    let text = "PERSON_1у передали.";
     let reply = vault.save_shared_reply(&from, "Reply".into(), None, text.into());
     let document = vault.promote_reply(&reply.unwrap().id).unwrap();
     assert_eq!(document.markdown, text);
@@ -1296,7 +1307,7 @@ fn an_alias_left_by_promotion_names_no_one_where_another_name_had_it() {
     for since in ["held", "renamed", "merged", "forgotten"] {
         let folder = Folder::new();
         let vault = folder.open();
-        let new = promoted(&vault, &letter(&vault).0);
+        let new = promoted(&vault, &letter_of(&vault, "Петров").0);
         let people = [
             person("PERSON_1", &["Bob Hart"]),
             person("PERSON_2", &["Carl Berg"]),
@@ -1327,14 +1338,14 @@ fn an_alias_left_by_promotion_names_no_one_where_another_name_had_it() {
         }
     }
 
-    // Anna renamed, and the document taken out: a move brings no earlier
+    // Петров renamed, and the document taken out: a move brings no earlier
     // alias, so its own table gave PERSON_1 to Nina.
     let folder = Folder::new();
     let vault = folder.open();
-    let (letter, project, anna) = letter(&vault);
+    let (letter, project, petrov) = letter_of(&vault, "Петров");
     let new = promoted(&vault, &letter);
     (vault.names(&Owner::Project(project)).unwrap())
-        .rename(&anna, "CLIENT")
+        .rename(&petrov, "CLIENT")
         .unwrap();
     let moved = vault.move_document(&new, None, &[]).unwrap();
     moved.done().unwrap();
@@ -1376,38 +1387,74 @@ fn a_letters_own_word_is_no_one_once_a_name_no_longer_has_it() {
 
 /// #2082: promotion says whose an alias is only where it left one that the
 /// document's names hold. One the answer made up, one Who is gave a name in
-/// that reply alone, and one typed into the document later stay no one's.
+/// that reply alone, another's or nobody's, and one typed into the document
+/// later stay no one's.
 #[test]
 fn only_an_alias_promotion_left_is_said_to_be_someones() {
     let folder = Folder::new();
     let vault = folder.open();
     let people = [
-        person("PERSON_1", &["Anna Petrova"]),
+        person("PERSON_1", &["Петров"]),
         person("PERSON_2", &["Bob Hart"]),
+        person("PERSON_3", &["Carl Berg"]),
     ];
     let project = new_project(&vault, "Sale", &people).id;
-    let anna = holder(&vault, &Owner::Project(project.clone()), "PERSON_1");
-    let letter = ready(&vault, &project, "PERSON_1 signed.", &[(0..8, &anna)]);
+    let petrov = holder(&vault, &Owner::Project(project.clone()), "PERSON_1");
+    let letter = ready(&vault, &project, "PERSON_1 signed.", &[(0..8, &petrov)]);
     vault.hand_out(&letter).unwrap();
     let from = mdoc_vault::SharedFrom::Document(letter);
-    let text = "契約PERSON_1と、PERSON_7は、PERSON_9は。";
+    let text = "PERSON_1у, PERSON_3у, PERSON_7у, PERSON_9у.";
     let reply = vault.save_shared_reply(&from, "Reply".into(), None, text.into());
     let reply = reply.unwrap().id;
-    (vault.assign_reply_alias(&reply, "PERSON_9", &anna)).unwrap();
+    for alias in ["PERSON_3", "PERSON_9"] {
+        vault.assign_reply_alias(&reply, alias, &petrov).unwrap();
+    }
     let new = vault.promote_reply(&reply).unwrap();
     assert_eq!(new.markdown, text);
-    let answer = "PERSON_1, PERSON_2, PERSON_7, PERSON_9.";
+    let answer = "PERSON_1, PERSON_2, PERSON_3, PERSON_7, PERSON_9.";
     let answered = || {
         let from = mdoc_vault::SharedFrom::Document(new.id.clone());
         restores_from(&vault, from, answer)
     };
-    let only_anna = answer.replace("PERSON_1", "Anna Petrova");
-    assert_eq!(answered(), only_anna);
+    let only_petrov = answer.replace("PERSON_1", "Петров");
+    assert_eq!(answered(), only_petrov);
     let typed = |d: &mut mdoc_vault::Document| d.markdown.push_str(" PERSON_2 too.");
     vault.update_document(&new.id, typed).unwrap();
     set_ready(&vault, &new.id, None);
     vault.hand_out(&new.id).unwrap();
-    assert_eq!(answered(), only_anna);
+    assert_eq!(answered(), only_petrov);
+}
+
+/// #2082: an alias promotion left stood for everyone it was one with, so it
+/// names no one once they come apart, though the letter left before they
+/// were one.
+#[test]
+fn an_alias_left_by_promotion_names_no_one_once_its_people_come_apart() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let people = [
+        person("PERSON_1", &["Петров"]),
+        person("PERSON_2", &["Bob Hart"]),
+    ];
+    let project = new_project(&vault, "Sale", &people).id;
+    let owner = Owner::Project(project.clone());
+    let petrov = holder(&vault, &owner, "PERSON_1");
+    let bob = holder(&vault, &owner, "PERSON_2");
+    let letter = ready(&vault, &project, "PERSON_1 signed.", &[(0..8, &petrov)]);
+    vault.hand_out(&letter).unwrap();
+    let from = mdoc_vault::SharedFrom::Document(letter);
+    let text = "PERSON_1у передали.";
+    let reply = vault.save_shared_reply(&from, "Reply".into(), None, text.into());
+    vault.names(&owner).unwrap().merge(&bob, &petrov).unwrap();
+    let new = vault.promote_reply(&reply.unwrap().id).unwrap();
+    assert_eq!(new.markdown, text);
+    let answered = || {
+        let from = mdoc_vault::SharedFrom::Document(new.id.clone());
+        restores_from(&vault, from, "PERSON_1 agreed.")
+    };
+    assert_eq!(answered(), "Петров agreed.");
+    vault.names(&owner).unwrap().unmerge(&bob).unwrap();
+    assert_eq!(answered(), "PERSON_1 agreed.");
 }
 
 /// #2082: an Unfiled letter and the document its answer became both have
@@ -1416,7 +1463,7 @@ fn only_an_alias_promotion_left_is_said_to_be_someones() {
 fn a_reply_that_fits_a_letter_and_its_promoted_answer_picks_neither() {
     let folder = Folder::new();
     let vault = folder.open();
-    let letter = unfiled_copied(&vault);
+    let letter = unfiled_copied_of(&vault, "Петров");
     let place = |id: &str| mdoc_vault::SharedFrom::Document(id.into());
     let reply = "PERSON_1 agreed.";
     assert_eq!(vault.reply_places(reply).unwrap(), [place(&letter)]);

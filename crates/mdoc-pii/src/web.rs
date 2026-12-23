@@ -164,11 +164,24 @@ pub fn end(source: &str, start: usize) -> usize {
     start + len
 }
 
-/// Whether `range` is a whole web address where it stands: not glued to
-/// what is before it, and ending where a scan would end it, so not the
-/// start of a longer address ("…/doc" of "…/doc(token)" or "…/doc;id=7").
+/// Whether `range`, a known web address, is a whole one where it stands:
+/// not glued to what is before it, and ending where a scan would end it, so
+/// not the start of a longer address ("…/doc" of "…/doc(token)" or
+/// "…/doc;id=7"). A letter that is no part of its word ends it too
+/// ("詳細は|https://…/doc|を参照", #2082), as the exits' check counts it.
 pub fn whole(source: &str, range: &std::ops::Range<usize>) -> bool {
-    !glued_before(source, range.start) && end(source, range.start) == range.end
+    let apart = |left: Option<char>, right: Option<char>| {
+        (left.zip(right)).is_some_and(|(left, right)| {
+            left.is_alphanumeric() && right.is_alphanumeric() && !crate::edges::joined(left, right)
+        })
+    };
+    let (first, last) = (
+        source[range.clone()].chars().next(),
+        source[range.clone()].chars().next_back(),
+    );
+    (apart(source[..range.start].chars().next_back(), first) || !glued_before(source, range.start))
+        && (end(source, range.start) == range.end
+            || apart(last, source[range.end..].chars().next()))
 }
 
 /// A bare domain's extent: labels of letters, digits, `_` and `-` joined by
