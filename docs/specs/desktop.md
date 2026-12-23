@@ -65,11 +65,9 @@ renders show the screens. Terms are in
   the same bytes twice in one open import once.
 - Export text starts in the folder of the last file imported or exported
   in this run, else Documents, never the working directory.
-- Any Vault document can move to a new Project. Moving clears review
-  and restarts scanning.
-- Toasts float at the lower centre, clear of Replies. Identical plain
-  results from one source merge. Hover or focus extends 4 seconds
-  (6 with Undo). F6 reaches them. Escape dismisses one.
+- Any Vault document can start a Project. Moves reset review and rescan.
+- Toasts float bottom centre for 4s (6s with Undo). Identical plain results
+  merge per source.
 - A document menu's Move to…, Share's Move to Project… and the Project
   menu open one move menu: every Project and
   Unfiled, where it is now ticked and off, then New Project. Ask on an
