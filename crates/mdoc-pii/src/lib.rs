@@ -1884,13 +1884,7 @@ impl Review {
         let structure = Structure::new(source);
         source
             .get(range.clone())
-            .filter(|value| {
-                manual_span(value)
-                    && !protected.iter().any(|syntax| overlaps(&range, syntax))
-                    && plain_text_span(&structure, &markup, range.clone())
-                    || !value.contains(['|', '$'])
-                        && syntax::whole_formatting(&structure, range.clone())
-            })
+            .filter(|_| syntax::takes_mark(&protected, &markup, &structure, &range))
             .ok_or_else(|| "Selection crosses Markdown formatting.".into())
     }
     /// `range` as a manual addition takes it: widened over the formatting

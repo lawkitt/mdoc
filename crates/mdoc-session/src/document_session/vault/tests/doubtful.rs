@@ -1478,6 +1478,7 @@ fn no_question_joins_words_of_two_blocks() {
     }
     // 50 characters and 49, as an AI reads them.
     let wrapped = "He wrote to the landlord about the lease, and Maya\nCole answered.";
+    let upper = "He wrote to the landlord about the lease, and then\nDaniel Bennett answered.";
     let short = "He wrote to the landlord about the lease and Maya\nCole answered.";
     let link = "See [the lease](https://x.invalid/a/long/address/of/one) of Maya\nCole House";
     for (lines, question) in [
@@ -1489,6 +1490,13 @@ fn no_question_joins_words_of_two_blocks() {
         (link, None),
         (short, None),
         (wrapped, Some("Maya Cole")),
+        // An alias would take one mark of the two.
+        ("We saw ==her Daniel== Bennett there.", None),
+        // A line starts with a word of its own, unless the one above was
+        // wrapped.
+        ("Call notes, Monday\nContact Bennett about it.", None),
+        ("Best regards\n**Manager** Bennett", None),
+        (upper, Some("Daniel Bennett")),
         // A word the letter writes in lower case too is no first name.
         ("He said Tomorrow Bennett leaves, and tomorrow came.", None),
         // Quotes written as `&quot;` start no sentence.
@@ -1697,5 +1705,80 @@ fn a_surname_after_any_space_is_read() {
         assert_eq!(view.phase, crate::DocumentPhase::Ready, "{}", view.text);
         let hidden = text.replace("Maya Bennett", "PERSON_1");
         assert_eq!(view.text, hidden.replace("Bennett", "PERSON_1"));
+    }
+}
+
+/// Not a name on the full name a lone one was found for leaves nobody to say
+/// which of the two it is: the word on either side may be the other half.
+#[test]
+fn not_a_name_ends_no_question_beside_formatting() {
+    let long = "She wrote to the landlord about the lease and Maya\nCole answered.";
+    for (known, line, name) in [
+        (
+            "Rose Garden",
+            "The architect, Rose **Cole**, came by.",
+            "Rose Cole",
+        ),
+        (
+            "Maya Bennett",
+            "The architect, **Maya** Cole, came by.",
+            "Maya Cole",
+        ),
+        ("Maya Bennett", long, "Maya Cole"),
+        (
+            "Марина Коваленко",
+            "Мы видели Марину **Ким** там.",
+            "Марину Ким",
+        ),
+        (
+            "Maya Bennett",
+            "Her husband, Daniel **Bennett**, came.",
+            "Daniel Bennett",
+        ),
+    ] {
+        for steps in [
+            &["not"][..],
+            &["not", "undo", "redo"],
+            &["not", "reopen"],
+            &["all", "not"],
+            &["all", "not", "undo", "redo"],
+            &["all", "not", "reopen"],
+        ] {
+            let case = format!("{line}, {steps:?}");
+            let mut letters = Letters::new();
+            letters.write("A", &format!("{known} came. {line}"));
+            letters.play("A", &format!("scan {known}")).unwrap();
+            for step in steps {
+                let step = step.replace("not", &format!("not {known}"));
+                letters.play("A", &step).unwrap();
+            }
+            letters.play("A", "all").unwrap();
+            let view = letters.open["A"].snapshot().unwrap();
+            assert!(view.text.ends_with(line), "{case}: {}", view.text);
+            let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+            assert_eq!(names, [name], "{case}");
+        }
+    }
+}
+
+/// Two words underlined one by one, as an import from PDF writes them, are
+/// one name, and both answers about it are taken.
+#[test]
+fn a_name_underlined_word_by_word_can_be_answered() {
+    for (answer, alias) in [("answer-same", "PERSON_1"), ("answer-other", "PERSON_2")] {
+        let mut letters = Letters::new();
+        let text = |known: &str, name: &str| format!("{known} came. We thanked {name} there.");
+        letters.write("A", &text("Maya Bennett", "<u>Daniel</u> <u>Bennett</u>"));
+        letters.play("A", "scan Maya Bennett").unwrap();
+        let question = [("Daniel Bennett".to_string(), "Maya Bennett".to_string())];
+        assert_eq!(asked(&letters, "A"), question);
+        letters.play("A", &format!("{answer} Bennett")).unwrap();
+        let (sent, reply) = sent(&mut letters, "A");
+        assert_eq!(sent, text("PERSON_1", alias));
+        assert_eq!(
+            reply.contains("Daniel"),
+            answer == "answer-other",
+            "{reply}"
+        );
     }
 }

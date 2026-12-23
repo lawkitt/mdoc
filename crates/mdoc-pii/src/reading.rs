@@ -343,6 +343,17 @@ impl<'s> Reading<'s> {
         })
     }
 
+    /// `found` widened as [`Self::replaceable`] does, until it can also be
+    /// marked: the name a question is about, which its answer marks.
+    pub fn answerable(&self, source: &str, found: &Range<usize>) -> Option<Range<usize>> {
+        self.widened(found).find(|range| {
+            let protected = (self.protected).get_or_init(|| syntax::protected_syntax(source));
+            let markup = &self.plain.markup;
+            syntax::takes_alias(protected, markup, &self.structure, range)
+                && syntax::takes_mark(protected, markup, &self.structure, range)
+        })
+    }
+
     /// `found`, then `found` with ever more of the formatting beside it.
     pub(crate) fn widened(&self, found: &Range<usize>) -> impl Iterator<Item = Range<usize>> {
         let mut starts = vec![found.start];

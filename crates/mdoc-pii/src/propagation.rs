@@ -1942,8 +1942,8 @@ fn find_forms_with(
 /// on its line. Only where that names nobody, through formatting and a
 /// wrapped line, as an AI reads them (#1891). A word beside it is less often
 /// a name's there, so it is the one before a surname ("Daniel **Bennett**",
-/// but not "the **Tenant** Maya") or after a first name, and an alias can
-/// take the whole name: an answer ends the question.
+/// but not "the **Tenant** Maya") or after a first name, and the whole name
+/// can be marked and replaced: an answer ends the question.
 ///
 /// `known`: the lone name itself must be a form of someone known; one found
 /// as such may outlive them. `anothers`: whether a word is proposed only as
@@ -1985,9 +1985,11 @@ pub(crate) fn name_around(
         }
     }
     reading.places(range).find_map(|(part, text, at)| {
-        let (first, surname) = people.reads(&lone(text.get(at.clone())?)?);
-        // A name forgotten since says neither.
-        let surname = surname || !first;
+        // A name forgotten or taken off since says neither: it may be both.
+        let (first, surname) = match people.reads(&lone(text.get(at.clone())?)?) {
+            (false, false) => (true, true),
+            reads => reads,
+        };
         let in_source = |read: &Range<usize>| reading.source_range(part, read.clone());
         let is_other = |word: &Range<usize>| other(&text[word.clone()], &in_source(word));
         let previous = (surname.then(|| word_before(text, at.start)).flatten())
@@ -2000,10 +2002,13 @@ pub(crate) fn name_around(
             .chain(next.map(|word| (at.clone(), word)))
             .find_map(|(first, second)| {
                 let pair = first.start..second.end;
-                if !is_name(text, &pair) || !reading.stands(source, part, &pair, false) {
+                if !is_name(text, &pair)
+                    || around.starts_line(part, text, &first)
+                    || !reading.stands(source, part, &pair, false)
+                {
                     return None;
                 }
-                let name = reading.replaceable(source, &in_source(&pair))?;
+                let name = reading.answerable(source, &in_source(&pair))?;
                 // Another name in a link's title, replaced or not yet, would
                 // be lost with it.
                 let (first, second) = (in_source(&first), in_source(&second));
@@ -2098,6 +2103,15 @@ impl Around<'_> {
                 || !intersects(&self.covered, place)
                     && !parse_form(&written).as_ref().is_some_and(known))
             && !self.read.words.contains(lower.as_str())
+    }
+
+    /// Whether the word `first` of `part`'s `text` starts a line of the
+    /// source that the one above was not wrapped into: a word of its own, as
+    /// at the start of a sentence ("Monday" above "Contact Bennett").
+    fn starts_line(&self, part: Part, text: &str, first: &Range<usize>) -> bool {
+        let before = text[..first.start].trim_end();
+        (before.char_indices().next_back())
+            .is_some_and(|(at, _)| !self.one_line(part, text, &(at..before.len()), first))
     }
 
     /// Whether `first` and `second` of `part`'s `text` are on one line, or on
