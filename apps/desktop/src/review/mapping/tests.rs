@@ -655,7 +655,9 @@ fn keeping_several_places_by_key_waits_for_the_confirmation(cx: &mut gpui::TestA
 fn replace_in_all_places_covers_a_kept_place(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
-    let source = "Павлова М.С. пишет. Павлова М.С. звонит. marina@example.invalid";
+    cx.simulate_accessibility_activation();
+    let source =
+        "Павлова М.С. пишет. Павлова М.С. звонит. Павлова М.С. ждёт. marina@example.invalid";
     let (_, initials) = app.update(cx, |app, cx| seed(app, source, cx));
     cx.run_until_parked();
     app.update_in(cx, |app, window, cx| {
@@ -678,6 +680,19 @@ fn replace_in_all_places_covers_a_kept_place(cx: &mut gpui::TestAppContext) {
     });
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let labels: Vec<_> = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(|node| node["aria"]["label"].as_str())
+        .collect();
+    assert!(labels.contains(&"Replace in 3 places"), "{labels:?}");
+    assert!(
+        labels.iter().any(|label| label.starts_with("All 3 places")),
+        "{labels:?}"
+    );
     let replace = cx
         .debug_bounds("direct-apply")
         .expect("the card offers Replace");

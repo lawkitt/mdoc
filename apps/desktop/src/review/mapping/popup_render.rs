@@ -2,6 +2,7 @@
 //! its menus and its scope control.
 use super::{
     Applying, MappingAction, Scope,
+    panel_rows::Excerpt,
     popup::{self, Step},
 };
 use crate::i18n::{phrase, t};
@@ -210,17 +211,19 @@ fn cue_glow(delta: f32, delay: f32, accent: Hsla) -> Hsla {
     }
 }
 impl DocumentView {
-    pub(super) fn readable_mention(
-        &self,
-        range: &Range<usize>,
-        cx: &App,
-    ) -> (String, String, String) {
-        let source = self.editor.read(cx).text();
-        if range.end > source.len()
-            || !source.is_char_boundary(range.start)
-            || !source.is_char_boundary(range.end)
-        {
+    pub(super) fn readable_mention(&self, range: &Range<usize>, cx: &App) -> Excerpt {
+        let editor = self.editor.read(cx);
+        let source = editor.text();
+        if source.get(range.clone()).is_none() {
             return Default::default();
+        }
+        // Text uses the editor's substitutions. For AI must never restore
+        // one, even during a view switch. Omit any pending, ambiguous or
+        // kept wording in the match, adjacent context and table label.
+        let projection = self.replacement_projection(cx);
+        let key = (range.clone(), self.pii.for_ai);
+        if let Some(excerpt) = projection.excerpts.lock().unwrap().get(&key) {
+            return excerpt.clone();
         }
         let (mut start, mut end) = snippet_bounds(source, range);
         // Its own line, unless the name is all it says; a table row always.
@@ -232,10 +235,86 @@ impl DocumentView {
         {
             (start, end) = (start.max(line.start), end.min(line.end));
         }
+        // The editor hides a complete image atom, but a cut through
+        // its alt text can expose the file name. Hide the syntax on both
+        // sides even when a name or the excerpt edge splits the image.
+        let mut cuts = Vec::new();
+        let from = source[..start.min(line.start)]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
+        let to = source[end.max(line.end)..]
+            .find('\n')
+            .map_or(source.len(), |i| end.max(line.end) + i);
+        let mut offset = from;
+        for row in source[from..to].split('\n') {
+            for (image, target) in mdoc_markdown::spans::inline_image_spans(row) {
+                cuts.push(offset + image.start..offset + image.start + 2);
+                cuts.push(offset + target.start - 2..offset + image.end);
+            }
+            offset += row.len() + 1;
+        }
+        let visible = |span: Range<usize>| {
+            let mut at = span.start;
+            let mut out = String::new();
+            for cut in &cuts {
+                if cut.end <= at {
+                    continue;
+                }
+                if cut.start >= span.end {
+                    break;
+                }
+                if at < cut.start {
+                    out.push_str(&editor.visible_text(at..cut.start));
+                }
+                at = cut.end;
+            }
+            if at < span.end {
+                out.push_str(&editor.visible_text(at..span.end));
+            }
+            out
+        };
+        let read = |span: Range<usize>| {
+            if !self.pii.for_ai {
+                return visible(span);
+            }
+            if editor.shows_substitution_in(span.clone()) {
+                return Excerpt::MASK.into();
+            }
+            let mut out = String::new();
+            let mut at = span.start;
+            let first = projection
+                .unreplaced
+                .partition_point(|hidden| hidden.end <= at);
+            for hidden in &projection.unreplaced[first..] {
+                if hidden.start >= span.end {
+                    break;
+                }
+                if hidden.start > at {
+                    out.push_str(&visible(at..hidden.start));
+                }
+                // An uncertain surname and its full name share one mask.
+                if span == *range || hidden.end <= range.start || hidden.start >= range.end {
+                    out.push_str(Excerpt::MASK);
+                }
+                at = hidden.end;
+            }
+            if at < span.end {
+                out.push_str(&visible(at..span.end));
+            }
+            out
+        };
+        if !in_table && start >= line.start {
+            let row = &source[line.clone()];
+            if let Some(len) = mdoc_markdown::lines::task_prefix(row)
+                .map(|(len, ..)| len)
+                .or_else(|| mdoc_markdown::lines::list_prefix(row).map(|(len, ..)| len))
+            {
+                start = start.max((line.start + len).min(range.start));
+            }
+        }
         // In a table, its cell after the row's first one, which says whose
         // row it is; in the first cell, what follows it.
-        let bar = if in_table { " · " } else { "" };
-        let mut label = "";
+        let mut label = String::new();
         if in_table {
             let bars = |range: Range<usize>| -> Vec<usize> {
                 (source[range.clone()].match_indices('|'))
@@ -247,45 +326,67 @@ impl DocumentView {
             if let (Some(&first), Some(&second), Some(&own)) =
                 (cells.first(), cells.get(1), cells.last())
             {
-                label = &source[first..=second];
+                label = read(first + 1..second);
                 start = start.max(own + 1);
                 let next = bars(range.end..line.end).first().copied();
                 end = end.min(next.unwrap_or(line.end));
             }
         }
-        let clean = |value: &str| {
-            static TAGS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-            let value = TAGS
-                // Tags, and a table's line of dashes under its header.
-                .get_or_init(|| regex::Regex::new(r"<[^>]*>|(?m:^[ \t|:-]*-[ \t|:-]*$)").unwrap())
-                .replace_all(value, " ");
-            let value = value.replace(['*', '`', '\\', '#'], "").replace('|', bar);
-            // Line breaks, blank lines and the gaps left by stripped markup
-            // read as one space, so a snippet across blocks has no holes.
-            let mut out = String::with_capacity(value.len());
-            for c in value.chars() {
-                if c.is_whitespace() {
-                    if !out.ends_with(' ') {
-                        out.push(' ');
-                    }
-                } else {
-                    out.push(c);
+        // Keep the spaces around the mark after removing Markdown.
+        // In particular, the source immediately beside it may be "**".
+        let clean = |value: String| {
+            let mut out = String::new();
+            for ch in value.chars() {
+                if ch == '\t' {
+                    out.push_str(" · ");
+                } else if !ch.is_whitespace() {
+                    out.push(ch);
+                } else if !out.ends_with(' ') {
+                    out.push(' ');
                 }
-            }
-            // An empty cell.
-            while out.contains("· ·") {
-                out = out.replace("· ·", "·");
             }
             out
         };
-        let edge = [' ', '·'];
-        (
-            (clean(&format!("{label}{}", &source[start..range.start])))
-                .trim_start_matches(edge)
-                .to_string(),
-            clean(&source[range.clone()]),
-            (clean(&source[range.end..end]).trim_end_matches(edge)).to_string(),
-        )
+        let cell = clean(label);
+        let cell = cell.trim_matches([' ', '·']);
+        // A destination is invisible in the editor, but it can itself
+        // be the selected place. Never fall back to source text in For AI.
+        let mut word = clean(read(range.clone()));
+        if word.trim().is_empty() {
+            word = if self.pii.for_ai {
+                self.pii
+                    .review
+                    .applied()
+                    .iter()
+                    .find(|a| a.range == *range)
+                    .map_or_else(|| Excerpt::MASK.to_owned(), |a| a.step.after.to_string())
+            } else {
+                editor.display_text(range.clone())
+            };
+        }
+        let mut before = clean(read(start..range.start))
+            .trim_start_matches([' ', '·'])
+            .to_owned();
+        if !before.is_empty()
+            && source[line.start..range.start].contains("](")
+            && visible(range.clone()).is_empty()
+        {
+            before.push_str(" · ");
+        }
+        let excerpt = Excerpt {
+            cell: cell.into(),
+            before,
+            word,
+            after: clean(read(range.end..end))
+                .trim_end_matches([' ', '·'])
+                .into(),
+        };
+        projection
+            .excerpts
+            .lock()
+            .unwrap()
+            .insert(key, excerpt.clone());
+        excerpt
     }
     fn popup_control(
         &self,
@@ -362,12 +463,6 @@ impl DocumentView {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let enabled = !self.pii.scanning();
-        // The mention's own colour, as the editor draws it.
-        let accent = if annotation & APPLIED_ID != 0 {
-            theme.applied()
-        } else {
-            theme.category(category)
-        };
         let applied = annotation & APPLIED_ID != 0;
         // Cancel addition while this mention's addition is the latest step:
         // it backs out the mark and any replacement made with it.
@@ -384,7 +479,10 @@ impl DocumentView {
             .iter()
             .position(|(a, _)| *a == annotation)
             .unwrap_or(0);
-        let selected_count = self.scoped_ranges(mapping.scope).len();
+        // Stepping includes kept places. Renaming acts on live ranges only.
+        let (scoped_candidates, scoped_applied) = self.scoped_mentions();
+        let pending = scoped_candidates.len();
+        let replaced = scoped_applied.len();
         let draft = mapping.alias.read(cx).value().trim().to_string();
         let changed = draft != alias;
         let input_focused = mapping.alias.read(cx).focus_handle(cx).is_focused(window);
@@ -748,7 +846,7 @@ impl DocumentView {
                                     (None, true) => format!("{} ▾", t(category.label())),
                                     (None, false) => t(category.label()).to_string(),
                                 })
-                                .aria_label(t(text::CORRECT_CATEGORY))
+                                .aria_label(format!("{} · {}", t(category.label()), t(text::CORRECT_CATEGORY)))
                                 .when(identity.is_some() || kept, |v| {
                                     v.on_click(cx.listener(|this, _, window, cx| {
                                         this.pii.mapping.toggle_category_picker();
@@ -803,7 +901,7 @@ impl DocumentView {
                                 .flex_shrink_0()
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                 .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(palette.header_muted)
+                                .text_color(if kept || applied { palette.header_muted } else { theme.proposed() })
                                 .child(if kept {
                                     t(text::KEPT_AS_WRITTEN)
                                 } else if applied {
@@ -831,8 +929,9 @@ impl DocumentView {
                         .gap(px(8.))
                         .child(
                             div()
-                                .w(px(68.))
-                                .h(px(28.))
+                                .w(px(78.))
+                                .min_h(px(28.))
+                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                                 .flex_shrink_0()
                                 .flex()
                                 .items_center()
@@ -883,7 +982,7 @@ impl DocumentView {
                                                                     },
                                                                 ))
                                                             })
-                                                            .child(self.alias_field(accent, cx)),
+                                                            .child(self.alias_field(theme.applied(), cx)),
                                                     )
                                                 } else {
                                                     v.child(
@@ -909,7 +1008,7 @@ impl DocumentView {
                                                 identity,
                                                 &draft,
                                                 changed,
-                                                selected_count,
+                                                pending + replaced,
                                                 targets,
                                                 enabled,
                                                 cx,
@@ -987,9 +1086,6 @@ impl DocumentView {
                     // Replace; replaced, Review again or Keep; kept, Review
                     // again or Replace. Replace, filled, is always on the
                     // right; the places a choice reaches are the radios'.
-                    let (scoped_candidates, scoped_applied) = self.scoped_mentions();
-                    let pending = scoped_candidates.len();
-                    let replaced = scoped_applied.len();
                     let kept_here = if kept {
                         self.scoped_kept(mapping.scope).len()
                     } else {
@@ -1395,6 +1491,25 @@ impl DocumentView {
             });
         })
     }
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(crate) fn render_only_here(
+        &mut self,
+        here: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pii.mapping.close_pickers();
+        self.focus_card(window, cx);
+        self.pii
+            .mapping
+            .set_scope(if here { Scope::Mention } else { Scope::Entity });
+        cx.notify();
+    }
+
     /// Stage either category menu on its last choice for the short-window renders.
     #[cfg(all(
         debug_assertions,
@@ -1528,13 +1643,13 @@ impl DocumentView {
             )
             .child(div().flex_1().min_w_0().child(t(category.label())))
     }
-    fn menu_heading(&self, text: &'static str) -> gpui::Div {
+    fn menu_heading(&self, text: impl Into<SharedString>) -> gpui::Div {
         div()
             .px_2()
             .pt_1()
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(self.theme.get().pdf_style().header_muted)
-            .child(text)
+            .child(text.into())
     }
     /// Keep the divider clear of the focus outline even in a capped menu.
     pub(super) fn category_menu_divider(&self) -> gpui::Div {
@@ -1659,7 +1774,7 @@ impl DocumentView {
             .id("direct-alias")
             .when(cfg!(test), |v| v.debug_selector(|| "direct-alias".into()))
             .w(width)
-            .flex_shrink_0()
+            .max_w_full()
             .relative()
             .group("direct-alias")
             .cursor(gpui::CursorStyle::IBeam)
@@ -1760,6 +1875,10 @@ impl DocumentView {
             Self::close_picker,
             cx,
         )
+        // A menu shifted up to fit the window can cover both radios.
+        .when(self.pii.mapping.scope == Scope::Mention, |v| {
+            v.child(self.menu_heading(t(text::ONLY_HERE)))
+        })
         .when(changed && !draft.is_empty(), |v| {
             v.child(
                 self.menu_action_row(
@@ -1999,9 +2118,21 @@ impl DocumentView {
             .id("direct-scope")
             .flex_shrink_0()
             .flex()
-            .gap(px(20.))
+            .flex_wrap()
+            .gap_x(px(12.))
+            .gap_y(px(2.))
+            .pt(CARD_GAP)
+            .border_t_1()
+            .border_color(palette.border)
             .role(gpui::Role::RadioGroup)
             .aria_label(t(text::WHERE_TO_REPLACE))
+            .child(
+                div()
+                    .w_full()
+                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                    .text_color(palette.header_muted)
+                    .child(t(text::WHERE_TO_REPLACE)),
+            )
             .children([Scope::Entity, Scope::Mention].into_iter().map(|scope| {
                 let (label, tip) = match scope {
                     Scope::Mention => (
@@ -2017,9 +2148,7 @@ impl DocumentView {
                         ),
                     ),
                 };
-                // Under ⌘ the scope is this wording; it reads as All.
-                let on =
-                    selected == scope || (scope == Scope::Entity && selected == Scope::Wording);
+                let on = selected == scope;
                 self.popup_control(
                     SharedString::from(format!("scope-{}", scope as u8)),
                     "",
@@ -2028,9 +2157,11 @@ impl DocumentView {
                 )
                 .key_context("UiControl PiiScope")
                 .role(gpui::Role::RadioButton)
-                .aria_label(label.clone())
+                .aria_label(format!("{label} · {tip}"))
                 .aria_toggled(on.into())
-                .h(px(24.))
+                .flex_shrink_0()
+                .min_h(px(24.))
+                .when(on, |v| v.font_weight(gpui::FontWeight::MEDIUM))
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -2101,8 +2232,8 @@ pub(super) fn snippet_bounds(source: &str, range: &Range<usize>) -> (usize, usiz
             .rfind('<')
             .is_some_and(|open| before.rfind('>').is_none_or(|close| close < open))
     };
-    // Cut only next to whitespace outside tags: contractions ("can't"),
-    // hyphens, accents and Markdown markers ("**") stay with their word.
+    // Prefer whitespace outside tags. Keep a bounded lead even in
+    // scripts without spaces between words.
     let start_ok =
         |at: usize| at == 0 || (source[..at].ends_with(char::is_whitespace) && !in_tag(at));
     let end_ok = |at: usize| {
@@ -2118,7 +2249,7 @@ pub(super) fn snippet_bounds(source: &str, range: &Range<usize>) -> (usize, usiz
             .char_indices()
             .map(|(i, c)| start + i + c.len_utf8())
             .find(|&at| start_ok(at))
-            .map_or(range.start, |at| at.min(range.start));
+            .unwrap_or_else(|| if in_tag(start) { range.start } else { start });
     }
     let mut end = source[range.end..]
         .char_indices()

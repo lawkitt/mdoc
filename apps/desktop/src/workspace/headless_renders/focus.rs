@@ -93,7 +93,19 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             v.pii.set_decision_clock(|| "14:02".into());
             v.pii.add_scan(Default::default());
             v.review_changed(cx);
+            v.go_to_names(window, cx);
+        });
+    })?;
+    super::review::agreement(d, "pending")?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
             v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.go_to_names(window, cx);
+        });
+    })?;
+    super::review::agreement(d, "applied")?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
             v.close_replacements(window, cx);
         });
     })?;
@@ -338,6 +350,17 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.settle()?;
     card_shows(d)?;
     d.capture_with("focus-name-card", json!({}))?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_only_here(true, window, cx));
+    })?;
+    d.capture("name-card-only-here")?;
+    d.change(|w, window, cx| {
+        w.active_view()
+            .unwrap()
+            .update(cx, |v, cx| v.render_only_here(false, window, cx));
+    })?;
     // Its alias menu: a new alias, then names of its category, the rest
     // behind one row (#1432).
     d.change(|w, window, cx| {
@@ -366,6 +389,19 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.settle()?;
     card_shows(d)?;
     d.capture_with("name-card-narrow", json!({"viewport": [720., 480.]}))?;
+    crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Large);
+    for language in ["ru", "hi", "ja"] {
+        super::languages::select(d, language)?;
+        open(d, "Ms Bennett")?;
+        d.settle()?;
+        card_shows(d)?;
+        d.capture_with(
+            &format!("name-card-large-{language}"),
+            json!({"viewport": [720., 480.]}),
+        )?;
+    }
+    crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Default);
+    super::languages::select(d, "en")?;
     d.resize(1100., 760.)?;
     open(d, "Ms Bennett")?;
     // Keep in all places asks first: what leaves, Cancel or Keep.

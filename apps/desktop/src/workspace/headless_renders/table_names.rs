@@ -136,6 +136,13 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     )?;
     d.resize(WIDTH, HEIGHT)?;
     d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.set_all_identities_expanded(true, cx);
+            v.go_to_names(window, cx);
+        });
+    })?;
+    d.capture("review-table-formatted")?;
+    d.change(|w, window, cx| {
         let view = w.active_view().expect("the fixture document");
         view.update(cx, |v, cx| {
             if !was.0 {

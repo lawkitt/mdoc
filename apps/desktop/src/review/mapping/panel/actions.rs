@@ -255,6 +255,7 @@ impl DocumentView {
                 .focused(cx)
                 .filter(|_| self.pii.focus.contains_focused(window, cx));
         }
+        mapping.cursor = Some(PanelCursor::Header(id));
         mapping.panel_menu = Some(PanelMenu::Category(id));
         mapping.category_scroll = gpui::ScrollHandle::new();
         let row = self

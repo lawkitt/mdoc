@@ -755,20 +755,25 @@ fn answer_card(
 
 #[gpui::test]
 fn an_uncertain_surname_waits_for_its_card(cx: &mut gpui::TestAppContext) {
-    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
+    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected. Maya Bennett stayed.";
     let (app, cx) = crate::document::tests::boot(cx);
     app.update(cx, |app, cx| {
         app.editor.update(cx, |e, cx| e.set_text(source, cx));
         app.pii.reviewing = true;
         (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
-        app.pii
+        let maya = app
+            .pii
             .review
             .add_manual(source, 0.."Maya Bennett".len(), Category::Person)
             .unwrap();
+        let kept = source.rfind("Maya Bennett").unwrap();
+        app.pii
+            .review
+            .keep(maya, Some(kept..kept + "Maya Bennett".len()));
         app.review_changed(cx);
     });
     cx.run_until_parked();
-    // A new alias for Maya, for every place of hers.
+    // A new alias for Maya, leaving the kept place and the doubt alone.
     app.update_in(cx, |app, window, cx| {
         let maya = (app.pii.review.candidates().iter())
             .find(|c| c.range.start == 0)
@@ -785,8 +790,7 @@ fn an_uncertain_surname_waits_for_its_card(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     app.update_in(cx, |app, window, cx| {
         let text = app.editor.read(cx).text().to_owned();
-        assert!(!text.contains("Daniel Claimant"), "{text}");
-        assert!(text.contains("Daniel Bennett"), "{text}");
+        assert_eq!(text, "Claimant signed. Ms Claimant agreed. Her husband, Daniel Bennett, objected. Maya Bennett stayed.");
         assert!(app.only_uncertain_left());
         assert_eq!(app.copy_step(cx), Some(refusal::Step::Review));
         // Apply settles nothing; the doubt's card opens.
@@ -800,7 +804,12 @@ fn an_uncertain_surname_waits_for_its_card(cx: &mut gpui::TestAppContext) {
     });
     cx.run_until_parked();
     app.read_with(cx, |app, cx| {
-        let text = app.editor.read(cx).text();
+        let text = app
+            .editor
+            .read(cx)
+            .text()
+            .strip_suffix(" Maya Bennett stayed.")
+            .unwrap();
         assert!(
             !text.contains("Bennett") && !text.contains("Daniel"),
             "{text}"

@@ -16,13 +16,45 @@ impl DocumentView {
     /// Review | Replies | Notes, the Inspector's tabs.
     pub(crate) fn inspector_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
-        let pending = self.pending_decision_count(cx);
-        let tab = |id: &'static str, label: String, which: Inspector| {
+        let tabs = [
+            ("inspector-review", Inspector::Review),
+            ("inspector-share", Inspector::Share),
+            ("inspector-notes", Inspector::Notes),
+        ];
+        let labels = [
+            review_tab_label(self.pending_decision_count(cx)),
+            t("Replies").into(),
+            t(text::NOTES).into(),
+        ];
+        let tab = |(index, label): (usize, String)| {
+            let (id, which) = tabs[index];
             let focus = self.share_focus(id.into(), true, cx);
             ui::text_tab(id, label, self.inspector == which, theme)
                 .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
                 .track_focus(&focus)
                 .flex_shrink_0()
+                .on_key_down(
+                    cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                        if event.keystroke.modifiers != gpui::Modifiers::none() {
+                            return;
+                        }
+                        let next = match event.keystroke.key.as_str() {
+                            "left" => (index + tabs.len() - 1) % tabs.len(),
+                            "right" => (index + 1) % tabs.len(),
+                            "down" if which == Inspector::Review && this.inspector == which => {
+                                this.go_to_names(window, cx);
+                                cx.stop_propagation();
+                                return;
+                            }
+                            _ => return,
+                        };
+                        let (id, target) = tabs[next];
+                        this.inspector = target;
+                        window.focus(&this.share_focus(id.into(), true, cx), cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.inspector = which;
                     window.focus(&focus, cx);
@@ -38,21 +70,7 @@ impl DocumentView {
             .mx_3()
             .mt_2()
             .when(self.inspector == Inspector::Review, |row| row.mb_2())
-            .child(tab(
-                "inspector-review",
-                review_tab_label(pending),
-                Inspector::Review,
-            ))
-            .child(tab(
-                "inspector-share",
-                t("Replies").into(),
-                Inspector::Share,
-            ))
-            .child(tab(
-                "inspector-notes",
-                t(text::NOTES).into(),
-                Inspector::Notes,
-            ))
+            .children(labels.into_iter().enumerate().map(tab))
             .into_any_element()
     }
 

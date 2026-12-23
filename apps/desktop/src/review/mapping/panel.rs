@@ -61,6 +61,12 @@ pub(super) struct PanelProjection {
     members: HashMap<u64, Vec<PanelItem>>,
     active_aliases: HashSet<String>,
     kept: usize,
+    /// Spans still written out in the preview, including the entire
+    /// uncertain name, even when a filter hides its row.
+    pub(super) unreplaced: Vec<Range<usize>>,
+    /// Lazily filled only for drawn places, separately for Text and For AI.
+    pub(super) excerpts:
+        std::sync::Mutex<HashMap<(Range<usize>, bool), super::panel_rows::Excerpt>>,
     /// Places that may be someone else, decided on their own card.
     pub(super) doubts: usize,
     /// Names no other may be joined to: only possible matches are left.
@@ -91,9 +97,9 @@ pub(super) enum PanelItem {
         mentions: usize,
     },
     Header,
-    Mention(u64, Range<usize>),
+    Mention(u64, Range<usize>, usize),
     /// A mention whose original is kept: listed, unticked.
-    Kept(Range<usize>),
+    Kept(Range<usize>, usize),
     /// A place that may be someone else (#1880), with the full name it
     /// stands in: no checkbox, as its card decides it; a click opens it.
     Doubt(Range<usize>, Arc<str>),
@@ -108,7 +114,7 @@ pub(super) enum PanelItem {
 impl PanelItem {
     pub(super) fn mention(&self) -> Option<u64> {
         match self {
-            Self::Mention(annotation, _) => Some(*annotation),
+            Self::Mention(annotation, ..) => Some(*annotation),
             _ => None,
         }
     }
@@ -153,10 +159,14 @@ impl DocumentView {
         let asked = review.uncertain_mentions();
         let only_asked =
             mdoc_session::review::only_asked_of(&asked, review, self.editor.read(cx).text());
+        let mut unreplaced: Vec<_> = asked.iter().map(|m| m.name.clone()).collect();
         let uncertain: HashMap<Range<usize>, Arc<str>> = (asked.into_iter())
             .map(|m| (m.range, m.words.into()))
             .collect();
         for c in review.candidates() {
+            if !uncertain.contains_key(&c.range) {
+                unreplaced.push(c.range.clone());
+            }
             if let (Some(id), Some(group)) = (
                 review.occurrence_identity(c.variant, &c.range),
                 review.variant(c.variant),
@@ -172,7 +182,7 @@ impl DocumentView {
                 members
                     .entry(id)
                     .or_default()
-                    .push(PanelItem::Mention(c.id, c.range.clone()));
+                    .push(PanelItem::Mention(c.id, c.range.clone(), 0));
             }
         }
         // A name its table forgot has no row (Decision 16): its alias stays.
@@ -181,14 +191,18 @@ impl DocumentView {
             members
                 .entry(a.step.identity)
                 .or_default()
-                .push(PanelItem::Mention(APPLIED_ID | a.id, a.range.clone()));
+                .push(PanelItem::Mention(APPLIED_ID | a.id, a.range.clone(), 0));
         }
         let kept = self.kept_entries();
         let kept_count = kept.len();
         let mut orphans = Vec::new();
         for (range, original, identity) in kept {
+            unreplaced.push(range.clone());
             if let Some(id) = identity {
-                members.entry(id).or_default().push(PanelItem::Kept(range));
+                members
+                    .entry(id)
+                    .or_default()
+                    .push(PanelItem::Kept(range, 0));
                 if review.identity(id).is_some() {
                     add(id, original, None);
                 } else {
@@ -219,10 +233,31 @@ impl DocumentView {
             // person's places, so it is in view without scrolling.
             items.sort_by_key(|item| match item {
                 PanelItem::Doubt(range, _) => (false, range.start),
-                PanelItem::Mention(_, range) | PanelItem::Kept(range) => (true, range.start),
+                PanelItem::Mention(_, range, _) | PanelItem::Kept(range, _) => (true, range.start),
                 _ => (true, 0),
             });
+            // Number before filtering, in the card's order. A possible
+            // match is decided separately and never takes a number.
+            for (i, number) in items
+                .iter_mut()
+                .filter_map(|item| match item {
+                    PanelItem::Mention(_, _, n) | PanelItem::Kept(_, n) => Some(n),
+                    _ => None,
+                })
+                .enumerate()
+            {
+                *number = i + 1;
+            }
         }
+        unreplaced.sort_by_key(|r| r.start);
+        // Both ends must be ordered for lookup by the end of a span.
+        unreplaced.dedup_by(|later, first| {
+            if later.start >= first.end {
+                return false;
+            }
+            first.end = first.end.max(later.end);
+            true
+        });
         let mut rows: Vec<_> = rows
             .into_values()
             .map(|mut row| {
@@ -257,6 +292,8 @@ impl DocumentView {
             members,
             active_aliases,
             kept: kept_count,
+            unreplaced,
+            excerpts: Default::default(),
             doubts: uncertain.len(),
             only_asked,
             hints,
@@ -387,11 +424,11 @@ impl DocumentView {
                         continue;
                     }
                     let shown = match item {
-                        PanelItem::Mention(annotation, _) => {
+                        PanelItem::Mention(annotation, ..) => {
                             mapping.filter.shows(annotation & APPLIED_ID != 0)
                                 || mapping.filter == PanelFilter::Kept
                         }
-                        PanelItem::Kept(_) => {
+                        PanelItem::Kept(..) => {
                             !matches!(mapping.filter, PanelFilter::Proposed | PanelFilter::Applied)
                         }
                         PanelItem::Doubt(..) => {

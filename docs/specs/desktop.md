@@ -137,20 +137,17 @@ renders show the screens. Terms are in
 
 ## Review
 
-- The responsibility line "Check for anything missed before sharing."
-  stays beside Replace; no surface claims the text is safe to share.
-- Category colour never encodes state, and blue means only "replaced".
-- A name's line says its state: dotted for needs review, one blue hairline
-  for replaced (none in For AI, where the alias shows), none for kept. Its
-  tip says only the state.
-- The name card (336 pt) hides least of its name's table cell;
-  opening scrolls to fit it. It shows the wording, "n of N",
-  category, state, scope, and the alias with whose it is. Its footer, always
-  in view, is Keep or Review again, then Keep or Replace; only Replace is
-  filled. Esc returns to the text or list.
-- Keeping in several places, on card or list, asks first.
-- The alias menu lists New alias, the current name ticked, its category's
-  names by their fullest wording, then Other categories.
+- Keep “Check for anything missed before sharing.” beside Replace.
+- Review numbers places in document order. For AI excerpts, tips and
+  spoken labels mask unreplaced names and never restore originals.
+- Category colour carries no state. A dotted line needs review, blue
+  means replaced (alias instead in For AI), none means kept. Tips give state.
+- The 336 pt card scrolls into view, sparing its cell. Wording, position,
+  category and state precede scope and alias. Keep or Review again and
+  Replace stay visible. Only Replace is filled. Esc returns to text or list.
+- Keeping several places asks first. The alias menu lists New alias,
+  the current name ticked, fullest category names, then Other categories.
+- Left and Right switch inspector tabs. Down enters active Review.
 
 ## Platform
 

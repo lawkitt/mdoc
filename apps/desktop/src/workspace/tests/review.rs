@@ -36,3 +36,73 @@ fn copy_for_ai_before_a_scan_offers_find_names(cx: &mut TestAppContext) {
         assert_eq!(refusal.step, Some(crate::review::refusal::Step::FindNames));
     });
 }
+
+/// Local headers can identify people. The excerpts beside them must not.
+#[gpui::test]
+fn review_excerpts_for_ai_never_announce_originals(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::{Organization, Person};
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(950.)));
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "contract.md",
+        "![Anna Petrova](anna-petrova.png) met Northwind Ltd.\nMaya Bennett signed. Ms Bennett met Daniel Bennett at Acme Ltd.",
+        &[("Anna Petrova", Person), ("Northwind Ltd", Organization)],
+    );
+    cx.simulate_accessibility_activation();
+    active(&tabs, cx).update_in(cx, |view, window, cx| {
+        let editor = view.editor.read(cx);
+        let source = editor.text();
+        let review = view.pii.review_mut();
+        let maya = source.find("Maya Bennett").unwrap();
+        review
+            .add_manual(source, maya..maya + "Maya Bennett".len(), Person)
+            .unwrap();
+        let acme = source.find("Acme Ltd").unwrap();
+        let range = acme..acme + "Acme Ltd".len();
+        let kept = review
+            .add_manual(source, range.clone(), Organization)
+            .unwrap();
+        review.keep_mentions([(kept, range)]);
+        view.review_changed(cx);
+        view.show_for_ai(true, window, cx);
+        view.go_to_names(window, cx);
+        view.set_all_identities_expanded(true, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let excerpts: Vec<_> = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(|node| node["aria"]["label"].as_str())
+        .filter(|label| {
+            label.contains(" met ") || label.contains(" signed.") || label.contains(" at ")
+        })
+        .collect();
+    for context in [" met ", " signed.", " at "] {
+        assert!(
+            excerpts.iter().any(|e| e.contains(context)),
+            "missing {context:?} in {excerpts:?}"
+        );
+    }
+    for original in [
+        "Maya",
+        "Bennett",
+        "Daniel",
+        "Acme",
+        "Petrova",
+        "petrova",
+        "Northwind",
+    ] {
+        assert!(
+            excerpts.iter().all(|e| !e.contains(original)),
+            "{excerpts:?}"
+        );
+    }
+}

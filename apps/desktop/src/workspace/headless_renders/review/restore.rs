@@ -125,19 +125,21 @@ fn compact(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
                 json!({"viewport":[width,480.],"reply_unresolved":0}),
             )?;
             super::undo_to(d, view, history)?;
-            d.change(|_, window, cx| {
-                view.update(cx, |v, cx| {
-                    v.inspector = crate::document::Inspector::Review;
-                    window.focus(&v.replacements_focus(), cx);
-                    cx.notify();
-                })
-            })?;
-            d.capture_with(
-                &format!("inspector-review-large-{suffix}"),
-                json!({"viewport":[width,480.],"reply_unresolved":0}),
-            )?;
-            super::undo_to(d, view, history)?;
         }
+        d.change(|_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.set_all_identities_expanded(true, cx);
+                v.go_to_names(window, cx);
+            })
+        })?;
+        d.settle()?;
+        d.key("secondary-up")?;
+        d.key("down")?;
+        d.capture_with(
+            &format!("inspector-review-large-{suffix}"),
+            json!({"viewport":[width,480.],"reply_unresolved":0}),
+        )?;
+        super::undo_to(d, view, history)?;
     }
     set_interface_size(InterfaceSize::Default);
     languages::select(d, "en")?;

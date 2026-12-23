@@ -124,12 +124,25 @@ pub(super) fn scenes(
     d.settle()?;
     d.key("tab")?;
     let review_tab = d.change(|_, window, cx| window.focused(cx).expect("Review tab"))?;
-    d.focus_pair("beside-selected-tab", review_tab)?;
-    d.change(|_, _, cx| {
-        view.update(cx, |v, cx| {
-            v.inspector = crate::document::Inspector::Review;
-            cx.notify();
-        })
+    d.focus_pair("beside-selected-tab", review_tab.clone())?;
+    d.key("enter")?;
+    d.settle()?;
+    for key in ["right", "right", "left", "left"] {
+        let from = d.change(|_, window, cx| window.focused(cx).expect("inspector tab"))?;
+        d.key(key)?;
+        d.settle()?;
+        d.change(|_, window, _| assert!(!from.is_focused(window), "{key} moves between tabs"))?;
+    }
+    d.change(|_, window, _| assert!(review_tab.is_focused(window), "back to Review"))?;
+    d.key("space")?;
+    d.settle()?;
+    d.key("down")?;
+    d.settle()?;
+    d.change(|_, window, cx| {
+        assert!(
+            view.read(cx).replacements_focus().is_focused(window),
+            "Down enters Review"
+        );
     })?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
@@ -371,6 +384,16 @@ fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
         right_click(d, at.ok_or("no visible name header")?)?;
         d.settle()
     };
+    // Right-click the first name while the keyboard is on a different
+    // row. Escape should ring the name whose menu just closed.
+    d.key("secondary-up")?;
+    d.key("down")?;
+    d.settle()?;
+    open_menu(d)?;
+    d.key("escape")?;
+    d.capture("names-category-return")?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.go_to_names(window, cx)))?;
+    d.settle()?;
     open_menu(d)?;
     let choice = d.change(|_, window, cx| window.focused(cx).expect("current category"))?;
     d.key("down")?;
@@ -654,6 +677,32 @@ pub(super) fn place_list(d: &mut Driver) -> Result<()> {
     d.key("escape")
 }
 
+/// The same settlement, before and after Apply, in both reading views.
+pub(super) fn agreement(d: &mut Driver, state: &str) -> Result<()> {
+    let view = d.change(|w, _, _| w.active_view().unwrap().clone())?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    for (mode, ai) in [("text", false), ("ai", true)] {
+        for (fold, expand) in [("closed", false), ("open", true)] {
+            d.change(|_, window, cx| {
+                view.update(cx, |v, cx| {
+                    v.show_for_ai(ai, window, cx);
+                    v.set_all_identities_expanded(expand, cx);
+                    v.go_to_names(window, cx);
+                })
+            })?;
+            d.capture(&format!("review-{state}-{mode}-{fold}"))?;
+            undo_to(d, &view, history)?;
+        }
+    }
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.show_for_ai(false, window, cx);
+            v.set_all_identities_expanded(false, cx);
+            v.go_to_names(window, cx);
+        })
+    })
+}
+
 /// Three- and four-digit mention counts beside a two-digit one (#308): every
 /// chevron keeps its width and the counts share one column.
 pub(super) fn long_counts(d: &mut Driver) -> Result<()> {
@@ -700,7 +749,66 @@ pub(super) fn long_counts(d: &mut Driver) -> Result<()> {
             window.focus(&v.replacements_focus(), cx);
         });
     })?;
-    d.capture("review-long-counts")
+    d.capture("review-long-counts")?;
+    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(source, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.pii.set_reviewing(true);
+            v.pii
+                .review_mut()
+                .add_manual(source, 0.."Maya Bennett".len(), mdoc_pii::Category::Person)
+                .unwrap();
+            v.pii.add_scan(Default::default());
+            v.review_changed(cx);
+            v.go_to_names(window, cx);
+            v.set_all_identities_expanded(true, cx);
+        });
+    })?;
+    d.capture("review-possible-match")?;
+    let source = "1. Write to [mail](mailto:anna@northwind.example).\n2. See ![Anna Petrova](anna-petrova.png) below.";
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(source, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.pii.set_reviewing(true);
+            for (name, category) in [
+                ("anna@northwind.example", mdoc_pii::Category::Email),
+                ("Anna Petrova", mdoc_pii::Category::Person),
+            ] {
+                let at = source.find(name).unwrap();
+                v.pii
+                    .review_mut()
+                    .add_manual(source, at..at + name.len(), category)
+                    .unwrap();
+            }
+            v.pii.add_scan(Default::default());
+            v.review_changed(cx);
+            v.go_to_names(window, cx);
+            v.set_all_identities_expanded(true, cx);
+        });
+    })?;
+    d.capture("review-links")?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.show_for_ai(true, window, cx);
+            v.go_to_names(window, cx);
+            v.set_all_identities_expanded(true, cx);
+        });
+    })?;
+    d.capture("review-links-ai")
 }
 
 /// A scan of a long document under way (#309): skeleton rows, "Scanning…"

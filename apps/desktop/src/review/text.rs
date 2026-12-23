@@ -191,38 +191,62 @@ pub(super) const UPDATE_ALIASES: &str = "Update aliases";
 pub(super) const RESCAN: &str = "↻ Find names again";
 pub(super) const REVIEW_FOR_MISSED_IDENTIFIERS: &str = "Check for anything missed before sharing.";
 
-/// The Replacements footer's summary. A running scan has no counts to give
-/// yet, so it says so instead of "Nothing to replace yet" (#309). Every
-/// count names its unit (#1314): places here, names on the tab and button.
+/// Each status counts just its own items and places. Possible matches
+/// have their own decision and never enter the replacement total.
 pub(super) fn replacement_summary(
     scanning: bool,
-    pending: usize,
-    applied: usize,
+    pending: (usize, usize),
+    applied: (Option<usize>, usize),
     kept: usize,
     doubts: usize,
 ) -> String {
     if scanning {
-        return "Scanning…".into();
+        return t("Scanning…").into();
     }
+    let count = |(items, places): (usize, usize), done: bool| {
+        let key = if done {
+            "Replaced {items} items in {places} places"
+        } else {
+            "{items} items in {places} places to replace"
+        };
+        localized(key, &[("items", &items), ("places", &places)], || {
+            let item = if items == 1 { "item" } else { "items" };
+            let place = if places == 1 { "place" } else { "places" };
+            let count = format!("{items} {item} in {places} {place}");
+            if done {
+                format!("Replaced {count}")
+            } else {
+                format!("{count} to replace")
+            }
+        })
+    };
     let mut parts = Vec::new();
-    if pending > 0 {
-        let unit = if pending == 1 { "place" } else { "places" };
-        parts.push(format!("{pending} {unit} to replace"));
+    if pending.1 > 0 {
+        parts.push(count(pending, false));
     }
-    match doubts {
-        0 => {}
-        1 => parts.push("1 possible match".into()),
-        n => parts.push(format!("{n} possible matches")),
+    if doubts > 0 {
+        parts.push(localized(
+            "{n} possible matches",
+            &[("n", &doubts)],
+            || match doubts {
+                1 => "1 possible match".into(),
+                n => format!("{n} possible matches"),
+            },
+        ));
     }
-    if applied > 0 {
-        let unit = if applied == 1 { "place" } else { "places" };
-        parts.push(format!("{applied} {unit} replaced"));
+    if applied.1 > 0 {
+        parts.push(match applied {
+            (Some(items), places) => count((items, places), true),
+            (None, places) => localized("{n} places replaced", &[("n", &places)], || {
+                crate::document::text::places_replaced(places)
+            }),
+        });
     }
     if kept > 0 {
-        parts.push(format!("{kept} kept"));
+        parts.push(phrase("{n} kept", &[("n", &kept)]));
     }
     if parts.is_empty() {
-        "Nothing to replace yet".to_string()
+        t("Nothing to replace yet").into()
     } else {
         parts.join(" · ")
     }
@@ -334,7 +358,10 @@ pub(super) fn rename_to(draft: impl Display) -> String {
     format!("Rename to \"{draft}\"")
 }
 pub(super) fn mentions(selected_count: usize) -> String {
-    format!("{selected_count} mentions")
+    match selected_count {
+        1 => "1 mention".into(),
+        n => format!("{n} mentions"),
+    }
 }
 pub(super) const SAME_AS: &str = "Same as…";
 /// The alias menu's row for names of other categories.
