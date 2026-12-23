@@ -355,7 +355,7 @@ impl DocumentView {
                         .into_iter()
                         .flat_map(|part| [div().child("·"), div().child(part)]),
                 )
-                .child(div().child(if kept > 0 {
+                .child(div().max_w_full().child(if kept > 0 {
                     t(crate::document::text::KEPT_STAY_VISIBLE)
                 } else {
                     t(crate::document::text::CHECK_FOR_MISSED)

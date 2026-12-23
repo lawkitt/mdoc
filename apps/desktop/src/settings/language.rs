@@ -3,7 +3,7 @@
 use super::Panel;
 use crate::{
     i18n::{Language, t},
-    ui::{style::Theme, tokens},
+    ui::{segment_control, style::Theme, tokens},
 };
 use gpui::{Animation, AnimationExt, AnyElement, Context, div, prelude::*, px};
 
@@ -108,7 +108,7 @@ impl Panel {
                     .children(Language::all().enumerate().map(|(i, language)| {
                         let selected = active == language;
                         let id = gpui::ElementId::from(("interface-language", i));
-                        let radio = Self::radio(id.clone(), language.name(), selected, theme)
+                        let radio = segment_control(id.clone(), language.name(), selected, theme)
                             .tab_stop(selected)
                             // Fade the highlight behind the text. Keep the radio,
                             // its focus ring and its hit area completely still.
