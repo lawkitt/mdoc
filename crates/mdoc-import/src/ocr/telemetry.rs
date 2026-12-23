@@ -92,7 +92,8 @@ pub(super) fn require_off() -> Result<(), SetupError> {
     )
 ))]
 pub(super) mod check {
-    use super::*;
+    #[cfg(target_os = "macos")]
+    use super::{SWITCHES, SetupError};
     use crate::ocr::{load_onnx_runtime, onnx_runtime_path, validate};
     use std::{
         path::{Path, PathBuf},
