@@ -1,7 +1,9 @@
 //! The Vault tree: Projects collapsed and expanded, Unfiled with Show all
 //! and a multi-select with its delete question, the recency switcher, and
 //! Home after Close.
-use crate::workspace::headless_renders::{Driver, Result};
+use crate::workspace::headless_renders::{Driver, HEIGHT, Result, WIDTH, languages};
+use mdoc_store::settings::InterfaceSize;
+use serde_json::json;
 
 const UNFILED: [&str; 9] = [
     "Board minutes",
@@ -39,6 +41,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         id
     })?;
     d.capture("tree-projects-collapsed")?;
+    sharing(d, project, &empty)?;
     // Open the other member for its processing state. Keep the agreement active.
     d.change(|w, window, cx| {
         let vault = w.vault.vault().cloned().expect("the fixture Vault");
@@ -191,4 +194,115 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     d.capture("home-after-close")?;
     d.change(|w, window, cx| w.activate(shown, window, cx))?;
     d.settle()
+}
+
+/// Share the other Project while reading the fixture document. The headless
+/// connector has no listener and the translated titles live only in the view.
+fn sharing(d: &mut Driver, open: &str, shared: &str) -> Result<()> {
+    use crate::workspace::ai::project::Arrived;
+    use crate::workspace::headless_renders::ai::project::preview;
+    preview(d, true)?;
+    let original = d.change(|w, window, cx| {
+        w.tree.set_expanded(open, true);
+        window.focus(&w.window.focus, cx);
+        cx.notify();
+        w.projects.project(shared).unwrap().clone()
+    })?;
+    d.capture("sidebar-no-share")?;
+    d.change(|w, window, cx| {
+        w.share_with_ai(shared, cx);
+        window.focus(&w.sidebar_controls.shared_focus, cx);
+    })?;
+    d.capture("sidebar-shared")?;
+
+    let translated = |d: &mut Driver, tag, title: &str| {
+        languages::select(d, tag)?;
+        d.change(|w, _, cx| {
+            let mut project = original.clone();
+            project.name = title.into();
+            w.projects.put(project);
+            crate::ui::tokens::set_interface_size(InterfaceSize::Large);
+            cx.notify();
+        })
+    };
+    translated(
+        d,
+        "ru",
+        "Материалы к рассмотрению спора об аренде офисного помещения",
+    )?;
+    d.resize(720., 480.)?;
+    d.change(|w, window, cx| {
+        w.sidebar.restore_width(Some(200));
+        let now = std::time::Instant::now();
+        w.ai.project.arrived(Arrived::Document("lease".into()), now);
+        w.ai.project.arrived(Arrived::Document("annex".into()), now);
+        w.ai.project.arrived(Arrived::Reply("summary".into()), now);
+        if !w.sidebar.visible() {
+            w.toggle_sidebar(window, cx);
+        }
+        window.focus(&w.sidebar_controls.shared_focus, cx);
+        cx.notify();
+    })?;
+    d.capture_with("sidebar-shared-ru", json!({"viewport":[720.,480.]}))?;
+    d.change(|w, _, cx| {
+        w.ai.project.seen(Some("summary"), Some("annex"));
+        w.ai.project.seen(None, Some("lease"));
+        w.sidebar.restore_width(None);
+        cx.notify();
+    })?;
+    translated(d, "hi", "कार्यालय के किराये से संबंधित विवाद की सुनवाई के दस्तावेज़")?;
+    d.change(|w, window, cx| {
+        w.sidebar.restore(false, Some(false));
+        window.focus(&w.window.focus, cx);
+        cx.notify();
+    })?;
+    d.settle()?;
+    for key in ["tab", "down", "down", "down", "down"] {
+        d.key(key)?;
+        d.settle()?;
+    }
+    d.capture_with("sidebar-shared-rail", json!({"viewport":[720.,480.]}))?;
+    d.resize(600., 460.)?;
+    d.change(|w, window, cx| {
+        w.sidebar.restore_width(Some(200));
+        w.sidebar
+            .reveal(crate::workspace::sidebar::state::Reveal::Navigation);
+        window.focus(&w.sidebar_controls.shared_focus, cx);
+        cx.notify();
+    })?;
+    d.settle()?;
+    d.key("tab")?;
+    d.capture_with(
+        "sidebar-shared-temporary-hi",
+        json!({"viewport":[600.,460.]}),
+    )?;
+    translated(
+        d,
+        "zh-Hans",
+        "办公室租赁合同争议仲裁听证会所需的文件和补充证据",
+    )?;
+    d.change(|w, window, cx| {
+        w.sidebar.dismiss();
+        w.sidebar.restore_width(None);
+        w.toggle_focus(window, cx);
+        window.focus(&w.sidebar_controls.toggle_focus, cx);
+    })?;
+    d.capture_with("sidebar-shared-hidden", json!({"viewport":[600.,460.]}))?;
+    d.change(|w, window, cx| w.toggle_sidebar(window, cx))?;
+    d.capture_with(
+        "sidebar-shared-revealed-zh",
+        json!({"viewport":[600.,460.]}),
+    )?;
+
+    languages::select(d, "en")?;
+    d.change(|w, window, cx| {
+        crate::ui::tokens::set_interface_size(InterfaceSize::Default);
+        w.sidebar.restore(true, Some(true));
+        w.tree.set_expanded(open, false);
+        w.projects.put(original);
+        window.focus(&w.window.focus, cx);
+        cx.notify();
+    })?;
+    preview(d, false)?;
+    d.resize(WIDTH, HEIGHT)
 }

@@ -35,6 +35,7 @@ renders show the screens. Terms are in
   Selection, outside press, Escape or pinning ends the overlay.
 - The sidebar remembers width and expanded or compact choice. It folds to
   the rail, then hides for reading space. Focus hides both panels.
+- Navigation preserves AI access. Deliveries outlast sharing.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its

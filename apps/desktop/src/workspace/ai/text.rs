@@ -9,18 +9,14 @@ use std::fmt::Display;
 
 /// The indicator's label, and the Project page's AI line.
 pub(crate) const SHARED_WITH_AI_APPS: &str = "Shared with AI apps";
-/// The indicator's heading.
-pub(crate) fn shared_heading() -> String {
-    crate::i18n::t(SHARED_WITH_AI_APPS).to_uppercase()
-}
 /// The indicator's control that opens Project `name`.
 pub(crate) fn open_project(name: impl Display) -> String {
     crate::i18n::phrase("Open {name}", &[("name", &name)])
 }
 /// The indicator's and the Project page's control that ends the share.
 pub(crate) const STOP_SHARING: &str = "Stop sharing";
-/// The indicator with nothing shared.
-pub(crate) const NO_PROJECT_SHARED: &str = "No Project shared";
+/// Short button beside the Project name, under the full sharing status.
+pub(crate) const STOP: &str = "Stop";
 /// The notice when AI app `app` asked and there is no Project to share.
 pub(crate) fn asked_with_no_project(app: impl Display) -> String {
     format!("{app} asked for documents. Make a Project to share it with AI apps.")

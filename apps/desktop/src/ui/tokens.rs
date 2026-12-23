@@ -140,6 +140,8 @@ pub struct Palette {
     /// The primary button, and the text on it.
     pub primary: Hsla,
     pub on_primary: Hsla,
+    /// Continuing Project access for AI apps.
+    pub sharing: Hsla,
     /// A replaced name.
     pub replaced: Hsla,
     /// A find match, and the current one.
@@ -169,6 +171,7 @@ const LIGHT: Palette = Palette {
     selected: tint(0., 0.075),
     primary: grey(0x171717),
     on_primary: grey(0xffffff),
+    sharing: grey(0x006b66),
     replaced: grey(0x1d4ed8),
     find: Hsla {
         h: 0.09,
@@ -201,6 +204,7 @@ const DARK: Palette = Palette {
     selected: tint(1., 0.10),
     primary: grey(0xe8e8e8),
     on_primary: grey(0x171717),
+    sharing: grey(0x66ddcf),
     replaced: grey(0x93b8ff),
     find: Hsla {
         h: 0.09,
@@ -527,6 +531,7 @@ mod contrast_tests {
                 check(&format!("text on {surface}"), p.text, bg, 4.5);
                 check(&format!("secondary on {surface}"), p.secondary, bg, 4.5);
                 check(&format!("destructive on {surface}"), p.destructive, bg, 4.5);
+                check(&format!("sharing on {surface}"), p.sharing, bg, 4.5);
                 check(&format!("focus ring on {surface}"), p.focus_ring, bg, 3.);
                 for family in Family::ALL {
                     check(
@@ -636,6 +641,8 @@ mod contrast_tests {
                 ("secondary", f.secondary, 4.5),
                 ("destructive", f.destructive, 4.5),
                 ("review", f.review, 3.),
+                ("sharing mark", p.sharing, 3.),
+                ("header sharing label", p.sharing, 4.5),
                 // Headers sit on the bare ground while the sidebar is
                 // collapsed.
                 ("header", p.text, 4.5),

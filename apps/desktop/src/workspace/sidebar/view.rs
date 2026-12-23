@@ -15,7 +15,9 @@ use mdoc_store::session_store::ThemeChoice;
 /// The sidebar's controls in the window: the focus handles of its buttons,
 /// rows and menus, its scroll, and the menus open over it.
 pub(in crate::workspace) struct SidebarControls {
-    pub(super) rail: [gpui::FocusHandle; 8],
+    pub(super) rail: [gpui::FocusHandle; 10],
+    pub(in crate::workspace) shared_focus: gpui::FocusHandle,
+    pub(in crate::workspace) stop_sharing_focus: gpui::FocusHandle,
     pub(in crate::workspace) hovered: Option<usize>,
     pub(in crate::workspace) hover_reveal: Option<gpui::Task<()>>,
     pub(super) reveal_return: Option<gpui::FocusHandle>,
@@ -56,6 +58,8 @@ impl SidebarControls {
     pub(in crate::workspace) fn new(cx: &mut App) -> Self {
         Self {
             hovered: None,
+            shared_focus: cx.focus_handle().tab_stop(true),
+            stop_sharing_focus: cx.focus_handle().tab_stop(true),
             rail: std::array::from_fn(|_| cx.focus_handle()),
             hover_reveal: None,
             reveal_return: None,
@@ -89,6 +93,7 @@ impl Render for SidebarResize {
 }
 
 fn sidebar_toggle(
+    shared: Option<&str>,
     focus: &gpui::FocusHandle,
     expanded: bool,
     temporary: bool,
@@ -102,8 +107,25 @@ fn sidebar_toggle(
     } else {
         (text::EXPAND_SIDEBAR, ui::Icon::CompactSidebar)
     };
-    let label = crate::i18n::t(label);
-    ui::header_icon_untipped("sidebar-toggle", label, icon, theme, false)
+    let mut label = crate::i18n::t(label).to_owned();
+    if let Some(name) = shared {
+        label.push_str(" · ");
+        label.push_str(&crate::workspace::ai::project::view::sharing_label(name));
+    }
+    ui::header_icon_untipped("sidebar-toggle", label.clone(), icon, theme, false)
+        .when(shared.is_some(), |v| {
+            v.relative().child(
+                div()
+                    .absolute()
+                    .right_1()
+                    .bottom_1()
+                    .rounded_full()
+                    .size(px(ui::tokens::NOTICE_DOT + 2.))
+                    .border_1()
+                    .border_color(theme.sidebar_bg())
+                    .bg(theme.palette().sharing),
+            )
+        })
         .tooltip(style::tooltip(
             crate::commands::shortcuts::tip(label, &ToggleSidebar),
             theme,
@@ -148,10 +170,30 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn sidebar(
-        &self,
-        window: &Window,
+        &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The companion can end the share while either control has focus.
+        if (self.sidebar_controls.shared_focus.is_focused(window)
+            || self.sidebar_controls.stop_sharing_focus.is_focused(window))
+            && self.ai_shared().is_none()
+        {
+            window.focus(&self.sidebar_controls.toggle_focus, cx);
+        }
+        // The toggle becomes a disabled pin when the Library cannot fit.
+        // Enter the same row as F6, regardless of sharing.
+        if self.sidebar.temporary()
+            && !self.sidebar.can_pin()
+            && !self.sidebar.drag_reveal()
+            && self.sidebar_controls.toggle_focus.is_focused(window)
+        {
+            if self.sidebar.temporary_outline() {
+                window.focus(&self.outline_focus.target, cx);
+            } else {
+                self.focus_library(window, cx);
+            }
+        }
         let theme = self.window.theme.get();
         let expanded = self.sidebar.visible();
         // Settings owns the window while open (#1430): its own list, no
@@ -425,12 +467,16 @@ impl Workspace {
     // ---- Sidebar ------------------------------------------------------------
 
     fn sidebar_buttons(&self, settings: bool, cx: &mut Context<Self>) -> AnyElement {
+        let hidden =
+            !self.sidebar.visible() && !self.sidebar.compact() && !self.sidebar.temporary();
+        let shared = if hidden { self.shared_project() } else { None };
         ui::no_drag(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
                 .child(sidebar_toggle(
+                    shared.map(|p| p.name.as_str()),
                     &self.sidebar_controls.toggle_focus,
                     self.sidebar.visible(),
                     self.sidebar.temporary(),
@@ -565,8 +611,9 @@ impl Workspace {
             .pb_2()
             .pt_1()
             .flex_shrink_0()
-            .children(self.ai_indicator(cx))
             .children(card)
+            .children(self.ai_badge(cx))
+            .children(self.ai_indicator(cx))
             .child(
                 div()
                     .flex()
