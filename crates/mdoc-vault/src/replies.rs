@@ -92,7 +92,8 @@ pub fn read(names: &[NameView], votes: &Votes, text: &str, kept: &[Read]) -> Vec
 /// The places of `stored`, a saved reply's text and tokens, that `text`
 /// leaves alone: the tokens in its unchanged start and end, the latter
 /// shifted (decision 9.5). A token the edit touches, or runs into, votes
-/// afresh.
+/// afresh, over the run of `_` beside it too: `_BUYER_` typed on to
+/// `_BUYER_2_` may be another's (#2119).
 pub fn kept(stored: &str, tokens: &[NameToken], text: &str) -> Vec<Read> {
     let prefix = common(stored.char_indices(), text.char_indices());
     let room = stored.len().min(text.len()) - prefix;
@@ -112,13 +113,15 @@ pub fn kept(stored: &str, tokens: &[NameToken], text: &str) -> Vec<Read> {
     (tokens.iter())
         .filter_map(|token| {
             let range = token.start..token.end;
-            let before = (range.end < prefix
-                || (range.end == prefix && !word(text[prefix..].chars().next())))
-            .then(|| range.clone());
+            let before = (range.end <= prefix)
+                .then(|| text[range.end..].trim_start_matches('_'))
+                .filter(|rest| text.len() - rest.len() < prefix || !word(rest.chars().next()))
+                .map(|_| range.clone());
             let start = stored.len() - suffix;
-            let after = (range.start > start
-                || (range.start == start && !word(text[..shift(start)].chars().next_back())))
-            .then(|| shift(range.start)..shift(range.end));
+            let after = (range.start >= start)
+                .then(|| text[..shift(range.start)].trim_end_matches('_'))
+                .filter(|rest| rest.len() > shift(start) || !word(rest.chars().next_back()))
+                .map(|_| shift(range.start)..shift(range.end));
             Some((before.or(after)?, token.name.clone()))
         })
         .collect()

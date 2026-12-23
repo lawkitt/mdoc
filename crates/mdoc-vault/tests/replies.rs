@@ -17,6 +17,14 @@ fn id_of(vault: &Vault, owner: &Owner, alias: &str) -> String {
     vault.names(owner).unwrap().alias_holder(alias).unwrap()
 }
 
+/// A person under an alias the user gave.
+fn custom(alias: &str, originals: &[&str]) -> Person {
+    Person {
+        custom: true,
+        ..person(alias, originals)
+    }
+}
+
 fn new_document(vault: &Vault, project: Option<&str>, markdown: &str) -> String {
     let new = common::new_document(project, "Letter", markdown);
     vault.create_document(new).unwrap().id
@@ -672,6 +680,116 @@ fn an_edit_after_a_move_keeps_the_names_of_the_tokens_it_left_alone() {
     assert_eq!(edited.owner, ReplyOwner::Project(brief.id.clone()));
     // Bob, whom the Brief's table lacks, restores as no one there.
     assert_eq!(restored(&vault, &edited.id), "PERSON_1 agreed. Confirmed.");
+}
+
+/// #2119: an alias in italics written with `_`, or beside any run of `_`,
+/// restores; one a letter or digit joins over the run is part of a longer
+/// word, whose own alias is read.
+#[test]
+fn an_alias_beside_underscores_restores() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let names = [
+        person("PERSON_1", &["Kenji Tanaka"]),
+        custom("BUYER", &["Wen Bo"]),
+        custom("BUYER_2", &["Ana Cruz"]),
+    ];
+    let project = new_project(&vault, "Sale", &names);
+    let text = "PERSON_1 met BUYER and BUYER_2.";
+    let from = SharedFrom::Document(handed(&vault, &project.id, text));
+    let read = |reply: &str| {
+        let saved = vault.save_shared_reply(&from, "Reply".into(), None, reply.into());
+        restored(&vault, &saved.unwrap().id)
+    };
+    for (reply, expected) in [
+        ("_PERSON_1_ agreed.", "_Kenji Tanaka_ agreed."),
+        ("__PERSON_1__ agreed.", "__Kenji Tanaka__ agreed."),
+        ("_PERSON_1 agreed_", "_Kenji Tanaka agreed_"),
+        ("_the PERSON_1_", "_the Kenji Tanaka_"),
+        ("_PERSON_1's_ note", "_Kenji Tanaka's_ note"),
+        ("_person 1_ agreed.", "_Kenji Tanaka_ agreed."),
+        ("_PERSON_1у_", "_Kenji Tanakaу_"),
+        ("_BUYER_ agreed.", "_Wen Bo_ agreed."),
+        ("_the BUYER_ agreed.", "_the Wen Bo_ agreed."),
+        ("___BUYER_2___ and _BUYER_", "___Ana Cruz___ and _Wen Bo_"),
+    ] {
+        assert_eq!(read(reply), expected);
+    }
+    for word in [
+        "PERSON_1_x",
+        "PERSON_1_у",
+        "snake_PERSON_1",
+        "_MAX_PERSON_1_",
+        "PERSON_1__2",
+        "契約_PERSON_1_は",
+        "é_BUYER",
+        "_BUYER_x_",
+        "_BUYER__2_",
+    ] {
+        assert_eq!(read(word), word);
+    }
+}
+
+/// #2119: an edit that types a longer alias over the `_` beside one names
+/// the longer one's person, never the one it was.
+#[test]
+fn an_edit_across_underscores_reads_the_longer_alias() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let names = [
+        custom("BUYER", &["Wen Bo"]),
+        custom("BUYER_2", &["Ana Cruz"]),
+        custom("OLD_BUYER", &["Ola Berg"]),
+        custom("BUYER__X", &["Ivo Lund"]),
+    ];
+    let project = new_project(&vault, "Sale", &names);
+    let text = "BUYER met BUYER_2, OLD_BUYER and BUYER__X.";
+    let from = SharedFrom::Document(handed(&vault, &project.id, text));
+    for (was, typed, expected) in [
+        ("Ask _BUYER_.", "Ask _BUYER_2_.", "Ask _Ana Cruz_."),
+        ("Ask _BUYER_.", "Ask OLD_BUYER_.", "Ask Ola Berg_."),
+        ("Ask __BUYER__.", "Ask __BUYER__X.", "Ask __Ivo Lund."),
+        ("Ask _BUYER_", "Ask _BUYER_x", "Ask _BUYER_x"),
+        ("_BUYER_ paid.", "x_BUYER_ paid.", "x_BUYER_ paid."),
+    ] {
+        let saved = vault.save_shared_reply(&from, "Reply".into(), None, was.into());
+        let id = saved.unwrap().id;
+        let edit = mdoc_vault::ReplyChange::Edit;
+        (vault.update_shared_reply(&id, &from, "Reply".into(), typed.into(), edit)).unwrap();
+        assert_eq!(restored(&vault, &id), expected, "{was} -> {typed}");
+    }
+}
+
+/// #2119: an edit beside an alias in italics, or of a mark at one side of
+/// it, leaves its name alone: PERSON_1 stays Bob's where the document went to
+/// a Project whose PERSON_1 is Carl.
+#[test]
+fn an_edit_beside_underscores_keeps_the_name() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+    let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
+    handed(&vault, &memo.id, "PERSON_1 wrote.");
+    handed(&vault, &brief.id, "PERSON_1 met.");
+    for typed in [
+        "Then _PERSON_1 agreed.",
+        "Then PERSON_1_ agreed.",
+        "So _PERSON_1_ agreed.",
+        "Then _PERSON_1_, agreed.",
+    ] {
+        let note = new_document(&vault, Some(&memo.id), "Notes.");
+        let from = SharedFrom::Document(note.clone());
+        let text = "Then _PERSON_1_ agreed.";
+        let saved = vault.save_shared_reply(&from, "Reply".into(), None, text.into());
+        let id = saved.unwrap().id;
+        assert_eq!(restored(&vault, &id), "Then _Bob Hart_ agreed.");
+        let moved = vault.move_document(&note, Some(&brief.id), &[]);
+        moved.unwrap().done().unwrap();
+        let edit = mdoc_vault::ReplyChange::Edit;
+        let edited = vault.update_shared_reply(&id, &from, "Reply".into(), typed.into(), edit);
+        // Bob, whom the Brief lacks, restores as no one there.
+        assert_eq!(restored(&vault, &edited.unwrap().id), typed);
+    }
 }
 
 /// A reply a Project owns stays there: once its document has left that
