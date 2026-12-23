@@ -535,3 +535,54 @@ fn a_surname_kept_during_another_answer_is_asked_about_again() {
         assert_eq!(asked(&letters, "A").len(), 1, "{answer}");
     }
 }
+
+/// Two Daniels, each with someone's surname: an answer about one leaves the
+/// other a question, and neither is written with an alias for each half.
+#[test]
+fn an_answer_leaves_another_person_of_the_same_first_name_open() {
+    let en = (
+        "Maya Bennett signed. Anna Hart agreed. I met Daniel Bennett and Daniel Hart.",
+        ["Bennett", "Hart"],
+    );
+    let ru = (
+        "Мария Петрова подписала. Анна Белова согласилась. Это Даниил Петров и Даниил Белов.",
+        ["Петров", "Белов"],
+    );
+    for (text, surnames) in [en, ru] {
+        let people: Vec<_> = text
+            .split(". ")
+            .take(2)
+            .map(|s| s.rsplit_once(' ').unwrap().0)
+            .collect();
+        let first = text.split(' ').rev().nth(1).unwrap();
+        for (asks, other) in [(0, 1), (1, 0)] {
+            for answer in ["answer-same", "answer-other"] {
+                let case = format!("{answer} {}", surnames[asks]);
+                let mut letters = Letters::new();
+                letters.write("A", text);
+                letters
+                    .play("A", &format!("scan {}", people.join("|")))
+                    .unwrap();
+                letters.play("A", &format!("{case}#0")).unwrap();
+                letters.play("A", "reopen").unwrap();
+                letters.play("A", "all").unwrap();
+                let view = letters.open["A"].snapshot().unwrap();
+                let left = format!("{first} {}", surnames[other]);
+                assert!(view.text.contains(&left), "{case}: {}", view.text);
+                assert!(
+                    asked(&letters, "A").iter().all(|(name, _)| *name == left),
+                    "{case}"
+                );
+                let half = view.mentions.iter().find(|m| m.doubt.is_some()).unwrap().id;
+                let answer = ReviewAction::AnswerDoubt {
+                    mention: half,
+                    same: false,
+                };
+                letters.open["A"].review(answer).unwrap();
+                let (sent, reply) = sent(&mut letters, "A");
+                assert!(!sent.contains(first), "{case}: {sent}");
+                assert!(reply.contains(&left), "{case}: {reply}");
+            }
+        }
+    }
+}

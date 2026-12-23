@@ -15,7 +15,10 @@ use super::{
     Category, Review, Variant,
     propagation::{People, name_around, parse_form},
 };
-use std::{collections::HashSet, ops::Range};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 /// A pending mention that may be a known person or someone else.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,12 +104,21 @@ impl Review {
             .chain(self.tracking.exclusions.iter().map(|e| e.range.clone()))
             .collect();
         covered.sort_by_key(|r| (r.start, r.end));
+        let whose: HashMap<(usize, usize), u64> = (lone.iter())
+            .filter_map(|c| {
+                let identity = self.occurrence_identity(c.variant, &c.range)?;
+                Some(((c.range.start, c.range.end), identity))
+            })
+            .collect();
         lone.into_iter()
             .filter_map(|c| {
                 let identity = (self.occurrence_identity(c.variant, &c.range))
                     .filter(|id| form(c.variant) || known.contains(id))?;
                 let known = !form(c.variant);
-                let name = name_around(&self.source, &people, &covered, &c.range, known)?;
+                let anothers = |word: &Range<usize>| {
+                    (whose.get(&(word.start, word.end))).is_some_and(|other| *other != identity)
+                };
+                let name = name_around(&self.source, &people, &covered, &c.range, known, anothers)?;
                 Some(UncertainMention {
                     range: c.range.clone(),
                     variant: c.variant,

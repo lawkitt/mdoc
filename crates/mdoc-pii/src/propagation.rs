@@ -1865,12 +1865,15 @@ fn find_forms_with(
 /// brought" are no names), and the two do not start a sentence. Nobody
 /// known is called by the two words. `known`: the lone name itself must be
 /// a form of someone in `people`; one found as such may outlive them.
+/// `anothers`: whether a word is proposed only as a form of somebody else:
+/// "Daniel" of a Daniel Smith beside "Bennett" of Maya is nobody's name.
 pub(crate) fn name_around(
     source: &str,
     people: &People,
     covered: &[Range<usize>],
     range: &Range<usize>,
     known: bool,
+    anothers: impl Fn(&Range<usize>) -> bool,
 ) -> Option<Range<usize>> {
     let form = parse_form(source.get(range.clone())?)?;
     let lone = matches!(form, Form::Word { titled: false, .. });
@@ -1890,8 +1893,9 @@ pub(crate) fn name_around(
             && !is_particle(&text)
             && !common_word(&lower)
             && !patronymic_like(&lower)
-            && !intersects(covered, word)
-            && !parse_form(&text).is_some_and(|f| people.candidates(&f).proposed)
+            && (anothers(word)
+                || !intersects(covered, word)
+                    && !parse_form(&text).is_some_and(|f| people.candidates(&f).proposed))
             && !TOKEN.find_iter(source).any(|t| t.as_str() == lower)
     };
     let previous = (TOKEN.find_iter(before).last())
