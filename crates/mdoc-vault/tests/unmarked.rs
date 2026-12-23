@@ -84,14 +84,16 @@ fn a_wording_replaced_in_part_is_not_marked() {
     // Leeds forgotten since keeps no wording, yet the rest of "12 Harbour
     // Street, Leeds" still stands written out: it blocks (walk seed
     // 600289 on #2014).
-    let letter = mark(
-        &format!("Dee paid 12 Harbour Street, {leeds_alias} today."),
-        &leeds_alias,
-        &leeds,
-    );
+    let letters = [
+        format!("Dee paid 12 Harbour Street, {leeds_alias} today."),
+        format!("住所12 Harbour Street, {leeds_alias}に移転。"),
+    ]
+    .map(|text| mark(&text, &leeds_alias, &leeds));
     door.forget(&leeds.name).unwrap();
-    assert!(!vault.readiness(&letter).unwrap().is_ready());
-    assert!(vault.text_for_ai(&letter).is_err());
+    for letter in letters {
+        assert!(!vault.readiness(&letter).unwrap().is_ready());
+        assert!(vault.text_for_ai(&letter).is_err());
+    }
 }
 
 /// A wording hidden in part blocks in capitals, across two of its
@@ -152,6 +154,7 @@ fn a_wording_hidden_in_part_blocks_however_it_is_written() {
     let (l, n, l1) = (alias(0, &leeds), alias(1, &number), alias(1, &leeds_too));
     for (at, text, marks) in [
         (0, format!("Dee met 12 HARBOUR STREET, {l}."), vec![&leeds]),
+        (0, format!("住所12 Harbour Street, {l}。"), vec![&leeds]),
         (
             1,
             format!("Dee met {n} Harbour Street, {l1}."),

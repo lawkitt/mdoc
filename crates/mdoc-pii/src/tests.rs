@@ -1677,6 +1677,17 @@ fn containment_suggests_only_name_identities() {
         .add_manual(source, start..start + "Alice".len(), Category::Person)
         .unwrap();
     assert!(review.suggestions(alice).is_empty());
+
+    // A name inside a longer one, right beside another script's letters.
+    let source = "株式会社Elm signed. Elm agreed.";
+    let mut review = Review::default();
+    let [long, short] = ["株式会社Elm", "Elm agreed"].map(|text| {
+        let start = source.find(text).unwrap();
+        let end = start + text.trim_end_matches(" agreed").len();
+        (review.add_manual(source, start..end, Category::Organization)).unwrap()
+    });
+    let long = review.variant_identity(long).unwrap();
+    assert_eq!(review.suggestions(short), [long]);
 }
 
 fn ingest_names(source: &str, names: &[&str]) -> Review {
@@ -2829,14 +2840,18 @@ fn soft_stems_and_patronymic_shaped_surnames_read_back() {
 /// #398: a known full name repeated in lower case joins it.
 #[test]
 fn a_lowercase_repeat_of_a_full_name_joins_it() {
-    let source = "I, Iara Veldune, appoint Corvin Ashmere. Signed electronically: iara veldune.";
-    let review = ingest_names(source, &["Iara Veldune", "Corvin Ashmere"]);
-    let full = review.variant_identity(proposed(&review, "Iara Veldune").id);
-    let repeat = proposed(&review, "iara veldune");
-    assert_eq!(repeat.mentions.len(), 1);
-    assert_eq!(review.variant_identity(repeat.id), full);
-    assert_eq!(repeat.recognizer(), Some(Recognizer::Propagation));
-    assert_eq!(review.active_identities().len(), 2);
+    for source in [
+        "I, Iara Veldune, appoint Corvin Ashmere. Signed electronically: iara veldune.",
+        "I, Iara Veldune, appoint Corvin Ashmere. 署名iara velduneは同意した。",
+    ] {
+        let review = ingest_names(source, &["Iara Veldune", "Corvin Ashmere"]);
+        let full = review.variant_identity(proposed(&review, "Iara Veldune").id);
+        let repeat = proposed(&review, "iara veldune");
+        assert_eq!(repeat.mentions.len(), 1);
+        assert_eq!(review.variant_identity(repeat.id), full);
+        assert_eq!(repeat.recognizer(), Some(Recognizer::Propagation));
+        assert_eq!(review.active_identities().len(), 2);
+    }
 }
 
 /// Review of #422: a repeat joins the name's identity after a merge, and a

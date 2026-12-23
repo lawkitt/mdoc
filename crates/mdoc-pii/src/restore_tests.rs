@@ -893,6 +893,8 @@ fn a_restored_marked_wording_is_pseudonymized_again() {
         urls.pseudonymize("see https://x.invalid/files/page now").1,
         0
     );
+    let beside = "_詳細はhttps://x.invalid/files/page_。";
+    assert_eq!(urls.pseudonymize(beside).0, "_詳細はURL_1。");
 }
 
 /// #495: a surname's alias stands glued to a machine-readable zone's head
@@ -909,6 +911,7 @@ fn an_alias_after_a_machine_readable_zones_head_restores() {
         apply(&map, "  P\\<NORPERSON_1\\<\\<"),
         "  P\\<NORAnna Petrova\\<\\<"
     );
+    assert_eq!(apply(&map, "P<RUSSeller<<"), "P<RUSContoso GmbH<<");
     for text in [
         "XP<RUSPERSON_1<<",
         "PARTYPERSON_1 signs.",
@@ -1467,6 +1470,10 @@ fn a_known_name_ends_where_another_script_starts() {
     ] {
         assert_eq!(known(name, text), 0, "{text}");
     }
+    // A short name in a title, a whole word there too.
+    let map = RestoreMap::from_names(vec![identity("PERSON_1", Category::Person, &["Lee"])]);
+    assert_eq!(map.mask_title("契約Leeと"), "契約PERSON_1と");
+    assert_eq!(map.mask_title("Leeds"), "Leeds");
 }
 
 /// #2082: a name put back is found only where a known wording covers all of
