@@ -62,6 +62,36 @@ fn the_welcome_leads_to_the_samples_restored_reply(cx: &mut TestAppContext) {
     assert!(vault.replies().is_empty());
 }
 
+/// #2130: Review again and Replace must leave Bennett's highlight on
+/// her name, even with the claim number already replaced above it.
+#[gpui::test]
+fn replacing_again_in_the_sample_highlights_the_right_name(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), root.path());
+    tabs.update(cx, |tabs, cx| tabs.run_sample(cx));
+    click_toolbar(cx, "home-try-sample");
+    let view = active(&tabs, cx);
+    let bennett = |view: &DocumentView| {
+        let review = view.pii.review();
+        let place = review
+            .applied()
+            .iter()
+            .find(|a| review.applied_wording(a).as_ref() == "Ms Maya Bennett")
+            .unwrap();
+        crate::review::APPLIED_ID | place.id
+    };
+    view.update_in(cx, |view, window, cx| {
+        view.middle_click_mention(bennett(view), gpui::Modifiers::none(), false, window, cx);
+        assert!(view.editor.read(cx).text().contains("Ms Maya Bennett"));
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    view.read_with(cx, |view, cx| {
+        let editor = view.editor.read(cx);
+        let highlight = editor.annotation(bennett(view)).unwrap();
+        assert_eq!(&editor.text()[highlight.range.clone()], "PERSON_1");
+    });
+}
+
 /// A document of the user's in the sample's Project makes it theirs:
 /// Remove sample no longer takes it, unasked, with the sample (review of
 /// #1925, finding 1).

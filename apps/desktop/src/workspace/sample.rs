@@ -202,14 +202,15 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
     }
     // The text with each name's alias in its place, and where each went.
     let mut text = String::with_capacity(AGREEMENT.len());
-    let mut applied = Vec::new();
+    let mut review = SavedReview::default();
     let mut from = 0;
-    for (next, (start, end, name, wording)) in occurrences(AGREEMENT).into_iter().enumerate() {
+    for (start, end, name, wording) in occurrences(AGREEMENT) {
         text.push_str(&AGREEMENT[from..start]);
         let alias = &made[name].1;
-        applied.push(SavedApplied {
+        review.provenance_id += 1;
+        review.applied.push(SavedApplied {
             form_of: None,
-            id: next as u64 + 1,
+            id: review.provenance_id,
             range: text.len()..text.len() + alias.len(),
             name: made[name].0[wording].clone(),
         });
@@ -217,7 +218,6 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
         from = end;
     }
     text.push_str(&AGREEMENT[from..]);
-    let next_id = applied.len() as u64 + 1;
     let document = vault
         .create_document(NewDocument {
             project: Some(project.id.clone()),
@@ -229,11 +229,7 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
         .map_err(|e| error(&e))?;
     vault
         .update_document(&document.id, |stored| {
-            stored.review = Some(SavedReview {
-                applied,
-                next_id,
-                ..SavedReview::default()
-            });
+            stored.review = Some(review);
             // Its names are all found and replaced: ready to copy for AI
             // with no model (review of #1925, finding 2).
             stored.scanned = true;
