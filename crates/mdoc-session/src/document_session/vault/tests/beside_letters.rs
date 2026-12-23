@@ -176,3 +176,23 @@ fn a_name_with_a_note_mark_comes_back() {
         assert_eq!(answered(&vault, &id, &left), text);
     }
 }
+
+/// Two names with nothing between them, as a company and its director in
+/// Japanese, both come back.
+#[test]
+fn names_side_by_side_come_back() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let names = ["株式会社エルム", "田中太郎"];
+    let known = "株式会社エルム、田中太郎。";
+    super::saved(&vault, Some(&project), known, &names, "People");
+    let text = "株式会社エルム田中太郎は署名した。";
+    let session = session(text, "Letter");
+    session.join_project(vault.clone(), project).unwrap();
+    session.add_candidates(Vec::new()).unwrap();
+    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    let left = "PERSON_1PERSON_2は署名した。";
+    assert!(sent(&vault, &id).ends_with(left));
+    assert_eq!(answered(&vault, &id, left), text);
+}

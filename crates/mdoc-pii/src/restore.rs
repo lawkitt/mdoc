@@ -1472,10 +1472,32 @@ fn joins_custom(c: char) -> bool {
     !c.is_ascii() && c.is_alphabetic() && scripts.is_match(c.encode_utf8(&mut [0; 4]))
 }
 /// Whether an alias may end at `at`: one mdoc numbered before a raised digit
-/// too, a note's mark and no part of its number ("PERSON_1²", #2082).
+/// too, a note's mark and no part of its number ("PERSON_1²"), and before
+/// the next such alias, itself whole ("ORG_1PERSON_1", #2082).
 fn alias_end(text: &str, at: usize, numbered: bool) -> bool {
-    !(text[at..].chars().next())
-        .is_some_and(|c| continues_alias(c) && !(numbered && view::note_marker(c)))
+    let mut after = &text[at..];
+    // Far more than stand side by side: a text of nothing else stays quick.
+    for _ in 0..16 {
+        let next = after.chars().next();
+        if !next.is_some_and(continues_alias) || numbered && next.is_some_and(view::note_marker) {
+            return true;
+        }
+        match numbered_start(after).filter(|_| numbered) {
+            Some(end) => after = &after[end..],
+            None => return false,
+        }
+    }
+    true
+}
+/// Where the token and number `text` starts with end, as a numbered alias
+/// is written; `None` where it starts with none.
+fn numbered_start(text: &str) -> Option<usize> {
+    let number = (Category::ALL.iter())
+        .find_map(|category| text.strip_prefix(category.token())?.strip_prefix('_'))?;
+    let digits = number.bytes().take_while(u8::is_ascii_digit).count();
+    (1..=9)
+        .contains(&digits)
+        .then_some(text.len() - number.len() + digits)
 }
 /// Whether the alias written at `range` stands there as one, no part of a
 /// longer word.
