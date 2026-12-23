@@ -7,11 +7,12 @@
 //! identity for its range. Pending, it still counts in
 //! [`Review::remaining`], so the document still needs attention. The
 //! question is read from the text and that proposal alone, so nothing done
-//! to the known person ends it (#2083). The text can: [`name_around`] sees
-//! no other name at a sentence start, for one (#1891).
+//! to the known person ends it (#2083), but for some changes once another
+//! letter made them an organization (#2090). The text can: [`name_around`]
+//! sees no other name at a sentence start, for one (#1891).
 
 use super::{
-    Category, Recognizer, Review, Variant,
+    Category, Review, Variant,
     propagation::{People, name_around, parse_form},
 };
 use std::{collections::HashSet, ops::Range};
@@ -36,20 +37,15 @@ impl Review {
     /// they stand in, in source order. A mark by hand, a pinned identity, or
     /// a name proposed for the whole wording settles one. A form that
     /// propagation or a Project proposes is in doubt alike, and stays so
-    /// whatever becomes of the name it was found for (#2083): of another
-    /// category, taken off as Not a name, reworded, deleted from the text or
-    /// forgotten.
+    /// after a change to the name it was found for (#2083), if that is still
+    /// a person's or holds the full name the word is a form of (#2090).
     pub fn uncertain_mentions(&self) -> Vec<UncertainMention> {
         // Proposed for a name mdoc knows: neither a scan's own find nor the
         // user's. A Project's firm or town is no person's form, whatever
         // word stands beside it ("Leeds Station").
         let known_form = |v: &Variant| {
-            v.managed
-                || !v.detected
-                    && v.priority == 0
-                    && (v.category == Category::Person
-                        || v.recognizer == Some(Recognizer::Propagation)
-                        || self.form_of_its_name(v))
+            let person = || v.category == Category::Person || self.form_of_its_name(v);
+            v.managed || !v.detected && v.priority == 0 && person()
         };
         let form = |id: u64| self.variant(id).is_some_and(known_form);
         let lone: Vec<_> = (self.candidates().iter())

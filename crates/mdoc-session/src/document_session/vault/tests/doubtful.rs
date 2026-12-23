@@ -124,7 +124,7 @@ fn sent(letters: &mut Letters, letter: &str) -> (String, String) {
     (text, reply.unwrap().text)
 }
 
-/// #2083, #2090: whatever becomes of Maya, here or from another letter, the
+/// #2083, #2090: after a change to Maya, here or from another letter, the
 /// question stays, Replace all leaves "Daniel Bennett" as written, and both
 /// answers take his whole name. His own alias restores his own name, and so
 /// does hers once she is no one here to be the same as.
@@ -487,4 +487,28 @@ fn a_new_letter_asks_about_a_person_made_an_organization() {
             "Maya Bennett came. Her husband, Daniel Bennett, objected."
         );
     }
+}
+
+/// A word her name took by Fix the words is no form of "Maya Bennett": once
+/// she is an organization, nobody asks about a "Zorg Board".
+#[test]
+fn no_question_asks_about_another_word_of_an_organization() {
+    let mut letters = Letters::new();
+    letters.write("A", "Maya Bennett signed. Bennett Zorg agreed.");
+    let steps = [
+        "scan Maya Bennett",
+        "fix Bennett|Bennett Zorg",
+        "fix Bennett Zorg|Zorg",
+        "org Maya Bennett",
+        "all",
+    ];
+    for step in steps {
+        letters.play("A", step).unwrap();
+    }
+    letters.write("B", "Then the Zorg Board met.");
+    letters.play("B", "all").unwrap();
+    assert_eq!(
+        letters.open["B"].snapshot().unwrap().text,
+        "Then the ORG_1 Board met."
+    );
 }
