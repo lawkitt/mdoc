@@ -295,7 +295,7 @@ fn unformatted(text: &str) -> Option<String> {
         return None;
     }
     let joined = unquoted(text);
-    Structure::new(&joined).unformatted(joined != text)
+    Structure::new(joined.as_ref()).unformatted(joined != text)
 }
 
 /// Adds `text` to `words` as Markdown reads it: an escaped mark is the mark,

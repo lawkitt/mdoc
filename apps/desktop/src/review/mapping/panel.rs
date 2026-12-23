@@ -150,11 +150,11 @@ impl DocumentView {
                 None => row.kept += 1,
             }
         };
-        let text = self.editor.read(cx).text();
         let asked = review.uncertain_mentions();
-        let only_asked = mdoc_session::review::only_asked_of(&asked, review, text);
+        let only_asked =
+            mdoc_session::review::only_asked_of(&asked, review, self.editor.read(cx).text());
         let uncertain: HashMap<Range<usize>, Arc<str>> = (asked.into_iter())
-            .map(|m| (m.range, text.get(m.name).unwrap_or_default().into()))
+            .map(|m| (m.range, m.words.into()))
             .collect();
         for c in review.candidates() {
             if let (Some(id), Some(group)) = (

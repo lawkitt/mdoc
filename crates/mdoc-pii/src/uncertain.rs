@@ -13,11 +13,12 @@
 
 use super::{
     Category, Review, Variant,
-    propagation::{People, name_around, parse_form},
+    propagation::{Around, People, TextRead, name_around, parse_form},
 };
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
+    sync::{Arc, Mutex},
 };
 
 /// A pending mention that may be a known person or someone else.
@@ -29,13 +30,57 @@ pub struct UncertainMention {
     pub variant: u64,
     /// The known person it joins by its wording: Maya Bennett's identity.
     pub identity: u64,
-    /// The other full name it stands in: "Daniel Bennett".
+    /// The other full name it stands in, as written: "Daniel **Bennett**".
     pub name: Range<usize>,
+    /// That name's words: "Daniel Bennett".
+    pub words: String,
     /// The sentence it stands in, to show for the decision.
     pub sentence: Range<usize>,
 }
 
+/// The text as it was last read for its questions, which a frame of the
+/// desktop asks for up to seven times. It holds the text it read and is
+/// used for that text alone, so no edit, Undo or change from elsewhere has
+/// to drop it. A copy of the review reads its own.
+#[derive(Default)]
+pub(crate) struct Kept(Mutex<Option<(Arc<str>, TextRead)>>);
+
+impl Kept {
+    fn read<R>(&self, source: &Arc<str>, ask: impl FnOnce(&TextRead) -> R) -> R {
+        let mut kept = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // The same text is told by its pointer; another is compared.
+        let (_, read) = match kept.take().filter(|(text, _)| text == source) {
+            Some(same) => kept.insert(same),
+            None => kept.insert((source.clone(), TextRead::of(source))),
+        };
+        ask(read)
+    }
+}
+
+impl Clone for Kept {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 impl Review {
+    /// How much longer than its text `range` was before the names in it were
+    /// replaced, by the words the table has for them, as a letter opened
+    /// again reads them; none with a forgotten one, whose words are gone.
+    pub(crate) fn written_longer(&self, range: &Range<usize>) -> Option<isize> {
+        let first = (self.applied()).partition_point(|a| a.range.end <= range.start);
+        (self.applied()[first..].iter())
+            .take_while(|a| a.range.start < range.end)
+            .map(|a| {
+                let shown = self.source.get(a.range.clone())?;
+                let written = self.split_wording(a).ok()?;
+                Some(written.chars().count() as isize - shown.chars().count() as isize)
+            })
+            .sum()
+    }
     /// Pending mentions that may be a known person or the other full name
     /// they stand in, in source order. A mark by hand, a pinned identity, or
     /// a name proposed for the whole wording settles one. A form that
@@ -94,6 +139,14 @@ impl Review {
                 (person && wording.contains(char::is_whitespace)).then(|| (id, wording.clone()))
             }),
         );
+        // Another spelling of a mark taken back makes nobody known: the mark
+        // undone on "Daniel **Bennett**" leaves "Daniel Bennett" proposed,
+        // which would settle the first place unasked (#1891).
+        let undone: HashSet<&str> = (self.variants().iter())
+            .filter(|v| self.spells_cancelled_mark(v.id))
+            .map(|v| v.original.as_ref())
+            .collect();
+        names.retain(|(_, wording)| !undone.contains(wording.as_ref()));
         for (id, _) in &mut names {
             *id = self.shown_as(*id);
         }
@@ -111,24 +164,33 @@ impl Review {
                 Some(((c.range.start, c.range.end), identity))
             })
             .collect();
-        lone.into_iter()
-            .filter_map(|c| {
-                let identity = (self.occurrence_identity(c.variant, &c.range))
-                    .filter(|id| form(c.variant) || known.contains(id))?;
-                let known = !form(c.variant);
-                let anothers = |word: &Range<usize>| {
-                    (whose.get(&(word.start, word.end))).is_some_and(|other| *other != identity)
-                };
-                let name = name_around(&self.source, &people, &covered, &c.range, known, anothers)?;
-                Some(UncertainMention {
-                    range: c.range.clone(),
-                    variant: c.variant,
-                    identity,
-                    sentence: sentence(&self.source, &name),
-                    name,
+        self.kept.read(&self.source, |read| {
+            let around = Around {
+                review: self,
+                read,
+                people,
+                covered,
+            };
+            lone.into_iter()
+                .filter_map(|c| {
+                    let identity = (self.occurrence_identity(c.variant, &c.range))
+                        .filter(|id| form(c.variant) || known.contains(id))?;
+                    let known = !form(c.variant);
+                    let anothers = |word: &Range<usize>| {
+                        (whose.get(&(word.start, word.end))).is_some_and(|other| *other != identity)
+                    };
+                    let (name, words) = name_around(&around, &c.range, known, anothers)?;
+                    Some(UncertainMention {
+                        range: c.range.clone(),
+                        variant: c.variant,
+                        identity,
+                        sentence: sentence(&self.source, &name),
+                        name,
+                        words,
+                    })
                 })
-            })
-            .collect()
+                .collect()
+        })
     }
     /// Whether `variant` is a form of a full name its own name holds: a
     /// person's, whatever category another letter gave them.
@@ -144,9 +206,7 @@ impl Review {
     /// names, each counted once however often it appears.
     pub fn uncertain_people(&self) -> usize {
         let mentions = self.uncertain_mentions();
-        let names: HashSet<&str> = (mentions.iter())
-            .filter_map(|m| self.source.get(m.name.clone()))
-            .collect();
+        let names: HashSet<&str> = mentions.iter().map(|m| m.words.as_str()).collect();
         names.len()
     }
     /// Settle `mention` apart: its full name is marked as a name of its

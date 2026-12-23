@@ -1302,3 +1302,483 @@ fn an_undo_joins_a_surname_one_person_has() {
         }
     }
 }
+
+/// #1891: another person's name in part bold or over two lines is asked
+/// about like one on a line: Replace all lets no half of it out, the question
+/// shows its words alone, and an answer takes it whole, leaving no mark
+/// behind. His own alias restores his own name.
+#[test]
+fn a_name_split_by_bold_or_a_line_break_is_asked_about_whole() {
+    let en = (
+        "Maya Bennett",
+        "Daniel Bennett",
+        "She wrote to the landlord about the lease and her husband, ",
+        " objected.",
+    );
+    let ru = (
+        "Марина Коваленко",
+        "Даниил Коваленко",
+        "Она написала арендодателю о договоре аренды, а её муж, ",
+        " возразил.",
+    );
+    for (known, other, before, after) in [en, ru] {
+        let (first, last) = other.split_once(' ').unwrap();
+        for (written, hidden) in [
+            (format!("{first} **{last}**"), "ALIAS"),
+            (format!("**{first}** {last}"), "ALIAS"),
+            (format!("**{first}** **{last}**"), "**ALIAS**"),
+            (format!("{first}\n{last}"), "ALIAS"),
+            (format!("\n{first} {last}"), "\nALIAS"),
+            (format!("{first}\n> {last}"), "ALIAS"),
+        ] {
+            let quote = if written.contains('>') { "> " } else { "" };
+            let line = |name: &str| format!("{quote}{before}{name}{after}");
+            let written = line(&written);
+            let text = format!("{known} came.\n\n{written}");
+            for answer in ["answer-same", "answer-other"] {
+                let case = format!("{written:?}, {answer}");
+                let mut letters = Letters::new();
+                letters.write("A", &text);
+                letters.play("A", &format!("scan {known}")).unwrap();
+                letters.play("A", "all").unwrap();
+                let view = letters.open["A"].snapshot().unwrap();
+                assert_eq!(view.text, format!("PERSON_1 came.\n\n{written}"), "{case}");
+                assert_ne!(view.phase, crate::DocumentPhase::Ready, "{case}");
+                let question = [(other.to_string(), known.to_string())];
+                assert_eq!(asked(&letters, "A"), question, "{case}");
+                letters.play("A", &format!("{answer} {last}")).unwrap();
+                letters.play("A", "reopen").unwrap();
+                let (sent, reply) = sent(&mut letters, "A");
+                let alias = ["PERSON_1", "PERSON_2"][usize::from(answer == "answer-other")];
+                let hidden = line(&hidden.replace("ALIAS", alias));
+                assert_eq!(sent, format!("PERSON_1 came.\n\n{hidden}"), "{case}");
+                if answer == "answer-other" {
+                    // A line break in his name restores as one: a space.
+                    let read = reply.replace(char::is_whitespace, " ");
+                    assert!(read.contains(other), "{case}: {reply}");
+                }
+            }
+        }
+    }
+}
+
+/// #1891: a formatted word before a name takes no name's place in the
+/// question, which would send the surname; and where it stands before a
+/// first name alone, or no alias could take it with the name, nothing is
+/// asked that no answer ends.
+#[test]
+fn a_formatted_word_before_a_name_is_no_part_of_it() {
+    for before in [
+        "Today the **Tenant**",
+        "Today the *Buyer*",
+        "Today the <b>Judge</b>",
+        "Today the **Property Manager**",
+        "Agreed in the [Lease Agreement](https://x.invalid/a)",
+        "Сегодня **Арендатор**",
+    ] {
+        let (known, first, other) = match before.starts_with('С') {
+            true => ("Марина Коваленко", "Марина", "Марина Ким"),
+            false => ("Maya Bennett", "Maya", "Maya Cole"),
+        };
+        let mut letters = Letters::new();
+        let text = |known: &str, first: &str, other: &str| {
+            format!("{known} came. {before} {first} left. {before} {other} agreed.")
+        };
+        letters.write("A", &text(known, first, other));
+        letters.play("A", &format!("scan {known}")).unwrap();
+        let question = [(other.to_string(), known.to_string())];
+        assert_eq!(asked(&letters, "A"), question, "{before}");
+        let session = &letters.open["A"];
+        let view = session.snapshot().unwrap();
+        let mention = (view.mentions.iter().find(|m| m.doubt.is_some()))
+            .unwrap()
+            .id;
+        let same = false;
+        session
+            .review(ReviewAction::AnswerDoubt { mention, same })
+            .unwrap();
+        let (sent, _) = sent(&mut letters, "A");
+        assert_eq!(sent, text("PERSON_1", "PERSON_1", "PERSON_2"), "{before}");
+    }
+}
+
+/// #1891: a letter waits for no question that no answer ends, or that is
+/// about no name: the word after a surname.
+#[test]
+fn formatting_beside_a_name_holds_no_letter_up() {
+    for (line, ready) in [
+        (
+            "Today the **Property Manager** Bennett left.",
+            "Today the **Property Manager** PERSON_1 left.",
+        ),
+        (
+            "See the [Lease Agreement](https://x.invalid/a) Bennett sent.",
+            "See the [Lease Agreement](https://x.invalid/a) PERSON_1 sent.",
+        ),
+        (
+            "He met [Daniel](https://x.invalid \"Ann Lee\") Bennett.",
+            "He met [Daniel](https://x.invalid \"PERSON_2\") PERSON_1.",
+        ),
+        (
+            "He asked **Bennett** Tuesday about it.",
+            "He asked **PERSON_1** Tuesday about it.",
+        ),
+    ] {
+        let mut letters = Letters::new();
+        letters.write("A", &format!("Maya Bennett and Ann Lee came. {line}"));
+        letters.play("A", "scan Maya Bennett|Ann Lee").unwrap();
+        letters.play("A", "all").unwrap();
+        let view = letters.open["A"].snapshot().unwrap();
+        let ready = format!("PERSON_1 and PERSON_2 came. {ready}");
+        assert_eq!((view.text, asked(&letters, "A")), (ready, Vec::new()));
+        assert_eq!(view.phase, crate::DocumentPhase::Ready, "{line}");
+    }
+}
+
+/// #1891: what formatting parts from a name is none of its letters.
+#[test]
+fn a_letter_glued_to_a_name_is_no_part_of_it() {
+    for (written, name, mention, hidden) in [
+        ("Maya Cole[a]", "Maya Cole", "Maya", "PERSON_2[a]"),
+        ("Maya Cole[sic]", "Maya Cole", "Maya", "PERSON_2[sic]"),
+        ("Maya Cole*s*", "Maya Cole", "Maya", "PERSON_2*s*"),
+        ("**Maya** Cole[a]", "Maya Cole", "Maya", "PERSON_2[a]"),
+        (
+            "[a]Daniel **Bennett**",
+            "Daniel Bennett",
+            "Bennett",
+            "[a]PERSON_2",
+        ),
+    ] {
+        let mut letters = Letters::new();
+        let text = |known: &str, name: &str| format!("{known} came. Today we met {name} there.");
+        letters.write("A", &text("Maya Bennett", written));
+        letters.play("A", "scan Maya Bennett").unwrap();
+        let question = [(name.to_string(), "Maya Bennett".to_string())];
+        assert_eq!(asked(&letters, "A"), question, "{written}");
+        letters
+            .play("A", &format!("answer-other {mention}"))
+            .unwrap();
+        assert_eq!(sent(&mut letters, "A").0, text("PERSON_1", hidden));
+    }
+}
+
+/// #1891: words of two paragraphs, list items or cells are no name, nor is
+/// a surname with the next line's label; in a wrapped line the next word is.
+#[test]
+fn no_question_joins_words_of_two_blocks() {
+    for gap in ["\n\n", "\n- ", " | ", "\n\n**", "\n# "] {
+        let mut letters = Letters::new();
+        letters.write(
+            "A",
+            &format!("Maya Bennett came. We saw Daniel{gap}Bennett objected."),
+        );
+        letters.play("A", "scan Maya Bennett").unwrap();
+        assert!(asked(&letters, "A").is_empty(), "{gap:?}");
+    }
+    // 50 characters and 49, as an AI reads them.
+    let wrapped = "He wrote to the landlord about the lease, and Maya\nCole answered.";
+    let upper = "He wrote to the landlord about the lease, and then\nDaniel Bennett answered.";
+    let short = "He wrote to the landlord about the lease and Maya\nCole answered.";
+    let link = "See [the lease](https://x.invalid/a/long/address/of/one) of Maya\nCole House";
+    for (lines, question) in [
+        ("Tenant: Bennett\nLandlord: Lee", None),
+        ("Tenant: Bennett<br>Landlord: Lee", None),
+        ("With Kind Regards\nMaya", None),
+        ("Send it to Harbour House<br>Bennett", None),
+        ("С Уважением\nПетрова", None),
+        (link, None),
+        (short, None),
+        (wrapped, Some("Maya Cole")),
+        // An alias would take one mark of the two.
+        ("We saw ==her Daniel== Bennett there.", None),
+        // A line starts with a word of its own, unless the one above was
+        // wrapped.
+        ("Call notes, Monday\nContact Bennett about it.", None),
+        ("Best regards\n**Manager** Bennett", None),
+        (upper, Some("Daniel Bennett")),
+        // A word the letter writes in lower case too is no first name.
+        ("He said Tomorrow Bennett leaves, and tomorrow came.", None),
+        // Quotes written as `&quot;` start no sentence.
+        ("&quot;Daniel Bennett&quot; left.", Some("Daniel Bennett")),
+    ] {
+        let mut letters = Letters::new();
+        let known = ["Maya Bennett", "Марина Петрова"][usize::from(lines.contains("Петрова"))];
+        letters.write("A", &format!("{known} came.\n\n{lines}"));
+        letters.play("A", &format!("scan {known}")).unwrap();
+        let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+        assert_eq!(names, Vec::from_iter(question), "{lines:?}");
+    }
+}
+
+/// #1891: a name in a comment, a title or an attribute, which is no part of
+/// the text an AI reads as words, is asked about too, and answered whole.
+#[test]
+fn a_name_beside_the_text_is_asked_about() {
+    for place in [
+        "<!-- see NAME -->",
+        "[here](https://x.invalid \"see NAME\")",
+        "![here](scan.png \"see NAME\")",
+        "<span title=\"see NAME\">here</span>",
+    ] {
+        for (answer, alias) in [("answer-same", "PERSON_1"), ("answer-other", "PERSON_2")] {
+            for name in ["Daniel Bennett", "Daniel\nBennett"] {
+                // No alias can take a title over two lines.
+                if name.contains('\n') && !place.starts_with("<!--") {
+                    continue;
+                }
+                let case = format!("{place:?}, {name:?}, {answer}");
+                let line = |name: &str| {
+                    format!(
+                        "PERSON_1 came.\n\nShe wrote about the lease, and her husband {} left.",
+                        place.replace("NAME", name)
+                    )
+                };
+                let mut letters = Letters::new();
+                letters.write("A", &line(name).replace("PERSON_1", "Maya Bennett"));
+                letters.play("A", "scan Maya Bennett").unwrap();
+                letters.play("A", "all").unwrap();
+                let view = letters.open["A"].snapshot().unwrap();
+                assert_eq!(view.text, line(name), "{case}");
+                assert_ne!(view.phase, crate::DocumentPhase::Ready, "{case}");
+                let question = [("Daniel Bennett".to_string(), "Maya Bennett".to_string())];
+                assert_eq!(asked(&letters, "A"), question, "{case}");
+                // No alias can take a title over two lines: it stays whole.
+                let answered = letters.play("A", &format!("{answer} Bennett")).is_ok();
+                let after = if answered { alias } else { name };
+                assert!(answered || name.contains('\n'), "{case}");
+                assert_eq!(sent(&mut letters, "A").0, line(after), "{case}");
+            }
+        }
+    }
+}
+
+/// #1891: an Undo of the answer brings its question back where the text
+/// spells the name in two ways: the other spelling makes nobody known.
+#[test]
+fn an_undone_answer_is_asked_about_again_beside_another_spelling() {
+    let both = ["Daniel **Bennett**", "Daniel Bennett"];
+    for [first, second] in [both, [both[1], both[0]]] {
+        for answer in ["answer-same", "answer-other"] {
+            let case = format!("{first:?}, {answer}");
+            let mut letters = Letters::new();
+            let rest = format!("Her husband, {first} objected. Later {second} left.");
+            letters.write("A", &format!("Maya Bennett came.\n\n{rest}"));
+            let answer = format!("{answer} Bennett");
+            for step in ["scan Maya Bennett", &answer, "undo", "all"] {
+                letters.play("A", step).unwrap();
+            }
+            let (sent, _) = sent(&mut letters, "A");
+            assert!(
+                sent.contains(&format!("husband, {first} objected")),
+                "{case}: {sent}"
+            );
+            // With two people of the surname here, it is asked of neither.
+            let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+            assert_eq!(names, ["Daniel Bennett"], "{case}");
+        }
+    }
+}
+
+/// #1891: "Daniel" of a known Daniel Smith beside Maya's "Bennett" is asked
+/// about after and in formatting too, which moves where the text reads.
+#[test]
+fn two_known_people_s_words_are_asked_about_after_formatting() {
+    let mut letters = Letters::new();
+    let text = "**Maya Bennett** and **Daniel Smith** came. Then we saw Daniel **Bennett**.";
+    letters.write("A", text);
+    letters.play("A", "scan Maya Bennett").unwrap();
+    letters.play("A", "scan Daniel Smith").unwrap();
+    let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+    assert!(names.contains(&"Daniel Bennett".to_string()), "{names:?}");
+}
+
+/// #1891: a line is as long as its author wrote it: her alias, shorter than
+/// her name, ends no question, nor does a letter opened again, a second
+/// Replace all, or her name forgotten since.
+#[test]
+fn an_alias_on_a_wrapped_line_ends_no_question() {
+    let line = "wrote a letter to her husband, Daniel\nBennett, today.";
+    for steps in [
+        &["all"][..],
+        &["all", "all"],
+        &["all", "reopen", "all"],
+        &["all", "forget Maya Bennett", "all"],
+        &["all", "forget Maya Bennett", "reopen", "all"],
+    ] {
+        let mut letters = Letters::new();
+        letters.write("A", &format!("Maya Bennett {line}"));
+        letters.play("A", "scan Maya Bennett").unwrap();
+        for step in steps {
+            letters.play("A", step).unwrap();
+        }
+        let view = letters.open["A"].snapshot().unwrap();
+        assert!(view.text.ends_with(line), "{steps:?}: {}", view.text);
+        let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+        assert_eq!(names, ["Daniel Bennett"], "{steps:?}");
+        assert_ne!(view.phase, crate::DocumentPhase::Ready, "{steps:?}");
+    }
+}
+
+/// #1891: a citation right after the name is none of its letters, and
+/// formatting in a comment is read as in the text.
+#[test]
+fn a_formatted_name_before_a_citation_is_asked_about() {
+    for name in [
+        "Daniel **Bennett**[1]",
+        "**Daniel** Bennett[1]",
+        "**Daniel Bennett**[1]",
+        "Daniel **Bennett**<sup>2</sup>",
+        "<!-- _Daniel_ Bennett -->",
+    ] {
+        let mut letters = Letters::new();
+        let line = format!("Her husband, {name}, objected.");
+        letters.write("A", &format!("Maya Bennett came. {line}"));
+        letters.play("A", "scan Maya Bennett").unwrap();
+        letters.play("A", "all").unwrap();
+        let view = letters.open["A"].snapshot().unwrap();
+        assert_eq!(view.text, format!("PERSON_1 came. {line}"));
+        let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+        assert_eq!(names, ["Daniel Bennett"], "{name}");
+    }
+}
+
+/// The text is read once for its questions and kept: each change of it, here
+/// or from another letter, is asked about as it stands, never as it was.
+#[test]
+fn a_question_is_of_the_text_as_it_stands() {
+    let mut letters = Letters::new();
+    let first = "Maya Bennett came. Her husband, Daniel **Bennett** objected.";
+    letters.write("A", first);
+    letters.write("B", "Maya Bennett called.");
+    letters.play("A", "scan Maya Bennett").unwrap();
+    letters.play("B", "scan Maya Bennett").unwrap();
+    let stands = |letters: &Letters, maya: &str, name: &str| {
+        let view = letters.open["A"].snapshot().unwrap();
+        let formatted = name.replace(" Bennett", " **Bennett**");
+        assert_eq!(
+            view.text,
+            format!("{maya} came. Her husband, {formatted} objected.")
+        );
+        let names: Vec<_> = (asked(letters, "A").into_iter().map(|(name, _)| name)).collect();
+        assert_eq!(names, [name], "{}", view.text);
+    };
+    let replace = |letters: &Letters, was: &str, by: &str| {
+        let session = &letters.open["A"];
+        let start = session.snapshot().unwrap().text.find(was).unwrap() as u64;
+        let end = start + was.len() as u64;
+        (session.type_text(TextRange { start, end }, by.into())).unwrap();
+        session.end_typing();
+    };
+    stands(&letters, "Maya Bennett", "Daniel Bennett");
+    // As long as before, so every place stays where it was.
+    replace(&letters, "Daniel", "Robert");
+    stands(&letters, "Maya Bennett", "Robert Bennett");
+    letters.play("A", "undo").unwrap();
+    stands(&letters, "Maya Bennett", "Daniel Bennett");
+    letters.play("A", "redo").unwrap();
+    stands(&letters, "Maya Bennett", "Robert Bennett");
+    letters.play("A", "all").unwrap();
+    stands(&letters, "PERSON_1", "Robert Bennett");
+    letters.play("B", "all").unwrap();
+    let rename = "list-rename Maya Bennett|THE-FIRST-CLAIMANT";
+    letters.play("B", rename).unwrap();
+    stands(&letters, "THE-FIRST-CLAIMANT", "Robert Bennett");
+    replace(&letters, "Robert", "Li");
+    stands(&letters, "THE-FIRST-CLAIMANT", "Li Bennett");
+    letters.play("A", "undo").unwrap();
+    stands(&letters, "THE-FIRST-CLAIMANT", "Robert Bennett");
+}
+
+/// A space of more than one byte beside a surname is no place to cut the
+/// text: it ended the app.
+#[test]
+fn a_surname_after_any_space_is_read() {
+    for text in [
+        "Maya Bennett came. Then Ms\u{a0}Bennett left.",
+        "Maya Bennett came. Then we met\u{a0}Bennett\u{a0}again.",
+        "Maya Bennett came.\u{3000}Bennett\u{2009}left.",
+    ] {
+        let session = session(text, "Letter");
+        propose(&session, &["Maya Bennett"]);
+        let view = session.review(ReviewAction::ReplaceAll).unwrap();
+        assert_eq!(view.phase, crate::DocumentPhase::Ready, "{}", view.text);
+        let hidden = text.replace("Maya Bennett", "PERSON_1");
+        assert_eq!(view.text, hidden.replace("Bennett", "PERSON_1"));
+    }
+}
+
+/// Not a name on the full name a lone one was found for leaves nobody to say
+/// which of the two it is: the word on either side may be the other half.
+#[test]
+fn not_a_name_ends_no_question_beside_formatting() {
+    let long = "She wrote to the landlord about the lease and Maya\nCole answered.";
+    for (known, line, name) in [
+        (
+            "Rose Garden",
+            "The architect, Rose **Cole**, came by.",
+            "Rose Cole",
+        ),
+        (
+            "Maya Bennett",
+            "The architect, **Maya** Cole, came by.",
+            "Maya Cole",
+        ),
+        ("Maya Bennett", long, "Maya Cole"),
+        (
+            "Марина Коваленко",
+            "Мы видели Марину **Ким** там.",
+            "Марину Ким",
+        ),
+        (
+            "Maya Bennett",
+            "Her husband, Daniel **Bennett**, came.",
+            "Daniel Bennett",
+        ),
+    ] {
+        for steps in [
+            &["not"][..],
+            &["not", "undo", "redo"],
+            &["not", "reopen"],
+            &["all", "not"],
+            &["all", "not", "undo", "redo"],
+            &["all", "not", "reopen"],
+        ] {
+            let case = format!("{line}, {steps:?}");
+            let mut letters = Letters::new();
+            letters.write("A", &format!("{known} came. {line}"));
+            letters.play("A", &format!("scan {known}")).unwrap();
+            for step in steps {
+                let step = step.replace("not", &format!("not {known}"));
+                letters.play("A", &step).unwrap();
+            }
+            letters.play("A", "all").unwrap();
+            let view = letters.open["A"].snapshot().unwrap();
+            assert!(view.text.ends_with(line), "{case}: {}", view.text);
+            let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
+            assert_eq!(names, [name], "{case}");
+        }
+    }
+}
+
+/// Two words underlined one by one, as an import from PDF writes them, are
+/// one name, and both answers about it are taken.
+#[test]
+fn a_name_underlined_word_by_word_can_be_answered() {
+    for (answer, alias) in [("answer-same", "PERSON_1"), ("answer-other", "PERSON_2")] {
+        let mut letters = Letters::new();
+        let text = |known: &str, name: &str| format!("{known} came. We thanked {name} there.");
+        letters.write("A", &text("Maya Bennett", "<u>Daniel</u> <u>Bennett</u>"));
+        letters.play("A", "scan Maya Bennett").unwrap();
+        let question = [("Daniel Bennett".to_string(), "Maya Bennett".to_string())];
+        assert_eq!(asked(&letters, "A"), question);
+        letters.play("A", &format!("{answer} Bennett")).unwrap();
+        let (sent, reply) = sent(&mut letters, "A");
+        assert_eq!(sent, text("PERSON_1", alias));
+        assert_eq!(
+            reply.contains("Daniel"),
+            answer == "answer-other",
+            "{reply}"
+        );
+    }
+}
