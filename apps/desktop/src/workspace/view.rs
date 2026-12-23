@@ -10,6 +10,19 @@ use crate::ui::{self, style};
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 
 impl Workspace {
+    /// The document whose Replies button is available, including while
+    /// the palette is choosing an action for it.
+    pub(super) fn replies_view(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<gpui::Entity<crate::document::DocumentView>> {
+        if self.showing_overview(cx) || self.settings.read(cx).open || self.welcome.is_some() {
+            return None;
+        }
+        self.active_view()
+            .filter(|view| view.read(cx).can_copy_markdown())
+    }
+
     /// The sidebar and the side panel fold where both would squeeze the
     /// text; in a small window the one opened last shows. Returns whether
     /// the sidebar folded now.
@@ -182,6 +195,15 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ui::PreviousRegion, window, cx| {
                 this.cycle_region(true, window, cx)
             }))
+            // Replies is also available when focus is in the Library.
+            .when_some(
+                self.replies_view(cx).filter(|_| !self.modal_open(cx)),
+                |root, view| {
+                    root.on_action(move |_: &crate::document::ShowReplies, window, cx| {
+                        view.update(cx, |view, cx| view.show_replies(window, cx));
+                    })
+                },
+            )
             // From the Library, where no document hears it.
             .on_action(
                 cx.listener(|this, _: &crate::document::GoToNames, window, cx| {

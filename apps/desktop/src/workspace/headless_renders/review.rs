@@ -26,12 +26,51 @@ pub(super) fn scenes(
     })?;
     d.capture("more-menu")?;
     d.change(|w, window, cx| w.close_object_menu(true, window, cx))?;
+    // Restore the fixture after the preceding Tab walks.
+    let (text, _) = super::fixture()?;
+    d.change(|_, _, cx| {
+        view.read(cx)
+            .editor
+            .clone()
+            .update(cx, |e, cx| e.set_text(text.clone(), cx));
+    })?;
+    // A scan with no replacements yet disables Copy and explains why.
+    d.resize(600., 480.)?;
+    let preview = d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let previous = {
+                let mut prefs = v.preferences.borrow_mut();
+                std::mem::replace(
+                    &mut prefs.current.as_mut().unwrap().ai_connector.preview,
+                    true,
+                )
+            };
+            v.pii.show_scan(Some((2, 12)));
+            v.show_ask(None, None, window, cx);
+            previous
+        })
+    })?;
+    d.capture_with(
+        "document-toolbar-disabled",
+        json!({"viewport": [600., 480.], "scanning": true}),
+    )?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            // A Tab in the editor edits text, which saves itself. Restore the
-            // fixture before review.
-            let (text, _) = super::fixture().expect("public fixture");
-            v.editor.update(cx, |e, cx| e.set_text(text.clone(), cx));
+            v.pii.show_scan(None);
+            v.close_replacements(window, cx);
+            v.preferences
+                .borrow_mut()
+                .current
+                .as_mut()
+                .unwrap()
+                .ai_connector
+                .preview = preview;
+            v.close_ask(window, cx);
+        })
+    })?;
+    d.resize(WIDTH, HEIGHT)?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
             v.pii
                 .review_mut()
                 .ingest(&text, detections.to_vec())
@@ -41,12 +80,24 @@ pub(super) fn scenes(
             v.toggle_replacements_panel(window, cx);
         })
     })?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
     d.capture("review")?;
+    undo_to(d, view, history)?;
+    d.change(|_, window, cx| window.focus(&view.read(cx).toolbar_region.clone(), cx))?;
+    d.resize(720., 480.)?;
+    d.capture_with(
+        "document-toolbar-pending",
+        json!({"viewport": [720., 480.]}),
+    )?;
+    undo_to(d, view, history)?;
+    d.resize(WIDTH, HEIGHT)?;
     d.change(|_, window, cx| {
         let region = view.read(cx).toolbar_region.clone();
         window.focus(&region, cx);
     })?;
     d.key("tab")?; // Outline beside the title
+    d.key("tab")?; // Copy for AI
+    d.key("tab")?; // Replies
     d.key("tab")?; // the open panel's toggle
     let toggle = d.change(|_, window, cx| {
         assert!(view.read(cx).replacements_open());
@@ -382,7 +433,127 @@ pub(super) fn before_after(d: &mut Driver, view: &Entity<DocumentView>) -> Resul
     })?;
     d.capture("before-after")?;
     d.change(|_, window, cx| view.update(cx, |v, cx| v.close_compare(window, cx)))?;
-    Ok(())
+    toolbar(d, view)
+}
+
+/// Use the reviewed fixture and change only the sandbox's in-memory
+/// preferences. Opening a menu never connects to either app.
+fn toolbar(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    use crate::ui::tokens::set_interface_size;
+    use mdoc_store::settings::{AskWith, InterfaceSize};
+    let (name, connector, open, inspector) = d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let open = v.replacements_open();
+            if open {
+                v.close_replacements(window, cx);
+            }
+            window.focus(&v.toolbar_region, cx);
+            let name = v.session.name.replace("Services Agreement – Schedule of retained services and payment terms – final draft.md".into());
+            cx.notify();
+            (name, v.preferences.borrow().current.as_ref().unwrap().ai_connector, open, v.inspector)
+        })
+    })?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    d.capture("document-toolbar-ready")?;
+    undo_to(d, view, history)?;
+    let choose = |d: &mut Driver, ask| {
+        d.change(|_, window, cx| {
+            view.update(cx, |v, cx| {
+                let mut prefs = v.preferences.borrow_mut();
+                let ai = &mut prefs.current.as_mut().unwrap().ai_connector;
+                ai.preview = true;
+                ai.ask = ask;
+                window.focus(&v.toolbar_region, cx);
+                cx.notify();
+            })
+        })
+    };
+    choose(d, AskWith::CopyForAi)?;
+    d.capture("document-toolbar-copy-last")?;
+    undo_to(d, view, history)?;
+    // Focus keeps navigation but has no temporary Library reservation.
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    super::languages::select(d, "ru")?;
+    d.resize(720., 480.)?;
+    d.capture_with(
+        "document-toolbar-focus-ru",
+        json!({"viewport": [720., 480.]}),
+    )?;
+    undo_to(d, view, history)?;
+    d.change(|w, window, cx| w.toggle_focus(window, cx))?;
+    super::languages::select(d, "en")?;
+    d.resize(WIDTH, HEIGHT)?;
+    choose(d, AskWith::Claude)?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.show_ask(None, None, window, cx)))?;
+    d.capture("document-toolbar-app-last")?;
+    d.key("escape")?;
+    // Draw the existing feedback without writing a clipboard.
+    d.resize(600., 480.)?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.copied_for_ai = true;
+            v.show_copy_feedback(cx);
+        })
+    })?;
+    d.capture_with("document-toolbar-copied", json!({"viewport": [600., 480.]}))?;
+    undo_to(d, view, history)?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.copied_for_ai = false;
+            v.copy_feedback = None;
+            cx.notify();
+        })
+    })?;
+    set_interface_size(InterfaceSize::Large);
+    for (language, width) in [("ru", 720.), ("hi", 600.), ("ja", 720.)] {
+        super::languages::select(d, language)?;
+        d.resize(width, 480.)?;
+        d.change(|_, window, cx| view.update(cx, |v, cx| v.show_ask(None, None, window, cx)))?;
+        d.capture_with(
+            &format!("document-toolbar-large-{language}"),
+            json!({"viewport": [width, 480.]}),
+        )?;
+        d.key("escape")?;
+    }
+    set_interface_size(InterfaceSize::Default);
+    super::languages::select(d, "en")?;
+    // Escape returns to the outbound menu button. The next control
+    // reveals the reply editor, including when the inspector was closed.
+    d.settle()?;
+    d.key("tab")?;
+    d.settle()?;
+    // GPUI activates a button on key release.
+    d.key("enter")?;
+    d.cx.update_window(d.window, |_, window, cx| {
+        let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+        window.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    d.capture_with(
+        "document-toolbar-replies",
+        json!({"viewport": [720., 480.]}),
+    )?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.session.name = name;
+            v.preferences
+                .borrow_mut()
+                .current
+                .as_mut()
+                .unwrap()
+                .ai_connector = connector;
+            if !open {
+                v.close_replacements(window, cx);
+            }
+            v.inspector = inspector;
+            window.focus(&v.toolbar_region, cx);
+            cx.notify();
+        })
+    })?;
+    d.resize(WIDTH, HEIGHT)
 }
 
 /// #303: at the window's minimum size (`src/main.rs`), the applied alias

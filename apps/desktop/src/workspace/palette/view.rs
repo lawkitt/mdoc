@@ -51,7 +51,7 @@ impl Workspace {
                 Command::Settings | Command::SettingsCategory(_) => ui::Icon::Settings,
                 Command::Shortcuts => ui::Icon::Help,
                 Command::Theme => ui::Icon::ThemeSystem,
-                Command::RestoreReply => ui::Icon::Reply,
+                Command::Replies | Command::RestoreReply => ui::Icon::Reply,
                 Command::CopyForAi | Command::CopyMarkdown => ui::Icon::Copy,
                 Command::Save | Command::ExportMarkdown => ui::Icon::Save,
                 Command::Close | Command::CancelConversion => ui::Icon::Close,

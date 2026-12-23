@@ -12,7 +12,8 @@
 //!   the click is named by its heading), the doc_id doesn't.
 //! - Unfiled never leaves: Ask on an Unfiled document offers "Move to a
 //!   new Project and share", which asks once the move has landed.
-//! - Copy for AI is today's Copy for AI; it shares nothing.
+//! - Copy for AI is a separate document action in the compact menu.
+//!   It shares nothing and leaves the last app choice alone.
 use mdoc_store::settings::AskWith;
 
 pub(crate) use super::text::{

@@ -83,6 +83,7 @@ fn ask_claude_shares_the_documents_project_and_names_it_by_label(cx: &mut TestAp
     });
     open_member(&tabs, cx, &more.headed);
     click_toolbar(cx, "header-ask");
+    click_toolbar(cx, "ask-claude");
     assert_eq!(shared(&tabs, cx), Some(fixture.lease.clone()));
     // Ready at the click: its reviewed heading names it.
     let prompt = format!(
@@ -114,12 +115,14 @@ fn ask_on_an_excluded_document_shares_nothing(cx: &mut TestAppContext) {
     set_preview(&tabs, cx, true);
     open_member(&tabs, cx, &fixture.lease_doc);
     click_toolbar(cx, "header-ask");
+    click_toolbar(cx, "ask-claude");
     assert_eq!(shared(&tabs, cx), None);
     assert_eq!(opened(cx), None);
     // Unfiled and excluded: no offer to move it either (review of #1237).
     tabs.update(cx, |tabs, _| tabs.notices.dismiss());
     open_member(&tabs, cx, &more.unfiled);
     click_toolbar(cx, "header-ask");
+    click_toolbar(cx, "ask-claude");
     assert!(!shown(cx, "ask-unfiled"));
     assert_eq!(shared(&tabs, cx), None);
 }
@@ -167,8 +170,7 @@ fn a_later_stop_or_another_page_shares_nothing(cx: &mut TestAppContext) {
 }
 
 /// Done when: Copy for AI from Ask copies the document as today's Copy
-/// for AI does and shares nothing, Unfiled too; the Project page, which
-/// can't copy, repeats Claude after it.
+/// for AI does, shares nothing and leaves the app choice alone.
 #[gpui::test]
 fn copy_for_ai_from_ask_copies_and_shares_nothing(cx: &mut TestAppContext) {
     let fixture = fixture();
@@ -184,11 +186,14 @@ fn copy_for_ai_from_ask_copies_and_shares_nothing(cx: &mut TestAppContext) {
     );
     wait(cx, 800);
     assert_eq!(cx.update(|_, cx| tabs.read(cx).tabs.active()), note);
-    click_toolbar(cx, "header-ask-more");
+    let previous = last(&tabs, cx);
+    cx.simulate_resize(size(px(600.), px(480.)));
+    draw(cx);
+    click_toolbar(cx, "header-ask");
     click_toolbar(cx, "ask-copy-for-ai");
     wait(cx, 800);
     assert!(!shown(cx, "ask-unfiled"), "Copy for AI needs no Project");
-    assert_eq!(last(&tabs, cx), AskWith::CopyForAi);
+    assert_eq!(last(&tabs, cx), previous);
     assert_eq!(shared(&tabs, cx), None);
     assert_eq!(opened(cx), None);
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
@@ -198,9 +203,11 @@ fn copy_for_ai_from_ask_copies_and_shares_nothing(cx: &mut TestAppContext) {
             .is_some_and(|text| text.contains("PERSON_1 called.") && !text.contains("Anna")),
         "{copied:?}"
     );
-    // The button repeats it.
+    // The wide toolbar has its direct Copy action.
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    draw(cx);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
-    click_toolbar(cx, "header-ask");
+    click_toolbar(cx, "primary-share");
     wait(cx, 800);
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert!(

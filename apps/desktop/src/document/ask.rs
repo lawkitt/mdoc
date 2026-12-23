@@ -1,11 +1,11 @@
-//! The document header's Ask, only while "AI connector (preview)" is on and
-//! the document is in the Vault: a split button whose main part repeats the
-//! last choice, a menu of Ask Claude, Ask in a ChatGPT thread and Copy for
-//! AI, and, for an Unfiled document, the card offering "Move to a new
-//! Project and share". The window carries each choice out (`TabEvent::Ask`).
+//! Explicit app choices in the document toolbar. Only the compact menu
+//! also holds Copy for AI. The window carries out a choice and can ask
+//! for a destination Project first on an Unfiled document.
 use super::DocumentView;
-use crate::document::text;
+use crate::commands::table;
+use crate::i18n::t;
 use crate::ui::MenuPanel;
+use crate::ui::tokens;
 use crate::{ui, workspace::TabEvent};
 use gpui::{App, Context, Window, div, prelude::*, px};
 use mdoc_store::settings::AskWith;
@@ -21,9 +21,11 @@ pub(crate) struct AskHeader {
     pub(crate) shared: Option<(String, String)>,
     /// The open menu or card holds focus, so Tab and Esc work in it.
     focus: gpui::FocusHandle,
-    /// The button's chevron, which focus returns to.
+    /// When Copy folds into the menu its focus follows it.
+    copy_focus: gpui::FocusHandle,
+    /// The menu button, which focus returns to.
     more_focus: gpui::FocusHandle,
-    /// The chevron's bounds, so a press on it is left to its toggle.
+    /// The button's bounds, so a press on it is left to its toggle.
     bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
 }
 
@@ -34,6 +36,7 @@ impl AskHeader {
             unfiled: None,
             shared: None,
             focus: cx.focus_handle(),
+            copy_focus: cx.focus_handle(),
             more_focus: cx.focus_handle().tab_stop(true),
             bounds: Default::default(),
         }
@@ -52,21 +55,18 @@ impl DocumentView {
         shown.then_some(ai.ask)
     }
 
-    /// Choice `with`, from the button or the menu: the window carries it
-    /// out, or, for an Unfiled document, asks first ([`Self::offer_move`]).
-    pub(crate) fn ask(&mut self, with: AskWith, window: &mut Window, cx: &mut Context<Self>) {
-        // Chosen from the menu: focus goes back to its chevron.
-        if self.ask.open {
-            window.focus(&self.ask.more_focus, cx);
+    /// Copy follows the direct button, without saving an app choice.
+    fn ask(&mut self, with: AskWith, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_ask(window, cx);
+        if with == AskWith::CopyForAi {
+            self.copy_for_ai(&crate::review::CopyForAi, window, cx);
+        } else {
+            cx.emit(TabEvent::Ask {
+                with,
+                move_to_new: false,
+                into: None,
+            });
         }
-        self.ask.open = false;
-        self.ask.unfiled = None;
-        cx.emit(TabEvent::Ask {
-            with,
-            move_to_new: false,
-            into: None,
-        });
-        cx.notify();
     }
 
     /// The window found the document Unfiled: the card offers to move it
@@ -106,7 +106,7 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// Close the menu or the card, focus back on the chevron.
+    /// Close the menu or the card, focus back on the menu button.
     pub(crate) fn close_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask.open = false;
         self.ask.unfiled = None;
@@ -134,77 +134,132 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// Copy for AI is off where the ⋯ menu's is.
-    fn ask_enabled(&self, with: AskWith, cx: &App) -> bool {
-        // A refusal with a step is offered, as in the ⋯ menu: its notice
-        // carries the step.
-        with != AskWith::CopyForAi
-            || self.copy_for_ai_reason().is_none()
-            || self.copy_step(cx).is_some()
-    }
-
-    /// The split button, with its menu or card when open.
-    pub(super) fn ask_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let last = self.ask_shown()?;
+    /// Only a saved app choice gets a tick. The first control keeps
+    /// its width while showing the document's existing copy feedback.
+    pub(super) fn outbound(
+        &self,
+        last: Option<AskWith>,
+        compact: bool,
+        first_width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let theme = self.theme.get();
-        let enabled = self.ask_enabled(last, cx);
-        let main = ui::control("header-ask", crate::ai::ask::label(last), theme, enabled)
+        let p = theme.pdf_style();
+        let copied = self.copy_feedback.is_some() && self.copied_for_ai;
+        let control = |id: &'static str, enabled, success| {
+            let button = ui::control(id, "", theme, enabled)
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .h(px(tokens::CONTROL_HEIGHT - 2.))
+                .whitespace_nowrap()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .when(success, |v| v.min_w(px(first_width - 4.)));
+            ui::copied_look(button, success, p.header_fg, theme)
+        };
+        let mut group = div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .rounded(px(tokens::RADIUS_CONTROL))
+            .border_1()
+            .border_color(p.border);
+        if compact {
+            if self.ask.copy_focus.is_focused(window) {
+                window.focus(&self.ask.more_focus, cx);
+            }
+        } else {
+            let disabled = self.copy_disabled(cx);
+            let label = t(table::COPY_FOR_AI.label);
+            let tip = disabled.map_or_else(
+                || crate::commands::shortcuts::tip(label, &crate::review::CopyForAi),
+                |reason| format!("{label} · {reason}"),
+            );
+            let shown = t(ui::copy_label(copied, table::COPY_FOR_AI.label));
+            let copy = control("header-copy", disabled.is_none(), copied)
+                .track_focus(&self.ask.copy_focus.clone().tab_stop(disabled.is_none()))
+                .aria_label(if disabled.is_some() {
+                    tip.clone()
+                } else {
+                    shown.to_owned()
+                })
+                .tooltip(ui::style::tooltip(tip, theme))
+                .when(!copied, |v| {
+                    v.child(
+                        gpui::svg()
+                            .data(ui::Icon::Copy.data())
+                            .size(px(tokens::ICON))
+                            .text_color(p.header_fg),
+                    )
+                })
+                .child(shown)
+                .when(cfg!(test), |v| v.debug_selector(|| "primary-share".into()))
+                .when(disabled.is_none(), |v| {
+                    v.on_click(cx.listener(|this, _, window, cx| {
+                        this.copy_for_ai(&crate::review::CopyForAi, window, cx)
+                    }))
+                });
+            group = group.child(copy);
+        }
+        let Some(last) = last else { return group };
+        let open = self.ask.open || self.ask.unfiled.is_some();
+        let label = if compact { "Use with AI" } else { "Ask AI" };
+        let success = compact && copied;
+        let shown = t(ui::copy_label(success, label));
+        let button = control("header-ask", true, success)
+            .track_focus(&self.ask.more_focus)
+            .aria_label(shown)
+            .when(open, |v| v.bg(p.placeholder_bg))
+            .child(shown)
+            .when(!success, |v| {
+                v.child(
+                    gpui::svg()
+                        .data(ui::Icon::ChevronDown.data())
+                        .size(px(tokens::ICON_SMALL))
+                        .text_color(p.header_muted),
+                )
+            })
             .when(cfg!(test), |v| v.debug_selector(|| "header-ask".into()))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if this.ask_enabled(last, cx) {
-                    this.ask(last, window, cx)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.ask.open || this.ask.unfiled.is_some() {
+                    this.close_ask(window, cx);
+                } else {
+                    this.ask.open = true;
+                    this.more_open = false;
+                    window.focus(&this.ask.focus, cx);
+                    cx.notify();
                 }
             }));
-        let open = self.ask.open || self.ask.unfiled.is_some();
-        let (frame, more) = ui::split_button(
-            main,
-            "header-ask-more",
-            crate::i18n::t(text::MORE_WAYS_TO_ASK),
-            open,
-            theme,
-        );
         let bounds = self.ask.bounds.clone();
         let popup = if self.ask.unfiled.is_some() {
             Some(self.ask_unfiled_card(cx))
         } else if self.ask.open {
-            Some(self.ask_menu(last, cx))
+            Some(self.ask_menu(last, compact, cx))
         } else {
             None
         };
-        Some(
-            div()
-                .relative()
-                .child(
-                    frame.child(
-                        div()
-                            .relative()
-                            .child(
-                                gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                                    .absolute()
-                                    .inset_0(),
-                            )
-                            .child(
-                                more.track_focus(&self.ask.more_focus)
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(|| "header-ask-more".into())
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let open = !(this.ask.open || this.ask.unfiled.is_some());
-                                        this.ask.open = open;
-                                        this.ask.unfiled = None;
-                                        this.more_open = false;
-                                        if open {
-                                            window.focus(&this.ask.focus, cx);
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
+        group
+            .when(!compact, |v| {
+                v.child(
+                    div()
+                        .w(px(tokens::RULE))
+                        .h(px(tokens::ICON))
+                        .when(!open, |line| line.bg(p.border)),
                 )
-                // Hung from the button's right edge, so it opens under it.
-                .children(popup.map(|popup| div().absolute().top_0().right_0().child(popup)))
-                .into_any_element(),
-        )
+            })
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
+                            .absolute()
+                            .inset_0(),
+                    )
+                    .child(button)
+                    .children(popup.map(|popup| div().absolute().top_0().right_0().child(popup))),
+            )
     }
 
     /// A panel under the button that holds focus and closes on Esc or a
@@ -221,7 +276,7 @@ impl DocumentView {
             .p_1()
             .rounded(px(crate::ui::tokens::RADIUS_CONTROL))
             .menu_dismiss(cx, |this, event, window, cx| {
-                // A press on the chevron is its toggle's.
+                // A press on the menu button is its toggle's.
                 if this.ask.bounds.get().contains(&event.position) {
                     return;
                 }
@@ -252,10 +307,9 @@ impl DocumentView {
         .into_any_element()
     }
 
-    /// Ask Claude, Ask in a ChatGPT thread and Copy for AI, the last choice ticked.
-    fn ask_menu(&self, last: AskWith, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// Keep Copy out of the menu whenever it has its own button.
+    fn ask_menu(&self, last: AskWith, compact: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = self.theme.get();
-        let reason = self.copy_for_ai_reason();
         let mut menu = self.ask_panel("ask-menu", cx);
         for with in crate::ai::ask::CHOICES {
             let id = match with {
@@ -263,25 +317,27 @@ impl DocumentView {
                 AskWith::ChatGpt => "ask-chatgpt",
                 AskWith::CopyForAi => "ask-copy-for-ai",
             };
-            let enabled = self.ask_enabled(with, cx);
-            if with == AskWith::CopyForAi {
+            let reason = if with == AskWith::CopyForAi {
+                if !compact {
+                    continue;
+                }
                 menu = menu.child(ui::menu_divider(theme));
-            }
+                self.copy_disabled(cx)
+            } else {
+                None
+            };
             menu = menu.child(
                 ui::menu_row_because(
                     id,
                     crate::ai::ask::label(with),
-                    Some(with == last),
+                    (with != AskWith::CopyForAi).then_some(with == last),
                     theme,
-                    enabled,
-                    (with == AskWith::CopyForAi)
-                        .then_some(reason)
-                        .flatten()
-                        .map(Into::into),
+                    reason.is_none(),
+                    reason.map(Into::into),
                 )
                 .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    if enabled {
+                    if reason.is_none() {
                         this.ask(with, window, cx)
                     }
                 })),

@@ -4,8 +4,8 @@
 //!
 //! Ask Claude or Ask ChatGPT shares the Project as part of the click, in
 //! place of any other, then opens the app with a prompt naming the
-//! document by the label the connector gives it. Copy for AI is today's
-//! Copy for AI. Each choice is remembered as `ai_connector.ask`.
+//! document by the label the connector gives it. Only app choices update
+//! `ai_connector.ask`. The document handles Copy for AI directly.
 //!
 //! Its actions and its view (the Project page's Ask button and menu) each
 //! have their file.

@@ -101,6 +101,7 @@ pub(crate) const COMPARE_ORIGINAL: &str = "Compare Text and Original";
 pub(crate) const SIDE_BY_SIDE: &str = "Compare Text and For AI";
 pub(crate) const GO_TO_NAMES: &str = "Go to names";
 pub(crate) const GO_TO_NAMES_MENU: &str = "Go to Names";
+pub(crate) const REPLIES: &str = "Replies";
 pub(crate) const NOTES: &str = "Notes";
 pub(crate) const OPEN_SOURCE_REPLY: &str = "Open the AI reply it came from";
 pub(crate) const OPEN_SOURCE_REPLY_MENU: &str = "Open the AI Reply It Came From";

@@ -28,8 +28,9 @@ renders show the screens. Terms are in
 - Projects start collapsed and remember expansion. Unfiled shows the
   latest 7 and Show all.
 - Project pages separate Documents, Replies and Names.
-- The document header has one primary action. Every header and ⋯ action
-  also appears in the palette and menu bar.
+- Copy for AI copies once. Ask AI always requires choosing an app.
+- Replies preserves drafts and never reads the clipboard.
+- Every header and ⋯ action also appears in the palette and menu bar.
 - Only temporary Library and Outline cover text, without dimming or reflow.
   Selection, outside press, Escape or pinning ends the overlay.
 - The sidebar remembers width and expanded or compact choice. It folds to

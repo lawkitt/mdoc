@@ -653,8 +653,6 @@ pub(crate) const UNDO_BACK_TO_HERE: &str = "Undo back to just after this";
 pub(crate) const REDO_UP_TO_HERE: &str = "Redo up to here";
 pub(crate) const NO_DECISIONS_YET: &str = "Your pseudonymization decisions appear here.";
 
-pub(crate) const MORE_WAYS_TO_ASK: &str = "More ways to ask";
-
 // ---- The Model comparison window ----------------------------------------------
 
 /// A run's warnings when it has none.
