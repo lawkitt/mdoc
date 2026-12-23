@@ -59,7 +59,7 @@ fn start_drag(
 
 /// Both the tooltip and the spoken label use exactly the row's excerpt.
 /// Keep the match in view by clipping the lead from the left.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Excerpt {
     pub(super) cell: String,
     pub(super) before: String,
@@ -69,11 +69,32 @@ pub(super) struct Excerpt {
 
 impl Excerpt {
     fn text(&self) -> String {
-        format!("{}{}{}{}", self.cell, self.before, self.word, self.after)
+        let divider = if self.cell.is_empty() { "" } else { " · " };
+        format!(
+            "{}{divider}{}{}{}",
+            self.cell, self.before, self.word, self.after
+        )
+    }
+
+    pub(super) const MASK: &'static str = "•••";
+
+    fn spoken(value: &str) -> String {
+        value.replace(Self::MASK, t("Hidden name"))
     }
 
     fn draw(self, color: Hsla) -> gpui::Div {
+        // Keep the lead and match in one shaped run. Separate flex boxes
+        // reserve space for the part of the lead that was clipped away.
         let table = !self.cell.is_empty();
+        let limit = if table { 6 } else { 12 };
+        let lead = if let Some((cut, _)) = self.before.char_indices().rev().nth(limit) {
+            self.before[cut..]
+                .split_once(char::is_whitespace)
+                .map_or("", |(_, tail)| tail)
+        } else {
+            &self.before
+        };
+        let start = lead.len();
         div()
             .min_w_0()
             .flex_1()
@@ -87,18 +108,11 @@ impl Excerpt {
                         .truncate()
                         .child(self.cell),
                 )
+                .child(div().flex_shrink_0().child(" · "))
             })
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .max_w(gpui::relative(if table { 0.15 } else { 0.32 }))
-                    .overflow_hidden()
-                    .text_ellipsis_start()
-                    .child(self.before),
-            )
             .child(div().min_w_0().flex_1().truncate().child(
-                StyledText::new(format!("{}{}", self.word, self.after)).with_highlights([(
-                    0..self.word.len(),
+                StyledText::new(format!("{lead}{}{}", self.word, self.after)).with_highlights([(
+                    start..start + self.word.len(),
                     HighlightStyle {
                         color: Some(color),
                         font_weight: Some(gpui::FontWeight::SEMIBOLD),
@@ -570,7 +584,7 @@ impl DocumentView {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let excerpt = self.readable_mention(&range, cx);
-        let word = excerpt.text();
+        let word = Excerpt::spoken(&excerpt.text());
         let start = range.start;
         let tick_range = range.clone();
         base.aria_label(localized(
@@ -587,7 +601,7 @@ impl DocumentView {
         .text_color(palette.header_muted)
         .child(guide(palette.border))
         .child(number(n, theme))
-        .tooltip(style::tooltip(word.clone(), theme))
+        .tooltip(style::tooltip(excerpt.text(), theme))
         .child(
             self.tick_box(
                 SharedString::from(format!("kept-tick-{start}")),
@@ -619,7 +633,7 @@ impl DocumentView {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let excerpt = self.readable_mention(&range, cx);
-        let shown = excerpt.text();
+        let shown = Excerpt::spoken(&excerpt.text());
         let start = range.start;
         base.aria_label(localized(
             "{word}: possible match, review on its card",
@@ -633,7 +647,7 @@ impl DocumentView {
         .pr_3()
         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
         .child(guide(palette.border))
-        .tooltip(style::tooltip(shown, theme))
+        .tooltip(style::tooltip(excerpt.text(), theme))
         .child(excerpt.draw(theme.proposed()))
         .child(
             div()
@@ -688,7 +702,7 @@ impl DocumentView {
                 .clone()
         };
         let excerpt = self.readable_mention(&range, cx);
-        let shown = excerpt.text();
+        let shown = Excerpt::spoken(&excerpt.text());
         let palette = theme.pdf_style();
         let state = if applied {
             theme.applied()
@@ -699,7 +713,7 @@ impl DocumentView {
             "{n}. {shown}{}",
             if applied { t(text::COMMA_APPLIED) } else { "" }
         ))
-        .tooltip(style::tooltip(shown, theme))
+        .tooltip(style::tooltip(excerpt.text(), theme))
         .when(cfg!(test), |v| {
             v.debug_selector(move || format!("mention-{annotation}"))
         })
@@ -717,9 +731,12 @@ impl DocumentView {
         .child(
             self.tick_box(
                 SharedString::from(format!("mention-tick-{annotation}")),
-                localized("Replace {word}", &[("word", &excerpt.word)], || {
-                    text::replace_word(&excerpt.word)
-                }),
+                {
+                    let word = Excerpt::spoken(&excerpt.word);
+                    localized("Replace {word}", &[("word", &word)], || {
+                        text::replace_word(&word)
+                    })
+                },
                 ui::Check::On,
                 cx,
                 move |this, _, cx| this.toggle_mention(annotation, cx),

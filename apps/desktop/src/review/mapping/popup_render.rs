@@ -221,36 +221,10 @@ impl DocumentView {
         // one, even during a view switch. Omit any pending, ambiguous or
         // kept wording in the match, adjacent context and table label.
         let projection = self.replacement_projection(cx);
-        let read = |span: Range<usize>| {
-            if span.is_empty() {
-                return String::new();
-            }
-            if !self.pii.for_ai {
-                return editor.visible_text(span);
-            }
-            if editor.shows_substitution_in(span.clone()) {
-                return "…".into();
-            }
-            let mut out = String::new();
-            let mut at = span.start;
-            for hidden in &projection.unreplaced {
-                if hidden.start >= span.end {
-                    break;
-                }
-                if hidden.end <= at {
-                    continue;
-                }
-                if hidden.start > at {
-                    out.push_str(&editor.visible_text(at..hidden.start));
-                }
-                out.push('…');
-                at = hidden.end;
-            }
-            if at < span.end {
-                out.push_str(&editor.visible_text(at..span.end));
-            }
-            out
-        };
+        let key = (range.clone(), self.pii.for_ai);
+        if let Some(excerpt) = projection.excerpts.lock().unwrap().get(&key) {
+            return excerpt.clone();
+        }
         let (mut start, mut end) = snippet_bounds(source, range);
         // Its own line, unless the name is all it says; a table row always.
         let line = source[..range.start].rfind('\n').map_or(0, |at| at + 1)
@@ -260,6 +234,83 @@ impl DocumentView {
         if in_table || says(&source[line.start..range.start]) || says(&source[range.end..line.end])
         {
             (start, end) = (start.max(line.start), end.min(line.end));
+        }
+        // The editor hides a complete image atom, but a cut through
+        // its alt text can expose the file name. Hide the syntax on both
+        // sides even when a name or the excerpt edge splits the image.
+        let mut cuts = Vec::new();
+        let from = source[..start.min(line.start)]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
+        let to = source[end.max(line.end)..]
+            .find('\n')
+            .map_or(source.len(), |i| end.max(line.end) + i);
+        let mut offset = from;
+        for row in source[from..to].split('\n') {
+            for (image, target) in mdoc_markdown::spans::inline_image_spans(row) {
+                cuts.push(offset + image.start..offset + image.start + 2);
+                cuts.push(offset + target.start - 2..offset + image.end);
+            }
+            offset += row.len() + 1;
+        }
+        let visible = |span: Range<usize>| {
+            let mut at = span.start;
+            let mut out = String::new();
+            for cut in &cuts {
+                if cut.end <= at {
+                    continue;
+                }
+                if cut.start >= span.end {
+                    break;
+                }
+                if at < cut.start {
+                    out.push_str(&editor.visible_text(at..cut.start));
+                }
+                at = cut.end;
+            }
+            if at < span.end {
+                out.push_str(&editor.visible_text(at..span.end));
+            }
+            out
+        };
+        let read = |span: Range<usize>| {
+            if !self.pii.for_ai {
+                return visible(span);
+            }
+            if editor.shows_substitution_in(span.clone()) {
+                return Excerpt::MASK.into();
+            }
+            let mut out = String::new();
+            let mut at = span.start;
+            let first = projection
+                .unreplaced
+                .partition_point(|hidden| hidden.end <= at);
+            for hidden in &projection.unreplaced[first..] {
+                if hidden.start >= span.end {
+                    break;
+                }
+                if hidden.start > at {
+                    out.push_str(&visible(at..hidden.start));
+                }
+                // An uncertain surname and its full name share one mask.
+                if span == *range || hidden.end <= range.start || hidden.start >= range.end {
+                    out.push_str(Excerpt::MASK);
+                }
+                at = hidden.end;
+            }
+            if at < span.end {
+                out.push_str(&visible(at..span.end));
+            }
+            out
+        };
+        if !in_table {
+            let row = &source[line.clone()];
+            if let Some(len) = mdoc_markdown::lines::task_prefix(row)
+                .map(|(len, ..)| len)
+                .or_else(|| mdoc_markdown::lines::list_prefix(row).map(|(len, ..)| len))
+            {
+                start = start.max((line.start + len).min(range.start));
+            }
         }
         // In a table, its cell after the row's first one, which says whose
         // row it is; in the first cell, what follows it.
@@ -298,20 +349,44 @@ impl DocumentView {
         };
         let cell = clean(label);
         let cell = cell.trim_matches([' ', '·']);
-        Excerpt {
-            cell: if cell.is_empty() {
-                String::new()
+        // A destination is invisible in the editor, but it can itself
+        // be the selected place. Never fall back to source text in For AI.
+        let mut word = clean(read(range.clone()));
+        if word.trim().is_empty() {
+            word = if self.pii.for_ai {
+                self.pii
+                    .review
+                    .applied()
+                    .iter()
+                    .find(|a| a.range == *range)
+                    .map_or_else(|| Excerpt::MASK.to_owned(), |a| a.step.after.to_string())
             } else {
-                format!("{cell} · ")
-            },
-            before: clean(read(start..range.start))
-                .trim_start_matches([' ', '·'])
-                .into(),
-            word: clean(read(range.clone())),
+                editor.display_text(range.clone())
+            };
+        }
+        let mut before = clean(read(start..range.start))
+            .trim_start_matches([' ', '·'])
+            .to_owned();
+        if !before.is_empty()
+            && source[line.start..range.start].contains("](")
+            && visible(range.clone()).is_empty()
+        {
+            before.push_str(" · ");
+        }
+        let excerpt = Excerpt {
+            cell: cell.into(),
+            before,
+            word,
             after: clean(read(range.end..end))
                 .trim_end_matches([' ', '·'])
                 .into(),
-        }
+        };
+        projection
+            .excerpts
+            .lock()
+            .unwrap()
+            .insert(key, excerpt.clone());
+        excerpt
     }
     fn popup_control(
         &self,
@@ -1784,6 +1859,9 @@ impl DocumentView {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let scope = self.pii.mapping.scope;
+        // Stepping includes kept places. Renaming acts on live ranges only.
+        let selected_count = self.scoped_ranges(scope).len();
         let new_alias = self.pii.review.next_alias(identity.category);
         let count = targets.len();
         let others = if draft.is_empty() || !changed {
@@ -1801,16 +1879,14 @@ impl DocumentView {
         )
         // A menu shifted up to fit the window can cover both radios.
         .when(places > 1, |v| {
-            v.child(
-                self.menu_heading(if self.pii.mapping.scope == Scope::Mention {
-                    t(text::ONLY_HERE).to_string()
-                } else {
-                    counted("All {n} places", places, text::all_places)
-                }),
-            )
+            v.child(self.menu_heading(match scope {
+                Scope::Mention => t(text::ONLY_HERE).to_string(),
+                Scope::Wording => format!("{} · {selected_count}", t("This wording")),
+                Scope::Entity if selected_count == 1 => counted("{n} mentions", 1, text::mentions),
+                Scope::Entity => counted("All {n} places", selected_count, text::all_places),
+            }))
         })
         .when(changed && !draft.is_empty(), |v| {
-            let selected_count = self.scoped_ranges(self.pii.mapping.scope).len();
             v.child(
                 self.menu_action_row(
                     "direct-use-alias",
@@ -2062,7 +2138,15 @@ impl DocumentView {
                     .w_full()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(palette.header_muted)
-                    .child(t(text::WHERE_TO_REPLACE)),
+                    .child(if selected == Scope::Wording {
+                        format!(
+                            "{} · {}",
+                            t("This wording"),
+                            self.scoped_ranges(selected).len()
+                        )
+                    } else {
+                        t(text::WHERE_TO_REPLACE).to_owned()
+                    }),
             )
             .children([Scope::Entity, Scope::Mention].into_iter().map(|scope| {
                 let (label, tip) = match scope {
@@ -2079,9 +2163,7 @@ impl DocumentView {
                         ),
                     ),
                 };
-                // Under ⌘ the scope is this wording; it reads as All.
-                let on =
-                    selected == scope || (scope == Scope::Entity && selected == Scope::Wording);
+                let on = selected == scope;
                 self.popup_control(
                     SharedString::from(format!("scope-{}", scope as u8)),
                     "",

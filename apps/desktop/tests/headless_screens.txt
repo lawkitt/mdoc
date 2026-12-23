@@ -30,6 +30,8 @@ review-applied-ai-closed
 review-applied-ai-open
 review-table-formatted
 review-possible-match
+review-links
+review-links-ai
 name-card-only-here
 name-card-large-ru
 name-card-large-hi

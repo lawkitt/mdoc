@@ -358,7 +358,10 @@ pub(super) fn rename_to(draft: impl Display) -> String {
     format!("Rename to \"{draft}\"")
 }
 pub(super) fn mentions(selected_count: usize) -> String {
-    format!("{selected_count} mentions")
+    match selected_count {
+        1 => "1 mention".into(),
+        n => format!("{n} mentions"),
+    }
 }
 pub(super) const SAME_AS: &str = "Same as…";
 /// The alias menu's row for names of other categories.

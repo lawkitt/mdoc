@@ -771,7 +771,44 @@ pub(super) fn long_counts(d: &mut Driver) -> Result<()> {
             v.set_all_identities_expanded(true, cx);
         });
     })?;
-    d.capture("review-possible-match")
+    d.capture("review-possible-match")?;
+    let source = "1. Write to [mail](mailto:anna@northwind.example).\n2. See ![Anna Petrova](anna-petrova.png) below.";
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(source, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.pii.set_reviewing(true);
+            for (name, category) in [
+                ("anna@northwind.example", mdoc_pii::Category::Email),
+                ("Anna Petrova", mdoc_pii::Category::Person),
+            ] {
+                let at = source.find(name).unwrap();
+                v.pii
+                    .review_mut()
+                    .add_manual(source, at..at + name.len(), category)
+                    .unwrap();
+            }
+            v.pii.add_scan(Default::default());
+            v.review_changed(cx);
+            v.go_to_names(window, cx);
+            v.set_all_identities_expanded(true, cx);
+        });
+    })?;
+    d.capture("review-links")?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.show_for_ai(true, window, cx);
+            v.go_to_names(window, cx);
+            v.set_all_identities_expanded(true, cx);
+        });
+    })?;
+    d.capture("review-links-ai")
 }
 
 /// A scan of a long document under way (#309): skeleton rows, "Scanning…"

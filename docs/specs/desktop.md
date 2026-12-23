@@ -138,8 +138,8 @@ renders show the screens. Terms are in
 ## Review
 
 - Keep “Check for anything missed before sharing.” beside Replace.
-- Review numbers places in document order. Excerpts follow the view.
-  For AI never restores originals, even in tips or spoken labels.
+- Review numbers places in document order. For AI excerpts, tips and
+  spoken labels mask unreplaced names and never restore originals.
 - Category colour carries no state. A dotted line needs review, blue
   means replaced (alias instead in For AI), none means kept. Tips give state.
 - The 336 pt card scrolls into view, sparing its cell. Wording, position,

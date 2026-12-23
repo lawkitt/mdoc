@@ -64,6 +64,9 @@ pub(super) struct PanelProjection {
     /// Spans still written out in the preview, including the entire
     /// uncertain name, even when a filter hides its row.
     pub(super) unreplaced: Vec<Range<usize>>,
+    /// Lazily filled only for drawn places, separately for Text and For AI.
+    pub(super) excerpts:
+        std::sync::Mutex<HashMap<(Range<usize>, bool), super::panel_rows::Excerpt>>,
     /// Places that may be someone else, decided on their own card.
     pub(super) doubts: usize,
     /// Names no other may be joined to: only possible matches are left.
@@ -247,6 +250,14 @@ impl DocumentView {
             }
         }
         unreplaced.sort_by_key(|r| r.start);
+        // Both ends must be ordered for lookup by the end of a span.
+        unreplaced.dedup_by(|later, first| {
+            if later.start >= first.end {
+                return false;
+            }
+            first.end = first.end.max(later.end);
+            true
+        });
         let mut rows: Vec<_> = rows
             .into_values()
             .map(|mut row| {
@@ -282,6 +293,7 @@ impl DocumentView {
             active_aliases,
             kept: kept_count,
             unreplaced,
+            excerpts: Default::default(),
             doubts: uncertain.len(),
             only_asked,
             hints,
