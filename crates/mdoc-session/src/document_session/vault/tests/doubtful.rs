@@ -588,3 +588,31 @@ fn an_answer_leaves_another_person_of_the_same_first_name_open() {
         }
     }
 }
+
+/// A surname marked by hand after Not a name for all of Rob Hart is someone
+/// new, though a question about "Daniel Hart" is still open: it never
+/// restores Rob's name, wherever the letter goes.
+#[test]
+fn a_mark_never_joins_a_name_only_a_question_is_left_of() {
+    for step in ["save", "reopen", "move", "unfile", "delete"] {
+        let mut letters = Letters::new();
+        letters.write(
+            "A",
+            "Maya Hart ran. Rob Hart sat. Her son, Daniel Hart, met Ms Hart.",
+        );
+        for step in ["mark Rob Hart", "not Hart", step, "mark Hart"] {
+            letters.play("A", step).unwrap();
+        }
+        let names: Vec<_> = asked(&letters, "A")
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["Daniel Hart"], "{step}");
+        let (text, reply) = sent(&mut letters, "A");
+        assert!(text.contains("Daniel Hart,"), "{step}: {text}");
+        assert_eq!(
+            reply, "Maya Hart ran. Rob Hart sat. Her son, Daniel Hart, met Ms Hart.",
+            "{step}: {text}"
+        );
+    }
+}

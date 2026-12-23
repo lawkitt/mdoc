@@ -576,7 +576,7 @@ impl Review {
             .collect()
     }
     /// Whether every mention of `variant` is taken off as Not a name: its
-    /// wording names nothing any more.
+    /// wording names nothing any more. One in doubt says nobody's name.
     pub(crate) fn silenced(&self, variant: &Variant) -> bool {
         let wording = variant.original.as_ref();
         let excluded = |silent: bool| {
@@ -587,11 +587,19 @@ impl Review {
         };
         excluded(true)
             && !excluded(false)
-            && !self.candidates().iter().any(|c| c.variant == variant.id)
             && !self
                 .applied()
                 .iter()
                 .any(|a| a.step.original_shared().as_ref() == wording)
+            && {
+                let mut left = (self.candidates().iter())
+                    .filter(|c| c.variant == variant.id)
+                    .peekable();
+                left.peek().is_none() || {
+                    let asked = self.uncertain_mentions();
+                    left.all(|c| asked.iter().any(|m| m.range == c.range))
+                }
+            }
     }
     pub fn applied_occurrence(&self, id: u64) -> Option<&Applied> {
         self.tracking.get(id)
