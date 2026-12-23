@@ -16,7 +16,9 @@ use super::{
         TITLES, cyrillic, is_particle, merge_particles, name_words, name_words_cased,
         split_full_name_inflected, surname_forms,
     },
-    intersects, safe_span,
+    intersects,
+    restore::parse_alias,
+    safe_span,
     syntax::protected_syntax,
 };
 use std::{
@@ -907,6 +909,44 @@ impl People {
         }
         Self(people, spellings, HashMap::new())
     }
+    /// These people beside `others`, whom the text names too but who take no
+    /// form: each only blocks one that fits them as well. One whose name is
+    /// a form of someone's here, or theirs of it («Анны Петровой», "M.
+    /// Bennett"), is the same person. Initials say so only of someone with
+    /// no other full name: Maya's "M. Bennett" does not make Mark her.
+    fn beside(mut self, others: &[(u64, Arc<str>)]) -> Self {
+        for (owner, wording) in others {
+            let other = Self::new([(*owner, wording.as_ref())]);
+            let shown = |p: &Person| self.2.get(&p.owner).copied().unwrap_or(p.owner);
+            let theirs = |p: &Person| other.has_form(&p.wording);
+            let named_apart = |p: &Person| {
+                !p.full && (self.0.iter()).any(|q| q.full && shown(q) == shown(p) && !theirs(q))
+            };
+            let one =
+                self.has_form(wording) || (self.0.iter()).any(|p| theirs(p) && !named_apart(p));
+            if one {
+                continue;
+            }
+            self.0.extend(other.0.into_iter().map(|person| Person {
+                source: false,
+                ..person
+            }));
+            (self.1).extend(other.1.into_iter().map(|spelling| Spelling {
+                full: false,
+                ..spelling
+            }));
+        }
+        self
+    }
+    /// Whether the full name or name with initials `wording` is a form of
+    /// one of these names.
+    fn has_form(&self, wording: &str) -> bool {
+        let forms = [parse_form(wording), parse_whole(wording)];
+        forms.iter().flatten().any(|form| {
+            matches!(form, Form::Initials { .. } | Form::Whole(_))
+                && !self.candidates(form).link.is_empty()
+        })
+    }
     /// These people with the identity each of `groups` shows as: a form of
     /// two names merged into one is that one's.
     pub(crate) fn grouped(mut self, groups: HashMap<u64, u64>) -> Self {
@@ -978,7 +1018,7 @@ impl People {
         // A bare surname that is an ordinary word too: no form of a name
         // with initials (#749).
         let word = matches!(form, Form::Word { .. });
-        let joins = |p: &Person| p.full || p.source && !initials_only && !(word && p.ordinary);
+        let joins = |p: &Person| p.source && (p.full || !initials_only && !(word && p.ordinary));
         // Names with initials that this form rewords: theirs when no one
         // else's ("J. L. Penrow" of "Penrow, J. L.").
         let mut rewords = BTreeSet::new();
@@ -1111,7 +1151,7 @@ impl People {
                 found.proposed |= spelling.full;
             }
         }
-        found.target = self.one_target(&found.link, |p| p.full);
+        found.target = self.one_target(&found.link, |p| p.source && p.full);
         found
     }
     /// The written-out names that spell bare initials ("jb", lowercase).
@@ -1132,6 +1172,14 @@ impl People {
                 let initials = bare_initials(wording.trim())?;
                 self.spelled(&initials).target
             })
+    }
+    /// Whether `wording`, as [`Self::target_of`] reads it, fits two people
+    /// or more the text names, and so is none of theirs.
+    fn is_shared(&self, wording: &str, surname: bool) -> bool {
+        let several = |found: Candidates| found.target.is_none() && found.link.len() > 1;
+        form_in_context(wording, surname).is_some_and(|form| several(self.candidates(&form)))
+            || bare_initials(wording.trim())
+                .is_some_and(|initials| several(self.spelled(&initials)))
     }
     /// Whether `wording` is a surname with initials whose forms spread, as
     /// a full name's do (#749).
@@ -1950,6 +1998,17 @@ pub fn placed_initials(source: &str, names: &[&str]) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// Which forms [`Review::relink`] moves.
+#[derive(Clone, Copy, PartialEq)]
+enum Links {
+    /// All: each joins the one name it fits, or leaves one it no longer does.
+    Anew,
+    /// Those that join a name.
+    Join,
+    /// Those two people here share, which leave the one they had.
+    Shared,
+}
+
 impl Review {
     /// Person names that propagate, as `(identity, wording)`: proposed (not
     /// kept) or applied. Full names, and surnames with initials, whose
@@ -1983,7 +2042,42 @@ impl Review {
     pub(super) fn people(&self) -> People {
         let names = self.known_people();
         self.grouped(People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))))
+            .beside(&self.others_named())
             .reading(&self.source)
+    }
+    /// People the text names who take no form of their name: marked Keep or
+    /// Not a name, replaced and forgotten since, or made an Organization,
+    /// which an earlier alias of theirs tells. While one stands here beside
+    /// someone of the same surname, a lone surname is neither's: mdoc does
+    /// not guess (#2093, #2097). A mark that no longer knows whose it was is
+    /// one more person's.
+    fn others_named(&self) -> Vec<(u64, Arc<str>)> {
+        let person = |id: u64| {
+            self.identity(id).is_some_and(|identity| {
+                let was = |alias: &String| {
+                    parse_alias(alias).is_some_and(|(category, _)| category == Category::Person)
+                };
+                identity.category == Category::Person
+                    || (self.names.names.name(&identity.key))
+                        .is_some_and(|name| name.earlier.iter().any(was))
+            })
+        };
+        let marked = (self.tracking.exclusions.iter().enumerate()).map(|(n, mark)| {
+            let unknown = u64::MAX - n as u64;
+            (mark.identity.unwrap_or(unknown), mark.original.clone())
+        });
+        let waiting = (self.variants().iter())
+            .filter(|v| v.category == Category::Organization && !v.mentions.is_empty())
+            .filter_map(|v| Some((self.own_identity(v.id)?, v.original.clone())));
+        let replaced = (self.applied().iter())
+            .map(|a| (a.step.identity, a.step.original_shared().clone()))
+            .filter(|(id, _)| {
+                self.forgotten_here(*id)
+                    || (self.identity(*id)).is_some_and(|i| i.category == Category::Organization)
+            });
+        (marked.chain(waiting).chain(replaced))
+            .filter(|(id, _)| self.identity(*id).is_none() || person(*id))
+            .collect()
     }
     /// `people`, those whose names are merged into one as one.
     pub(super) fn grouped(&self, people: People) -> People {
@@ -2303,7 +2397,7 @@ impl Review {
     /// that is a form joins too, a scan's or one the Project's names gave. One the user gave its name, or a
     /// merge decided, stays, and so does a form that replaced text already. `marked`: as one undo step.
     pub(super) fn relink_forms(&mut self, people: &People, marked: bool) {
-        self.relink(people, marked, true, &[]);
+        self.relink(people, marked, Links::Anew, &[]);
     }
     /// Joins each form still waiting to the one full name it fits, and
     /// nothing else: no form leaves its name. How many moved.
@@ -2311,9 +2405,27 @@ impl Review {
     /// Undo just took back: a Redo makes it again over the table as is.
     pub(super) fn join_forms(&mut self, except: &[Arc<str>]) -> usize {
         let people = self.people();
-        self.relink(&people, false, false, except)
+        self.relink(&people, false, Links::Join, except)
     }
-    fn relink(&mut self, people: &People, marked: bool, leave: bool, except: &[Arc<str>]) -> usize {
+    /// After an Undo or Redo to `text`, which may bring back someone typed
+    /// over, or after the table changed, which may part two merged names: a
+    /// surname two people here have again leaves the one it joined while
+    /// they stood alone (#2093). No other form moves, so the state
+    /// reached is as it was left. How many moved.
+    pub fn leave_shared(&mut self, text: &str) -> usize {
+        if self.awaiting_discovery() {
+            self.refresh(text);
+        }
+        let people = self.people();
+        self.relink(&people, false, Links::Shared, &[])
+    }
+    fn relink(
+        &mut self,
+        people: &People,
+        marked: bool,
+        links: Links,
+        except: &[Arc<str>],
+    ) -> usize {
         let moves: Vec<(u64, Option<u64>)> = self
             .variants()
             .iter()
@@ -2322,7 +2434,9 @@ impl Review {
                     && !v.kept
                     && !except.contains(&v.original)
                     && self.movable(v)
-                    && (v.managed || self.loose(v))
+                    && (v.managed || self.loose(v) || self.is_theirs_shared(people, v))
+                    && (links != Links::Shared
+                        || people.is_shared(&v.original, self.surname_only(v)))
                     && !self
                         .applied()
                         .iter()
@@ -2333,9 +2447,7 @@ impl Review {
                 // when it was seeded, or another wording of itself ("J. L.
                 // Penrow" of "Penrow, J. L."): "Penrow, J." is no "Penrow,
                 // J. L.".
-                // One the Project's names gave, after a title wherever it
-                // stands, is a surname there too.
-                let surname = v.surname || (!v.detected && self.after_titles(v));
+                let surname = self.surname_only(v);
                 let target = people.target_of(&v.original, surname).filter(|&target| {
                     v.managed
                         || people.is_full(target)
@@ -2356,8 +2468,17 @@ impl Review {
                 });
                 let desired = match target {
                     Some(target) => Some(target),
+                    // Neither of two people here, and nobody else's who is
+                    // not: the table's "Bennett" is Elizabeth Bennett's.
+                    // One that stands nowhere here changes nothing.
+                    None if !v.mentions.is_empty()
+                        && people.is_shared(&v.original, surname)
+                        && self.is_form_of_name(current, &v.original) =>
+                    {
+                        None
+                    }
                     // A managed form leaves a name it no longer fits.
-                    None if leave
+                    None if links == Links::Anew
                         && v.managed
                         && people.is_target_besides(current, &v.original) =>
                     {
@@ -2377,15 +2498,19 @@ impl Review {
             // left for already: no other name's, though its own wording
             // may be a name with initials there.
             let original = variant.original.clone();
-            let theirs = |identity: &u64| people.is_target_besides(*identity, &original);
+            let shared = people.is_shared(&original, self.surname_only(variant));
+            let theirs = |review: &Self, identity: &u64| {
+                people.is_target_besides(*identity, &original)
+                    || shared && review.is_form_of_name(*identity, &original)
+            };
             let own = variant
                 .own
                 .or((variant.identity == variant.id).then_some(variant.id))
-                .filter(|own| !theirs(own))
+                .filter(|own| !theirs(self, own))
                 .or_else(|| {
                     self.identities
                         .normalized_identity(&variant.original, Category::Person)
-                        .filter(|own| !theirs(own))
+                        .filter(|own| !theirs(self, own))
                 });
             // One its door refuses a name stays as it is (round 2, P2-7
             // of the review on #1654).
@@ -2396,11 +2521,12 @@ impl Review {
                     Err(_) => continue,
                 },
             };
+            let own_name = !theirs(self, &desired);
             let Some(variant) = self.candidates.variant_mut(id) else {
                 continue;
             };
             variant.managed = true;
-            if !theirs(&desired) {
+            if own_name {
                 variant.own = Some(desired);
             }
             let (seed, original) = (variant.identity, variant.original.clone());
@@ -2434,6 +2560,32 @@ impl Review {
         }
         self.sync_identity_variants();
         moved
+    }
+    /// Whether `v` is read as a surname, never a first name: found only after
+    /// a title, or one the Project's names gave that stands after one
+    /// wherever it is here.
+    fn surname_only(&self, v: &super::Variant) -> bool {
+        v.surname || (!v.detected && self.after_titles(v))
+    }
+    /// Whether two people or more here have the name `v` is a form of, and
+    /// the table gives it to one person: that one stands here too, or not.
+    fn is_theirs_shared(&self, people: &People, v: &super::Variant) -> bool {
+        self.mark_priority(v) == 0
+            && !v.mentions.is_empty()
+            && people.is_shared(&v.original, self.surname_only(v))
+            && (self.own_identity(v.id)).is_some_and(|own| self.is_form_of_name(own, &v.original))
+    }
+    /// Whether `wording` is a form of another wording of the name of
+    /// identity `id`, as "Bennett" is of Elizabeth Bennett's.
+    fn is_form_of_name(&self, id: u64, wording: &str) -> bool {
+        let key = self.key_of(id);
+        let name = key.and_then(|key| self.names.names.name(&key));
+        name.is_some_and(|name| {
+            let others = (name.wordings.iter())
+                .filter(|(at, held)| **held != *wording && super::names::Held::own(name.held(at)))
+                .map(|(_, held)| (id, held.as_ref()));
+            People::new(others).target_of(wording, false).is_some()
+        })
     }
     /// Whether each mention of `v` follows a courtesy title.
     fn after_titles(&self, v: &super::Variant) -> bool {
@@ -2518,7 +2670,7 @@ impl Review {
             .is_some_and(|name| name.holding(&v.original).is_none());
         held && lacks && {
             let people = self.people();
-            let surname = v.surname || (!v.detected && self.after_titles(v));
+            let surname = self.surname_only(v);
             (people.target_of(&v.original, surname))
                 .is_some_and(|to| self.shown_as(to) == self.shown_as(own))
         }

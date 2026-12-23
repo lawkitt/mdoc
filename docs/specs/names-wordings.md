@@ -79,18 +79,16 @@ agree.
   and never to one a mention here was given to. A mention whose name the
   user chose is someone of its own, apart from the finds and the same for
   every place of that name.
-- A lone surname still waiting and not decided by the user joins the full
-  name marked in its document, whether or not the document was opened again,
-  and after an Undo that took back the mark holding it. When another person
-  in the table holds that surname as theirs, the join is the document's
-  own: the table keeps the words with that person, and the document stores
-  the surname as a form of its full name (`form_of`), which a reopen, a
-  move, Not a name on the full name and an exit record all read. A move
-  into a table where another person holds the surname makes the same
-  per-document fact, so no move gives the words away (#2006, #2009).
-  Once the person who holds them is forgotten, the replaced occurrence
-  reads as a forgotten name's: it keeps its own alias and restores no
-  words (#2005).
+- A lone surname waiting, undecided, joins the full name marked
+  in its document, also after an Undo of the mark holding it. When another
+  in the table holds that surname, the join is the document's own: the
+  table keeps the words theirs, the document stores the surname as a form
+  of its full name (`form_of`), which a reopen, a move, Not a name on the full
+  name and an exit record read (#2006, #2009). Once that person is forgotten,
+  the replaced occurrence keeps its own alias and restores no words (#2005).
+- While the text names two people with it, even one kept, Not a name or made
+  an organization, it is a name of its own, not the table's person's: scans,
+  Undo, reopen and follow read the text (#2093, #2097).
 - A lone surname inside someone else's full name ("Bennett" in "Daniel
   Bennett" beside Maya Bennett) is a question. While Maya is a person, no
   change to her ends it, here or elsewhere (#2083). Replace all leaves
@@ -125,3 +123,4 @@ agree.
   then asks again rather than decide for a name the user took it from.
 - A mark by hand is the document's, not the table's: another document's find
   of that wording is an attached one.
+- A person made an organization is a firm once moved or custom-aliased (#2090).

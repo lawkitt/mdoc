@@ -77,12 +77,19 @@ fn identities(json: &str) -> Vec<Captured> {
         .collect()
 }
 
-/// `names` as a document brings them, under their aliases.
+/// `names` as a document brings them, under their aliases: each full name as
+/// mdoc found it, its other wordings joined to it by the user's review. No
+/// scan reads "Mia" as Maya Bennett, or guesses whose "Ms Bennett" is beside
+/// Daniel Bennett (#2097).
 fn incoming(names: &[Captured]) -> mdoc_vault::names::Incoming {
     let names = (names.iter())
         .map(|name| {
             let words: Vec<&str> = name.originals.iter().map(String::as_str).collect();
-            mdoc_vault::names::IncomingName::new(&name.alias, name.category, &words)
+            let mut name = mdoc_vault::names::IncomingName::new(&name.alias, name.category, &words);
+            for joined in name.wordings.iter_mut().skip(1) {
+                joined.by = mdoc_pii::names::By::Chosen;
+            }
+            name
         })
         .collect();
     mdoc_vault::names::Incoming {
