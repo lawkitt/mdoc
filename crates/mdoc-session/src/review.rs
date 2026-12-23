@@ -9,8 +9,10 @@ mod mapping;
 mod marks;
 mod replace;
 
-pub use doubt::{answer_doubt, asked_name, doubtful, known_person_name, stands, stands_beside};
-pub use mapping::{Applying, MappingAction, MappingError, Reach, Staged, stage};
+pub use doubt::{
+    answer_doubt, asked_name, doubtful, known_person_name, only_asked, only_asked_of, stands,
+};
+pub use mapping::{Applying, MappingAction, MappingError, ONLY_ASKED, Reach, Staged, stage};
 pub use marks::{mark_category, mark_target, marked_category};
 pub use replace::{
     PlanError, Replacing, Reverted, Reverting, apply_all_plans, carried, keep_shifted,

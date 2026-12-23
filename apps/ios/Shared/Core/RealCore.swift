@@ -1146,7 +1146,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
                 id: IdentityID(rawValue: row.id), alias: row.alias, category: row.category,
                 primaryWording: row.originals.first ?? row.alias, variants: row.originals,
                 mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) },
-                doubts: Int(row.doubts))
+                doubts: Int(row.doubts), joinable: row.joinable)
         }
         let replies = savedReplies(projectID: projectID)
         let reply = reply(of: replies)

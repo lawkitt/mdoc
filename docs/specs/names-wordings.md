@@ -102,7 +102,7 @@ agree.
     else the surname alone. It never asks by a forgotten name.
   - Same person gives his whole name her alias and category. If she is
     neither mentioned here nor known by a full name not taken off here, he
-    gets his own alias, so a reply restores his name.
+    gets his own alias, and no other name joins hers.
   - Neither answer moves any other place, except his own name where another
     letter knows it, which Same person merges into hers.
 - Before Fix the words, one whose live name was corrected elsewhere stays

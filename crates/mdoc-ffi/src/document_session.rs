@@ -434,6 +434,10 @@ pub struct IdentityRow {
     #[uniffi(default = 0)]
     /// Its proposed mentions in doubt (`Mention::doubt`).
     pub doubts: u64,
+    #[uniffi(default = true)]
+    /// Whether another name may be joined to it: not while only questions
+    /// are left of it. Same as and a merge into it are refused then.
+    pub joinable: bool,
 }
 
 /// One row of the category menu: choosing `category` gives `alias`, or

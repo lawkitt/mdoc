@@ -5,7 +5,7 @@ use mdoc_pii::{
     Category, Review, UncertainMention,
     names::{Held, primary_of},
 };
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 /// Where the mentions with a question of their own are.
 pub fn doubtful(review: &Review) -> Vec<Range<usize>> {
@@ -70,6 +70,21 @@ fn table_name(review: &Review, identity: u64) -> Option<String> {
     primary_of(words)
 }
 
+/// The names only open questions are left of ([`stands`] is false of them).
+/// No one may be joined to one: its alias still reads as the name the user
+/// took off here.
+pub fn only_asked(review: &Review, source: &str) -> HashSet<u64> {
+    only_asked_of(&review.uncertain_mentions(), review, source)
+}
+
+/// [`only_asked`], where `asked` is [`Review::uncertain_mentions`]'s.
+pub fn only_asked_of(asked: &[UncertainMention], review: &Review, source: &str) -> HashSet<u64> {
+    let open: Vec<_> = asked.iter().map(|m| m.range.clone()).collect();
+    let mut names: HashSet<u64> = asked.iter().map(|m| m.identity).collect();
+    names.retain(|identity| !stands_beside(&open, review, source, *identity));
+    names
+}
+
 /// Whether `identity` is still someone a mention in doubt may join:
 /// mentioned here besides the questions, or by a full name in the table that
 /// was not taken off here as Not a name.
@@ -78,7 +93,7 @@ pub fn stands(review: &Review, source: &str, identity: u64) -> bool {
 }
 
 /// [`stands`], where `open` is [`doubtful`]'s.
-pub fn stands_beside(open: &[Range<usize>], review: &Review, source: &str, identity: u64) -> bool {
+fn stands_beside(open: &[Range<usize>], review: &Review, source: &str, identity: u64) -> bool {
     let pending = (review.candidates().iter())
         .filter(|c| !open.contains(&c.range))
         .any(|c| review.occurrence_identity(c.variant, &c.range) == Some(identity));

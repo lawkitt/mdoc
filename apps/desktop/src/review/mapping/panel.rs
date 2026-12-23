@@ -63,6 +63,8 @@ pub(super) struct PanelProjection {
     kept: usize,
     /// Places that may be someone else, decided on their own card.
     pub(super) doubts: usize,
+    /// Names no other may be joined to: only possible matches are left.
+    pub(super) only_asked: HashSet<u64>,
     /// Merge hints by the identity that shows them.
     hints: HashMap<u64, Vec<Arc<MergeHint>>>,
 }
@@ -113,7 +115,7 @@ impl PanelItem {
 }
 
 impl DocumentView {
-    fn replacement_projection(&self, cx: &App) -> Arc<PanelProjection> {
+    pub(super) fn replacement_projection(&self, cx: &App) -> Arc<PanelProjection> {
         let mapping = &self.pii.mapping;
         let revision = (self.pii.review.revision(), self.editor.read(cx).revision());
         if let Some(cached) = mapping.projection.borrow().as_ref()
@@ -149,7 +151,9 @@ impl DocumentView {
             }
         };
         let text = self.editor.read(cx).text();
-        let uncertain: HashMap<Range<usize>, Arc<str>> = (review.uncertain_mentions().into_iter())
+        let asked = review.uncertain_mentions();
+        let only_asked = mdoc_session::review::only_asked_of(&asked, review, text);
+        let uncertain: HashMap<Range<usize>, Arc<str>> = (asked.into_iter())
             .map(|m| (m.range, text.get(m.name).unwrap_or_default().into()))
             .collect();
         for c in review.candidates() {
@@ -254,6 +258,7 @@ impl DocumentView {
             active_aliases,
             kept: kept_count,
             doubts: uncertain.len(),
+            only_asked,
             hints,
         });
         *mapping.projection.borrow_mut() = Some(projection.clone());

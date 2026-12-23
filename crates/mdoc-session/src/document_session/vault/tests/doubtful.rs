@@ -630,3 +630,30 @@ fn a_scan_never_ends_a_question_after_not_a_name() {
     assert_eq!(asked(&letters, "A").len(), 1);
     assert_eq!(sent(&mut letters, "A").0, text);
 }
+
+/// Ann Lee can't join a name only a question is left of: her reply would
+/// read "Rob Hart". No list offers it, and every way to it is refused.
+#[test]
+fn no_one_joins_a_name_only_a_question_is_left_of() {
+    let text = "Maya Hart ran. Rob Hart sat. Her son, Daniel Hart, met Ms Hart. Ann Lee left.";
+    let mut letters = Letters::new();
+    letters.write("A", text);
+    for step in ["scan Ann Lee", "mark Rob Hart", "not Hart"] {
+        letters.play("A", step).unwrap();
+    }
+    let rows = letters.open["A"].snapshot().unwrap().identities;
+    let offered: Vec<_> = (rows.iter())
+        .map(|row| (row.alias.as_str(), row.joinable))
+        .collect();
+    assert_eq!(offered, [("PERSON_2", false), ("PERSON_1", true)]);
+    for step in [
+        "same Ann Lee|Hart",
+        "same-all Ann Lee|Hart",
+        "merge Ann Lee|Hart",
+    ] {
+        assert!(letters.play("A", step).is_err(), "{step}");
+    }
+    let (sent, reply) = sent(&mut letters, "A");
+    assert!(sent.ends_with("PERSON_1 left."), "{sent}");
+    assert_eq!(reply, text);
+}

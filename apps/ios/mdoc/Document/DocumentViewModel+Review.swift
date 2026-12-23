@@ -413,7 +413,7 @@ extension DocumentViewModel {
     /// The same, for an identity: one picker order everywhere (the card,
     /// the long press and Identities).
     func sameAsTargets(forIdentity id: IdentityID, category: Category) -> SameAsTargets {
-        let others = snapshot.identities.filter { $0.id != id }
+        let others = snapshot.identities.filter { $0.id != id && $0.joinable }
         let hinted = mergeHints(for: id).compactMap { hint in
             others.first { $0.id == (hint.fromID == id ? hint.intoID : hint.fromID) }
         }

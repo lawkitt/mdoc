@@ -98,11 +98,12 @@ extension DocumentViewModel {
 
     /// Whether `dragged`, a row being dragged, may drop on `target`'s row:
     /// another name of this document (ADR 0106). A row takes no drop of
-    /// itself, nor anything that isn't one of the names.
+    /// itself, nor anything that isn't one of the names; nor does one the
+    /// core lets no name join.
     func canMerge(_ dragged: IdentityID?, into target: IdentityID) -> Bool {
         guard let dragged, dragged != target else { return false }
-        let ids = snapshot.identities.map(\.id)
-        return ids.contains(dragged) && ids.contains(target)
+        let names = snapshot.identities
+        return names.contains { $0.id == dragged } && names.contains { $0.id == target && $0.joinable }
     }
 
     /// A name dropped on another: it joins the target, which keeps its alias

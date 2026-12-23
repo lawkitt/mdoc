@@ -391,6 +391,9 @@ struct Identity: Identifiable, Hashable, Sendable {
     var owner: IdentityID? = nil
     /// Its mentions that may be another person's (`Doubt`).
     var doubts = 0
+    /// Whether another name may join it: the core refuses while only
+    /// questions are left of it.
+    var joinable = true
 }
 
 /// The candidate sheet's choice. Aliases come from the core and are not

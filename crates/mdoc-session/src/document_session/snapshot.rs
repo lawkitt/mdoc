@@ -4,7 +4,7 @@
 //! beside it.
 use super::review::{Focus, ReviewText, Step, StepKind};
 use crate::{
-    review::{asked_name, stands_beside},
+    review::{asked_name, only_asked_of},
     text::TextRange,
 };
 use std::collections::HashMap;
@@ -158,6 +158,9 @@ pub struct IdentityRow {
     pub mention_count: u64,
     /// Its proposed mentions in doubt (`Mention::doubt`).
     pub doubts: u64,
+    /// Whether another name may be joined to it: not while only questions
+    /// are left of it. Same as and a merge into it are refused then.
+    pub joinable: bool,
 }
 
 /// One row of the category menu: choosing `category` gives `alias`, or
@@ -267,11 +270,11 @@ pub(super) fn of(
             .map(|i| i.alias.clone())
     };
     let asked = review.uncertain_mentions();
-    let open: Vec<_> = asked.iter().map(|m| m.range.clone()).collect();
+    let only_asked = only_asked_of(&asked, review, &document.text);
     let doubts: HashMap<_, _> = (asked.into_iter())
         .map(|m| {
             let doubt = Doubt {
-                joins: stands_beside(&open, review, &document.text, m.identity),
+                joins: !only_asked.contains(&m.identity),
                 name: document.text.get(m.name).unwrap_or_default().to_owned(),
                 known: asked_name(review, m.identity),
             };
@@ -414,6 +417,7 @@ pub(super) fn of(
                 state: state(tally),
                 mention_count: tally.map_or(0, |t| t.count - t.doubts),
                 doubts: tally.map_or(0, |t| t.doubts),
+                joinable: !only_asked.contains(&id),
             })
         })
         .collect();
@@ -477,6 +481,7 @@ pub(super) fn of(
                 state: MentionState::Kept,
                 mention_count: 1,
                 doubts: 0,
+                joinable: true,
             }),
         }
     }
@@ -511,6 +516,7 @@ pub(super) fn of(
         link_hints: document
             .merge_hints()
             .into_iter()
+            .filter(|hint| !only_asked.contains(&hint.from) && !only_asked.contains(&hint.into))
             .map(|hint| LinkHint {
                 from: ids.id(hint.from),
                 into: ids.id(hint.into),

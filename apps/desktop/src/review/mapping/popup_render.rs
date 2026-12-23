@@ -400,7 +400,7 @@ impl DocumentView {
             String::new()
         };
         let targets: Arc<[_]> = if choices {
-            self.alias_targets(&query, false).into()
+            self.alias_targets(&query, false, cx).into()
         } else {
             Vec::new().into()
         };
@@ -1706,7 +1706,7 @@ impl DocumentView {
         let new_alias = self.pii.review.next_alias(identity.category);
         let count = targets.len();
         let others = if draft.is_empty() || !changed {
-            self.other_category_targets()
+            self.other_category_targets(cx)
         } else {
             0
         };
@@ -1867,7 +1867,7 @@ impl DocumentView {
     ) -> AnyElement {
         let mapping = &self.pii.mapping;
         let query = mapping.target.read(cx).value().trim().to_lowercase();
-        let owners: Arc<[_]> = self.alias_targets(&query, true).into();
+        let owners: Arc<[_]> = self.alias_targets(&query, true, cx).into();
         let count = owners.len();
         let back = self.pii.popup_control_focus("direct-category", cx);
         let menu = self.menu_surface("direct-owner-menu");
