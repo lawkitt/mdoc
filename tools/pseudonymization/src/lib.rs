@@ -444,6 +444,22 @@ pub struct WorkerArgs {
     pub verify_ms: f64,
 }
 
+/// What switches off ONNX Runtime's telemetry before the library loads, as
+/// `mdoc-import`'s `ocr/telemetry.rs` does for the app (#1974).
+pub const TELEMETRY_OFF: [(&str, &str); 2] =
+    [("ORT_DISABLE_TELEMETRY", "1"), ("ORT_RUNNING_UNIT_TESTS", "1")];
+
+/// An error unless this process was started with [`TELEMETRY_OFF`].
+pub fn telemetry_is_off() -> Result<()> {
+    for (name, value) in TELEMETRY_OFF {
+        ensure!(
+            std::env::var(name).as_deref() == Ok(value),
+            "set {name}={value}: the ONNX Runtime's telemetry must be off"
+        );
+    }
+    Ok(())
+}
+
 impl WorkerArgs {
     pub fn read(engine: &str) -> Result<Self> {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -468,6 +484,9 @@ impl WorkerArgs {
             threshold.is_finite() && (0.0..=1.0).contains(&threshold),
             "invalid threshold"
         );
+        // The runtime's telemetry, which the process supervisor switches off
+        // in its child environment (#1974).
+        telemetry_is_off()?;
         // The process supervisor selects the library in its child environment.
         ensure!(
             std::env::var_os("ORT_DYLIB_PATH").as_ref() == Some(&args[4]),

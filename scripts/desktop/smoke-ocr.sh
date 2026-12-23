@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: scripts/desktop/smoke-ocr.sh
 # The release gate: downloads the pinned OCR runtime and models into throwaway
-# storage and recognizes the English and Russian qualification fixtures.
+# storage, recognizes the English and Russian qualification fixtures and
+# checks that the runtime's telemetry stays off (#1974).
 source "$(dirname "$0")/../lib.sh"
 require_shipped_target "smoke-ocr"
 

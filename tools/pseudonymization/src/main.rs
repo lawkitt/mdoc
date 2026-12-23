@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use mdoc_pseudonymization_qualification::{model, setup, summarize};
+use mdoc_pseudonymization_qualification::{TELEMETRY_OFF, model, setup, summarize};
 use std::{
     fs,
     path::Path,
@@ -71,6 +71,7 @@ fn main() -> Result<()> {
                 .env("ORT_DYLIB_PATH", &args[6])
                 .env("TOKENIZERS_PARALLELISM", "false")
                 .env("GLINER2_DEVICE", "cpu")
+                .envs(TELEMETRY_OFF)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(log)

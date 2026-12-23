@@ -96,12 +96,14 @@ and validates PII offsets. It downloads no OCR.
 ```sh
 cargo build --release --locked --manifest-path tools/pseudonymization/gliner2/Cargo.toml \
   --features ocr-compat --bin mdoc-qualify-ocr-compat
-env GLINER2_DEVICE=cpu tools/pseudonymization/gliner2/target/release/mdoc-qualify-ocr-compat \
+env GLINER2_DEVICE=cpu ORT_DISABLE_TELEMETRY=1 ORT_RUNNING_UNIT_TESTS=1 \
+  tools/pseudonymization/gliner2/target/release/mdoc-qualify-ocr-compat \
   .qualification/models "$HOME/Library/Application Support/mdoc/ocr/v1" \
   tests/fixtures/ocr-qualification .qualification/results/ocr-coexistence.json
 ```
 
-Run it under a network block. On Windows pass the installed OCR bundle
+The two `ORT_` variables switch off the runtime's telemetry; the probe
+refuses to run without them. Run it under a network block. On Windows pass the installed OCR bundle
 directory.
 
 `provenance.json` records engine, wrapper and tokenizer revisions, licence
