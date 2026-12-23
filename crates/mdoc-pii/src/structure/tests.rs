@@ -238,3 +238,12 @@ fn a_long_text_is_not_read_again_for_each_of_its_marks() {
     // Under 1 s in a debug build; before, over a minute.
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
+
+/// One piece widened over may cut into the next: the emphasis between two
+/// addresses that run together takes both.
+#[test]
+fn a_piece_widened_over_takes_the_next_with_it() {
+    let text = "a_b@x.invalid__a_b@x.invalid[";
+    let whole = 0..text.len() - 1;
+    assert_eq!(Structure::new(text).around(3..11), whole);
+}
