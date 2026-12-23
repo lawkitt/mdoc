@@ -30,7 +30,7 @@
 source "$(dirname "$0")/../lib.sh"
 
 inputs=(crates resources Cargo.toml Cargo.lock rust-toolchain.toml .cargo justfile
-  scripts/ios/build-ios-core.sh scripts/lib.sh scripts/ios/ios-core-cache.sh)
+  scripts/ios/build-ios-core.sh scripts/dev/mac-build.sh scripts/lib.sh scripts/ios/ios-core-cache.sh)
 # Markdown under the inputs is in no key: the build reads none (`check`
 # fails when it does), so a README builds no new core and main-caches.yml
 # skips a docs-only push. git quotes a path it escapes.

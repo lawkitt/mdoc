@@ -1,29 +1,17 @@
 # scripts/ci
 
-The merge queue's machinery; lanes need only
-[docs/specs/ci.md](../../docs/specs/ci.md). Script and workflow headers say
-what each piece does; this page says how they fit and why.
+See [CI](../../docs/specs/ci.md) for the merge rules.
 
 ## How the pieces fit
 
-- GitHub's merge queue (ruleset 26419046) builds one entry at a time, on
-  `main` plus the PRs ahead of it, and squash-merges up to 4 green PRs at
-  once (minimum 1, 5-minute wait); a required check with no conclusion
-  after 120 minutes fails its entry.
-- One diff decides every job: what a queue commit brings onto its merge
-  base with `main`, routed by the commit's own `ci-areas.txt` (except a
-  queue commit whose own change is docs only: see
-  [ci.md](../../docs/specs/ci.md)). `queue.yml`
-  (`ci-areas.sh --queue`), the PC's runners and `merge-gate.sh` all read
-  it, so a job one skips, the others do not wait for.
-- `merge-gate.sh` alone posts the verdict. `merge-gate.yml` runs `main`'s
-  copy, never PR code, so test a change to it with `test-merge-gate.sh` and
-  a dry run against shadow commits, not a shadow run's own `merge-gate`.
-
-The hosted jobs are the `ci-*.yml` workflows. The PC posts `ci/windows`;
-`merge-gate.sh` dispatches its hosted fallback. Hosted `ci/macos`
-falls back to a Mac (`queue-runner-mac.sh`). Android is paused
-(#1610): no job runs for it, and the gate names it paused.
+- GitHub builds one entry at a time and squash-merges up to four
+  green entries. Required checks time out after 120 minutes.
+- Queue, local runners and the gate use the commit’s `ci-areas.txt`
+  against its merge base with `main`. A docs-only entry runs nothing.
+- Only `main`’s `merge-gate.sh` decides merges. Check changes using
+  `test-merge-gate.sh` and a read-only replay against shadow commits.
+- Windows falls back to GitHub. Desktop Mac and iOS jobs can fall back
+  to one Mac. Android is paused (#1610).
 
 ## Hosted iOS
 
@@ -35,16 +23,11 @@ falls back to a Mac (`queue-runner-mac.sh`). Android is paused
 
 ## Caches
 
-- Only `main` saves caches: a branch restores only its own and `main`'s.
-  rust-cache keys by job id, so a job that builds something new needs a
-  `main` job of the same id (`main-caches.yml` or
-  `main-caches-desktop.yml`), or every queue commit builds it cold.
-- A cache that matches its key exactly is never saved again; new builds
-  reach it only under a new key (a job id, `Cargo.lock` or the toolchain).
-  Those workflows run only for a push that changes a key's input (their
-  `paths`): add a new input there, or its cache goes stale.
-- Re-run a warmer that failed: no later push repeats it. The nightly saves
-  the desktop keys too.
+- Only `main` saves caches. Match job IDs in `main-caches.yml` or
+  `main-caches-desktop.yml` to the consuming workflows. Include every
+  cache input in trigger paths. An exact key is never saved twice.
+- Retry failed warmers. Later pushes may skip them. Nightly saves
+  desktop keys too.
 
 ## Rules
 
@@ -60,9 +43,26 @@ falls back to a Mac (`queue-runner-mac.sh`). Android is paused
   flakes).
 - An advisory with no fix yet gets a dated `deny.toml` ignore with its
   reason.
-- iOS joins that Mac only if it still lacks runners weekly (#1940).
 - Build tools (sccache, other linkers, Cranelift) wait until a job's warm
   build step passes 5 minutes; building takes 2 to 4 minutes of each job.
+
+## Mac fallback
+
+- Each unassigned Queue worker becomes eligible after two minutes, or
+  immediately if GitHub drops it without a runner. The gate shows the
+  remaining wait at the last refresh. Eligibility still requires an idle,
+  powered Mac and a trusted change. A desktop pass cannot clear iOS.
+- Heavy `just` steps share a per-user lock across checkouts. The queue
+  runner takes it exclusively. For direct commands use
+  `scripts/dev/mac-build.sh cargo build`. The runner also checks for
+  existing compiler processes. An unwrapped command started later can
+  still compete with it.
+- The Mac tests iOS changes with `scripts/ci/ci-mac-ios.sh all`, or
+  `unit` for a core change without iOS files. Each part gets a disposable
+  simulator on the queue runtime. Run
+  `MDOC_XCODE=builds scripts/ci/ci-mac-ios.sh all` to reproduce Nightly.
+  This command never changes GitHub status. Hosted Nightly and release
+  workflows keep their own verdicts.
 
 ## Trying it
 

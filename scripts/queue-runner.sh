@@ -14,9 +14,9 @@
 # heads or main: polled every 30 s with this machine's gh login, oldest
 # first, one at a time.
 #
-# QUEUE_CI_JOB=macos is the maintainer's Mac, a fallback for hosted ci/macos
-# (#1940): it posts `ci/macos (Mac)` and takes a commit only once a hosted
-# desktop job has waited 6 minutes for a runner, or was dropped without one.
+# QUEUE_CI_JOB=macos is the maintainer's Mac, a fallback for desktop and iOS
+# and posts a separate status for each. It takes work only once a hosted
+# Mac job has waited two minutes for a runner, or was dropped without one.
 # It runs at low priority on half the cores, with its own tools and without
 # this user's GitHub login (mac_env), and starts no job on battery, under the
 # disk floor, at a load of 20 or more, or while paused (`pause`, which also
@@ -130,9 +130,9 @@ config() {
     # and the first build is cold.
     macos) area=desktop steps='setup lint scripts ffi test' limit_s=${QUEUE_CI_TIMEOUT:-3600} ;;
   esac
-  # How long a hosted desktop job may wait for a runner before the Mac takes
+  # How long a hosted Mac job may wait for a runner before the Mac takes
   # the commit, and the load at which the Mac starts none.
-  hosted_wait_s=${QUEUE_CI_HOSTED_WAIT:-360}
+  hosted_wait_s=${QUEUE_CI_HOSTED_WAIT:-$mac_fallback_delay}
   max_load=${QUEUE_CI_MAX_LOAD:-20}
   # A stopped job's processes found by command line, not by parent: CI's
   # emulator (scripts/android/android-emulator.sh ci), started in the
@@ -184,6 +184,7 @@ duration() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
 label() {
   case "$1" in
     checkout) echo checkout ;;
+    ios) echo "iOS simulator ($ios_parts)" ;;
     setup) echo scripts/setup.sh ;;
     test) echo "just test-tier rust" ;;
     scripts) echo "just test-tier scripts" ;;
@@ -198,10 +199,10 @@ g() { git -C "$checkout" "$@"; }
 # otherwise stop the heartbeat and the job's time limit with it.
 bounded() { # command...
   local pid watch rc=0
-  "$@" &
+  "$@" 9>&- &
   pid=$!
-  # Its own output closed, so a command substitution does not wait for it.
-  (sleep "$net_s" && kill -TERM "$pid" 2>/dev/null) >/dev/null 2>&1 &
+  # A leftover sleep must not retain the output pipe or the Mac build lock.
+  (sleep "$net_s" && kill -TERM "$pid" 2>/dev/null) >/dev/null 2>&1 9>&- &
   watch=$!
   wait "$pid" || rc=$?
   kill "$watch" 2>/dev/null || true
@@ -336,6 +337,8 @@ settle() { # branch sha
   fi
   if [ -z "$areas" ]; then
     text="Docs only"
+  elif [ "$job" = macos ] && affects ios "$areas"; then
+    : # The Mac also covers iOS-only changes.
   elif ! affects "$area" "$areas"; then
     text="Not affected: no core or $area change"
   fi
@@ -362,8 +365,23 @@ settle() { # branch sha
       return 0
       ;;
   esac
+  local targets=''
+  if [ "$job" = macos ]; then
+    if affects desktop "$areas" && ! is_done "$sha/macos"; then targets=macos; fi
+    if affects ios "$areas" && ! is_done "$sha/ios"; then
+      targets="${targets:+$targets }ios"
+      # Keep this decision across desktop work, restarts and advances of main.
+      if ! is_done "$sha/ios-unit" && ! is_done "$sha/ios-full"; then
+        if needs_ios_ui "$branch" "$sha" "$mb"; then mark_done "$sha/ios-full"; else mark_done "$sha/ios-unit"; fi
+      fi
+    fi
+    if [ -z "$targets" ]; then
+      mark_done "$sha"
+      return 0
+    fi
+  fi
   log "${sha:0:7} $branch: queued ($areas)"
-  queued+="$(g log -1 --format=%ct "$sha") $(g rev-list --count "$sha") $sha $branch"$'\n'
+  queued+="$(g log -1 --format=%ct "$sha") $(g rev-list --count "$sha") $sha $branch${targets:+ $targets}"$'\n'
 }
 
 # Sets listed to the queue's `<branch> <sha>` lines, settles new commits,
@@ -386,7 +404,7 @@ poll() {
   listed=$listing
   polled=true
   [ -z "$run_pid" ] || is_listed "$run_sha" || stop_dropped
-  if [ "$job" = macos ] && [ -n "$run_pid" ] && [ "$(hosted_need "$run_sha")" = decided ]; then
+  if [ "$job" = macos ] && [ -n "$run_pid" ] && [ "$(hosted_need "$run_sha" "$mac_kind")" = decided ]; then
     stop_mac "hosted CI finished first"
   fi
   # Commits that left the queue leave the build queue.
@@ -428,33 +446,36 @@ unreachable() { # why
   offline_why=$1
 }
 
-# --- the Mac, a fallback for hosted ci/macos (#1940) ----------------------------
+# --- the Mac, a fallback for desktop and iOS (#1940) ----------------------------
 
-# The hosted desktop jobs of a commit's Queue run, the latest try of each:
-# `<status> <conclusion> <runner|none> <created, epoch>`. Nothing before the
-# run has them. False when GitHub cannot be read.
+# One request for both sets. The iOS summary can fail merely because a
+# worker never started, so use the actual parts to detect runner starvation.
 hosted_parts() { # sha
   local run
   run=$(bounded gh api "repos/$repo/actions/workflows/queue.yml/runs?head_sha=$1&per_page=1" --jq '.workflow_runs[0].id // empty') || return 1
   [ -n "$run" ] || return 0
-  bounded gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[]
-    | select(.name | test("ci/macos \\((checks|tests)\\)$"))
-    | "\(.status) \(.conclusion // "-") \(if (.runner_name // "") == "" then "none" else "runner" end) \(.created_at | fromdateiso8601)"'
+  # shellcheck disable=SC2016 # jq variables
+  bounded gh api "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" --jq '.jobs[]
+    | (.name | split(" / ") | last) as $name
+    | (if ($name == "ci/macos (checks)" or $name == "ci/macos (tests)") then "macos"
+       elif ($name == "ci/ios (core)" or $name == "ci/ios (unit)" or $name == "ci/ios (ui)") then (if $name == "ci/ios (ui)" then "ios-ui" else "ios" end)
+       elif $name == "ci/ios" and .conclusion == "success" then "ios-pass"
+       else empty end) as $kind
+    | "\(.status) \(.conclusion // "-") \(if (.runner_name // "") == "" then "none" else "runner" end) \(.created_at | fromdateiso8601) \($kind)"'
 }
 
-# Whether a commit needs this Mac: `decided` when its hosted desktop jobs
-# passed or one failed, `due` when one has waited hosted_wait_s for a runner
-# or was dropped without one, else `wait` (also when GitHub cannot be read).
-hosted_need() { # sha
+hosted_need() { # sha [macos|ios] [already fetched rows]
   local parts
-  parts=$(hosted_parts "$1") || parts=''
-  awk -v t="${EPOCHSECONDS:-$(date +%s)}" -v w="$hosted_wait_s" '
-    NF == 0 { next }
+  if [ "$#" -ge 3 ]; then parts=$3; else parts=$(hosted_parts "$1") || parts=''; fi
+  awk -v k="${2:-macos}" -v t="${EPOCHSECONDS:-$(date +%s)}" -v w="$hosted_wait_s" '
+    k == "ios" && $5 == "ios-pass" { finished = 1 }
+    $5 == "ios-ui" { $5 = "ios" }
+    NF == 0 || ($5 ? $5 : "macos") != k { next }
     { n++ }
     $2 == "success" { ok++ }
     $2 == "failure" || $2 == "timed_out" { bad = 1 }
     $3 == "none" && ($2 == "cancelled" || ($1 != "completed" && t - $4 >= w)) { due = 1 }
-    END { if (bad || (n > 1 && ok == n)) print "decided"; else if (due) print "due"; else print "wait" }' <<<"$parts"
+    END { if (bad || finished || (k == "macos" && n > 1 && ok == n)) print "decided"; else if (due) print "due"; else print "wait" }' <<<"$parts"
 }
 
 # Why this Mac starts no job now, or nothing.
@@ -486,6 +507,9 @@ mac_woke() { sysctl -n kern.waketime 2>/dev/null | sed -nE 's/^\{ sec = ([0-9]+)
 # gh's config, git's credential helper or the SSH agent; an empty mdoc
 # profile; half the cores. A guard against accidents, not a sandbox.
 mac_env() {
+  # The supervising runner holds the lease, never a compiler or daemon.
+  exec 9>&-
+  export MDOC_MAC_BUILD_LOCKED=1
   local cores
   cores=$(sysctl -n hw.ncpu 2>/dev/null) || cores=8
   unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN SSH_AUTH_SOCK
@@ -497,6 +521,22 @@ mac_env() {
   mkdir -p "$GH_CONFIG_DIR" "$MDOC_DEV_PROFILE"
 }
 
+# A killed xcodebuild can outlast the job shell's EXIT trap. Only remove
+# the recorded device when CoreSimulator confirms both its ID and name.
+cleanup_mac_device() {
+  local id name actual
+  [ "$job" = macos ] && [ -s "$state/ios-device" ] || return 0
+  read -r id name <"$state/ios-device" || return 0
+  [[ $name == mdoc-ci-mdoc-ios.* && $id =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ ]] || return 0
+  actual=$(bounded xcrun simctl list devices -j |
+    jq -r --arg id "$id" '.devices[][] | select(.udid == $id) | .name') || return 0
+  if [ "$name" = "$actual" ]; then
+    bounded xcrun simctl shutdown "$id" >/dev/null 2>&1 || true
+    bounded xcrun simctl delete "$id" || return 0
+  fi
+  rm -f "$state/ios-device"
+}
+
 # Ends the running job without a result: merge-gate goes by hosted CI.
 stop_mac() { # why
   log "${run_sha:0:7}: stopping its job: $1"
@@ -505,30 +545,60 @@ stop_mac() { # why
   finish error "Stopped: $1"
 }
 
+# The queue branch can name the previous entry in a stack. Only narrow
+# to unit when both bases agree and the whole diff rules out iOS changes.
+needs_ios_ui() { # branch sha merge-base
+  local table
+  if [[ $1 == gh-readonly-queue/main/* && ${1##*-} != "$3" ]]; then return 0; fi
+  if [ -n "$3" ] && [ "$3" != "$2" ] &&
+    table=$(g show "$2:scripts/ci/ci-areas.txt") && [ -n "$table" ] &&
+    g diff --no-renames --name-only -z "$3" "$2" >"$state/ios-paths" &&
+    [ -s "$state/ios-paths" ] && ! own_area ios "$table" <"$state/ios-paths"; then
+    return 1
+  fi
+  return 0
+}
+
 # Starts the oldest queued commit hosted CI has no runner for. One hosted CI
 # has decided is done with.
 start_next_mac() {
-  local ct n sha branch why
+  local ct n sha branch targets parts why
   waiting=''
-  while read -r ct n sha branch; do
+  while read -r ct n sha branch targets; do
     [ -n "$sha" ] || continue
-    case "$(hosted_need "$sha")" in
-      decided)
-        log "${sha:0:7} $branch: hosted CI decided it"
-        mark_done "$sha"
-        unqueue "$sha"
-        ;;
-      due)
-        why=$(mac_blocked)
-        if [ -n "$why" ]; then
-          waiting="${sha:0:7} has no hosted runner, but this Mac starts no job: $why"
-          return 1
-        fi
-        unqueue "$sha"
-        start_job "$branch" "$sha"
-        return 0
-        ;;
-    esac
+    parts=$(hosted_parts "$sha") || continue
+    for mac_kind in $targets; do
+      is_done "$sha/$mac_kind" && continue
+      case "$(hosted_need "$sha" "$mac_kind" "$parts")" in
+        decided) mark_done "$sha/$mac_kind" ;;
+        wait) continue ;;
+        due)
+          why=$(mac_blocked)
+          if [ -z "$why" ] && ! mac_build_lock try; then why="local build in progress"; fi
+          if [ -n "$why" ]; then
+            waiting="${sha:0:7} has no hosted runner, but this Mac starts no job: $why"
+            return 1
+          fi
+          context="ci/$mac_kind (Mac)"
+          if [ "$mac_kind" = ios ]; then
+            ios_parts=all
+            if is_done "$sha/ios-unit" && [[ $parts != *" ios-ui"* ]]; then ios_parts=unit; fi
+            steps='setup ios'
+          else
+            steps='setup lint scripts ffi test'
+          fi
+          unqueue "$sha"
+          start_job "$branch" "$sha"
+          return 0
+          ;;
+      esac
+    done
+    # Keep a mixed commit live until both results have owners.
+    if { ! affects macos "$targets" || is_done "$sha/macos"; } &&
+      { ! affects ios "$targets" || is_done "$sha/ios"; }; then
+      mark_done "$sha"
+      unqueue "$sha"
+    fi
   done <<<"$(queue_sorted)"
   return 1
 }
@@ -892,6 +962,11 @@ job() { # sha dir clean-reason
           MDOC_HEADLESS_ARTIFACTS=$dir/renders just test-tier rust || rc=$?
         fi
         ;;
+      ios)
+        [ -f scripts/ci/ci-mac-ios.sh ] || exit 5
+        MDOC_CI_DEVICE_FILE="$state/ios-device" MDOC_XCODE="" bash scripts/ci/ci-mac-ios.sh "$ios_parts" || rc=$?
+        [ "$rc" != 75 ] || exit 5
+        ;;
       android) MDOC_ANDROID_JOB=always just android || rc=$? ;;
       # Under Apple's bash 3.2, as hosted.
       scripts) PATH=/bin:$PATH just test-tier scripts || rc=$? ;;
@@ -925,6 +1000,7 @@ job() { # sha dir clean-reason
 start_job() { # branch sha
   local branch=$1 sha=$2 name why
   name=${sha:0:7}
+  [ "${mac_kind:-}" != ios ] || name+=-ios
   why=$(toolchain_reason "$sha")
   rm -rf "${out:?}/${name:?}"
   mkdir -p "$out/$name"
@@ -1037,6 +1113,7 @@ kill_job() {
   done
   kill -KILL -- "-$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
+  cleanup_mac_device
 }
 
 finish() { # state description
@@ -1047,7 +1124,13 @@ finish() { # state description
   rm -f "$state/job.pid" "$state/job.box" "$run_dir/.step" "$run_dir/.checkout-err"
   # Never run again, even when GitHub did not take the result: the heartbeat
   # stops, so merge-gate runs it hosted.
-  mark_done "$run_sha"
+  if [ "$job" = macos ]; then
+    cleanup_mac_device
+    exec 9>&-
+    mark_done "$run_sha/$mac_kind"
+  else
+    mark_done "$run_sha"
+  fi
   run_pid='' run_sha='' run_branch='' run_step=''
   prune_out
   next_poll=0
@@ -1351,6 +1434,7 @@ cmd_run() { # run|once
   log "runner started: $context for $repo ($prefixes), checkout $checkout, copy in $runner_dir"
   read_done
   kill_stale_job
+  cleanup_mac_device
   queued='' listed='' polled=false run_pid='' run_sha='' run_branch='' run_step='' run_dir='' run_url=''
   waiting='' disk_noted='' next_poll=0 post_ok=true update_failed='' offline_since='' offline_at='' offline_why='' unsettled=''
   tailnet='' tailnet_at=0 checkout_failed=''

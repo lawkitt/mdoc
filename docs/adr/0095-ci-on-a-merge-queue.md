@@ -13,8 +13,8 @@ plus the group, right before the merge, so no PR merges without a full
 result. The ruleset requires only `lint (ubuntu)` and the aggregate
 `merge-gate`, posted by a workflow that never checks out PR code, so moving
 a job never touches the ruleset. A required status is `success` only when
-its job ran in full. The Mac is not a runner, and third-party code never
-runs on the PC. CI uses only free hosted runners and the existing machines.
+its job ran in full. A Mac can pick up unassigned desktop and iOS jobs.
+Neither local machine runs third-party code. CI uses only free hosted runners and the existing machines.
 
 ## Rejected
 

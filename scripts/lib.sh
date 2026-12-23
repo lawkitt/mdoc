@@ -9,6 +9,40 @@ die() {
   exit 1
 }
 
+# Eligibility is measured per unclaimed hosted job, not from enqueue time.
+# shellcheck disable=SC2034 # shared by the runner and merge gate
+mac_fallback_delay=120
+
+# A checkout-local target directory doesn't isolate CPU contention. Local
+# builds share this user's lock. The fallback needs the whole Mac, and must
+# return to its queue poll if busy. Keep the descriptor open in the caller:
+# flock survives the Python helper and closes on exit, even after a crash.
+mac_build_lock() { # try (runner) | wait (developer)
+  local dir=$HOME/.cache/mdoc
+  [[ $OSTYPE == darwin* && ${MDOC_MAC_BUILD_LOCKED:-} != 1 ]] || return 0
+  # A build started outside just might already be using the machine.
+  if [ "$1" = try ] && pgrep -u "$UID" -x 'cargo|rustc|cargo-nextest|xcodebuild' >/dev/null; then
+    return 1
+  fi
+  mkdir -p "$dir" && exec 9>>"$dir/mac-build.lock" || return 1
+  if ! python3 - "$1" <<'PYLOCK'
+import fcntl, sys
+runner = sys.argv[1] == "try"
+mode = fcntl.LOCK_EX if runner else fcntl.LOCK_SH
+try:
+    fcntl.flock(9, mode | fcntl.LOCK_NB)
+except BlockingIOError:
+    if runner:
+        sys.exit(1)
+    print("mdoc: waiting for the Mac CI job to finish", file=sys.stderr)
+    fcntl.flock(9, mode)
+PYLOCK
+  then
+    exec 9>&-
+    return 1
+  fi
+}
+
 # The [workspace.package] version in Cargo.toml — the single source of truth.
 version() {
   awk '
