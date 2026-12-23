@@ -1924,8 +1924,22 @@ fn find_forms_with(
 /// a form of someone in `people`; one found as such may outlive them.
 /// `anothers`: whether a word is proposed only as a form of somebody else:
 /// "Daniel" of a Daniel Smith beside "Bennett" of Maya is nobody's name.
-/// The name as written, with the formatting only it has, and its words.
+/// The name as written, with the formatting only it has, and its words. It is
+/// looked for in each text that reads the place: a comment or a title is in
+/// no flow, and what the flow joins another way still counts as written.
 pub(crate) fn name_around(
+    around: &Around,
+    range: &Range<usize>,
+    known: bool,
+    anothers: impl Fn(&Range<usize>) -> bool,
+) -> Option<(Range<usize>, String)> {
+    (around.reading.places(around.source, range))
+        .find_map(|place| name_around_in(around, place, range, known, &anothers))
+}
+
+/// [`name_around`], as `part`'s `text` reads it, or the source as written,
+/// where `range` is at `at`.
+fn name_around_in(
     &Around {
         source,
         ref reading,
@@ -1933,12 +1947,11 @@ pub(crate) fn name_around(
         ref people,
         ref covered,
     }: &Around,
+    (part, text, at): (Option<Part>, &str, Range<usize>),
     range: &Range<usize>,
     known: bool,
-    anothers: impl Fn(&Range<usize>) -> bool,
+    anothers: &impl Fn(&Range<usize>) -> bool,
 ) -> Option<(Range<usize>, String)> {
-    let text = reading.flow_text();
-    let at = reading.read_range(Part::Flow, range.clone());
     let form = parse_form(text.get(at.clone())?)?;
     let lone = matches!(form, Form::Word { titled: false, .. });
     if !lone || known && !people.candidates(&form).proposed {
@@ -1947,11 +1960,16 @@ pub(crate) fn name_around(
     let (before, after) = line_around(text, &at);
     let line_start = at.start - before.len();
     let blank = |gap: &str| !gap.is_empty() && gap.chars().all(|c| c == ' ' || c == '\t');
+    let in_source = |read: &Range<usize>| {
+        part.map_or(read.clone(), |part| {
+            reading.source_range(part, read.clone())
+        })
+    };
     let other = |word: &Range<usize>| {
         let written = crate::view::unwrapped(&text[word.clone()]);
         let read = read_name(&written);
         let lower = read.to_lowercase();
-        let place = reading.source_range(Part::Flow, word.clone());
+        let place = in_source(word);
         read.chars().next().is_some_and(char::is_uppercase)
             && read.chars().count() > 1
             && !is_title(&written)
@@ -1967,7 +1985,7 @@ pub(crate) fn name_around(
     // short lines start with a label ("Tenant: Bennett", "Landlord: Cole").
     let same_line = |word: &Range<usize>| {
         const WRAPPED: usize = 50;
-        let next = reading.source_range(Part::Flow, word.clone()).start;
+        let next = in_source(word).start;
         let gap = source.get(range.end..next).unwrap_or_default();
         let long = || line_around(source, range).0.chars().count() >= WRAPPED;
         !gap.to_ascii_lowercase().contains("<br") && (!gap.contains('\n') || long())
@@ -1988,7 +2006,7 @@ pub(crate) fn name_around(
             && !sentence_start(text, pair.start)
             && exact_boundary(text, pair, name)
     })?;
-    let written = reading.source_range(Part::Flow, pair.clone());
+    let written = in_source(&pair);
     let whole = reading.replaceable(source, &written).unwrap_or(written);
     Some((whole, text[pair].to_string()))
 }

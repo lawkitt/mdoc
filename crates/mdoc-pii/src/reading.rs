@@ -202,12 +202,36 @@ impl<'s> Reading<'s> {
         &self.flow.as_ref().unwrap_or(&self.plain).text
     }
 
-    /// The range of `part`'s text source `range` reads as; of the plain and
-    /// the flow alone.
+    /// The texts that read `range` of `source`, and where: the flow, unless
+    /// it passes the range over, then what stands beside it, then the source
+    /// as written, of no part. Those that read otherwise than the ones before.
+    pub fn places<'t>(
+        &'t self,
+        source: &'t str,
+        range: &'t Range<usize>,
+    ) -> impl Iterator<Item = (Option<Part>, &'t str, Range<usize>)> {
+        let of = |view: &'t Option<View>| view.as_ref().unwrap_or(&self.plain).text.as_str();
+        let formatted = self.flow.is_some();
+        [
+            Some((Some(Part::Flow), of(&self.flow))),
+            formatted.then(|| (Some(Part::Asides), of(&self.beside))),
+            (formatted || self.plain.text != source).then_some((None, source)),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(move |(part, text)| {
+            let at = part.map_or(range.clone(), |part| self.read_range(part, range.clone()));
+            let read = text.get(at.clone())?;
+            (!read.trim().is_empty()).then_some((part, text, at))
+        })
+    }
+
+    /// The range of `part`'s text source `range` reads as; of the labels
+    /// none.
     pub fn read_range(&self, part: Part, range: Range<usize>) -> Range<usize> {
         let plain = self.plain.view_range(range);
-        match (part, &self.flow) {
-            (Part::Flow, Some(flow)) => flow.view_range(plain),
+        match (part, &self.flow, &self.beside) {
+            (Part::Flow, Some(view), _) | (Part::Asides, _, Some(view)) => view.view_range(plain),
             _ => plain,
         }
     }

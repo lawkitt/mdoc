@@ -1406,3 +1406,41 @@ fn no_question_joins_words_of_two_blocks() {
         assert_eq!(names, Vec::from_iter(question), "{lines:?}");
     }
 }
+
+/// #1891: a name in a comment, a title or an attribute, which is no part of
+/// the text an AI reads as words, is asked about too, and answered whole.
+#[test]
+fn a_name_beside_the_text_is_asked_about() {
+    for place in [
+        "<!-- see NAME -->",
+        "[here](https://x.invalid \"see NAME\")",
+        "![here](scan.png \"see NAME\")",
+        "<span title=\"see NAME\">here</span>",
+    ] {
+        for (answer, alias) in [("answer-same", "PERSON_1"), ("answer-other", "PERSON_2")] {
+            for name in ["Daniel Bennett", "Daniel\nBennett"] {
+                let case = format!("{place:?}, {name:?}, {answer}");
+                let line = |name: &str| {
+                    format!(
+                        "PERSON_1 came.\n\nHer husband {} left.",
+                        place.replace("NAME", name)
+                    )
+                };
+                let mut letters = Letters::new();
+                letters.write("A", &line(name).replace("PERSON_1", "Maya Bennett"));
+                letters.play("A", "scan Maya Bennett").unwrap();
+                letters.play("A", "all").unwrap();
+                let view = letters.open["A"].snapshot().unwrap();
+                assert_eq!(view.text, line(name), "{case}");
+                assert_ne!(view.phase, crate::DocumentPhase::Ready, "{case}");
+                let question = [("Daniel Bennett".to_string(), "Maya Bennett".to_string())];
+                assert_eq!(asked(&letters, "A"), question, "{case}");
+                // No alias can take a title over two lines: it stays whole.
+                let answered = letters.play("A", &format!("{answer} Bennett")).is_ok();
+                let after = if answered { alias } else { name };
+                assert!(answered || name.contains('\n'), "{case}");
+                assert_eq!(sent(&mut letters, "A").0, line(after), "{case}");
+            }
+        }
+    }
+}
