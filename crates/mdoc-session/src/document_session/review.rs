@@ -816,8 +816,15 @@ impl ReviewText {
             return Ok(());
         }
         self.commit_plans(&plans, None)?;
-        self.refresh();
+        self.replaced();
         Ok(())
+    }
+
+    /// After a Replace: what it let an alias stand for is proposed now, as
+    /// the next open would, whose save would refuse this review's.
+    pub(super) fn replaced(&mut self) {
+        self.refresh();
+        self.review.propose_unmarked(&self.text);
     }
 
     /// Replace every proposal and correct applied aliases (`apply_aliases`).
@@ -855,10 +862,12 @@ impl ReviewText {
             PlanError::Overlap => CoreError::review("Candidates overlap. Review them again."),
             PlanError::Refused(why) | PlanError::Pending(why) => CoreError::review(why),
         })?;
-        if !plans.is_empty() {
-            self.commit_plans(&plans, None)?;
+        if plans.is_empty() {
+            self.refresh();
+            return Ok(());
         }
-        self.refresh();
+        self.commit_plans(&plans, None)?;
+        self.replaced();
         Ok(())
     }
 

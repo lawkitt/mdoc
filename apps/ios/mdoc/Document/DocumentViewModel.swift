@@ -514,13 +514,14 @@ final class DocumentViewModel {
 
     func replaceAllPending() {
         guard !reviewWaitsForJob() else { return }
-        let count = snapshot.pendingCount
+        let before = snapshot.replacedCount
         let wasReviewing = isReviewing
         let replaced = perform { try session.replaceAllPending() }
         // One tap changed them all: says so, with Undo (ADR 0098).
-        let done = count - snapshot.pendingCount
+        let done = snapshot.replacedCount - before
         if replaced && done > 0 {
-            if wasReviewing && snapshot.refused == nil { endReview() }
+            // A name still to decide keeps the review open on it.
+            if wasReviewing && snapshot.pendingCount == 0 { endReview() }
             toast = ToastMessage(
                 text: snapshot.refused ?? String(localized: "\(done) replaced"),
                 actionTitle: String(localized: "Undo"), action: { [weak self] in self?.undoTapped() })

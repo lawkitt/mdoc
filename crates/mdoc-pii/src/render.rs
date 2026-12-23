@@ -259,8 +259,9 @@ impl Review {
     /// did not mark that no mention holds: a known wording in capitals, a
     /// lone word of a known name. One reading, so a refusal always has a
     /// mention to act on, by Replace or Not a name (reader O on #2014,
-    /// item 3). No step.
-    pub(crate) fn propose_unmarked(&mut self, text: &str) -> usize {
+    /// item 3). No step. Asked after a Replace too: an alias may stand
+    /// where none could beside the words it took (`[Penrow][^1]*Ann* Lee`).
+    pub fn propose_unmarked(&mut self, text: &str) -> usize {
         let names = crate::restore::RestoreMap::from_names(self.names.names.names());
         let excused = self.not_a_name_ranges();
         let replaced: Vec<_> = (self.applied().iter()).map(|a| a.range.clone()).collect();

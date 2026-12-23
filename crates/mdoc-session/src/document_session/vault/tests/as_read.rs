@@ -103,6 +103,138 @@ fn a_letter_opened_again_changes_nothing() {
     letter.save_into_vault(vault).unwrap();
 }
 
+/// A name no alias can replace until its neighbour is one is proposed once
+/// it is, as the letter's next open would: opened in a second window then,
+/// it has nothing new to save, so Undo in the first still saves.
+#[test]
+fn a_replace_proposes_what_it_let_an_alias_stand_for() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let door = (vault.store())
+        .names(&mdoc_vault::Owner::Project(project.clone()))
+        .unwrap();
+    for (category, words) in [
+        (Category::Person, "Ann Lee"),
+        (Category::Person, "Bob Penrow"),
+        (Category::Organization, "Elm Row LLP"),
+    ] {
+        mdoc_pii::names::Names::new_name(door.as_ref(), category.into(), &[words], None).unwrap();
+    }
+    for text in [
+        "Bob [Penrow][^1]*Ann* Lee paid.\n\n[^1]: note",
+        "Elm [Row LLP][^1]**Ann** Lee paid.\n\n[^1]: note",
+    ] {
+        for one_by_one in [false, true] {
+            let letter = session(text, "Letter");
+            (letter.join_project(vault.clone(), project.clone())).unwrap();
+            letter.add_candidates(Vec::new()).unwrap();
+            let id = letter.save_into_vault(vault.clone()).unwrap().id;
+            let replaced = match one_by_one {
+                true => {
+                    let ann = letter.snapshot().unwrap().mentions[0].range;
+                    letter.replace(ann, Scope::This).unwrap()
+                }
+                false => letter.replace_all().unwrap(),
+            };
+            assert_eq!(replaced.proposed, 1, "{text:?}");
+            letter.save_into_vault(vault.clone()).unwrap();
+            let (_, second) = reopened(&vault, &id);
+            assert_eq!(second.proposed, 1, "{text:?}");
+            assert_eq!(letter.undo().unwrap().text, text);
+            letter.save_into_vault(vault.clone()).unwrap();
+            // Replaced in turn, both names are hidden.
+            letter.replace_all().unwrap();
+            let hidden = letter.replace_all().unwrap();
+            assert_eq!(hidden.proposed, 0, "{}", hidden.text);
+            letter.save_into_vault(vault.clone()).unwrap();
+            assert!(vault.text_for_ai(id).is_ok(), "{}", hidden.text);
+        }
+    }
+}
+
+/// A Replace all with nothing to replace looks for nothing: a letter that
+/// waits for its scan shows no names another has taught its Project since.
+#[test]
+fn an_empty_replace_all_proposes_nothing() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap().id;
+    let letter = session("Dee met Ann Lee.", "Letter");
+    letter.join_project(vault.clone(), project.clone()).unwrap();
+    let first = "Ann Lee wrote.";
+    saved(&vault, Some(&project), first, &["Ann Lee"], "First");
+    let after = letter.replace_all().unwrap();
+    assert_eq!(after.text, "Dee met Ann Lee.");
+    assert_eq!(after.proposed, 0, "{:?}", after.mentions);
+}
+
+/// What a Replace proposes then is never a place the user kept or said is
+/// not a name, and one Undo takes back one Replace all, no more.
+#[test]
+fn a_replace_proposes_nothing_the_user_decided() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    for (kept, not) in [
+        ("ANN LEE", "ELM ROW LLP"),
+        ("**Ann** Lee", "*Elm* Row LLP"),
+        ("Elm Row LLP", "Ann Lee"),
+    ] {
+        let project = vault.create_project(kept.into()).unwrap().id;
+        let door = (vault.store())
+            .names(&mdoc_vault::Owner::Project(project.clone()))
+            .unwrap();
+        for (category, words) in [
+            (Category::Person, "Ann Lee"),
+            (Category::Organization, "Elm Row LLP"),
+        ] {
+            mdoc_pii::names::Names::new_name(door.as_ref(), category.into(), &[words], None)
+                .unwrap();
+        }
+        let text =
+            format!("Elm [Row LLP][^1]**Ann** Lee paid. So {kept} sat, {not} ran.\n\n[^1]: note");
+        let letter = session(&text, "Letter");
+        (letter.join_project(vault.clone(), project.clone())).unwrap();
+        letter.add_candidates(Vec::new()).unwrap();
+        let place = |words: &str| {
+            let sentence = text.find("So ").unwrap();
+            let start = (sentence + text[sentence..].find(words).unwrap()) as u64;
+            let end = start + words.len() as u64;
+            TextRange { start, end }
+        };
+        letter.keep(place(kept), Scope::This).unwrap();
+        let marked = letter.snapshot().unwrap().mentions;
+        let mention = (marked.iter()).find(|m| m.range == place(not)).unwrap().id;
+        let scope = Scope::This;
+        (letter.review(ReviewAction::NotAName { mention, scope })).unwrap();
+        // What is marked in the sentence with both, as the user left it.
+        let decided = |snapshot: &ReviewSnapshot| -> Vec<(MentionState, String)> {
+            let sentence = snapshot.text.find("So ").unwrap() as u64;
+            (snapshot.mentions.iter())
+                .filter(|m| m.range.start >= sentence)
+                .map(|m| (m.state, m.original.clone()))
+                .collect()
+        };
+        let left = [(MentionState::Kept, kept.to_owned())];
+        let replaced = letter.replace_all().unwrap();
+        assert_eq!(replaced.proposed, 1, "{}", replaced.text);
+        assert_eq!(decided(&replaced), left, "{}", replaced.text);
+        for _ in 0..2 {
+            let back = letter.undo().unwrap();
+            assert_eq!(back.text, text);
+            assert_eq!(decided(&back), left, "{text:?}");
+            let replaced = letter.replace_all().unwrap();
+            assert_eq!(decided(&replaced), left, "{}", replaced.text);
+        }
+        assert_eq!(letter.undo().unwrap().text, text);
+        // The step before is the Not a name.
+        let named = letter.undo().unwrap();
+        assert_eq!(named.text, text);
+        let not = (MentionState::Proposed, not.to_owned());
+        assert!(decided(&named).contains(&not), "{:?}", decided(&named));
+    }
+}
+
 /// A lone surname split by bold, which nothing proposes: the refusal names
 /// it, and marked by hand it is replaced.
 #[test]
