@@ -31,8 +31,9 @@ final class ResumeDeleteTests: XCTestCase {
     }
 
     func testDroppingAnImportDiscardsItsKeptOCRPages() throws {
+        let (session, source) = try pendingScan(core())
+        // mdoc stopped meanwhile: the next launch knows the scan's file.
         let core = try core()
-        let (session, source) = try pendingScan(core)
         // Pages the core kept for this file, and for another one.
         let digest = SHA256.hash(data: try Data(contentsOf: source)).map { String(format: "%02x", $0) }.joined()
         let kept = storage.url(.ocr).appendingPathComponent("\(digest)-0123456789abcdef", isDirectory: true)

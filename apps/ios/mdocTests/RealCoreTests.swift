@@ -257,6 +257,25 @@ extension RealCoreTests {
         XCTAssertEqual(try self.core().library.snapshot().documents.count, 1)
     }
 
+    /// A scan of several pages not read yet: the next launch has every page,
+    /// in order, and still reads it as a scan.
+    func testAPendingScanKeepsItsPagesAfterARestart() throws {
+        let folder = storage.url(.intake).appendingPathComponent("scan", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let pages = try (1...3).map { number in
+            let page = folder.appendingPathComponent("page-\(number).jpg")
+            try UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).jpegData(withCompressionQuality: 0.9) { _ in }.write(to: page)
+            return page
+        }
+        let first = try core().library.importDocument(.scan(pages), title: "Lease", into: nil)
+        let session = try core().library.session(for: first.id)
+        XCTAssertEqual(session.snapshot().original, .images(pages.map { .file($0) }))
+        XCTAssertThrowsError(try session.recognize(observer: TestObserver())) { error in
+            XCTAssertEqual(error as? CoreError, .modelMissing)
+        }
+        for page in pages { XCTAssertTrue(FileManager.default.fileExists(atPath: page.path), page.lastPathComponent) }
+    }
+
     func testDeletingAnImportRemovesItsSourceFiles() throws {
         let core = try core()
         let folder = storage.url(.intake).appendingPathComponent("import", isDirectory: true)
