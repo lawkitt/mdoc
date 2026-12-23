@@ -220,11 +220,11 @@ impl<'s> Reading<'s> {
         range: &'t Range<usize>,
     ) -> impl Iterator<Item = (Option<Part>, &'t str, Range<usize>)> {
         let of = |part, view: &'t Option<View>| Some((Some(part), view.as_ref()?.text.as_str()));
-        let plain = (Some(Part::Plain), self.plain.text.as_str());
+        let plain = Some((Some(Part::Plain), self.plain.text.as_str()));
         let formatted = self.flow.is_some();
         [
-            of(Part::Flow, &self.flow).or(Some(plain)),
-            of(Part::Asides, &self.beside).filter(|_| formatted),
+            of(Part::Flow, &self.flow).or(plain),
+            of(Part::Asides, &self.beside).or(plain.filter(|_| formatted)),
             (formatted || !self.plain.is_source()).then_some((None, source)),
         ]
         .into_iter()

@@ -1538,7 +1538,8 @@ fn an_alias_on_a_wrapped_line_ends_no_question() {
     }
 }
 
-/// #1891: a citation right after the name is none of its letters.
+/// #1891: a citation right after the name is none of its letters, and
+/// formatting in a comment is read as in the text.
 #[test]
 fn a_formatted_name_before_a_citation_is_asked_about() {
     for name in [
@@ -1546,6 +1547,7 @@ fn a_formatted_name_before_a_citation_is_asked_about() {
         "**Daniel** Bennett[1]",
         "**Daniel Bennett**[1]",
         "Daniel **Bennett**<sup>2</sup>",
+        "<!-- _Daniel_ Bennett -->",
     ] {
         let mut letters = Letters::new();
         let line = format!("Her husband, {name}, objected.");
