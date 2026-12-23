@@ -67,8 +67,9 @@ renders show the screens. Terms are in
   in this run, else Documents, never the working directory.
 - Any Vault document can move to a new Project. Moving clears review
   and restarts scanning.
-- Confirmations float over the page once, clear of Replies. Toasts last
-  4 seconds (6 with Undo), longer during hover or keyboard focus.
+- Toasts float at the lower centre, clear of Replies. Identical plain
+  results from one source merge. Hover or focus extends 4 seconds
+  (6 with Undo). F6 reaches them. Escape dismisses one.
 - A document menu's Move to…, Share's Move to Project… and the Project
   menu open one move menu: every Project and
   Unfiled, where it is now ticked and off, then New Project. Ask on an

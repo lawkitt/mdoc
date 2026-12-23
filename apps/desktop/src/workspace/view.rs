@@ -177,10 +177,10 @@ impl Render for Workspace {
                 this.navigate(false, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ui::NextRegion, window, cx| {
-                this.cycle_region(false, window, cx)
+                this.cycle_with_toasts(false, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ui::PreviousRegion, window, cx| {
-                this.cycle_region(true, window, cx)
+                this.cycle_with_toasts(true, window, cx)
             }))
             // From the Library, where no document hears it.
             .on_action(

@@ -26,17 +26,25 @@ pub(in crate::workspace) enum Undo {
 
 struct Toast {
     id: u64,
+    source: String,
     text: String,
+    scroll: gpui::ScrollHandle,
     undo: Option<Undo>,
     timeout: Task<()>,
-    hovered: bool,
+    // Clicking outside a temporary Library closes it on mouse-down. Keep
+    // the left edge until the pointer leaves, so mouse-up still lands.
+    hovered: Option<gpui::Pixels>,
     undo_focus: FocusHandle,
     close_focus: FocusHandle,
 }
 
 impl Toast {
-    fn in_use(&self, window: &Window) -> bool {
-        self.hovered || self.undo_focus.is_focused(window) || self.close_focus.is_focused(window)
+    fn held(&self, window: &Window) -> bool {
+        self.hovered.is_some() || self.focused(window)
+    }
+
+    fn focused(&self, window: &Window) -> bool {
+        self.undo_focus.is_focused(window) || self.close_focus.is_focused(window)
     }
 }
 
@@ -89,54 +97,51 @@ impl Workspace {
     /// Report what an action just did, with an Undo when it can be undone.
     pub(in crate::workspace) fn show_toast(
         &mut self,
-        text: impl Into<String>,
+        source: &str,
+        text: String,
         undo: Option<Undo>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let text = text.into();
-        // A repeated result refreshes in place. Even identical move labels
-        // can carry different Undo operations, so never combine those.
-        let repeat = self
-            .toasts
-            .shown
-            .back_mut()
-            .filter(|last| undo.is_none() && last.undo.is_none() && last.text == text);
+        // Titles aren't unique. Give a repeat a fresh status node and fade,
+        // but leave separate Undo operations alone.
+        if undo.is_none()
+            && let Some(last) = self.toasts.shown.back()
+            && last.undo.is_none()
+            && last.source == source
+            && last.text == text
+        {
+            self.close_toast(last.id, window, cx);
+        }
+        if self.toasts.shown.len() == MOST {
+            self.close_toast(self.toasts.shown[0].id, window, cx);
+        }
         let shown = if undo.is_some() {
             SHOWN_WITH_UNDO
         } else {
             SHOWN
         };
-        let id = repeat.as_ref().map_or(self.toasts.next, |last| last.id);
-        let handle = self.window.window_handle;
-        let timeout = cx.spawn(async move |this, cx| {
+        let id = self.toasts.next;
+        let timeout = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(shown).await;
             // Undo must expire even when the window isn't painting.
-            let _ = cx.update_window(handle, |_, window, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.toasts
-                        .shown
-                        .retain(|toast| toast.id != id || toast.in_use(window));
-                    cx.notify();
-                });
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.toasts.shown.retain(|t| t.id != id || t.held(window));
+                cx.notify();
             });
         });
-        if let Some(last) = repeat {
-            last.timeout = timeout;
-            return;
-        }
         self.toasts.next += 1;
         self.toasts.shown.push_back(Toast {
             id,
+            source: source.into(),
             text,
+            scroll: Default::default(),
             undo,
             timeout,
-            hovered: false,
+            hovered: None,
             undo_focus: cx.focus_handle().tab_stop(true),
             close_focus: cx.focus_handle().tab_stop(true),
         });
-        while self.toasts.shown.len() > MOST {
-            self.toasts.shown.pop_front();
-        }
         cx.notify();
     }
 
@@ -154,16 +159,63 @@ impl Workspace {
         cx.notify();
     }
 
-    fn close_toast(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.toasts.take(id);
+    fn close_toast(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Undo> {
+        let toast = self.toasts.take(id)?;
+        if toast.focused(window) {
+            if self.settings.read(cx).open {
+                window.focus(&self.settings.focus_handle(cx), cx);
+            } else if self.showing_overview(cx) {
+                window.focus(&self.window.focus, cx);
+            } else {
+                self.focus_active(window, cx);
+                // Compare can replace the editor that focus_active targets.
+                if !window.focused(cx).is_some_and(|f| f.is_rendered(window)) {
+                    window.focus(&self.window.focus, cx);
+                }
+            }
+        }
         cx.notify();
+        toast.undo
     }
 
-    fn undo_toast(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        match self.toasts.take(id).and_then(|toast| toast.undo) {
-            Some(Undo::Move(undo, made)) => self.undo_move_with(undo, made, window, cx),
-            None => cx.notify(),
+    // Tab at the boundary of the toolbar and Library enters the editor.
+    // Give the stack an F6 stop at the end of the page while it exists.
+    pub(super) fn cycle_with_toasts(
+        &mut self,
+        backwards: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stack = &self.toasts.shown;
+        let entry = if backwards {
+            stack.back()
+        } else {
+            stack.front()
+        };
+        if let Some(toast) = entry
+            && !self.modal_open(cx)
+            && !self.context_menu_open()
+        {
+            let regions = self.regions(cx);
+            let edge = if backwards { 0 } else { regions.len() - 1 };
+            if self.region_index(&regions, window, cx) == Some(edge) {
+                self.sidebar.dismiss();
+                let target = if !backwards && toast.undo.is_some() {
+                    &toast.undo_focus
+                } else {
+                    &toast.close_focus
+                };
+                window.focus(target, cx);
+                cx.notify();
+                return;
+            }
         }
+        self.cycle_region(backwards, window, cx);
     }
 
     pub(in crate::workspace) fn toasts_view(
@@ -171,57 +223,31 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.toasts
+            .shown
+            .retain(|t| !t.timeout.is_ready() || t.held(window));
         if self.toasts.shown.is_empty() {
             return None;
         }
         let viewport = window.viewport_size();
-        let view = self.active_view().filter(|_| !self.showing_overview(cx));
+        let view = self
+            .active_view()
+            .filter(|_| !self.showing_overview(cx) && !self.settings.read(cx).open);
         let document = view.as_ref().map(|view| view.read(cx));
         let right = document.map_or(px(0.), |v| v.replacements_panel_width(window));
-        let left = px(if self.sidebar.temporary() {
-            self.sidebar.width()
+        let left = if self.sidebar.temporary() {
+            px(self.sidebar.width())
         } else {
-            self.sidebar.reserved()
-        });
-        let width = (viewport.width - left - right - px(24.)).min(px(ui::tokens::TOAST_WIDTH));
-        // A temporary Library can leave only a sliver beside the Inspector.
-        let obscured = self.dialog_up(window)
-            || self.modal_open(cx)
-            || self.welcome.is_some()
-            || width < px(ui::tokens::MENU_WIDTH);
-        // Let the user finish an interaction. The clock keeps running, so
-        // leaving after the deadline removes the row without a fresh delay.
-        self.toasts.shown.retain_mut(|toast| {
-            if obscured {
-                toast.hovered = false;
-            }
-            !toast.timeout.is_ready() || !obscured && toast.in_use(window)
-        });
-        if obscured || self.toasts.shown.is_empty() {
-            return None;
-        }
-        // The scroll viewport ends above persistent notices, whose height
-        // depends on both the language and the actions they offer.
-        let column = document.map(
-            |v| match v.compare.as_ref().filter(|_| v.comparing_texts()) {
-                Some(pair) => pair.for_ai_column(),
-                None => (&v.editor, &v.scroll),
-            },
-        );
-        let edge = column
-            .map(|(_, scroll)| scroll.bounds().bottom())
-            .filter(|edge| *edge > px(0.) && *edge <= viewport.height)
-            .unwrap_or(viewport.height);
-        let bottom = column
-            .map(|(editor, _)| editor.read(cx))
-            .filter(|editor| editor.focus_handle(cx).is_focused(window))
-            .and_then(|editor| editor.caret_bounds())
-            .filter(|caret| caret.top() > edge * 0.6 && caret.top() < edge)
-            .map_or(viewport.height - edge + px(24.), |caret| {
-                viewport.height - caret.top() + px(8.)
-            });
+            self.toasts
+                .shown
+                .iter()
+                .find_map(|t| t.hovered)
+                .unwrap_or(px(self.sidebar.reserved()))
+        };
+        let bottom = document.map(|v| v.toast_bottom.clone());
+        let width = (viewport.width - left - right - px(16.)).min(px(ui::tokens::TOAST_WIDTH));
         let count = self.toasts.shown.len() as f32;
-        let height = (viewport.height - bottom).min(viewport.height * 0.55) / count - px(24.);
+        let height = (viewport.height - px(144.)) / count - px(24.);
         let theme = self.window.theme.get();
         let muted = theme.palette().secondary;
         let newest = self.toasts.shown.back().map(|toast| toast.id);
@@ -229,12 +255,12 @@ impl Workspace {
             let id = toast.id;
             // The newest keeps the names tests and renders reach it by.
             let newest = Some(id) == newest;
-            let compact = toast.undo.is_some() && width < px(ui::tokens::CARD_WIDTH);
+            let compact = toast.undo.is_some() && width < px(crate::workspace::MIN_TEXT);
             let actions = div()
                 .flex()
                 .flex_shrink_0()
                 .items_center()
-                .gap_2()
+                .when(width >= px(160.), |v| v.gap_2())
                 .when(toast.undo.is_some(), |v| {
                     v.child(
                         ui::control(
@@ -245,14 +271,20 @@ impl Workspace {
                         )
                         .track_focus(&toast.undo_focus)
                         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                        .whitespace_nowrap()
-                        .text_color(theme.accent())
+                        .when(width < px(160.), |v| v.px_1())
+                        .font_weight(gpui::FontWeight::MEDIUM)
                         .when(cfg!(test) && newest, |v| {
                             v.debug_selector(|| "move-toast-undo".into())
                         })
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.undo_toast(id, window, cx)),
-                        ),
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                if let Some(Undo::Move(undo, made)) =
+                                    this.close_toast(id, window, cx)
+                                {
+                                    this.undo_move_with(undo, made, window, cx);
+                                }
+                            },
+                        )),
                     )
                 })
                 .child(
@@ -261,48 +293,80 @@ impl Workspace {
                         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                         .aria_label(crate::i18n::t(crate::ui::text::DISMISS))
                         .text_color(muted)
-                        .on_click(cx.listener(move |this, _, _, cx| this.close_toast(id, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.close_toast(id, window, cx);
+                        })),
                 );
             let toast = ui::toast(("toast", id), theme)
+                .on_action(
+                    cx.listener(move |this, _: &super::CloseNotices, window, cx| {
+                        this.close_toast(id, window, cx);
+                    }),
+                )
                 .when(cfg!(test) && newest, |v| {
                     v.debug_selector(|| "move-toast".into())
                 })
-                .on_hover(cx.listener(move |this, over, _, cx| {
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                     if let Some(toast) = this.toasts.shown.iter_mut().find(|t| t.id == id) {
-                        toast.hovered = *over;
+                        toast.hovered = over.then_some(left);
                         cx.notify();
                     }
                 }))
                 .max_w(width)
-                .when(compact, |v| v.flex_col().items_end().gap_1().pt_3())
+                .when(compact, |v| v.flex_col().items_end().gap_1().pt_3().pl_3())
                 .child(
                     div()
-                        .id(("toast-message", id))
+                        .relative()
                         .min_w_0()
                         .line_height(ui::tokens::text(ui::tokens::TEXT_BODY) * 1.4)
-                        .when(compact, |v| v.pr_2())
-                        .max_h((height - if compact { px(36.) } else { px(0.) }).max(px(42.)))
-                        .overflow_y_scroll()
-                        .child(toast.text.clone()),
+                        .child(
+                            div()
+                                .id(("toast-message", id))
+                                .pr_2()
+                                .max_h(
+                                    (height - if compact { px(36.) } else { px(0.) }).max(px(42.)),
+                                )
+                                .overflow_y_scroll()
+                                .track_scroll(&toast.scroll)
+                                .child(toast.text.clone()),
+                        )
+                        .child(gpui_pdf::scrollbar::overlay_scrollbar(
+                            "toast-scrollbar",
+                            &toast.scroll,
+                            false,
+                            muted,
+                            cx,
+                        )),
                 )
                 .child(actions);
             ui::fade_in(("toast-fade", id), toast, cx)
         });
-        Some(
-            gpui::deferred(
-                div()
-                    .absolute()
-                    .bottom(bottom)
-                    .left(left)
-                    .right(right)
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_2()
-                    .children(toasts),
-            )
-            .with_priority(1)
-            .into_any_element(),
+        let stack = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_end()
+            .pb_6()
+            .gap_2()
+            .children(toasts);
+        // Deferred prepaint runs after the document has measured this frame,
+        // including in Original and on the first frame of a new refusal.
+        let layer = gpui::canvas(
+            move |bounds, window, cx| {
+                let edge = bottom.map_or(bounds.bottom(), |bottom| bottom.get());
+                let space = gpui::size(bounds.size.width, edge).map(gpui::AvailableSpace::Definite);
+                let mut stack = stack.into_any_element();
+                stack.prepaint_as_root(bounds.origin, space, window, cx);
+                stack
+            },
+            |_, mut stack, window, cx| stack.paint(window, cx),
         )
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(left)
+        .right(right);
+        Some(gpui::deferred(layer).with_priority(1).into_any_element())
     }
 }

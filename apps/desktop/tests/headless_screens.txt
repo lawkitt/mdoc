@@ -75,6 +75,8 @@ notice-checking
 notice-reply-ru
 notice-reply-hi
 notice-reply-zh
+notice-temporary-library
+notice-settings
 project-page
 project-document-menu
 project-page-list

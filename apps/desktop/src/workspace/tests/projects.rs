@@ -213,6 +213,28 @@ fn a_move_keeps_numbers_proposes_follows_renames_and_undoes(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn typing_after_dismissing_a_move_reaches_the_document(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, document) = saved_project(&mdoc_vault::Vault::open(dir.path(), &[3; 32]).unwrap());
+    let (tabs, cx) = boot_on_vault(cx, session_of(&document), dir.path());
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    move_tab(&tabs, cx, tab, None);
+    draw(cx);
+    // From the editor, F6 to Undo, then Tab to Dismiss.
+    key(cx, "f6");
+    key(cx, "tab");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("move-toast").is_none());
+    cx.simulate_input("Signed");
+    assert!(text_of(&active(&tabs, cx), cx).contains("Signed"));
+}
+
+#[gpui::test]
 fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;
     let dir = tempfile::tempdir().unwrap();
