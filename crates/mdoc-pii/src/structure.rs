@@ -17,8 +17,6 @@ use std::{
 /// The Markdown of one source, read when it is first asked about.
 pub(crate) struct Structure<'s> {
     source: &'s str,
-    /// A wording, whose links' definitions are elsewhere in its text.
-    alone: bool,
     read: OnceCell<Read>,
 }
 
@@ -169,16 +167,7 @@ impl<'s> Structure<'s> {
     pub fn new(source: &'s str) -> Self {
         Self {
             source,
-            alone: false,
             read: OnceCell::new(),
-        }
-    }
-
-    /// A wording by itself: "[Elm][r] Row LLP" holds a link.
-    pub fn alone(source: &'s str) -> Self {
-        Self {
-            alone: true,
-            ..Self::new(source)
         }
     }
 
@@ -187,7 +176,7 @@ impl<'s> Structure<'s> {
     }
 
     fn read(&self) -> &Read {
-        self.read.get_or_init(|| Read::of(self.source, self.alone))
+        self.read.get_or_init(|| Read::of(self.source))
     }
 
     /// Whether plain text can take the place of `range` with everything
@@ -600,7 +589,7 @@ enum Until {
 }
 
 impl Read {
-    fn of(source: &str, alone: bool) -> Self {
+    fn of(source: &str) -> Self {
         let mut read = Self {
             parts: parts(source),
             ..Self::default()
@@ -608,7 +597,7 @@ impl Read {
         let mut defined = OnceCell::new();
         let parts = std::mem::take(&mut read.parts);
         for part in parts.iter().filter(|part| !part.raw) {
-            Inline::new(source, part, &mut read, &mut defined, alone).read();
+            Inline::new(source, part, &mut read, &mut defined).read();
         }
         read.parts = parts;
         read.runs.sort_by_key(|run| run.at.start);
@@ -909,8 +898,6 @@ struct Inline<'a, 's> {
     out: &'a mut Read,
     /// The links and footnotes the source defines.
     defined: &'a mut OnceCell<HashSet<String>>,
-    /// [`Structure::alone`].
-    alone: bool,
     marks: Vec<Mark>,
     brackets: Vec<Bracket>,
     /// Where each run of backticks stands, by its length, in order.
@@ -929,7 +916,6 @@ impl<'a, 's> Inline<'a, 's> {
         part: &'a Part,
         out: &'a mut Read,
         defined: &'a mut OnceCell<HashSet<String>>,
-        alone: bool,
     ) -> Self {
         let mut ticks: HashMap<usize, Vec<usize>> = HashMap::new();
         let bytes = source.as_bytes();
@@ -948,7 +934,6 @@ impl<'a, 's> Inline<'a, 's> {
             part,
             out,
             defined,
-            alone,
             marks: Vec::new(),
             brackets: Vec::new(),
             ticks,
@@ -1232,14 +1217,15 @@ impl<'a, 's> Inline<'a, 's> {
             return Some((end, LoneKind::Target));
         }
         let defined = self.defined.get_or_init(|| definitions_in(source));
-        if defined.is_empty() && !self.alone {
+        if defined.is_empty() {
             return None;
         }
         if next == Some(&b'[')
             && let Some(end) = end
-            && (self.alone || source[after..end].len() > 2)
+            && source[after..end].len() > 2
         {
-            return (self.alone || defined.contains(&label_key(&source[after..end])))
+            return defined
+                .contains(&label_key(&source[after..end]))
                 .then_some((end, LoneKind::Label));
         }
         let words = &source[words];

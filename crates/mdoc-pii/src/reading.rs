@@ -58,17 +58,11 @@ pub(crate) enum Part {
 
 impl<'s> Reading<'s> {
     pub fn of(source: &'s str) -> Self {
-        Self::read(source, false)
-    }
-
-    /// `alone`: a wording, without the definitions its text may have.
-    fn read(source: &'s str, alone: bool) -> Self {
         let plain = View::new(source);
         let scan = Scan::of(
             &plain.text,
             &plain.line_break_tags(source),
             &plain.rewritten(source),
-            alone,
         );
         let beside = scan.beside(&plain.text);
         let mut passed: Vec<Range<usize>> = (scan.passed.iter())
@@ -338,7 +332,7 @@ pub(crate) fn flow(wording: &str) -> Cow<'_, str> {
         return Cow::Borrowed(wording);
     }
     let wording = view::unquoted(wording);
-    let reading = Reading::read(&wording, true);
+    let reading = Reading::of(&wording);
     let text = reading.flow_text();
     Cow::Owned(text.trim().to_string())
 }
@@ -396,9 +390,8 @@ struct Scan {
 
 impl Scan {
     /// `breaks`: the ", " that stand for a `<br>` in `text`; `literal`: what
-    /// stands for a character reference or the like, never syntax; `alone`:
-    /// its links' definitions are elsewhere.
-    fn of(text: &str, breaks: &[Range<usize>], literal: &[Range<usize>], alone: bool) -> Self {
+    /// stands for a character reference or the like, never syntax.
+    fn of(text: &str, breaks: &[Range<usize>], literal: &[Range<usize>]) -> Self {
         let is_literal = |at: usize| {
             let next = literal.partition_point(|r| r.end <= at);
             literal.get(next).is_some_and(|r| r.start <= at)
@@ -512,7 +505,6 @@ impl Scan {
                         !reference.starts_with('[')
                             || reference.starts_with("[^")
                             || reference == "[]"
-                            || alone
                             || (definitions.get_or_init(|| definitions_in(text)))
                                 .contains(&label_key(reference))
                     });
@@ -549,7 +541,7 @@ impl Scan {
             if words.start >= words.end || words.start < last {
                 continue;
             }
-            let inner = Self::of(&text[words.clone()], &[], &[], false);
+            let inner = Self::of(&text[words.clone()], &[], &[]);
             more |= !inner.edits.is_empty();
             edits.push((last..words.start, "\n".to_string()));
             edits.extend(

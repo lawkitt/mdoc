@@ -6,7 +6,7 @@ mod common;
 use common::Folder;
 use mdoc_pii::{
     Category, Review,
-    names::{How, Names},
+    names::Names,
     restore::{InTextCause, RestoreMap},
     saved::{SavedApplied, SavedExclusion, SavedReview},
 };
@@ -334,26 +334,18 @@ fn a_surname_ends_at_a_direction_mark() {
     }
 }
 
-/// A wording kept from a letter with its link's label reads without it in
-/// another letter's reply, where the label's definition isn't.
+/// Words in brackets whose definition isn't there are the name's own: "Acme
+/// [A][UK]" and "Acme A" are two firms.
 #[test]
-fn a_reply_never_reads_a_link_s_label() {
-    for wordings in [
-        &["Elm Row LLP", "[Elm][r] Row LLP"][..],
-        &["[Elm][r] Row LLP"],
-        &["[Elm][] Row LLP"],
-    ] {
-        let folder = Folder::new();
-        let vault = folder.open();
-        let project = matter(&vault, Category::Organization, wordings[0]);
-        let door = vault.names(&Owner::Project(project)).unwrap();
-        for other in &wordings[1..] {
-            let name = door.names()[0].id.clone();
-            door.add_wording(&name, other, How::Found).unwrap();
-        }
-        let reply = RestoreMap::from_names(door.names()).restore_in_place("ORG_1 agreed.");
-        assert_eq!(reply.text, "Elm Row LLP agreed.");
-    }
+fn a_reply_keeps_words_in_brackets() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = matter(&vault, Category::Organization, "Acme [A][UK]");
+    let door = vault.names(&Owner::Project(project)).unwrap();
+    (door.new_name(Category::Organization, &["Acme A"], None)).unwrap();
+    let map = RestoreMap::from_names(door.names());
+    let reply = map.restore_in_place("ORG_1 sued ORG_2.");
+    assert_eq!(reply.text, "Acme [A][UK] sued Acme A.");
 }
 
 /// #1912: a known name that is a footnote label blocks, with its
