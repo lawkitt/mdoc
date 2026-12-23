@@ -14,8 +14,6 @@
 use super::{
     Category, Review, Variant,
     propagation::{Around, People, TextRead, name_around, parse_form},
-    reading::Reading,
-    restore::InTextCause,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -69,28 +67,10 @@ impl Clone for Kept {
 }
 
 impl Review {
-    /// Why neither answer to `mention` can be given in `source`, when no
-    /// alias can take the whole name's place: only a change of the text ends
-    /// the question. An alias inside the name's formatting is somebody's.
-    pub fn refuses_answer(&self, source: &str, mention: &UncertainMention) -> Option<InTextCause> {
-        let name = &mention.name;
-        let cause = match Self::validate_manual(source, name.clone()) {
-            Err(_) => Reading::of(source).why_in_text(source, name),
-            Ok(_) if (self.applied().iter()).any(|a| super::overlaps(&a.range, name)) => {
-                Reading::of(source).what_is_inside(source, name)
-            }
-            Ok(_) => return None,
-        };
-        // Its name can't be marked by hand either, as `Other` would say.
-        Some(match cause {
-            InTextCause::Other => InTextCause::Formatting,
-            cause => cause,
-        })
-    }
     /// How much longer than its text `range` was before the names in it were
     /// replaced, by the words the table has for them, as a letter opened
     /// again reads them; none with a forgotten one, whose words are gone.
-    fn written_longer(&self, range: &Range<usize>) -> Option<isize> {
+    pub(crate) fn written_longer(&self, range: &Range<usize>) -> Option<isize> {
         let first = (self.applied()).partition_point(|a| a.range.end <= range.start);
         (self.applied()[first..].iter())
             .take_while(|a| a.range.start < range.end)
@@ -184,9 +164,13 @@ impl Review {
                 Some(((c.range.start, c.range.end), identity))
             })
             .collect();
-        let longer = |range: &Range<usize>| self.written_longer(range);
         self.kept.read(&self.source, |read| {
-            let around = Around::new(&self.source, read, people, covered, &longer);
+            let around = Around {
+                review: self,
+                read,
+                people,
+                covered,
+            };
             lone.into_iter()
                 .filter_map(|c| {
                     let identity = (self.occurrence_identity(c.variant, &c.range))

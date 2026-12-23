@@ -4,7 +4,6 @@
 use super::{play::Letters, *};
 use crate::document_session::review::Scope;
 use crate::document_session::snapshot::MentionState::Proposed;
-use crate::leaving::InTextCause;
 use crate::vault::SharedFrom;
 
 const TEXT: &str = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
@@ -1363,33 +1362,104 @@ fn a_name_split_by_bold_or_a_line_break_is_asked_about_whole() {
     }
 }
 
-/// #1891: where no alias can take the whole name, no half of it is replaced
-/// either, and an answer says why not.
+/// #1891: a formatted word before a name takes no name's place in the
+/// question, which would send the surname; and where it stands before a
+/// first name alone, or no alias could take it with the name, nothing is
+/// asked that no answer ends.
 #[test]
-fn a_name_no_alias_can_take_is_left_whole() {
-    for text in [
-        "Maya Bennett came. **Her husband, Daniel** Bennett objected.",
-        "Maya Bennett came.\n\n[See](https://x.invalid \"She wrote about the lease; her husband, \
-         Daniel\nBennett objected.\")",
+fn a_formatted_word_before_a_name_is_no_part_of_it() {
+    for before in [
+        "Today the **Tenant**",
+        "Today the *Buyer*",
+        "Today the <b>Judge</b>",
+        "Today the **Property Manager**",
+        "Agreed in the [Lease Agreement](https://x.invalid/a)",
+        "Сегодня **Арендатор**",
     ] {
-        let session = session(text, "Letter");
-        propose(&session, &["Maya Bennett"]);
-        let view = session.review(ReviewAction::ReplaceAll).unwrap();
-        assert_eq!(view.text, text.replace("Maya Bennett", "PERSON_1"));
-        assert_ne!(view.phase, crate::DocumentPhase::Ready);
-        let mention = starting(&view, "Bennett objected");
-        for same in [true, false] {
-            let answer = session.review(ReviewAction::AnswerDoubt { mention, same });
-            assert!(
-                matches!(
-                    &answer,
-                    Err(crate::ReviewError::InText { wording, cause: InTextCause::Formatting })
-                        if wording == "Daniel Bennett"
-                ),
-                "{text:?}, same {same}"
-            );
-            assert_eq!(session.snapshot().unwrap().mentions, view.mentions);
-        }
+        let (known, first, other) = match before.starts_with('С') {
+            true => ("Марина Коваленко", "Марина", "Марина Ким"),
+            false => ("Maya Bennett", "Maya", "Maya Cole"),
+        };
+        let mut letters = Letters::new();
+        let text = |known: &str, first: &str, other: &str| {
+            format!("{known} came. {before} {first} left. {before} {other} agreed.")
+        };
+        letters.write("A", &text(known, first, other));
+        letters.play("A", &format!("scan {known}")).unwrap();
+        let question = [(other.to_string(), known.to_string())];
+        assert_eq!(asked(&letters, "A"), question, "{before}");
+        let session = &letters.open["A"];
+        let view = session.snapshot().unwrap();
+        let mention = (view.mentions.iter().find(|m| m.doubt.is_some()))
+            .unwrap()
+            .id;
+        let same = false;
+        session
+            .review(ReviewAction::AnswerDoubt { mention, same })
+            .unwrap();
+        let (sent, _) = sent(&mut letters, "A");
+        assert_eq!(sent, text("PERSON_1", "PERSON_1", "PERSON_2"), "{before}");
+    }
+}
+
+/// #1891: a letter waits for no question that no answer ends, or that is
+/// about no name: the word after a surname.
+#[test]
+fn formatting_beside_a_name_holds_no_letter_up() {
+    for (line, ready) in [
+        (
+            "Today the **Property Manager** Bennett left.",
+            "Today the **Property Manager** PERSON_1 left.",
+        ),
+        (
+            "See the [Lease Agreement](https://x.invalid/a) Bennett sent.",
+            "See the [Lease Agreement](https://x.invalid/a) PERSON_1 sent.",
+        ),
+        (
+            "He met [Daniel](https://x.invalid \"Ann Lee\") Bennett.",
+            "He met [Daniel](https://x.invalid \"PERSON_2\") PERSON_1.",
+        ),
+        (
+            "He asked **Bennett** Tuesday about it.",
+            "He asked **PERSON_1** Tuesday about it.",
+        ),
+    ] {
+        let mut letters = Letters::new();
+        letters.write("A", &format!("Maya Bennett and Ann Lee came. {line}"));
+        letters.play("A", "scan Maya Bennett|Ann Lee").unwrap();
+        letters.play("A", "all").unwrap();
+        let view = letters.open["A"].snapshot().unwrap();
+        let ready = format!("PERSON_1 and PERSON_2 came. {ready}");
+        assert_eq!((view.text, asked(&letters, "A")), (ready, Vec::new()));
+        assert_eq!(view.phase, crate::DocumentPhase::Ready, "{line}");
+    }
+}
+
+/// #1891: what formatting parts from a name is none of its letters.
+#[test]
+fn a_letter_glued_to_a_name_is_no_part_of_it() {
+    for (written, name, mention, hidden) in [
+        ("Maya Cole[a]", "Maya Cole", "Maya", "PERSON_2[a]"),
+        ("Maya Cole[sic]", "Maya Cole", "Maya", "PERSON_2[sic]"),
+        ("Maya Cole*s*", "Maya Cole", "Maya", "PERSON_2*s*"),
+        ("**Maya** Cole[a]", "Maya Cole", "Maya", "PERSON_2[a]"),
+        (
+            "[a]Daniel **Bennett**",
+            "Daniel Bennett",
+            "Bennett",
+            "[a]PERSON_2",
+        ),
+    ] {
+        let mut letters = Letters::new();
+        let text = |known: &str, name: &str| format!("{known} came. Today we met {name} there.");
+        letters.write("A", &text("Maya Bennett", written));
+        letters.play("A", "scan Maya Bennett").unwrap();
+        let question = [(name.to_string(), "Maya Bennett".to_string())];
+        assert_eq!(asked(&letters, "A"), question, "{written}");
+        letters
+            .play("A", &format!("answer-other {mention}"))
+            .unwrap();
+        assert_eq!(sent(&mut letters, "A").0, text("PERSON_1", hidden));
     }
 }
 
@@ -1445,6 +1515,10 @@ fn a_name_beside_the_text_is_asked_about() {
     ] {
         for (answer, alias) in [("answer-same", "PERSON_1"), ("answer-other", "PERSON_2")] {
             for name in ["Daniel Bennett", "Daniel\nBennett"] {
+                // No alias can take a title over two lines.
+                if name.contains('\n') && !place.starts_with("<!--") {
+                    continue;
+                }
                 let case = format!("{place:?}, {name:?}, {answer}");
                 let line = |name: &str| {
                     format!(
@@ -1558,33 +1632,6 @@ fn a_formatted_name_before_a_citation_is_asked_about() {
         assert_eq!(view.text, format!("PERSON_1 came. {line}"));
         let names: Vec<_> = (asked(&letters, "A").into_iter().map(|(name, _)| name)).collect();
         assert_eq!(names, ["Daniel Bennett"], "{name}");
-    }
-}
-
-/// #1891: an answer never does nothing in silence: with somebody's alias
-/// inside the name's formatting, it says what to change.
-#[test]
-fn an_answer_over_somebody_s_alias_says_why_not() {
-    let text = "Maya Bennett came. Ann Lee left. Her husband, \
-                [Daniel](https://x.invalid \"Ann Lee\") Bennett objected.";
-    let session = session(text, "Letter");
-    propose(&session, &["Maya Bennett", "Ann Lee"]);
-    let view = session.review(ReviewAction::ReplaceAll).unwrap();
-    let mention = starting(&view, "Bennett objected");
-    for same in [true, false] {
-        let answer = session.review(ReviewAction::AnswerDoubt { mention, same });
-        assert!(
-            matches!(
-                &answer,
-                Err(crate::ReviewError::InText {
-                    cause: InTextCause::Link,
-                    ..
-                })
-            ),
-            "same {same}: {:?}",
-            answer.map(|view| view.text)
-        );
-        assert_eq!(session.snapshot().unwrap().mentions, view.mentions);
     }
 }
 

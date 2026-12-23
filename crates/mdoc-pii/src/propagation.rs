@@ -1011,6 +1011,26 @@ impl People {
     pub(crate) fn is_full(&self, owner: u64) -> bool {
         self.0.iter().any(|p| p.owner == owner && p.full)
     }
+    /// Whether the lone word `form` is one of these people's first names, and
+    /// whether it is a surname of theirs. Of two words the first is the first
+    /// name, whichever this read as the surname («Марина Коваленко»).
+    fn reads(&self, form: &Form) -> (bool, bool) {
+        let Form::Word { word, .. } = form else {
+            return (false, false);
+        };
+        let (mut first, mut surname) = (false, false);
+        for person in self.0.iter().filter(|p| p.source) {
+            let start = person.wording.split_whitespace().next().unwrap_or_default();
+            let turned = person.full
+                && person.given.len() == 1
+                && person.surname_forms.contains(&start.to_lowercase());
+            let given = person.first_forms.contains(word);
+            let last = person.surname_forms.contains(word);
+            first |= if turned { last } else { given };
+            surname |= if turned { given } else { last };
+        }
+        (first, surname)
+    }
     pub(crate) fn candidates(&self, form: &Form) -> Candidates {
         let mut found = Candidates::default();
         // Bare initials are a full name's only: a surname with initials
@@ -1915,121 +1935,115 @@ fn find_forms_with(
 
 /// Someone else's full name that a known person's lone first name or
 /// surname at `range` stands in (#1880): "Daniel Bennett" beside a known
-/// "Maya Bennett". The other word is next to it as an AI reads the text,
-/// whatever formatting or wrapped line stands between (#1891), capitalised,
-/// outside `covered`, and no title, particle, patronymic or known person's
-/// form; the document never writes it in lower case ("When Bennett", "Maya
-/// brought" are no names), and the two do not start a sentence. Nobody
-/// known is called by the two words. `known`: the lone name itself must be
-/// a form of someone in `people`; one found as such may outlive them.
-/// `anothers`: whether a word is proposed only as a form of somebody else:
-/// "Daniel" of a Daniel Smith beside "Bennett" of Maya is nobody's name.
-/// The name as written, with the formatting only it has, and its words. It is
-/// looked for in each text that reads the place: a comment or a title is in
-/// no flow, and what the flow joins another way still counts as written.
+/// "Maya Bennett". Where it is written, and its words. Nobody known is called
+/// by the two, and they do not start a sentence.
+///
+/// First by the text as written, with the word right before it or after it
+/// on its line. Only where that names nobody, through formatting and a
+/// wrapped line, as an AI reads them (#1891). A word beside it is less often
+/// a name's there, so it is the one before a surname ("Daniel **Bennett**",
+/// but not "the **Tenant** Maya") or after a first name, and an alias can
+/// take the whole name: an answer ends the question.
+///
+/// `known`: the lone name itself must be a form of someone known; one found
+/// as such may outlive them. `anothers`: whether a word is proposed only as
+/// a form of somebody else: "Daniel" of a Daniel Smith beside "Bennett" of
+/// Maya is nobody's name.
 pub(crate) fn name_around(
     around: &Around,
     range: &Range<usize>,
     known: bool,
     anothers: impl Fn(&Range<usize>) -> bool,
 ) -> Option<(Range<usize>, String)> {
-    (around.read.reading.places(around.source, range))
-        .find_map(|place| name_around_in(around, place, known, &anothers))
-}
-
-/// [`name_around`], as `part`'s `text` reads it, or the source as written,
-/// where the range is at `at`.
-fn name_around_in(
-    &Around {
-        source,
-        read: TextRead { reading, words },
-        ref people,
-        ref covered,
-        applied_on,
-    }: &Around,
-    (part, text, at): (Option<Part>, &str, Range<usize>),
-    known: bool,
-    anothers: &impl Fn(&Range<usize>) -> bool,
-) -> Option<(Range<usize>, String)> {
-    let form = parse_form(text.get(at.clone())?)?;
-    let lone = matches!(form, Form::Word { titled: false, .. });
-    if !lone || known && !people.candidates(&form).proposed {
-        return None;
-    }
-    let blank = |c: char| c == ' ' || c == '\t';
-    let in_source = |read: &Range<usize>| {
-        part.map_or(read.clone(), |part| {
-            reading.source_range(part, read.clone())
+    let Around { review, people, .. } = around;
+    let (source, reading) = (&*review.source, &around.read.reading);
+    let lone = |text: &str| {
+        parse_form(text).filter(|form| {
+            matches!(form, Form::Word { titled: false, .. })
+                && (!known || people.candidates(form).proposed)
         })
     };
-    let other = |word: &Range<usize>| {
-        let written = crate::view::unwrapped(&text[word.clone()]);
-        let read = read_name(&written);
-        let lower = read.to_lowercase();
-        let place = in_source(word);
-        read.chars().next().is_some_and(char::is_uppercase)
-            && read.chars().count() > 1
-            && !is_title(&written)
-            && !is_particle(&written)
-            && !common_word(&lower)
-            && !patronymic_like(&lower)
-            && (anothers(&place)
-                || !intersects(covered, &place)
-                    && !parse_form(&written).is_some_and(|f| people.candidates(&f).proposed))
-            && !words.contains(lower.as_str())
+    let other = |text: &str, place: &Range<usize>| around.names_other(text, anothers(place), place);
+    let is_name = |text: &str, pair: &Range<usize>| {
+        parse_whole(&text[pair.clone()]).is_some_and(|whole| !people.candidates(&whole).proposed)
+            && !sentence_start_near(text, pair.start)
     };
-    // Two lines hold one name only where the upper one was wrapped, its
-    // length as read, without a link's address: a short one ends in words of
-    // its own ("Kind Regards", "Tenant: Bennett" above "Landlord: Cole").
-    let one_line = |first: &Range<usize>, second: &Range<usize>| {
-        const WRAPPED: isize = 50;
-        let gap = in_source(first).end..in_source(second).start;
-        let between = source.get(gap.clone()).unwrap_or_default();
-        let wrapped = || {
-            let line = source[..gap.start].rfind('\n').map_or(0, |i| i + 1)..gap.start;
-            let (part, text) = match part {
-                Some(Part::Flow) => (Part::Flow, text),
-                _ => (Part::Plain, reading.plain_text()),
-            };
-            let read = text.get(reading.read_range(part, line.clone()));
-            // As its author wrote it: an alias is shorter than most names.
-            // One that stands for a forgotten name says no length.
-            read.zip(applied_on(&line)).is_none_or(|(read, longer)| {
-                read.trim().chars().count() as isize + longer >= WRAPPED
+    if lone(source.get(range.clone())?).is_some() {
+        let is_other = |word: &Range<usize>| other(&source[word.clone()], word);
+        let previous = word_before(source, range.start).filter(is_other);
+        let next = word_after(source, range.end).filter(is_other);
+        // Each side on its own: "Contact Maya Chen" starts a sentence with
+        // "Contact Maya", yet "Maya Chen" is someone else.
+        let pair = (previous.map(|word| word.start..range.end).into_iter())
+            .chain(next.map(|word| range.start..word.end))
+            .find(|pair| {
+                is_name(source, pair) && exact_boundary(source, pair, &source[pair.clone()])
+            });
+        if let Some(pair) = pair {
+            let words = source[pair.clone()].to_string();
+            return Some((pair, words));
+        }
+    }
+    reading.places(range).find_map(|(part, text, at)| {
+        let (first, surname) = people.reads(&lone(text.get(at.clone())?)?);
+        // A name forgotten since says neither.
+        let surname = surname || !first;
+        let in_source = |read: &Range<usize>| reading.source_range(part, read.clone());
+        let is_other = |word: &Range<usize>| other(&text[word.clone()], &in_source(word));
+        let previous = (surname.then(|| word_before(text, at.start)).flatten())
+            .map(|word| reading.unglued(source, part, word, true))
+            .filter(|word| is_other(word) && around.one_line(part, text, word, &at));
+        let next = (first.then(|| word_after(text, at.end)).flatten())
+            .map(|word| reading.unglued(source, part, word, false))
+            .filter(|word| is_other(word) && around.one_line(part, text, &at, word));
+        (previous.map(|word| (word, at.clone())).into_iter())
+            .chain(next.map(|word| (at.clone(), word)))
+            .find_map(|(first, second)| {
+                let pair = first.start..second.end;
+                if !is_name(text, &pair) || !reading.stands(source, part, &pair, false) {
+                    return None;
+                }
+                let name = reading.replaceable(source, &in_source(&pair))?;
+                // Another name in a link's title, replaced or not yet, would
+                // be lost with it.
+                let (first, second) = (in_source(&first), in_source(&second));
+                let beside = [
+                    name.start..first.start,
+                    first.end..second.start,
+                    second.end..name.end,
+                ];
+                let whole = !beside.iter().any(|gap| intersects(&around.covered, gap));
+                whole.then(|| (name, text[pair].to_string()))
             })
-        };
-        !between.to_ascii_lowercase().contains("<br") && (!between.contains('\n') || wrapped())
-    };
-    // The word beside it alone is looked at: a paragraph, one line as read,
-    // may hold thousands of these.
-    let before = text[..at.start].trim_end_matches(blank);
-    let beside = before.trim_end_matches(|c: char| !c.is_whitespace()).len();
-    let previous = (TOKEN.find_iter(&before[beside..]).last())
-        .map(|t| beside + t.start()..beside + t.end())
-        .filter(|word| word.end == before.len() && before.len() < at.start)
-        .filter(|word| other(word) && one_line(word, &at))
-        .map(|word| word.start..at.end);
-    let after = text[at.end..].trim_start_matches(blank);
-    let beside = text.len() - after.len();
-    let next = (TOKEN.find(&after[..after.find(char::is_whitespace).unwrap_or(after.len())]))
-        .map(|t| beside + t.start()..beside + t.end())
-        .filter(|word| word.start == beside && at.end < beside)
-        .filter(|word| other(word) && one_line(&at, word))
-        .map(|word| at.start..word.end);
-    // Each side on its own: "Contact Maya Chen" starts a sentence with
-    // "Contact Maya", yet "Maya Chen" is someone else.
-    let pair = previous.into_iter().chain(next).find(|pair| {
-        let name = &text[pair.clone()];
-        parse_whole(name).is_some_and(|whole| !people.candidates(&whole).proposed)
-            && !sentence_start(text, pair.start)
-            && match part {
-                Some(part) => reading.stands(source, part, pair, false),
-                None => exact_boundary(text, pair, name),
-            }
-    })?;
-    let written = in_source(&pair);
-    let whole = reading.replaceable(source, &written).unwrap_or(written);
-    Some((whole, text[pair].to_string()))
+    })
+}
+
+/// The name word that ends right before the blanks before `at` of `text`,
+/// on its line. No more of `text` is looked at: a paragraph, one line as
+/// read, may hold thousands of names.
+fn word_before(text: &str, at: usize) -> Option<Range<usize>> {
+    let before = text[..at].trim_end_matches([' ', '\t']);
+    let start = before.trim_end_matches(|c: char| !c.is_whitespace()).len();
+    let word = TOKEN.find_iter(&before[start..]).last()?;
+    let word = start + word.start()..start + word.end();
+    (before.len() < at && word.end == before.len()).then_some(word)
+}
+
+/// The name word that starts right after the blanks after `at` of `text`,
+/// on its line.
+fn word_after(text: &str, at: usize) -> Option<Range<usize>> {
+    let after = text[at..].trim_start_matches([' ', '\t']);
+    let start = text.len() - after.len();
+    let end = after.find(char::is_whitespace).unwrap_or(after.len());
+    let word = TOKEN.find(&after[..end])?;
+    (at < start && word.start() == 0).then(|| start..start + word.end())
+}
+
+/// [`sentence_start`], which looks at the whole line before `start`, where
+/// that is as long as a paragraph: only its end and a list's marker count.
+fn sentence_start_near(text: &str, start: usize) -> bool {
+    let from = text.floor_char_boundary(start.saturating_sub(256));
+    sentence_start(&text[from..], start - from)
 }
 
 /// What the text alone says to [`name_around`], whoever is known.
@@ -2054,32 +2068,70 @@ impl TextRead {
     }
 }
 
-/// What [`name_around`] reads of a document, once for all its questions.
+/// What [`name_around`] reads of a review, once for all its questions.
 pub(crate) struct Around<'a> {
-    source: &'a str,
-    read: &'a TextRead,
-    people: People,
-    covered: Vec<Range<usize>>,
-    /// How much longer than its text a range was before its names were
-    /// replaced; none where nothing says.
-    applied_on: &'a dyn Fn(&Range<usize>) -> Option<isize>,
+    pub review: &'a Review,
+    pub read: &'a TextRead,
+    pub people: People,
+    /// Each mention, alias and mark, in order.
+    pub covered: Vec<Range<usize>>,
 }
 
-impl<'a> Around<'a> {
-    pub fn new(
-        source: &'a str,
-        read: &'a TextRead,
-        people: People,
-        covered: Vec<Range<usize>>,
-        applied_on: &'a dyn Fn(&Range<usize>) -> Option<isize>,
-    ) -> Self {
-        Self {
-            source,
-            read,
-            people,
-            covered,
-            applied_on,
+impl Around<'_> {
+    /// Whether the word `text`, at `place` of the source, may be part of
+    /// someone else's name: capitalised, outside `covered`, and no title,
+    /// particle, patronymic or known person's form. The document never
+    /// writes it in lower case ("When Bennett", "Maya brought" are no names).
+    /// `anothers`: it is a mention of somebody else.
+    fn names_other(&self, text: &str, anothers: bool, place: &Range<usize>) -> bool {
+        let written = crate::view::unwrapped(text);
+        let read = read_name(&written);
+        let lower = read.to_lowercase();
+        let known = |form: &Form| self.people.candidates(form).proposed;
+        read.chars().next().is_some_and(char::is_uppercase)
+            && read.chars().count() > 1
+            && !is_title(&written)
+            && !is_particle(&written)
+            && !common_word(&lower)
+            && !patronymic_like(&lower)
+            && (anothers
+                || !intersects(&self.covered, place)
+                    && !parse_form(&written).as_ref().is_some_and(known))
+            && !self.read.words.contains(lower.as_str())
+    }
+
+    /// Whether `first` and `second` of `part`'s `text` are on one line, or on
+    /// two that hold one name: the upper one was wrapped, its length as read,
+    /// without a link's address, and as its author wrote it, for an alias is
+    /// shorter than most names. A short one ends in words of its own ("Kind
+    /// Regards", "Tenant: Bennett" above "Landlord: Cole").
+    fn one_line(
+        &self,
+        part: Part,
+        text: &str,
+        first: &Range<usize>,
+        second: &Range<usize>,
+    ) -> bool {
+        const WRAPPED: isize = 50;
+        let (source, reading) = (&*self.review.source, &self.read.reading);
+        let end = reading.source_range(part, first.clone()).end;
+        let start = reading.source_range(part, second.clone()).start;
+        let between = source.get(end..start).unwrap_or_default();
+        if between.to_ascii_lowercase().contains("<br") {
+            return false;
         }
+        if !between.contains('\n') {
+            return true;
+        }
+        let line = source[..end].rfind('\n').map_or(0, |i| i + 1)..end;
+        let (part, text) = match part {
+            Part::Flow => (part, text),
+            _ => (Part::Plain, reading.plain_text()),
+        };
+        let read = text.get(reading.read_range(part, line.clone()));
+        // An alias that stands for a forgotten name says no length.
+        (read.zip(self.review.written_longer(&line)))
+            .is_none_or(|(read, longer)| read.trim().chars().count() as isize + longer >= WRAPPED)
     }
 }
 

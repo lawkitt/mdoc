@@ -211,29 +211,52 @@ impl<'s> Reading<'s> {
         &self.flow.as_ref().unwrap_or(&self.plain).text
     }
 
-    /// The texts that read `range` of `source`, and where: the flow, unless
-    /// it passes the range over, then what stands beside it, then the source
-    /// as written, of no part. Those that read otherwise than the ones before.
+    /// The texts that read `range` of the source, and where: the flow,
+    /// unless it passes the range over, then what stands beside it.
     pub fn places<'t>(
         &'t self,
-        source: &'t str,
         range: &'t Range<usize>,
-    ) -> impl Iterator<Item = (Option<Part>, &'t str, Range<usize>)> {
-        let of = |part, view: &'t Option<View>| Some((Some(part), view.as_ref()?.text.as_str()));
-        let plain = Some((Some(Part::Plain), self.plain.text.as_str()));
+    ) -> impl Iterator<Item = (Part, &'t str, Range<usize>)> {
+        let of = |part, view: &'t Option<View>| Some((part, view.as_ref()?.text.as_str()));
+        let plain = Some((Part::Plain, self.plain.text.as_str()));
         let formatted = self.flow.is_some();
         [
             of(Part::Flow, &self.flow).or(plain),
             of(Part::Asides, &self.beside).or(plain.filter(|_| formatted)),
-            (formatted || !self.plain.is_source()).then_some((None, source)),
         ]
         .into_iter()
         .flatten()
         .filter_map(move |(part, text)| {
-            let at = part.map_or(range.clone(), |part| self.read_range(part, range.clone()));
+            let at = self.read_range(part, range.clone());
             let read = text.get(at.clone())?;
             (!read.trim().is_empty()).then_some((part, text, at))
         })
+    }
+
+    /// `word` of `part`'s text without what formatting inside it parts from
+    /// its end, or from its start where it is `before` the name asked about:
+    /// "Cole[sic]" and "Cole*s*" read as one word, and "Cole" is the name.
+    pub fn unglued(
+        &self,
+        source: &str,
+        part: Part,
+        word: Range<usize>,
+        before: bool,
+    ) -> Range<usize> {
+        let at = self.source_range(part, word.clone());
+        let first = self.passed.partition_point(|p| p.start <= at.start);
+        // A soft hyphen or a direction mark parts nothing.
+        let mut inside = (self.passed[first..].iter())
+            .take_while(|p| p.start < at.end)
+            .filter(|p| p.end < at.end && source[(*p).clone()].contains(|c: char| c.is_ascii()));
+        match before {
+            true => inside.last().map_or(word.clone(), |p| {
+                self.read_range(part, p.end..at.end).start..word.end
+            }),
+            false => inside.next().map_or(word.clone(), |p| {
+                word.start..self.read_range(part, at.start..p.start).end
+            }),
+        }
     }
 
     /// The range of `part`'s text source `range` reads as; of the labels
@@ -291,11 +314,6 @@ impl<'s> Reading<'s> {
                 false => InTextCause::Other,
             };
         }
-        self.what_is_inside(source, range)
-    }
-
-    /// The formatting or the link inside `range` of `source`, as a reason.
-    pub fn what_is_inside(&self, source: &str, range: &Range<usize>) -> InTextCause {
         if self.structure.meets_image(range) {
             return InTextCause::Formatting;
         }

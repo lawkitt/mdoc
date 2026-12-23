@@ -87,9 +87,6 @@ extension CoreError {
         case .pendingProposals(let count): .pendingReview(Int(count))
         case .aliasTaken(let alias, let identity): .aliasTaken(alias: alias, by: IdentityID(rawValue: identity))
         case .aliasHeld(let alias, let by): .aliasHeld(alias: alias, by: by)
-        // An answer's name need not be a known one: the sentence alone.
-        case .inText(let wording, let cause):
-            .refused(HandOffRefusal.changeInText(wording: wording, cause: InTextReason(cause)).detail)
         case .nameNotFound: .nameNotFound
         case .refused(let message): .refused(message)
         case .storage(let message): .saveFailed(message)

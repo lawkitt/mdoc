@@ -426,11 +426,6 @@ impl DocumentView {
             cx.notify();
             return;
         }
-        if let Some(cause) = self.pii.review.refuses_answer(&source, &mention) {
-            self.pii.mapping.field_error = Some(text::change_in_text(&mention.words, cause));
-            cx.notify();
-            return;
-        }
         let settled = self.checkpoint_review_at(cx, |review, at| {
             answer_doubt(review, &source, &mention, same, at)
         });

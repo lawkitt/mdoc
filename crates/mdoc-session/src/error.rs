@@ -1,5 +1,3 @@
-use mdoc_pii::restore::InTextCause;
-
 /// Why a core call failed, in the words of the crate that failed.
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -53,10 +51,6 @@ pub enum ReviewError {
     /// identity of the document has (Decision 27): `by`, that name's id.
     #[error("{alias} is another name's alias, given to it or used before.")]
     AliasHeld { alias: String, by: String },
-    /// An answer about `wording`, a full name no alias can take the place of
-    /// where it stands: change the text, as `cause` says.
-    #[error("{wording} can't be replaced where it stands.")]
-    InText { wording: String, cause: InTextCause },
     /// The mention or identity named is not in the review now.
     #[error("That name is no longer in the document.")]
     NotFound,
