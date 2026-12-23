@@ -308,6 +308,13 @@ fn a_reply_reads_a_name_by_its_own_words() {
         &format!("{LEE} / new Ann Lee / reads Lee wrote. Lee came. Lee sat with Ann Lee."),
         &format!("{LEE} / all / new Ann Lee / reads Lee wrote. Lee came. Lee sat with Ann Lee."),
     ]);
+    // #2000: nor by a word that Fix the words took away from it.
+    all(&[
+        "doc Lee Kim wrote. Ms Lee came. Lee sat with Ann Lee. / mark Lee Kim / scan Ann Lee|Lee \
+         / fix Ann Lee|Ann / reads Lee Kim wrote. Ms Lee came. Lee sat with Ann Lee.",
+        "doc Lee Kim wrote. Ms Lee came. Lee sat with Ann Lee. / mark Lee Kim / scan Ann Lee|Lee \
+         / fix Ann Lee|Ann / reopen / reads Lee Kim wrote. Ms Lee came. Lee sat with Ann Lee.",
+    ]);
 }
 
 /// A wording lent with one mention, or one an Undo took back, finds nobody,
