@@ -1508,6 +1508,15 @@ fn manual_targets_explain_invalid_selections() {
     nested.add_manual(short, 0..met, Category::Person).unwrap();
     assert!(nested.manual_target(short, 9..short.len()).is_err());
     assert!(nested.manual_target(short, 0..8).is_err());
+    // Right before an alias a word ends, as the alias took a whole one.
+    let glued = "Dee Moss(4999) 555-015 paid";
+    let mut beside = Review::default();
+    beside.add_manual(glued, 8..22, Category::Phone).unwrap();
+    let plans = beside.pending_plans(glued, &HashMap::new()).unwrap();
+    let glued = beside.rewrite(glued, &plans, 0);
+    assert!(glued.starts_with("Dee MossPHONE_1"), "{glued}");
+    assert_eq!(beside.manual_target(&glued, 0..8), Ok(0..8));
+    assert!(beside.manual_target(&glued, 0..7).is_err());
 }
 #[test]
 fn a_manual_addition_supersedes_contained_pending_mentions_only_there() {

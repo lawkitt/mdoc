@@ -1387,6 +1387,7 @@ fn a_name_right_beside_an_alias_is_counted() {
             Category::Address,
             &["12 Harbour Street, Leeds"],
         ),
+        view("URL_1", Category::Url, &["https://elm.invalid/_a_b"]),
     ]);
     for (text, original, left) in [
         ("Elm Row LLPPERSON_1 paid.", "*Ann* Lee", 1),
@@ -1394,6 +1395,8 @@ fn a_name_right_beside_an_alias_is_counted() {
         ("PERSON_1Вяз paid.", "Ann *Lee*", 1),
         ("Ms PenrowPERSON_1 paid.", "*Ann* Lee", 1),
         ("Write bob@elm.invalidPERSON_1.", "*Ann* Lee", 1),
+        // Its "_" are its own: only an address as written has them.
+        ("See https://elm.invalid/_a_bPERSON_1.", "*Ann* Lee", 1),
         // Only where it touches the alias.
         ("Elm Row LLPs met PERSON_1.", "Ann Lee", 0),
         ("Вязы PERSON_1 paid.", "Ann Lee", 0),
@@ -1405,13 +1408,16 @@ fn a_name_right_beside_an_alias_is_counted() {
         };
         assert_eq!(unmarked(text, &map, &marks), left, "{text:?}");
     }
-    // One replaced in part, the rest of it right beside another alias.
+    // One replaced in part right beside another alias, by a name still known
+    // or a forgotten one.
     let text = "12 Harbour Street, ADDRESS_2PERSON_1 paid.";
     let (address, person) = (text.find("ADDRESS_2"), text.find("PERSON_1"));
     let (address, person) = (address.unwrap(), person.unwrap());
-    let marks = Marks {
-        replaced: vec![(address..person, "Leeds"), (person..person + 8, "Ann Lee")],
-        excused: Vec::new(),
-    };
-    assert_eq!(unmarked(text, &map, &marks), 1);
+    for part in ["Leeds", ""] {
+        let marks = Marks {
+            replaced: vec![(address..person, part), (person..person + 8, "Ann Lee")],
+            excused: Vec::new(),
+        };
+        assert_eq!(unmarked(text, &map, &marks), 1, "{part:?}");
+    }
 }
