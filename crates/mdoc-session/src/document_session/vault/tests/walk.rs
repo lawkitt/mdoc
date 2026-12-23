@@ -68,6 +68,11 @@ const LETTERS: [(&str, &[&str]); 15] = [
         "Elm Row LLP paid Dee. Elm sat.",
         &["Elm Row LLP", "Elm", "Dee"],
     ),
+    // In capitals, as a heading or a signature has them.
+    (
+        "ANN LEE met BOB. LEE paid Bob.",
+        &["ANN LEE", "LEE", "BOB", "Bob", "ANN"],
+    ),
     // Formatting, a wrapped line and a footnote label around a name (#2024,
     // #1912).
     (
@@ -81,11 +86,6 @@ const LETTERS: [(&str, &[&str]); 15] = [
     (
         "Elm Row LLP paid Dee.[^Elm] Elm sat.",
         &["Elm Row LLP", "Elm", "Dee"],
-    ),
-    // In capitals, as a heading or a signature has them.
-    (
-        "ANN LEE met BOB. LEE paid Bob.",
-        &["ANN LEE", "LEE", "BOB", "Bob", "ANN"],
     ),
 ];
 const TITLES: [&str; 2] = ["Mr", "Ms"];
@@ -504,6 +504,10 @@ fn sequence(seed: u64) -> Vec<String> {
         0 => near = &[8, 9, 10],
         1 if near[0] == 0 => near = &[0, 1, 11],
         _ => {}
+    }
+    // And names with formatting, a wrapped line or a footnote label (#2024).
+    if Random(seed.wrapping_mul(0x0F0A_3A77).wrapping_add(6)).below(5) == 0 {
+        near = &[12, 13, 14];
     }
     let names = &["A", "B", "C"][..1 + random.below(3)];
     let mut letters = Vec::new();
