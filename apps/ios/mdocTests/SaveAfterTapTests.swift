@@ -256,7 +256,7 @@ final class SaveAfterTapTests: XCTestCase {
         try makeDocumentsWritable()
         for project in [seeded.harbour, seeded.ellison] {
             app.askToDeleteProject(project)
-            app.deleteProject(project, documents: .deleteDocuments)
+            app.answerDeleteProject(.deleteDocuments)
             XCTAssertNil(app.library.project(project))
             XCTAssertNil(app.navigator.presentation)
         }

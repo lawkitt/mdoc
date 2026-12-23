@@ -823,16 +823,11 @@ final class AppModel {
     /// its documents go to Unfiled or with it. No Undo: the question was
     /// the confirmation. Its page, if it shows, gives way to All Projects.
     /// Documents or replies that came or went since the question stop it:
-    /// nothing is deleted, and it asks again (#2041).
-    func deleteProject(_ id: ProjectID, documents choice: ProjectDeletion) {
-        var asked = library.contents(of: id)
-        var round = 0
+    /// nothing is deleted, and it asks again (#2041). `asked` and `round`
+    /// are the answered question's own, which may be gone by now.
+    func deleteProject(_ id: ProjectID, documents choice: ProjectDeletion, asked: ProjectContents, round: Int) {
         // The question goes even though its alert stops matching first.
-        if case .deleteProject(id, let contents, let shown) = navigator.presentation {
-            asked = contents
-            round = shown
-            navigator.dismiss()
-        }
+        if case .deleteProject(id, _, _) = navigator.presentation { navigator.dismiss() }
         commitPendingDelete()
         guard let project = library.project(id) else { return }
         let members = asked.documents

@@ -48,7 +48,7 @@ final class ProjectPageTests: XCTestCase {
             return XCTFail("no question: \(String(describing: app.navigator.presentation))")
         }
 
-        app.deleteProject(seeded.ellison, documents: .moveToUnfiled)
+        app.answerDeleteProject(.moveToUnfiled)
         XCTAssertNil(error(app))
         XCTAssertNil(app.library.project(seeded.ellison))
         XCTAssertEqual(Set(app.library.unfiled.map(\.id)), [seeded.letter, seeded.quotation])
@@ -65,7 +65,8 @@ final class ProjectPageTests: XCTestCase {
     func testDeletingAProjectCanDeleteItsDocuments() throws {
         let app = try app()
         app.open(seeded.letter)
-        app.deleteProject(seeded.ellison, documents: .deleteDocuments)
+        app.askToDeleteProject(seeded.ellison)
+        app.answerDeleteProject(.deleteDocuments)
         XCTAssertNil(error(app))
         XCTAssertNil(app.library.project(seeded.ellison))
         XCTAssertNil(app.library.document(seeded.letter))
@@ -78,7 +79,8 @@ final class ProjectPageTests: XCTestCase {
 
     /// A reply or a document that came while the question was up: nothing is
     /// deleted, whichever answer, and the question comes again for the
-    /// Project as it is now, each time (#2041).
+    /// Project as it is now, each time, though the question is gone from the
+    /// screen by the time its answer comes (#2041).
     func testDeleteProjectAsksAgainWhenItsContentsChanged() throws {
         for documents in [ProjectDeletion.moveToUnfiled, .deleteDocuments] {
             for reply in [true, false] {
@@ -87,18 +89,20 @@ final class ProjectPageTests: XCTestCase {
                 app.askToDeleteProject(seeded.ellison)
                 for _ in 0..<2 {
                     let answered = try XCTUnwrap(app.navigator.presentation)
+                    guard case .deleteProject(let id, let asked, let round) = answered else { return XCTFail("no question") }
                     if reply {
                         _ = try projectReply(seeded.ellison)
                     } else {
                         _ = try seeded.library.importDocument(.text("Ann Lee"), title: "Late", into: seeded.ellison)
                     }
-                    app.deleteProject(seeded.ellison, documents: documents)
+                    app.navigator.dismiss()
+                    app.deleteProject(id, documents: documents, asked: asked, round: round)
                     XCTAssertNotNil(app.library.project(seeded.ellison), "\(documents), reply \(reply)")
                     XCTAssertEqual(try vault.documents().filter { $0.projectId == seeded.ellison.rawValue }.count, before)
                     XCTAssertNotEqual(try XCTUnwrap(app.navigator.presentation, "it asks again").id, answered.id)
                 }
 
-                app.deleteProject(seeded.ellison, documents: documents)
+                app.answerDeleteProject(documents)
                 XCTAssertNil(app.library.project(seeded.ellison))
                 XCTAssertNil(app.navigator.presentation)
                 XCTAssertTrue(app.library.documents(in: seeded.ellison).isEmpty)
@@ -113,7 +117,7 @@ final class ProjectPageTests: XCTestCase {
         let moved = try seeded.library.importDocument(.text(Letters.quotation), title: "Second quotation", into: seeded.ellison)
         // The lists don't show it yet: the question takes it in first.
         app.askToDeleteProject(seeded.ellison)
-        app.deleteProject(seeded.ellison, documents: .moveToUnfiled)
+        app.answerDeleteProject(.moveToUnfiled)
         _ = try moved.recognize(observer: TestObserver())
         app.library.refresh()
         let row = try XCTUnwrap(app.library.document(moved.id))
@@ -121,8 +125,8 @@ final class ProjectPageTests: XCTestCase {
         XCTAssertNil(error(app))
 
         let deleted = try seeded.library.importDocument(.text("Ann Lee"), title: "Note", into: seeded.harbour)
-        app.library.refresh()
-        app.deleteProject(seeded.harbour, documents: .deleteDocuments)
+        app.askToDeleteProject(seeded.harbour)
+        app.answerDeleteProject(.deleteDocuments)
         XCTAssertNil(app.library.document(deleted.id))
         XCTAssertNil(app.library.document(seeded.tenancy))
     }

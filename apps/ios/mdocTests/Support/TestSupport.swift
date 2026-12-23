@@ -229,6 +229,16 @@ func XCTAssertNeutralShareName(_ name: String, asFile: Bool = false, file: Stati
     XCTAssertNotNil(name.range(of: pattern, options: .regularExpression), "not a neutral share name: \(name)", file: file, line: line)
 }
 
+extension AppModel {
+    /// Answers the Delete Project question on screen, as its buttons do.
+    func answerDeleteProject(_ choice: ProjectDeletion, file: StaticString = #filePath, line: UInt = #line) {
+        guard case .deleteProject(let id, let asked, let round) = navigator.presentation else {
+            return XCTFail("no question: \(String(describing: navigator.presentation))", file: file, line: line)
+        }
+        deleteProject(id, documents: choice, asked: asked, round: round)
+    }
+}
+
 extension Library {
     /// Delete Project answered with nothing changed since it was asked.
     func deleteProject(_ project: ProjectID, documents: ProjectDeletion) throws {
