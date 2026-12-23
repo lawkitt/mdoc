@@ -1,5 +1,8 @@
 //! Source grammar protection shared by discovery and manual selection.
-use crate::view::InlineMarkup;
+use crate::{
+    structure::{Inside, Structure},
+    view::InlineMarkup,
+};
 use std::ops::Range;
 /// Protect letter/number-bearing grammar: list prefixes, ATX heading marks,
 /// HTML tag and attribute names, and attribute quotes. Identifying-information detection stays in GLiNER2.
@@ -29,7 +32,8 @@ pub(super) fn protected_syntax(source: &str) -> Vec<Range<usize>> {
         let mut depth = 1;
         let mut i = open + 2;
         let mut quote = None;
-        while i < bytes.len() {
+        let last = bytes.len().min(i + super::structure::LONGEST);
+        while i < last {
             if bytes[i] == b'\\' {
                 i += 2;
                 continue;
@@ -165,7 +169,7 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
 const MARKDOWN_SPACE: &[char] = &[' ', '\t', '\n', '\r'];
 /// A line's indent in columns (a tab to the next multiple of 4), its block
 /// quote depth and the byte where its block starts, after the quote prefixes.
-fn block_start(line: &str) -> (usize, usize, usize) {
+pub(super) fn block_start(line: &str) -> (usize, usize, usize) {
     let mut indent = 0;
     for byte in line.bytes() {
         match byte {
@@ -199,19 +203,67 @@ fn rule_line(body: &str, paragraph: bool) -> bool {
     (matches!(mark, '-' | '*' | '_') && count >= 3 && only(true))
         || (paragraph && matches!(mark, '=' | '-') && only(false))
 }
+/// The line breaks of `source` that only wrap a paragraph's text, each with
+/// the next line's indent and quote marks: an AI reads a space there. One
+/// beside a blank line, a heading, a rule, a fence or a table's row, or
+/// before a list item, a deeper quote or a footnote's text, parts two blocks.
+pub(super) fn folded_breaks(source: &str) -> Vec<Range<usize>> {
+    let items = list_markers(source);
+    let headings = heading_markers(source);
+    let tables: Vec<Range<usize>> = (crate::view::tables(source).iter())
+        .map(|table| {
+            let last = table.rows.last().unwrap_or(&table.header);
+            table.header.0..last.0 + last.1.len() + 1
+        })
+        .collect();
+    let holds = |ranges: &[Range<usize>], line: &Range<usize>| {
+        let next = ranges.partition_point(|r| r.end <= line.start);
+        ranges.get(next).is_some_and(|r| r.start < line.end)
+    };
+    let mut out = Vec::new();
+    // Whether the line before can be gone on with, its quote depth, and
+    // where its break starts.
+    let mut before: Option<(usize, usize)> = None;
+    let mut base = 0;
+    for line in source.split_inclusive('\n') {
+        let at = base..base + line.len();
+        base = at.end;
+        let (_, depth, start) = block_start(line);
+        let body = &line[start..];
+        // A single `-` or `=` is a value's own as often as a rule.
+        let rule = body.trim_matches(MARKDOWN_SPACE).len() > 1 && rule_line(body, true);
+        let text = !body.trim_matches(MARKDOWN_SPACE).is_empty()
+            && !rule
+            && fence(body).is_none()
+            && !holds(&tables, &at);
+        let heading = holds(&headings, &at);
+        let opens =
+            heading || holds(&items, &at) || (body.starts_with("[^") && body.contains("]:"));
+        if let Some((quotes, end)) = before
+            && text
+            && !opens
+            && depth <= quotes
+        {
+            out.push(end..at.start + start);
+        }
+        let end = at.start + line.trim_end_matches(['\n', '\r']).len();
+        before = (text && !heading && end < at.end).then_some((depth, end));
+    }
+    out
+}
 /// The code fence that `body` opens or closes ("```", "~~~~"): its
-/// character and length.
-fn fence(body: &str) -> Option<(u8, usize)> {
+/// character and length. Text after an opening one holds no backtick.
+pub(super) fn fence(body: &str) -> Option<(u8, usize)> {
     let mark = *body
         .as_bytes()
         .first()
         .filter(|b| matches!(b, b'`' | b'~'))?;
     let len = body.bytes().take_while(|b| *b == mark).count();
-    (len >= 3).then_some((mark, len))
+    (len >= 3 && !(mark == b'`' && body[len..].contains('`'))).then_some((mark, len))
 }
 /// The opening and closing `#` runs of an ATX heading line's `body`, as
 /// offsets into it: "## Title ##" has both, "#5 is the ID" is no heading.
-fn atx_heading(body: &str) -> Option<(Range<usize>, Option<Range<usize>>)> {
+pub(super) fn atx_heading(body: &str) -> Option<(Range<usize>, Option<Range<usize>>)> {
     let level = body.bytes().take_while(|b| *b == b'#').count();
     if !(1..=6).contains(&level)
         || !matches!(
@@ -285,7 +337,7 @@ fn heading_markers(source: &str) -> Vec<Range<usize>> {
 /// CommonMark reads raw HTML: an open tag (`<name attr="v" flag />`) or a
 /// closing tag (`</name>`). Its name, attribute names and value quotes go
 /// to `parts`; values are text.
-fn html_tag(bytes: &[u8], open: usize, parts: &mut Vec<Range<usize>>) -> Option<usize> {
+pub(super) fn html_tag(bytes: &[u8], open: usize, parts: &mut Vec<Range<usize>>) -> Option<usize> {
     let space = |byte: &u8| matches!(byte, b' ' | b'\t' | b'\n' | b'\r');
     let skip = |mut i: usize| {
         while bytes.get(i).is_some_and(space) {
@@ -443,202 +495,115 @@ const DELIMITERS: &[char] = &['\\', '*', '_', '~', '#', '\n', '\r', '<'];
 /// of its block unchanged: escaped (`\_`) or literal (`____`) delimiters are
 /// text, while a span that opens or closes emphasis, or splits an escape, is not.
 pub(super) fn plain_text_span(
-    source: &str,
+    structure: &Structure<'_>,
     markup: &[InlineMarkup],
-    range: std::ops::Range<usize>,
+    range: Range<usize>,
 ) -> bool {
-    let value = &source[range.clone()];
+    let value = &structure.source()[range.clone()];
     if !value.contains(DELIMITERS) {
         return true;
     }
-    // A backslash before the span would escape the token's first character;
-    // an escaped one ("\\_roman@…") is text and escapes nothing (#746).
-    if source[..range.start]
-        .bytes()
-        .rev()
-        .take_while(|&b| b == b'\\')
-        .count()
-        % 2
-        == 1
-    {
-        return false;
-    }
-    // Parse only the surrounding block: blank-line bounded.
-    let start = source[..range.start].rfind("\n\n").map_or(0, |i| i + 2);
-    let end = source[range.end..]
-        .find("\n\n")
-        .map_or(source.len(), |i| range.end + i);
-    let mut block = source[start..end].to_owned();
-    let mut local = range.start - start..range.end - start;
-    // Compare the grammar with the same formatting joins detection reads.
-    // Outer emphasis and every other structural marker still participate.
-    for (part, replacement) in markup_in(source, markup, &range).into_iter().rev() {
-        local.end -= part.len() - replacement.len();
-        block.replace_range(part.start - start..part.end - start, &replacement);
-    }
-    let block = block.as_str();
-    let mut replaced = String::with_capacity(block.len());
-    replaced.push_str(&block[..local.start]);
-    // In an autolink's brackets, "<X_X>" is text: "<X>" would be an HTML
-    // tag, and at a block's start an HTML block ("- <https://…>"). Its `_`
-    // is intraword like the alias's, so it closes no emphasis around the
-    // brackets ("_<tam_roe@…>_").
-    let in_autolink = autolink(block, &local);
-    replaced.push_str(if in_autolink { "X_X" } else { "X" });
-    replaced.push_str(&block[local.end..]);
-    let options = markdown::ParseOptions::gfm();
     // An email address's rendered text is the address even where its own
     // underscores read as emphasis ("__init__@…" shows **init**@…, #746):
     // emphasis wholly inside it is its text. Emphasis around it stays.
-    let address = value.contains(['@', '＠']) && !value.contains(char::is_whitespace);
-    match (
-        markdown::to_mdast(block, &options),
-        markdown::to_mdast(&replaced, &options),
-    ) {
-        // Only a line break the replaced value held is part of it: one
-        // the replacement exposes ("Ann\<br>" ends in an escape) is syntax.
-        (Ok(before), Ok(after)) => shape(&before, &local, address) == shape(&after, &(0..0), false),
-        _ => false,
-    }
-}
-/// The parse of the blank-line bounded block around `at` of `source`, and
-/// the block's start.
-fn block_tree(source: &str, at: usize) -> Option<(markdown::mdast::Node, usize)> {
-    let start = source[..at].rfind("\n\n").map_or(0, |i| i + 2);
-    let end = source[at..].find("\n\n").map_or(source.len(), |i| at + i);
-    markdown::to_mdast(&source[start..end], &markdown::ParseOptions::gfm())
-        .ok()
-        .map(|tree| (tree, start))
-}
-/// The length of the emphasis delimiters at `at` of `source` whose
-/// emphasis or strong emphasis ends after `end`: Markdown around a value
-/// there, not its text ("_quill@…_" has 1, "___a_@…__" 2, #412, #746).
-pub(super) fn emphasis_delimiters_at(source: &str, at: usize, end: usize) -> usize {
-    use markdown::mdast::Node;
-    let Some((tree, start)) = block_tree(source, at) else {
-        return 0;
+    let inside = match value.contains(['@', '＠']) && !value.contains(char::is_whitespace) {
+        true => Inside::Emphasis,
+        false => Inside::Syntax,
     };
-    // Each such emphasis by where it opens, with where its content starts.
-    let mut opens = std::collections::HashMap::new();
-    let mut stack = vec![&tree];
-    while let Some(node) = stack.pop() {
-        if matches!(node, Node::Emphasis(_) | Node::Strong(_))
-            && let Some(p) = node.position()
-            && p.end.offset + start > end
-            && let Some(content) = node
-                .children()
-                .and_then(|children| children.first())
-                .and_then(Node::position)
-        {
-            opens.insert(p.start.offset + start, content.start.offset + start);
-        }
-        stack.extend(node.children().into_iter().flatten());
-    }
-    // Nested emphasis opening together ("___x@…___") adds up.
-    let mut inner = at;
-    while let Some(&content) = opens.get(&inner) {
-        inner = content;
-    }
-    inner - at
+    structure.takes(&range, inside, markup)
 }
-/// Node kinds and child counts in document order, ignoring text values.
-/// An HTML line break inside a value is text too ("27 Wisp Lane<br>Norwich"):
-/// `<br>` nodes wholly inside `value` are skipped and the text
-/// around them is one. So is a GFM autolink literal wholly inside it
-/// ("https://site.invalid/u/alice_r"): the web address is the
-/// value, and its alias is plain text.
-static AS_TEXT: markdown::mdast::Node = markdown::mdast::Node::Text(markdown::mdast::Text {
-    value: String::new(),
-    position: None,
-});
-/// Whether `value` of `block` is an autolink's whole address: a web address
-/// ("<https://…>") or an email address ("<tam_roe@…>", #412).
-fn autolink(block: &str, value: &std::ops::Range<usize>) -> bool {
-    let address = &block[value.clone()];
-    block[..value.start].ends_with('<')
-        && block[value.end..].starts_with('>')
-        && (crate::web::explicit(address)
-            || (address.contains('@') && !address.contains(char::is_whitespace)))
-}
-/// Whether `node` reads as plain text for `value`: a link written as its
-/// own text ("https://…", "www.…") wholly inside it, or an autolink
-/// around exactly it ("<https://…>", "<tam_roe@…>").
-fn autolink_literal(node: &markdown::mdast::Node, value: &std::ops::Range<usize>) -> bool {
-    use markdown::mdast::Node;
-    let (children, at) = match node {
-        Node::Link(link) => (link.children.as_slice(), link.position.as_ref()),
-        _ => return false,
-    };
-    let Some(at) = at else {
+/// What [`DELIMITERS`] leaves out that formatting inside a value may hold.
+const MARKS: &[char] = &['[', ']', '`', '=', '|'];
+/// Whether `range` holds formatting of its own, and an alias in its place
+/// leaves valid Markdown: each piece of formatting it touches is wholly inside it,
+/// and the rest of its block stays as it was. Line breaks, links and code
+/// marks inside it are its own.
+pub(super) fn whole_formatting(structure: &Structure<'_>, range: Range<usize>) -> bool {
+    let source = structure.source();
+    let value = &source[range.clone()];
+    if value.len() > 1024 || !value.chars().any(char::is_alphanumeric) {
         return false;
-    };
-    let len = at.end.offset - at.start.offset;
-    match children {
-        [Node::Text(text)] if value.start <= at.start.offset && at.end.offset <= value.end => {
-            text.value.len() == len
-        }
-        [Node::Text(text)] => {
-            at.start.offset + 1 == value.start
-                && at.end.offset == value.end + 1
-                && text.value.len() + 2 == len
-        }
-        _ => false,
     }
+    if !value.contains(DELIMITERS) && !value.contains(MARKS) {
+        return false;
+    }
+    // What is around all of it isn't its own: "[Ann](url)" is Ann in a link.
+    if structure.is_one_piece(&range) {
+        return false;
+    }
+    // Marks and tags Markdown takes for text or lone nodes.
+    let mut open: Vec<String> = Vec::new();
+    let mut at = 0;
+    while let Some(offset) = value[at..].find('<') {
+        let start = at + offset;
+        at = start + 1;
+        let mut parts = Vec::new();
+        let Some(end) = html_tag(value.as_bytes(), start, &mut parts) else {
+            continue;
+        };
+        at = end;
+        let name = value[parts[0].clone()].to_ascii_lowercase();
+        if matches!(name.as_str(), "br" | "wbr" | "img" | "hr") || value[..end].ends_with("/>") {
+            continue;
+        }
+        if !value[start..].starts_with("</") {
+            open.push(name);
+        } else if open.pop() != Some(name) {
+            return false;
+        }
+    }
+    // A link cut in two can parse as before, its target read as an address.
+    let mut depth = 0i32;
+    let mut escaped = false;
+    for c in value.chars() {
+        match c {
+            _ if escaped => {}
+            '[' => depth += 1,
+            ']' if depth == 0 => return false,
+            ']' => depth -= 1,
+            _ => {}
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    let target = value.ends_with(']') && source[range.end..].starts_with(['(', '[']);
+    open.is_empty()
+        && depth == 0
+        && !target
+        && value.matches("==").count().is_multiple_of(2)
+        && structure.takes(&range, Inside::Own, &[])
 }
-/// `node`'s children, with those of emphasis, strong emphasis and
-/// strikethrough wholly inside `value` in its place when `inner_emphasis`
-/// holds.
-fn children_of<'a>(
-    node: &'a markdown::mdast::Node,
-    value: &std::ops::Range<usize>,
-    inner_emphasis: bool,
-    out: &mut Vec<&'a markdown::mdast::Node>,
-) {
-    use markdown::mdast::Node;
-    for child in node.children().map_or(&[][..], Vec::as_slice) {
-        if inner_emphasis
-            && matches!(child, Node::Emphasis(_) | Node::Strong(_) | Node::Delete(_))
-            && child
-                .position()
-                .is_some_and(|at| value.start <= at.start.offset && at.end.offset <= value.end)
-        {
-            children_of(child, value, inner_emphasis, out);
-        } else {
-            out.push(child);
-        }
-    }
+/// Whether an alias can take the place of a known wording at `range`: as
+/// text, formatting joins included, or with its own formatting whole.
+pub(super) fn takes_alias(
+    protected: &[Range<usize>],
+    markup: &[InlineMarkup],
+    structure: &Structure<'_>,
+    range: &Range<usize>,
+) -> bool {
+    let source = structure.source();
+    let value = &source[range.clone()];
+    // A lone "=" is an address's own ("?a=1").
+    let marked = value.contains(['[', ']', '`', '|']) || value.contains("==");
+    !marked
+        && !crosses_syntax(protected, markup, source, range)
+        && plain_text_span(structure, markup, range.clone())
+        || whole_formatting(structure, range.clone())
 }
-fn shape(
-    node: &markdown::mdast::Node,
-    value: &std::ops::Range<usize>,
-    inner_emphasis: bool,
-) -> Vec<(std::mem::Discriminant<markdown::mdast::Node>, usize)> {
-    use markdown::mdast::Node;
-    let mut out = Vec::new();
-    let mut stack = vec![node];
-    while let Some(node) = stack.pop() {
-        let mut children: Vec<&Node> = Vec::new();
-        let mut direct = Vec::new();
-        children_of(node, value, inner_emphasis, &mut direct);
-        for child in direct {
-            let child = if autolink_literal(child, value) {
-                &AS_TEXT
-            } else {
-                child
-            };
-            let line_break = matches!(child, Node::Html(html)
-            if crate::view::line_break_tag(&html.value) == Some(html.value.len())
-                && html.position.as_ref().is_some_and(|at| {
-                    value.start <= at.start.offset && at.end.offset <= value.end
-                }));
-            let text = matches!(child, Node::Text(_));
-            if line_break || (text && matches!(children.last(), Some(Node::Text(_)))) {
-                continue;
-            }
-            children.push(child);
+/// `range` widened over each piece of formatting and each of `folds`, the
+/// line breaks inside its paragraph, that it cuts into.
+pub(super) fn around_formatting(
+    structure: &Structure<'_>,
+    range: Range<usize>,
+    folds: &[Range<usize>],
+) -> Range<usize> {
+    let mut wide = range;
+    for fold in folds {
+        if fold.start < wide.start && wide.start < fold.end {
+            wide.start = fold.start;
         }
-        out.push((std::mem::discriminant(node), children.len()));
-        stack.extend(children.into_iter().rev());
+        if fold.start < wide.end && wide.end < fold.end {
+            wide.end = fold.end;
+        }
     }
-    out
+    structure.around(wide)
 }

@@ -1469,6 +1469,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             // document again, which proposes one written out whole.
             case .fixWords(let wording, let alias)?: .partlyHidden(wording: wording, alias: alias)
             case .otherAlias(let alias)?: .aliasIsAName(alias: alias)
+            case .editText(let wording, let cause)?: .changeInText(wording: wording, cause: InTextReason(cause))
             case .reopen?, nil: .namesNotReplaced(Int(count))
             }
         case nil: nil
@@ -2232,5 +2233,17 @@ final class PendingImports: @unchecked Sendable {
         values.isExcludedFromBackup = true
         var excluded = url
         try? excluded.setResourceValues(values)
+    }
+}
+
+extension InTextReason {
+    init(_ cause: InTextCause) {
+        self = switch cause {
+        case .formatting: .formatting
+        case .link: .link
+        case .footnoteLabel: .footnoteLabel
+        case .runsOn: .runsOn
+        case .other: .other
+        }
     }
 }

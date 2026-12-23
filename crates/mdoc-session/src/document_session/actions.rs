@@ -654,6 +654,32 @@ mod tests {
         session.review(rename("CLIENT")).unwrap();
     }
 
+    /// #2028, #2030: a step that changes the text and lifts a Keep or a Not
+    /// a name puts it back over its own words on Undo.
+    #[test]
+    fn undo_puts_a_lifted_mark_back_where_it_was() {
+        let keep = |mention| ReviewAction::Keep {
+            mention,
+            scope: Scope::This,
+        };
+        let text = "Anna Petrova met Ray. Petrova sat.";
+        let (session, start) = session(text, &["Anna Petrova", "Petrova"]);
+        session.review(keep(id(&start, "Petrova", 0))).unwrap();
+        let before = session.review(ReviewAction::ReplaceAll).unwrap();
+        assert_eq!(before.text, "PERSON_1 met Ray. Petrova sat.");
+        let not = ReviewAction::NotAName {
+            mention: id(&before, "Petrova", 0),
+            scope: Scope::All,
+        };
+        assert_ne!(session.review(not).unwrap().text, before.text);
+        let undone = session.review(ReviewAction::Undo).unwrap();
+        assert_eq!(undone.text, before.text);
+        let marks = |s: &ReviewSnapshot| -> Vec<_> {
+            s.mentions.iter().map(|m| (m.range, m.state)).collect()
+        };
+        assert_eq!(marks(&undone), marks(&before));
+    }
+
     /// Fix the words on a replaced name: the draft shows its original as a
     /// proposal, the handles' reach stops at the line's end, and the action
     /// keeps it replaced under its alias, as one step the toast names.

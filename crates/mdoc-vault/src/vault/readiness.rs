@@ -14,7 +14,10 @@ use crate::{
     names::{self, NamesTable, Owner},
     records::Document,
 };
-use mdoc_pii::{names::NameView, restore::RestoreMap};
+use mdoc_pii::{
+    names::NameView,
+    restore::{InTextCause, RestoreMap},
+};
 use sha2::Digest;
 use std::ops::Range;
 
@@ -185,6 +188,9 @@ impl Document {
                 mdoc_pii::restore::WrittenOut::AroundMark { wording } => {
                     WrittenOut::AroundMark { wording }
                 }
+                mdoc_pii::restore::WrittenOut::InText { wording, cause } => {
+                    WrittenOut::InText { wording, cause }
+                }
                 mdoc_pii::restore::WrittenOut::Word { word } => WrittenOut::Word { word },
             },
         )
@@ -210,14 +216,17 @@ pub enum WrittenOut {
     /// `wording`, known, is written out whole around a word its own Not a
     /// name or Keep excuses: nothing proposes it over that mark.
     AroundMark { wording: String },
+    /// `wording`, known, stands where no alias can take its place, for
+    /// `cause`: the user changes the text.
+    InText { wording: String, cause: InTextCause },
     /// `word`, a lone word of a known name: no review proposes it.
     Word { word: String },
 }
 
 /// The names a document is checked against, read with it under one lock.
 pub(super) struct Known {
-    /// The wordings it marked Not a name, which the table keeps for
-    /// another document's sake.
+    /// The wordings it marked Not a name, as they read, which the table
+    /// keeps for another document's sake.
     not_names: Vec<String>,
     /// Every name of the table as its door reads it, each with the name it
     /// shows as: what a text it sends may not hold written out, and the
@@ -240,7 +249,10 @@ impl Known {
     fn known(&self) -> Vec<NameView> {
         let mut names = self.views();
         for name in &mut names {
-            (name.wordings).retain(|(_, w)| !self.not_names.iter().any(|n| n == w.as_ref()));
+            (name.wordings).retain(|(_, w)| {
+                let w = mdoc_pii::view::as_read(w);
+                !self.not_names.iter().any(|n| *n == w)
+            });
         }
         names
     }
@@ -504,7 +516,7 @@ impl Vault {
             .flat_map(|review| &review.exclusions)
             .filter(|exclusion| exclusion.silent)
             .filter_map(|exclusion| document.markdown.get(exclusion.range.clone()))
-            .map(str::to_string)
+            .map(|marked| mdoc_pii::view::as_read(marked).into_owned())
             .collect();
         let mut known = Known::of(&table, &not_names);
         if let Some(review) = &document.review {
@@ -512,8 +524,11 @@ impl Vault {
             // user let that text leave as written, whatever a reply names
             // since (#1429). A Project counts no Keep.
             let unfiled = document.project.is_none();
+            let aliases = mdoc_pii::Aliases::at(review.applied.iter().map(|a| &a.range));
             known.exempt = (review.exclusions.iter())
                 .filter(|exclusion| exclusion.silent || unfiled)
+                // One an Undo or a move left behind excuses nothing (#2030).
+                .filter(|e| mdoc_pii::view::whole_words_at(&document.markdown, &e.range, &aliases))
                 .map(|exclusion| exclusion.range.clone())
                 .collect();
             // How its names show in the table now (Decision 54).

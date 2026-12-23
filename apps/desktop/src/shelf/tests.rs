@@ -213,7 +213,7 @@ fn a_break_inside_a_line_never_shows_an_original() {
 /// is cut, not only in what is left after the cut.
 #[test]
 fn a_missed_name_at_the_cut_gives_no_preview() {
-    let text = "ill ".repeat(51) + "Anna <wbr>Petrova signed the agreement with PERSON_1 today.";
+    let text = "ill ".repeat(51) + "Anna<wbr>Petrova signed the agreement with PERSON_1 today.";
     assert!(preview_of(&text).is_none());
 }
 

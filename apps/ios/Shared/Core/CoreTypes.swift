@@ -553,9 +553,10 @@ struct DocumentSnapshot: Equatable, Sendable {
     var undoStep: HistoryStep? = nil
     /// What Redo would make again; after an undo, what it undid.
     var redoStep: HistoryStep? = nil
-    /// The last Undo or Redo the names refused, in the core's words:
-    /// another document changed the name since, and the text shows the
-    /// names as they are now (#1645). Gone with the next step.
+    /// What the last step refused, in the core's words: words Replace left
+    /// as they are, or an Undo or Redo of a name another document changed
+    /// since, where the text shows the names as they are now (#1645). Gone
+    /// with the next step.
     var refused: String? = nil
 
     /// The core's count of mentions in each state; nil for a snapshot the

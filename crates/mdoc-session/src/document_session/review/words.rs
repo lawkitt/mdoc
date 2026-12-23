@@ -138,6 +138,8 @@ impl ReviewText {
         let category = identity
             .and_then(|id| self.review.identity(id))
             .map(|i| i.category)
+            // A kept one may have no name here (#1998).
+            .or_else(|| self.review.kept_category(&range))
             .or_else(|| self.review.proposed_wording_category(&change.old))
             .unwrap_or(Category::Other);
         let step = Step::new(
@@ -210,6 +212,7 @@ impl ReviewText {
                     .into_iter()
                     .filter(|p| assigned.contains_key(&(p.range.start, p.range.end)))
                     .collect();
+                document.say_run_on(|r| assigned.contains_key(&(r.start, r.end)));
                 if !plans.is_empty() {
                     let edits: Vec<_> = plans
                         .iter()

@@ -96,7 +96,8 @@ pub(crate) struct ReviewText {
     /// Where the review's names live: its owner's table, or a stand-in
     /// until it has one. A review that replaces this one asks it too.
     door: ReviewDoor,
-    /// The last Undo or Redo its names refused: another document changed
+    /// What a Replace left as it was, and why ([`Self::say_run_on`]), or the
+    /// last Undo or Redo its names refused: another document changed
     /// a name since (#1645). Until the next step.
     pub(super) refused: Option<String>,
     /// Its door's revision when it last followed its table (#1696).
@@ -826,6 +827,7 @@ impl ReviewText {
             .into_iter()
             .filter(|p| ranges.contains(&(p.range.start, p.range.end)))
             .collect();
+        self.say_run_on(|r| ranges.contains(&(r.start, r.end)));
         if plans.is_empty() {
             // One in doubt is replaced once the user said whose it is: kept
             // until now, it asks that again.
@@ -838,8 +840,15 @@ impl ReviewText {
             };
         }
         self.commit_plans(&plans, None)?;
-        self.refresh();
+        self.replaced();
         Ok(())
+    }
+
+    /// After a Replace: what it let an alias stand for is proposed now, as
+    /// the next open would, whose save would refuse this review's.
+    pub(super) fn replaced(&mut self) {
+        self.refresh();
+        self.review.propose_unmarked(&self.text);
     }
 
     /// Replace every proposal and correct applied aliases (`apply_aliases`).
@@ -864,16 +873,25 @@ impl ReviewText {
         Ok(())
     }
 
+    /// Says why this step leaves a proposal among `these` as it is.
+    pub(super) fn say_run_on(&mut self, these: impl Fn(&Range<usize>) -> bool) {
+        let left = self.review.run_on(&self.text, these);
+        self.refused = left.map(mdoc_pii::selection::runs_on_reason);
+    }
+
     fn replace_all_now(&mut self) -> Result<(), CoreError> {
         self.name_finds()?;
+        self.say_run_on(|_| true);
         let plans = apply_all_plans(&self.review, &self.text).map_err(|error| match error {
             PlanError::Overlap => CoreError::review("Candidates overlap. Review them again."),
             PlanError::Refused(why) | PlanError::Pending(why) => CoreError::review(why),
         })?;
-        if !plans.is_empty() {
-            self.commit_plans(&plans, None)?;
+        if plans.is_empty() {
+            self.refresh();
+            return Ok(());
         }
-        self.refresh();
+        self.commit_plans(&plans, None)?;
+        self.replaced();
         Ok(())
     }
 

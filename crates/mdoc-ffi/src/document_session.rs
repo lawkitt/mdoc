@@ -7,6 +7,7 @@ use crate::{
     vault::{DocumentMove, DocumentSourceKind, ProjectInfo, Vault},
 };
 use mdoc_session::DocumentSession as CoreDocumentSession;
+pub use mdoc_session::leaving::InTextCause;
 pub use mdoc_session::{
     Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, Doubt, FixWordsDraft,
     HandCopy, HandOff, HistoryStep, IdentityRow, ImportOptions, JobStage, LinkHint, Mention,
@@ -520,9 +521,11 @@ pub struct ReviewSnapshot {
     /// Changes when `text` does, and only then: an app keeps what it built
     /// from the text (its Markdown styling) while this stays.
     pub text_revision: u64,
-    /// The last Undo or Redo the names refused, for the app to say:
-    /// another document changed the name since, and the text shows the
-    /// names as they are now (#1645). Cleared by the next step.
+    /// What the last step refused, for the app to say: words Replace left,
+    /// because an alias there would run on into the text after them; or an
+    /// Undo or Redo of a name another document changed since, where the
+    /// text shows the names as they are now (#1645). Cleared by the next
+    /// step.
     pub refused: Option<String>,
 }
 
@@ -538,6 +541,24 @@ pub enum WrittenOutRemedy {
     Reopen,
     /// `alias` spells a name the Vault knows: rename it.
     OtherAlias { alias: String },
+    /// `wording`, a known name, stands where no alias can take its place:
+    /// change the text, as `cause` says.
+    EditText { wording: String, cause: InTextCause },
+}
+
+/// Why no alias can take a known name's place.
+#[uniffi::remote(Enum)]
+pub enum InTextCause {
+    /// Bold, a tag or other formatting starts or ends inside it.
+    Formatting,
+    /// A link starts or ends inside it.
+    Link,
+    /// It is a word in a footnote label.
+    FootnoteLabel,
+    /// A letter or digit comes right after it.
+    RunsOn,
+    /// Anything else.
+    Other,
 }
 
 #[uniffi::remote(Record)]

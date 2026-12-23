@@ -11,8 +11,11 @@ use crate::{
     workspace::{PasteAiResponse, PseudonymizeClipboard, RestoreClipboard},
 };
 use gpui::{App, Context, Window};
-use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
-use mdoc_session::leaving::ClipboardRefused;
+use mdoc_pii::{
+    restore::{Pending, Restorable, RestoreMap},
+    view::as_read,
+};
+use mdoc_session::leaving::{ClipboardRefused, InTextCause, WrittenOutRemedy};
 use std::sync::Arc;
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
@@ -106,12 +109,12 @@ impl DocumentView {
         // Not a name is the document's own mark: its wording is not
         // counted, whatever other documents do (names-saved.md).
         let marked: Vec<(String, Arc<str>)> = (review.not_a_name_pairs().into_iter())
-            .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(wording))))
+            .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(as_read(&wording)))))
             .collect();
         move |key: &str, wording: &str| {
             !marked.is_empty()
                 && group(key).is_some_and(|shown| {
-                    (marked.iter()).any(|(g, w)| *g == shown && **w == *wording)
+                    (marked.iter()).any(|(g, w)| *g == shown && **w == *as_read(wording))
                 })
         }
     }
@@ -176,9 +179,24 @@ impl DocumentView {
     /// The outbound check refused it: nothing is copied, and the "Not
     /// copied" notice says why, with the step that resolves it.
     pub(crate) fn copy_for_ai_refused(&mut self, refusal: Refusal, cx: &mut Context<Self>) {
-        self.copy_refusal = Some(refusal);
+        // Replacing again would change nothing: the words to change instead.
+        let left = match refusal.step {
+            Some(Step::ReplaceAndCopy(_)) => self.only_run_on_left(cx),
+            _ => None,
+        };
+        self.copy_refusal = Some(refusal.naming(left));
         self.copied_for_ai = false;
         cx.notify();
+    }
+    /// The words to change when Replace can take none of the proposals
+    /// left, because an alias would run on into the text after one.
+    fn only_run_on_left(&self, cx: &App) -> Option<WrittenOutRemedy> {
+        let (review, text) = (&self.pii.review, self.editor.read(cx).text());
+        let wording = review.run_on(text, |_| true)?.to_owned();
+        let plans = review.pending_plans(text, &Default::default());
+        let cause = InTextCause::RunsOn;
+        (plans.is_ok_and(|plans| plans.is_empty()))
+            .then_some(WrittenOutRemedy::EditText { wording, cause })
     }
     /// The step Copy for AI would need first, as the Share tab's button
     /// shows it before the click; `None` when it copies (the Vault's check
@@ -200,6 +218,8 @@ impl DocumentView {
                 // Only a doubt is left: replacing can't settle it, so the
                 // step opens it (#1891 item 7).
                 true if self.only_uncertain_left() => Step::Review,
+                // The copy itself says which words to change.
+                true if self.only_run_on_left(cx).is_some() => return None,
                 true => Step::ReplaceAndCopy(review.remaining()),
                 false => Step::FindNames,
             });

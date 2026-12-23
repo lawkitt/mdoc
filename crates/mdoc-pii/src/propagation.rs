@@ -1248,8 +1248,15 @@ pub(crate) fn sentence_start(source: &str, start: usize) -> bool {
 /// Whether `range` touches `_`, `/`, `@` or `\\`: part of an identifier, a
 /// path or an address ("x.invalid/Alice_Morgan").
 pub(crate) fn glued(source: &str, range: &Range<usize>) -> bool {
+    glue(source, range) != (false, false)
+}
+/// [`glued`], at its start and at its end.
+pub(crate) fn glue(source: &str, range: &Range<usize>) -> (bool, bool) {
     let glue = |c: Option<char>| c.is_some_and(|c| "_/@\\".contains(c));
-    glue(source[..range.start].chars().next_back()) || glue(source[range.end..].chars().next())
+    (
+        glue(source[..range.start].chars().next_back()),
+        glue(source[range.end..].chars().next()),
+    )
 }
 
 /// Lowercase nouns that name an institution or an office, which a model's
