@@ -7633,6 +7633,69 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "उपनाम “{alias}” उस नाम से मेल खाता है जिसे mdoc जानता है। कोई दूसरा उपनाम चुनें।",
             "‘{alias}’ 별칭이 mdoc에 알려진 이름과 같습니다. 다른 별칭을 선택하세요.",
         ],
+        "“{wording}” can't be replaced, because bold or other formatting starts or ends inside it. Remove that formatting, or change the words." => {
+            &[
+                "«{wording}» нельзя заменить: внутри начинается или заканчивается выделение жирным или другое форматирование. Уберите его или измените текст.",
+                "No se puede sustituir «{wording}» porque dentro empieza o termina una negrita u otro formato. Quita ese formato o cambia el texto.",
+                "Não é possível substituir “{wording}” porque um negrito ou outra formatação começa ou termina ali dentro. Remova essa formatação ou altere o texto.",
+                "Impossible de remplacer « {wording} » : du gras ou une autre mise en forme commence ou finit à l’intérieur. Retirez cette mise en forme ou modifiez le texte.",
+                "„{wording}“ kann nicht ersetzt werden, weil darin Fettdruck oder eine andere Formatierung beginnt oder endet. Entfernen Sie diese Formatierung oder ändern Sie den Text.",
+                "无法替换“{wording}”，因为粗体或其他格式在其中开始或结束。请移除该格式，或修改文字。",
+                "「{wording}」の途中で太字などの書式が始まるか終わっているため、置換できません。その書式を外すか、文言を変更してください。",
+                "“{wording}” को बदला नहीं जा सकता, क्योंकि बोल्ड या कोई और फ़ॉर्मैटिंग इसके बीच में शुरू या ख़त्म होती है। वह फ़ॉर्मैटिंग हटाएँ या शब्द बदलें।",
+                "‘{wording}’ 안에서 굵게 또는 다른 서식이 시작되거나 끝나기 때문에 바꿀 수 없습니다. 해당 서식을 제거하거나 문구를 수정하세요.",
+            ]
+        }
+        "“{wording}” can't be replaced, because a link starts or ends inside it. Remove the link, or change the words." => {
+            &[
+                "«{wording}» нельзя заменить: внутри начинается или заканчивается ссылка. Уберите ссылку или измените текст.",
+                "No se puede sustituir «{wording}» porque dentro empieza o termina un enlace. Quita el enlace o cambia el texto.",
+                "Não é possível substituir “{wording}” porque um link começa ou termina ali dentro. Remova o link ou altere o texto.",
+                "Impossible de remplacer « {wording} » : un lien commence ou finit à l’intérieur. Retirez le lien ou modifiez le texte.",
+                "„{wording}“ kann nicht ersetzt werden, weil darin ein Link beginnt oder endet. Entfernen Sie den Link oder ändern Sie den Text.",
+                "无法替换“{wording}”，因为链接在其中开始或结束。请移除该链接，或修改文字。",
+                "「{wording}」の途中でリンクが始まるか終わっているため、置換できません。リンクを外すか、文言を変更してください。",
+                "“{wording}” को बदला नहीं जा सकता, क्योंकि कोई लिंक इसके बीच में शुरू या ख़त्म होता है। लिंक हटाएँ या शब्द बदलें।",
+                "‘{wording}’ 안에서 링크가 시작되거나 끝나기 때문에 바꿀 수 없습니다. 링크를 제거하거나 문구를 수정하세요.",
+            ]
+        }
+        "“{wording}” is in a footnote label, where mdoc can't replace it. Rename the footnote." => {
+            &[
+                "«{wording}» стоит в метке сноски, где mdoc не может его заменить. Переименуйте сноску.",
+                "«{wording}» está en la etiqueta de una nota al pie, donde mdoc no puede sustituirlo. Cambia el nombre de la nota.",
+                "“{wording}” está no rótulo de uma nota de rodapé, onde o mdoc não consegue fazer a substituição. Renomeie a nota.",
+                "« {wording} » figure dans le libellé d’une note de bas de page, où mdoc ne peut pas le remplacer. Renommez la note.",
+                "„{wording}“ steht in der Bezeichnung einer Fußnote, wo mdoc es nicht ersetzen kann. Benennen Sie die Fußnote um.",
+                "“{wording}”位于脚注标签中，mdoc 无法在此处替换。请重命名该脚注。",
+                "「{wording}」は脚注ラベルにあるため、mdoc では置換できません。脚注の名前を変更してください。",
+                "“{wording}” एक फ़ुटनोट के लेबल में है, जहाँ mdoc इसे नहीं बदल सकता। फ़ुटनोट का नाम बदलें।",
+                "‘{wording}’은(는) 각주 레이블에 있어 mdoc에서 바꿀 수 없습니다. 각주 이름을 변경하세요.",
+            ]
+        }
+        "“{wording}” can't be replaced, because a letter or digit comes right after it. Put a space after it." => {
+            &[
+                "«{wording}» нельзя заменить, потому что сразу после стоит буква или цифра. Поставьте после пробел.",
+                "«{wording}» no se puede sustituir porque justo después hay una letra o una cifra. Pon un espacio después.",
+                "“{wording}” não pode ser substituído porque há uma letra ou um número logo depois. Coloque um espaço depois.",
+                "« {wording} » ne peut pas être remplacé, car une lettre ou un chiffre le suit directement. Ajoutez une espace après.",
+                "„{wording}“ kann nicht ersetzt werden, weil direkt danach ein Buchstabe oder eine Ziffer steht. Setzen Sie ein Leerzeichen dahinter.",
+                "无法替换“{wording}”，因为其后紧跟着字母或数字。请在其后加一个空格。",
+                "「{wording}」の直後に文字または数字があるため、置換できません。後ろにスペースを入れてください。",
+                "“{wording}” को बदला नहीं जा सकता, क्योंकि इसके ठीक बाद कोई अक्षर या अंक है। इसके बाद एक स्पेस डालें।",
+                "‘{wording}’ 바로 뒤에 글자나 숫자가 있어 바꿀 수 없습니다. 뒤에 공백을 넣으세요.",
+            ]
+        }
+        "“{wording}” is a name mdoc knows. Mark it by hand, or change it in the text." => &[
+            "«{wording}» — известное mdoc имя. Отметьте его вручную или измените в тексте.",
+            "«{wording}» es un nombre que mdoc conoce. Márcalo a mano o cámbialo en el texto.",
+            "“{wording}” é um nome que o mdoc conhece. Marque-o à mão ou altere-o no texto.",
+            "« {wording} » est un nom que mdoc connaît. Marquez-le à la main ou modifiez-le dans le texte.",
+            "„{wording}“ ist ein mdoc bekannter Name. Markieren Sie ihn von Hand oder ändern Sie ihn im Text.",
+            "“{wording}”是 mdoc 已知的名称。请手动标记，或在文本中修改。",
+            "「{wording}」は mdoc が把握している名前です。手動でマークするか、本文で変更してください。",
+            "“{wording}” वह नाम है जिसे mdoc जानता है। उसे हाथ से चिह्नित करें या टेक्स्ट में बदलें।",
+            "‘{wording}’은(는) mdoc에 알려진 이름입니다. 직접 표시하거나 본문에서 수정하세요.",
+        ],
         "Names from {source} would remain visible in the clipboard as parts of names: {left}. Nothing was replaced." => {
             &[
                 "Буфер обмена · {source} · Имена, которые остались бы видны полностью или частично ({left}). Ничего не заменено, содержимое буфера не изменено.",
@@ -8240,6 +8303,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "保存された確認結果が開かず、別名が何を指すかはそこにしか記録されていません",
             "उसकी सेव की गई समीक्षा नहीं खुली और केवल उसी में दर्ज है कि उसके छद्मनाम किसके लिए हैं",
             "저장된 검토가 열리지 않았으며 별칭이 무엇을 나타내는지 기록된 곳은 그뿐입니다",
+        ],
+        "Only a possible match is left of this name. Decide that first." => &[
+            "От этого имени осталось только возможное совпадение. Сначала решите, кто это.",
+            "De este nombre solo queda una posible coincidencia. Decídela primero.",
+            "Deste nome só resta uma possível correspondência. Decida-a primeiro.",
+            "Il ne reste de ce nom qu’une correspondance possible. Tranchez-la d’abord.",
+            "Von diesem Namen ist nur ein möglicher Treffer übrig. Entscheiden Sie zuerst darüber.",
+            "此姓名只剩一处可能的匹配。请先对其做出决定。",
+            "この名前には一致候補しか残っていません。先にそちらを判断してください。",
+            "इस नाम का केवल एक संभावित मिलान बचा है। पहले उसका निर्णय लें।",
+            "이 이름에는 일치 가능 항목만 남아 있습니다. 먼저 그것을 결정하세요.",
         ],
         "This place changed. Open it again to decide." => &[
             "Это место изменилось. Откройте его снова, чтобы принять решение.",

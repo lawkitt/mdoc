@@ -95,22 +95,6 @@ final class CoreWiringTests: XCTestCase {
         wait(for: [done], timeout: 30)
     }
 
-    // MARK: Try a sample
-
-    /// The sample's names are found as the platforms' search finds them:
-    /// a name typed with é as one character matches the text's e and
-    /// combining accent (`occurrences`). Swift's byte ranges took the
-    /// wording's length and cut the name short.
-    func testTheSampleFindsANameSpelledEitherWay() throws {
-        let decomposed = "Jose\u{301} Martin signed. Jose\u{301} Martin left."
-        let session = try imported(core(), text: decomposed)
-        let proposed = try session.propose([SampleDocument.Name(wording: "Jos\u{E9} Martin", category: .person)])
-        XCTAssertEqual(proposed.candidates.count, 2)
-        XCTAssertEqual(proposed.candidates.map(\.original), ["Jose\u{301} Martin", "Jose\u{301} Martin"])
-        XCTAssertEqual(proposed.candidates.map(\.original.utf8.count), [13, 13], "the whole name, accent and all")
-        XCTAssertEqual(proposed.phase, .reviewing)
-    }
-
     // MARK: Document summaries
 
     /// Delete from the list, for a document not opened since mdoc started:

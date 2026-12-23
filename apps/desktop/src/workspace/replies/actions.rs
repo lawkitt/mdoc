@@ -307,7 +307,10 @@ impl Workspace {
             }),
             Err(VaultError::NotFound { .. }) => self.reply_gone(view, &saved, cx),
             // Its next save says why.
-            Err(_) => {}
+            Err(_) => view.update(cx, |view, cx| {
+                view.reply.unread();
+                cx.notify();
+            }),
         }
     }
 

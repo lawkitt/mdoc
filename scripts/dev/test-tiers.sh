@@ -129,4 +129,29 @@ tier 0 quarantined
 tier 1 everything
 [ ! -s "$CARGO_LOG" ] || fail "an unknown tier ran cargo"
 
+# On a Mac each build step in a recipe checks the same lock, including
+# recursive just calls and recipes that skip their dependencies.
+if [[ $OSTYPE == darwin* ]]; then
+  export HOME=$tmp
+  unset MDOC_MAC_BUILD_LOCKED
+  pgrep() { [[ ${raw:-} =~ ^(${4})$ ]]; }
+  raw=cargo mac_build_lock try && fail "queue started beside raw cargo"
+  (mac_build_lock wait && (! mac_build_lock try) ) || fail "queue started beside a local build"
+  raw=rust-analyzer mac_build_lock try || fail "idle editor blocked the queue"
+  scripts/dev/mac-build.sh bash -c 'echo started' >"$tmp/started" 2>"$tmp/blocked" 9>&- &
+  build=$!
+  for _ in {1..100}; do
+    [ ! -s "$tmp/blocked" ] || break
+    kill -0 "$build" 2>/dev/null || break
+    sleep 0.1
+  done
+  [ ! -s "$tmp/started" ] || fail "local build overlapped queue"
+  grep -q 'waiting for the Mac CI job' "$tmp/blocked" ||
+    fail "local build did not wait for the queue"
+  MDOC_MAC_BUILD_LOCKED=1 scripts/dev/mac-build.sh true || fail "nested build failed"
+  exec 9>&-
+  wait "$build" || fail "local build failed"
+  grep -q started "$tmp/started" || fail "local build did not resume"
+fi
+
 echo "test tiers: all checks passed"

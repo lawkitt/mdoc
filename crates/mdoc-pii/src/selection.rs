@@ -146,7 +146,9 @@ impl Review {
     /// every pending proposal in its whole words ([`whole_words`], as
     /// [`Self::check_selection`] counts them) or across their edges, with
     /// the applied aliases there whose identity was renamed since. Refuses
-    /// a range outside the text, inside a character, or plans that overlap.
+    /// a range outside the text, inside a character, or plans that overlap,
+    /// and one with a proposal it would leave ([`Self::run_on`]): the copy
+    /// would hold it as written.
     pub fn selection_plans(
         &self,
         source: &str,
@@ -157,6 +159,9 @@ impl Review {
         let touches = |plan: &ReplacementPlan| {
             overlaps(&plan.range, &range) || (range.is_empty() && plan.range.contains(&range.start))
         };
+        if let Some(left) = self.selected_run_on(source, &range) {
+            return Err(runs_on_reason(left));
+        }
         let mut plans: Vec<_> = (self.pending_plans(source, &Default::default())?)
             .into_iter()
             .filter(touches)
@@ -185,6 +190,17 @@ impl Review {
     }
 }
 
+impl Review {
+    /// [`Self::run_on`] among the proposals a selection takes in.
+    pub fn selected_run_on<'s>(&self, source: &'s str, range: &Range<usize>) -> Option<&'s str> {
+        source.get(range.clone())?;
+        let range = whole_words(source, range.clone());
+        self.run_on(source, |at| {
+            overlaps(at, &range) || (range.is_empty() && at.contains(&range.start))
+        })
+    }
+}
+
 impl SelectionPlans {
     /// `range` widened over the plans across its edges.
     fn reach(&self, range: Range<usize>) -> Range<usize> {
@@ -192,6 +208,14 @@ impl SelectionPlans {
             r.start.min(p.range.start)..r.end.max(p.range.end)
         })
     }
+}
+
+/// Why Replace left `wording` ([`Review::run_on`]).
+pub fn runs_on_reason(wording: &str) -> String {
+    format!(
+        "“{wording}” can't be replaced, because a letter or digit comes right after it. Put a \
+         space after it."
+    )
 }
 
 fn checked(source: &str, range: &Range<usize>) -> Result<(), String> {

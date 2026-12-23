@@ -2,6 +2,7 @@
 //! (`mdoc_detect`) and discovery share these rules, so a repeat of a known
 //! address counts exactly where a scan would have found that address, and
 //! nowhere inside a longer one.
+use crate::view;
 
 /// Characters a web address never holds: spaces, quotes, angle brackets, a
 /// table's pipe and Markdown code.
@@ -32,15 +33,6 @@ pub fn scheme_len(text: &str) -> usize {
         .map_or(0, |scheme| scheme.len())
 }
 
-/// Invisible characters the view drops ([`crate::view`]): a zero-width
-/// space or a soft hyphen glues what is on either side.
-pub fn invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{ad}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'
-    )
-}
-
 /// Whether what starts at `start` follows an email's "@": the domain of
 /// "alice@site.invalid", also wrapped after its "@" onto the next line,
 /// split by spaces or invisible characters, or with the "@" written as a
@@ -65,7 +57,7 @@ pub fn email_domain(source: &str, start: usize) -> bool {
                 }
             }
             ' ' | '\t' | '\r' => {}
-            c if invisible(c) => {}
+            c if view::invisible(c) => {}
             _ => return false,
         }
     }
@@ -127,7 +119,7 @@ fn extent(text: &str, path: usize) -> usize {
 pub fn glued_before(source: &str, start: usize) -> bool {
     let explicit = explicit(&source[start..]);
     let start = start - emphasis_before(source, start).len();
-    let before = source[..start].chars().rev().find(|c| !invisible(*c));
+    let before = source[..start].chars().rev().find(|c| !view::invisible(*c));
     let glued = match before {
         None => false,
         Some(c) if c.is_alphanumeric() => true,

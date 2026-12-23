@@ -34,6 +34,7 @@ on:
       - "resources/**"
       - "justfile"
       - "scripts/ios/build-ios-core.sh"
+      - "scripts/dev/mac-build.sh"
       - "scripts/lib.sh"
       - "scripts/ios/ios-core-cache.sh"
       - "scripts/ios/ios-toolchain.sh"

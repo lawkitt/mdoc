@@ -51,14 +51,27 @@ pub struct Forgotten {
 }
 
 impl Review {
-    /// The render of `text`, this review's text now: each replaced
-    /// occurrence takes the alias its name shows as in its door's table,
-    /// which the review reads first, a rename, merge, Unmerge or Forget
-    /// made elsewhere included (#1696). An error when an occurrence no
-    /// longer holds the alias it was given.
-    pub fn rendering(&mut self, text: &str) -> Result<Rendering, String> {
+    /// The review of `text`, its text now, as its door's table is now: a
+    /// rename, merge, Unmerge or Forget made elsewhere included (#1696).
+    /// Each proposal takes its name's category and alias, also when no text
+    /// is to change: what reads it, a doubtful surname's question first,
+    /// reads the name as the table has it (#2047). A surname two people here
+    /// have again, as after an Unmerge, is neither's (#2093).
+    pub fn follow_table(&mut self, text: &str) {
+        // Before the refresh, which finds a proposal's places by its
+        // category.
+        self.sync_identity_variants();
         self.refresh(text);
         self.regroup();
+        self.leave_shared(text);
+    }
+
+    /// The render of `text`, this review's text now: each replaced
+    /// occurrence takes the alias its name shows as in its door's table,
+    /// followed first ([`Self::follow_table`]). An error when an occurrence
+    /// no longer holds the alias it was given.
+    pub fn rendering(&mut self, text: &str) -> Result<Rendering, String> {
+        self.follow_table(text);
         Ok(Rendering {
             plans: self.alias_corrections(text)?,
             names: None,
@@ -259,8 +272,9 @@ impl Review {
     /// did not mark that no mention holds: a known wording in capitals, a
     /// lone word of a known name. One reading, so a refusal always has a
     /// mention to act on, by Replace or Not a name (reader O on #2014,
-    /// item 3). No step.
-    pub(crate) fn propose_unmarked(&mut self, text: &str) -> usize {
+    /// item 3). No step. Asked after a Replace too: an alias may stand
+    /// where none could beside the words it took (`[Penrow][^1]*Ann* Lee`).
+    pub fn propose_unmarked(&mut self, text: &str) -> usize {
         let names = crate::restore::RestoreMap::from_names(self.names.names.names());
         let excused = self.not_a_name_ranges();
         let replaced: Vec<_> = (self.applied().iter()).map(|a| a.range.clone()).collect();
@@ -271,7 +285,7 @@ impl Review {
             .collect();
         let overlaps =
             |r: &std::ops::Range<usize>| held.iter().any(|h| h.start < r.end && r.start < h.end);
-        let found: Vec<crate::Detection> = (names.unmarked_places(text, &excused))
+        let found: Vec<crate::Detection> = (names.unmarked_places(text, &excused, &replaced))
             .into_iter()
             .filter(|(range, _)| !overlaps(range))
             .map(|(range, category)| crate::Detection {

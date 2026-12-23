@@ -192,6 +192,7 @@ fn decided(vault: &Vault, id: &str, text: &str, ann: &NameRef, marks: &[(&str, b
                 // Ann Lee's under her name; any other wording under none.
                 name: (*wording == "Ann Lee").then(|| ann.name.clone()),
                 silent: *silent,
+                category: None,
             });
         }
     }

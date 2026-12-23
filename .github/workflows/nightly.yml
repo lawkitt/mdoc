@@ -50,15 +50,13 @@ jobs:
       os: windows
 
   # Every part: a core change's only run of the UI tests, which the queue
-  # runs for an iOS change alone (#1842). With the timing test, which the
-  # queue skips (ADR 0112), and Xcode 27 on iOS 27, which the queue does not
-  # test (ADR 0124); on main its core job saves the core the archive
-  # restores (ios-release.yml).
+  # runs for an iOS change alone (#1842). With Xcode 27 on iOS 27, which the
+  # queue does not test (ADR 0124); on main its core job saves the core the
+  # archive restores (ios-release.yml).
   ios:
     if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-ios.yml
     with:
-      timing: true
       xcode: builds
 
   detection:

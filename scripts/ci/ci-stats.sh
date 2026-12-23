@@ -39,6 +39,8 @@
 # or in the nightly, and a failing test outside the PR's areas, are not read.
 # Unrelated drops are listed under the drops line, with the rule that matched.
 #
+# The Mac fallback line uses the last 25 queue commits with a terminal
+# gate in the window. It counts commits, not status refreshes or retries.
 # Two more report lines follow: `retried`, every hosted
 # iOS UI test `ci/ios` warned of as passed on its retry ("Passed
 # on retry in ci/ios (ui 1): <test>, <test>"), each an unrelated failure; and
@@ -396,6 +398,7 @@ runs_between() { # workflow from to event
 # `ci/ios` warned of as passed on its retry).
 gather() { # from to dir
   local dir=$3 runs id sha at branch pr st gate desc line ctx state t rest jobs kind
+  : >"$dir/mac"
   : >"$dir/queue" && : >"$dir/classes" && : >"$dir/drops" && : >"$dir/tests" && : >"$dir/retried"
   runs=$(runs_between queue.yml "$1" "$2" merge_group) || die "could not list the Queue runs"
   # Each commit once, with its first run.
@@ -403,7 +406,22 @@ gather() { # from to dir
     [ -n "$sha" ] || continue
     pr=$(branch_pr "$branch")
     st=$(fetch_statuses "$sha") || die "could not read the statuses of $sha"
-    st=$(sort -s -k3,3n <<<"$st")
+    # Mac contexts contain a space. Put their timestamps in the same
+    # column before sorting, even when the API paginates the statuses.
+    st=$(sed -E 's@^(ci/(ios|macos)) \(Mac\) @\1-Mac @' <<<"$st" | sort -s -k3,3n)
+    awk -v started="$at" -v sha="$sha" '
+      (!ended || $3 <= ended) && $1 ~ /^ci\/(ios|macos)-Mac$/ {
+        if ($4 == "Running") ran=1
+        if ($4 == "Waiting") busy=1
+        if ($0 ~ / with hosted (unit|ui) [0-9]+$/) mixed=1
+      }
+      $1 ~ /^ci\/(ios|macos)-Mac$/ {
+        if (!stopped && ($4 == "Stopped:" || $0 ~ /Local run stopped|hosted CI finished first/)) stopped=$3
+      }
+      $1 == "merge-gate" && !ended && ($2 == "success" || $2 == "failure") {
+        ended=$3; desktop=($0 ~ /macos \(Mac\)/); ios=($0 ~ /ios \(Mac\)/); green=($2=="success")
+      }
+      END { if (ended) print started, sha, ended, ran+0, busy+0, stopped+0, desktop, ios, mixed+0, green }' <<<"$st" >>"$dir/mac"
     gate=$(awk '$1 == "merge-gate" { $1 = ""; sub(/^ /, ""); print }' <<<"$st")
     line=$(queue_seconds "$at" <<<"$gate")
     [ -z "$line" ] || echo "$at $line $sha" >>"$dir/queue"
@@ -486,11 +504,26 @@ report() { # from to dir
   echo "drops    queue drops not caused by the PR: $unrelated of $drops drops in $days days ($infra infrastructure, $quar quarantined test, $rep repeated test), $per_week a week"
   printf '%s' "$list"
   report_flaky "$from" "$to" "$dir" "$failed"
+  report_mac "$from" "$to" "$dir"
   if [ -n "$drill" ]; then
     echo "drill    FAIL  forced red by CI_STATS_DRILL, a drill of the nightly's issue"
     rc=1
   fi
   return "$rc"
+}
+
+# Hosted wins can stop local work after the gate passes. Count the stop
+# once the runner acknowledged it, never in an earlier nightly window.
+report_mac() {
+  local n m p
+  awk -v f="$1" -v t="$2" '$1 >= f && $3 <= t' "$3/mac" | tail -25 >"$3/mac.now"
+  read -r n m p <<<"$(awk '$10 {print $3-$1}' "$3/mac.now" | summary)"
+  awk -v t="$2" -v green="$n" -v median="$(minutes "$m")" '
+    { ran+=$4; busy+=$5; stopped+=($6>0 && $6<=t); if ($10) { desktop+=$7; ios+=$8; mixed+=$8*$9 } }
+    END {
+      printf "Mac      last %d/25 settled entries, %d green (median %s min), %d started locally, %d blocked, %d stopped early, green via Mac: %d desktop, %d iOS (%d mixed)\n",
+        NR, green, median, ran, busy, stopped, desktop, ios, mixed
+    }' "$3/mac.now"
 }
 
 # The `retried` and `flaky` lines: the retried passes from $1 to $2 (the

@@ -344,6 +344,25 @@ impl Vault {
         self.0.delete_project(id, documents)
     }
 
+    /// `delete_project` as it was asked about: `members` its documents and
+    /// `replies` its own AI Replies (`replies_of_project`). False, with
+    /// nothing deleted, when it holds others by now.
+    pub fn delete_project_with(
+        &self,
+        id: String,
+        documents: ProjectDocuments,
+        members: Vec<String>,
+        replies: Vec<String>,
+    ) -> Result<bool, CoreError> {
+        (self.0).delete_project_with(id, documents, members, replies)
+    }
+
+    /// The ids of Project `id`'s own AI Replies, deleted with it whatever
+    /// becomes of its documents.
+    pub fn replies_of_project(&self, id: String) -> Vec<String> {
+        self.0.replies_of_project(id)
+    }
+
     /// Every document, most recently updated first.
     pub fn documents(&self) -> Vec<DocumentInfo> {
         self.0.documents()

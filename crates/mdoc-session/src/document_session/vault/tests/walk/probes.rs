@@ -256,13 +256,64 @@ const LEASE: &str = "A: doc Ann Lee called. / B: doc Bob Hart paid. / A: scan An
                      / B: scan Bob Hart / B: all / A: copy / A: reply-project 0";
 
 /// #1955 decision 15: a Project's delete stopped at each of its writes, its
-/// letters going to Unfiled or with it.
-#[test]
-fn a_delete_cut_short_is_whole_or_nothing() {
-    for delete in ["delete", "erase"] {
-        for stop in 1..=40 {
-            let script = format!("{LEASE} / A: {delete} {stop}");
-            assert_eq!(breaks(&script), None, "{delete} {stop}");
+/// letters going to Unfiled (`delete`) or with it (`erase`). In parts that
+/// run side by side, as each stop plays a whole script, and all of them in
+/// one test passed nextest's two minutes on a busy Mac.
+mod a_delete_cut_short_is_whole_or_nothing {
+    const PARTS: usize = 4;
+
+    #[test]
+    fn delete_1() {
+        super::cut_short("delete", 1, PARTS);
+    }
+
+    #[test]
+    fn delete_2() {
+        super::cut_short("delete", 2, PARTS);
+    }
+
+    #[test]
+    fn delete_3() {
+        super::cut_short("delete", 3, PARTS);
+    }
+
+    #[test]
+    fn delete_4() {
+        super::cut_short("delete", 4, PARTS);
+    }
+
+    #[test]
+    fn erase_1() {
+        super::cut_short("erase", 1, PARTS);
+    }
+
+    #[test]
+    fn erase_2() {
+        super::cut_short("erase", 2, PARTS);
+    }
+
+    #[test]
+    fn erase_3() {
+        super::cut_short("erase", 3, PARTS);
+    }
+
+    #[test]
+    fn erase_4() {
+        super::cut_short("erase", 4, PARTS);
+    }
+}
+
+/// `delete` stopped at write `first` and at every `parts`th after it, up to
+/// and with the first stop past its last write: any later one is the same
+/// finished delete again.
+fn cut_short(delete: &str, first: usize, parts: usize) {
+    for stop in (first..).step_by(parts) {
+        let mut walk = walked(LEASE);
+        let broken = walk.play(&format!("A: {delete} {stop}")).err();
+        assert_eq!(broken.map(|(rule, _)| rule), None, "{delete} {stop}");
+        if !walk.letters.stopped {
+            assert!(stop > first, "{delete} {stop}: nothing was cut");
+            return;
         }
     }
 }

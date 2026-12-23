@@ -8,8 +8,10 @@ use mdoc_pii::decisions::Mentions;
 use mdoc_pii::{Category, decisions::Decision};
 use mdoc_session::{
     App as Core,
+    leaving::InTextCause,
     review::{PlanError, apply_all_plans, stage},
 };
+use std::ops::Range;
 
 impl DocumentView {
     /// Whether the Replacements panel has anything to show: a review is
@@ -148,10 +150,7 @@ impl DocumentView {
             self.pii.mapping.set_scope(Scope::Entity);
         }
         if let Some((alias, _)) = self.selected_name() {
-            self.pii
-                .mapping
-                .alias
-                .update(cx, |input, cx| input.set_value(alias, cx));
+            self.pii.mapping.give_alias(alias, cx);
         }
         cx.notify();
     }
@@ -374,6 +373,13 @@ impl DocumentView {
             Some(_) => self.pii.review.names().names(),
             None => Vec::new(),
         };
+        let left = match &apply {
+            Applying::Nothing => None,
+            Applying::Ranges(ranges) => {
+                self.left_running_on(cx, |r| ranges.contains(&(r.start, r.end)))
+            }
+            Applying::All => self.left_running_on(cx, |_| true),
+        };
         let review = &mut self.pii.review;
         let staged = match stage(Core::Desktop, review, &source, &action, &apply, &names) {
             Ok(Some(staged)) => staged,
@@ -381,7 +387,7 @@ impl DocumentView {
             // What you did.
             Ok(None) => {
                 self.pii.mapping.close_pickers();
-                self.pii.error = None;
+                self.pii.error = left;
                 cx.notify();
                 return;
             }
@@ -412,7 +418,7 @@ impl DocumentView {
         let selected_after = staged.now;
         staged.settle(&mut self.pii.review, after);
         self.pii.review.refresh(self.editor.read(cx).text());
-        self.pii.error = None;
+        self.pii.error = left;
         self.pii.dismiss_popup();
         if let Some(id) = selected_after {
             self.select_occurrence(Selection::Entity(id), cx);
@@ -446,8 +452,18 @@ impl DocumentView {
         self.pii.reviewing = true;
         self.pii.review.refresh(self.editor.read(cx).text());
         self.pii.dismiss_popup();
+        self.pii.error = self.left_running_on(cx, |_| true);
         self.review_changed(cx);
         cx.notify();
+    }
+    /// Why Replace leaves a proposal among `these` (`Review::run_on`).
+    pub(in crate::review) fn left_running_on(
+        &self,
+        cx: &App,
+        these: impl Fn(&Range<usize>) -> bool,
+    ) -> Option<String> {
+        let left = (self.pii.review).run_on(self.editor.read(cx).text(), these)?;
+        Some(text::change_in_text(left, InTextCause::RunsOn))
     }
     pub(super) fn assign_selected_identity(&mut self, target: u64, cx: &mut Context<Self>) {
         if self.pii.mapping.scope == Scope::Entity {

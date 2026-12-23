@@ -488,6 +488,7 @@ fetch_file() { cat "$2"; }
 # The commit's Queue run, still going; a job's annotations, none.
 queue_run="in_progress 42 1 null https://github.com/lawkitt/mdoc/actions/runs/42"
 fetch_queue_run() { echo "$queue_run"; }
+fetch_run_jobs() { echo '{"jobs":[]}'; }
 fetch_annotations() { :; }
 
 heads_pass
@@ -683,6 +684,102 @@ run_state="completed 5"
 queue_once
 eq "$(cat "$reran")" ""
 eq "$(cat "$posted")" "qqqq failure Failed: ios (no macOS runner, 5 attempts); passed: macos (hosted), windows (PC), detection (hosted)"
+# A progress lookup observes Queue success between the check snapshot
+# and a missing summary. It must not consume the missing-job refresh.
+(
+  queue_run="completed 900 1 success https://github.com/lawkitt/mdoc/actions/runs/900"
+  fetch_check_runs() {
+    if [ ! -e "$tmp/saw-pending" ]; then
+      touch "$tmp/saw-pending"
+      echo '{"check_runs":[{"id":903,"name":"macos / ci/macos","status":"in_progress"}]}'
+    else
+      echo '{"check_runs":[{"id":904,"name":"ios / ci/ios","status":"completed","conclusion":"success"},
+        {"id":905,"name":"detection / ci/detection","status":"completed","conclusion":"success"}]}'
+    fi
+  }
+  queue_once
+  eq "$(cat "$posted")" "qqqq pending Waiting: macos; passed: windows (PC), ios (hosted), detection (hosted)"
+)
+# An iOS status never satisfies another platform or a third-party change.
+prev_status=$(declare -f fetch_status) prev_pr=$(declare -f fetch_pr)
+fetch_status() {
+  printf '{"statuses":[{"context":"ci/windows","state":"success","updated_at":"2026-11-02T11:50:00Z"},
+    {"context":"ci/ios (Mac)","state":"%s","updated_at":"2026-11-02T11:50:00Z"}]}' "$local_ios"
+}
+local_ios=success
+queue_once
+eq "$(cat "$posted")" "qqqq success Passed: macos (hosted), windows (PC), ios (Mac), detection (hosted); paused: android"
+local_ios=failure
+queue_once
+eq "$(cut -d';' -f1 "$posted")" "qqqq failure Failed: ios (Mac)"
+local_ios=success
+fetch_pr() { echo "User true"; }
+queue_once
+eq "$(cut -d' ' -f1-4 "$posted")" "qqqq failure Failed: ios"
+eval "$prev_pr"
+ios901=$ran
+queue_once
+eq "$(cut -d';' -f1 "$posted")" "qqqq failure Failed: ios (hosted)"
+# A cancelled part may have hit its own time limit. Wait for the
+# aggregate or its infrastructure classification before using local green.
+prior_checks=$(declare -f fetch_check_runs)
+fetch_check_runs() {
+  echo '{"check_runs":[{"id":903,"name":"ios / ci/ios (ui)","status":"completed","conclusion":"cancelled"},
+    {"id":904,"name":"ios / ci/ios","status":"in_progress","conclusion":null}]}'
+}
+queue_once
+grep -q 'pending Waiting: .*ios' "$posted" || fail "a cancelled worker needs a verdict"
+# The next attempt supersedes the cancelled worker.
+fetch_check_runs() {
+  echo '{"check_runs":[{"id":903,"name":"ios / ci/ios (ui)","status":"completed","conclusion":"cancelled"},
+    {"id":905,"name":"ios / ci/ios (ui)","status":"queued","conclusion":null},
+    {"id":906,"name":"ios / ci/ios","status":"in_progress","conclusion":null}]}'
+}
+queue_once
+grep -q 'ios (Mac)' "$posted" || fail "a previous attempt blocked the current iOS result"
+eval "$prior_checks"
+ios901=$never
+eval "$prev_status"
+workers='{"jobs":[{"name":"ios / ci/ios (core)","status":"queued","created_at":"2026-11-02T11:50:00Z","runner_name":null}]}'
+made=$(jq -r '.jobs[0].created_at|fromdateiso8601' <<<"$workers")
+eq "$(mac_progress ios 'none 0 -' "$((made + 30))" "$workers")" Mac_eligible_in_90s
+eq "$(mac_progress ios 'none 0 -' "$((made + 125))" "$workers")" Mac_eligible
+eq "$(mac_progress ios "pending $made -" "$((made + 125))" "$workers")" Mac_running
+dropped=$(jq '.jobs += [.jobs[0] + {name:"ios / ci/ios (ui)",status:"completed",conclusion:"cancelled"}]' <<<"$workers")
+eq "$(mac_progress ios 'none 0 -' "$made" "$dropped")" Mac_eligible
+busy="waiting $made local_build_in_progress"
+eq "$(mac_progress ios "$busy" "$made" "$dropped")" Mac:_local_build_in_progress
+eq "$(mac_progress ios "$busy" "$((made + 601))" "$dropped")" Mac_eligible
+eq "$(mac_job "$busy" "infra 10 9" "$made")" ""
+local_check() {
+  mac_status "ci/ios (Mac)" "$(jq -nc --arg msg "$1" '{statuses:[{context:"ci/ios (Mac)",state:"success",description:$msg,created_at:"2026-11-02T11:50:00Z"}]}')" "$2"
+}
+waiting_check() {
+  mac_status "ci/ios (Mac)" "$(jq -nc --arg msg "Waiting for Mac: $1" '{statuses:[{context:"ci/ios (Mac)",state:"pending",description:$msg,created_at:"2026-11-02T11:50:00Z"}]}')" '{}'
+}
+eq "$(waiting_check 'disk 35 GB free; a job starts at 40 GB')" "waiting $made disk_35_GB_free"
+eq "$(waiting_check 'load 29; a job starts below 20')" "waiting $made load_29"
+eq "$(waiting_check 'bad|status')" "waiting $made unavailable"
+live='{"statuses":[{"context":"ci/ios (Mac)","state":"pending","description":"Running tests","created_at":"2026-11-02T11:50:00Z"}]}'
+eq "$(mac_worker macos "$busy" "$made" "$live")" "waiting $made iOS_running"
+eq "$(mac_worker ios 'none 0 -' "$made" "${live/ios/macos}")" "waiting $made desktop_running"
+eq "$(mac_worker macos "$busy" "$((made + 601))" "$live")" "$busy"
+pair='Passed in 3m with hosted unit 15'
+proved='{"check_runs":[{"name":"ios / ci/ios (unit)","id":15,"conclusion":"success"}]}'
+eq "$(local_check "$pair" "$proved")" "success $made -"
+eq "$(local_check "$pair" "${proved/15/14}")" "none $made -"
+eq "$(local_check "$pair" "${proved/15/16}")" "success $made -"
+eq "$(local_check "$pair" "${proved/unit/ui}")" "none $made -"
+eq "$(local_check "$pair" '{}')" "none $made -"
+eq "$(local_check "${pair/15/oops}" "$proved")" "none $made -"
+for result in failure cancelled null; do
+  newer=$(jq --arg result "$result" '.check_runs += [.check_runs[0] + {id:16,conclusion:(if $result=="null" then null else $result end)}]' <<<"$proved")
+  eq "$(local_check "$pair" "$newer")" "none $made -"
+done
+eq "$(local_check "$pair" "${proved/success/failure}")" "none $made -"
+eq "$(local_check 'Hosted tests passed first. Local run stopped.' "$proved")" "none $made -"
+eq "$(mac_progress macos 'none 0 -' "$made" "$workers")" -
+eq "$(queue_gate - <<<"ios pending Mac_eligible_in_90s -")" "pending|Waiting: ios (Mac eligible in 90s)|-"
 # The Mac's fallback for ci/macos (#1940): its result against the hosted one.
 now=1000000 reruns_was=$reruns reruns=2
 mac() { mac_job "$1" "$2" "$now"; }

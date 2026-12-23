@@ -32,6 +32,10 @@ implementation rules are in `apps/ios/README.md`.
   and presented, and a document's model for intent.
 - A review tap saves off the main thread once taps pause, because a save on
   the tap took longer than a frame; a crash before then loses those taps.
+- A first save that failed is tried again by every later save, and says so
+  each time it fails, because the work is only in memory until it lands. It
+  writes into the record it made, if it got that far, never a second one
+  (#2040).
 - Every bug fix has a test that fails without it.
 
 ## Device and models

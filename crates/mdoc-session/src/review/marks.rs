@@ -16,11 +16,11 @@ pub fn mark_target(
     // As Hide name's callout shows it, when that leaves a name to hide; else
     // as it is, where a mark can stand at all.
     let range = (review.selection_target(text, selection.clone())).unwrap_or(selection);
-    Review::validate_manual(text, range.clone())?;
+    let whole = Review::manual_range(text, range.clone())?;
     // A mark no review would show again hides nothing: said, not swallowed
     // ("王" of "王先生", #2082).
-    Review::whole_wording(text, &range)?;
-    Ok(range)
+    review.whole_wording(text, &range)?;
+    Ok(whole)
 }
 
 /// The category a mark of `range` gives, and whether another can be picked:

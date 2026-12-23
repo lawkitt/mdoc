@@ -219,6 +219,7 @@ fn a_wording_the_document_took_off_as_not_a_name_does_not_block_it() {
             range: at..at + "Grace".len(),
             name: None,
             silent: true,
+            category: None,
         }],
         ..Default::default()
     };
@@ -548,6 +549,7 @@ fn not_a_name_spares_only_its_own_occurrence() {
             range: 2..7,
             name: None,
             silent: true,
+            category: None,
         }],
         ..Default::default()
     };

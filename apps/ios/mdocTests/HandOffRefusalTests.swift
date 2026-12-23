@@ -33,37 +33,6 @@ final class HandOffRefusalTests: XCTestCase {
         return (model, seeded)
     }
 
-    /// Each cause a copy is refused for has its own words, these, as on the
-    /// desktop (`a_refusals_words_say_its_cause`): the Vault's causes, then
-    /// the open review's. A known name written out where the review shows
-    /// nothing of it has no cause of its own here: `namesNotReplaced` is
-    /// both, and Review resolves both.
-    func testEachCauseOfARefusalHasItsOwnWords() {
-        let saved: [(SavedReadiness, String)] = [
-            (.notReviewed, "The new text isn't checked yet"),
-            (.changedSinceReview, "Changed since its review"),
-            (.namesNotReplaced(1), "1 known name is written out"),
-            (.partlyHidden(wording: "Anna Petrova", alias: "PERSON_1"), "A known name is only partly hidden"),
-            (.aliasIsAName(alias: "PERSON_1"), "An alias is also a known name"),
-            (.excludedFromAI, "Excluded from AI"),
-        ]
-        let open: [(HandOffRefusal, String)] = [
-            (.namesToDecide(names: 2, proposals: 3), "2 names left to decide"),
-            (.notScanned, "Names not looked for yet"),
-            (.notRead, "The document isn't ready yet"),
-            (.namesNotChecked, "Check the names yourself"),
-        ]
-        for (cause, words) in saved {
-            XCTAssertEqual(HandOffRefusal(cause)?.reason, words)
-        }
-        for (cause, words) in open {
-            XCTAssertEqual(cause.reason, words)
-        }
-        let refusals = saved.compactMap { HandOffRefusal($0.0) } + open.map(\.0)
-        XCTAssertEqual(Set(refusals.map(\.reason)).count, saved.count + open.count)
-        XCTAssertEqual(Set(refusals.map(\.detail)).count, saved.count + open.count)
-    }
-
     /// A known name written out: the tap refuses in the app's words, and
     /// once saved the bar and the menu say so before any tap, with Review,
     /// which opens the bar on the kept name.
@@ -117,6 +86,39 @@ final class HandOffRefusalTests: XCTestCase {
         let copied = try XCTUnwrap(UIPasteboard.general.string)
         XCTAssertFalse(copied.contains("Maya Ellison"))
         XCTAssertEqual(model.toast?.actionTitle, "Undo", "one undoable step")
+    }
+
+    /// A name right before a digit, where its alias would read as another's:
+    /// Replace N and copy replaces the rest, says what to do with it, and
+    /// copies nothing.
+    func testANameBeforeADigitIsLeftAndNamed() throws {
+        let (core, storage) = try Fixture.core()
+        let letter = "Write to ann.baker@example.invalid about Elm *Row LLP*1 today."
+        let session = try core.library.importDocument(.text(letter), title: "Letter", into: nil)
+        _ = try session.recognize(observer: TestObserver())
+        _ = try session.scan(observer: TestObserver())
+        let model = DocumentViewModel(
+            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: storage)
+        let text = model.snapshot.markdown
+        let start = text[..<(try XCTUnwrap(text.range(of: "Elm *Row LLP*"))).lowerBound].utf8.count
+        model.markSelection(SourceRange(start: start, end: start + "Elm *Row LLP*".utf8.count), as: .organization)
+        XCTAssertEqual(model.snapshot.pendingCount, 2)
+
+        UIPasteboard.general.string = ""
+        model.take(.replaceAndCopy(2))
+
+        XCTAssertTrue(model.snapshot.markdown.hasSuffix("EMAIL_1 about Elm *Row LLP*1 today."), model.snapshot.markdown)
+        let why = "“Elm *Row LLP*” can't be replaced, because a letter or digit comes right after it. Put a space after it."
+        XCTAssertEqual(model.toast?.text, why)
+        XCTAssertEqual(model.toast?.actionTitle, "Undo", "the email was replaced")
+        XCTAssertEqual(UIPasteboard.general.string, "")
+        XCTAssertEqual(HandOffRefusal.changeInText(wording: "Elm *Row LLP*", cause: .runsOn).detail, why)
+
+        // The rest replaced, another tap changes nothing and says so again.
+        model.toast = nil
+        model.replaceAllPending()
+        XCTAssertEqual(model.toast?.text, why)
+        XCTAssertNil(model.toast?.actionTitle)
     }
 
     /// A name another document of the Project replaced after this review

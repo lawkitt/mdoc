@@ -14,6 +14,8 @@ struct IdentitiesView: View {
     @Bindable var model: DocumentViewModel
     /// The bar's full view on a name (and the drawer closed on iPhone).
     let onOpen: (IdentityID) -> Void
+    /// The bar on a name's possible match, or on the document's first.
+    var onOpenDoubt: (IdentityID?) -> Void = { _ in }
     /// Review this identity or a category (focus), from a row's menu.
     var onFocus: (ReviewFocus) -> Void = { _ in }
     /// Same as… for one identity: the shared picker, hints first.
@@ -329,11 +331,19 @@ struct IdentitiesView: View {
 
     /// Replace N, a glass capsule over the list's bottom.
     private var replaceAllButton: some View {
-        let left = model.identityCounts.toReview
+        let proposed = identities.filter { $0.state == .proposed }
+        let replaceable = proposed.filter { !model.snapshot.onlyDoubtful($0) }
+        // Only questions left: nothing to replace before their answers.
+        let asks = replaceable.isEmpty
+        let left = asks ? model.snapshot.doubts : replaceable.count
         return Button {
-            deciding(identities.filter { $0.state == .proposed }.map(\.id)) { model.replaceAllPending() }
+            if asks {
+                onOpenDoubt(nil)
+            } else {
+                deciding(replaceable.map(\.id)) { model.replaceAllPending() }
+            }
         } label: {
-            Label("Replace \(left)", systemImage: "eye.slash")
+            Label(asks ? ActionBar.review(left) : String(localized: "Replace \(left)"), systemImage: asks ? "person.fill.questionmark" : "eye.slash")
                 .padding(.horizontal, Space.xs)
         }
         // A bulk shortcut past looking at each name: clear glass, not the
@@ -341,7 +351,7 @@ struct IdentitiesView: View {
         .secondaryAction()
         .padding(.bottom, Space.s)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .accessibilityLabel(Text("Replace all \(left) names left"))
+        .accessibilityLabel(Text(asks ? ActionBar.review(left) : String(localized: "Replace all \(left) names left")))
         .accessibilityIdentifier("identities-replace-all")
     }
 
@@ -497,6 +507,7 @@ struct IdentitiesView: View {
         var parts = [identity.primaryWording]
         if !others.isEmpty { parts.append(String(localized: "also \(others.joined(separator: ", "))")) }
         parts += [identity.category.label, identity.alias, String(localized: "\(identity.mentionCount) mentions"), state]
+        if identity.doubts > 0 { parts.append(possibleMatches(identity.doubts)) }
         return parts.joined(separator: ", ")
     }
 }

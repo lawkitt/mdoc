@@ -7,11 +7,12 @@ use crate::{
     vault::{DocumentMove, DocumentSourceKind, ProjectInfo, Vault},
 };
 use mdoc_session::DocumentSession as CoreDocumentSession;
+pub use mdoc_session::leaving::InTextCause;
 pub use mdoc_session::{
-    Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, FixWordsDraft, HandCopy,
-    HandOff, HistoryStep, IdentityRow, ImportOptions, JobStage, LinkHint, Mention, MentionState,
-    ProposedName, ReviewAction, ReviewSnapshot, SavedVaultChange, SavedVaultDocument, Scope,
-    SelectionCheck, SelectionReplaced, SessionInfo, StepKind, Thermal, Typed, WordsTarget,
+    Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, Doubt, FixWordsDraft,
+    HandCopy, HandOff, HistoryStep, IdentityRow, ImportOptions, JobStage, LinkHint, Mention,
+    MentionState, ProposedName, ReviewAction, ReviewSnapshot, SavedVaultChange, SavedVaultDocument,
+    Scope, SelectionCheck, SelectionReplaced, SessionInfo, StepKind, Thermal, Typed, WordsTarget,
     WrittenOutRemedy,
 };
 use std::sync::Arc;
@@ -120,6 +121,12 @@ pub enum ReviewAction {
     NewAlias {
         mention: u64,
     },
+    /// The answer to `Mention::doubt`: its full name is the known person's
+    /// (`same`), or a person's of its own.
+    AnswerDoubt {
+        mention: u64,
+        same: bool,
+    },
     SetOwner {
         identity: String,
         owner: Option<String>,
@@ -167,6 +174,9 @@ pub struct HandOff {
 #[uniffi::remote(Record)]
 pub struct SessionInfo {
     pub title: String,
+    /// Its record in the Vault, also when the first save made one and
+    /// failed before its text was in it (#2040).
+    pub vault_id: Option<String>,
     pub project_id: Option<String>,
     pub scanned: bool,
     pub phase: DocumentPhase,
@@ -350,6 +360,22 @@ pub enum MentionState {
     Kept,
 }
 
+/// A mention that may be a known person or someone else ("Bennett" in
+/// "Daniel Bennett" beside Maya Bennett): the question the user answers
+/// (`ReviewAction::AnswerDoubt`). Until then no action on all of the known
+/// person's mentions decides it.
+#[uniffi::remote(Record)]
+pub struct Doubt {
+    /// The other full name it stands in: "Daniel Bennett".
+    pub name: String,
+    /// The known person's name: "Maya Bennett".
+    pub known: String,
+    /// Whether Same person gives the whole name the known one's alias. With
+    /// no one left to join, it gets an alias of its own, as Different
+    /// person does.
+    pub joins: bool,
+}
+
 /// One mention in the text, in source order.
 #[uniffi::remote(Record)]
 pub struct Mention {
@@ -366,6 +392,9 @@ pub struct Mention {
     /// Stays the same while the mention does, across Replace, Keep, edits
     /// elsewhere, Undo and Redo; transitions by id take it.
     pub id: u64,
+    #[uniffi(default = None)]
+    /// Its question, while it is proposed and in doubt.
+    pub doubt: Option<Doubt>,
 }
 
 /// Where a document's review stands, as lists and the review bar show it.
@@ -400,9 +429,16 @@ pub struct IdentityRow {
     /// Proposed while any mention is; kept when every mention is kept;
     /// replaced otherwise.
     pub state: MentionState,
-    /// What the identity list counts: `mentions`, or every mention of it in
-    /// the text when more (kept ones included).
+    /// What the identity list counts, and All reaches: every mention of it
+    /// in the text (kept ones included) but those in doubt.
     pub mention_count: u64,
+    #[uniffi(default = 0)]
+    /// Its proposed mentions in doubt (`Mention::doubt`).
+    pub doubts: u64,
+    #[uniffi(default = true)]
+    /// Whether another name may be joined to it: not while only questions
+    /// are left of it. Same as and a merge into it are refused then.
+    pub joinable: bool,
 }
 
 /// One row of the category menu: choosing `category` gives `alias`, or
@@ -485,9 +521,11 @@ pub struct ReviewSnapshot {
     /// Changes when `text` does, and only then: an app keeps what it built
     /// from the text (its Markdown styling) while this stays.
     pub text_revision: u64,
-    /// The last Undo or Redo the names refused, for the app to say:
-    /// another document changed the name since, and the text shows the
-    /// names as they are now (#1645). Cleared by the next step.
+    /// What the last step refused, for the app to say: words Replace left,
+    /// because an alias there would run on into the text after them; or an
+    /// Undo or Redo of a name another document changed since, where the
+    /// text shows the names as they are now (#1645). Cleared by the next
+    /// step.
     pub refused: Option<String>,
 }
 
@@ -503,6 +541,24 @@ pub enum WrittenOutRemedy {
     Reopen,
     /// `alias` spells a name the Vault knows: rename it.
     OtherAlias { alias: String },
+    /// `wording`, a known name, stands where no alias can take its place:
+    /// change the text, as `cause` says.
+    EditText { wording: String, cause: InTextCause },
+}
+
+/// Why no alias can take a known name's place.
+#[uniffi::remote(Enum)]
+pub enum InTextCause {
+    /// Bold, a tag or other formatting starts or ends inside it.
+    Formatting,
+    /// A link starts or ends inside it.
+    Link,
+    /// It is a word in a footnote label.
+    FootnoteLabel,
+    /// A letter or digit comes right after it.
+    RunsOn,
+    /// Anything else.
+    Other,
 }
 
 #[uniffi::remote(Record)]
@@ -1064,8 +1120,10 @@ impl DocumentSession {
     }
 
     /// Save what changed since the last save, as `save_into_vault` does;
-    /// none when nothing did, no document is read, or the document was
-    /// never saved into the Vault (its first save is `save_into_vault`).
+    /// none when nothing did, no document is read, or the document neither
+    /// joined a Project nor had a first save tried (`save_into_vault`). One
+    /// with either has a first save owed, made here (#2040): into the
+    /// record a failed one made, if it got that far, never a second one.
     /// Several review actions before it make one save. Safe to call from
     /// any thread while review actions go on: an action during the save is
     /// not in it and stays unsaved. A save that fails keeps the change

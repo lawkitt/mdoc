@@ -26,6 +26,9 @@ final class DocumentViewModel {
         /// Another document's job holds the one slot.
         case waiting
         case replaceAll(Int)
+        /// Only names in doubt are left, so many: their questions come
+        /// before anything is replaced or leaves.
+        case review(Int)
         case handOff
     }
 
@@ -251,7 +254,7 @@ final class DocumentViewModel {
         case .unscanned where !findsNames:
             // Nothing to find here: marking by selection, then the hand-off.
             // A Project's names can still come in as proposals on import.
-            return snapshot.pendingCount > 0 ? .replaceAll(snapshot.pendingCount) : .handOff
+            return snapshot.pendingCount > 0 ? decideAll : .handOff
         case nil where jobs.current != nil, .unscanned where jobs.current != nil:
             return .waiting
         case nil where importNotFinished:
@@ -261,10 +264,15 @@ final class DocumentViewModel {
         case .unscanned:
             return .findNames
         case .reviewing:
-            return .replaceAll(snapshot.pendingCount)
+            return decideAll
         case .ready:
             return .handOff
         }
+    }
+
+    private var decideAll: PrimaryAction {
+        let left = snapshot.replaceableCount
+        return left == 0 && snapshot.doubts > 0 ? .review(snapshot.doubts) : .replaceAll(left)
     }
 
     // MARK: Jobs
@@ -514,14 +522,16 @@ final class DocumentViewModel {
 
     func replaceAllPending() {
         guard !reviewWaitsForJob() else { return }
-        let count = snapshot.pendingCount
+        let before = snapshot.replacedCount
         let wasReviewing = isReviewing
         let replaced = perform { try session.replaceAllPending() }
         // One tap changed them all: says so, with Undo (ADR 0098).
-        if replaced && count > 0 {
-            if wasReviewing { endReview() }
+        let done = snapshot.replacedCount - before
+        if replaced && done > 0 {
+            // A name it could not replace keeps the review open on it.
+            if wasReviewing && snapshot.replaceableCount == 0 { endReview() }
             toast = ToastMessage(
-                text: String(localized: "\(count) replaced"),
+                text: snapshot.refused ?? String(localized: "\(done) replaced") + doubtsLeft(),
                 actionTitle: String(localized: "Undo"), action: { [weak self] in self?.undoTapped() })
         }
     }
@@ -773,6 +783,13 @@ final class DocumentViewModel {
         checkSaved()
     }
 
+    /// The Original pane reads the Vault's original once the received file
+    /// is gone. The rest of the snapshot stays: typing may go on.
+    func showStoredOriginal() {
+        guard snapshot.original.isReceived else { return }
+        snapshot.original = session.snapshot().original
+    }
+
     /// The text shows the Project's names as they are now (#1696): a
     /// change made since, here or elsewhere, applied as the core's snapshot
     /// with Undo and the edits as they were. A table that can't be read
@@ -817,6 +834,8 @@ final class DocumentViewModel {
             return false
         }
         namesMayHaveChanged?(self)
+        // Words this Replace left as they are, and why.
+        if undoable, let refused = snapshot.refused { toast = ToastMessage(text: refused) }
         if undoable && snapshot.canUndo && snapshot.undoStep != before {
             registerSystemUndo()
             if isReviewing { updateReview { $0.changed() } }

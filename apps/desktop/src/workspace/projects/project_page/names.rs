@@ -90,7 +90,9 @@ impl Workspace {
 
     /// Project `id`'s names changed: its open members render their text
     /// as the table shows its names, outside Undo (names-saved.md), their
-    /// panels mark the unused ones again, and the page redraws.
+    /// panels mark the unused ones again, the replies on show are read
+    /// again, and the page redraws. Whatever changes a Project's table in
+    /// this window ends here (#2010).
     pub(in crate::workspace) fn project_names_changed(&mut self, id: &str, cx: &mut Context<Self>) {
         self.project_names_changed_but(id, None, cx);
     }
@@ -108,7 +110,7 @@ impl Workspace {
                 view.update(cx, |view, cx| view.follow_names(cx));
             }
         }
-        self.reread_boxes(Some(id), cx);
+        self.reread_replies(Some(id), cx);
         let unused = self.unused_project_names(id, cx);
         for view in self.open_members_of(id, cx) {
             view.update(cx, |view, cx| {
@@ -122,8 +124,8 @@ impl Workspace {
     /// The reply boxes that show names of Project `id` read their replies
     /// again: its open members', and any whose saved reply reads an owner
     /// its document has left (names-replies.md). Without `id`, every box
-    /// with a saved reply.
-    fn reread_boxes(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+    /// with a saved reply. The Reply page does too.
+    fn reread_replies(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
         let views: Vec<Entity<DocumentView>> = (self.tabs.iter())
             .filter_map(|tab| tab.view())
             .filter(|view| {
@@ -139,6 +141,7 @@ impl Workspace {
         for view in views {
             self.reread_box_reply(&view, cx);
         }
+        self.refresh_reply_page(cx);
     }
 
     /// The window became active again: each open document's table is read
@@ -178,7 +181,7 @@ impl Workspace {
             self.follow_stored_names(&id, cx);
         }
         // A reply may read a Project with no open document.
-        self.reread_boxes(None, cx);
+        self.reread_replies(None, cx);
     }
 
     /// Tab `id` read its table as stored and found another handle changed
@@ -554,20 +557,26 @@ impl Workspace {
         });
         window.focus(&input.read(cx).focus_handle(cx), cx);
         page.renaming = Some((id.to_string(), input));
+        page.renaming_from = alias.to_string();
         page.refusal = None;
         cx.notify();
     }
 
     /// Save the alias typed; a refusal stays under the row, with the field.
+    /// Nothing typed saves nothing: the name may have another alias since
+    /// the field opened.
     pub(in crate::workspace) fn commit_name_rename(
         &mut self,
         project: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((id, input)) = (self.project_ui.page.as_ref())
+        let Some((id, input, from)) = (self.project_ui.page.as_ref())
             .filter(|page| page.id == project)
-            .and_then(|page| page.renaming.clone())
+            .and_then(|page| {
+                let (id, input) = page.renaming.clone()?;
+                Some((id, input, page.renaming_from.clone()))
+            })
         else {
             return;
         };
@@ -575,6 +584,9 @@ impl Workspace {
             return;
         };
         let alias = input.read(cx).value().trim().to_string();
+        if alias == from {
+            return self.cancel_name_rename(window, cx);
+        }
         let result = names.rename(&id, &alias);
         let Some(page) = self.project_ui.page.as_mut() else {
             return;
@@ -718,21 +730,16 @@ impl Workspace {
         if let Some(names) = self.project_names(project) {
             let _ = names.forget(id);
         }
-        self.forgot_project_name(project, id, cx);
+        self.forgot_project_name(id);
+        self.project_names_changed(project, cx);
     }
 
-    /// The page after name `id` of Project `project` was forgotten.
-    pub(in crate::workspace) fn forgot_project_name(
-        &mut self,
-        project: &str,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) {
+    /// The page's rows once name `id` was forgotten.
+    pub(in crate::workspace) fn forgot_project_name(&mut self, id: &str) {
         if let Some(page) = self.project_ui.page.as_mut() {
             page.refusal = None;
             page.renaming = page.renaming.take().filter(|(renaming, _)| renaming != id);
         }
-        self.project_names_changed(project, cx);
     }
 
     fn answer(
