@@ -906,6 +906,31 @@ fn a_shared_surname_is_the_one_persons_who_is_left() {
     }
 }
 
+/// Joined to one of the two by the user, for every place, it is hers in the
+/// next letter that names both as well: that is no guess.
+#[test]
+fn a_shared_surname_the_user_joined_stays_joined_in_the_next_letter() {
+    let text = "Maya Bennett met Daniel Bennett. Bennett left.";
+    for joined in ["same-all", "merge", "list-merge"] {
+        let mut letters = Letters::new();
+        for letter in ["C", "A"] {
+            letters.write(letter, text);
+            found(
+                &letters,
+                letter,
+                &[("Maya Bennett", 0), ("Daniel Bennett", 0)],
+            );
+            if letter == "C" {
+                let step = format!("{joined} Bennett|Maya Bennett");
+                letters.play("C", &step).unwrap();
+                letters.play("C", "all").unwrap();
+            }
+        }
+        let (sent, _) = sent(&mut letters, "A");
+        assert_eq!(sent, "PERSON_1 met PERSON_2. PERSON_1 left.", "{joined}");
+    }
+}
+
 /// The one typed over comes back by Undo, or by Redo: two people here have
 /// the surname again, and it is neither's.
 #[test]
