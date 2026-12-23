@@ -17,6 +17,9 @@ pub fn mark_target(
     // as it is, where a mark can stand at all.
     let range = (review.selection_target(text, selection.clone())).unwrap_or(selection);
     Review::validate_manual(text, range.clone())?;
+    // A mark no review would show again hides nothing: said, not swallowed
+    // ("王" of "王先生", #2082).
+    Review::whole_wording(text, &range)?;
     Ok(range)
 }
 

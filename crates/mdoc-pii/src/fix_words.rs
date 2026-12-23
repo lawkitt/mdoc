@@ -3,7 +3,7 @@
 //! identity and its alias; a selection outside any name snaps to whole
 //! words the same way before it is hidden.
 use super::{
-    Category, Review,
+    Category, Review, edges,
     finds::Found,
     manual::trim_selection,
     names::{By, Held, How, NameError, NameId, NameRef, NameStep, Named},
@@ -15,20 +15,25 @@ fn word(c: char) -> bool {
     c.is_alphanumeric()
 }
 
-/// The word `at` falls inside, when it is inside one rather than at an edge.
+/// The word `at` falls inside, when it is inside one rather than at an edge
+/// ([`edges::joined`]): "Petrova" of "Petrovaは", and no word at all inside
+/// "田中太郎は", where a selection stays as it was made (#2082).
 fn word_around(source: &str, at: usize) -> Option<Range<usize>> {
-    let before = source[..at].chars().next_back().filter(|c| word(*c))?;
-    source[at..].chars().next().filter(|c| word(*c))?;
-    let start = source[..at]
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| word(*c))
-        .last()
-        .map_or(at - before.len_utf8(), |(i, _)| i);
-    let end = source[at..]
-        .char_indices()
-        .find(|(_, c)| !word(*c))
-        .map_or(source.len(), |(i, _)| at + i);
+    let inside = |at: usize| {
+        let (left, right) = (
+            source[..at].chars().next_back()?,
+            source[at..].chars().next()?,
+        );
+        edges::joined(left, right).then_some((left.len_utf8(), right.len_utf8()))
+    };
+    let (mut start, mut end) = (at, at);
+    inside(at)?;
+    while let Some((left, _)) = inside(start) {
+        start -= left;
+    }
+    while let Some((_, right)) = inside(end) {
+        end += right;
+    }
     Some(start..end)
 }
 

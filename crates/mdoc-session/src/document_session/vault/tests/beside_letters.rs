@@ -108,3 +108,36 @@ fn a_restored_reply_pasted_as_a_document_is_held_back() {
         assert!(sent(&vault, &id).ends_with(reply), "{reply}");
     }
 }
+
+/// Hide name takes the name selected, not the whole run of letters it stands
+/// in. One letter beside its own script, which no review would show again,
+/// is refused, never taken in silence.
+#[test]
+fn hide_name_takes_only_the_name_selected() {
+    for (name, text, left) in [
+        ("田中太郎", "田中太郎は契約した。", "PERSON_1は契約した。"),
+        ("Petrova", "契約Petrovaと締結。", "契約PERSON_1と締結。"),
+        ("김철수", "김철수은 서명했다.", "PERSON_1은 서명했다."),
+        ("林", "林さんは同意した。", "PERSON_1さんは同意した。"),
+    ] {
+        let session = session(text, "Letter");
+        session.add_candidates(Vec::new()).unwrap();
+        let place = at(text, name, 0);
+        assert_eq!(session.hide_target(place).unwrap().range, place, "{text}");
+        session
+            .add_selection(place, Some(Category::Person))
+            .unwrap();
+        session.replace_all().unwrap();
+        assert_eq!(session.snapshot().unwrap().text, left);
+    }
+    let text = "王先生签署。";
+    let session = session(text, "Letter");
+    session.add_candidates(Vec::new()).unwrap();
+    let mark = session.add_selection(at(text, "王", 0), Some(Category::Person));
+    assert!(mark.is_err());
+    session
+        .add_selection(at(text, "王先生", 0), Some(Category::Person))
+        .unwrap();
+    session.replace_all().unwrap();
+    assert_eq!(session.snapshot().unwrap().text, "PERSON_1签署。");
+}

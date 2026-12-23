@@ -75,6 +75,14 @@ fn placeholder(word: &str) -> bool {
 }
 
 impl Review {
+    /// Refuses `range` where it is a part of a longer word.
+    pub fn whole_wording(source: &str, range: &Range<usize>) -> Result<(), String> {
+        match exact_boundary(source, range, &source[range.clone()]) {
+            true => Ok(()),
+            false => Err("Select whole words.".into()),
+        }
+    }
+
     /// The span a manual addition replaces for `selection`, or a one-line reason
     /// it cannot. It may contain whole pending mentions, which it supersedes,
     /// but must not cut through one, an applied replacement or a placeholder.
@@ -87,10 +95,8 @@ impl Review {
             .filter(|r| source[r.clone()].chars().any(char::is_alphanumeric))
             .ok_or("Select identifying text.")?;
         Self::validate_manual(source, range.clone())?;
+        Self::whole_wording(source, &range)?;
         let text = &source[range.clone()];
-        if !exact_boundary(source, &range, text) {
-            return Err("Select whole words.".into());
-        }
         if self.applied().iter().any(|a| overlaps(&a.range, &range))
             || text
                 .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')

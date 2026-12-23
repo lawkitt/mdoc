@@ -9,3 +9,6 @@
   `王先生` still leaves (#2082).
 - **Promote to Document keeps an alias inside a longer word**, as in `PERSON_1у`,
   because mdoc could not find the name there again to protect it (#2082).
+- **Hide name hides only the name you select in Japanese, Chinese, Korean and
+  Thai text.** Before, it hid every letter up to the next space or full stop
+  (#2082).
