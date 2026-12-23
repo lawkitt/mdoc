@@ -111,6 +111,45 @@ fn a_restored_reply_pasted_as_a_document_is_held_back() {
     }
 }
 
+/// A lone word of a longer name is proposed by no review, so the refusal
+/// names it and says to mark it by hand, which clears it (#2017); before a
+/// digit, where its alias would name someone else, to put a space first.
+#[test]
+fn a_lone_word_of_a_known_name_says_what_to_do() {
+    use crate::leaving::{InTextCause, WrittenOutRemedy, written_out_remedy};
+    for (name, word, text, space) in [
+        (ANNA, "Petrova", "Petrova signed.", ""),
+        (ANNA, "Petrova", "Petrovaは同意した。", ""),
+        ("タナカ 太郎", "タナカ", "タナカ1は同意した。", " "),
+    ] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let (session, id) = knowing(&vault, name, Category::Person, text);
+        let said = |cause| {
+            let remedy = written_out_remedy(vault.store(), &id);
+            let wording = word.into();
+            let expected = WrittenOutRemedy::EditText { wording, cause };
+            assert_eq!(remedy, Some(expected), "{text}");
+        };
+        if !space.is_empty() {
+            said(InTextCause::RunsOn);
+            let end = word.len() as u64;
+            let gap = TextRange { start: end, end };
+            session.type_text(gap, space.into()).unwrap();
+            session.add_candidates(Vec::new()).unwrap();
+            session.save_into_vault(vault.clone()).unwrap();
+        }
+        said(InTextCause::Other);
+        let place = at(text, word, 0);
+        session
+            .add_selection(place, Some(Category::Person))
+            .unwrap();
+        session.replace(place, Scope::All).unwrap();
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        assert_eq!(vault.readiness(id.clone()).unwrap(), Readiness::Ready);
+    }
+}
+
 /// Hide name takes the name selected, not the whole run of letters it stands
 /// in. One letter beside its own script, which no review would show again,
 /// is refused, never taken in silence.

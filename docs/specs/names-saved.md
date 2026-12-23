@@ -104,8 +104,8 @@ The types are in `crates/mdoc-pii/src/saved.rs`.
   on the desktop, close and reopen the document; on the iPhone, Review
   opens it again. Where no alias can stand (`**Dee of 12 Harbour
   Street**, Leeds`, a word in a footnote label), it says why and what to
-  change. A wording around the document's own Not a name or Keep, and a
-  lone word, name no step yet (#2017).
+  change; a lone word, to mark it by hand. One around the document's Not a
+  name or Keep has no step (#2017).
 - An Undo of a Replace leaves the mark: the occurrence is a proposal
   again. An Undo of a hand mark hands back the name the mark made: its
   wording is held taken back, nobody's, so the word is as it was, known

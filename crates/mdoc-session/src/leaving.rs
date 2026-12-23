@@ -34,8 +34,9 @@ pub enum WrittenOutRemedy {
 }
 
 /// The remedy for document `id`, refused as `Readiness::NamesNotReplaced`.
-/// `None` for a known wording around a word its Not a name or Keep excuses,
-/// and for a lone word of a known name: no step proposes those (#2017).
+/// `None` for a known wording around a word its Not a name or Keep excuses:
+/// no step proposes it, nor a lone word of a known name, which the user
+/// marks by hand (#2017).
 pub fn written_out_remedy(vault: &Vault, id: &str) -> Option<WrittenOutRemedy> {
     match vault.written_out(id).ok()?? {
         WrittenOut::PartlyHidden { wording, alias } => {
@@ -46,7 +47,11 @@ pub fn written_out_remedy(vault: &Vault, id: &str) -> Option<WrittenOutRemedy> {
         WrittenOut::InText { wording, cause } => {
             Some(WrittenOutRemedy::EditText { wording, cause })
         }
-        WrittenOut::AroundMark { .. } | WrittenOut::Word { .. } => None,
+        WrittenOut::Word { word } => Some(WrittenOutRemedy::EditText {
+            wording: word,
+            cause: InTextCause::Other,
+        }),
+        WrittenOut::AroundMark { .. } => None,
     }
 }
 

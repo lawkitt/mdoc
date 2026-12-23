@@ -1688,7 +1688,7 @@ pub fn written_out(text: &str, names: &RestoreMap, marks: &Marks<'_>) -> Option<
         return Some(WrittenOut::AroundMark { wording });
     }
     let range = &places.first()?.range;
-    if !as_written(range) {
+    if !as_written(range) || !fits(range) {
         return Some(in_text(range));
     }
     Some(WrittenOut::Word {

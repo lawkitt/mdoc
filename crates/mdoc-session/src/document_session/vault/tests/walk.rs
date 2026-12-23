@@ -134,7 +134,7 @@ const KNOWN_PANICS: [(&str, &str, u32); 0] = [];
 
 /// Sequences that still break a rule, each with it and its open issue. One
 /// the short run meets passes as the same steps alone, never by its rule.
-const KNOWN: [(&str, &str, u32); 15] = [
+const KNOWN: [(&str, &str, u32); 14] = [
     // One person's two wordings, and only one follows the rename.
     (
         "A: early-filed Ann Lee|Lee = Ann Lee wrote. Lee paid Bob. Ann Lee left. \
@@ -221,14 +221,6 @@ const KNOWN: [(&str, &str, u32); 15] = [
         "an alias restores its own words",
         2007,
     ),
-    // A lone word of a name another letter knows is counted, and no step
-    // proposes it.
-    (
-        "A: doc Mr Ann Lee met Bob. Lee paid. / B: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. \
-         / A: scan Ann|Mr Ann Lee|Mr Ann Lee / B: scan Lee|Lee / B: all / B: copy",
-        "a refusal names its remedy",
-        2017,
-    ),
     // A Not a name inside a known wording excuses only itself; no review
     // proposes the wording over it.
     (
@@ -248,7 +240,14 @@ const KNOWN: [(&str, &str, u32); 15] = [
 
 /// Sequences that broke a rule once, each with the issue that fixed it:
 /// each part plays its share, and each must break none now.
-const FIXED: [(&str, u32); 33] = [
+const FIXED: [(&str, u32); 34] = [
+    // A lone word of a name another letter knows is counted, and no step
+    // proposes it: the refusal says to mark it by hand.
+    (
+        "A: doc Mr Ann Lee met Bob. Lee paid. / B: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. \
+         / A: scan Ann|Mr Ann Lee|Mr Ann Lee / B: scan Lee|Lee / B: all / B: copy",
+        2017,
+    ),
     // Undo put a mark its step had lifted where the step's own edits had
     // moved it: the letter no longer opened, or the next read panicked.
     (
