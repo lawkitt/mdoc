@@ -2503,11 +2503,6 @@ impl Review {
                 people.is_target_besides(*identity, &original)
                     || shared && review.is_form_of_name(*identity, &original)
             };
-            // The table keeps the words a stranger's: here alone they are a
-            // name of their own.
-            let stranger = (self.own_identity(id)).is_some_and(|from| {
-                theirs(self, &from) && !people.is_target_besides(from, &original)
-            });
             let own = variant
                 .own
                 .or((variant.identity == variant.id).then_some(variant.id))
@@ -2541,9 +2536,8 @@ impl Review {
             // Words another name holds stay theirs in the table: this letter
             // alone reads them as the form of its own full name, and a move
             // admits nothing through that (#2006).
-            let apart = stranger
-                || (from.as_deref())
-                    .is_some_and(|from| self.words_held_apart(from, desired, &original));
+            let apart = (from.as_deref())
+                .is_some_and(|from| self.words_held_apart(from, desired, &original));
             if let Some(from) = from.as_deref().filter(|_| !apart) {
                 self.leave_wording(from, &original, step);
             }

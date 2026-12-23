@@ -931,6 +931,26 @@ fn a_shared_surname_the_user_joined_stays_joined_in_the_next_letter() {
     }
 }
 
+/// Maya was kept or taken off, and that name forgotten since: the mark knows
+/// no name, but the text still says Maya beside Daniel.
+#[test]
+fn a_mark_whose_name_was_forgotten_still_shares_the_surname() {
+    for mark in ["keep", "not"] {
+        for then in ["save", "reopen"] {
+            let mut letters = Letters::new();
+            letters.write("A", "Maya Bennett met Daniel Bennett. Bennett left.");
+            found(&letters, "A", &[("Maya Bennett", 0), ("Daniel Bennett", 0)]);
+            for step in [&format!("{mark} Maya Bennett"), "forget Maya Bennett", then] {
+                letters.play("A", step).unwrap();
+            }
+            found(&letters, "A", &[("Daniel Bennett", 0)]);
+            let (text, reply) = sent(&mut letters, "A");
+            let seen = format!("{mark}, {then}: {text} / {reply}");
+            assert!(reply.ends_with(". Bennett left."), "{seen}");
+        }
+    }
+}
+
 /// "M. Bennett" is Maya's by the user's word. It fits Mark Bennett too, but
 /// that makes them no one person: with him taken off, "Bennett" is neither's.
 #[test]
