@@ -78,19 +78,15 @@ impl Excerpt {
 
     pub(super) const MASK: &'static str = "•••";
 
-    fn spoken(value: &str) -> String {
-        value.replace(Self::MASK, t("Hidden name"))
-    }
-
     fn draw(self, color: Hsla) -> gpui::Div {
         // Keep the lead and match in one shaped run. Separate flex boxes
         // reserve space for the part of the lead that was clipped away.
         let table = !self.cell.is_empty();
         let limit = if table { 6 } else { 12 };
-        let lead = if let Some((cut, _)) = self.before.char_indices().rev().nth(limit) {
+        let lead = if let Some((cut, ch)) = self.before.char_indices().rev().nth(limit) {
             self.before[cut..]
                 .split_once(char::is_whitespace)
-                .map_or("", |(_, tail)| tail)
+                .map_or(&self.before[cut + ch.len_utf8()..], |(_, tail)| tail)
         } else {
             &self.before
         };
@@ -169,6 +165,16 @@ fn ring(content: f32, color: Hsla) -> gpui::Div {
 }
 
 impl DocumentView {
+    fn spoken(&self, value: &str) -> String {
+        if !self.pii.for_ai || !value.contains(Excerpt::MASK) {
+            return value.to_owned();
+        }
+        value
+            .replace(Excerpt::MASK, &format!("{} ", t("Hidden name")))
+            .trim_end()
+            .to_owned()
+    }
+
     pub(super) fn panel_row(
         &self,
         index: usize,
@@ -584,7 +590,7 @@ impl DocumentView {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let excerpt = self.readable_mention(&range, cx);
-        let word = Excerpt::spoken(&excerpt.text());
+        let word = self.spoken(&excerpt.text());
         let start = range.start;
         let tick_range = range.clone();
         base.aria_label(localized(
@@ -633,7 +639,7 @@ impl DocumentView {
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let excerpt = self.readable_mention(&range, cx);
-        let shown = Excerpt::spoken(&excerpt.text());
+        let shown = self.spoken(&excerpt.text());
         let start = range.start;
         base.aria_label(localized(
             "{word}: possible match, review on its card",
@@ -702,7 +708,7 @@ impl DocumentView {
                 .clone()
         };
         let excerpt = self.readable_mention(&range, cx);
-        let shown = Excerpt::spoken(&excerpt.text());
+        let shown = self.spoken(&excerpt.text());
         let palette = theme.pdf_style();
         let state = if applied {
             theme.applied()
@@ -732,7 +738,7 @@ impl DocumentView {
             self.tick_box(
                 SharedString::from(format!("mention-tick-{annotation}")),
                 {
-                    let word = Excerpt::spoken(&excerpt.word);
+                    let word = self.spoken(&excerpt.word);
                     localized("Replace {word}", &[("word", &word)], || {
                         text::replace_word(&word)
                     })

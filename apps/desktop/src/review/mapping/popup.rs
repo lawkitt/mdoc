@@ -1151,8 +1151,8 @@ impl DocumentView {
             self.keep_asking(ask.scope, window, cx);
         }
     }
-    /// Replace in the shown scope, kept places too: "All N places" counts
-    /// them, so none keeps its original in the AI copy (#1432 review).
+    /// Unlike renaming, Replace also proposes kept places again so none
+    /// keeps its original in the AI copy.
     pub(in crate::review) fn replace_in_scope(&mut self, cx: &mut Context<Self>) {
         let kept = self.scoped_kept(self.pii.mapping.scope);
         if !kept.is_empty() {
