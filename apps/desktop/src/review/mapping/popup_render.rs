@@ -1406,6 +1406,29 @@ impl DocumentView {
             });
         })
     }
+    /// Stage either category menu on its last choice for the short-window renders.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(crate) fn render_category_menu_end(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::FocusHandle {
+        let id = if self.pii.mapping.panel_menu.is_some() {
+            "panel-not-a-name"
+        } else {
+            self.pii.mapping.toggle_category_picker();
+            cx.notify();
+            "direct-not-a-name"
+        };
+        let focus = self.pii.popup_control_focus(id, cx);
+        window.focus(&focus, cx);
+        focus
+    }
+
     /// The open category menu's row for the current category, which takes
     /// focus when the menu opens.
     fn focus_category_menu(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1435,7 +1458,7 @@ impl DocumentView {
     }
     /// An action row in a menu that ticks a row elsewhere: blank where the
     /// tick goes, so every label starts on one line.
-    fn menu_action_row(
+    pub(super) fn menu_action_row(
         &self,
         id: impl Into<gpui::ElementId>,
         label: impl Into<SharedString>,
@@ -1524,6 +1547,13 @@ impl DocumentView {
             .text_color(self.theme.get().pdf_style().header_muted)
             .child(text)
     }
+    /// Keep the divider clear of the focus outline even in a capped menu.
+    pub(super) fn category_menu_divider(&self) -> gpui::Div {
+        crate::ui::menu_divider(self.theme.get())
+            .my(px(6.))
+            .flex_shrink_0()
+    }
+
     /// Category correction: each category with the alias choosing it gives,
     /// or none where the alias stays (#179); last, Not a name,
     /// alone for a kept mention.
@@ -1536,7 +1566,6 @@ impl DocumentView {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme.get().pdf_style();
         let back = self.pii.popup_control_focus("direct-category", cx);
         // Leave the dropdown gap and the window inset on both sides.
         let menu = self
@@ -1590,13 +1619,12 @@ impl DocumentView {
         )
         // Ownership opens in the menu's place.
         .when_some(owner, |v, owner| {
-            v.child(div().h(px(1.)).flex_shrink_0().my_1().bg(palette.border))
+            v.child(self.category_menu_divider())
                 .child(crate::ui::reveal_focus(
-                    self.menu_row(
+                    self.menu_action_row(
                         "direct-owner",
                         t(text::BELONGS_TO_MENU),
                         owner.unwrap_or_else(|| t(text::NOBODY_OWNER).into()),
-                        None,
                         enabled,
                         cx,
                     )
@@ -1615,22 +1643,15 @@ impl DocumentView {
         // No category at all: ends the menu. Undo takes it back, so it
         // isn't styled as destructive.
         .when(identity.is_some(), |v| {
-            v.child(div().h(px(1.)).flex_shrink_0().my_1().bg(palette.border))
+            v.child(self.category_menu_divider())
         })
         .child(crate::ui::reveal_focus(
-            self.menu_row(
-                "direct-not-a-name",
-                t(text::NOT_A_NAME),
-                "",
-                None,
-                enabled,
-                cx,
-            )
-            .aria_label(t(text::NOT_A_NAME))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.pii.mapping.close_pickers();
-                this.not_a_name(window, cx);
-            })),
+            self.menu_action_row("direct-not-a-name", t(text::NOT_A_NAME), "", enabled, cx)
+                .aria_label(t(text::NOT_A_NAME))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.pii.mapping.close_pickers();
+                    this.not_a_name(window, cx);
+                })),
             self.pii.popup_control_focus("direct-not-a-name", cx),
             scroll.clone(),
         ))

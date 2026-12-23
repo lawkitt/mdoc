@@ -357,17 +357,21 @@ pub fn reveal_focus_with_margin<E: ParentElement + Styled>(
             move |bounds, window, cx| {
                 let focused = focus.contains_focused(window, cx);
                 let viewport = scroll.bounds();
-                // A fixed-height list can stay put while its window shrinks.
-                // Remember only this scroll viewport while the row has focus.
                 let height = viewport.size.height;
                 let reveal = window.with_global_id(
                     gpui::ElementId::Name(format!("reveal-{focus:?}").into()),
                     |id, window| {
-                        window.with_element_state(id, |last: Option<gpui::Pixels>, _| {
-                            let last = last.unwrap_or_default();
-                            let active = focused && height > px(0.);
-                            let reveal = active && (last == px(0.) || height < last);
-                            (reveal, if active { height } else { px(0.) })
+                        window.with_element_state(id, |last: Option<(gpui::Pixels, bool)>, _| {
+                            if !focused || height <= px(0.) {
+                                return (false, (px(0.), false));
+                            }
+                            let (previous, was_visible) = last.unwrap_or_default();
+                            let reveal = previous == px(0.) || (height < previous && was_visible);
+                            let visible = bounds.top() >= viewport.top()
+                                && bounds.bottom() <= viewport.bottom();
+                            // The deferred offset takes effect on the next frame,
+                            // which may already be another step of a resize.
+                            (reveal, (height, visible || reveal))
                         })
                     },
                 );

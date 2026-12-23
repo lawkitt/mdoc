@@ -91,6 +91,7 @@ pub(super) fn scenes(
         })
     })?;
     d.capture("mention-popup")?;
+    card_category_menu(d, view)?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| v.close_pii_popup(&PiiClosePopup, window, cx))
     })?;
@@ -137,6 +138,35 @@ pub(super) fn scenes(
         })
     })?;
     Ok(())
+}
+
+/// The email card includes “Belongs to…” just above the last choice.
+fn card_category_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    let last = d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let review = v.pii.review();
+            let email = review
+                .variants()
+                .iter()
+                .find(|v| v.category == mdoc_pii::Category::Email)
+                .expect("fixture email");
+            let id = review.annotation_id(email.id, &email.mentions[0]).unwrap();
+            v.activate_annotation(id, window, cx);
+            v.render_category_menu_end(window, cx)
+        })
+    })?;
+    d.capture("card-category-menu")?;
+    // Each capture walks Tab through the menu.
+    d.change(|_, window, cx| window.focus(&last, cx))?;
+    short_category_menu(d, "card-category-menu-short")?;
+    d.key("escape")
+}
+
+fn short_category_menu(d: &mut Driver, name: &str) -> Result<()> {
+    d.settle()?;
+    d.resize(720., 306.)?;
+    d.capture_with(name, json!({"viewport": [720., 306.]}))?;
+    d.resize(WIDTH, HEIGHT)
 }
 
 /// "Replace · Person ▾" beside a selection, then its category menu open.
@@ -303,6 +333,8 @@ fn names_keys(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
         )
     })?;
     d.capture("names-category-menu")?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.render_category_menu_end(window, cx)))?;
+    short_category_menu(d, "names-category-menu-short")?;
     d.key("escape")?;
     d.settle()?;
     d.change(|_, window, cx| {

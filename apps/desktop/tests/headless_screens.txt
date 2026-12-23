@@ -11,10 +11,13 @@ review
 merge-hint
 source-place-list
 mention-popup
+card-category-menu
+card-category-menu-short
 selection-pill
 selection-category-menu
 copy-menu-replace
 names-category-menu
+names-category-menu-short
 names-keep-asks
 names-keys
 names-keys-place
