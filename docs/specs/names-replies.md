@@ -122,11 +122,10 @@ The types are `ExitRecord` and `HandedAlias` in
   included.
 - Promote to Document restores the reply as above, but only where the
   document's names could take it out again (`RestoreMap::finds`).
-  Elsewhere, as in `契約PERSON_1と`, the alias stays: no review would
-  propose the name there and no exit would count it. The document starts
-  with a record of whose each alias left is, where its table holds it.
-  Once a name is read right beside other letters (the open half of #2082),
-  promotion restores there too.
+  Elsewhere, as in `契約PERSON_1と`, the alias stays, since no review or
+  exit would see the name, and the document starts with a record of whose
+  it is. Once names are read beside other letters (#2082), promotion
+  restores there too.
 - Promoted into Unfiled,
   the new document's table starts with the names the reply's tokens
   restore, admitted with `admit` ([names-moves.md](names-moves.md)).
