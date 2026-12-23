@@ -1632,3 +1632,21 @@ fn a_question_is_of_the_text_as_it_stands() {
     letters.play("A", "undo").unwrap();
     stands(&letters, "THE-FIRST-CLAIMANT", "Robert Bennett");
 }
+
+/// A space of more than one byte beside a surname is no place to cut the
+/// text: it ended the app.
+#[test]
+fn a_surname_after_any_space_is_read() {
+    for text in [
+        "Maya Bennett came. Then Ms\u{a0}Bennett left.",
+        "Maya Bennett came. Then we met\u{a0}Bennett\u{a0}again.",
+        "Maya Bennett came.\u{3000}Bennett\u{2009}left.",
+    ] {
+        let session = session(text, "Letter");
+        propose(&session, &["Maya Bennett"]);
+        let view = session.review(ReviewAction::ReplaceAll).unwrap();
+        assert_eq!(view.phase, crate::DocumentPhase::Ready, "{}", view.text);
+        let hidden = text.replace("Maya Bennett", "PERSON_1");
+        assert_eq!(view.text, hidden.replace("Bennett", "PERSON_1"));
+    }
+}

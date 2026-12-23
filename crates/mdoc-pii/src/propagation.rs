@@ -2003,7 +2003,7 @@ fn name_around_in(
     // The word beside it alone is looked at: a paragraph, one line as read,
     // may hold thousands of these.
     let before = text[..at.start].trim_end_matches(blank);
-    let beside = before.rfind(char::is_whitespace).map_or(0, |i| i + 1);
+    let beside = before.trim_end_matches(|c: char| !c.is_whitespace()).len();
     let previous = (TOKEN.find_iter(&before[beside..]).last())
         .map(|t| beside + t.start()..beside + t.end())
         .filter(|word| word.end == before.len() && before.len() < at.start)
