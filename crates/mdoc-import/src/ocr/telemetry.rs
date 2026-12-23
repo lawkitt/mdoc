@@ -190,6 +190,9 @@ pub(super) mod check {
                 )
                 .envs(["HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA"].map(|v| (v, home.path())))
                 .env(ROOT, root)
+                // OCR's PDF reader wants a cache folder, which Windows does
+                // not find under the empty home; nothing is written there.
+                .env("PDF_INSPECTOR_MODEL_CACHE", root)
                 .envs(extra.iter().copied())
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
