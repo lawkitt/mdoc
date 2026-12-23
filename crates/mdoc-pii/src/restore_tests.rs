@@ -1345,3 +1345,28 @@ fn a_known_name_is_found_however_its_characters_are_written() {
         assert_eq!(map.unmarked_places(text, &[]).len(), found, "{text:?}");
     }
 }
+
+/// The clipboard never holds an alias a reply reads as another: a name right
+/// before a digit or letter stays as written, and the check refuses it.
+#[test]
+fn the_clipboard_writes_no_alias_that_runs_on() {
+    let name = crate::tests::view("ORG_1", Category::Organization, &["Elm Row LLP"]);
+    let map = RestoreMap::from_names(vec![name]);
+    for (text, hidden) in [
+        ("Elm *Row LLP*1 paid.", "Elm *Row LLP*1 paid."),
+        ("Elm *Row LLP*s paid.", "Elm *Row LLP*s paid."),
+        ("Elm *Row LLP* 1 paid.", "ORG_1 1 paid."),
+        ("Elm *Row LLP*¹ paid.", "ORG_1¹ paid."),
+    ] {
+        let (replaced, at) = map.pseudonymized(text);
+        assert_eq!(replaced, hidden);
+        let marks = Marks {
+            replaced: (at.iter())
+                .map(|(range, wording, _)| (range.clone(), wording.as_str()))
+                .collect(),
+            excused: Vec::new(),
+        };
+        let left = usize::from(text == hidden);
+        assert_eq!(unmarked(&replaced, &map, &marks), left, "{text:?}");
+    }
+}
