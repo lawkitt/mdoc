@@ -1,4 +1,4 @@
-//! Restore in place: the Share panel's "AI reply" box restores a
+//! Restore in place: the inspector's "AI reply" box restores a
 //! pasted reply at once, with Restore's matching rules, and the
 //! view switcher's read-only Reply segment shows the result, following the
 //! mapping live. A reply in the box is saved to the Vault once it settles

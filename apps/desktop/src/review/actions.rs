@@ -764,9 +764,9 @@ impl DocumentView {
         }
         if self.pii.reviewing && self.pii.review.remaining() > 0 {
             self.apply_replacements(cx);
-            // Inspector: next comes sharing.
+            // The inspector moves to Replies.
             if self.pii.review.remaining() == 0 && self.has_applied_aliases() {
-                // Share unmounts Review's fields. Neither current focus nor a
+                // Replies unmounts Review's fields. Neither current focus nor a
                 // closing popup's return target may stay on those controls.
                 let panel = &self.pii.mapping.focus;
                 if self

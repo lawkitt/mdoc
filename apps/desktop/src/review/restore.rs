@@ -120,8 +120,7 @@ impl DocumentView {
     }
     /// How many known names the text still holds as written, less its
     /// Not a name marks and, while Unfiled, its Keeps (#1429), as the Vault
-    /// excuses them: what the Share tab's step and status say before the
-    /// Vault's outbound check, which decides.
+    /// excuses them. Replies warns before the Vault's outbound check.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
         let review = &self.pii.review;
         let mut excused = review.not_a_name_ranges();
@@ -156,7 +155,7 @@ impl DocumentView {
             .map(|applied| applied.step.after.as_ref());
         mdoc_pii::handoff::for_ai(self.editor.read(cx).text(), aliases)
     }
-    /// Copy for AI (the Share tab, the menu, the shortcut): the window
+    /// Copy for AI (the header, the menu, the shortcut): the window
     /// checks the text as the shelf does, against the names its Project
     /// holds now, and copies only what the Vault's outbound check passes
     /// (#1091 Decision 19). Copy Markdown stays the deliberate raw copy.
@@ -198,9 +197,8 @@ impl DocumentView {
         (plans.is_ok_and(|plans| plans.is_empty()))
             .then_some(WrittenOutRemedy::EditText { wording, cause })
     }
-    /// The step Copy for AI would need first, as the Share tab's button
-    /// shows it before the click; `None` when it copies (the Vault's check
-    /// still decides) or can't run yet.
+    /// The step Copy for AI needs first. `None` when it copies (the Vault's
+    /// check still decides) or can't run yet.
     pub(crate) fn copy_step(&self, cx: &App) -> Option<Step> {
         if !self.can_copy_markdown()
             || self.lifecycle.source_only()

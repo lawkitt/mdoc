@@ -44,7 +44,7 @@ impl Render for DocumentView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The before/after view follows the applied replacements.
         self.refresh_compare(window, cx);
-        // The Share panel's reply box restores against the live mapping.
+        // The reply box restores against the live mapping.
         if self.inspector == Inspector::Share && self.replacements_open() {
             self.ensure_reply_box(window, cx);
             self.refresh_reply();

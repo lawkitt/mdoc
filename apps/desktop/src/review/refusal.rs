@@ -1,6 +1,6 @@
 //! Why Copy for AI or a shelf row refuses a document, and the one step that
-//! resolves it. GPUI-free, so the editor's notice and Share tab and the
-//! shelf's rows say the same; a selection's "Replace N and Copy" is to reuse
+//! resolves it. GPUI-free, so the editor's notice and the shelf's rows
+//! say the same. A selection's "Replace N and Copy" is to reuse
 //! [`Step::ReplaceAndCopy`].
 //!
 //! A step never hands text out by itself: "Replace N and copy" replaces the

@@ -81,6 +81,15 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         "copy-refused-find-names",
         Refusal::of(Readiness::NotReviewed, false, false),
     )?;
+    // A completed scan with nothing proposed has no names to replace.
+    d.change(|w, _, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.copy_refusal = None;
+            v.pii.add_scan(Default::default());
+            cx.notify();
+        })
+    })?;
+    d.capture("replies-no-matches")?;
     // Applied, refused by the Vault's check: "Review", or no step.
     document(d, true, true)?;
     refused(

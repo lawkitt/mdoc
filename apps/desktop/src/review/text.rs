@@ -405,9 +405,11 @@ pub(super) fn mapping_refused(error: mdoc_session::review::MappingError) -> Stri
 /// The Review tab's label: how many names still wait for a decision, none
 /// once every one is decided.
 pub(super) fn review_tab_label(pending: usize) -> String {
+    // The tab is a noun. The Review action remains a verb.
+    let tab = crate::i18n::translation(REVIEW_TAB).unwrap_or("Review");
     match pending {
-        0 => "Review".to_string(),
-        n => format!("Review · {n}"),
+        0 => tab.to_string(),
+        n => format!("{tab} · {n}"),
     }
 }
 
@@ -418,8 +420,8 @@ pub(super) fn open_project(name: impl Display) -> String {
 }
 pub(super) fn not_replaced(names: usize) -> String {
     match names {
-        1 => "1 name not replaced.".into(),
-        n => format!("{n} names not replaced."),
+        1 => "1 name is still written out in the document.".into(),
+        n => format!("{n} names are still written out in the document."),
     }
 }
 
@@ -461,8 +463,13 @@ pub(super) fn replaced_with(alias: impl Display) -> String {
 
 // ---- The AI reply ------------------------------------------------------------------------------
 
+pub(super) const UNCHECKED_DOCUMENT: &str = "This document hasn't been checked for other names.";
+pub(super) const FIND_NAMES_FIRST: &str =
+    "Start with Find names. Replace names with aliases to restore them in a reply.";
+pub(super) const CHOOSE_NAMES: &str =
+    "Choose which names to replace with aliases. Paste a reply to restore the names.";
 pub(super) const NO_REPLY_ALIASES: &str =
-    "No aliases have been applied. Replace names in Review to restore them in a reply.";
+    "There are no aliases to restore. Mark any missed names in the document.";
 pub(super) const AI_REPLY_HEADING: &str = "Paste AI reply";
 pub(super) const AI_REPLY: &str = "AI reply";
 pub(super) const NOTHING_CAN_BE_RESTORED: &str =

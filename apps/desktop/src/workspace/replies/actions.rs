@@ -754,7 +754,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Each live document's "Saved replies" in Share: its Project's while it
+    /// Each live document’s saved replies: its Project's while it
     /// is in one, its own while Unfiled, newest first.
     pub(in crate::workspace) fn refresh_saved_replies(&mut self, cx: &mut Context<Self>) {
         let Some(vault) = self.vault.vault().cloned() else {

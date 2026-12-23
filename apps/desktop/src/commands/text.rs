@@ -100,7 +100,6 @@ pub(crate) const PSEUDONYMIZED: &str = "For AI";
 pub(crate) const COMPARE_ORIGINAL: &str = "Compare Text and Original";
 pub(crate) const SIDE_BY_SIDE: &str = "Compare Text and For AI";
 pub(crate) const GO_TO_NAMES: &str = "Go to Review";
-pub(crate) const GO_TO_NAMES_MENU: &str = "Go to Review";
 pub(crate) const REPLIES: &str = "Replies";
 pub(crate) const NOTES: &str = "Notes";
 pub(crate) const OPEN_SOURCE_REPLY: &str = "Open the AI reply it came from";

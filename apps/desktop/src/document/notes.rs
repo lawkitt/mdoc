@@ -261,7 +261,7 @@ impl DocumentView {
                             .py_1()
                             .rounded(px(crate::ui::tokens::RADIUS_ROW))
                             // The shared editor paints its placeholder at half opacity.
-                            .when(self.notes.text.is_empty(), |v| {
+                            .when(editor.read(cx).text().is_empty(), |v| {
                                 v.child(
                                     div()
                                         .absolute()
@@ -303,7 +303,6 @@ impl DocumentView {
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
             .w(self.replacements_panel_width(window))
             .child(self.inspector_tabs(cx))
-            .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
             .child(
                 div()
                     .id("notes-body")

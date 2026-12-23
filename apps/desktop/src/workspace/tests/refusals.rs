@@ -477,6 +477,12 @@ fn a_mark_by_hand_alone_is_not_reviewed(cx: &mut TestAppContext) {
     view.update(cx, |view, _| view.pii.set_reviewing(true));
     mark_by_hand(&view, cx, "Anna Petrova");
     cx.dispatch_action(crate::review::PiiConfirm);
+    view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
+    draw(cx);
+    assert!(
+        cx.debug_bounds("replies-unchecked").is_some(),
+        "Replies must warn before a copy is attempted"
+    );
     let (_, refused, copied) = leaves(&view, cx);
     assert!(refused.is_some());
     assert_eq!(copied, "before");
@@ -489,6 +495,10 @@ fn a_mark_by_hand_alone_is_not_reviewed(cx: &mut TestAppContext) {
     // A scan that finds no other name.
     view.update(cx, |view, cx| view.scan_finding(Vec::new(), cx));
     cx.run_until_parked();
+    view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("share-reply-box").is_some());
+    assert!(cx.debug_bounds("replies-unchecked").is_none());
     let (_, refused, copied) = leaves(&view, cx);
     assert_eq!(refused, None);
     assert!(

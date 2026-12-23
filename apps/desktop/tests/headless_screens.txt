@@ -72,7 +72,11 @@ inspector-review-large-ja
 replies-large-narrow
 replies-saved
 replies-saved-ru
+replies-saved-large-ru
 replies-no-aliases
+replies-no-matches
+replies-unchecked
+replies-unchecked-large-ru
 inspector-review
 document-notes-empty
 document-notes

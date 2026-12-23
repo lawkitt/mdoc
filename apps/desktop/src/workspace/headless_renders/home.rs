@@ -287,6 +287,12 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.capture("replies-saved")?;
     super::languages::select(d, "ru")?;
     d.capture("replies-saved-ru")?;
+    use mdoc_store::settings::InterfaceSize;
+    crate::ui::tokens::set_interface_size(InterfaceSize::Large);
+    d.resize(720., 480.)?;
+    d.capture_with("replies-saved-large-ru", json!({"viewport":[720.,480.]}))?;
+    crate::ui::tokens::set_interface_size(InterfaceSize::Default);
+    d.resize(super::WIDTH, super::HEIGHT)?;
     super::languages::select(d, "en")?;
     d.change(|w, window, cx| {
         w.active_view()

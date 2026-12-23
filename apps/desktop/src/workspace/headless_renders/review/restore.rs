@@ -191,8 +191,6 @@ pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> 
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
-            // The finds stand for a scan's (#1821).
-            v.pii.add_scan(Default::default());
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.inspector = crate::document::Inspector::Share;
             window.focus(&v.replacements_focus(), cx);
@@ -207,6 +205,33 @@ pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> 
             "{text}"
         );
         assert_eq!(view.names_not_replaced(cx), 1, "{text}");
+    })?;
+    // Replacements without a scan, as with a name marked by hand.
+    let view = d.change(|w, _, _| w.active_view().unwrap())?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
+    d.capture("replies-unchecked")?;
+    super::undo_to(d, &view, history)?;
+    use crate::workspace::headless_renders::{HEIGHT, WIDTH, languages};
+    use mdoc_store::settings::InterfaceSize;
+    crate::ui::tokens::set_interface_size(InterfaceSize::Large);
+    languages::select(d, "ru")?;
+    d.resize(720., 480.)?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.show_replies(window, cx)))?;
+    d.capture_with(
+        "replies-unchecked-large-ru",
+        json!({"viewport":[720., 480.]}),
+    )?;
+    super::undo_to(d, &view, history)?;
+    crate::ui::tokens::set_interface_size(InterfaceSize::Default);
+    languages::select(d, "en")?;
+    d.resize(WIDTH, HEIGHT)?;
+    // A completed scan clears just the unchecked warning.
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.pii.add_scan(Default::default());
+            window.focus(&v.replacements_focus(), cx);
+            cx.notify();
+        })
     })?;
     d.capture("share-leftover")
 }

@@ -30,11 +30,6 @@ impl DocumentView {
                 }))
         };
 
-        let review = if pending == 0 {
-            t("Review").to_string()
-        } else {
-            counted("Review · {n}", pending, review_tab_label)
-        };
         ui::text_tabs("inspector-tabs", text::INSPECTOR, theme)
             .flex_shrink_0()
             .flex_wrap()
@@ -42,8 +37,12 @@ impl DocumentView {
             .gap_y_1()
             .mx_3()
             .mt_2()
-            .mb_1()
-            .child(tab("inspector-review", review, Inspector::Review))
+            .when(self.inspector == Inspector::Review, |row| row.mb_2())
+            .child(tab(
+                "inspector-review",
+                review_tab_label(pending),
+                Inspector::Review,
+            ))
             .child(tab(
                 "inspector-share",
                 t("Replies").into(),
@@ -82,14 +81,7 @@ impl DocumentView {
 
     pub(super) fn share_panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme.get();
-        let p = theme.pdf_style();
-        let aliases = self.has_applied_aliases();
-        let eligible = aliases || self.reply.exists();
-        let left = if aliases && self.pii.review.remaining() == 0 {
-            self.names_not_replaced(cx)
-        } else {
-            0
-        };
+        let eligible = self.has_applied_aliases() || self.reply.exists();
         let link = self.project.link().cloned();
         ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
@@ -109,7 +101,6 @@ impl DocumentView {
             .text_size(tokens::text(tokens::TEXT_BODY))
             .w(self.replacements_panel_width(window))
             .child(self.inspector_tabs(cx))
-            .child(div().h(px(1.)).flex_shrink_0().bg(p.border))
             .child(
                 div()
                     .id("share-body")
@@ -122,15 +113,8 @@ impl DocumentView {
                     .flex()
                     .flex_col()
                     .gap_3()
+                    .children(self.reply_guidance(eligible, cx))
                     .when(eligible, |v| v.children(self.reply_section(window, cx)))
-                    .when(!eligible, |v| {
-                        v.child(
-                            div()
-                                .flex_shrink_0()
-                                .text_color(p.header_muted)
-                                .child(t(text::NO_REPLY_ALIASES)),
-                        )
-                    })
                     .when(!self.saved_replies.is_empty(), |v| {
                         v.child(self.saved_answers(cx))
                     })
@@ -156,26 +140,81 @@ impl DocumentView {
                                 .items_center()
                                 .gap_2()
                                 .child(style::project_icon(theme))
-                                .child(div().flex_1().truncate().child(link.name.clone()))
+                                .px_0()
+                                .child(div().flex_1().min_w_0().child(phrase(
+                                    "Replies are saved in “{name}”",
+                                    &[("name", &link.name)],
+                                )))
                                 .flex_shrink_0(),
-                        )
-                    })
-                    // Preserve the warning about known names still written out.
-                    .when(left > 0, |v| {
-                        v.child(
-                            div()
-                                .flex_shrink_0()
-                                .text_size(tokens::text(tokens::TEXT_SMALL))
-                                .text_color(p.header_muted)
-                                .child(counted(
-                                    "{n} names not replaced.",
-                                    left,
-                                    text::not_replaced,
-                                )),
                         )
                     }),
             )
             .into_any_element()
+    }
+
+    /// A due whole-document scan may never run without a model. Only a
+    /// completed search can clear this warning, even after replacements.
+    fn reply_guidance(&self, eligible: bool, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let review = &self.pii.review;
+        let pending = review.remaining() > 0;
+        let applied = !review.applied().is_empty();
+        let scanned = self.names_searched();
+        let unchecked = applied && !scanned;
+        let left = if applied && !pending {
+            self.names_not_replaced(cx)
+        } else {
+            0
+        };
+        if eligible && !unchecked && left == 0 {
+            return None;
+        }
+        let theme = self.theme.get();
+        let empty = if pending {
+            text::CHOOSE_NAMES
+        } else if !scanned {
+            text::FIND_NAMES_FIRST
+        } else {
+            text::NO_REPLY_ALIASES
+        };
+        Some(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap_1()
+                .text_color(theme.pdf_style().header_muted)
+                .when(unchecked, |v| {
+                    v.child(
+                        div()
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "replies-unchecked".into())
+                            })
+                            .child(t(text::UNCHECKED_DOCUMENT)),
+                    )
+                })
+                .when(left > 0, |v| {
+                    v.child(counted(
+                        "{n} names are still written out in the document.",
+                        left,
+                        text::not_replaced,
+                    ))
+                })
+                .when(!eligible, |v| v.child(t(empty)))
+                .when(left > 0 || pending || !scanned, |v| {
+                    v.child(
+                        ui::link_button(
+                            "replies-review",
+                            t(crate::commands::table::GO_TO_NAMES.label),
+                            theme,
+                            true,
+                        )
+                        .px_0()
+                        .map(|control| self.share_control(control, true, cx))
+                        .on_click(cx.listener(|this, _, window, cx| this.go_to_names(window, cx))),
+                    )
+                }),
+        )
     }
 
     fn saved_answers(&self, cx: &mut Context<Self>) -> gpui::Div {
@@ -204,7 +243,7 @@ impl DocumentView {
                     .flex_col()
                     .items_start()
                     .py_1()
-                    .px_1()
+                    .px_0()
                     .child(div().w_full().truncate().child(row.title.clone()))
                     .child(
                         div()
@@ -271,22 +310,36 @@ impl DocumentView {
                     .text_size(tokens::text(tokens::TEXT_BODY))
                     .cursor_text()
                     .on_click(cx.listener(|this, _, window, cx| this.focus_reply_box(window, cx)))
+                    .relative()
+                    .when(editor.read(cx).text().is_empty(), |v| {
+                        v.child(
+                            div()
+                                .absolute()
+                                .top_2()
+                                .left_3()
+                                .right_3()
+                                .text_color(p.header_muted)
+                                .child(t(text::PASTE_THE_AIS_REPLY)),
+                        )
+                    })
                     .child(editor),
-            )
-            .when(!exists, |v| {
-                v.child(muted(t(text::PASTE_THE_AIS_ANSWER).into()))
-            });
+            );
         Some(
             div()
                 .flex_shrink_0()
                 .flex()
                 .flex_col()
                 .gap_2()
+                // Reveal the field without pushing document warnings out
+                // of short windows just to show the hint below it.
                 .child(ui::reveal_focus(
                     input,
                     focus,
                     self.pii.mapping.share_scroll.clone(),
                 ))
+                .when(!exists, |v| {
+                    v.child(muted(t(text::PASTE_THE_AIS_ANSWER).into()))
+                })
                 .when(exists, |v| {
                     v.child(
                         div()
@@ -383,6 +436,7 @@ impl DocumentView {
                                         theme,
                                         true,
                                     )
+                                    .px_2()
                                     .map(|control| self.share_control(control, true, cx))
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "share-next-unrecognised".into())

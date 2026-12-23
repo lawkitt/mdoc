@@ -88,7 +88,8 @@ renders show the screens. Terms are in
 ## Replies
 
 - Replies shows saved answers and, with applied aliases or a draft,
-  the reply box first.
+  the reply box first. Warnings about unscanned documents and names
+  still written out link to Review.
 - The box and Paste AI Reply save settled replies as "Reply to <document
   title>". Editing replaces the reply, clearing keeps it. Reopening starts
   with an empty box.

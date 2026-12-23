@@ -228,13 +228,13 @@ pub(crate) struct DocumentView {
     pub(crate) copied_reply: bool,
     /// The tab's AI reply and its restoration.
     pub(crate) reply: review::ReplyBox,
-    /// The Share panel's reply box, made when Share first draws.
+    /// The reply box, made when Replies first draws.
     pub(crate) reply_box: Option<(Entity<EditorState>, Subscription)>,
     /// The reply box's scroll, which keeps its caret in view.
     pub(crate) reply_scroll: gpui::ScrollHandle,
     /// Saves the box's reply once it settles.
     pub(crate) reply_save: Option<gpui::Task<()>>,
-    /// The saved replies Share lists: the Project's, or this document's own
+    /// Saved answers in Replies: the Project's, or this document's own
     /// while Unfiled; the workspace keeps them current.
     pub(crate) saved_replies: Vec<review::SavedReplyRow>,
     /// The Project this tab's mapping belongs to.

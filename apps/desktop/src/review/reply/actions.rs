@@ -3,12 +3,12 @@
 //! settles.
 use super::{ReplyEffect, reply_marks};
 use crate::document::DocumentView;
-use crate::review::{compare::CompareMode, restore::UNRESOLVED_ID, text};
+use crate::review::{compare::CompareMode, restore::UNRESOLVED_ID};
 use gpui::{Context, Entity, Focusable, Window, prelude::*};
 
 impl DocumentView {
     /// The box is an editor so a reply keeps its lines; it is made when the
-    /// Share tab first draws. It is plain text, so a paste is kept exactly
+    /// Replies tab first draws. It is plain text, so a paste is kept exactly
     /// as the AI wrote it: no Markdown paste or Enter rules. The caret stays
     /// in view in its scrolling box.
     pub(crate) fn ensure_reply_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -18,13 +18,12 @@ impl DocumentView {
         let text = self.reply.text().to_owned();
         let scroll = self.reply_scroll.clone();
         let editor = cx.new(|cx| {
-            let mut editor = crate::document::new_editor(window, cx)
-                .with_placeholder_fn(|| crate::i18n::t(text::PASTE_THE_AIS_REPLY));
+            let mut editor = crate::document::new_editor(window, cx);
             editor.set_plain_text(true);
             editor.set_autoscroll(scroll);
             editor.set_text(text, cx);
             // Unlike the document editor, this field participates in the
-            // Share panel's Tab order. Clones share the focus metadata.
+            // Replies tab's focus order. Clones share the focus metadata.
             editor.focus_handle(cx).tab_index(0).tab_stop(true);
             editor
         });
