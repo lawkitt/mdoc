@@ -10,7 +10,7 @@ use crate::records::{ExitRecord, NameToken};
 use mdoc_pii::{
     Category,
     names::{NameId, NameView},
-    restore::{Spelling, alias_key, parse_alias, read_spellings},
+    restore::{Spelling, after_run, alias_key, before_run, parse_alias, read_spellings},
 };
 use std::{ops::Range, sync::Arc};
 
@@ -114,12 +114,12 @@ pub fn kept(stored: &str, tokens: &[NameToken], text: &str) -> Vec<Read> {
         .filter_map(|token| {
             let range = token.start..token.end;
             let before = (range.end <= prefix)
-                .then(|| text[range.end..].trim_start_matches('_'))
+                .then(|| after_run(&text[range.end..]))
                 .filter(|rest| text.len() - rest.len() < prefix || !word(rest.chars().next()))
                 .map(|_| range.clone());
             let start = stored.len() - suffix;
             let after = (range.start >= start)
-                .then(|| text[..shift(range.start)].trim_end_matches('_'))
+                .then(|| before_run(&text[..shift(range.start)]))
                 .filter(|rest| rest.len() > shift(start) || !word(rest.chars().next_back()))
                 .map(|_| shift(range.start)..shift(range.end));
             Some((before.or(after)?, token.name.clone()))

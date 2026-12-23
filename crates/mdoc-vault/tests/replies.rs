@@ -712,6 +712,7 @@ fn an_alias_beside_underscores_restores() {
         ("_BUYER_ agreed.", "_Wen Bo_ agreed."),
         ("_the BUYER_ agreed.", "_the Wen Bo_ agreed."),
         ("___BUYER_2___ and _BUYER_", "___Ana Cruz___ and _Wen Bo_"),
+        (r"\_BUYER\_ agreed.", r"\_Wen Bo\_ agreed."),
     ] {
         assert_eq!(read(reply), expected);
     }
@@ -725,6 +726,10 @@ fn an_alias_beside_underscores_restores() {
         "é_BUYER",
         "_BUYER_x_",
         "_BUYER__2_",
+        r"CO\_BUYER",
+        r"**OLD\_\_BUYER**",
+        r"BUYER\_2",
+        r"PERSON_1\_x",
     ] {
         assert_eq!(read(word), word);
     }
@@ -751,6 +756,8 @@ fn an_edit_across_underscores_reads_the_longer_alias() {
         ("Ask __BUYER__.", "Ask __BUYER__X.", "Ask __Ivo Lund."),
         ("Ask _BUYER_", "Ask _BUYER_x", "Ask _BUYER_x"),
         ("_BUYER_ paid.", "x_BUYER_ paid.", "x_BUYER_ paid."),
+        (r"\_BUYER paid.", r"OLD\_BUYER paid.", r"OLD\_BUYER paid."),
+        (r"Ask BUYER\_.", r"Ask BUYER\_2.", r"Ask BUYER\_2."),
     ] {
         let saved = vault.save_shared_reply(&from, "Reply".into(), None, was.into());
         let id = saved.unwrap().id;

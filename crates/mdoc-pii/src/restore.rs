@@ -1413,12 +1413,26 @@ fn offsets(wording: &str, original: &str) -> Vec<usize> {
     at
 }
 
+/// `text` before the run of `_` at its end, each written `_` or, escaped,
+/// `\_`: `CO` of `CO\_`.
+pub fn before_run(mut text: &str) -> &str {
+    while let Some(rest) = text.strip_suffix('_') {
+        text = rest.strip_suffix('\\').unwrap_or(rest);
+    }
+    text
+}
+/// `text` after the run of `_` at its start, as [`before_run`].
+pub fn after_run(mut text: &str) -> &str {
+    while let Some(rest) = text.strip_prefix("\\_").or(text.strip_prefix('_')) {
+        text = rest;
+    }
+    text
+}
 /// A run of `_` beside an alias is a mark of italics, or decoration, and
 /// joins it to a word only where a letter or digit of any script stands on
 /// its other side (#2119): `_PERSON_1_` holds the alias, `PERSON_1_x` none.
 fn word_start(text: &str, at: usize) -> bool {
-    let before = text[..at].trim_end_matches('_');
-    !before
+    !before_run(&text[..at])
         .chars()
         .next_back()
         .is_some_and(char::is_alphanumeric)
@@ -1438,7 +1452,7 @@ fn zone_surname(text: &str, range: &Range<usize>) -> bool {
 /// on as an inflection (`PERSON_1у`). Latin letters continue the word, and
 /// any letter does over a run of `_` ([`word_start`]).
 fn word_end(text: &str, at: usize) -> bool {
-    let after = text[at..].trim_start_matches('_');
+    let after = after_run(&text[at..]);
     let glued = after.len() == text.len() - at;
     (after.chars().next()).is_none_or(|c| !c.is_alphanumeric() || glued && is_cyrillic(c))
 }
