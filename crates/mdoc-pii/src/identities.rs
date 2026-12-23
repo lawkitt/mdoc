@@ -1537,15 +1537,18 @@ impl Review {
             .chain(self.identities.ids())
             .find(|id| self.identity(*id).is_some_and(|i| i.key == key))
     }
-    /// Whether `alias` stands in the text as a whole word.
+    /// Whether `alias` stands in the text where a reply could read it: as a
+    /// whole word, beside a hyphen (`BUYER-led`), or beside a run of `_` that
+    /// joins it to no word (`_BUYER_`).
     fn in_text(&self, alias: &str) -> bool {
         self.source.match_indices(alias).any(|(start, _)| {
-            let token = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-            !self.source[..start].chars().next_back().is_some_and(token)
-                && !self.source[start + alias.len()..]
-                    .chars()
-                    .next()
-                    .is_some_and(token)
+            let token = |c: char| c.is_ascii_alphanumeric();
+            let (before, after) = (
+                self.source[..start].trim_end_matches('_'),
+                self.source[start + alias.len()..].trim_start_matches('_'),
+            );
+            !before.chars().next_back().is_some_and(token)
+                && !after.chars().next().is_some_and(token)
         })
     }
     /// The alias choosing `category` for `identity` gives (#179). `whole`:

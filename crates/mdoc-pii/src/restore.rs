@@ -1413,11 +1413,34 @@ fn offsets(wording: &str, original: &str) -> Vec<usize> {
     at
 }
 
-fn word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+/// `text` before the run of `_` at its end, each with the backslashes that
+/// escape it: `CO` of `CO\_`, and of `CO\\\_`, an escape escaped again.
+pub fn before_run(mut text: &str) -> &str {
+    while let Some(rest) = text.strip_suffix('_') {
+        text = rest.trim_end_matches('\\');
+    }
+    text
 }
+/// `text` after the run of `_` at its start, as [`before_run`].
+pub fn after_run(mut text: &str) -> &str {
+    while let Some(rest) = text.trim_start_matches('\\').strip_prefix('_') {
+        text = rest;
+    }
+    text
+}
+/// A run of `_` beside an alias is a mark of italics, or decoration, and
+/// joins it to a word only where a letter or digit of any script stands on
+/// its other side (#2119): `_PERSON_1_` holds the alias, `PERSON_1_x` none.
 fn word_start(text: &str, at: usize) -> bool {
-    !text[..at].chars().next_back().is_some_and(word_char)
+    !before_run(&text[..at])
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
+}
+/// Whether the alias written at `range` stands there as one, no part of a
+/// longer word.
+pub fn alias_stands(text: &str, range: &Range<usize>) -> bool {
+    word_start(text, range.start) && word_end(text, range.end)
 }
 /// Whether `range` is a token glued to a machine-readable zone's document
 /// head, as a surname's alias stands there, a filler after it
@@ -1426,12 +1449,12 @@ fn zone_surname(text: &str, range: &Range<usize>) -> bool {
     crate::mrz::filler_at(text, range.end) && crate::mrz::head_before(text, range.start)
 }
 /// A token ends at a non-word character, or where Cyrillic letters are glued
-/// on as an inflection (`PERSON_1у`). Latin letters continue the word.
+/// on as an inflection (`PERSON_1у`). Latin letters continue the word, and
+/// any letter does over a run of `_` ([`word_start`]).
 fn word_end(text: &str, at: usize) -> bool {
-    text[at..]
-        .chars()
-        .next()
-        .is_none_or(|c| !word_char(c) || is_cyrillic(c))
+    let after = after_run(&text[at..]);
+    let glued = after.len() == text.len() - at;
+    (after.chars().next()).is_none_or(|c| !c.is_alphanumeric() || glued && is_cyrillic(c))
 }
 /// Whether an alias right before `c` would read as another or as none: a
 /// Latin letter, or a digit of any script, which an AI may write as ASCII.

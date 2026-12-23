@@ -32,6 +32,18 @@ The text is kept as received, never restored.
   `CLIENT-led` carried for two people) is no one too.
 - A looser spelling of a generated alias (`date-1` for `DATE_1`) is that
   alias.
+- A run of `_` beside an alias joins it to a word only where a letter or
+  digit of any script stands on its other side (#2119): `_PERSON_1_` and
+  `_BUYER_` are read, `PERSON_1_x`, `MAX_BUYER` and, escaped, `MAX\_BUYER`
+  are not. A rename's check of the text asks this too. `_PERSON_1は_` is not
+  read yet (#2082).
+- Its limits: a document's own `_PERSON_1_` or form blank `Person 1____`,
+  where mdoc gave PERSON_1 to someone before this rule, now restores them.
+  Replies saved before it keep what they read until edited. A connector's
+  part cut at a `\_`, or in a run of over 100 `_`, may show an alias. A name
+  only before an escaped `_` and a word (an imported bold
+  `Ann Lee_contract.docx`) stays an alias in answers to a hand copy or a
+  connector's read, and Copy for AI omits its aliases note.
 - A token names its own name, never the name it shows as: links are
   followed when it restores. A record keeps the other live names its
   alias's name was one with (`with`): text sent while X was merged into Y
@@ -110,8 +122,9 @@ The types are `ExitRecord` and `HandedAlias` in
   document has left that Project, the box's next edit saves a new reply.
 - A binding belongs to its place in the text (decision 9.5):
   `ReplyChange::Edit` keeps the binding of each token in the unchanged
-  start and end, and a new token reads by its votes; `Replaced`, a paste
-  over the whole reply, keeps none. The box says which.
+  start and end, unless the edit runs into it, over a run of `_` too; a new
+  token reads by its votes; `Replaced`, a paste over the whole reply, keeps
+  none. The box says which.
 - Nothing else changes a reply's `markdown` or its tokens' ids, a move
   included.
 - Promote to Document restores the reply as above; promoted into Unfiled,

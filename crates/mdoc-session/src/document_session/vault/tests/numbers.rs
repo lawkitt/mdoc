@@ -33,6 +33,33 @@ fn an_alias_written_in_the_letter_names_nobody() {
     }
 }
 
+/// #2119: nor is one the letter writes in italics with `_`, nor may a name
+/// be renamed to a word it writes so. A name in such italics is replaced
+/// there, and a reply gives it back.
+#[test]
+fn an_alias_in_italics_is_read_as_one() {
+    let text = "_PERSON_1_ and __BUYER__ are blanks, _SELLER_-led. _Ann Lee_ signed.";
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (letter, saved) = saved(&vault, None, text, &["Ann Lee"], "Letter");
+    let rename = |alias: &str| ReviewAction::Rename {
+        mention: letter.snapshot().unwrap().mentions[0].id,
+        scope: Scope::All,
+        alias: alias.into(),
+    };
+    letter.review(rename("BUYER")).unwrap_err();
+    letter.review(rename("SELLER")).unwrap_err();
+    let sent = letter.snapshot().unwrap().text;
+    assert_eq!(sent, text.replace("Ann Lee", "PERSON_2"));
+    letter.record_copy(vault.clone(), sent.clone()).unwrap();
+    let from = SharedFrom::Document {
+        id: saved.id.clone(),
+    };
+    assert_eq!(vault.restore_text(from, sent).unwrap().text, text);
+    // A name of her own that only looks like the letter's word.
+    letter.review(rename("BUY")).unwrap();
+}
+
 /// A letter begun before the Vault opens counts from 1, so its first person
 /// has the alias of someone in the Vault. Filed beside them, it takes another
 /// (names-commit.md, Before the Vault), and a reply to the copy made before
