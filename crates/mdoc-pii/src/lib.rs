@@ -576,7 +576,7 @@ impl Review {
             .collect()
     }
     /// Whether every mention of `variant` is taken off as Not a name: its
-    /// wording names nothing any more.
+    /// wording names nothing any more. One in doubt says nobody's name.
     pub(crate) fn silenced(&self, variant: &Variant) -> bool {
         let wording = variant.original.as_ref();
         let excluded = |silent: bool| {
@@ -587,11 +587,19 @@ impl Review {
         };
         excluded(true)
             && !excluded(false)
-            && !self.candidates().iter().any(|c| c.variant == variant.id)
             && !self
                 .applied()
                 .iter()
                 .any(|a| a.step.original_shared().as_ref() == wording)
+            && {
+                let mut left = (self.candidates().iter())
+                    .filter(|c| c.variant == variant.id)
+                    .peekable();
+                left.peek().is_none() || {
+                    let asked = self.uncertain_mentions();
+                    left.all(|c| asked.iter().any(|m| m.range == c.range))
+                }
+            }
     }
     pub fn applied_occurrence(&self, id: u64) -> Option<&Applied> {
         self.tracking.get(id)
@@ -2078,8 +2086,31 @@ impl Review {
                 continue;
             };
             self.set_kept(variant, false);
+            // One its wording gives the same name needs no pin, as one put
+            // back to its original: a pin says the user chose it, and a
+            // surname in doubt would count as answered (#2083).
+            let same = |id: u64| {
+                self.own_identity(variant) == Some(id)
+                    && self.variant_identity(variant) == Some(self.shown_as(id))
+            };
+            if mention.identity.is_some_and(same) {
+                self.tracking.take_back_pin(&mention.range);
+            }
         }
         self.refresh(source);
+        // Nor does a surname in doubt, whoever its wording names now that
+        // another question was answered: no one said whose it is.
+        let asked = self.uncertain_without(&ranges);
+        let asked: Vec<_> = (asked.into_iter().map(|m| m.range))
+            .filter(|r| ranges.contains(&(r.start, r.end)))
+            .filter(|r| self.tracking.assignment(r).is_some())
+            .collect();
+        if !asked.is_empty() {
+            for range in &asked {
+                self.tracking.take_back_pin(range);
+            }
+            self.refresh(source);
+        }
         mentions.len()
     }
 

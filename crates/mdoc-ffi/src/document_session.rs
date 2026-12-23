@@ -8,10 +8,10 @@ use crate::{
 };
 use mdoc_session::DocumentSession as CoreDocumentSession;
 pub use mdoc_session::{
-    Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, FixWordsDraft, HandCopy,
-    HandOff, HistoryStep, IdentityRow, ImportOptions, JobStage, LinkHint, Mention, MentionState,
-    ProposedName, ReviewAction, ReviewSnapshot, SavedVaultChange, SavedVaultDocument, Scope,
-    SelectionCheck, SelectionReplaced, SessionInfo, StepKind, Thermal, Typed, WordsTarget,
+    Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, Doubt, FixWordsDraft,
+    HandCopy, HandOff, HistoryStep, IdentityRow, ImportOptions, JobStage, LinkHint, Mention,
+    MentionState, ProposedName, ReviewAction, ReviewSnapshot, SavedVaultChange, SavedVaultDocument,
+    Scope, SelectionCheck, SelectionReplaced, SessionInfo, StepKind, Thermal, Typed, WordsTarget,
     WrittenOutRemedy,
 };
 use std::sync::Arc;
@@ -119,6 +119,12 @@ pub enum ReviewAction {
     },
     NewAlias {
         mention: u64,
+    },
+    /// The answer to `Mention::doubt`: its full name is the known person's
+    /// (`same`), or a person's of its own.
+    AnswerDoubt {
+        mention: u64,
+        same: bool,
     },
     SetOwner {
         identity: String,
@@ -353,6 +359,22 @@ pub enum MentionState {
     Kept,
 }
 
+/// A mention that may be a known person or someone else ("Bennett" in
+/// "Daniel Bennett" beside Maya Bennett): the question the user answers
+/// (`ReviewAction::AnswerDoubt`). Until then no action on all of the known
+/// person's mentions decides it.
+#[uniffi::remote(Record)]
+pub struct Doubt {
+    /// The other full name it stands in: "Daniel Bennett".
+    pub name: String,
+    /// The known person's name: "Maya Bennett".
+    pub known: String,
+    /// Whether Same person gives the whole name the known one's alias. With
+    /// no one left to join, it gets an alias of its own, as Different
+    /// person does.
+    pub joins: bool,
+}
+
 /// One mention in the text, in source order.
 #[uniffi::remote(Record)]
 pub struct Mention {
@@ -369,6 +391,9 @@ pub struct Mention {
     /// Stays the same while the mention does, across Replace, Keep, edits
     /// elsewhere, Undo and Redo; transitions by id take it.
     pub id: u64,
+    #[uniffi(default = None)]
+    /// Its question, while it is proposed and in doubt.
+    pub doubt: Option<Doubt>,
 }
 
 /// Where a document's review stands, as lists and the review bar show it.
@@ -403,9 +428,16 @@ pub struct IdentityRow {
     /// Proposed while any mention is; kept when every mention is kept;
     /// replaced otherwise.
     pub state: MentionState,
-    /// What the identity list counts: `mentions`, or every mention of it in
-    /// the text when more (kept ones included).
+    /// What the identity list counts, and All reaches: every mention of it
+    /// in the text (kept ones included) but those in doubt.
     pub mention_count: u64,
+    #[uniffi(default = 0)]
+    /// Its proposed mentions in doubt (`Mention::doubt`).
+    pub doubts: u64,
+    #[uniffi(default = true)]
+    /// Whether another name may be joined to it: not while only questions
+    /// are left of it. Same as and a merge into it are refused then.
+    pub joinable: bool,
 }
 
 /// One row of the category menu: choosing `category` gives `alias`, or

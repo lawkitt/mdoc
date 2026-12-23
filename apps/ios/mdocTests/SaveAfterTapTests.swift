@@ -243,6 +243,35 @@ final class SaveAfterTapTests: XCTestCase {
         XCTAssertNil(session.snapshot().projectID)
     }
 
+    /// Deleted with its Project before the next try, beside a document with
+    /// typing not saved yet: neither comes back by a later save, and
+    /// nothing of them is left (#2041).
+    func testDeletingAProjectLeavesNothingUnsavedBehind() throws {
+        let session = try importedUnsaved()
+        library.typingPause = .seconds(60)
+        let app = Fixture.app(seeded)
+        app.open(seeded.letter)
+        let letter = try seeded.session(seeded.letter)
+        _ = try letter.type(SourceRange(start: 0, end: 0), "Typed. ")
+        try makeDocumentsWritable()
+        for project in [seeded.harbour, seeded.ellison] {
+            app.askToDeleteProject(project)
+            app.answerDeleteProject(.deleteDocuments)
+            XCTAssertNil(app.library.project(project))
+            XCTAssertNil(app.navigator.presentation)
+        }
+        try? session.saveChanges()
+        try? letter.saveChanges()
+        app.saveChanges()
+        XCTAssertEqual(try library.saveDeferred(), [])
+        XCTAssertEqual(library.vault.documents().map(\.id), [], "nothing saved again")
+        XCTAssertEqual(PendingImports(storage: seeded.storage).all().map(\.id), [])
+        let relaunched = try RealCore.make(
+            storage: seeded.storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
+        XCTAssertTrue(relaunched.library.snapshot().documents.isEmpty)
+        XCTAssertTrue(relaunched.library.snapshot().projects.isEmpty)
+    }
+
     /// Its Project unreadable at the first try, and joined at the next: the
     /// open document shows the alias the Project knows the person by.
     func testALateJoinShowsOnTheOpenDocument() throws {

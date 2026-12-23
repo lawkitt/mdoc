@@ -33,7 +33,8 @@ enum Presentation: Identifiable {
     /// New Project: its name.
     case newProject
     /// Delete Project…: what becomes of its documents (#1091 Decision 9).
-    case deleteProject(ProjectID)
+    /// `again`: it held something else than its question named (#2041).
+    case deleteProject(ProjectID, asked: ProjectContents, round: Int)
     /// An import of a file already in mdoc: Open Existing or Import Again
     /// (#1091 Decision 7).
     case repeatedImport(RepeatedImport)
@@ -64,7 +65,7 @@ enum Presentation: Identifiable {
         case .renameDocument(let id): "rename-\(id.rawValue)"
         case .renameProject(let id): "rename-project-\(id.rawValue)"
         case .newProject: "new-project"
-        case .deleteProject(let id): "delete-project-\(id.rawValue)"
+        case .deleteProject(let id, _, let round): "delete-project-\(id.rawValue)-\(round)"
         case .repeatedImport(let repeated): "repeated-import-\(repeated.id)"
         case .moveToNewProject(let id): "new-project-\(id.rawValue)"
         case .chooseProject(let id): "choose-project-\(id.rawValue)"

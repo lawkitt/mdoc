@@ -371,6 +371,19 @@ impl Letters {
                 mention: mention(name)?.id,
                 scope,
             }),
+            "org" | "org-one" => act(ReviewAction::SetCategory {
+                mention: mention(name)?.id,
+                scope,
+                category: Category::Organization,
+            }),
+            "answer-same" | "answer-other" => {
+                let asked = mention(name)?;
+                asked.doubt.ok_or(Undone::Missing)?;
+                act(ReviewAction::AnswerDoubt {
+                    mention: asked.id,
+                    same: verb == "answer-same",
+                })
+            }
             "fix" => {
                 if name.split('#').next() == Some(other) {
                     return Err(Undone::Missing);

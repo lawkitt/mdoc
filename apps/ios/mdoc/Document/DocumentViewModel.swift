@@ -26,6 +26,9 @@ final class DocumentViewModel {
         /// Another document's job holds the one slot.
         case waiting
         case replaceAll(Int)
+        /// Only names in doubt are left, so many: their questions come
+        /// before anything is replaced or leaves.
+        case review(Int)
         case handOff
     }
 
@@ -251,7 +254,7 @@ final class DocumentViewModel {
         case .unscanned where !findsNames:
             // Nothing to find here: marking by selection, then the hand-off.
             // A Project's names can still come in as proposals on import.
-            return snapshot.pendingCount > 0 ? .replaceAll(snapshot.pendingCount) : .handOff
+            return snapshot.pendingCount > 0 ? decideAll : .handOff
         case nil where jobs.current != nil, .unscanned where jobs.current != nil:
             return .waiting
         case nil where importNotFinished:
@@ -261,10 +264,15 @@ final class DocumentViewModel {
         case .unscanned:
             return .findNames
         case .reviewing:
-            return .replaceAll(snapshot.pendingCount)
+            return decideAll
         case .ready:
             return .handOff
         }
+    }
+
+    private var decideAll: PrimaryAction {
+        let left = snapshot.replaceableCount
+        return left == 0 && snapshot.doubts > 0 ? .review(snapshot.doubts) : .replaceAll(left)
     }
 
     // MARK: Jobs
@@ -514,14 +522,14 @@ final class DocumentViewModel {
 
     func replaceAllPending() {
         guard !reviewWaitsForJob() else { return }
-        let count = snapshot.pendingCount
+        let count = snapshot.replaceableCount
         let wasReviewing = isReviewing
         let replaced = perform { try session.replaceAllPending() }
         // One tap changed them all: says so, with Undo (ADR 0098).
         if replaced && count > 0 {
             if wasReviewing { endReview() }
             toast = ToastMessage(
-                text: String(localized: "\(count) replaced"),
+                text: String(localized: "\(count) replaced") + doubtsLeft(),
                 actionTitle: String(localized: "Undo"), action: { [weak self] in self?.undoTapped() })
         }
     }

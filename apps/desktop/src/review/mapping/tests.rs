@@ -1239,3 +1239,63 @@ fn a_rename_field_left_as_it_was_renames_nothing(cx: &mut gpui::TestAppContext) 
         assert_eq!(app.pii.review.identity(maya).unwrap().alias, "CLIENT");
     });
 }
+
+/// #2083 on the desktop: Category or Not a name for all of Maya Bennett,
+/// before Apply or after it, leaves the question about "Daniel Bennett" open
+/// and his name as written. Either answer then takes all of it.
+#[gpui::test]
+fn an_action_on_all_of_a_person_never_takes_a_possible_match(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
+    let cases = [true, false].into_iter().flat_map(|category| {
+        [true, false]
+            .into_iter()
+            .flat_map(move |applied| [true, false].map(|same| (category, applied, same)))
+    });
+    for (category, applied, same) in cases {
+        let case = format!("category: {category}, applied: {applied}, same: {same}");
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update_in(cx, |app, window, cx| {
+            app.editor.update(cx, |e, cx| e.set_text(source, cx));
+            app.pii.reviewing = true;
+            (app.pii).add_scan(mdoc_store::settings::PiiConfig::default());
+            (app.pii.review)
+                .add_manual(source, 0.."Maya Bennett".len(), Category::Person)
+                .unwrap();
+            app.review_changed(cx);
+            if applied {
+                app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+            }
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |app, window, cx| {
+            let maya = app.pii.review.uncertain_mentions()[0].identity;
+            if category {
+                app.change_mapping(MappingAction::Category(maya, Category::Organization), cx);
+            } else {
+                app.not_a_name_identity(maya, cx);
+            }
+            app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |app, window, cx| {
+            assert!(
+                app.editor.read(cx).text().contains("Daniel Bennett,"),
+                "{case}"
+            );
+            let doubt = app.pii.review.uncertain_mentions().remove(0);
+            let drawn = app.editor.read(cx).revision();
+            app.settle_uncertain(doubt, same, drawn, window, cx);
+            app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |app, cx| {
+            let expected = match (category, same) {
+                (true, true) => "ORG_1 signed. Ms ORG_1 agreed. Her husband, ORG_1, objected.",
+                (true, false) => "ORG_1 signed. Ms ORG_1 agreed. Her husband, PERSON_2, objected.",
+                // No one is left to be the same as.
+                _ => "Maya Bennett signed. Ms Bennett agreed. Her husband, PERSON_2, objected.",
+            };
+            assert_eq!(app.editor.read(cx).text(), expected, "{case}");
+        });
+    }
+}

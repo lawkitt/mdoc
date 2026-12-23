@@ -9,6 +9,7 @@ use super::{Document, DocumentSession, no_document, review::Scope, span};
 use crate::{
     CoreError, ReviewError,
     document_session::{Category, DocumentPhase, ReviewSnapshot},
+    review::{ONLY_ASKED, only_asked},
     text::TextRange,
 };
 
@@ -72,6 +73,12 @@ pub enum ReviewAction {
     },
     NewAlias {
         mention: u64,
+    },
+    /// The answer to `Mention::doubt`: its full name is the known person's
+    /// (`same`), or a person's of its own.
+    AnswerDoubt {
+        mention: u64,
+        same: bool,
     },
     SetOwner {
         identity: String,
@@ -299,6 +306,10 @@ impl Document {
         if let Some(identity) =
             (self.review.identity_with_alias(alias)).filter(|other| Some(*other) != own)
         {
+            // Same as is no way to a name only a question is left of.
+            if only_asked(&self.review.review, &self.review.text).contains(&identity) {
+                return Err(CoreError::review(ONLY_ASKED).into());
+            }
             let alias = alias.to_owned();
             let identity = self.review.name_ids().id(identity);
             return Err(ReviewError::AliasTaken { alias, identity });
@@ -430,6 +441,10 @@ impl Document {
             A::NewAlias { mention } => {
                 let range = self.mention(mention)?;
                 self.review.new_alias(range)?;
+            }
+            A::AnswerDoubt { mention, same } => {
+                let range = self.mention(mention)?;
+                self.review.answer_doubt(range, same)?;
             }
             A::SetOwner { identity, owner } => {
                 let identity = self.identity(&identity)?;

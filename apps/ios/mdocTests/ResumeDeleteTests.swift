@@ -21,13 +21,39 @@ final class ResumeDeleteTests: XCTestCase {
     }
 
     /// A scanned page waiting for OCR, imported but not read.
-    private func pendingScan(_ core: Core) throws -> (any mdoc.DocumentSession, URL) {
+    private func pendingScan(_ core: Core, into project: ProjectID? = nil) throws -> (any mdoc.DocumentSession, URL) {
         let folder = storage.url(.intake).appendingPathComponent("scan", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let page = folder.appendingPathComponent("page-1.jpg")
         try UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).jpegData(withCompressionQuality: 0.9) { _ in }.write(to: page)
-        let session = try core.library.importDocument(.scan([page]), title: "Scan", into: nil)
+        let session = try core.library.importDocument(.scan([page]), title: "Scan", into: project)
         return (session, folder.appendingPathComponent("Scan.jpg"))
+    }
+
+    /// The folder of the pages the core kept for `source`, with one page.
+    private func keptPages(of source: URL) throws -> URL {
+        let digest = SHA256.hash(data: try Data(contentsOf: source)).map { String(format: "%02x", $0) }.joined()
+        let kept = storage.url(.ocr).appendingPathComponent("\(digest)-0123456789abcdef", isDirectory: true)
+        try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: kept.appendingPathComponent("1.json"))
+        return kept
+    }
+
+    /// Delete Project refused, for a reply came after it was asked, keeps
+    /// the pages an import in it has finished (#2041); deleted, they go.
+    func testARefusedProjectDeleteKeepsFinishedOCRPages() throws {
+        let core = try core()
+        let project = try core.library.createProject(named: "Lease")
+        let (session, source) = try pendingScan(core, into: project.id)
+        let kept = try keptPages(of: source)
+        let asked = ProjectContents(documents: [session.id], replies: core.library.ownReplies(of: project.id))
+        _ = try XCTUnwrap(core.library as? RealLibrary).vault.saveReply(
+            sharedFrom: .project(id: project.id.rawValue), title: "Reply", sourceApp: nil, markdown: "Noted.")
+        XCTAssertFalse(try core.library.deleteProject(project.id, documents: .deleteDocuments, asked: asked))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
+
+        try core.library.deleteProject(project.id, documents: .deleteDocuments)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path))
     }
 
     func testDroppingAnImportDiscardsItsKeptOCRPages() throws {
@@ -35,13 +61,10 @@ final class ResumeDeleteTests: XCTestCase {
         // mdoc stopped meanwhile: the next launch knows the scan's file.
         let core = try core()
         // Pages the core kept for this file, and for another one.
-        let digest = SHA256.hash(data: try Data(contentsOf: source)).map { String(format: "%02x", $0) }.joined()
-        let kept = storage.url(.ocr).appendingPathComponent("\(digest)-0123456789abcdef", isDirectory: true)
+        let kept = try keptPages(of: source)
         let other = storage.url(.ocr).appendingPathComponent("\(String(repeating: "0", count: 64))-0123456789abcdef", isDirectory: true)
-        for folder in [kept, other] {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Data("{}".utf8).write(to: folder.appendingPathComponent("1.json"))
-        }
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: other.appendingPathComponent("1.json"))
 
         try core.library.deleteDocument(session.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path))

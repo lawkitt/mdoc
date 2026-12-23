@@ -8241,6 +8241,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "उसकी सेव की गई समीक्षा नहीं खुली और केवल उसी में दर्ज है कि उसके छद्मनाम किसके लिए हैं",
             "저장된 검토가 열리지 않았으며 별칭이 무엇을 나타내는지 기록된 곳은 그뿐입니다",
         ],
+        "Only a possible match is left of this name. Decide that first." => &[
+            "От этого имени осталось только возможное совпадение. Сначала решите, кто это.",
+            "De este nombre solo queda una posible coincidencia. Decídela primero.",
+            "Deste nome só resta uma possível correspondência. Decida-a primeiro.",
+            "Il ne reste de ce nom qu’une correspondance possible. Tranchez-la d’abord.",
+            "Von diesem Namen ist nur ein möglicher Treffer übrig. Entscheiden Sie zuerst darüber.",
+            "此姓名只剩一处可能的匹配。请先对其做出决定。",
+            "この名前には一致候補しか残っていません。先にそちらを判断してください。",
+            "इस नाम का केवल एक संभावित मिलान बचा है। पहले उसका निर्णय लें।",
+            "이 이름에는 일치 가능 항목만 남아 있습니다. 먼저 그것을 결정하세요.",
+        ],
         "This place changed. Open it again to decide." => &[
             "Это место изменилось. Откройте его снова, чтобы принять решение.",
             "Este lugar cambió. Ábrelo de nuevo para decidir.",

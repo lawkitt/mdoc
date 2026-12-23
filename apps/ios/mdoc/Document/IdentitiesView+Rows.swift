@@ -6,13 +6,15 @@ import SwiftUI
 extension IdentitiesView {
     /// VoiceOver's action that flips a name: Keep all for a replaced one,
     /// or Not a name where no Keep is offered (#1914), else Replace all.
-    static func flip(_ identity: Identity, keeps: Bool) -> LocalizedStringKey {
+    static func flip(_ identity: Identity, keeps: Bool, asks: Bool) -> LocalizedStringKey {
+        if asks { return "Review possible match" }
         guard identity.state == .replaced else { return "Replace all" }
         return keeps ? "Keep all" : "Not a name"
     }
 
     func row(_ identity: Identity) -> some View {
         let selected = selection.contains(identity.id)
+        let asks = model.snapshot.onlyDoubtful(identity)
         let line = rowLine(identity, selected: selected)
             .padding(.vertical, Space.xxs)
             .contentShape(Rectangle())
@@ -28,11 +30,16 @@ extension IdentitiesView {
             .accessibilityLabel(Text(Self.spoken(identity)))
             .accessibilityAddTraits(selecting ? (selected ? [.isSelected, .isButton] : .isButton) : .isButton)
             .accessibilityHint(Text(selecting ? "Selects it." : "Opens it in the review bar."))
-            .accessibilityAction(named: Text(Self.flip(identity, keeps: model.offersKeep))) {
+            .accessibilityAction(named: Text(Self.flip(identity, keeps: model.offersKeep, asks: asks))) {
                 if identity.state == .replaced && !model.offersKeep {
                     model.notAName(identities: [identity.id])
                 } else {
-                    deciding([identity.id]) { model.toggle(identity) }
+                    toggle(identity)
+                }
+            }
+            .accessibilityActions {
+                if identity.doubts > 0 && !asks {
+                    Button("Review possible match") { openDoubt(identity) }
                 }
             }
             .accessibilityAction(named: Text("Review this identity")) { onFocus(.identity(identity.id)) }
@@ -152,11 +159,22 @@ extension IdentitiesView {
                 .overlay(alignment: .leading) {
                     if let dropHint { DropHintLabel(text: dropHint) }
                 }
+                // Left out of every action on the whole name until answered.
+                if identity.doubts > 0 {
+                    Button { openDoubt(identity) } label: {
+                        Chip(Text(Self.possibleMatches(identity.doubts)), systemImage: "questionmark.circle", tint: Palette.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(selecting)
+                    // One line in the drawer: larger, it lost its end.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .accessibilityIdentifier("identity-doubt")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !selecting {
                 Button {
-                    deciding([identity.id]) { model.toggle(identity) }
+                    toggle(identity)
                 } label: {
                     StateButtonLabel(state: identity.state, tint: identity.category.color)
                         .id(identity.state)
@@ -164,9 +182,26 @@ extension IdentitiesView {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(ReviewDetails.stateName(identity.state)))
-                .accessibilityHint(Text(identity.state == .replaced ? "Keeps every mention." : "Replaces every mention."))
+                .accessibilityHint(Text(model.snapshot.onlyDoubtful(identity) ? "Opens its question."
+                    : identity.state == .replaced ? "Keeps every mention." : "Replaces every mention."))
                 .accessibilityIdentifier("identity-state")
             }
         }
     }
+
+    static func possibleMatches(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 possible match") : String(localized: "\(count) possible matches")
+    }
+
+    /// The state mark: with only a question left it opens that, over the
+    /// text; else the row's mark turns.
+    private func toggle(_ identity: Identity) {
+        if model.snapshot.onlyDoubtful(identity) {
+            openDoubt(identity)
+        } else {
+            deciding([identity.id]) { model.toggle(identity) }
+        }
+    }
+
+    private func openDoubt(_ identity: Identity) { onOpenDoubt(identity.id) }
 }

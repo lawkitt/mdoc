@@ -76,6 +76,10 @@ struct ActionBar: View {
                 .accessibilityLabel(Text("Replace all \(count) proposals"))
                 .accessibilityHint(Text("Each gets its alias. You can still keep any of them."))
             }
+        case .review(let count):
+            primary(LocalizedStringKey(Self.review(count)), systemImage: "person.fill.questionmark") {
+                model.openDoubt()
+            }
         case .handOff:
             if let refusal = model.handOffRefusal {
                 refused(refusal)
@@ -281,6 +285,11 @@ struct ActionBar: View {
         }
         .primaryAction()
         .accessibilityIdentifier("primary-action")
+    }
+
+    /// Names whose question is all that is left, in the desktop's words.
+    static func review(_ names: Int) -> String {
+        names == 1 ? String(localized: "Review 1 name") : String(localized: "Review \(names) names")
     }
 
     static func progressLabel(_ kind: JobKind, _ progress: JobUpdate?) -> String {

@@ -40,7 +40,7 @@ pub use scanning::Thermal;
 pub(crate) use scanning::{PhoneScan, check_free_memory};
 pub use selection::{SelectionCheck, SelectionReplaced};
 pub use snapshot::{
-    Category, CategoryChoice, DocumentPhase, HistoryStep, IdentityRow, LinkHint, Mention,
+    Category, CategoryChoice, DocumentPhase, Doubt, HistoryStep, IdentityRow, LinkHint, Mention,
     MentionState, ReviewSnapshot,
 };
 use std::{

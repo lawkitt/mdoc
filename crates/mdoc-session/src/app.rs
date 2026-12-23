@@ -18,14 +18,6 @@ impl App {
         self == Self::Desktop
     }
 
-    /// Line 6, Keep, Not a name, Category or Rename for all of a name, with
-    /// a lone mention that may be another person's. Desktop: that mention is
-    /// left out, and waits for its own answer. Phone: it goes with the rest
-    /// (#2043).
-    pub(crate) fn leaves_a_doubtful_mention_out(self) -> bool {
-        self == Self::Desktop
-    }
-
     /// Lines 9 and 10, a mark on a selection. Desktop: refused when it cuts
     /// a word or part of a proposal, or covers a replaced name. Phone: its
     /// ends go to whole words where that leaves a name to hide; otherwise it
