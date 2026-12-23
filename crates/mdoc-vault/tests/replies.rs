@@ -1214,6 +1214,8 @@ fn a_word_like_an_alias_beside_another_script_restores_no_one() {
         "第2Person 1は",
         "第2BUYERは",
         "PERSON_1_値",
+        "Person 1²",
+        "BUYER²",
         "PERSON_12は",
         "Date 1月5日",
         "date 1日",
@@ -1234,6 +1236,32 @@ fn a_numbered_alias_right_after_a_digit_restores() {
     for written in ["第3PERSON_1は", "１PERSON_1 agreed.", "¹PERSON_1 agreed."] {
         let (restored, _) = vault.restore_text(&letter, written).unwrap();
         assert_eq!(restored.text, written.replace("PERSON_1", "Anna Petrova"));
+    }
+}
+
+/// A raised digit right after a numbered alias marks a note and is no part
+/// of its number: `PERSON_1²` and `PERSON_12` are two people, whichever the
+/// copy carried (#2082).
+#[test]
+fn a_numbered_alias_ends_before_a_note_mark() {
+    let people = [
+        person("PERSON_1", &["Anna Petrova"]),
+        person("PERSON_12", &["Boris Ivanov"]),
+    ];
+    let reply = "PERSON_1², PERSON_12, PERSON_1¹² and PERSON_12¹.";
+    let (anna, boris) = ("Anna Petrova", "Boris Ivanov");
+    for (sent, one, twelve) in [
+        ("PERSON_1² signed.", anna, "PERSON_12"),
+        ("PERSON_12 signed.", "PERSON_1", boris),
+        ("PERSON_1² met PERSON_12.", anna, boris),
+    ] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let project = new_project(&vault, "Sale", &people).id;
+        let letter = SharedFrom::Document(handed(&vault, &project, sent));
+        let restored = vault.restore_text(&letter, reply).unwrap().0.text;
+        let expected = format!("{one}², {twelve}, {one}¹² and {twelve}¹.");
+        assert_eq!(restored, expected, "{sent}");
     }
 }
 

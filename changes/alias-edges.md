@@ -2,6 +2,8 @@
   alias right beside letters of these scripts, as in `PERSON_1は`, now
   restores, also when the document is in English. An alias your document
   writes that way itself is no longer given to someone else (part of #2082).
+- **A name right after a number, or with a footnote mark, comes back too:** the
+  aliases in `第3PERSON_1` and `PERSON_1²` now restore (#2082).
 - **Known names are found right beside Japanese, Chinese, Korean and Thai
   letters.** `田中太郎は契約した。` is now held back until you replace the name or
   mark it Not a name; before, a name mdoc knew could leave there. A name of one

@@ -452,7 +452,7 @@ impl RestoreMap {
             for (start, _) in text.match_indices(alias.as_str()) {
                 let range = start..start + alias.len();
                 if alias_stands(text, &range)
-                    || (zone_surname(text, &range) && alias_end(text, range.end))
+                    || (zone_surname(text, &range) && alias_end(text, range.end, false))
                     || crate::mrz::number_at(text, &range)
                 {
                     tokens.push(Token {
@@ -1471,16 +1471,18 @@ fn joins_custom(c: char) -> bool {
         SCRIPTS.get_or_init(|| regex::Regex::new(r"[\p{Cyrillic}\p{Greek}]").expect("two scripts"));
     !c.is_ascii() && c.is_alphabetic() && scripts.is_match(c.encode_utf8(&mut [0; 4]))
 }
-/// Whether an alias may end at `at`.
-fn alias_end(text: &str, at: usize) -> bool {
-    !text[at..].chars().next().is_some_and(continues_alias)
+/// Whether an alias may end at `at`: one mdoc numbered before a raised digit
+/// too, a note's mark and no part of its number ("PERSON_1²", #2082).
+fn alias_end(text: &str, at: usize, numbered: bool) -> bool {
+    !(text[at..].chars().next())
+        .is_some_and(|c| continues_alias(c) && !(numbered && view::note_marker(c)))
 }
 /// Whether the alias written at `range` stands there as one, no part of a
 /// longer word.
 pub fn alias_stands(text: &str, range: &Range<usize>) -> bool {
     let numbered = parse_alias(&text[range.clone()]).is_some();
     alias_start(text, range.start, numbered)
-        && alias_end(text, range.end)
+        && alias_end(text, range.end, numbered)
         && (numbered || !before(text, range.start).is_some_and(joins_custom))
 }
 /// Whether `range` is a token glued to a machine-readable zone's document
@@ -1778,7 +1780,7 @@ fn generated_tokens<'w>(
             let end = digits_start + digits;
             if digits == 0
                 || digits > 9
-                || !alias_end(text, end)
+                || !alias_end(text, end, true)
                 || (glued || !strict && !stands_apart(text, &(at..end)))
                     && !zone_surname(text, &(at..end))
             {

@@ -123,6 +123,7 @@ fn a_restored_name_no_review_would_find_stays_its_alias() {
         ("田中太郎", "PERSON_1は同意した。"),
         ("Петров", "PERSON_1は同意した。"),
         ("田中太郎", "第3PERSON_1は同意した。"),
+        ("Петров", "PERSON_1² agreed."),
     ];
     let rows = (left.iter().map(|row| (row, false))).chain(restored.iter().map(|r| (r, true)));
     for ((name, reply), back) in rows {

@@ -160,3 +160,19 @@ fn a_name_right_after_a_digit_comes_back() {
     let left = session.snapshot().unwrap().text;
     assert_eq!(left, "第3PERSON_1 met PERSON_2.");
 }
+
+/// Hidden before a note mark, a name comes back in the answer.
+#[test]
+fn a_name_with_a_note_mark_comes_back() {
+    for (name, text) in [
+        ("Tanaka", "Tanaka¹ agreed."),
+        ("田中太郎", "田中太郎²は同意した。"),
+    ] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let (_, id) = knowing(&vault, name, Category::Person, text);
+        let left = text.replace(name, "PERSON_1");
+        assert!(sent(&vault, &id).ends_with(&left), "{text}");
+        assert_eq!(answered(&vault, &id, &left), text);
+    }
+}
