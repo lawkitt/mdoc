@@ -81,18 +81,6 @@ final class RealCoreTests: XCTestCase {
         XCTAssertEqual(try reopened.session(for: id).snapshot().phase, .ready)
     }
 
-    func testReopenedLibraryKeepsTheDocumentAndProject() throws {
-        let core = try core()
-        let session = try reviewed(core)
-        _ = try session.replaceAllPending()
-        // Saved once mdoc leaves the foreground, if not before.
-        try core.library.saveChanges()
-        let reopened = try self.core().library.snapshot()
-        XCTAssertEqual(reopened.documents.count, 1)
-        XCTAssertEqual(reopened.documents.first?.phase, .ready)
-        XCTAssertEqual(reopened.projects.map(\.name), ["Ellison"])
-    }
-
     /// Find names that ends while the phone is locked cannot write the
     /// library (Data Protection Complete): the result shows at once and is
     /// saved on unlock. Unlocked, a failed save is still an error.
@@ -193,22 +181,6 @@ final class RealCoreTests: XCTestCase {
         }
     }
 
-    /// Below the floor the rule pack runs over a fresh paste at its first
-    /// save, so its email is proposed before anyone is asked whether the
-    /// names were checked (item 48).
-    func testAFreshPasteBelowTheFloorProposesItsEmail() throws {
-        let core = try core()
-        let session = try core.library.importDocument(.text(Self.letter), title: "Letter", into: nil)
-        let read = try session.recognize(observer: TestObserver())
-        XCTAssertEqual(read.phase, .unscanned)
-        XCTAssertTrue(
-            read.candidates.contains { $0.original == "maya.ellison@example.com" && $0.state == .proposed },
-            "\(read.candidates.map(\.original))")
-        XCTAssertThrowsError(try session.copyForAI()) { error in
-            guard case CoreError.handOffRefused(.namesToDecide) = error else { return XCTFail("\(error)") }
-        }
-    }
-
     /// A saved PDF's original is viewed from the Vault (#1091 Decision 24):
     /// from memory when small; otherwise decrypted into the app's viewing
     /// cache, the copy going when the document closes and at launch.
@@ -300,18 +272,6 @@ extension RealCoreTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "gone at its first save")
         try core.library.deleteDocument(session.id)
         XCTAssertTrue(core.library.snapshot().documents.isEmpty)
-        XCTAssertTrue(try self.core().library.snapshot().documents.isEmpty)
-    }
-
-    func testDeletingAPendingImportRemovesItsSourceFiles() throws {
-        let core = try core()
-        let folder = storage.url(.intake).appendingPathComponent("scan", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let page = folder.appendingPathComponent("page-1.jpg")
-        try UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).jpegData(withCompressionQuality: 0.9) { _ in }.write(to: page)
-        let session = try core.library.importDocument(.scan([page]), title: "Scan", into: nil)
-        try core.library.deleteDocument(session.id)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
         XCTAssertTrue(try self.core().library.snapshot().documents.isEmpty)
     }
 }

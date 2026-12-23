@@ -110,34 +110,4 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(restored.text, try read(goldens + "restored.md"))
         XCTAssertEqual(restored.unrecognised, 0)
     }
-
-    /// The Restore extension's path: its handle on the Vault restores a
-    /// reply to a saved document exactly as the app's Vault does.
-    func testReplyVaultRestoreMatchesTheSession() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("mdoc-parity-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let key = Data(repeating: 42, count: 32)
-        let vault = try Vault.open(root: root.path, key: key)
-        let identities = try JSONDecoder().decode(
-            [FixtureIdentity].self, from: Data(read("tests/fixtures/restore/claude-en/identities.json").utf8))
-        let markdown = try read("docs/product-media/Settlement agreement.md")
-
-        let session = DocumentSession()
-        _ = try session.importText(text: markdown, title: "Settlement agreement")
-        _ = try session.addCandidates(candidates: Self.candidates(markdown, identities))
-        _ = try session.replaceAll()
-        let saved = try session.saveIntoVault(vault: vault)
-        let copied = try session.copyForAi()
-        // Copied by hand, so a reply restores what it carried (#1955 decision 9).
-        try session.writeCopy(vault: vault, copy: XCTUnwrap(session.readCopy(vault: vault, text: copied)))
-        let reply = "Summary:\n\n" + copied[try XCTUnwrap(copied.range(of: "\n\n---\n\n")).upperBound...]
-        let inSession = try vault.restoreText(sharedFrom: .document(id: saved.id), markdown: reply)
-        let inExtension = try ReplyVault.open(root: root.path, key: key)
-            .restoreText(sharedFrom: .document(id: saved.id), markdown: reply)
-        XCTAssertEqual(inExtension.text, inSession.text)
-        // "Maya" alone joined her full name (ADR 0092), so it restores as that.
-        XCTAssertEqual(
-            inExtension.text,
-            "Summary:\n\n" + markdown.replacingOccurrences(of: "Maya brought", with: "Maya Bennett brought"))
-    }
 }

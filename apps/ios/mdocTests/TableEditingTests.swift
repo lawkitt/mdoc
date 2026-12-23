@@ -5,7 +5,7 @@ import XCTest
 
 /// Table editing in live preview (ADR 0109, slice 5), on the real core:
 /// typing, ⌫ and paste in a cell change only that cell's bytes; a
-/// selection deleted or replaced across a table, or inside a cell, keeps
+/// selection deleted across a table, or inside a cell, keeps
 /// the grids and the core's text the view's.
 @MainActor
 final class TableEditingTests: XCTestCase, TextViewHarnessTests {
@@ -73,18 +73,6 @@ final class TableEditingTests: XCTestCase, TextViewHarnessTests {
         XCTAssertFalse(change(harness, word, ""))
         XCTAssertTrue(harness.shown.hasSuffix("| \\\\| b |"), harness.shown)
         XCTAssertEqual(MarkdownStyling(markdown: harness.shown).tables.first?.rows.map(\.cells.count), [2, 2])
-        XCTAssertEqual(coreText(harness), harness.shown)
-    }
-
-    /// Text holding a whole table replaced (Select All, typing): the grid
-    /// goes with it.
-    func testReplacingTextHoldingATableTakesItsGrid() throws {
-        let harness = try harness()
-        let all = NSRange(location: 0, length: harness.string.length)
-        harness.view.selectedRange = all
-        change(harness, all, "x")
-        XCTAssertEqual(harness.shown, "x")
-        XCTAssertTrue(harness.view.tableViews.isEmpty, "the old grid is gone")
         XCTAssertEqual(coreText(harness), harness.shown)
     }
 

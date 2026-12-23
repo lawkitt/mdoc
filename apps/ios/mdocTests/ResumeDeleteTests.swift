@@ -45,7 +45,8 @@ final class ResumeDeleteTests: XCTestCase {
         try core.library.deleteDocument(session.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.deletingLastPathComponent().path))
+        XCTAssertTrue(try self.core().library.snapshot().documents.isEmpty, "gone after a restart too")
     }
 
     /// The library's folders as a locked phone leaves them (Data Protection
