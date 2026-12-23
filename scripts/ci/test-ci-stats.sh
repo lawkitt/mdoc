@@ -262,6 +262,7 @@ fetch_statuses() {
     q1)
       s=$(q 1)
       printf '%s\n' "merge-gate success $((s + 1200)) Passed: macos (hosted), windows (PC), ios (hosted)" \
+        "ci/ios (Mac) success $((s + 1200)) Passed in 4m with hosted unit 345" \
         "ci/ios (Mac) pending $((s + 12)) Waiting for Mac: local build in progress" \
         "ci/ios (Mac) pending $((s + 100)) Running checkout (0m00s)" \
         "ci/ios (Mac) pending $((s + 200)) Running iOS simulator (all)" \
@@ -271,6 +272,9 @@ fetch_statuses() {
     q2)
       s=$(q 2)
       printf '%s\n' "merge-gate failure $((s + 600)) Failed: ios (did not run, 3 attempts); passed: windows (hosted)" \
+        "ci/ios (Mac) pending $((s + 120)) Running iOS simulator (all)" \
+        "ci/macos (Mac) error $((s + 1500)) Stopped: hosted CI failed" \
+        "ci/ios (Mac) error $((s + 605)) Stopped: the queue dropped this commit" \
         "merge-gate success $((s + 1800)) Passed: macos (hosted), detection (hosted)"
       ;;
     q3)
@@ -333,7 +337,9 @@ eq "$(sed -n 6p <<<"$out")" "         1970-01-03T01:00:00Z q3 PR #3: repeated (m
 eq "$(sed -n 7p <<<"$out")" "         1970-01-06T01:00:00Z q5 PR #3: quarantined (android:io.github.x.ATest#flaky)"
 eq "$(sed -n 8p <<<"$out")" "retried  hosted iOS UI tests passed on their retry, each an unrelated failure: 0 on 0 queue commits"
 eq "$(sed -n 9p <<<"$out")" "flaky    tests with unrelated failures on two or more queue commits, not quarantined (quarantine each): 0"
-eq "$(sed -n 10p <<<"$out")" "Mac      last 5/25 settled entries, 1 green (median 20.0 min), 1 started locally, 1 blocked, 1 stopped early, green via Mac: 0 desktop, 0 iOS (0 mixed)"
+eq "$(awk '$2 == "q1" {print $9}' "$dir/mac")" 1
+eq "$(awk '$2 == "q2" {print $6-$1}' "$dir/mac")" 605
+eq "$(sed -n 10p <<<"$out")" "Mac      last 5/25 settled entries, 1 green (median 20.0 min), 2 started locally, 1 blocked, 2 stopped early, green via Mac: 0 desktop, 0 iOS (0 mixed)"
 echo "ok: a week's report: each class, the target, and the drops the PRs did not cause, which fail nothing"
 
 # The limit can be forced; a window with no core commit holds.

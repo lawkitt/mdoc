@@ -410,6 +410,7 @@ poll() {
       failed) stop_mac "hosted CI failed" ;;
     esac
   fi
+  if [ "$job" = macos ]; then close_mac_waits; fi
   # Commits that left the queue leave the build queue.
   while read -r ct n sha branch; do
     [ -z "$sha" ] || ! is_listed "$sha" || kept+="$ct $n $sha $branch"$'\n'
@@ -499,7 +500,7 @@ mac_blocked() {
     return 0
   fi
   free=$(disk_free_gb)
-  [ "${free:-0}" -ge "$min_free_gb" ] || echo "${free:-?} GB free; a job starts at $min_free_gb GB"
+  [ "${free:-0}" -ge "$min_free_gb" ] || echo "disk ${free:-?} GB free; a job starts at $min_free_gb GB"
 }
 
 # When this Mac last woke, in epoch seconds.
@@ -567,7 +568,7 @@ needs_ios_ui() { # branch sha merge-base
 }
 
 # Only reuse a completed sibling from the current Queue run. Carry its
-# check ID to the gate so a superseding retry invalidates the combination.
+# check ID to the gate as the oldest acceptable success for that part.
 ios_sibling() { # hosted rows
   awk '
     $5 == "ios-unit" || $5 == "ios-ui" {
@@ -579,11 +580,31 @@ ios_sibling() { # hosted rows
 # Only publish a change of reason or a heartbeat. Keep fluctuating load
 # readings from triggering a workflow every poll.
 mac_wait() { # sha reason
-  local now=${EPOCHSECONDS:-$(date +%s)} key="$1/$mac_kind/${2%% *}"
-  if [ "${wait_key:-}" != "$key" ] || [ $((now - wait_at)) -ge "$heartbeat_s" ]; then
+  local now=${EPOCHSECONDS:-$(date +%s)} key=${2%% *} last='' at=0 file="$state/wait-$1-$mac_kind"
+  if [ -f "$file" ]; then read -r last at <"$file" || last=''; fi
+  if [ "$last" != "$key" ] || [ $((now - at)) -ge "$heartbeat_s" ]; then
     post "$1" pending "Waiting for Mac: $2"
-    if $post_ok; then wait_key=$key wait_at=$now; fi
+    if $post_ok; then echo "$key $now" >"$file"; fi
   fi
+}
+
+# A blocked commit can leave the queue while this Mac is still busy.
+# Each area has its own pending status, even across runner restarts.
+close_mac_waits() {
+  local file key sha context
+  for file in "$state"/wait-*-*; do
+    [ -f "$file" ] || continue
+    key=${file##*/wait-}
+    sha=${key%-*}
+    is_listed "$sha" && continue
+    context="ci/${key##*-} (Mac)"
+    if g merge-base --is-ancestor "$sha" refs/queue-ci/main 2>/dev/null; then
+      post "$sha" success "Hosted checks cleared the gate before the Mac started."
+    else
+      post "$sha" error "Left the queue before the Mac started."
+    fi
+    if $post_ok; then rm -f "$file"; fi
+  done
 }
 
 # Starts the oldest queued commit hosted CI has no runner for. One hosted CI
@@ -600,13 +621,14 @@ start_next_mac() {
       need=$(hosted_need "$sha" "$mac_kind" "$parts")
       case "$need" in
         passed | failed)
-          if [[ ${wait_key:-} == "$sha/$mac_kind/"* ]]; then
+          if [ -f "$state/wait-$sha-$mac_kind" ]; then
             if [ "$need" = passed ]; then
               post "$sha" success "Hosted tests passed before the Mac started."
             else
               post "$sha" error "Hosted tests failed before the Mac started."
             fi
-            wait_key=''
+            $post_ok || continue
+            rm -f "$state/wait-$sha-$mac_kind"
           fi
           mark_done "$sha/$mac_kind"
           ;;
@@ -617,9 +639,10 @@ start_next_mac() {
           if [ -n "$why" ]; then
             waiting="${sha:0:7} has no hosted runner, but this Mac starts no job: $why"
             mac_wait "$sha" "$why"
-            return 1
+            continue
           fi
-          wait_key='' sibling=''
+          rm -f "$state/wait-$sha-$mac_kind"
+          sibling=''
           if [ "$mac_kind" = ios ]; then
             ios_parts=all
             if is_done "$sha/ios-unit" && [[ $parts != *" ios-ui"* ]]; then
@@ -641,6 +664,7 @@ start_next_mac() {
           ;;
       esac
     done
+    [ -z "$waiting" ] || return 1
     # Keep a mixed commit live until both results have owners.
     if { ! affects macos "$targets" || is_done "$sha/macos"; } &&
       { ! affects ios "$targets" || is_done "$sha/ios"; }; then
@@ -1229,14 +1253,8 @@ check_job() {
   case "$rc" in 0 | 1) checkout_failed='' ;; esac
   case "$rc" in
     0)
-      if [ -n "${sibling:-}" ]; then
-        local latest
-        if ! latest=$(hosted_parts "$run_sha") ||
-          ! grep -Eq "^completed success runner [0-9]+ ios-$sibling$" <<<"$latest"; then
-          finish error "Hosted iOS result changed. Waiting for hosted CI."
-          return
-        fi
-      fi
+      # The gate checks the hosted part on every evaluation. A transient
+      # API failure here must not discard the completed local work.
       finish success "Passed in $(duration "$elapsed")${sibling:+ with hosted $sibling}"
       ;;
     1)

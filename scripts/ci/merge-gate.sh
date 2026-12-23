@@ -610,7 +610,8 @@ pc_job() { # pc-status-line hosted-verdict hosted-dispatched third-party commit-
 }
 
 # A hosted win closes a pending status, never supplies a local verdict.
-# A mixed iOS result still needs the exact successful hosted sibling.
+# A retry can replace even the successful sibling. Require the latest
+# check for that part on this commit to pass, never an older success.
 mac_status() { # context status-json checks-json
   local desc part id state at url
   read -r state at url <<<"$(status_of "$1" <<<"$2")"
@@ -619,15 +620,21 @@ mac_status() { # context status-json checks-json
     "pending Waiting for Mac: "*)
       desc=${desc#Waiting for Mac: }
       desc=${desc%%;*}
-      echo "waiting $at ${desc// /_}"
+      if [[ $desc =~ ^(load\ [0-9]+|disk\ ([0-9]+|[?])\ GB\ free)$ ]] ||
+        [[ $desc = "local build in progress" || $desc = "not on AC power" || $desc = paused ]]; then
+        echo "waiting $at ${desc// /_}"
+      else
+        echo "waiting $at unavailable"
+      fi
       return
       ;;
     "success Hosted "*) state=none ;;
     "success "*" with hosted "*)
       read -r part id <<<"${desc##* with hosted }"
-      if ! jq -e --arg name "ios / ci/ios ($part)" --arg id "$id" '
-        [.check_runs[] | select(.name == $name)] | max_by(.id)
-        | (.id|tostring) == $id and .conclusion == "success"' <<<"$3" >/dev/null; then
+      if [[ $1 != "ci/ios (Mac)" || ! $part =~ ^(unit|ui)$ || ! $id =~ ^[1-9][0-9]*$ ]] ||
+        ! jq -e --arg name "ios / ci/ios ($part)" --arg id "$id" '
+        [.check_runs[]? | select(.name == $name)] | max_by(.id)
+        | (.id >= ($id|tonumber)) and .conclusion == "success"' <<<"$3" >/dev/null; then
         state=none
       fi
       ;;
@@ -653,6 +660,20 @@ mac_job() { # mac-status-line hosted-verdict-line now
       if [ "$h3" -gt "$reruns" ] && [ $((($3 - at) / 60)) -lt "$silent_min" ]; then echo "pending Mac $url"; fi
       ;;
   esac
+}
+
+# A live heartbeat in the other area supersedes a previous block reason.
+mac_worker() { # area status-line now status-json
+  local other=macos label=desktop state at
+  if [ "$1" = macos ]; then other=ios label=iOS; fi
+  if [[ $2 == none* || $2 == waiting* ]]; then
+    read -r state at _ <<<"$(mac_status "ci/$other (Mac)" "$4" '{}')"
+    if [ "$state" = pending ] && [ $(($3 - at)) -lt $((silent_min * 60)) ]; then
+      echo "waiting $at ${label}_running"
+      return
+    fi
+  fi
+  echo "$2"
 }
 
 # Only the Queue's unassigned Mac workers have a fallback clock. The
@@ -1034,7 +1055,7 @@ heads_pass() {
 
 queue_pass() {
   local t main branch sha cmp areas jobs checks status made age third prs pr kind cross job hv line state desc url v where u
-  local macstatus macjobs macrun runid other_state other_at
+  local macstatus macjobs macrun runid
   local queue why ready no_hosted='' info disp pcline rc=0 lines wf extra hinfra qrun via mline table own
   t=$(now)
   main=$(fetch_main) || main=''
@@ -1175,14 +1196,6 @@ queue_pass() {
                 | all(.[]; .conclusion != "failure" and .conclusion != "timed_out" and .conclusion != "cancelled")' <<<"$checks" >/dev/null; then
               mline=''
             fi
-            if [ "$v" = pending ] && [ "$macstatus" = "none 0 -" ] && [ "$job" = ios ] &&
-              [[ $(status_of "ci/macos (Mac)" <<<"$status") == pending* ]]; then
-              # Shared worker. Show the other task only while its heartbeat is live.
-              read -r other_state other_at _ <<<"$(mac_status 'ci/macos (Mac)' "$status" "$checks")"
-              if [ "$other_state" = pending ] && [ $((t - other_at)) -lt $((silent_min * 60)) ]; then
-                macstatus="waiting $other_at desktop_running"
-              fi
-            fi
             if [ -n "$mline" ]; then
               lines+="$job $mline"$'\n'
               continue
@@ -1205,6 +1218,7 @@ queue_pass() {
                   read -r _ runid _ <<<"$macrun"
                   if [[ $runid =~ ^[0-9]+$ ]]; then macjobs=$(fetch_run_jobs "$runid") || macjobs='{}'; fi
                 fi
+                macstatus=$(mac_worker "$job" "$macstatus" "$t" "$status")
                 where=$(mac_progress "$job" "$macstatus" "$t" "$macjobs")
               fi
               ;;

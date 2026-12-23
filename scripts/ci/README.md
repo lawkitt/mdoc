@@ -53,7 +53,7 @@ See [CI](../../docs/specs/ci.md) for the merge rules.
   compilers and locks out heavy builds. Wrap direct commands with
   `scripts/dev/mac-build.sh cargo build` to respect that lock.
 - Desktop cannot clear iOS. Combining local and hosted iOS requires
-  the same passing hosted job ID at decision time. Unit includes Release.
+  the same or a newer passing job for that part. Unit includes Release.
   Reproduce Nightly with `MDOC_XCODE=builds scripts/ci/ci-mac-ios.sh all`.
 - For routine checks on a trusted pushed `mac/` branch, use
   `scripts/ci/ci-pc.sh lint` (also `rust`, `check-bin`, `scripts`).

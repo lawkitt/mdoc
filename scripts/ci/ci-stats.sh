@@ -410,17 +410,18 @@ gather() { # from to dir
     # column before sorting, even when the API paginates the statuses.
     st=$(sed -E 's@^(ci/(ios|macos)) \(Mac\) @\1-Mac @' <<<"$st" | sort -s -k3,3n)
     awk -v started="$at" -v sha="$sha" '
-      $1 ~ /^ci\/(ios|macos)-Mac$/ {
+      (!ended || $3 <= ended) && $1 ~ /^ci\/(ios|macos)-Mac$/ {
         if ($4 == "Running") ran=1
         if ($4 == "Waiting") busy=1
         if ($0 ~ / with hosted (unit|ui) [0-9]+$/) mixed=1
-        if ($0 ~ /Local run stopped|hosted CI finished first/) stopped=$3
+      }
+      $1 ~ /^ci\/(ios|macos)-Mac$/ {
+        if (!stopped && ($4 == "Stopped:" || $0 ~ /Local run stopped|hosted CI finished first/)) stopped=$3
       }
       $1 == "merge-gate" && !ended && ($2 == "success" || $2 == "failure") {
         ended=$3; desktop=($0 ~ /macos \(Mac\)/); ios=($0 ~ /ios \(Mac\)/); green=($2=="success")
-        local_run=ran+0; blocked=busy+0; combined=mixed+0
       }
-      END { if (ended) print started, sha, ended, local_run, blocked, stopped+0, desktop, ios, combined, green }' <<<"$st" >>"$dir/mac"
+      END { if (ended) print started, sha, ended, ran+0, busy+0, stopped+0, desktop, ios, mixed+0, green }' <<<"$st" >>"$dir/mac"
     gate=$(awk '$1 == "merge-gate" { $1 = ""; sub(/^ /, ""); print }' <<<"$st")
     line=$(queue_seconds "$at" <<<"$gate")
     [ -z "$line" ] || echo "$at $line $sha" >>"$dir/queue"

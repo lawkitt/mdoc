@@ -383,6 +383,33 @@ EOF
   check "not on battery" [ "$(power="'Battery Power'" && mac_blocked)" = "not on AC power" ]
   # shellcheck disable=SC2016 # expands in the eval
   check "not below the disk floor" eval '[[ $(min_free_gb=100000000 && mac_blocked) == *"a job starts at 100000000 GB" ]]'
+  # shellcheck disable=SC2034 # read by mac_wait
+  heartbeat_s=240 mac_kind=ios
+  # shellcheck disable=SC2329,SC2034 # called by mac_wait
+  post() {
+    echo "$*" >>"$state/posted"
+    post_ok=true
+  }
+  mac_wait abc "disk 35 GB free; a job starts at 40 GB"
+  mac_wait abc "disk 34 GB free; a job starts at 40 GB"
+  check "disk fluctuations do not repeat a status" [ "$(cat "$state/posted")" = "abc pending Waiting for Mac: disk 35 GB free; a job starts at 40 GB" ]
+  mac_wait abc "local build in progress"
+  check "a new reason updates the status" grep -q 'Waiting for Mac: local build in progress' "$state/posted"
+  # shellcheck disable=SC2034 # read by is_listed
+  listed="main/1 abc"
+  mac_kind=macos
+  mac_wait abc "paused"
+  close_mac_waits
+  check "both blocked areas survive a poll" test -f "$state/wait-abc-ios"
+  check "desktop also waiting" test -f "$state/wait-abc-macos"
+  # shellcheck disable=SC2329 # called by close_mac_waits
+  g() { [ "$3" = abc ]; }
+  listed=''
+  mac_wait def "paused"
+  close_mac_waits
+  check "both waits close on merge" [ "$(grep -c '^abc success Hosted' "$state/posted")" = 2 ]
+  check "the dropped wait closes" grep -q '^def error Left the queue' "$state/posted"
+  check "no stale waits" test ! -f "$state/wait-abc-ios"
   : >"$state/paused"
   check "not while paused" [ "$(mac_blocked)" = paused ]
   exit "$failures"

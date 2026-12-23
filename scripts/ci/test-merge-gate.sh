@@ -754,10 +754,28 @@ eq "$(mac_job "$busy" "infra 10 9" "$made")" ""
 local_check() {
   mac_status "ci/ios (Mac)" "$(jq -nc --arg msg "$1" '{statuses:[{context:"ci/ios (Mac)",state:"success",description:$msg,created_at:"2026-11-02T11:50:00Z"}]}')" "$2"
 }
+waiting_check() {
+  mac_status "ci/ios (Mac)" "$(jq -nc --arg msg "Waiting for Mac: $1" '{statuses:[{context:"ci/ios (Mac)",state:"pending",description:$msg,created_at:"2026-11-02T11:50:00Z"}]}')" '{}'
+}
+eq "$(waiting_check 'disk 35 GB free; a job starts at 40 GB')" "waiting $made disk_35_GB_free"
+eq "$(waiting_check 'load 29; a job starts below 20')" "waiting $made load_29"
+eq "$(waiting_check 'bad|status')" "waiting $made unavailable"
+live='{"statuses":[{"context":"ci/ios (Mac)","state":"pending","description":"Running tests","created_at":"2026-11-02T11:50:00Z"}]}'
+eq "$(mac_worker macos "$busy" "$made" "$live")" "waiting $made iOS_running"
+eq "$(mac_worker ios 'none 0 -' "$made" "${live/ios/macos}")" "waiting $made desktop_running"
+eq "$(mac_worker macos "$busy" "$((made + 601))" "$live")" "$busy"
 pair='Passed in 3m with hosted unit 15'
 proved='{"check_runs":[{"name":"ios / ci/ios (unit)","id":15,"conclusion":"success"}]}'
 eq "$(local_check "$pair" "$proved")" "success $made -"
-eq "$(local_check "$pair" "${proved/15/16}")" "none $made -"
+eq "$(local_check "$pair" "${proved/15/14}")" "none $made -"
+eq "$(local_check "$pair" "${proved/15/16}")" "success $made -"
+eq "$(local_check "$pair" "${proved/unit/ui}")" "none $made -"
+eq "$(local_check "$pair" '{}')" "none $made -"
+eq "$(local_check "${pair/15/oops}" "$proved")" "none $made -"
+for result in failure cancelled null; do
+  newer=$(jq --arg result "$result" '.check_runs += [.check_runs[0] + {id:16,conclusion:(if $result=="null" then null else $result end)}]' <<<"$proved")
+  eq "$(local_check "$pair" "$newer")" "none $made -"
+done
 eq "$(local_check "$pair" "${proved/success/failure}")" "none $made -"
 eq "$(local_check 'Hosted tests passed first. Local run stopped.' "$proved")" "none $made -"
 eq "$(mac_progress macos 'none 0 -' "$made" "$workers")" -
