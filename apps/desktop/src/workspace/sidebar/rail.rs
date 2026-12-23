@@ -4,6 +4,7 @@ use super::{state::Reveal, text, tree::Row, tree_ui::DocumentDrag, view::openabl
 use crate::commands::{shortcuts, table};
 use crate::i18n::t;
 use crate::ui::{self, Icon, MenuItem, style};
+use crate::workspace::ai::project::view::{sharing_label, sharing_link};
 use crate::workspace::{Workspace, object_menu::MenuOf, palette::OpenPalette};
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, ExternalPaths, MouseButton, Window, div,
@@ -17,6 +18,8 @@ enum Button {
     Home,
     Projects,
     Unfiled,
+    Arrivals,
+    Sharing,
     Appearance,
     Help,
     More,
@@ -24,13 +27,22 @@ enum Button {
 }
 
 impl Button {
-    fn order(window: &Window) -> &'static [Self] {
+    fn order(window: &Window, workspace: &Workspace) -> Vec<Self> {
         use Button::*;
-        if window.viewport_size().height < px(520.) {
-            &[Search, Home, Projects, Unfiled, More, Settings]
-        } else {
-            &[Search, Home, Projects, Unfiled, Appearance, Help, Settings]
+        let mut order = vec![Search, Home, Projects, Unfiled];
+        if !workspace.ai.project.unseen().is_empty() {
+            order.push(Arrivals);
         }
+        if workspace.ai_shared().is_some() {
+            order.push(Sharing);
+        }
+        if window.viewport_size().height < px(520.) {
+            order.push(More);
+        } else {
+            order.extend([Appearance, Help]);
+        }
+        order.push(Settings);
+        order
     }
 
     fn menu(self) -> Option<MenuOf> {
@@ -99,15 +111,20 @@ impl Workspace {
         if self.sidebar.temporary() || !self.sidebar.compact() {
             window.focus(&self.sidebar_controls.toggle_focus, cx);
         } else {
-            let order = Button::order(window);
+            let order = Button::order(window, self);
             if !order.iter().any(|b| *b as usize == index) {
-                window.focus(&self.sidebar_controls.rail[order[4] as usize], cx);
+                let fallback = if order.contains(&Button::More) {
+                    Button::More
+                } else {
+                    Button::Appearance
+                };
+                window.focus(&self.sidebar_controls.rail[fallback as usize], cx);
             }
         }
     }
 
     pub(super) fn rail(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let order = Button::order(window);
+        let order = Button::order(window, self);
         let stop = order
             .iter()
             .copied()
@@ -132,31 +149,46 @@ impl Workspace {
 
     fn rail_button(&self, button: Button, stop: bool, cx: &mut Context<Self>) -> AnyElement {
         use Button::*;
+        const SIDE: f32 = 34.;
         let theme = self.window.theme.get();
-        let (icon, label, action): (_, _, Option<Box<dyn gpui::Action>>) = match button {
+        let icon = |glyph| ui::navigation_icon(glyph, theme);
+        let (icon, label, action): (_, String, Option<Box<dyn gpui::Action>>) = match button {
             Search => (
-                Icon::Search,
-                text::SEARCH_OR_RUN,
+                icon(Icon::Search),
+                t(text::SEARCH_OR_RUN).into(),
                 Some(Box::new(OpenPalette)),
             ),
-            Home => (Icon::Home, text::HOME, Some(table::HOME.action())),
-            Projects => (Icon::Folder, text::PROJECTS, None),
-            Unfiled => (Icon::Inbox, text::UNFILED, None),
+            Home => (
+                icon(Icon::Home),
+                t(text::HOME).into(),
+                Some(table::HOME.action()),
+            ),
+            Projects => (icon(Icon::Folder), t(text::PROJECTS).into(), None),
+            Unfiled => (icon(Icon::Inbox), t(text::UNFILED).into(), None),
+            Arrivals => {
+                let (glyph, _, label) = self.arrival_badge().expect("an arrival");
+                (icon(glyph), label, None)
+            }
+            Sharing => {
+                let Some(project) = self.shared_project() else {
+                    return gpui::Empty.into_any_element();
+                };
+                (sharing_link(theme), sharing_label(&project.name), None)
+            }
             Appearance => (
-                self.theme_icon(),
-                style::theme_label(self.window.theme_choice),
+                icon(self.theme_icon()),
+                t(style::theme_label(self.window.theme_choice)).into(),
                 None,
             ),
-            Help => (Icon::Help, "Help ↗", None),
-            More => (Icon::More, text::APPEARANCE_HELP, None),
+            Help => (icon(Icon::Help), t("Help ↗").into(), None),
+            More => (icon(Icon::More), t(text::APPEARANCE_HELP).into(), None),
             Settings => (
-                Icon::Settings,
-                text::SETTINGS,
+                icon(Icon::Settings),
+                t(text::SETTINGS).into(),
                 Some(table::SETTINGS.action()),
             ),
         };
-        let label = t(label);
-        let tip = action.map_or_else(|| label.to_owned(), |a| shortcuts::tip(label, &*a));
+        let tip = action.map_or_else(|| label.clone(), |a| shortcuts::tip(label.clone(), &*a));
         let focus = &self.sidebar_controls.rail[button as usize];
         let bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
         let drawn = bounds.clone();
@@ -164,6 +196,13 @@ impl Workspace {
         let selected = button == Home && self.showing_home(cx)
             || button == Projects && self.project_ui.page.is_some();
         let palette = theme.sidebar_palette();
+        let dot = match button {
+            Arrivals => Some(palette.header_fg),
+            Settings if crate::app::updater::state(cx).marks_settings() => {
+                Some(theme.sidebar_warning())
+            }
+            _ => None,
+        };
         let index = button as usize;
         let control = ui::focus_ring(("rail", index), theme)
             .role(gpui::Role::Button)
@@ -207,19 +246,10 @@ impl Workspace {
                     }
                 },
             )
-            .child(
-                gpui::svg()
-                    .data(icon.data())
-                    .size(px(ui::tokens::ICON))
-                    .text_color(if selected {
-                        palette.header_fg
-                    } else {
-                        palette.header_muted
-                    }),
-            )
+            .child(icon.when(selected, |v| v.text_color(palette.header_fg)))
             .track_focus(&focus.clone().tab_stop(stop))
             .tab_stop(stop)
-            .size(px(34.))
+            .size(px(SIDE))
             .rounded(px(7.))
             .relative()
             .when(!self.context_menu_open(), |v| {
@@ -231,20 +261,19 @@ impl Workspace {
                     .absolute()
                     .inset_0(),
             )
-            .when(
-                button == Settings && crate::app::updater::state(cx).marks_settings(),
-                |v| {
-                    v.child(
-                        div()
-                            .absolute()
-                            .right_0()
-                            .top_0()
-                            .size(px(ui::tokens::NOTICE_DOT))
-                            .rounded_full()
-                            .bg(theme.sidebar_warning()),
-                    )
-                },
-            )
+            .when_some(dot, |v, color| {
+                // Center the dot on the icon's top-right corner.
+                let inset = px((SIDE - ui::tokens::ICON - ui::tokens::NOTICE_DOT) / 2.);
+                v.child(
+                    div()
+                        .absolute()
+                        .right(inset)
+                        .top(inset)
+                        .size(px(ui::tokens::NOTICE_DOT))
+                        .rounded_full()
+                        .bg(color),
+                )
+            })
             .on_action(
                 cx.listener(move |this, _: &ui::SidebarPrevious, window, cx| {
                     this.step_rail(button, -1, window, cx)
@@ -275,7 +304,8 @@ impl Workspace {
             .on_click(cx.listener(move |this, _, window, cx| match button {
                 Search => this.open_palette(window, cx),
                 Home => this.show_home(window, cx),
-                Projects | Unfiled => this.reveal_section(button, window, cx),
+                Projects | Unfiled | Sharing => this.reveal_section(button, window, cx),
+                Arrivals => this.open_newest(window, cx),
                 Appearance => this.cycle_theme(window, cx),
                 Help => cx.open_url(crate::commands::menus::HELP_URL),
                 More => this.open_object_menu(
@@ -317,7 +347,7 @@ impl Workspace {
     }
 
     fn step_rail(&self, button: Button, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let order = Button::order(window);
+        let order = Button::order(window, self);
         if let Some(index) = order.iter().position(|b| *b == button)
             && let Some(next) = order.get(index.saturating_add_signed(delta))
         {
@@ -330,6 +360,11 @@ impl Workspace {
         self.sidebar_controls.reveal_return =
             Some(self.sidebar_controls.rail[button as usize].clone());
         self.sidebar.reveal(Reveal::Navigation);
+        if button == Button::Sharing {
+            window.focus(&self.sidebar_controls.shared_focus, cx);
+            cx.notify();
+            return;
+        }
         let now = self.tree_now();
         let unfiled = button == Button::Unfiled;
         let label = if unfiled {

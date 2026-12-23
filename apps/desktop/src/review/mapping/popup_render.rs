@@ -65,11 +65,8 @@ impl DocumentView {
         let source = self.editor.read(cx).text();
         let drawn = self.editor.read(cx).revision();
         let known = asked_name(&self.pii.review, doubt.identity);
-        let name = source
-            .get(doubt.name.clone())
-            .unwrap_or_default()
-            .to_string();
-        let (sentence, bold) = sentence_excerpt(source, &doubt.sentence, &doubt.name);
+        let name = doubt.words.clone();
+        let (sentence, bold) = sentence_excerpt(source, &doubt.sentence, &doubt.name, &name);
         let different = {
             let doubt = doubt.clone();
             secondary(
@@ -162,10 +159,12 @@ impl DocumentView {
 
 /// The sentence around an uncertain mention, cut to about 60 characters
 /// either side of the other full name, and that name's range in it.
+/// `words`: the name without its formatting.
 fn sentence_excerpt(
     source: &str,
     sentence: &std::ops::Range<usize>,
     name: &std::ops::Range<usize>,
+    words: &str,
 ) -> (String, std::ops::Range<usize>) {
     const SIDE: usize = 60;
     let before = source.get(sentence.start..name.start).unwrap_or_default();
@@ -194,9 +193,11 @@ fn sentence_excerpt(
     } else {
         after.to_string()
     };
-    let name = source.get(name.clone()).unwrap_or_default();
     let start = before.len();
-    (format!("{before}{name}{after}"), start..start + name.len())
+    (
+        format!("{before}{words}{after}"),
+        start..start + words.len(),
+    )
 }
 
 /// The alias cue: one soft accent glow, `delay` ms after the popup opens.
@@ -351,10 +352,7 @@ impl DocumentView {
         let doubt = self.active_doubt();
         // A doubt's card is titled with the whole name it asks about.
         let title = match &doubt {
-            Some(doubt) => (self.editor.read(cx).text())
-                .get(doubt.name.clone())
-                .unwrap_or_default()
-                .to_string(),
+            Some(doubt) => doubt.words.clone(),
             None => original.to_string(),
         };
         // A kept mention shows its name read-only; ticking Replace brings
@@ -2147,8 +2145,12 @@ mod tests {
         let source =
             format!("{lead}\u{a0}y said to her husband, Daniel Bennett, that it was fine.");
         let name = source.find("Daniel Bennett").unwrap();
-        let (excerpt, bold) =
-            super::sentence_excerpt(&source, &(0..source.len()), &(name..name + 14));
+        let (excerpt, bold) = super::sentence_excerpt(
+            &source,
+            &(0..source.len()),
+            &(name..name + 14),
+            "Daniel Bennett",
+        );
         assert_eq!(&excerpt[bold], "Daniel Bennett");
         assert!(excerpt.starts_with('…'));
     }

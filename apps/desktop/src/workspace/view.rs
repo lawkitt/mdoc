@@ -190,10 +190,10 @@ impl Render for Workspace {
                 this.navigate(false, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ui::NextRegion, window, cx| {
-                this.cycle_region(false, window, cx)
+                this.cycle_with_toasts(false, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ui::PreviousRegion, window, cx| {
-                this.cycle_region(true, window, cx)
+                this.cycle_with_toasts(true, window, cx)
             }))
             // Replies is also available when focus is in the Library.
             .when_some(
@@ -395,7 +395,7 @@ impl Render for Workspace {
             )
             .children(self.project_list(cx))
             .children(self.switcher_view(cx))
-            .children(self.toasts_view(cx))
+            .children(self.toasts_view(window, cx))
             .children(self.ai_prompt_view(window, cx))
             .children(self.object_menu_view(cx))
             .children(self.alias_menu_view(cx))

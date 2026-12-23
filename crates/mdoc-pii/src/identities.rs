@@ -1106,6 +1106,13 @@ impl Review {
                         .any(|a| a.step.original_shared().as_ref() == wording)
             })
     }
+    /// Whether variant `group` is another spelling of a mark taken back
+    /// ([`Self::cancelled_mark`]).
+    pub(super) fn spells_cancelled_mark(&self, group: u64) -> bool {
+        self.variant_lineage(group)
+            .skip(1)
+            .any(|mark| self.cancelled_mark(mark.id))
+    }
     /// Marked by hand, a spelling of such a wording, or a form a mark found.
     fn marked(&self, group: u64) -> bool {
         self.variant_lineage(group)

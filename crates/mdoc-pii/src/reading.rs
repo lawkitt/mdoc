@@ -61,6 +61,15 @@ pub(crate) enum Part {
 
 impl<'s> Reading<'s> {
     pub fn of(source: &'s str) -> Self {
+        Self::over(source, Structure::new(source))
+    }
+
+    /// [`Self::of`] a text it holds itself, to be kept.
+    pub fn owned(source: &str) -> Reading<'static> {
+        Reading::over(source, Structure::new(source.to_owned()))
+    }
+
+    fn over(source: &str, structure: Structure<'s>) -> Self {
         let plain = View::new(source);
         let scan = Scan::of(
             &plain.text,
@@ -93,7 +102,7 @@ impl<'s> Reading<'s> {
             asides,
             protected: OnceCell::new(),
             aliases: Aliases::default(),
-            structure: Structure::new(source),
+            structure,
         }
     }
 
@@ -202,12 +211,60 @@ impl<'s> Reading<'s> {
         &self.flow.as_ref().unwrap_or(&self.plain).text
     }
 
-    /// The range of `part`'s text source `range` reads as; of the plain and
-    /// the flow alone.
+    /// The texts that read `range` of the source, and where: the flow,
+    /// unless it passes the range over, then what stands beside it.
+    pub fn places<'t>(
+        &'t self,
+        range: &'t Range<usize>,
+    ) -> impl Iterator<Item = (Part, &'t str, Range<usize>)> {
+        let of = |part, view: &'t Option<View>| Some((part, view.as_ref()?.text.as_str()));
+        let plain = Some((Part::Plain, self.plain.text.as_str()));
+        let formatted = self.flow.is_some();
+        [
+            of(Part::Flow, &self.flow).or(plain),
+            of(Part::Asides, &self.beside).or(plain.filter(|_| formatted)),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(move |(part, text)| {
+            let at = self.read_range(part, range.clone());
+            let read = text.get(at.clone())?;
+            (!read.trim().is_empty()).then_some((part, text, at))
+        })
+    }
+
+    /// `word` of `part`'s text without what formatting inside it parts from
+    /// its end, or from its start where it is `before` the name asked about:
+    /// "Cole[sic]" and "Cole*s*" read as one word, and "Cole" is the name.
+    pub fn unglued(
+        &self,
+        source: &str,
+        part: Part,
+        word: Range<usize>,
+        before: bool,
+    ) -> Range<usize> {
+        let at = self.source_range(part, word.clone());
+        let first = self.passed.partition_point(|p| p.start <= at.start);
+        // A soft hyphen or a direction mark parts nothing.
+        let mut inside = (self.passed[first..].iter())
+            .take_while(|p| p.start < at.end)
+            .filter(|p| p.end < at.end && source[(*p).clone()].contains(|c: char| c.is_ascii()));
+        match before {
+            true => inside.last().map_or(word.clone(), |p| {
+                self.read_range(part, p.end..at.end).start..word.end
+            }),
+            false => inside.next().map_or(word.clone(), |p| {
+                word.start..self.read_range(part, at.start..p.start).end
+            }),
+        }
+    }
+
+    /// The range of `part`'s text source `range` reads as; of the labels
+    /// none.
     pub fn read_range(&self, part: Part, range: Range<usize>) -> Range<usize> {
         let plain = self.plain.view_range(range);
-        match (part, &self.flow) {
-            (Part::Flow, Some(flow)) => flow.view_range(plain),
+        match (part, &self.flow, &self.beside) {
+            (Part::Flow, Some(view), _) | (Part::Asides, _, Some(view)) => view.view_range(plain),
             _ => plain,
         }
     }
@@ -283,6 +340,17 @@ impl<'s> Reading<'s> {
         self.widened(found).find(|range| {
             let protected = (self.protected).get_or_init(|| syntax::protected_syntax(source));
             syntax::takes_alias(protected, &self.plain.markup, &self.structure, range)
+        })
+    }
+
+    /// `found` widened as [`Self::replaceable`] does, until it can also be
+    /// marked: the name a question is about, which its answer marks.
+    pub fn answerable(&self, source: &str, found: &Range<usize>) -> Option<Range<usize>> {
+        self.widened(found).find(|range| {
+            let protected = (self.protected).get_or_init(|| syntax::protected_syntax(source));
+            let markup = &self.plain.markup;
+            syntax::takes_alias(protected, markup, &self.structure, range)
+                && syntax::takes_mark(protected, markup, &self.structure, range)
         })
     }
 

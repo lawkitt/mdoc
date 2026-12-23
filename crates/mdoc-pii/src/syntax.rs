@@ -572,6 +572,21 @@ pub(super) fn whole_formatting(structure: &Structure<'_>, range: Range<usize>) -
         && value.matches("==").count().is_multiple_of(2)
         && structure.takes(&range, Inside::Own, &[])
 }
+/// Whether `range` can be a manual addition, or a name a question's answer
+/// marks ([`crate::Review::validate_manual`]).
+pub(super) fn takes_mark(
+    protected: &[Range<usize>],
+    markup: &[InlineMarkup],
+    structure: &Structure<'_>,
+    range: &Range<usize>,
+) -> bool {
+    let value = &structure.source()[range.clone()];
+    let first = protected.partition_point(|r| r.end <= range.start);
+    super::manual_span(value)
+        && !(protected.get(first)).is_some_and(|r| r.start < range.end)
+        && plain_text_span(structure, markup, range.clone())
+        || !value.contains(['|', '$']) && whole_formatting(structure, range.clone())
+}
 /// Whether an alias can take the place of a known wording at `range`: as
 /// text, formatting joins included, or with its own formatting whole.
 pub(super) fn takes_alias(

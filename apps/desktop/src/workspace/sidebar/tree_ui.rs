@@ -93,6 +93,7 @@ pub(in crate::workspace) fn kind_icon(
 
 /// A collapsed Project is a landing point, not the open page.
 struct TreePosition<'a> {
+    shared_project: Option<String>,
     selected: Option<RowKey>,
     stop: Option<RowKey>,
     hidden: Option<&'a DocumentSummary>,
@@ -205,6 +206,7 @@ impl Workspace {
             _ => None,
         };
         let position = TreePosition {
+            shared_project: self.ai_shared(),
             selected,
             stop,
             hidden,
@@ -372,8 +374,12 @@ impl Workspace {
         let id = project.id.clone();
         let key = RowKey::Project(id.clone());
         let hidden = position.hidden.filter(|d| d.project.as_ref() == Some(&id));
-        let label =
+        let shared = position.shared_project.as_ref() == Some(&id);
+        let mut label =
             super::text::project_row(&project.name, documents, hidden.map(|d| d.title.as_str()));
+        if shared {
+            label = crate::workspace::ai::project::view::sharing_label(&label);
+        }
         self.tree_row(
             &key,
             format!("tree-project-{id}"),
@@ -394,6 +400,20 @@ impl Workspace {
             project.name.clone(),
             Some(self.tree_focus(&key, cx)),
         ))
+        .when(shared, |v| {
+            v.child(
+                div()
+                    .when(documents == 0, |v| v.size(px(TRAILING)))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        crate::workspace::ai::project::view::sharing_link(theme)
+                            .size(px(ui::tokens::ICON_SMALL)),
+                    ),
+            )
+        })
         .when(documents > 0, |v| {
             let (icon, action) = if expanded {
                 (ui::Icon::ChevronDown, super::text::COLLAPSE_PROJECT)

@@ -251,6 +251,8 @@ pub(crate) struct DocumentView {
     /// The before/after view replaces the editor while open.
     pub(crate) compare: Option<review::CompareState>,
     pub(crate) view_bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
+    /// Bottom of the reading area, above the notice strips in this frame.
+    pub(crate) toast_bottom: Rc<Cell<gpui::Pixels>>,
     pub(crate) split_dragging: bool,
     pub(crate) original_selected: bool,
     /// The Compare menu and the view a comparison came from.
@@ -475,6 +477,7 @@ impl DocumentView {
             clipboard_notice: Default::default(),
             compare: None,
             view_bounds: Rc::new(Cell::new(gpui::Bounds::default())),
+            toast_bottom: Default::default(),
             split_dragging: false,
             original_selected: false,
             comparing: comparing::Comparing::new(cx),

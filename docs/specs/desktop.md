@@ -35,6 +35,7 @@ renders show the screens. Terms are in
   Selection, outside press, Escape or pinning ends the overlay.
 - The sidebar remembers width and expanded or compact choice. It folds to
   the rail, then hides for reading space. Focus hides both panels.
+- Navigation preserves AI access. Deliveries outlast sharing.
 - Unfiled lists the newest import first and a Project its documents by title,
   so a row never moves while its document is edited.
 - A document, a Project and a reply each have one menu, the same from its
@@ -66,8 +67,9 @@ renders show the screens. Terms are in
   the same bytes twice in one open import once.
 - Export text starts in the folder of the last file imported or exported
   in this run, else Documents, never the working directory.
-- Move to New Project works for any Vault document. A move clears the review,
-  so the moved document scans again, and its toast offers Undo for 10 s.
+- Any Vault document can start a Project. Moves reset review and rescan.
+- Toasts float bottom centre for 4s (6s with Undo). Identical plain results
+  merge per source.
 - Document and Project move menus list every Project and Unfiled
   (current location checked and disabled), then New Project. For Unfiled,
   Ask offers the shared Project first, then a new one.

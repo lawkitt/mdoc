@@ -166,6 +166,7 @@ impl Driver {
                         v.lifecycle.source_only() && v.import.ocr_required().is_some()
                     }),
                 });
+                state["toasts"] = json!(w.toasts.texts());
                 // The "Not copied" notice and its step (#1209).
                 state["copy_refusal"] = json!(w.active_view().and_then(|v| v.read(cx).copy_refusal.clone()).map(|refusal| json!({
                     "reason": refusal.reason(),
