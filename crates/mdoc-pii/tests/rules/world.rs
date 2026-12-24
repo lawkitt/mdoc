@@ -52,6 +52,10 @@ pub struct World {
 pub struct Letter {
     pub d: Document,
     pub project: Option<u32>,
+    /// What scans found in it.
+    pub found: Vec<String>,
+    /// Whether the last typing or Undo waited for a scan.
+    pub waits: bool,
 }
 
 /// A place, words left as is, or a proposal, by its real words.
@@ -233,8 +237,15 @@ impl World {
 
     pub fn doc(&mut self, letter: &str, text: &str, project: Option<u32>) {
         let mut d = Document::new(letter, text);
-        d.needs_scan = false;
-        self.letters.insert(letter.into(), Letter { d, project });
+        d.state.needs_scan = false;
+        self.letters.insert(
+            letter.into(),
+            Letter {
+                d,
+                project,
+                ..Letter::default()
+            },
+        );
     }
 
     pub fn proposals(&mut self, letter: &str) -> Vec<Proposal> {
@@ -314,7 +325,7 @@ impl World {
             });
         });
         let held = self.letters.get_mut(letter).expect("it is there");
-        *held = Letter { d, project: to };
+        (held.d, held.project) = (d, to);
         self.on(letter, |_, _| Ok(()))
     }
 
@@ -585,12 +596,68 @@ impl World {
             held.d.step();
         }
         let done = self.act(letter, verb, rest, one, other);
+        // The user may say that it is no name.
+        if let Some(held) = self.letters.get_mut(letter)
+            && matches!(
+                verb,
+                "not" | "not-one" | "keep" | "keep-one" | "leave" | "fix" | "forget"
+            )
+        {
+            held.found.clear();
+        }
+        // What waits no more isn't Undo's to lose. A scan says anew what it
+        // finds in what is typed.
+        while let Some(words) = Some(())
+            .filter(|()| decides)
+            .and_then(|()| self.bare(letter))
+        {
+            let held = self.letters.get_mut(letter).expect("it is there");
+            held.found.retain(|w| *w != words);
+        }
         if let (true, Err(_), Some(before), Some(held)) =
             (decides, &done, before, self.letters.get_mut(letter))
         {
             held.d = before;
         }
         done
+    }
+
+    /// What a scan found in a letter waits, or another scan does.
+    fn still_found(&mut self, letter: &str) -> Played {
+        let owner = self.owner(letter);
+        let d = self.letters[letter].d.clone();
+        let ready = self.within(&owner, |project, _| project.ready(&d));
+        let held = self.letters.get_mut(letter).expect("it is there");
+        held.waits = matches!(ready, Err(Refused::NeedsScan));
+        if held.waits {
+            // Another scan comes, and says what it finds.
+            held.d.state.needs_scan = false;
+            held.found.clear();
+        }
+        match self.bare(letter) {
+            Some(words) => Err(Stop::Broken(format!(
+                "nobody asks about {words:?} any more"
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// Words that a scan found in a letter and that nothing is said of.
+    fn bare(&mut self, letter: &str) -> Option<String> {
+        if self.letters.get(letter)?.found.is_empty() {
+            return None;
+        }
+        let (text, all) = (self.letters[letter].d.real_text(), self.mentions(letter));
+        let part = |c: char| c.is_alphanumeric();
+        let bare = |words: &&String| {
+            text.match_indices(&words[..]).any(|(at, _)| {
+                let end = at + words.len();
+                !text[..at].ends_with(part)
+                    && !text[end..].starts_with(part)
+                    && !all.iter().any(|m| m.real.start < end && at < m.real.end)
+            })
+        };
+        self.letters[letter].found.iter().find(bare).cloned()
     }
 
     fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
@@ -613,6 +680,10 @@ impl World {
                         return missing(words);
                     };
                     let real = *start..start + first.len();
+                    let part = |c: char| c.is_alphanumeric() || "-'\u{200e}".contains(c);
+                    let whole = !text[..real.start].ends_with(part)
+                        && !text[real.end..].starts_with(part)
+                        && words.contains(char::is_alphanumeric);
                     self.on(letter, |project, d| {
                         let range = span(d, real);
                         match verb {
@@ -627,6 +698,10 @@ impl World {
                         }
                         Ok(())
                     })?;
+                    if verb == "scan" {
+                        let held = self.letters.get_mut(letter).expect("it is there");
+                        held.found.extend(whole.then(|| text[first].to_owned()));
+                    }
                 }
                 Ok(())
             }
@@ -754,10 +829,22 @@ impl World {
                     other.to_owned()
                 };
                 self.on(letter, |project, d| {
-                    let at = span(d, real);
+                    let (at, was) = (span(d, real), d.real_text());
                     // Typed inside a name, it is inside the alias.
                     let edge = |at: At| at.offset + usize::from(at.inside > 0);
-                    project.edit(d, edge(at.start)..edge(at.end), &new)
+                    project.edit(d, edge(at.start)..edge(at.end), &new)?;
+                    // No scan has seen it; then one does.
+                    let waits = matches!(project.ready(d), Err(Refused::NeedsScan));
+                    let same = d.real_text() == was;
+                    d.state.needs_scan = false;
+                    Ok((waits, same))
+                })
+                .and_then(|(waits, same)| {
+                    self.letters.get_mut(letter).expect("it is there").waits = waits;
+                    match waits || same {
+                        true => Ok(()),
+                        false => Err(Stop::Broken("typed words may leave before a scan".into())),
+                    }
                 })
             }
             "undo" | "redo" => {
@@ -767,11 +854,10 @@ impl World {
                         _ => project.redo(d),
                     })
                 })?;
-                if done {
-                    Ok(())
-                } else {
-                    missing("nothing to undo")
+                if !done {
+                    return missing("nothing to undo");
                 }
+                self.still_found(letter)
             }
             "forget" => {
                 let number = self.listed(letter, one)?;
@@ -873,6 +959,8 @@ impl World {
                 Err(Stop::Refused(_)) => Ok(()),
                 other => Err(Stop::Broken(format!("{other:?}, not refused"))),
             },
+            "waits" if self.letters[letter].waits => Ok(()),
+            "waits" => Err(Stop::Broken("it waits for no scan".into())),
             "clip" => {
                 let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
                 let owner = self.owner(letter);

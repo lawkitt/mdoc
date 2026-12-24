@@ -13,6 +13,7 @@ pub(super) struct Open {
     /// In order, none over another.
     pub marks: Vec<Mark>,
     pub finds: Vec<Span>,
+    pub needs_scan: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -77,7 +78,10 @@ impl Mark {
 
 impl Open {
     pub fn of(state: &State) -> Self {
-        let mut open = Self::default();
+        let mut open = Self {
+            needs_scan: state.needs_scan,
+            ..Self::default()
+        };
         let mut last = 0;
         for place in &state.places {
             open.text.push_str(&state.text[last..place.range.start]);
@@ -123,7 +127,10 @@ impl Open {
 
     /// As it is stored, with the aliases `names` have now.
     pub fn state(&self, names: &Names) -> State {
-        let mut state = State::default();
+        let mut state = State {
+            needs_scan: self.needs_scan,
+            ..State::default()
+        };
         let mut last = 0;
         for mark in &self.marks {
             state.text.push_str(&self.text[last..mark.range.start]);

@@ -45,7 +45,7 @@ impl Project<'_> {
 
     /// Whether `d` may leave by any other way than the user's own copies.
     pub fn ready(&self, d: &Document) -> Result<(), Refused> {
-        if d.needs_scan {
+        if d.state.needs_scan {
             return Err(Refused::NeedsScan);
         }
         if !self.proposals(d).is_empty() {
@@ -68,7 +68,7 @@ impl Project<'_> {
     pub fn clipboard(&mut self, text: &str) -> Result<(String, Copy), Refused> {
         let mut d = Document::new("", text);
         // Only known names are replaced there.
-        d.needs_scan = false;
+        d.state.needs_scan = false;
         // Accepting can leave the rest of a longer one to ask about.
         let mut was = None;
         while was.as_ref() != Some(&d.state) {

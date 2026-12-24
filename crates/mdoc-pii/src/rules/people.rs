@@ -364,7 +364,8 @@ fn meeting(
         if known.is_empty() && to.id.is_some() {
             let person = from.names.is_person(*root);
             // They are one person, by the fullest names of them all.
-            let all: Vec<_> = (group.iter().filter_map(|n| here.full.get(n)))
+            let one = from.names.group(*root);
+            let all: Vec<_> = (one.iter().filter_map(|n| here.full.get(n)))
                 .flatten()
                 .collect();
             // Beside a full name a lone surname says nothing.

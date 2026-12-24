@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-46 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+56 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -555,3 +555,30 @@ A: doc Ann Lee Bob Hart signed. / A: add Ann Lee / A: replace Ann Lee / A: fix A
 B: doc Moss paid. / B: scan Moss / B: all / C@2: doc Bob Hart met Moss. / C: scan Bob Hart|Moss / C: all / C: list-merge Moss|Bob Hart / C: move 1 / C: = PERSON_2 met PERSON_2.
 ## a half of a name ends at what nobody sees
 A: doc Paid by *Maya* Hart_‎and. / A: scan Maya / A: asks *Maya* Hart
+## an answer to an earlier copy still reads a name that a correction cut
+A: doc Ann Lee Bob Hart signed. / A: scan Ann Lee|Bob Hart / A: all / A: = PERSON_1 PERSON_2 signed. / A: fix Ann Lee|Ann Lee Bob / A: reads PERSON_2 agreed. => Bob Hart agreed.
+A: all / A: = PERSON_1 PERSON_3 signed. / A: reads PERSON_2 agreed. => Bob Hart agreed.
+## a known name with a hyphen or an apostrophe of its own ends at one too
+A: doc Ann Smith-Jones met Pat O'Connor of Rolls-Royce. / A: scan Ann Smith-Jones|Pat O'Connor|Rolls-Royce=org / A: all / B: doc A Smith-Jones-owned firm. / B: refused / C: doc Smith-Jones'll pay. / C: refused
+D: doc An O'Connor-owned and Rolls-Royce-owned yard. / D: asks O'Connor|Rolls-Royce / E: doc Ann Smith-Jones-owned. / E: all / E: = PERSON_1-owned.
+A@2: doc Call 555-1234 about AB-12. / A: scan 555-1234|AB-12 / A: all / B@2: doc Call +1-555-1234. / B: refused / C@2: doc See AB-12-X. / C: refused
+A@3: doc Кузьма Петров-Водкин пришёл. / A: scan Кузьма Петров-Водкин / A: all / B@3: doc Тут Петров-Водкин-младший. / B: refused
+## a curly apostrophe and an unbroken hyphen write the same name
+A: doc Pat O'Connor met Rolls-Royce. / A: scan Pat O'Connor|Rolls-Royce=org / A: all / B: doc Then Pat O’Connor saw Rolls‑Royce. / B: asks Pat O’Connor|Rolls‑Royce / B: all / B: = Then PERSON_1 saw ORG_2.
+## Undo of what was decided before a scan waits for another
+A: doc Ann Lee met Bob Hart. / A: mark Ann Lee / A: all / A: scan Bob Hart / A: undo / A: waits
+B@2: doc Lee, Ann; Lee? / B: mark Lee / B: all / B: scan Lee / B: undo / B: waits
+## typed words wait for a scan
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: type Eve Ross paid. / A: waits
+## correcting a name leaves its neighbour known
+A: doc Elm Row Bob Hart signed. / A: scan Elm Row=org|Bob Hart / A: all / A: fix Elm Row|Elm Row Bob Hart / B: doc Bob Hart sat. / B: refused
+A@2: doc Elm Row Bob Hart signed. / A: scan Elm Row=org|Bob Hart / A: all / A: fix Elm Row|Elm Row Bob / B@2: doc Bob Hart sat. / B: refused
+## Redo of typing over a name keeps it known
+A: doc Ann Lee came. / A: scan Ann Lee / A: all / A: over Ann Lee|She / A: undo / A: move 2 / A: redo / B@2: doc Ann Lee sat. / B: refused
+## another person's words keep nobody's known
+A: doc Ann Lee signed. Lee paid. / A: scan Ann Lee / A: all / B: doc Ann Lee left. / B: scan Ann Lee / B: new Ann Lee / A: over Ann Lee|She / B: not Ann Lee / C: doc Then Ann sat. / C: refused
+A@2: doc Ann Lee signed. Lee paid. / A: scan Ann Lee / A: all / B@2: doc Ann Lee left. / B: scan Ann Lee / B: new Ann Lee / A: over Ann Lee|She / B: forget 4 / C@2: doc Then Ann sat. / C: refused
+## a wrongly read no-break space ends a word
+A: doc Ann Lee came. / A: scan Ann Lee / A: all / B: doc Then LeeÂ and. / B: refused
+## a combined person moves by every name of the group, also one the list alone has
+A@2: doc Lee left. / A: add Ann Maria Lee / A: all / C: doc Lee paid. / C: scan Lee / C: all / A: list-merge 1|2 / A: move 1 / A: = PERSON_2 left. / C: = PERSON_3 paid.

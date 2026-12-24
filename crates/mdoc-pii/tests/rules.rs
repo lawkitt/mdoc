@@ -40,7 +40,7 @@ fn every_fixed_case_holds() {
             }
         }
     }
-    assert_eq!(cases, 149 + 46);
+    assert_eq!(cases, 149 + 56);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",

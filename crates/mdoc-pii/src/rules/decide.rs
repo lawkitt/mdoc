@@ -47,6 +47,19 @@ pub(super) fn fullest(held: Vec<Held>) -> Vec<Held> {
     kept.into_iter().map(|(held, _)| held).collect()
 }
 
+/// What becomes of the words again when the user does it again.
+fn redone(from: &Open, to: &Open) -> Lost {
+    let says_no = |open: &Open| {
+        let no = |mark: &&Mark| mark.corrected() || mark.what == What::Left(Left::NotAName);
+        open.marks.iter().filter(no).cloned().collect::<Vec<_>>()
+    };
+    let before = says_no(from);
+    match from.text == to.text && says_no(to).iter().any(|mark| !before.contains(mark)) {
+        true => Lost::Rejected,
+        false => Lost::Kept,
+    }
+}
+
 impl Name {
     /// It holds `words` too. Those taken back stay so.
     pub(super) fn know(&mut self, words: Vec<Held>) {
@@ -116,7 +129,6 @@ impl Project<'_> {
             .map(|(n, words)| (n, Words::of(words)))
             .collect();
         for (number, mut held) in gone {
-            let person = self.names.is_person(number);
             if lost == Lost::Rejected
                 && let Some(name) = self.names.0.get_mut(&number)
                 && !name.taken_back
@@ -130,10 +142,9 @@ impl Project<'_> {
             let stands = stand.iter().any(|(n, _)| *n == number);
             held.retain(|held| {
                 let words = Words::of(&held.words);
-                let mut known = stand
-                    .iter()
-                    .filter(|(n, _)| self.names.is_person(*n) == person);
-                !stands || !taken_back && !known.any(|(_, w)| w.finds(&words))
+                // Somebody else may go, and their words with them.
+                let mut own = stand.iter().filter(|(n, _)| *n == number);
+                !stands || !taken_back && !own.any(|(_, w)| w.finds(&words))
             });
             let sent = || {
                 (self.copies.iter().flat_map(|copy| &copy.aliases))
@@ -165,6 +176,12 @@ impl Project<'_> {
     /// it is asked about from now on, whatever happens to the others.
     pub fn found(&self, d: &mut Document, finds: &[Find]) {
         let mut open = Open::of(&d.state);
+        // Undo brings back a text in which nobody found these.
+        if !finds.is_empty() {
+            for other in d.undo.iter_mut().chain(&mut d.redo) {
+                other.needs_scan = true;
+            }
+        }
         for Find { range, category } in finds {
             find(
                 &mut open,
@@ -179,7 +196,7 @@ impl Project<'_> {
     /// All of `d` was looked through, and `finds` are the names in it.
     pub fn scanned(&self, d: &mut Document, finds: &[Find]) {
         self.found(d, finds);
-        d.needs_scan = false;
+        d.state.needs_scan = false;
     }
 
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
@@ -301,13 +318,26 @@ impl Project<'_> {
         id: PlaceId,
         range: Range<At>,
     ) -> Result<(), Refused> {
-        self.commit(d, Lost::Rejected, |project, d, open| {
-            let range = real(&d.state, range.start)..real(&d.state, range.end);
-            let mut range = words::whole(&open.text, range, &[]);
-            if Words::of(&open.text[range.clone()]).is_empty() {
-                return Err(Refused::Missing);
-            }
-            let is_it = |mark: &Mark| matches!(mark.what, What::Name { id: i, .. } if i == id);
+        let is_it = |mark: &Mark| matches!(mark.what, What::Name { id: i, .. } if i == id);
+        let mut open = Open::of(&d.state);
+        let range = real(&d.state, range.start)..real(&d.state, range.end);
+        let mut range = words::whole(&open.text, range, &[]);
+        if Words::of(&open.text[range.clone()]).is_empty() || !open.marks.iter().any(is_it) {
+            return Err(Refused::Missing);
+        }
+        let was = d.state.clone();
+        // The user says nothing of others beside it: they make room as for
+        // typed words.
+        self.commit(d, Lost::Kept, |project, _, now| {
+            let number = open.marks.iter().find(|m| is_it(m)).and_then(Mark::name);
+            let own: Vec<Mark> = open.marks.extract_if(.., |m| m.name() == number).collect();
+            meet(&mut open, project.names, &mut range);
+            open.marks.extend(own);
+            open.sort();
+            *now = open;
+            Ok(())
+        })?;
+        let done = self.commit(d, Lost::Rejected, |project, d, open| {
             let at = open.marks.iter().position(is_it).ok_or(Refused::Missing)?;
             let mark = open.marks.remove(at);
             let What::Name {
@@ -346,7 +376,11 @@ impl Project<'_> {
             project.decide_again(d, open, number, std::iter::once(new).chain(again).collect())?;
             decided(open);
             Ok(())
-        })
+        });
+        if done.is_err() {
+            d.state = was;
+        }
+        done
     }
 
     /// Whose each of `places` is now, the corrected one first. It keeps the
@@ -418,7 +452,8 @@ impl Project<'_> {
     }
 
     /// Text typed over `range` of the document's text. An alias it touches
-    /// inside goes whole. Words left as is that change are asked about again.
+    /// inside goes whole. Words left as is that change are asked about again,
+    /// and somebody new may stand in it.
     pub fn edit(
         &mut self,
         d: &mut Document,
@@ -436,6 +471,7 @@ impl Project<'_> {
                     (start, end) = (start.min(place.range.start), end.max(place.range.end));
                 }
             }
+            open.needs_scan |= d.state.text.get(start..end) != Some(new);
             write(
                 open,
                 real(&d.state, start.into())..real(&d.state, end.into()),
@@ -463,8 +499,13 @@ impl Project<'_> {
             return false;
         };
         to.push(d.state.clone());
-        let done = self.commit(d, Lost::Undone, |_, _, open| {
-            *open = Open::of(&state);
+        let then = Open::of(&state);
+        let lost = match undo {
+            true => Lost::Undone,
+            false => redone(&Open::of(&d.state), &then),
+        };
+        let done = self.commit(d, lost, |_, _, open| {
+            *open = then;
             Ok(())
         });
         done.is_ok()

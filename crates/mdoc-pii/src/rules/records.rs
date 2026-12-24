@@ -121,6 +121,9 @@ pub struct State {
     pub places: Vec<Place>,
     pub left: Vec<LeftAsIs>,
     pub finds: Vec<Find>,
+    /// Not all of its text was looked through for names yet: what the user
+    /// points at says nothing of the rest.
+    pub needs_scan: bool,
 }
 
 /// A replaced place.
@@ -181,21 +184,18 @@ pub struct Document {
     pub redo: Vec<State>,
     /// The last place id given. Undo doesn't take it back.
     pub given: PlaceId,
-    /// Not all of its text was looked through for names yet: what the user
-    /// points at says nothing of the rest.
-    pub needs_scan: bool,
 }
 
 impl Document {
     pub fn new(id: impl Into<DocumentId>, text: impl Into<String>) -> Self {
         let state = State {
             text: text.into(),
+            needs_scan: true,
             ..State::default()
         };
         Self {
             id: id.into(),
             state,
-            needs_scan: true,
             ..Self::default()
         }
     }
