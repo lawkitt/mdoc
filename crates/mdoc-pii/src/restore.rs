@@ -5,6 +5,7 @@ use super::{
     Aliases, Category, Review,
     names::How,
     reading::{self, Part, Reading},
+    structure::LONGEST,
     view::{self, View},
 };
 use std::{
@@ -1027,6 +1028,10 @@ impl RestoreMap {
             }
         }
         let mut found = patterns.found_in(reading, text);
+        let wordings = (self.identities.iter().enumerate())
+            .filter(|(_, name)| !matches!(name.category, Category::Url | Category::Email))
+            .flat_map(|(index, name)| name.originals.iter().map(move |w| (index, w.as_ref())));
+        found.extend(file_names(reading, text, wordings));
         found.retain(|(range, _)| !excused.iter().any(|e| reading.excuses(e, range)));
         found
     }
@@ -1288,6 +1293,66 @@ impl Patterns {
         }
         found
     }
+}
+
+/// Which of `wordings` the link and image targets of `source` spell as a file
+/// name does (#2094), and where: "scan-anna-petrova.png", "AnnaPetrova.png".
+/// Only wordings of two words or more, so "rose.png" names no Rose Hill; a
+/// short one only with its words apart, so "jli.png" names no J. Li. What a
+/// digit or `_` joins to a name is part of it ("anna_petrova_2"): a reply
+/// reads no alias, or another, inside a longer word.
+pub(crate) fn file_names<'w>(
+    reading: &Reading,
+    source: &str,
+    wordings: impl Iterator<Item = (usize, &'w str)>,
+) -> Vec<(Range<usize>, usize)> {
+    let mut found = Vec::new();
+    let targets = view::link_destinations(source);
+    if targets.is_empty() {
+        return found;
+    }
+    let patterns: Vec<(Folded, bool, usize)> = wordings
+        .filter_map(|(owner, wording)| {
+            let pattern = Folded::of(&reading::flow(wording));
+            let letters = pattern.chars.iter().filter(|c| c.is_alphabetic()).count();
+            (letters > 1 && pattern.apart.contains(&true)).then_some((pattern, letters < 4, owner))
+        })
+        .collect();
+    let plain = reading.plain_text();
+    // `range` with what `part` accepts right beside it inside `within`.
+    let joined = |text: &str, within: &Range<usize>, range: Range<usize>, part| {
+        let part: fn(char) -> bool = part;
+        let before = &text[within.start..range.start];
+        let after = &text[range.end..within.end];
+        within.start + before.trim_end_matches(part).len()
+            ..within.end - after.trim_start_matches(part).len()
+    };
+    for target in targets.into_iter().filter(|t| t.len() <= LONGEST) {
+        let read = reading.read_range(Part::Plain, target.clone());
+        let folded = Folded::of(&plain[read.clone()]);
+        for at in 0..folded.chars.len() {
+            for (pattern, short, owner) in &patterns {
+                let Some(name) = folded.find_at(at, pattern) else {
+                    continue;
+                };
+                if *short && !folded.apart[at + 1..at + pattern.chars.len()].contains(&true) {
+                    continue;
+                }
+                let name = read.start + name.start..read.start + name.end;
+                let run = joined(plain, &read, name, |c| c.is_ascii_digit());
+                if !super::exact_boundary(plain, &run, &plain[run.clone()]) {
+                    continue;
+                }
+                let run = reading.source_range(Part::Plain, run);
+                let run = joined(source, &target, run, |c| c.is_alphanumeric() || c == '_');
+                // A `_` at its edge is read as emphasis around an alias.
+                let word = &source[run.clone()];
+                let start = run.start + word.len() - word.trim_start_matches('_').len();
+                found.push((start..run.start + word.trim_end_matches('_').len(), *owner));
+            }
+        }
+    }
+    found
 }
 
 /// Whether `text` is a category's bare token ("BANK").

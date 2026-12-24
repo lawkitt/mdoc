@@ -14,16 +14,19 @@ pub(super) fn protected_syntax(source: &str) -> Vec<Range<usize>> {
     let mut protected = list_markers(source);
     protected.extend(heading_markers(source));
     let bytes = source.as_bytes();
+    let targets = crate::view::link_destinations(source);
     let mut at = 0;
     while let Some(offset) = source[at..].find('<') {
         let open = at + offset;
         let mut parts = Vec::new();
+        // A target in angle brackets is no tag ("](<Ann Lee.png>)").
+        let target = targets.binary_search_by_key(&open, |t| t.start).is_ok();
         match html_tag(bytes, open, &mut parts) {
-            Some(end) => {
+            Some(end) if !target => {
                 protected.extend(parts);
                 at = end;
             }
-            None => at = open + 1,
+            _ => at = open + 1,
         }
     }
     // Link outer delimiters remain intact, while ordinary parenthesized
