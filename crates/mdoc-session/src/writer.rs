@@ -22,7 +22,7 @@ pub enum Target {
     Reply(u64),
     /// A Vault document's private notes: only their latest text waits.
     Notes(mdoc_store::document_id::VaultId),
-    /// The user-wide lists: only their latest change waits.
+    /// The user-wide lists: one save waits, of all their unsaved changes.
     UserLists,
     /// The quit: the last job.
     Quit,

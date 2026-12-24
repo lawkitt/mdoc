@@ -19,7 +19,6 @@ use crate::ui::text_field::SearchInput;
 use crate::workspace::{Workspace, saving::autosave::Write};
 use gpui::{AppContext, Context, Entity, Focusable, SharedString, Window};
 use mdoc_session::writer::Target;
-use mdoc_store::lists::Lists;
 use mdoc_store::os_key::{self, KeyError};
 use mdoc_vault::{UserLists, Vault, VaultError, recovery};
 use zeroize::Zeroizing;
@@ -592,19 +591,14 @@ impl Workspace {
     }
 
     /// Save the lists Settings changed, after the Keychain explainer while
-    /// the Vault is locked: a job on the writer, the latest lists replacing
-    /// a save still waiting, and the quit after it.
+    /// the Vault is locked: a job on the writer, which reads the changes when
+    /// it runs, and the quit after it.
     pub(in crate::workspace) fn save_user_lists(
         &mut self,
-        lists: Lists,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let retry = lists.clone();
-        if !self.vault_key_ready(
-            move |this, window, cx| this.save_user_lists(retry, window, cx),
-            cx,
-        ) {
+        if !self.vault_key_ready(|this, window, cx| this.save_user_lists(window, cx), cx) {
             return;
         }
         if self.vault.vault().is_none() {
@@ -612,17 +606,30 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.queue_write(Target::UserLists, Write::UserLists(lists), window, cx);
+        self.queue_write(Target::UserLists, Write::UserLists, window, cx);
     }
 
-    /// Write the user-wide lists at the head of the writer's queue.
-    pub(in crate::workspace) fn run_user_lists(&mut self, lists: Lists, cx: &mut Context<Self>) {
+    /// Make the user's changes to the lists as the Vault holds them now, at
+    /// the head of the writer's queue: another mdoc may have saved its own
+    /// since this one read them (#2049). Settings then shows the result.
+    pub(in crate::workspace) fn run_user_lists(&mut self, cx: &mut Context<Self>) {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        if let Err(error) = vault.update_user_lists(|saved| *saved = lists) {
-            self.notices.post(text::lists_not_saved(&error));
-            cx.notify();
+        let changes = self.settings.read(cx).user_list_changes();
+        if changes.is_empty() {
+            return;
+        }
+        match vault.update_user_lists(|lists| {
+            lists.apply(&changes);
+        }) {
+            Ok(saved) => self
+                .settings
+                .update(cx, |panel, cx| panel.set_user_lists(Some(saved.lists), cx)),
+            Err(error) => {
+                self.notices.post(text::lists_not_saved(&error));
+                cx.notify();
+            }
         }
     }
 }

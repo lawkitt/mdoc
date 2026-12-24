@@ -272,9 +272,10 @@ fn a_list_changed_while_a_quit_waits_is_saved_before_it_closes(cx: &mut TestAppC
         let tab = tabs.tabs.active();
         tabs.autosave(tab, window, cx);
         tabs.quit(window, cx);
-        let mut lists = mdoc_store::lists::Lists::default();
-        lists.add_never("Supreme Court");
-        tabs.save_user_lists(lists, window, cx);
+        tabs.settings.update(cx, |panel, cx| {
+            panel.type_user_list_entry(false, "Supreme Court", cx);
+            panel.add_user_list_entry(false, cx);
+        });
     });
     cx.run_until_parked();
     assert!(cx.cx.read(|cx| cx.windows().is_empty()));

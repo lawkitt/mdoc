@@ -6,7 +6,7 @@ use super::{Event, Panel, text};
 use crate::i18n::t;
 use crate::{ui, ui::style::Theme, ui::text_field::SearchInput};
 use gpui::{AnyElement, Context, Entity, Focusable, actions, div, prelude::*, px};
-use mdoc_store::lists::Lists;
+use mdoc_store::lists::{ListChanges, Lists};
 
 actions!(model_settings, [AddUserListEntry]);
 
@@ -14,6 +14,8 @@ actions!(model_settings, [AddUserListEntry]);
 pub struct UserListsUi {
     /// `None` until the window has read them, or while Projects are locked.
     lists: Option<Lists>,
+    /// The lists as the window last read or saved them.
+    saved: Lists,
     always: Entity<SearchInput>,
     never: Entity<SearchInput>,
 }
@@ -31,6 +33,7 @@ impl UserListsUi {
         };
         Self {
             lists: None,
+            saved: Lists::default(),
             always: input(text::ADD_ALWAYS_WORDING, cx),
             never: input(text::ADD_NEVER_WORDING, cx),
         }
@@ -46,10 +49,18 @@ impl Panel {
         };
         self.user_lists.lists.as_ref().unwrap_or(&EMPTY)
     }
-    /// The window read the lists (`None`: Projects are locked).
+    /// The window read or saved the lists (`None`: Projects are locked).
     pub fn set_user_lists(&mut self, lists: Option<Lists>, cx: &mut Context<Self>) {
+        self.user_lists.saved = lists.clone().unwrap_or_default();
         self.user_lists.lists = lists;
         cx.notify();
+    }
+    /// What the user changed since the lists were last read or saved: a save
+    /// that failed leaves its changes for the next one.
+    pub fn user_list_changes(&self) -> ListChanges {
+        (self.user_lists.lists.as_ref())
+            .map(|lists| ListChanges::between(&self.user_lists.saved, lists))
+            .unwrap_or_default()
     }
     fn change_user_lists(
         &mut self,
@@ -60,7 +71,7 @@ impl Panel {
             return;
         };
         if change(lists) {
-            cx.emit(Event::UserListsChanged(lists.clone()));
+            cx.emit(Event::UserListsChanged);
             cx.notify();
         }
     }
