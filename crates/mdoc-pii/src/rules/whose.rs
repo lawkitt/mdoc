@@ -653,11 +653,23 @@ impl<'a> Asked<'a> {
                 });
             }
         }
+        // Of two that are the same person, the full name alone.
+        let who = |one: &Longer| {
+            let asked = || {
+                self.words
+                    .iter()
+                    .position(|w| Some(w) == one.words.as_ref())
+            };
+            let new = || Some(self.whose(asked()?, false).map(|n| seen.names.root(n)));
+            one.who.map(Ok).or_else(new)
+        };
         let shorter: Vec<bool> = (out.iter())
             .map(|one| {
                 let inside =
                     |full: &Longer| Some(one.words.as_ref()?.within(full.words.as_ref()?, true));
-                out.iter().any(|full| inside(full) == Some(true))
+                let apart =
+                    |full: &Longer| matches!((who(one), who(full)), (Some(a), Some(b)) if a != b);
+                (out.iter()).any(|full| inside(full) == Some(true) && !apart(full))
             })
             .collect();
         let mut shorter = shorter.into_iter();

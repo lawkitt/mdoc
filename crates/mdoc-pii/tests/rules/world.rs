@@ -39,6 +39,8 @@ pub enum Owner {
 
 #[derive(Clone, Default)]
 pub struct World {
+    /// A letter keeps the aliases it was written with until a step writes it.
+    pub lazy: bool,
     pub numbers: Numbers,
     pub names: BTreeMap<Owner, Names>,
     pub letters: BTreeMap<String, Letter>,
@@ -96,7 +98,7 @@ fn span(d: &Document, real: Range<usize>) -> Range<At> {
 }
 
 /// Where position `x` of the text, at no alias's inside, is in the real words.
-fn real(d: &Document, x: usize) -> usize {
+pub fn real(d: &Document, x: usize) -> usize {
     let places = d.state.places.iter().take_while(|p| p.range.end <= x);
     places.fold(x, |x, p| {
         x + p.words.as_ref().map_or(p.range.len(), String::len) - p.range.len()
@@ -107,6 +109,7 @@ fn real(d: &Document, x: usize) -> usize {
 pub fn category(words: &str) -> Category {
     let has = |any: &[&str]| any.iter().any(|w| words.contains(w));
     match words {
+        _ if has(&["@"]) => Category::Email,
         _ if words.chars().all(|c| c.is_ascii_digit()) => Category::CaseNumber,
         _ if has(&["Harbour", "Leeds"]) => Category::Address,
         _ if has(&["Elm", "Corp", "Ltd", "Finch"]) => Category::Organization,
@@ -211,7 +214,14 @@ impl World {
                 self.numbers = before.1;
             }
         }
-        // A document brings its aliases up to date when it is read.
+        if !self.lazy {
+            self.refresh();
+        }
+        Ok(done?)
+    }
+
+    /// A document brings its aliases up to date when it is read.
+    pub fn refresh(&mut self) {
         for owner in self.names.keys().cloned().collect::<Vec<_>>() {
             for letter in self.letters_of(&owner) {
                 self.within(&owner, |project, world| {
@@ -219,7 +229,6 @@ impl World {
                 });
             }
         }
-        Ok(done?)
     }
 
     pub fn doc(&mut self, letter: &str, text: &str, project: Option<u32>) {
@@ -347,6 +356,23 @@ impl World {
     pub fn receive(&mut self, to: &str, text: &str, reads: impl Fn(&Copy) -> bool) -> Reply {
         let (owner, answers) = self.answered(to);
         self.reading(&owner, reads, |project, _| project.receive(text, answers))
+    }
+
+    /// An answer to which a digit at `at` came, and went again.
+    pub fn receive_typed(&mut self, to: &str, text: &str, at: usize) -> Reply {
+        let (owner, answers) = self.answered(to);
+        self.within(&owner, |project, _| {
+            let more = format!("{}9{}", &text[..at], &text[at..]);
+            let mut reply = project.receive(&more, answers);
+            project.edit_reply(&mut reply, at..at + 1, "");
+            reply
+        })
+    }
+
+    pub fn voices(&mut self, to: &str, reply: &Reply) -> Vec<(Number, String)> {
+        let (owner, _) = self.answered(to);
+        let voices = self.within(&owner, |project, _| project.voices(reply));
+        voices.into_iter().map(|v| (v.number, v.words)).collect()
     }
 
     pub fn save(&mut self, to: &str, reply: Reply) {

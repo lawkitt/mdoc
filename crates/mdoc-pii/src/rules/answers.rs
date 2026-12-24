@@ -3,7 +3,7 @@
 use super::{
     Copy, DocumentId, Number, Project, Reply,
     out::loose,
-    records::{ReplyState, Sent, Summary, Used},
+    records::{ReplyState, Sent, Summary},
     words::Words,
 };
 use crate::reading;
@@ -57,7 +57,11 @@ impl Project<'_> {
             !cut && !digit(text, at.end)
         });
         for (at, number) in self.read(text, reply.answers.as_deref()) {
-            let new = at.start < end && range.start < at.end;
+            // What went beside it may have been a part of it.
+            let new = match range.is_empty() {
+                true => at.start < end && range.start < at.end,
+                false => at.start <= end && range.start <= at.end,
+            };
             if new
                 && !names
                     .iter()
@@ -140,8 +144,8 @@ impl Project<'_> {
         labels
     }
 
-    /// Who stood under an alias in `copies`: whoever is at its places now,
-    /// or, where none of them is left, the one with that number.
+    /// Who stood under an alias in `copies`: whoever is at each of its places
+    /// now, or, where that is gone, the one with that number.
     fn stood(&self, copies: &[&Copy], label: &str, number: Number) -> Stood {
         let mut stood = Stood::new();
         for copy in copies {
@@ -154,21 +158,10 @@ impl Project<'_> {
                 if sent.label != label {
                     continue;
                 }
-                let numbers: BTreeSet<Number> = sent.stood.iter().map(|(n, _)| *n).collect();
-                for was in numbers {
-                    let at = |used: &&Used| {
-                        sent.stood
-                            .iter()
-                            .any(|(n, id)| *n == was && used.ids.contains(id))
-                    };
-                    let now: Stood = (there.iter().flat_map(|d| &d.places))
-                        .filter(at)
-                        .map(|used| self.named(used.number))
-                        .collect();
-                    match now.is_empty() {
-                        true => drop(stood.insert(self.named(was))),
-                        false => stood.extend(now),
-                    }
+                for (was, id) in &sent.stood {
+                    let mut places = there.iter().flat_map(|d| &d.places);
+                    let now = places.find(|used| used.ids.contains(id));
+                    stood.insert(self.named(now.map_or(*was, |used| used.number)));
                 }
             }
         }

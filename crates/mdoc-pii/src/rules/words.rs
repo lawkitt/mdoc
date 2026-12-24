@@ -6,7 +6,7 @@ use super::open::overlap;
 use crate::{
     identities::{TITLES, cyrillic},
     propagation::{
-        common_word, given_forms, is_title, nicknames, own_surname_forms, patronymic_forms,
+        common_word, given_forms, nicknames, own_surname_forms, patronymic_forms,
         sentence_start_near,
     },
     reading::{self, Part, Reading},
@@ -55,6 +55,11 @@ impl Word {
             lower,
             gap,
         }
+    }
+
+    /// "a near miss" has none.
+    fn is_title(&self) -> bool {
+        TITLES.contains(&self.lower.as_str()) && (self.capital || self.lower != "miss")
     }
 
     /// One word, or a case form of it.
@@ -189,15 +194,17 @@ fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
         }
         let Some(start) = open else { continue };
         let after = &text[at + c.len_utf8()..];
+        let own = matches!(c, '\'' | '’')
+            && (possessive(after) || after.starts_with(['s', 'S']) && cut(at + c.len_utf8() + 1));
         let joins = matches!(c, '-' | '\'' | '’')
             && !cut(at + c.len_utf8())
             && after.starts_with(char::is_alphanumeric)
-            && !(c != '-' && possessive(after));
+            && !own;
         if !joins {
             found.push(start..at);
             open = None;
             latin = None;
-            if c != '-' && matches!(c, '\'' | '’') && possessive(after) {
+            if own {
                 chars.next();
             }
         }
@@ -293,9 +300,21 @@ impl Words {
     pub fn is_empty(&self) -> bool {
         self.words.is_empty()
     }
-    pub fn holds(&self, part: &str) -> bool {
+    /// Whether `part` of a label says one of them, or a part of one: a label
+    /// has no room for the marks in "Smith-Jones" and "Müller".
+    pub fn say(&self, part: &str) -> bool {
         let part = Word::new(part, Gap::Joined);
-        self.words.iter().any(|word| word.alike(&part))
+        let latin = |c: char| c.is_ascii_alphabetic();
+        self.words.iter().any(|word| {
+            let mut parts = word.lower.split(|c| !latin(c));
+            word.alike(&part)
+                || part.long && parts.any(|p| p == part.lower)
+                || word
+                    .lower
+                    .chars()
+                    .filter(|c| latin(*c))
+                    .eq(part.lower.chars())
+        })
     }
 
     /// The same words, in any case form or in capitals; a Russian name with
@@ -385,6 +404,14 @@ impl Words {
             return false;
         }
         full.fullness().0 > 1 && self.some_of(full, person)
+    }
+
+    /// Whether each of its words is known by itself, because `full` is. The
+    /// "Bill" of William Penrow isn't.
+    pub fn said_by(&self, full: &Self, person: bool) -> bool {
+        let alone = full.alone();
+        let known = |word: &Word| alone.iter().any(|w| w.words[0].alike(word));
+        person && self.within(full, person) && self.words.iter().all(|w| !w.long || known(w))
     }
 
     fn some_of(&self, full: &Self, person: bool) -> bool {
@@ -626,7 +653,7 @@ impl<'s> Text<'s> {
     pub fn half_of(&self, range: &Range<usize>) -> Option<Range<usize>> {
         let mut inside = (self.words.iter().enumerate())
             .filter(|(_, w)| w.at.start < range.end && range.start < w.at.end)
-            .filter(|(_, w)| !is_title(&w.word.lower));
+            .filter(|(_, w)| !w.word.is_title());
         let (i, one) = inside.next()?;
         if inside.any(|(_, w)| w.part == one.part) {
             return None;
@@ -643,7 +670,7 @@ impl<'s> Text<'s> {
                     _ => false,
                 })
             };
-            (placed.word.capital && !is_title(&placed.word.lower) && !glued(k) && !glued(k + 1))
+            (placed.word.capital && !placed.word.is_title() && !glued(k) && !glued(k + 1))
                 .then_some(placed)
         };
         let before =
@@ -698,7 +725,8 @@ fn occurrences(words: &[Placed], index: &Index, name: &Words) -> Vec<Range<usize
         for i in starts.into_iter().filter(|i| i + n <= words.len()) {
             let fits = (0..n).all(|k| {
                 let (here, want) = (&words[i + k].word, word(k));
-                here.alike(want)
+                words[i + k].part == words[i].part
+                    && here.alike(want)
                     && (here.capital || !want.capital || any_case)
                     && (k == 0 || turn != 0 && here.gap == Gap::Blank || {
                         joins(&want.gap, &here.gap, !want.long || !word(k - 1).long)

@@ -34,12 +34,12 @@ pub(super) fn standing(open: &Open) -> Standing {
     all
 }
 
-/// `held` without what another of it says in full, and without repeats.
+/// `held` without what is known because of another of it, and repeats.
 pub(super) fn fullest(held: Vec<Held>, person: bool) -> Vec<Held> {
     let words: Vec<Words> = held.iter().map(|held| Words::of(&held.words)).collect();
     let keep: Vec<bool> = (0..held.len())
         .map(|i| {
-            !words.iter().any(|full| words[i].within(full, person))
+            !words.iter().any(|full| words[i].said_by(full, person))
                 && !held[..i].iter().any(|other| other.words == held[i].words)
         })
         .collect();
@@ -103,11 +103,10 @@ impl Project<'_> {
         if gone.is_empty() {
             return;
         }
-        let stand: Vec<Words> = (now.values().flatten().map(|held| &held.words))
-            .chain(there().map(|(_, words)| words))
-            .map(|words| Words::of(words))
+        let here = (now.iter()).flat_map(|(n, held)| held.iter().map(|held| (*n, &held.words)));
+        let stand: Vec<(Number, Words)> = (here.chain(there()))
+            .map(|(n, words)| (n, Words::of(words)))
             .collect();
-        let used: Vec<Number> = now.keys().copied().chain(there().map(|(n, _)| n)).collect();
         for (number, mut held) in gone {
             let person = self.names.is_person(number);
             if lost == Lost::Rejected
@@ -120,15 +119,14 @@ impl Project<'_> {
                 let gone = |w: &str| held.iter().any(|h| h.words == w) && !here.contains(&w);
                 name.words.retain(|h| h.added || !gone(&h.words));
             }
-            if used.contains(&number) {
-                held.retain(|held| {
-                    let words = Words::of(&held.words);
-                    !taken_back
-                        && !stand
-                            .iter()
-                            .any(|w| words.same(w) || words.within(w, person))
-                });
-            }
+            let own: Vec<_> = stand.iter().filter(|(n, _)| *n == number).collect();
+            held.retain(|held| {
+                let words = Words::of(&held.words);
+                own.is_empty()
+                    || !taken_back
+                        && !stand.iter().any(|(_, w)| words.same(w))
+                        && !own.iter().any(|(_, w)| words.said_by(w, person))
+            });
             let sent = || {
                 (self.copies.iter().flat_map(|copy| &copy.aliases))
                     .any(|sent| sent.stood.iter().any(|(n, _)| *n == number))
@@ -178,6 +176,7 @@ impl Project<'_> {
         for (Span { range, category }, _) in asked {
             open.add_find(range, category);
         }
+        decided(open);
     }
 
     /// The user points at words of `d`: they are asked about, also where they
@@ -190,25 +189,7 @@ impl Project<'_> {
                 *corrected = false;
             }
         }
-        let is_left = |mark: &Mark| matches!(mark.what, What::Left(_)) && mark.over(&at);
-        let (left, kept): (Vec<_>, Vec<_>) = open.marks.drain(..).partition(is_left);
-        open.marks = kept;
-        let mut over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
-        over.push(at.clone());
-        let rest: Vec<Mark> = {
-            let text = Text::of(&open.text, &open.cuts());
-            (left.iter())
-                .flat_map(|mark| {
-                    let runs = text.runs(&mark.range, &over).into_iter();
-                    runs.map(|range| Mark {
-                        range,
-                        what: mark.what,
-                    })
-                })
-                .collect()
-        };
-        open.marks.extend(rest);
-        open.sort();
+        decide_anew(&mut open, &at);
         find(&mut open, at, category);
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names);
@@ -332,18 +313,22 @@ impl Project<'_> {
             if by_hand {
                 open.marks.push(new);
                 open.sort();
+                decided(open);
                 return Ok(());
             }
             let text = &open.text;
             let (again, kept): (Vec<_>, Vec<_>) = open.marks.drain(..).partition(|mark| {
                 !mark.by_hand()
                     && mark.name().is_some_and(|n| {
+                        let alike = project.names.category(n) == project.names.category(number);
                         let same = || Words::of(&text[mark.range.clone()]).same(&words);
-                        n == number || words.len() > 1 && same()
+                        n == number || words.len() > 1 && alike && same()
                     })
             });
             open.marks = kept;
-            project.decide_again(d, open, number, std::iter::once(new).chain(again).collect())
+            project.decide_again(d, open, number, std::iter::once(new).chain(again).collect())?;
+            decided(open);
+            Ok(())
         })
     }
 
@@ -537,6 +522,29 @@ fn find(open: &mut Open, range: Range<usize>, category: Category) {
     }
 }
 
+/// Words left as is are no longer, where they are at `at`.
+fn decide_anew(open: &mut Open, at: &Range<usize>) {
+    let is_left = |mark: &Mark| matches!(mark.what, What::Left(_)) && mark.over(at);
+    let (left, kept): (Vec<_>, Vec<_>) = open.marks.drain(..).partition(is_left);
+    open.marks = kept;
+    if left.is_empty() {
+        return;
+    }
+    let mut over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
+    over.push(at.clone());
+    let rest: Vec<Mark> = {
+        let text = Text::of(&open.text, &open.cuts());
+        let rest = |mark: &Mark| {
+            let what = mark.what;
+            let runs = text.runs(&mark.range, &over).into_iter();
+            runs.map(move |range| Mark { range, what })
+        };
+        left.iter().flat_map(rest).collect()
+    };
+    open.marks.extend(rest);
+    open.sort();
+}
+
 /// One decision over a place; what stood inside it goes.
 pub(super) fn put(
     d: &mut Document,
@@ -547,7 +555,7 @@ pub(super) fn put(
 ) {
     let mut ids = Vec::new();
     open.marks.retain(|mark| {
-        let inside = mark.range.start < range.end && range.start < mark.range.end;
+        let inside = mark.over(&range) && !matches!(mark.what, What::Left(_));
         if let (true, What::Name { id, .. }) = (inside, mark.what) {
             ids.push(id);
         }
@@ -556,6 +564,7 @@ pub(super) fn put(
         }
         !inside
     });
+    decide_anew(open, &range);
     // One place stays that place, whoever is there now.
     let id = match ids[..] {
         [id] => id,

@@ -481,7 +481,7 @@ C: doc See **it** <!-- Northwind Ltd --> so. / C: refused
 A: doc Elm Row LLP met Ann Lee. / A: scan Elm Row LLP|Ann Lee / A: all / B: doc Paid by Elm Row LLP‎and Dee. / B: asks Elm Row LLP / C: doc The Lee­way is wide. / C: asks
 D: doc We told Lee‏Ann so. / D: refused
 ## two addresses with the same words are two
-A: doc Write alice.smith@example.com or alice@smith.example.com now. / A: scan alice.smith@example.com|alice@smith.example.com / A: all / A: = Write PERSON_1 or PERSON_2 now.
+A: doc Write alice.smith@example.com or alice@smith.example.com now. / A: scan alice.smith@example.com|alice@smith.example.com / A: all / A: = Write EMAIL_1 or EMAIL_2 now.
 B: doc To alice@smith.example.com. / B: asks alice@smith.example.com
 ## an added name goes along into the Project
 A@0: doc Lee paid. / A: add Ann Lee / A: give Lee|Ann Lee / A: move 1 / B: doc Ann called. / B: refused
@@ -491,3 +491,21 @@ A: doc Ann Lee signed. / A: scan Lee / A: all / B: doc Bob Lee paid. / B: scan L
 A: doc Ann Lee came. / A: scan Ann Lee / A: all / A: over Ann Lee|She / A: undo / A: not Ann Lee / B: doc Ann Lee sat. / B: asks
 ## an answer speaks with the first full name of the letter, given by hand too
 A: doc Lee sat. Later Ann Lee left. / A: scan Lee / A: replace Lee / A: scan Ann Lee / A: same Ann Lee|Lee / A: = PERSON_1 sat. Later PERSON_1 left. / A: reads PERSON_1 agreed. => Ann Lee agreed.
+## a copy's alias that stood for two reads nobody, also once one place is gone
+A: doc Dee Park met Robert Hill. / A: scan Dee Park|Robert Hill / A: all / A: same Robert Hill|Dee Park / A: = PERSON_1 met PERSON_1. / A: new Robert Hill / A: over Dee Park|She / A: reads PERSON_1 agreed.
+## words typed over in an Unfiled letter go along into the Project
+A@0: doc Ann Lee signed. Lee paid. / A: scan Ann Lee / A: all / A: over Ann Lee|The tenant / A: move 1 / B: doc Then Ann paid. / B: refused
+## a label says no part of a known name
+A: doc Ann Smith-Jones met Pat O'Connor and Eva Müller and Bob Stone. / A: scan Ann Smith-Jones|Pat O'Connor|Eva Müller|Bob Stone / A: all / A: no rename Bob Stone|Smith-Jones / A: no rename Bob Stone|O'Connor / A: no rename Bob Stone|Müller
+## a name takes no words along that are Not a name
+A: doc Authorized Person Ann Lee signed. / A: leave Authorized Person Ann / A: scan Ann Lee / A: replace Ann Lee / A: = Authorized Person PERSON_1 signed.
+## a name keeps its words, whoever else has longer ones
+A: doc Ann Lee came. Lee sat. / A: scan Ann Lee / A: all / B: doc Ann Maria Lee left. / B: scan Ann Maria Lee / B: all / A: over Ann Lee|The tenant / C: doc Ann Lee sat. / C: all / C: = PERSON_1 sat.
+A: doc William Penrow met Bob. Bill paid. / A: scan William Penrow|Bill / A: all / A: over Bill|He / B: doc Then Bill left. / B: refused
+## a surname that two of the letter have is neither's, also of names in each other
+A: doc Ann Lee came. / A: scan Ann Lee / A: all / B: doc Ann Lee met Ann Maria Lee. Lee paid. / B: scan Ann Maria Lee / B: give Ann Lee|Ann Lee / B: all / B: = PERSON_1 met PERSON_2. PERSON_3 paid.
+## Fix leaves a firm of the same words what it is
+A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / A: type Then Ann Lee paid. / A: scan Ann Lee#1=org / A: all / A: fix Tenant Ann Lee|Ann Lee / A: stands Tenant ORG_2 signed. Then ORG_2 paid.
+## a known name leaves in no possessive, and is none across a note's label
+A: doc Maya Hart came. / A: scan Maya Hart / A: all / B: doc Paid by Hart's‎and Leeds. / B: refused
+C: doc Foo\n\nBar / C: scan Foo\n\nBar=org / D: doc See Foo [^Bar] so. / D: asks

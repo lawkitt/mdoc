@@ -85,7 +85,7 @@ impl Project<'_> {
         let known = self.seen("", &nothing).known_words();
         match label
             .split('_')
-            .any(|part| known.iter().any(|(words, _)| words.holds(part)))
+            .any(|part| known.iter().any(|(words, _)| words.say(part)))
         {
             true => Err(Refused::KnownWord),
             false => Ok(label),
