@@ -2,6 +2,7 @@
 //! record of whom each alias in it stands for.
 use super::{
     Copy, Document, Project, Refused, Way,
+    open::{kept, real},
     records::{Left, PlaceId, Sent, State},
 };
 use crate::Category;
@@ -21,16 +22,26 @@ impl Project<'_> {
         way: Way,
         part: Option<Range<usize>>,
     ) -> Result<(String, Copy), Refused> {
+        let whole = |state: &State, mut range: Range<usize>| {
+            for place in &state.places {
+                if place.range.start < range.end && range.start < place.range.end {
+                    range = range.start.min(place.range.start)..range.end.max(place.range.end);
+                }
+            }
+            range
+        };
+        // `part` is of the text as the user saw it.
+        let part = part.map(|part| {
+            let part = whole(&d.state, part);
+            real(&d.state, part.start.into())..real(&d.state, part.end.into())
+        });
         self.refresh(d);
         if way != Way::ByHand {
             self.ready(d)?;
         }
-        let mut range = part.unwrap_or(0..d.state.text.len());
-        for place in &d.state.places {
-            if place.range.start < range.end && range.start < place.range.end {
-                range = range.start.min(place.range.start)..range.end.max(place.range.end);
-            }
-        }
+        let range = part.map_or(0..d.state.text.len(), |part| {
+            d.state.shown(&kept(&d.state, &part))
+        });
         let copy = Copy {
             document: Some(d.id.clone()),
             project: self.id.map(str::to_owned),

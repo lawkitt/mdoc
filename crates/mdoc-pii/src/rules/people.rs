@@ -1,7 +1,7 @@
 //! What the user does with a name, and a document that moves.
 use super::{
     Document, Names, Number, Project, Refused,
-    decide::{fullest, standing},
+    decide::{Lost, fullest, standing},
     open::{Open, Span, What},
     records::{Held, Left, Name, Reply, Summary},
     whose::{Seen, Wordings},
@@ -73,6 +73,7 @@ impl Project<'_> {
             name.words.push(Held {
                 words: words.to_owned(),
                 by_hand: false,
+                added: true,
             });
         }
     }
@@ -219,12 +220,29 @@ impl Project<'_> {
         let (meets, been) = meeting(from, to, d, &open, &groups);
 
         let before = standing(&open);
+        // An Unfiled document's own names keep nothing where they were.
+        let own = |name: &Name| from.id.is_none() && !name.taken_back;
+        for number in &been {
+            if let (Some(name), Some(there)) = (from.names.get(*number), to.names.0.get_mut(number))
+                && own(name)
+                && !name.words.is_empty()
+            {
+                if std::mem::take(&mut there.taken_back) {
+                    there.words.clear();
+                }
+                let all = there.words.iter().chain(&name.words).cloned().collect();
+                there.words = fullest(all, from.names.is_person(*number));
+            }
+        }
         for number in all.iter().filter(|number| !been.contains(number)) {
             let Some(name) = from.names.get(*number) else {
                 continue;
             };
             let mut new = Name {
-                words: Vec::new(),
+                words: match own(name) {
+                    true => name.words.clone(),
+                    false => Vec::new(),
+                },
                 taken_back: false,
                 ..name.clone()
             };
@@ -245,7 +263,7 @@ impl Project<'_> {
         match from.id {
             // Its own names went with it.
             None => from.names.0.clear(),
-            Some(_) => from.settle(&d.id, before, None, false),
+            Some(_) => from.settle(&d.id, before, None, Lost::Kept),
         }
         if to.id.is_some() {
             let mut asks = Vec::new();
@@ -303,6 +321,7 @@ fn stood(documents: &[Summary], number: Number) -> Vec<Held> {
             None => held.push(Held {
                 words: words.clone(),
                 by_hand: used.by_hand,
+                added: false,
             }),
         }
     }

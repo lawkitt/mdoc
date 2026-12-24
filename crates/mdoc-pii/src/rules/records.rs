@@ -33,6 +33,8 @@ pub struct Name {
 pub struct Held {
     pub words: String,
     pub by_hand: bool,
+    /// From Add name: known wherever else they stand.
+    pub added: bool,
 }
 
 impl Names {

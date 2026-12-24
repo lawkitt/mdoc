@@ -269,6 +269,17 @@ impl<'s> Reading<'s> {
         }
     }
 
+    /// What the flow passes over in the source, in order.
+    pub fn passed(&self) -> &[Range<usize>] {
+        &self.passed
+    }
+
+    /// Whether `range` of the source stands beside the words: in a link's
+    /// target, a tag, a comment.
+    pub fn is_aside(&self, range: &Range<usize>) -> bool {
+        self.aside(range).is_some()
+    }
+
     /// The outermost thing beside the words that holds `range`.
     fn aside(&self, range: &Range<usize>) -> Option<&Range<usize>> {
         (self.asides.iter())

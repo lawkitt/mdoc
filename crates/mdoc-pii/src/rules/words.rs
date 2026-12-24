@@ -11,6 +11,7 @@ use crate::{
     },
     reading::{self, Part, Reading},
     restore::InTextCause,
+    view::direction_mark,
 };
 use std::{collections::HashMap, ops::Range};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -24,6 +25,9 @@ enum Gap {
     Blank,
     Mark(String),
 }
+
+/// What makes one value of the words beside it: an address, a path.
+const GLUE: [char; 4] = ['_', '/', '@', '\\'];
 
 #[derive(Clone, Debug)]
 struct Word {
@@ -56,6 +60,15 @@ impl Word {
     /// One word, or a case form of it.
     fn alike(&self, other: &Self) -> bool {
         self.lower == other.lower || self.bases.iter().any(|base| other.bases.contains(base))
+    }
+
+    /// The marks before it that make one value of it and the last word.
+    fn glue(&self) -> impl Iterator<Item = char> {
+        let mark = match &self.gap {
+            Gap::Mark(mark) => mark.as_str(),
+            _ => "",
+        };
+        mark.chars().filter(|c| GLUE.contains(c))
     }
 
     fn nick_of(&self, given: &Self) -> bool {
@@ -107,6 +120,10 @@ fn bases(word: &str) -> Vec<String> {
         "ией", "ия", "ием", "ого", "ому",
     ];
     const NOMINATIVE: [&str; 8] = ["", "а", "я", "ия", "ий", "й", "ь", "ая"];
+    // Each part has forms of its own; a chain of them is no name.
+    if word.matches('-').count() > 2 {
+        return vec![word.to_owned()];
+    }
     if let Some((first, rest)) = word.split_once('-') {
         let rest = bases(rest);
         return (bases(first).iter())
@@ -140,6 +157,9 @@ fn bases(word: &str) -> Vec<String> {
 /// Cyrillic letters meet, at each of `cuts`, and before a
 /// possessive "'s".
 fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
+    let mut cuts = cuts.to_vec();
+    cuts.sort_unstable();
+    let cut = |at: usize| cuts.binary_search(&at).is_ok();
     let mut found: Vec<Range<usize>> = Vec::new();
     let mut open: Option<usize> = None;
     let mut latin: Option<bool> = None;
@@ -154,7 +174,7 @@ fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
         let script = script.flatten();
         let meets = script.is_some() && latin.is_some() && script != latin;
         if let Some(start) = open
-            && (meets || cuts.contains(&at))
+            && (meets || cut(at))
         {
             found.push(start..at);
             open = None;
@@ -170,7 +190,7 @@ fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
         let Some(start) = open else { continue };
         let after = &text[at + c.len_utf8()..];
         let joins = matches!(c, '-' | '\'' | '’')
-            && !cuts.contains(&(at + c.len_utf8()))
+            && !cut(at + c.len_utf8())
             && after.starts_with(char::is_alphanumeric)
             && !(c != '-' && possessive(after));
         if !joins {
@@ -216,7 +236,7 @@ pub(super) struct Words {
 
 impl PartialEq for Words {
     fn eq(&self, other: &Self) -> bool {
-        self.lower().eq(other.lower())
+        self.lower().eq(other.lower()) && self.glued_as(other)
     }
 }
 impl Eq for Words {}
@@ -248,7 +268,20 @@ impl Words {
     /// One for each spelling, whatever stands between its words.
     pub fn key(&self) -> String {
         let word = |w: &Word| format!("{}{}", if w.capital { "^" } else { "" }, w.lower);
-        self.words.iter().map(word).collect::<Vec<_>>().join(" ")
+        let mut key = String::new();
+        for (n, w) in self.words.iter().enumerate() {
+            if n > 0 {
+                key.extend(w.glue().chain([' ']));
+            }
+            key += &word(w);
+        }
+        key
+    }
+
+    /// "alice.smith@example.com" is no "alice@smith.example.com".
+    fn glued_as(&self, other: &Self) -> bool {
+        let pairs = self.words.iter().zip(&other.words).skip(1);
+        self.len() == other.len() && pairs.into_iter().all(|(a, b)| a.glue().eq(b.glue()))
     }
 
     fn lower(&self) -> impl Iterator<Item = &str> {
@@ -276,7 +309,8 @@ impl Words {
             true => n,
             false => 1.min(n),
         };
-        n == other.len() && (0..turns).any(|turn| alike(turn) && !self.two_own_names(other, turn))
+        self.glued_as(other)
+            && (0..turns).any(|turn| alike(turn) && !self.two_own_names(other, turn))
     }
 
     /// Whether they are two people's own names, one a case of the other.
@@ -413,6 +447,23 @@ struct Placed {
     part: Part,
     /// Where it is in that part's text.
     read: Range<usize>,
+    /// Only something a reader doesn't see parts it from the word before, and
+    /// that ends no lone word: "Lee" of "Lee\u{ad}way" is no name.
+    soft: bool,
+}
+
+type Index = HashMap<String, Vec<usize>>;
+
+fn index(words: &[Placed]) -> Index {
+    let mut index = Index::new();
+    for (i, placed) in words.iter().enumerate() {
+        let word = &placed.word;
+        index.entry(word.lower.clone()).or_default().push(i);
+        for base in word.bases.iter().filter(|base| **base != word.lower) {
+            index.entry(base.clone()).or_default().push(i);
+        }
+    }
+    index
 }
 
 /// A document's real words, read once for all questions about them.
@@ -420,7 +471,11 @@ pub(super) struct Text<'s> {
     source: &'s str,
     reading: Reading<'s>,
     words: Vec<Placed>,
-    index: HashMap<String, Vec<usize>>,
+    index: Index,
+    /// The parts in which something unseen stands inside a word, parted there
+    /// too: "Row LLP\u{200e}and". Empty where there is none.
+    split: Vec<Placed>,
+    split_index: Index,
     /// Its replaced places, and those whose words the user corrected.
     pub named: Vec<Range<usize>>,
     pub corrected: Vec<Range<usize>>,
@@ -430,42 +485,70 @@ impl<'s> Text<'s> {
     /// `cuts`: where its replaced places start and end, which parts words.
     pub fn of(source: &'s str, cuts: &[usize]) -> Self {
         let reading = Reading::of(source);
-        let formatted = reading.parts().any(|(part, _)| part == Part::Flow);
-        let mut words: Vec<Placed> = Vec::new();
+        let has = |which: Part| reading.parts().any(|(part, _)| part == which);
+        let (formatted, asides) = (has(Part::Flow), has(Part::Asides));
+        let (mut words, mut split): (Vec<Placed>, Vec<Placed>) = (Vec::new(), Vec::new());
         for (part, text) in reading.parts() {
-            if part == Part::Plain && formatted {
+            // The flow reads all but the links' targets, tags and comments.
+            let beside_only = part == Part::Plain && formatted;
+            if beside_only && asides {
                 continue;
             }
-            let cuts: Vec<usize> = (cuts.iter())
+            let place = |cuts: &[usize], soft: &[usize]| {
+                let mut placed: Vec<Placed> = Vec::new();
+                let mut follows = false;
+                for (read, gap) in tokens(text, cuts) {
+                    let at = reading.source_range(part, read.clone());
+                    if beside_only && !reading.is_aside(&at) {
+                        follows = false;
+                        continue;
+                    }
+                    placed.push(Placed {
+                        word: Word::new(
+                            &text[read.clone()],
+                            if follows { gap } else { Gap::Apart },
+                        ),
+                        at,
+                        part,
+                        soft: soft.contains(&read.start),
+                        read,
+                    });
+                    follows = true;
+                }
+                placed
+            };
+            let mut cuts: Vec<usize> = (cuts.iter())
                 .map(|&at| reading.read_range(part, at..at).start)
                 .filter(|_| part != Part::Labels)
                 .collect();
-            for (n, (read, gap)) in tokens(text, &cuts).into_iter().enumerate() {
-                words.push(Placed {
-                    word: Word::new(&text[read.clone()], if n == 0 { Gap::Apart } else { gap }),
-                    at: reading.source_range(part, read.clone()),
-                    part,
-                    read,
-                });
+            let placed = place(&cuts, &[]);
+            let inside = |at: usize| {
+                let next = placed.partition_point(|w| w.read.start < at);
+                next.checked_sub(1).is_some_and(|i| at < placed[i].read.end)
+            };
+            let mut soft = Vec::new();
+            let before = cuts.len();
+            for piece in reading.passed().iter().filter(|_| part != Part::Labels) {
+                let at = reading.read_range(part, piece.start..piece.start).start;
+                if inside(at) {
+                    cuts.push(at);
+                    if !source[piece.clone()].contains(|c| c == '&' || direction_mark(c)) {
+                        soft.push(at);
+                    }
+                }
             }
-        }
-        let mut index: HashMap<String, Vec<usize>> = HashMap::new();
-        for (i, placed) in words.iter().enumerate() {
-            index.entry(placed.word.lower.clone()).or_default().push(i);
-            for base in placed
-                .word
-                .bases
-                .iter()
-                .filter(|base| **base != placed.word.lower)
-            {
-                index.entry(base.clone()).or_default().push(i);
+            if cuts.len() > before {
+                split.extend(place(&cuts, &soft));
             }
+            words.extend(placed);
         }
         Self {
             source,
             reading,
+            index: index(&words),
             words,
-            index,
+            split_index: index(&split),
+            split,
             named: Vec::new(),
             corrected: Vec::new(),
         }
@@ -473,38 +556,10 @@ impl<'s> Text<'s> {
 
     /// Where `name` stands, in any case form, in capitals too.
     pub fn occurrences(&self, name: &Words) -> Vec<Range<usize>> {
-        let n = name.len();
-        let mut found = Vec::new();
-        let turns = if (2..=3).contains(&n) && name.russian() {
-            n
-        } else {
-            1.min(n)
-        };
-        for turn in 0..turns {
-            let word = |k: usize| &name.words[(k + turn) % n];
-            let first = word(0);
-            let keys = std::iter::once(&first.lower)
-                .chain(first.bases.iter().filter(|base| **base != first.lower));
-            let mut starts: Vec<usize> = (keys.filter_map(|key| self.index.get(key)))
-                .flatten()
-                .copied()
-                .collect();
-            starts.sort_unstable();
-            starts.dedup();
-            // A lone word is a name by its capital; so is "Rose Hill".
-            let any_case = n > 1 && !name.lower().all(common_word);
-            for i in starts.into_iter().filter(|i| i + n <= self.words.len()) {
-                let fits = (0..n).all(|k| {
-                    let (here, want) = (&self.words[i + k].word, word(k));
-                    here.alike(want)
-                        && (here.capital || !want.capital || any_case)
-                        && (k == 0 || turn != 0 && here.gap == Gap::Blank || {
-                            joins(&want.gap, &here.gap, !want.long || !word(k - 1).long)
-                        })
-                });
-                if fits {
-                    found.push(self.words[i].at.start..self.words[i + n - 1].at.end);
-                }
+        let mut found = occurrences(&self.words, &self.index, name);
+        for range in occurrences(&self.split, &self.split_index, name) {
+            if !found.contains(&range) {
+                found.push(range);
             }
         }
         found
@@ -584,7 +639,7 @@ impl<'s> Text<'s> {
             let glued = |k: usize| {
                 (self.words.get(k)).is_some_and(|w| match &w.word.gap {
                     Gap::Joined => true,
-                    Gap::Mark(mark) => mark.contains(['_', '/', '@', '\\']),
+                    Gap::Mark(mark) => mark.contains(GLUE),
                     _ => false,
                 })
             };
@@ -617,6 +672,46 @@ impl<'s> Text<'s> {
         (self.reading.replaceable(self.source, found))
             .ok_or_else(|| self.reading.why_in_text(self.source, found))
     }
+}
+
+fn occurrences(words: &[Placed], index: &Index, name: &Words) -> Vec<Range<usize>> {
+    let n = name.len();
+    let mut found = Vec::new();
+    let turns = if (2..=3).contains(&n) && name.russian() {
+        n
+    } else {
+        1.min(n)
+    };
+    for turn in 0..turns {
+        let word = |k: usize| &name.words[(k + turn) % n];
+        let first = word(0);
+        let keys = std::iter::once(&first.lower)
+            .chain(first.bases.iter().filter(|base| **base != first.lower));
+        let mut starts: Vec<usize> = (keys.filter_map(|key| index.get(key)))
+            .flatten()
+            .copied()
+            .collect();
+        starts.sort_unstable();
+        starts.dedup();
+        // A lone word is a name by its capital; so is "Rose Hill".
+        let any_case = n > 1 && !name.lower().all(common_word);
+        for i in starts.into_iter().filter(|i| i + n <= words.len()) {
+            let fits = (0..n).all(|k| {
+                let (here, want) = (&words[i + k].word, word(k));
+                here.alike(want)
+                    && (here.capital || !want.capital || any_case)
+                    && (k == 0 || turn != 0 && here.gap == Gap::Blank || {
+                        joins(&want.gap, &here.gap, !want.long || !word(k - 1).long)
+                    })
+            });
+            // A lone word doesn't end at what nobody sees.
+            let soft = n == 1 && (words[i].soft || words.get(i + 1).is_some_and(|w| w.soft));
+            if fits && !soft {
+                found.push(words[i].at.start..words[i + n - 1].at.end);
+            }
+        }
+    }
+    found
 }
 
 /// A decision that hides words: a replaced place, or words left as is.

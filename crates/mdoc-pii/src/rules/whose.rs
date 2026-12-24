@@ -557,6 +557,17 @@ impl<'a> Asked<'a> {
             !overlap(&find.range, range) && over.any(|(at, number, _)| number == one && other(&at))
         });
         others.extend(beside.map(|(_, words)| words));
+        // Whoever has that number in the other documents, too.
+        others.extend(
+            (seen.elsewhere()).filter_map(|(number, words, by_hand, _)| {
+                (number == one && !by_hand).then_some(words)
+            }),
+        );
+        others.extend(
+            (seen.remembered()).filter_map(|(number, words, by_hand)| {
+                (number == one && !by_hand).then_some(words)
+            }),
+        );
         // No "Bob Lee" is Ann Lee.
         fit(&others, &all, person).then_some(one)
     }

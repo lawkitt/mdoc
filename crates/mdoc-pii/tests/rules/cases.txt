@@ -471,3 +471,23 @@ A: doc Ann Lee met Bob Hart. / A: scan Ann Lee|Bob Hart / A: all / A: type She l
 A: doc Ann Lee wrote to A. L. K. Then A. L. called. / A: scan Ann Lee|A. L. K|A. L#1 / A: all / A: = PERSON_1 wrote to PERSON_2. Then PERSON_1. called.
 ## two full names accepted at once over one surname are two people
 A: doc Bob Lee signed. Ann Lee paid. Lee sat. / A: scan Lee / A: all / A: scan Bob Lee|Ann Lee / A: all / A: = PERSON_2 signed. PERSON_3 paid. PERSON_1 sat.
+
+# What the reviews found
+
+## a known name in a link's target or a comment holds the letter back
+A: doc Northwind Ltd paid. / A: scan Northwind Ltd / A: all / B: doc See [it](https://x.invalid/Northwind) and <!-- Northwind Ltd --> so. / B: asks Northwind Ltd / B: refused
+C: doc See **it** <!-- Northwind Ltd --> so. / C: refused
+## a name ends at what nobody sees, a lone word only at a direction mark
+A: doc Elm Row LLP met Ann Lee. / A: scan Elm Row LLP|Ann Lee / A: all / B: doc Paid by Elm Row LLP‎and Dee. / B: asks Elm Row LLP / C: doc The Lee­way is wide. / C: asks
+D: doc We told Lee‏Ann so. / D: refused
+## two addresses with the same words are two
+A: doc Write alice.smith@example.com or alice@smith.example.com now. / A: scan alice.smith@example.com|alice@smith.example.com / A: all / A: = Write PERSON_1 or PERSON_2 now.
+B: doc To alice@smith.example.com. / B: asks alice@smith.example.com
+## an added name goes along into the Project
+A@0: doc Lee paid. / A: add Ann Lee / A: give Lee|Ann Lee / A: move 1 / B: doc Ann called. / B: refused
+## one surname in two letters, then two full names: two people
+A: doc Ann Lee signed. / A: scan Lee / A: all / B: doc Bob Lee paid. / B: scan Lee / B: all / A: scan Ann Lee / A: all / B: scan Bob Lee / B: all / A: = PERSON_1 signed. / B: = PERSON_2 paid.
+## Not a name after an Undo of typing: known nowhere
+A: doc Ann Lee came. / A: scan Ann Lee / A: all / A: over Ann Lee|She / A: undo / A: not Ann Lee / B: doc Ann Lee sat. / B: asks
+## an answer speaks with the first full name of the letter, given by hand too
+A: doc Lee sat. Later Ann Lee left. / A: scan Lee / A: replace Lee / A: scan Ann Lee / A: same Ann Lee|Lee / A: = PERSON_1 sat. Later PERSON_1 left. / A: reads PERSON_1 agreed. => Ann Lee agreed.

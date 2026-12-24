@@ -27,6 +27,7 @@ pub(super) fn standing(open: &Open) -> Standing {
             None => held.push(Held {
                 words: words.to_owned(),
                 by_hand: mark.by_hand(),
+                added: false,
             }),
         }
     }
@@ -49,36 +50,42 @@ pub(super) fn fullest(held: Vec<Held>, person: bool) -> Vec<Held> {
         .collect()
 }
 
+/// What becomes of words that a commit leaves standing nowhere.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Lost {
+    /// The name keeps them.
+    Kept,
+    /// Undo took them back.
+    Undone,
+    /// The user said that they are no name's, or not its words.
+    Rejected,
+}
+
 impl Project<'_> {
     pub(super) fn seen<'s>(&'s self, id: &str, open: &'s Open) -> Seen<'s> {
         Seen::of(self.names, self.documents, id, open)
     }
 
     /// One commit in a document: at its end each name keeps the words that
-    /// stand nowhere any more; `taken_back`, only where a copy with them is
-    /// out, for its answers.
+    /// stand nowhere any more; those taken back, only where a copy with them
+    /// is out, for its answers.
     fn commit(
         &mut self,
         d: &mut Document,
-        taken_back: bool,
+        lost: Lost,
         change: impl FnOnce(&mut Self, &mut Document, &mut Open) -> Result<(), Refused>,
     ) -> Result<(), Refused> {
         let mut open = Open::of(&d.state);
         let before = standing(&open);
         change(self, d, &mut open)?;
-        self.settle(&d.id, before, Some(&open), taken_back);
+        self.settle(&d.id, before, Some(&open), lost);
         d.state = open.state(self.names);
         Ok(())
     }
 
     /// `after`: the document `id` now; none when it left this Project.
-    pub(super) fn settle(
-        &mut self,
-        id: &str,
-        before: Standing,
-        after: Option<&Open>,
-        taken_back: bool,
-    ) {
+    pub(super) fn settle(&mut self, id: &str, before: Standing, after: Option<&Open>, lost: Lost) {
+        let taken_back = lost != Lost::Kept;
         let now = after.map(standing).unwrap_or_default();
         let there = || {
             (self.documents.iter().filter(|other| other.document != id))
@@ -103,6 +110,16 @@ impl Project<'_> {
         let used: Vec<Number> = now.keys().copied().chain(there().map(|(n, _)| n)).collect();
         for (number, mut held) in gone {
             let person = self.names.is_person(number);
+            if lost == Lost::Rejected
+                && let Some(name) = self.names.0.get_mut(&number)
+                && !name.taken_back
+            {
+                // Also where they were typed over once.
+                let here = now.get(&number).into_iter().flatten();
+                let here: Vec<&str> = here.map(|held| held.words.as_str()).collect();
+                let gone = |w: &str| held.iter().any(|h| h.words == w) && !here.contains(&w);
+                name.words.retain(|h| h.added || !gone(&h.words));
+            }
             if used.contains(&number) {
                 held.retain(|held| {
                     let words = Words::of(&held.words);
@@ -116,7 +133,7 @@ impl Project<'_> {
                 (self.copies.iter().flat_map(|copy| &copy.aliases))
                     .any(|sent| sent.stood.iter().any(|(n, _)| *n == number))
             };
-            let Some(name) = self.names.0.get(&number) else {
+            let Some(name) = self.names.0.get_mut(&number) else {
                 continue;
             };
             if held.is_empty() || taken_back && (!name.words.is_empty() || !sent()) {
@@ -135,9 +152,8 @@ impl Project<'_> {
     pub fn proposals(&self, d: &Document) -> Vec<Proposal> {
         let open = Open::of(&d.state);
         let mut asked = self.seen(&d.id, &open).proposals();
-        let state = open.state(self.names);
         for proposal in &mut asked {
-            proposal.range = state.shown(&kept(&state, &proposal.range));
+            proposal.range = d.state.shown(&kept(&d.state, &proposal.range));
         }
         asked
     }
@@ -201,7 +217,7 @@ impl Project<'_> {
     /// The user accepts `proposals`, which [`Self::proposals`] gave for `d`
     /// as it is. One that no alias can replace stays.
     pub fn accept(&mut self, d: &mut Document, proposals: &[Proposal]) -> Result<(), Refused> {
-        self.commit(d, false, |project, d, open| {
+        self.commit(d, Lost::Kept, |project, d, open| {
             let mut made: HashMap<&str, Number> = HashMap::new();
             let places: Vec<Range<usize>> = (proposals.iter())
                 .map(|p| real(&d.state, p.range.start.into())..real(&d.state, p.range.end.into()))
@@ -239,7 +255,7 @@ impl Project<'_> {
         number: Number,
     ) -> Result<(), Refused> {
         self.names.get(number).ok_or(Refused::Missing)?;
-        self.commit(d, false, |_, d, open| {
+        self.commit(d, Lost::Kept, |_, d, open| {
             let range = real(&d.state, range.start.into())..real(&d.state, range.end.into());
             put(d, open, range, number, true);
             decided(open);
@@ -255,7 +271,11 @@ impl Project<'_> {
         ranges: &[Range<usize>],
         how: Left,
     ) -> Result<(), Refused> {
-        self.commit(d, how == Left::NotAName, |_, d, open| {
+        let lost = match how {
+            Left::NotAName => Lost::Rejected,
+            Left::Keep(_) => Lost::Kept,
+        };
+        self.commit(d, lost, |_, d, open| {
             let cuts = open.cuts();
             let text = Text::of(&open.text, &cuts);
             for range in ranges {
@@ -283,7 +303,7 @@ impl Project<'_> {
         id: PlaceId,
         range: Range<At>,
     ) -> Result<(), Refused> {
-        self.commit(d, true, |project, d, open| {
+        self.commit(d, Lost::Rejected, |project, d, open| {
             let range = real(&d.state, range.start)..real(&d.state, range.end);
             let range = words::whole(&open.text, range, &[]);
             let words = Words::of(&open.text[range.clone()]);
@@ -403,7 +423,7 @@ impl Project<'_> {
         range: Range<usize>,
         new: &str,
     ) -> Result<(), Refused> {
-        self.commit(d, false, |_, d, open| {
+        self.commit(d, Lost::Kept, |_, d, open| {
             let (mut start, mut end) = (range.start, range.end);
             let cut = |p: &Range<usize>, start: usize, end: usize| match start < end {
                 true => p.start < end && start < p.end,
@@ -441,7 +461,7 @@ impl Project<'_> {
             return false;
         };
         to.push(d.state.clone());
-        let done = self.commit(d, true, |_, _, open| {
+        let done = self.commit(d, Lost::Undone, |_, _, open| {
             *open = Open::of(&state);
             Ok(())
         });

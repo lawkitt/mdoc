@@ -224,14 +224,10 @@ impl Project<'_> {
             .collect();
         let all: Vec<&Summary> = self.documents.iter().collect();
         fn places<'s>(of: &[&'s Summary], one: Number) -> Vec<&'s str> {
-            let places: Vec<&Used> = (of.iter().flat_map(|d| &d.places))
-                .filter(|used| used.number == one && used.words.is_some())
-                .collect();
-            let teach = places.iter().any(|used| used.teaches);
-            let words = places
-                .into_iter()
-                .filter(move |used| used.teaches || !teach);
-            words.filter_map(|used| used.words.as_deref()).collect()
+            (of.iter().flat_map(|d| &d.places))
+                .filter(|used| used.number == one)
+                .filter_map(|used| used.words.as_deref())
+                .collect()
         }
         // The words this document has for one, or the fullest anywhere.
         let said = |one: Number| best(&places(&here, one));
