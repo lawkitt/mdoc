@@ -247,10 +247,9 @@ impl World {
         };
         let of = |range: &Range<usize>, words: Option<&String>, is: Is| {
             let words = words.map_or_else(|| d.state.text[range.clone()].to_owned(), String::clone);
-            let start = real(d, range.start);
             Mention {
                 range: range.clone(),
-                real: start..start + words.len(),
+                real: real(d, range.start)..real(d, range.end),
                 words,
                 is,
             }

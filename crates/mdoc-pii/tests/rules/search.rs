@@ -250,6 +250,17 @@ struct Sent {
     stood: Stood,
 }
 
+impl Sent {
+    /// Whether the letter's own words say `alias` too.
+    fn says_itself(&self, alias: &str) -> bool {
+        let text = self.text.to_uppercase();
+        let ends = |at: &usize| !text[at + alias.len()..].starts_with(|c: char| c.is_ascii_digit());
+        let said = text.match_indices(alias).map(|(at, _)| at).filter(ends);
+        let places = self.stood.get(alias).into_iter().flat_map(BTreeMap::values);
+        said.count() > places.map(BTreeSet::len).sum()
+    }
+}
+
 #[derive(Default)]
 pub struct Judge {
     sent: Vec<Sent>,
@@ -452,8 +463,9 @@ impl Judge {
                 // Whoever is at the places of each one now, or, where none of
                 // them is left, the one with that number.
                 let known = |n: Number| names.get(n).map(|_| names.root(n));
-                let copies = self.sent.iter().filter(|s| s.letter == sent.letter);
-                let now: BTreeSet<Option<Number>> = copies
+                let copies = || self.sent.iter().filter(|s| s.letter == sent.letter);
+                let own = copies().any(|s| s.says_itself(alias));
+                let now: BTreeSet<Option<Number>> = copies()
                     .filter_map(|s| s.stood.get(alias))
                     .flatten()
                     .flat_map(|(number, ids)| {
@@ -470,7 +482,7 @@ impl Judge {
                     .map(|(_, n)| names.root(*n))
                     .collect();
                 let want: BTreeSet<Number> = match now.len() {
-                    1 => now.into_iter().flatten().collect(),
+                    1 if !own => now.into_iter().flatten().collect(),
                     _ => BTreeSet::new(),
                 };
                 if read != want {
