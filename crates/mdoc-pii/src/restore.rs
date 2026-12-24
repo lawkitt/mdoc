@@ -923,46 +923,14 @@ impl RestoreMap {
         }
         found
     }
-    /// Lone words of multi-word person originals in `text`, exact and
-    /// whole, with the first identity that has each. Only name-like words:
-    /// 3+ letters, not starting lowercase, no courtesy title, so
-    /// "Ms", "van" and initials never count.
+    /// [`lone_words`] of its names, but of the corrected wordings.
     fn name_words_in(&self, reading: &Reading, text: &str) -> Vec<(Range<usize>, usize)> {
-        let mut patterns = Patterns::default();
-        let mut seen: HashSet<String> = HashSet::new();
-        for (index, identity) in self.identities.iter().enumerate() {
-            if identity.category != Category::Person {
-                continue;
-            }
-            for (at, original) in identity.originals.iter().enumerate() {
-                if self.corrected[index].contains(&at) {
-                    continue;
-                }
-                let read = reading::flow(original);
-                let words: Vec<&str> = read
-                    .split_whitespace()
-                    .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
-                    .filter(|w| {
-                        !w.is_empty()
-                            && !super::identities::TITLES.contains(&w.to_lowercase().as_str())
-                    })
-                    .collect();
-                if words.len() < 2 {
-                    continue;
-                }
-                for word in words {
-                    let name_like = word.chars().filter(|c| c.is_alphabetic()).count() >= 3
-                        && !word.starts_with(char::is_lowercase);
-                    // As written, and in capitals ("ANNA").
-                    for word in [word.to_string(), word.to_uppercase()] {
-                        if name_like && seen.insert(word.clone()) {
-                            patterns.push(word, index);
-                        }
-                    }
-                }
-            }
-        }
-        patterns.found_in(reading, text)
+        let wordings = (self.identities.iter().enumerate()).flat_map(|(index, identity)| {
+            (identity.originals.iter().enumerate())
+                .filter(move |(at, _)| !self.corrected[index].contains(at))
+                .map(move |(_, wording)| (index, wording.as_ref(), identity.category))
+        });
+        lone_words(reading, text, wordings)
     }
     /// Known originals in `text`, read as `reading` does, with their
     /// identity index: whole words, then the leftmost and longest of those,
@@ -986,52 +954,11 @@ impl RestoreMap {
         text: &str,
         excused: &[Range<usize>],
     ) -> Vec<(Range<usize>, usize)> {
-        let mut patterns = Patterns {
-            whole: true,
-            ..Patterns::default()
-        };
-        for (index, identity) in self.identities.iter().enumerate() {
-            let raw = matches!(identity.category, Category::Url | Category::Email);
-            for original in &identity.originals {
-                if original.trim().is_empty() {
-                    continue;
-                }
-                let mut spellings: Vec<Cow<'_, str>> = vec![original.as_ref().into()];
-                // Also the wording a reply restores ("Pellam Industries Inc"
-                // for "Pellam* *Industries Inc"), so restored text pasted
-                // back is masked again (#552).
-                if !raw && let Cow::Owned(read) = view::wording(original) {
-                    spellings.push(read.into());
-                }
-                // A web or email address keeps each mark of its own.
-                if raw {
-                    let read = View::of_addresses(original).text;
-                    if read != **original {
-                        patterns.raw.push((read, index));
-                    }
-                    patterns.raw.push((original.to_string(), index));
-                } else {
-                    spellings.push(view::decoded(original));
-                    spellings.push(reading::flow(original));
-                }
-                // In capitals too: "ANNA PETROVA" is Anna Petrova.
-                for at in 0..spellings.len() {
-                    if spellings[at].is_empty() || spellings[..at].contains(&spellings[at]) {
-                        continue;
-                    }
-                    let upper = spellings[at].to_uppercase();
-                    if !raw && upper != spellings[at] {
-                        patterns.push(upper, index);
-                    }
-                    patterns.push(spellings[at].to_string(), index);
-                }
-            }
-        }
-        let mut found = patterns.found_in(reading, text);
-        let wordings = (self.identities.iter().enumerate())
-            .filter(|(_, name)| !matches!(name.category, Category::Url | Category::Email))
-            .flat_map(|(index, name)| name.originals.iter().map(move |w| (index, w.as_ref())));
-        found.extend(file_names(reading, text, wordings));
+        let wordings = (self.identities.iter().enumerate()).flat_map(|(index, identity)| {
+            (identity.originals.iter())
+                .map(move |wording| (index, wording.as_ref(), identity.category))
+        });
+        let mut found = whole_wordings(reading, text, wordings);
         found.retain(|(range, _)| !excused.iter().any(|e| reading.excuses(e, range)));
         found
     }
@@ -1225,6 +1152,97 @@ fn leftmost_longest<T>(found: &mut Vec<(Range<usize>, T)>) {
         }
         keep
     });
+}
+
+/// Where `text`, read as `reading` does, says one of `wordings` whole, as
+/// written or in capitals: each with its owner and category.
+pub(crate) fn whole_wordings<'w>(
+    reading: &Reading,
+    text: &str,
+    wordings: impl Iterator<Item = (usize, &'w str, Category)> + Clone,
+) -> Vec<(Range<usize>, usize)> {
+    let mut patterns = Patterns {
+        whole: true,
+        ..Patterns::default()
+    };
+    for (index, original, category) in wordings.clone() {
+        let raw = matches!(category, Category::Url | Category::Email);
+        if original.trim().is_empty() {
+            continue;
+        }
+        let mut spellings: Vec<Cow<'_, str>> = vec![original.into()];
+        // Also the wording a reply restores ("Pellam Industries Inc"
+        // for "Pellam* *Industries Inc"), so restored text pasted
+        // back is masked again (#552).
+        if !raw && let Cow::Owned(read) = view::wording(original) {
+            spellings.push(read.into());
+        }
+        // A web or email address keeps each mark of its own.
+        if raw {
+            let read = View::of_addresses(original).text;
+            if read != *original {
+                patterns.raw.push((read, index));
+            }
+            patterns.raw.push((original.to_string(), index));
+        } else {
+            spellings.push(view::decoded(original));
+            spellings.push(reading::flow(original));
+        }
+        // In capitals too: "ANNA PETROVA" is Anna Petrova.
+        for at in 0..spellings.len() {
+            if spellings[at].is_empty() || spellings[..at].contains(&spellings[at]) {
+                continue;
+            }
+            let upper = spellings[at].to_uppercase();
+            if !raw && upper != spellings[at] {
+                patterns.push(upper, index);
+            }
+            patterns.push(spellings[at].to_string(), index);
+        }
+    }
+    let mut found = patterns.found_in(reading, text);
+    let named = wordings
+        .filter(|(.., category)| !matches!(category, Category::Url | Category::Email))
+        .map(|(index, wording, _)| (index, wording));
+    found.extend(file_names(reading, text, named));
+    found
+}
+
+/// Lone words of the persons' `wordings` of more words in `text`, exact and
+/// whole, with the first owner that has each. Only name-like words:
+/// 3+ letters, not starting lowercase, no courtesy title, so
+/// "Ms", "van" and initials never count.
+pub(crate) fn lone_words<'w>(
+    reading: &Reading,
+    text: &str,
+    wordings: impl Iterator<Item = (usize, &'w str, Category)>,
+) -> Vec<(Range<usize>, usize)> {
+    let mut patterns = Patterns::default();
+    let mut seen: HashSet<String> = HashSet::new();
+    for (index, original, _) in wordings.filter(|(.., c)| *c == Category::Person) {
+        let read = reading::flow(original);
+        let words: Vec<&str> = read
+            .split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
+            .filter(|w| {
+                !w.is_empty() && !super::identities::TITLES.contains(&w.to_lowercase().as_str())
+            })
+            .collect();
+        if words.len() < 2 {
+            continue;
+        }
+        for word in words {
+            let name_like = word.chars().filter(|c| c.is_alphabetic()).count() >= 3
+                && !word.starts_with(char::is_lowercase);
+            // As written, and in capitals ("ANNA").
+            for word in [word.to_string(), word.to_uppercase()] {
+                if name_like && seen.insert(word.clone()) {
+                    patterns.push(word, index);
+                }
+            }
+        }
+    }
+    patterns.found_in(reading, text)
 }
 
 /// What is looked for in a [`Reading`], each with its identity's index.

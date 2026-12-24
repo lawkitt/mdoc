@@ -56,6 +56,12 @@ impl Mark {
             _ => None,
         }
     }
+    pub fn id(&self) -> Option<PlaceId> {
+        match self.what {
+            What::Name { id, .. } | What::Gone { id, .. } => Some(id),
+            What::Left(_) => None,
+        }
+    }
     pub fn by_hand(&self) -> bool {
         matches!(self.what, What::Name { by_hand: true, .. })
     }

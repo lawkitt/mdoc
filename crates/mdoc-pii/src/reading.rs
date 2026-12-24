@@ -50,12 +50,6 @@ pub(crate) struct Reading<'s> {
     pub structure: Structure<'s>,
 }
 
-/// Whether what is `passed` over ends a lone word: a direction mark, or
-/// anything written as a reference.
-fn ends_word(passed: &str) -> bool {
-    passed.contains(|c| c == '&' || view::direction_mark(c))
-}
-
 /// Which of a [`Reading`]'s texts a range is of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Part {
@@ -171,7 +165,8 @@ impl<'s> Reading<'s> {
             let at = self.source_range(part, range.clone());
             // All it passes over there: "_Lee_\u{200e}and".
             let wide = self.widened(&at).last().unwrap_or(at.clone());
-            let ends = |passed: &str| !lone || ends_word(passed);
+            let ends =
+                |passed: &str| !lone || passed.contains(|c| c == '&' || view::direction_mark(c));
             let (left, right) = self.parted(&at);
             let left = left && ends(&source[wide.start..at.start]);
             let right = right && ends(&source[at.end..wide.end]);
@@ -274,18 +269,13 @@ impl<'s> Reading<'s> {
         }
     }
 
-    /// Where something it passes over stands in `part`'s text, and whether
-    /// all of it there ends a lone word too, as in [`Self::stands`].
-    pub fn unseen(&self, source: &str, part: Part) -> Vec<(usize, bool)> {
-        let mut found: Vec<(usize, bool)> = Vec::new();
-        for piece in self.passed.iter().filter(|_| part != Part::Labels) {
-            let at = self.read_range(part, piece.start..piece.start).start;
-            let ends = ends_word(&source[piece.clone()]);
-            match found.last_mut().filter(|last| last.0 == at) {
-                Some(last) => last.1 |= ends,
-                None => found.push((at, ends)),
-            }
-        }
+    /// Where something it passes over stands in `part`'s text.
+    pub fn unseen(&self, part: Part) -> Vec<usize> {
+        let mut found: Vec<usize> = (self.passed.iter())
+            .filter(|_| part != Part::Labels)
+            .map(|piece| self.read_range(part, piece.start..piece.start).start)
+            .collect();
+        found.dedup();
         found
     }
 

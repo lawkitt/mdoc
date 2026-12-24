@@ -327,6 +327,24 @@ fn may_be(a: &str, b: &str) -> bool {
     })
 }
 
+/// Whether `long` is the full name or address `name` with something typed
+/// right beside it: "invalidAnn Lee", "+lee@x.invalid".
+fn glued(long: &str, name: &str) -> bool {
+    let apart = |before: Option<char>, after: Option<char>| match (before, after) {
+        (Some(before), Some(after)) => {
+            !before.is_alphanumeric()
+                || !after.is_alphanumeric()
+                || before.is_lowercase() && after.is_uppercase()
+        }
+        _ => true,
+    };
+    let last = |text: &str| text.chars().next_back();
+    let first = |text: &str| text.chars().next();
+    stems(name).len() > 1
+        && ((long.strip_suffix(name)).is_some_and(|rest| apart(last(rest), first(name)))
+            || (long.strip_prefix(name)).is_some_and(|rest| apart(last(name), first(rest))))
+}
+
 /// Whether `full` says all that `words` do.
 fn fuller(full: &str, words: &str) -> bool {
     may_be(full, words) && stems(full).len() >= stems(words).len()
@@ -447,6 +465,8 @@ impl Judge {
                     let both = |full: &str| fuller(full, a) && fuller(full, b);
                     let mut full = NAMES.iter().flat_map(|forms| forms.iter());
                     if !may_be(a, b)
+                        && !glued(a, b)
+                        && !glued(b, a)
                         && !self.stood[&number].iter().any(|w| both(w))
                         && !full.any(|w| both(w) && texts.iter().any(|text| text.contains(w)))
                     {
@@ -960,9 +980,11 @@ impl Judge {
             let voices = world.voices(&sent.letter, &reply);
             let places = &world.letters[&sent.letter].d.state.places;
             for (number, said) in voices {
-                let words = (places.iter().filter(|p| p.number == number))
-                    .filter_map(|p| p.words.as_deref())
+                let own = places.iter().filter(|p| p.number == number);
+                let words = (own.clone().filter_map(|p| p.words.as_deref()))
                     .filter(|w| !w.contains("<!--"));
+                // The user may take a title for a word of the name: "Lee, Ms".
+                let mut fixed = own.filter(|p| p.corrected);
                 let len = |w: &&str| stems(&w.replace(['@', '+'], " ")).len();
                 let most = words.clone().map(|w| len(&w)).max().unwrap_or_default();
                 let full: Vec<_> = (words)
@@ -971,6 +993,9 @@ impl Judge {
                 if names.group(number).len() == 1
                     && !full.is_empty()
                     && !full.iter().any(|w| seen_letters(w) == seen_letters(&said))
+                    && !fixed.any(|p| {
+                        (p.words.as_deref()).is_some_and(|w| seen_letters(w) == seen_letters(&said))
+                    })
                 {
                     return Err(format!("an answer says {said:?}, not one of {full:?}"));
                 }

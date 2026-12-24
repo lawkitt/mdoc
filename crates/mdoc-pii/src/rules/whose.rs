@@ -2,9 +2,9 @@
 //! place is.
 use super::{
     Names, Proposal, Whose,
-    open::{Mark, Open, Span, What, overlap},
+    open::{Mark, Open, Span, What, overlap, real},
     records::{Number, Summary},
-    words::{Over, Text, Words},
+    words::{self, Over, Text, Words},
 };
 use crate::Category;
 use std::{
@@ -152,11 +152,8 @@ impl<'a> Seen<'a> {
         all
     }
 
-    /// The words that may not leave this document undecided, each with its
-    /// category.
-    pub fn known_words(&self) -> Vec<(Rc<Words>, Category)> {
-        let mut known: Vec<(Rc<Words>, Category)> = Vec::new();
-        let mut at: HashMap<String, usize> = HashMap::new();
+    /// All that anybody is called in the Project, or that was found.
+    fn wordings(&self) -> Vec<(Rc<Words>, Category)> {
         let finds = (self.open.finds.iter()).map(|find| {
             (
                 Rc::new(Words::of(&self.open.text[find.range.clone()])),
@@ -171,27 +168,20 @@ impl<'a> Seen<'a> {
             .chain(self.elsewhere().map(|(n, words, ..)| (n, words)))
             .chain(self.remembered().map(|(n, words, _)| (n, words)))
             .filter_map(|(n, words)| Some((words.clone(), self.names.category(n)?)));
+        let mut all: Vec<(Rc<Words>, Category)> = Vec::new();
+        let mut at: HashSet<(String, Category)> = HashSet::new();
         for (words, category) in named.chain(finds).chain(others) {
-            let alone = match category {
-                Category::Person => words.alone(),
-                _ => Vec::new(),
-            };
-            for words in std::iter::once(words).chain(alone.into_iter().map(Rc::new)) {
-                if words.is_empty() {
-                    continue;
-                }
-                let next = known.len();
-                match *at.entry(words.key()).or_insert(next) {
-                    old if old < next => {
-                        if category == Category::Person {
-                            known[old].1 = category;
-                        }
-                    }
-                    _ => known.push((words, category)),
-                }
+            if !words.is_empty() && at.insert((words.written.clone(), category)) {
+                all.push((words, category));
             }
         }
-        known
+        all
+    }
+
+    /// The words that may not leave this document undecided, each with its
+    /// category.
+    pub fn known_words(&self) -> Vec<(Rc<Words>, Category)> {
+        with_alone(self.wordings())
     }
 
     /// What was decided here, and where.
@@ -216,13 +206,39 @@ impl<'a> Seen<'a> {
             .filter(|find| !covered(&find.range))
             .cloned()
             .collect();
-        for (words, category) in self.known_words() {
-            for range in self.text.occurrences(&words) {
+        // What the exact check finds in the text as it leaves, and the case
+        // forms.
+        let wordings = self.wordings();
+        let sent = self.open.state(self.names);
+        let aliases: Vec<_> = sent
+            .places
+            .iter()
+            .map(|place| place.range.clone())
+            .collect();
+        let exact = words::exact(&sent.text, &aliases, &wordings).into_iter();
+        let exact = exact.map(|(range, i, lone)| {
+            let range = sent.whole(range);
+            let range = real(&sent, range.start.into())..real(&sent, range.end.into());
+            let (words, category) = &wordings[i];
+            (
+                self.text.widened(range),
+                *category,
+                lone || words.len() == 1,
+            )
+        });
+        let known = with_alone(wordings.clone());
+        let forms = known.iter().flat_map(|(words, category)| {
+            let found = self.text.occurrences(words).into_iter();
+            found.map(|range| (range, *category, words.len() == 1))
+        });
+        let mut said = HashSet::new();
+        for (range, category, lone) in exact.chain(forms) {
+            if said.insert((range.start, range.end, category)) {
                 if covered(&range) {
                     continue;
                 }
                 if category == Category::Person
-                    && words.len() == 1
+                    && lone
                     && let Some(near) = self.text.half_of(&range)
                     && !covered(&near)
                 {
@@ -240,6 +256,15 @@ impl<'a> Seen<'a> {
         // A name found whole is no half of another: a word inside it is its
         // own, and one beside it is asked about alone.
         for (lone, near) in hints {
+            // A known name before an ending is all there is.
+            let known = |find: &Span| {
+                find.range.len() > lone.len()
+                    && overlap(&find.range, &lone)
+                    && self.text.ending(&find.range, &near.range)
+            };
+            if found.iter().any(known) {
+                continue;
+            }
             let whole = found.iter().find(|find| {
                 let inside =
                     near.range.start <= find.range.start && find.range.end <= near.range.end;
@@ -746,4 +771,31 @@ fn fit(all: &[&Rc<Words>], words: &Words, person: bool) -> bool {
     (all.iter())
         .filter(|w| !all.iter().any(|full| w.within(full, person)))
         .all(|w| words.same(w) || words.within(w, person) || w.within(words, person))
+}
+
+/// `all`, and the words of a person's name that give them away alone.
+fn with_alone(all: Vec<(Rc<Words>, Category)>) -> Vec<(Rc<Words>, Category)> {
+    let mut known: Vec<(Rc<Words>, Category)> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for (words, category) in all {
+        let alone = match category {
+            Category::Person => words.alone(),
+            _ => Vec::new(),
+        };
+        for words in std::iter::once(words).chain(alone.into_iter().map(Rc::new)) {
+            if words.is_empty() {
+                continue;
+            }
+            let next = known.len();
+            match *at.entry(words.key()).or_insert(next) {
+                old if old < next => {
+                    if category == Category::Person {
+                        known[old].1 = category;
+                    }
+                }
+                _ => known.push((words, category)),
+            }
+        }
+    }
+    known
 }

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-57 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+65 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -585,3 +585,20 @@ A@2: doc Lee left. / A: add Ann Maria Lee / A: all / C: doc Lee paid. / C: scan 
 ## a name in lower case keeps no single word of one typed over
 A: doc ann lee signed. Ann Lee came. / A: scan ann lee|Ann Lee / A: all / A: over Ann Lee|She / B: doc Then Lee sat. / B: refused
 A@2: doc ann lee signed. Ann Lee came. / A: scan ann lee|Ann Lee / A: all / A: over ann lee|He / A: over Ann Lee|She / B@2: doc Then Lee sat. / B: refused
+## a wrongly read no-break space before formatting is no second name
+A: doc Ann Lee came. / A: scan Ann Lee / A: all / B: doc We met Lee Â*and* Bob Lee. / B: refused / B: all / B: real We met Lee Â*and* Bob Lee.
+## Redo of a correction leaves its neighbour known
+A: doc Elm Row Bob Hart signed. / A: scan Elm Row=org|Bob Hart / A: all / A: fix Elm Row|Elm Row Bob Hart / A: undo / A: redo / B: doc Bob Hart sat. / B: refused
+## a name beside formatting or a citation is found
+A: doc Ann Lee met Finch of Rolls-Royce. / A: scan Ann Lee|Finch=org|Rolls-Royce=org / A: all / B: doc Finch[1] paid. / B: refused / B: doc Lee[1] paid. / B: refused / B: doc [1]Finch paid. / B: refused
+B: doc **Finch**and Co paid. / B: refused / B: doc Finch*s* paid. / B: refused / B: doc See [Finch](https://x.invalid/a)and so. / B: refused / B: doc Rolls-Royce[1] paid. / B: refused
+## half of a name goes with the whole word beside it
+A: doc Ann Moss came. / A: scan Ann Moss / A: all / B: doc Then Ann Al-masri sat. / B: asks Ann Al-masri / B: doc Then Ann D'angelo sat. / B: asks Ann D'angelo / B: doc Then Ann Jean-luc sat. / B: asks Ann Jean-luc
+## a dash between words is no hyphen in one
+A: doc Anna-Maria met AB-12. / A: scan Anna-Maria=org|AB-12 / A: all / B: doc Then Anna - Maria and AB - 12. / B: asks
+## a script ends a word after a number too
+A: doc Римский-Корсаков пришёл. / A: scan Римский-Корсаков / A: all / B: doc AB-12Римский-Корсаков. / B: refused
+## a lone word beside a mark is found by its name in capitals too
+A: doc Then BOB HART sat. / A: add Mr Bob Hart / A: all / A: type and 1*Hart / A: refused
+## a text is looked through as it leaves
+A: doc Ann Lee has AB 123456 C. / A: scan Ann Lee|AB 123456 C=org / A: all / B: doc e](Ann Lee`ab123456-c / B: all / B: refused

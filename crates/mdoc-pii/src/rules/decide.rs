@@ -8,7 +8,7 @@ use super::{
 };
 use crate::Category;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
 };
 
@@ -47,17 +47,31 @@ pub(super) fn fullest(held: Vec<Held>) -> Vec<Held> {
     kept.into_iter().map(|(held, _)| held).collect()
 }
 
-/// What becomes of the words again when the user does it again.
-fn redone(from: &Open, to: &Open) -> Lost {
-    let says_no = |open: &Open| {
-        let no = |mark: &&Mark| mark.corrected() || mark.what == What::Left(Left::NotAName);
-        open.marks.iter().filter(no).cloned().collect::<Vec<_>>()
-    };
-    let before = says_no(from);
-    match from.text == to.text && says_no(to).iter().any(|mark| !before.contains(mark)) {
-        true => Lost::Rejected,
-        false => Lost::Kept,
+/// Whose words the user rejects again by doing this step again: those of a
+/// place that is corrected or Not a name in `to`.
+fn rejected(from: &Open, to: &Open) -> BTreeSet<Number> {
+    if from.text != to.text {
+        return BTreeSet::new();
     }
+    let no = |mark: &&Mark| mark.corrected() || mark.what == What::Left(Left::NotAName);
+    let new = |mark: &&Mark| !from.marks.contains(mark);
+    let was = |mark: &Mark| {
+        let same = |was: &&Mark| match mark.id() {
+            Some(id) => was.id() == Some(id),
+            None => was.over(&mark.range),
+        };
+        from.marks
+            .iter()
+            .filter(same)
+            .filter_map(Mark::name)
+            .collect::<Vec<_>>()
+    };
+    to.marks
+        .iter()
+        .filter(no)
+        .filter(new)
+        .flat_map(was)
+        .collect()
 }
 
 impl Name {
@@ -499,16 +513,20 @@ impl Project<'_> {
             return false;
         };
         to.push(d.state.clone());
-        let then = Open::of(&state);
-        let lost = match undo {
-            true => Lost::Undone,
-            false => redone(&Open::of(&d.state), &then),
-        };
-        let done = self.commit(d, lost, |_, _, open| {
-            *open = then;
-            Ok(())
-        });
-        done.is_ok()
+        let (now, then) = (Open::of(&d.state), Open::of(&state));
+        let mut before = standing(&now);
+        if undo {
+            self.settle(&d.id, before, Some(&then), Lost::Undone);
+        } else {
+            let no = rejected(&now, &then);
+            let again = before
+                .extract_if(.., |number, _| no.contains(number))
+                .collect();
+            self.settle(&d.id, before, Some(&then), Lost::Kept);
+            self.settle(&d.id, again, Some(&then), Lost::Rejected);
+        }
+        d.state = then.state(self.names);
+        true
     }
 
     /// The aliases in `d` as the names have them now; whether any changed. A
