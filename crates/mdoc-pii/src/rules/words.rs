@@ -490,6 +490,14 @@ impl Words {
         })
     }
 
+    /// Whether nothing of `other` is lost where only these stand: "ann lee"
+    /// finds "Ann Lee", but no "Lee" alone.
+    pub fn stands_for(&self, other: &Self) -> bool {
+        let alone = self.alone();
+        let found = |one: &Self| alone.iter().any(|own| own.finds(one));
+        self.finds(other) && other.alone().iter().all(found)
+    }
+
     /// The words of a person's name that give them away alone.
     pub fn alone(&self) -> Vec<Self> {
         let whole = |i: usize| {

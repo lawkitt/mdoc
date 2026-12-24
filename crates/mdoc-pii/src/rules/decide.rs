@@ -39,8 +39,8 @@ pub(super) fn fullest(held: Vec<Held>) -> Vec<Held> {
     let mut kept: Vec<(Held, Words)> = Vec::new();
     for held in held {
         let words = Words::of(&held.words);
-        if !kept.iter().any(|(_, known)| known.finds(&words)) {
-            kept.retain(|(_, known)| !words.finds(known));
+        if !kept.iter().any(|(_, known)| known.stands_for(&words)) {
+            kept.retain(|(_, known)| !words.stands_for(known));
             kept.push((held, words));
         }
     }
@@ -144,7 +144,7 @@ impl Project<'_> {
                 let words = Words::of(&held.words);
                 // Somebody else may go, and their words with them.
                 let mut own = stand.iter().filter(|(n, _)| *n == number);
-                !stands || !taken_back && !own.any(|(_, w)| w.finds(&words))
+                !stands || !taken_back && !own.any(|(_, w)| w.stands_for(&words))
             });
             let sent = || {
                 (self.copies.iter().flat_map(|copy| &copy.aliases))

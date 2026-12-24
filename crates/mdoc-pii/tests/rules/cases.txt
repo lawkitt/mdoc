@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-56 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+57 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -582,3 +582,6 @@ A@2: doc Ann Lee signed. Lee paid. / A: scan Ann Lee / A: all / B@2: doc Ann Lee
 A: doc Ann Lee came. / A: scan Ann Lee / A: all / B: doc Then LeeÂ and. / B: refused
 ## a combined person moves by every name of the group, also one the list alone has
 A@2: doc Lee left. / A: add Ann Maria Lee / A: all / C: doc Lee paid. / C: scan Lee / C: all / A: list-merge 1|2 / A: move 1 / A: = PERSON_2 left. / C: = PERSON_3 paid.
+## a name in lower case keeps no single word of one typed over
+A: doc ann lee signed. Ann Lee came. / A: scan ann lee|Ann Lee / A: all / A: over Ann Lee|She / B: doc Then Lee sat. / B: refused
+A@2: doc ann lee signed. Ann Lee came. / A: scan ann lee|Ann Lee / A: all / A: over ann lee|He / A: over Ann Lee|She / B@2: doc Then Lee sat. / B: refused

@@ -116,7 +116,7 @@ impl<'a> Seen<'a> {
                 let words = self.known.get(held.words.as_str())?;
                 let stands = (self.named().map(|(_, n, w)| (n, w)))
                     .chain(self.elsewhere().map(|(n, w, ..)| (n, w)))
-                    .any(|(n, w)| n == number && w.finds(words));
+                    .any(|(n, w)| n == number && w.stands_for(words));
                 (!stands).then_some((number, words, held.by_hand))
             })
     }
