@@ -549,27 +549,46 @@ fn a_name_right_before_a_digit_is_left_and_named() {
     }
 }
 
-/// A known name spelled as a file name in an image's or link's target never
-/// leaves as written (#2094).
+/// A known name that a link's or image's target spells as a file name does
+/// is replaced by an alias of its own, so a reply gives the target back as
+/// it was (#2094). A file name that only looks like one stays.
 #[test]
-fn a_known_name_in_a_file_name_never_leaves() {
-    let mut left = Vec::new();
-    for text in [
-        "![Anna Petrova](anna-petrova.png)",
-        "![Anna Petrova](anna_petrova.png)",
-        "![Anna Petrova](annapetrova.png)",
-        "![Anna Petrova](scan-anna-petrova-2.png)",
-        "[Anna Petrova](https://x.invalid/anna-petrova)",
-        "![Anna Petrova][p]\n\n[p]: anna-petrova.png",
-    ] {
+fn a_known_name_in_a_file_name_is_replaced_and_restored() {
+    let targets = [
+        ("![A](anna-petrova.png)", "![A](PERSON_2.png)"),
+        ("![A](Anna_Petrova.png)", "![A](PERSON_2.png)"),
+        ("![A](Anna%20Petrova.png)", "![A](PERSON_2.png)"),
+        ("![A](annapetrova.png)", "![A](PERSON_2.png)"),
+        ("![A](scan-anna-petrova-2.png)", "![A](scan-PERSON_2-2.png)"),
+        ("![A](anna_petrova_2.png)", "![A](PERSON_2.png)"),
+        (
+            "[A](https://x.invalid/anna-petrova?a=1)",
+            "[A](https://x.invalid/PERSON_2?a=1)",
+        ),
+        (
+            "![A][p]\n\n[p]: anna-petrova.png",
+            "![A][p]\n\n[p]: PERSON_2.png",
+        ),
+        (
+            "![A](banana-petrovas.png) ![B](anna.png)",
+            "![A](banana-petrovas.png) ![B](anna.png)",
+        ),
+    ];
+    for (target, hidden) in targets {
         let scratch = Scratch::new();
         let vault = vault(&scratch);
         let project = vault.create_project("Lease".into()).unwrap().id;
-        let (_, letter) = saved(&vault, Some(&project), text, &["Anna Petrova"], "Letter");
-        let sent = vault.text_for_ai(letter.id).unwrap_or_default();
-        if sent.to_lowercase().contains("petrova") {
-            left.push(text);
-        }
+        let text = format!("Anna Petrova signed. {target}");
+        let (letter, _) = saved(&vault, Some(&project), &text, &["Anna Petrova"], "Letter");
+        // The first Replace makes the name known; the file name is next.
+        letter.replace_all().unwrap();
+        let id = letter.save_into_vault(vault.clone()).unwrap().id;
+        let sent = vault.text_for_ai(id.clone()).unwrap();
+        let reply = format!("PERSON_1 signed. {hidden}");
+        assert!(sent.ends_with(&reply), "{target}: {sent}");
+        letter.record_copy(vault.clone(), sent).unwrap();
+        let from = crate::vault::SharedFrom::Document { id };
+        let info = (vault.save_reply(from, "Reply".into(), None, reply)).unwrap();
+        assert_eq!(vault.restore_reply(info.id).unwrap().text, text);
     }
-    assert!(left.is_empty(), "left as written: {left:#?}");
 }

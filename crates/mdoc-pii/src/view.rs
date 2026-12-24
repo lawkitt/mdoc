@@ -1152,27 +1152,52 @@ pub(crate) fn cells(line: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// Link and image destinations ("](clients/Alice_Morgan)"): hidden source
-/// that names people in its own spelling.
-fn link_destinations(source: &str) -> Vec<Range<usize>> {
+/// Link and image destinations ("](clients/Alice_Morgan)"), those of a
+/// reference's definition too ("[r]: clients/Alice_Morgan"): hidden source
+/// that names people in its own spelling. In order.
+pub(crate) fn link_destinations(source: &str) -> Vec<Range<usize>> {
     let bytes = source.as_bytes();
-    let mut out = Vec::new();
-    for (open, _) in source.match_indices("](") {
-        // Spaces or tabs, and one line ending, may come first ("]( url)").
-        let mut start = open + 2;
-        while matches!(bytes.get(start), Some(b' ' | b'\t')) {
-            start += 1;
+    let blank = |mut at: usize| {
+        while matches!(bytes.get(at), Some(b' ' | b'\t')) {
+            at += 1;
         }
+        at
+    };
+    // Each with whether brackets around it end it.
+    let mut starts: Vec<(usize, bool)> = (source.match_indices("]("))
+        .map(|(open, _)| (open + 2, true))
+        .collect();
+    let mut line = 0;
+    for text in source.split_inclusive('\n') {
+        let label = text.trim_start_matches([' ', '\t', '>']);
+        if label.starts_with('[')
+            && !label.starts_with("[^")
+            && let Some(close) = label.find("]:")
+        {
+            starts.push((line + text.len() - label.len() + close + 2, false));
+        }
+        line += text.len();
+    }
+    starts.sort_unstable();
+    let mut out = Vec::new();
+    for (open, bracketed) in starts {
+        // Spaces or tabs, and one line ending, may come first ("]( url)").
+        let mut start = blank(open);
         if bytes.get(start) == Some(&b'\r') {
             start += 1;
         }
         if bytes.get(start) == Some(&b'\n') {
-            start += 1;
-            while matches!(bytes.get(start), Some(b' ' | b'\t')) {
-                start += 1;
-            }
+            start = blank(start + 1);
         }
         if (out.last()).is_some_and(|last: &Range<usize>| start < last.end) {
+            continue;
+        }
+        // In angle brackets it may hold spaces ("<Alice Morgan.png>").
+        if bytes.get(start) == Some(&b'<')
+            && let Some(close) = source[start + 1..].find(['<', '>', '\n'])
+            && bytes[start + 1 + close] == b'>'
+        {
+            out.push(start..start + close + 2);
             continue;
         }
         let mut depth = 0;
@@ -1180,7 +1205,7 @@ fn link_destinations(source: &str) -> Vec<Range<usize>> {
         while let Some(&byte) = bytes.get(end) {
             match byte {
                 b'(' => depth += 1,
-                b')' if depth == 0 => break,
+                b')' if depth == 0 && bracketed => break,
                 b')' => depth -= 1,
                 b' ' | b'\t' | b'\n' | b'\r' => break,
                 _ => {}

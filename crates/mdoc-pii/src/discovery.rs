@@ -142,6 +142,12 @@ impl DiscoveryInput {
             };
             crate::web::whole(&source[..end], range)
         };
+        let targets = crate::view::link_destinations(source);
+        let in_target = |range: &Range<usize>| {
+            let next = targets.partition_point(|t| t.end < range.end);
+            targets.get(next).is_some_and(|t| t.start <= range.start)
+        };
+        let in_target = &in_target;
         let read = reading.parts().flat_map(|(part, text)| {
             let (reading, matcher, originals) = (&reading, &matcher, &self.originals);
             let raw_only = &self.raw_only;
@@ -154,6 +160,11 @@ impl DiscoveryInput {
                 let found = reading.source_range(part, at);
                 // The passes over the source have it.
                 if source[found.clone()] == *originals[pattern] {
+                    return None;
+                }
+                // A file name's own spelling ("Ann_Lee.png") is a name of its
+                // own, so that a reply gives it back as it was (#2094).
+                if in_target(&found) {
                     return None;
                 }
                 Some((pattern, reading.replaceable(source, &found)?))

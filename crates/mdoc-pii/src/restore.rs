@@ -5,6 +5,7 @@ use super::{
     Aliases, Category, Review,
     names::How,
     reading::{self, Part, Reading},
+    structure::LONGEST,
     view::{self, View},
 };
 use std::{
@@ -1027,7 +1028,64 @@ impl RestoreMap {
             }
         }
         let mut found = patterns.found_in(reading, text);
+        found.extend(self.file_names_in(reading, text));
         found.retain(|(range, _)| !excused.iter().any(|e| reading.excuses(e, range)));
+        found
+    }
+    /// Known wordings that link and image targets of `text` spell as a file
+    /// name does (#2094): "scan-anna-petrova.png", "AnnaPetrova.png". Only
+    /// wordings of two words or more, so "rose.png" names no Rose Hill. What
+    /// a digit or `_` joins to one is part of it ("anna_petrova_2"): a reply
+    /// reads no alias, or another, inside a longer word.
+    fn file_names_in(&self, reading: &Reading, text: &str) -> Vec<(Range<usize>, usize)> {
+        let targets = view::link_destinations(text);
+        let mut found = Vec::new();
+        if targets.is_empty() {
+            return found;
+        }
+        let mut patterns = Vec::new();
+        for (index, identity) in self.identities.iter().enumerate() {
+            if matches!(identity.category, Category::Url | Category::Email) {
+                continue;
+            }
+            for original in &identity.originals {
+                let pattern = Folded::of(&reading::flow(original));
+                let letters = pattern.chars.iter().filter(|c| c.is_alphabetic()).count();
+                if letters >= 4 && pattern.apart.contains(&true) {
+                    patterns.push((pattern, index));
+                }
+            }
+        }
+        let plain = reading.plain_text();
+        // `range` with what `part` accepts right beside it inside `within`.
+        let joined = |text: &str, within: &Range<usize>, range: Range<usize>, part| {
+            let before = &text[within.start..range.start];
+            let after = &text[range.end..within.end];
+            let part: fn(char) -> bool = part;
+            within.start + before.trim_end_matches(part).len()
+                ..within.end - after.trim_start_matches(part).len()
+        };
+        for source in targets.into_iter().filter(|t| t.len() <= LONGEST) {
+            let target = reading.read_range(Part::Plain, source.clone());
+            let folded = Folded::of(&plain[target.clone()]);
+            for at in 0..folded.chars.len() {
+                for (pattern, owner) in &patterns {
+                    let Some(name) = folded.find_at(at, pattern) else {
+                        continue;
+                    };
+                    let name = target.start + name.start..target.start + name.end;
+                    // Over the digits glued to it.
+                    let digits = |c: char| c.is_ascii_digit();
+                    let run = joined(plain, &target, name, digits);
+                    if !super::exact_boundary(plain, &run, &plain[run.clone()]) {
+                        continue;
+                    }
+                    let run = reading.source_range(Part::Plain, run);
+                    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+                    found.push((joined(text, &source, run, word), *owner));
+                }
+            }
+        }
         found
     }
     /// Alias tokens of `text` written exactly as an identity's current or

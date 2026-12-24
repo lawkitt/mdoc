@@ -18,12 +18,14 @@ pub(super) fn protected_syntax(source: &str) -> Vec<Range<usize>> {
     while let Some(offset) = source[at..].find('<') {
         let open = at + offset;
         let mut parts = Vec::new();
+        // A target in angle brackets is no tag ("](<Ann Lee.png>)").
+        let target = source[..open].trim_end_matches([' ', '\t']);
         match html_tag(bytes, open, &mut parts) {
-            Some(end) => {
+            Some(end) if !target.ends_with("](") && !target.ends_with("]:") => {
                 protected.extend(parts);
                 at = end;
             }
-            None => at = open + 1,
+            _ => at = open + 1,
         }
     }
     // Link outer delimiters remain intact, while ordinary parenthesized
