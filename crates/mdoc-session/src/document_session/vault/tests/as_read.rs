@@ -548,3 +548,28 @@ fn a_name_right_before_a_digit_is_left_and_named() {
         assert!(!left.contains("Row"), "{left}");
     }
 }
+
+/// A known name spelled as a file name in an image's or link's target never
+/// leaves as written (#2094).
+#[test]
+fn a_known_name_in_a_file_name_never_leaves() {
+    let mut left = Vec::new();
+    for text in [
+        "![Anna Petrova](anna-petrova.png)",
+        "![Anna Petrova](anna_petrova.png)",
+        "![Anna Petrova](annapetrova.png)",
+        "![Anna Petrova](scan-anna-petrova-2.png)",
+        "[Anna Petrova](https://x.invalid/anna-petrova)",
+        "![Anna Petrova][p]\n\n[p]: anna-petrova.png",
+    ] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap().id;
+        let (_, letter) = saved(&vault, Some(&project), text, &["Anna Petrova"], "Letter");
+        let sent = vault.text_for_ai(letter.id).unwrap_or_default();
+        if sent.to_lowercase().contains("petrova") {
+            left.push(text);
+        }
+    }
+    assert!(left.is_empty(), "left as written: {left:#?}");
+}
