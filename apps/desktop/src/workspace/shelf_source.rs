@@ -463,7 +463,7 @@ fn open_tab<'a>(
     if !view.names_looked_for() || !view.lifecycle.ready() {
         return None;
     }
-    let owed = review.edits_unscanned();
+    let owed = review.awaiting_discovery() || review.edits_unscanned();
     let finding = view.pii.scanning() || view.pii.finding_names();
     Some(OpenTab {
         id,
@@ -475,7 +475,7 @@ fn open_tab<'a>(
             .map(|applied| applied.step.after.as_ref())
             .collect(),
         pending: view.pending(),
-        checking: review.awaiting_discovery() || (owed && finding),
+        checking: owed && finding,
         unscanned: owed && !finding,
         names: names.clone(),
         project: view.project.link().cloned(),

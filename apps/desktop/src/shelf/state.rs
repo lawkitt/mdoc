@@ -132,8 +132,8 @@ pub(crate) struct OpenTab<'a> {
     /// An edit's proposals are still being found again, so `pending` may
     /// undercount.
     pub checking: bool,
-    /// An edit is still to be scanned and nothing is scanning it, as when no
-    /// model is installed: waiting won't help, Find names will.
+    /// An edit's names are still to be found and nothing is finding them, as
+    /// when no model is installed: waiting won't help, Find names will.
     pub unscanned: bool,
     /// Every name the tab knows, pending and kept ones included: they mask
     /// the title and preview.

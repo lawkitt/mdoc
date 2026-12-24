@@ -197,6 +197,9 @@ fn a_document_moved_after_a_save_mid_edit_owes_a_scan(cx: &mut TestAppContext) {
 /// refusal only asks to wait (#2128).
 #[gpui::test]
 fn an_owed_scan_without_a_model_offers_find_names(cx: &mut TestAppContext) {
+    if !mdoc_detect::SUPPORTED {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     let id = open_applied(
@@ -222,6 +225,17 @@ fn an_owed_scan_without_a_model_offers_find_names(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("pii-setup-card").is_some());
+
+    // Find names just after an edit stops the search for its known names.
+    view.update(cx, |view, cx| {
+        view.editor.update(cx, |editor, cx| {
+            let end = editor.text().len();
+            editor.replace_range(end..end, " Later.", cx);
+        });
+    });
+    view.update(cx, |view, cx| view.start_pii_scan(cx));
+    assert_eq!(copy(&view, cx).0, "before");
+    assert_eq!(step(cx), Some(Step::FindNames));
 
     // The model is there now, and Find names runs.
     let panel = view.read_with(cx, |view, _| view.model_panel.clone());
