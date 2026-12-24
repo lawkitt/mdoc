@@ -42,6 +42,7 @@ fn tab<'a>(id: u64, title: &'a str, text: &'a str, pending: usize) -> OpenTab<'a
         aliases: vec!["PERSON_1", "ORG_1"],
         pending,
         checking: false,
+        unscanned: false,
         names: names(),
         project: None,
         edited: at(id),

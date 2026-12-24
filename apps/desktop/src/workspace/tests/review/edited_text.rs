@@ -2,7 +2,8 @@
 //! edited since they were scanned are scanned as a fresh document is
 //! (`review::edit_scan`). A new name typed into a document never leaves as
 //! typed: with no alias yet, left mid-edit and reopened, or moved since.
-use crate::review::{CopyForAi, TEST_SCAN};
+use crate::review::{CopyForAi, TEST_SCAN, refusal::Step};
+use crate::settings::Status;
 use crate::workspace::tests::*;
 use mdoc_pii::{Category::Person, Detection, Recognizer};
 
@@ -189,4 +190,62 @@ fn a_document_moved_after_a_save_mid_edit_owes_a_scan(cx: &mut TestAppContext) {
     let (copied, why) = copy(&view, cx);
     assert_eq!(copied, "before");
     assert!(why.is_some());
+}
+
+/// An edit no model can scan refuses its Copy for AI with a step that
+/// works, Find names, which offers the model; while a scan runs, the
+/// refusal only asks to wait (#2128).
+#[gpui::test]
+fn an_owed_scan_without_a_model_offers_find_names(cx: &mut TestAppContext) {
+    if !mdoc_detect::SUPPORTED {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova signed the lease.",
+        &[("Anna Petrova", Person)],
+    );
+    written(cx);
+    let view = active(&tabs, cx);
+    let step = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.copy_refusal.as_ref().unwrap().step)
+    };
+    DocumentView::edit_scans_need_a_model();
+    type_at_end(&tabs, cx, id, " Clara Moss agreed.");
+    paused(cx);
+    assert_eq!(copy(&view, cx).0, "before");
+    assert_eq!(step(cx), Some(Step::FindNames));
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.run_tab_step(id, Step::FindNames, window, cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("pii-setup-card").is_some());
+
+    // Find names just after an edit stops the search for its known names.
+    view.update(cx, |view, cx| {
+        view.editor.update(cx, |editor, cx| {
+            let end = editor.text().len();
+            editor.replace_range(end..end, " Later.", cx);
+        });
+    });
+    view.update(cx, |view, cx| view.start_pii_scan(cx));
+    assert_eq!(copy(&view, cx).0, "before");
+    assert_eq!(step(cx), Some(Step::FindNames));
+
+    // The model is there now, and Find names runs.
+    let panel = view.read_with(cx, |view, _| view.model_panel.clone());
+    panel.update(cx, |panel, _| {
+        panel.statuses.fill(Status::Ready);
+        panel.pending.fill(Default::default());
+    });
+    DocumentView::hold_scans(true);
+    view.update(cx, |view, cx| view.start_pii_scan(cx));
+    assert_eq!(copy(&view, cx).0, "before");
+    assert_eq!(step(cx), None);
+    DocumentView::hold_scans(false);
 }
