@@ -2,6 +2,7 @@
 //! same words, whether one is a shorter form of the other, and where words
 //! stand in a Markdown text. Everything that reads case forms or formatting
 //! is here, over the crate's matcher and [`Reading`].
+use super::open::overlap;
 use crate::{
     identities::{TITLES, cyrillic},
     propagation::{
@@ -81,6 +82,16 @@ impl Word {
             .iter()
             .any(|s| stem.ends_with(s))
             && (self.lower == stem || self.lower.strip_suffix("ым") == Some(stem))
+    }
+}
+
+/// Whether `her` is `his` with the ending that a woman's own name has too.
+fn own_of_woman(his: &str, her: &str) -> bool {
+    match her.strip_suffix('а') {
+        Some(stem) => stem == his && !his.ends_with("ич"),
+        None => {
+            (her.strip_suffix('я')).is_some_and(|stem| his.strip_suffix(['й', 'ь']) == Some(stem))
+        }
     }
 }
 
@@ -261,9 +272,65 @@ impl Words {
         let alike = |turn: usize| {
             (self.words.iter().enumerate()).all(|(i, w)| w.alike(&other.words[(i + turn) % n]))
         };
-        n == other.len()
-            && n > 0
-            && (alike(0) || (2..=3).contains(&n) && self.russian() && (1..n).any(alike))
+        let turns = match (2..=3).contains(&n) && self.russian() {
+            true => n,
+            false => 1.min(n),
+        };
+        n == other.len() && (0..turns).any(|turn| alike(turn) && !self.two_own_names(other, turn))
+    }
+
+    /// Whether they are two people's own names, one a case of the other.
+    pub fn two_own(&self, other: &Self) -> bool {
+        !self.same(other) && (self.case_of(other) || other.case_of(self))
+    }
+
+    /// The same for his and her name: what the ending of a case leaves.
+    pub fn stem(&self) -> String {
+        let stem = |word: &Word| word.lower.trim_end_matches(['а', 'я', 'й', 'ь']).to_owned();
+        let mut stems: Vec<String> = self.words.iter().map(stem).collect();
+        stems.sort_unstable();
+        stems.join(" ")
+    }
+
+    /// Whether it is `name`, written in the nominative, or a case of it.
+    pub fn case_of(&self, name: &Self) -> bool {
+        let n = self.len();
+        let of = |turn: usize| {
+            (self.words.iter().enumerate()).all(|(i, w)| {
+                let name = &name.words[(i + turn) % n].lower;
+                w.lower == *name || w.bases.contains(name)
+            })
+        };
+        n == name.len() && (0..n).any(of)
+    }
+
+    /// Whether both may be somebody's own name: "Александра Петрова" is a
+    /// case of "Александр Петров", and a woman's name. One case ending that
+    /// no woman's name has ("Ивановича", "Петрову") says that it is a case.
+    fn two_own_names(&self, other: &Self, turn: usize) -> bool {
+        let n = self.len();
+        let differ = (self.words.iter().enumerate())
+            .map(|(i, w)| (&w.lower, &other.words[(i + turn) % n].lower))
+            .filter(|(a, b)| a != b);
+        let differ: Vec<_> = differ.collect();
+        let women = |his: fn(&(&String, &String)) -> (String, String)| {
+            let pairs: Vec<_> = differ.iter().map(his).collect();
+            let surname = |(his, _): &(String, String)| {
+                (["ов", "ев", "ёв", "ин", "ын"].iter()).any(|end| his.ends_with(end))
+            };
+            // Where all words of a full name differ, one must be a surname that
+            // has a woman's form: "Ивана Литвака" is his alone.
+            pairs.iter().all(|(his, her)| own_of_woman(his, her))
+                && (pairs.len() < n || n == 1 || pairs.iter().any(surname))
+        };
+        !differ.is_empty()
+            && (women(|(a, b)| ((*a).clone(), (*b).clone()))
+                || women(|(a, b)| ((*b).clone(), (*a).clone())))
+    }
+
+    /// Whether another case form of it may be written.
+    pub fn declines(&self) -> bool {
+        self.words.iter().any(|word| !word.bases.is_empty())
     }
 
     fn russian(&self) -> bool {
@@ -354,6 +421,9 @@ pub(super) struct Text<'s> {
     reading: Reading<'s>,
     words: Vec<Placed>,
     index: HashMap<String, Vec<usize>>,
+    /// Its replaced places, and those whose words the user corrected.
+    pub named: Vec<Range<usize>>,
+    pub corrected: Vec<Range<usize>>,
 }
 
 impl<'s> Text<'s> {
@@ -396,6 +466,8 @@ impl<'s> Text<'s> {
             reading,
             words,
             index,
+            named: Vec::new(),
+            corrected: Vec::new(),
         }
     }
 
@@ -480,7 +552,10 @@ impl<'s> Text<'s> {
                 open = false;
                 continue;
             }
-            match runs.last_mut().filter(|_| open) {
+            let between = |run: &Range<usize>| {
+                (over.iter()).any(|o| run.end <= o.start && o.end <= word.at.start)
+            };
+            match runs.last_mut().filter(|run| open && !between(run)) {
                 Some(run) => run.end = run.end.max(word.at.end),
                 None => runs.push(word.at.clone()),
             }
@@ -491,7 +566,8 @@ impl<'s> Text<'s> {
 
     /// The name that the lone word at `range` may be half of: it and the
     /// capitalized word it leans on, before or after it ("Daniel" of Hart in
-    /// "Daniel Hart"). A word that only opens the sentence is none.
+    /// "Daniel Hart"). A word that only opens the sentence is none, but where
+    /// it is replaced itself, or the user cut it off this very place.
     pub fn half_of(&self, range: &Range<usize>) -> Option<Range<usize>> {
         let mut inside = (self.words.iter().enumerate())
             .filter(|(_, w)| w.at.start < range.end && range.start < w.at.end)
@@ -519,7 +595,11 @@ impl<'s> Text<'s> {
             i.checked_sub(1)
                 .and_then(named)
                 .filter(|w| match (&one.word.gap, w.word.long) {
-                    (Gap::Blank, true) => !sentence_start_near(part_text, w.read.start),
+                    (Gap::Blank, true) => {
+                        !sentence_start_near(part_text, w.read.start)
+                            || self.named.iter().any(|at| overlap(at, &w.at))
+                            || self.corrected.iter().any(|at| overlap(at, range))
+                    }
                     (Gap::Mark(mark), false) => mark == ".",
                     (Gap::Blank, false) => true,
                     _ => false,

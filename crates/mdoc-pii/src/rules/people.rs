@@ -5,11 +5,14 @@ use super::{
     decide::{fullest, standing},
     open::{Open, Span, What},
     records::{Held, Left, Name, Reply, Summary},
-    whose::Seen,
+    whose::{Seen, Wordings},
     words::{Text, Words},
 };
 use crate::Category;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 /// What a label is made of: Latin letters, its words joined by `_`.
 fn clean(typed: &str) -> Result<String, Refused> {
@@ -52,7 +55,11 @@ impl Project<'_> {
         let nothing = Open::default();
         let known = {
             let seen = self.seen("", &nothing);
-            self.names.one_of(&seen.holders(&read))
+            {
+                let read = Rc::new(read.clone());
+                let all = Wordings::of(&[&seen], std::slice::from_ref(&read));
+                self.names.one_of(&seen.holders(&read, &all))
+            }
         };
         if let Some(known) = known.filter(|n| self.names.category(*n) == Some(category)) {
             return Ok(known);
@@ -326,6 +333,7 @@ fn meeting(
                     && words.within(full, from.names.is_person(root))
             })
     };
+    let wordings = Wordings::of(&[&here, &there], &[]);
     let mut met: Vec<(&Vec<Number>, Option<Number>)> = Vec::new();
     for (root, group) in groups {
         let mut known: BTreeSet<Number> = group
@@ -344,12 +352,12 @@ fn meeting(
                         .filter(|w| !full.iter().any(|other| w.within(other, person)))
                 });
             for words in full.filter(|words| !shared(words, *root)) {
-                let held: BTreeSet<Number> = (there.holders(words).into_iter())
+                let held: BTreeSet<Number> = (there.holders(words, &wordings).into_iter())
                     .map(|n| to.names.root(n))
                     .filter(|n| to.names.category(*n) == from.names.category(*root))
                     .collect();
                 doubt |= there
-                    .given(words)
+                    .given(words, &wordings)
                     .iter()
                     .any(|n| !held.contains(&to.names.root(*n)));
                 doubt |= (open.marks.iter().zip(&here.words))

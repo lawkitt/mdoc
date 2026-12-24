@@ -2,7 +2,7 @@
 //! place is (#2170, decisions 8, 9 and 20).
 use super::{
     Names, Proposal, Whose,
-    open::{Open, Span, What, overlap},
+    open::{Mark, Open, Span, What, overlap},
     records::{Number, Summary},
     words::{Over, Text, Words},
 };
@@ -43,7 +43,13 @@ struct Longer {
 
 impl<'a> Seen<'a> {
     pub fn of(names: &'a Names, documents: &'a [Summary], id: &str, open: &'a Open) -> Self {
-        let text = Text::of(&open.text, &open.cuts());
+        let mut text = Text::of(&open.text, &open.cuts());
+        let at = |which: fn(&Mark) -> bool| {
+            let marks = open.marks.iter().filter(|mark| which(mark));
+            marks.map(|mark| mark.range.clone()).collect()
+        };
+        text.named = at(|mark| mark.name().is_some());
+        text.corrected = at(Mark::corrected);
         let words: Vec<_> = (open.marks.iter())
             .map(|mark| Rc::new(Words::of(&open.text[mark.range.clone()])))
             .collect();
@@ -338,14 +344,80 @@ pub(super) struct Asked<'a> {
     seen: &'a Seen<'a>,
     pub spans: Vec<Span>,
     words: Vec<Rc<Words>>,
+    wordings: Wordings,
+}
+
+/// Every full name in question, to say which form fits two that are apart:
+/// "Александру Петрову" is his or hers, once both are there.
+pub(super) struct Wordings {
+    /// Those that may be a case of each other, and are two people.
+    twins: Vec<(Rc<Words>, Rc<Words>)>,
+}
+
+impl Wordings {
+    /// The names that each of `seen` has, and `new` ones with no number yet.
+    pub fn of(seen: &[&Seen], new: &[Rc<Words>]) -> Self {
+        let mut all: Vec<(Rc<Words>, Option<Number>)> = Vec::new();
+        for seen in seen {
+            for (number, full) in &seen.full {
+                let root = Some(seen.names.root(*number));
+                let full = full.iter().filter(|words| words.declines());
+                all.extend(full.map(|words| (words.clone(), root)));
+            }
+        }
+        for words in new.iter().filter(|words| words.declines()) {
+            if !all.iter().any(|(known, _)| known == words) {
+                all.push((words.clone(), None));
+            }
+        }
+        let mut alike: HashMap<String, Vec<usize>> = HashMap::new();
+        for (at, (words, _)) in all.iter().enumerate() {
+            alike.entry(words.stem()).or_default().push(at);
+        }
+        let mut twins = Vec::new();
+        for alike in alike.values() {
+            for (nth, &a) in alike.iter().enumerate() {
+                for &b in &alike[..nth] {
+                    let ((a, one), (b, other)) = (&all[a], &all[b]);
+                    if (one != other || one.is_none()) && a.two_own(b) {
+                        twins.push((a.clone(), b.clone()));
+                    }
+                }
+            }
+        }
+        Self { twins }
+    }
+
+    /// Whether `a` and `b` are one name: the very same words, or a case form
+    /// of them that fits nobody else.
+    pub fn one(&self, a: &Words, b: &Words) -> bool {
+        // Beside "Александра Петрова", "Александр Петров" is no case of hers.
+        let fits = |a, b: &Words| !self.has_twin(b) || Words::case_of(a, b);
+        a == b || a.same(b) && !self.fits_two(a) && !self.fits_two(b) && fits(a, b) && fits(b, a)
+    }
+
+    fn has_twin(&self, words: &Words) -> bool {
+        (self.twins.iter()).any(|(a, b)| **a == *words || **b == *words)
+    }
+
+    fn fits_two(&self, words: &Words) -> bool {
+        !self.has_twin(words)
+            && (self.twins.iter()).any(|(a, b)| words.case_of(a) && words.case_of(b))
+    }
 }
 
 impl<'a> Asked<'a> {
     pub fn of(seen: &'a Seen<'a>, spans: Vec<Span>) -> Self {
-        let words = (spans.iter())
+        let words: Vec<_> = (spans.iter())
             .map(|find| Rc::new(Words::of(&seen.open.text[find.range.clone()])))
             .collect();
-        Self { seen, spans, words }
+        let wordings = Wordings::of(&[seen], &words);
+        Self {
+            seen,
+            spans,
+            words,
+            wordings,
+        }
     }
 
     /// Whose the proposal `at` is; `corrected`: the user said that these
@@ -367,12 +439,12 @@ impl<'a> Asked<'a> {
             && let Some(one) = names.one_of(&self.named(|at| {
                 open.marks[at].corrected()
                     && !open.marks[at].by_hand()
-                    && seen.words[at].same(words)
+                    && self.wordings.one(&seen.words[at], words)
             }))
         {
             return Ok(one);
         }
-        let by_hand = seen.given(words);
+        let by_hand = seen.given(words, &self.wordings);
         let sure = |one: Number| by_hand.iter().all(|n| names.root(*n) == names.root(one));
         if category == Category::Person && !(corrected && words.len() > 1) {
             let longer = self.longer(words);
@@ -396,7 +468,7 @@ impl<'a> Asked<'a> {
                 let lone = self.named(|at| {
                     let name = open.marks[at].name();
                     seen.teaches[at]
-                        && seen.words[at].same(words)
+                        && self.wordings.one(&seen.words[at], words)
                         && !seen
                             .named()
                             .any(|(_, n, w)| Some(n) == name && words.within(w, true))
@@ -404,7 +476,7 @@ impl<'a> Asked<'a> {
                 return names.one_of(&lone).ok_or_else(|| self.first(words));
             }
         }
-        let mut exact = seen.holders(words);
+        let mut exact = seen.holders(words, &self.wordings);
         exact.retain(|n| seen.fits(*n, words));
         if !exact.is_empty() && names.one_of(&exact).is_none() {
             // Two people of the same words: the one of this document.
@@ -415,8 +487,16 @@ impl<'a> Asked<'a> {
                 exact = here;
             }
         }
+        // Of some that are one, the one with these very words: Separate gives
+        // it back.
+        let mut very: Vec<Number> = exact.clone();
+        very.retain(|n| {
+            let full = seen.full.get(n).into_iter().flatten();
+            full.into_iter().any(|w| **w == **words)
+        });
+        let very = names.one_of(&very);
         match names.one_of(&exact) {
-            Some(one) if sure(one) => Ok(one),
+            Some(one) if sure(one) => Ok(very.unwrap_or(one)),
             None if exact.is_empty() => Err(self.first(words)),
             _ => Err(format!("which {}", self.first(words))),
         }
@@ -572,7 +652,7 @@ impl<'a> Asked<'a> {
     fn first(&self, words: &Words) -> String {
         self.words
             .iter()
-            .find(|w| w.same(words))
+            .find(|w| self.wordings.one(w, words))
             .map_or_else(|| words.key(), |w| w.key())
     }
 }
@@ -580,7 +660,7 @@ impl<'a> Asked<'a> {
 impl Seen<'_> {
     /// Whom the user gave `words` by hand: a full name in any document of the
     /// Project, one word only in this one.
-    pub fn given(&self, words: &Words) -> Vec<Number> {
+    pub fn given(&self, words: &Words, wordings: &Wordings) -> Vec<Number> {
         let here = self
             .named()
             .filter(|(at, ..)| self.open.marks[*at].by_hand());
@@ -590,17 +670,17 @@ impl Seen<'_> {
         (here
             .map(|(_, n, w)| (n, w))
             .chain(there.map(|(n, w, ..)| (n, w))))
-        .filter(|(_, w)| w.same(words))
+        .filter(|(_, w)| wordings.one(w, words))
         .map(|(n, _)| n)
         .collect()
     }
 
     /// Whose these words are in the Project, by the full names there.
-    pub fn holders(&self, words: &Words) -> Vec<Number> {
+    pub fn holders(&self, words: &Words, wordings: &Wordings) -> Vec<Number> {
         // Each form it has: "Петрову" is his or hers.
         let fits = |w: &Rc<Words>| words.same(w) || words.len() != w.len() && w.len() > 1;
         (self.full.iter())
-            .filter(|(_, full)| full.iter().any(|w| words.same(w)))
+            .filter(|(_, full)| full.iter().any(|w| wordings.one(words, w)))
             .filter(|(_, full)| words.len() > 1 || full.iter().all(fits))
             .map(|(number, _)| *number)
             .collect()

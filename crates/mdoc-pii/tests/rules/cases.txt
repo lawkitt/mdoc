@@ -1,4 +1,5 @@
-The fixed cases of the names rebuild (#2170): 149 of the test model's 168. `##`
+The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and nine
+on real words. `##`
 starts a case with an empty Vault, `--` goes on in the one before. Steps stand
 in lines, or on one line with " / " between them; `world.rs` says what each
 does. `A@2` is a letter of Project 2, `A@0` an Unfiled one, `A` one of
@@ -431,3 +432,37 @@ B: doc Authorized Person sat. / B: = Authorized Person sat. / A: reads PERSON_1 
 ## J6 a copy made where the person was forgotten confuses no other Project
 A: doc Ann Lee sat. / A: mark Ann Lee / A: all / B: doc Ann Lee ran. / B: mark Ann Lee / B: all / B: copy / A: move 2 / A: forget Ann Lee / A: copy / A: move 1
 1: reads PERSON_1 agreed. => Ann Lee agreed.
+
+# On real words, beside the model's
+
+## a man's genitive that is a woman's name joins nobody by itself
+A: doc Александр Петров и Александра Петрова подписали. / A: scan Александр Петров|Александра Петрова / A: all / A: = PERSON_1 и PERSON_2 подписали.
+B: doc Евгения Петрова и Евгений Петров подписали. / B: scan Евгения Петрова|Евгений Петров / B: all / B: = PERSON_3 и PERSON_4 подписали.
+C: doc Валерий Орлов и Валерия Орлова. / C: scan Валерий Орлов|Валерия Орлова / C: all / C: = PERSON_5 и PERSON_6.
+D: doc Валентина Орлова и Валентин Орлов. / D: scan Валентина Орлова|Валентин Орлов / D: all / D: = PERSON_7 и PERSON_8.
+E: doc Александр Литвак и Александра Литвак. / E: scan Александр Литвак|Александра Литвак / E: all / E: = PERSON_9 и PERSON_10.
+F: doc Договор Александра Петрова. Александр Петров пришёл. / F: all / F: = Договор PERSON_2. PERSON_1 пришёл.
+## nor after a move
+A: doc Александр Петров тут. / A: scan Александр Петров / A: all / B@2: doc Александра Петрова тут. / B: scan Александра Петрова / B: all / B: move 1 / B: = PERSON_2 тут.
+## two lone surnames, his and hers
+A: doc Петрова тут. / A: scan Петрова / A: all / B: doc Петров тут. Договор с Петровым. / B: scan Петров / B: all / B: = PERSON_2 тут. Договор с PERSON_2.
+## a patronymic or another case says whose it is
+A: doc Иван Иванович Петров тут. Договор Ивана Ивановича Петрова. / A: scan Иван Иванович Петров / A: all / A: = PERSON_1 тут. Договор PERSON_1.
+B: doc Олег Орлов тут. Дали Олегу Орлову. Спор с Орловым Олегом. / B: scan Олег Орлов / B: all / B: = PERSON_2 тут. Дали PERSON_2. Спор с PERSON_2.
+## a form that fits two joins neither, wherever it stands
+A: doc Передайте Ивану Петрову. Иван Петров пришёл. Договор Ивана Петрова готов. / A: scan Иван Петров|Ивана Петрова / A: all
+A: = Передайте PERSON_1. PERSON_2 пришёл. Договор PERSON_3 готов.
+B: doc Письмо Александру Литвину. / B: scan Александру Литвину / B: all / C: doc Александр Литвин ушёл. / C: scan Александр Литвин / C: all / C: = PERSON_4 ушёл.
+D: doc Александра Литвина ушла. / D: scan Александра Литвина / D: all / D: = PERSON_5 ушла.
+## combined, every form joins; separated, they are apart again
+A: doc Иван Петров пришёл. Договор Ивана Петрова готов. / A: scan Иван Петров|Ивана Петрова / A: all / A: list-merge Ивана Петрова|Иван Петров
+A: type Для Ивана Петрова и Ивану Петрову. / A: all / A: = PERSON_1 пришёл. Договор PERSON_1 готов. Для PERSON_1 и PERSON_1.
+B: doc Для Ивана Петрова и Ивану Петрову. / B: scan Ивана Петрова / B: all / B: = Для PERSON_1 и PERSON_1.
+A: unmerge Ивана Петрова / C: doc Иван Петров и Ивана Петрова. / C: all / C: = PERSON_1 и PERSON_2.
+## Forget inside a longer name that waits still asks about the rest
+A: doc Ann Maria Lee sat. / A: mark Maria Lee / A: all / A: mark Ann Maria Lee / A: forget Maria Lee / A: asks Ann / A: refused
+## a name found whole is no half of its neighbour
+A: doc Cy Hill Bob Hart signed. Then Ann Lee came. / A: scan Cy Hill Bob Hart|Ann Lee / B: doc Bob Hart signed. Cy Hill Ann Lee called. / B: asks Bob Hart|Hill|Ann Lee
+## combined people speak with the kept name, also under the number it came with
+A@0: doc Boris Orr sat. / A: scan Boris Orr / A: all / B@0: doc Anna Moss met Boris Orr. / B: scan Anna Moss|Boris Orr / B: all / A: move 1 / B: move 1
+B: list-merge Anna Moss|1 / B: = PERSON_1 met PERSON_1. / B: reads PERSON_1 agreed. => Boris Orr agreed.

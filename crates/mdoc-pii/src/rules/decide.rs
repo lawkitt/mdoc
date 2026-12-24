@@ -282,6 +282,10 @@ impl Project<'_> {
         self.commit(d, true, |project, d, open| {
             let range = real(&d.state, range.start)..real(&d.state, range.end);
             let range = words::whole(&open.text, range, &[]);
+            let words = Words::of(&open.text[range.clone()]);
+            if words.is_empty() {
+                return Err(Refused::Missing);
+            }
             let is_it = |mark: &Mark| matches!(mark.what, What::Name { id: i, .. } if i == id);
             let at = open.marks.iter().position(is_it).ok_or(Refused::Missing)?;
             let mark = open.marks.remove(at);
@@ -294,7 +298,6 @@ impl Project<'_> {
             open.finds
                 .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
             open.marks.retain(|mark| !mark.over(&range));
-            let words = Words::of(&open.text[range.clone()]);
             let what = What::Name {
                 number,
                 by_hand,
@@ -346,11 +349,15 @@ impl Project<'_> {
             }))
             .collect();
         spans.sort_by_key(|find| find.range.start);
+        let cut: Vec<Range<usize>> = (places.iter().filter(|place| place.corrected()))
+            .map(|place| place.range.clone())
+            .collect();
         let mut made: HashMap<String, Number> = HashMap::new();
         for (nth, mut place) in places.into_iter().enumerate() {
             let whose = {
                 let mut seen = self.seen(&d.id, open);
                 seen.full = full.clone();
+                seen.text.corrected.extend(cut.iter().cloned());
                 let words = Words::of(&open.text[place.range.clone()]);
                 let stays = nth == 0 && seen.fits_everywhere(number, &words);
                 let asked = Asked::of(&seen, spans.clone());
@@ -501,7 +508,9 @@ impl Project<'_> {
 fn find(open: &mut Open, range: Range<usize>, category: Category) {
     let edges = (open.marks.iter()).flat_map(|mark| [mark.range.start, mark.range.end]);
     let whole = words::whole(&open.text, range, &edges.collect::<Vec<_>>());
-    open.add_find(whole, category);
+    if !Words::of(&open.text[whole.clone()]).is_empty() {
+        open.add_find(whole, category);
+    }
 }
 
 /// One decision over a place; what stood inside it goes.
