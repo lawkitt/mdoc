@@ -93,7 +93,7 @@ pub fn at(d: &Document, at: usize) -> At {
     At::from(last + at - real)
 }
 
-fn span(d: &Document, real: Range<usize>) -> Range<At> {
+pub fn span(d: &Document, real: Range<usize>) -> Range<At> {
     at(d, real.start)..at(d, real.end)
 }
 
@@ -232,7 +232,8 @@ impl World {
     }
 
     pub fn doc(&mut self, letter: &str, text: &str, project: Option<u32>) {
-        let d = Document::new(letter, text);
+        let mut d = Document::new(letter, text);
+        d.needs_scan = false;
         self.letters.insert(letter.into(), Letter { d, project });
     }
 
@@ -358,14 +359,25 @@ impl World {
         self.reading(&owner, reads, |project, _| project.receive(text, answers))
     }
 
-    /// An answer to which a digit at `at` came, and went again.
-    pub fn receive_typed(&mut self, to: &str, text: &str, at: usize) -> Reply {
+    /// An answer in which `new` was typed over `range`, and back and again,
+    /// and the same text that came at once.
+    pub fn receive_typed(
+        &mut self,
+        to: &str,
+        text: &str,
+        range: Range<usize>,
+        new: &str,
+    ) -> (Reply, Reply) {
         let (owner, answers) = self.answered(to);
         self.within(&owner, |project, _| {
-            let more = format!("{}9{}", &text[..at], &text[at..]);
-            let mut reply = project.receive(&more, answers);
-            project.edit_reply(&mut reply, at..at + 1, "");
-            reply
+            let mut typed = project.receive(text, answers.clone());
+            let old = text[range.clone()].to_owned();
+            let typed_over = range.start..range.start + new.len();
+            project.edit_reply(&mut typed, range.clone(), new);
+            project.edit_reply(&mut typed, typed_over, &old);
+            project.edit_reply(&mut typed, range.clone(), new);
+            let whole = format!("{}{new}{}", &text[..range.start], &text[range.end..]);
+            (typed, project.receive(&whole, answers))
         })
     }
 
@@ -539,8 +551,12 @@ impl World {
             Some((letter, project)) => (letter, project.parse().ok().filter(|p| *p > 0)),
             None => (letter, Some(1)),
         };
-        if verb == "doc" {
+        if matches!(verb, "doc" | "unscanned") {
             self.doc(letter, &rest.replace("\\n", "\n"), project);
+            if verb == "unscanned" {
+                let d = Document::new(letter, rest);
+                self.letters.get_mut(letter).expect("it is there").d = d;
+            }
             return Ok(());
         }
         let before = self.letters.get(letter).map(|l| l.d.clone());
@@ -857,6 +873,15 @@ impl World {
                 Err(Stop::Refused(_)) => Ok(()),
                 other => Err(Stop::Broken(format!("{other:?}, not refused"))),
             },
+            "clip" => {
+                let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
+                let owner = self.owner(letter);
+                let left = self.within(&owner, |project, _| project.clipboard(text));
+                same(
+                    left.map_or_else(|why| format!("{why:?}"), |(text, _)| text),
+                    want,
+                )
+            }
             // As it stands, with nothing recorded.
             "stands" => same(self.letters[letter].d.state.text.clone(), rest),
             "real" => same(self.letters[letter].d.real_text(), rest),

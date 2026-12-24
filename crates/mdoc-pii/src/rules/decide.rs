@@ -1,8 +1,8 @@
 //! What the user decides in one document.
 use super::{
-    Document, Number, Project, Proposal, Refused, Summary, Whose,
+    Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
     open::{Mark, Open, Span, What, kept, overlap, real},
-    records::{At, Find, Held, Left, PlaceId, State, Used},
+    records::{At, Find, Held, Left, Name, Place, PlaceId, State, Used},
     whose::{Asked, Seen},
     words::{self, Text, Words},
 };
@@ -34,20 +34,28 @@ pub(super) fn standing(open: &Open) -> Standing {
     all
 }
 
-/// `held` without what is known because of another of it, and repeats.
-pub(super) fn fullest(held: Vec<Held>, person: bool) -> Vec<Held> {
-    let words: Vec<Words> = held.iter().map(|held| Words::of(&held.words)).collect();
-    let keep: Vec<bool> = (0..held.len())
-        .map(|i| {
-            !words.iter().any(|full| words[i].said_by(full, person))
-                && !held[..i].iter().any(|other| other.words == held[i].words)
-        })
-        .collect();
-    held.into_iter()
-        .zip(keep)
-        .filter(|(_, keep)| *keep)
-        .map(|(held, _)| held)
-        .collect()
+/// `held` without what is found where the others are known.
+pub(super) fn fullest(held: Vec<Held>) -> Vec<Held> {
+    let mut kept: Vec<(Held, Words)> = Vec::new();
+    for held in held {
+        let words = Words::of(&held.words);
+        if !kept.iter().any(|(_, known)| known.finds(&words)) {
+            kept.retain(|(_, known)| !words.finds(known));
+            kept.push((held, words));
+        }
+    }
+    kept.into_iter().map(|(held, _)| held).collect()
+}
+
+impl Name {
+    /// It holds `words` too. Those taken back stay so.
+    pub(super) fn know(&mut self, words: Vec<Held>) {
+        if std::mem::take(&mut self.taken_back) {
+            self.words.clear();
+        }
+        self.words.extend(words);
+        self.words = fullest(std::mem::take(&mut self.words));
+    }
 }
 
 /// What becomes of words that a commit leaves standing nowhere.
@@ -119,13 +127,13 @@ impl Project<'_> {
                 let gone = |w: &str| held.iter().any(|h| h.words == w) && !here.contains(&w);
                 name.words.retain(|h| h.added || !gone(&h.words));
             }
-            let own: Vec<_> = stand.iter().filter(|(n, _)| *n == number).collect();
+            let stands = stand.iter().any(|(n, _)| *n == number);
             held.retain(|held| {
                 let words = Words::of(&held.words);
-                own.is_empty()
-                    || !taken_back
-                        && !stand.iter().any(|(_, w)| words.same(w))
-                        && !own.iter().any(|(_, w)| words.said_by(w, person))
+                let mut known = stand
+                    .iter()
+                    .filter(|(n, _)| self.names.is_person(*n) == person);
+                !stands || !taken_back && !known.any(|(_, w)| w.finds(&words))
             });
             let sent = || {
                 (self.copies.iter().flat_map(|copy| &copy.aliases))
@@ -137,11 +145,8 @@ impl Project<'_> {
             if held.is_empty() || taken_back && (!name.words.is_empty() || !sent()) {
                 continue;
             }
-            let all = fullest(name.words.iter().cloned().chain(held).collect(), person);
-            if let Some(name) = self.names.0.get_mut(&number) {
-                name.words = all;
-                name.taken_back = taken_back;
-            }
+            name.know(held);
+            name.taken_back = taken_back;
         }
     }
 
@@ -156,7 +161,7 @@ impl Project<'_> {
         asked
     }
 
-    /// The finder, or the user, found names in `d`. Every place they reach in
+    /// Names were found in `d`, perhaps in a part of it. Every place they reach in
     /// it is asked about from now on, whatever happens to the others.
     pub fn found(&self, d: &mut Document, finds: &[Find]) {
         let mut open = Open::of(&d.state);
@@ -169,6 +174,12 @@ impl Project<'_> {
         }
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names);
+    }
+
+    /// All of `d` was looked through, and `finds` are the names in it.
+    pub fn scanned(&self, d: &mut Document, finds: &[Find]) {
+        self.found(d, finds);
+        d.needs_scan = false;
     }
 
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
@@ -220,7 +231,7 @@ impl Project<'_> {
                 };
                 let by_hand = (open.marks.iter())
                     .any(|m| m.by_hand() && m.name() == Some(number) && m.over(&range));
-                put(d, open, range, number, by_hand);
+                put(d, open, project.names, range, number, by_hand);
             }
             decided(open);
             Ok(())
@@ -236,9 +247,10 @@ impl Project<'_> {
         number: Number,
     ) -> Result<(), Refused> {
         self.names.get(number).ok_or(Refused::Missing)?;
-        self.commit(d, Lost::Kept, |_, d, open| {
+        self.commit(d, Lost::Kept, |project, d, open| {
+            let range = d.state.whole(range);
             let range = real(&d.state, range.start.into())..real(&d.state, range.end.into());
-            put(d, open, range, number, true);
+            put(d, open, project.names, range, number, true);
             decided(open);
             Ok(())
         })
@@ -257,10 +269,15 @@ impl Project<'_> {
             Left::Keep(_) => Lost::Kept,
         };
         self.commit(d, lost, |_, d, open| {
-            let cuts = open.cuts();
+            let ranges: Vec<Range<usize>> = (ranges
+                .iter()
+                .map(|range| d.state.whole(range.clone())))
+            .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()))
+            .collect();
+            let mut cuts = open.cuts();
+            cuts.extend(ranges.iter().flat_map(|at| [at.start, at.end]));
             let text = Text::of(&open.text, &cuts);
-            for range in ranges {
-                let at = real(&d.state, range.start.into())..real(&d.state, range.end.into());
+            for at in ranges {
                 open.marks.retain(|mark| mark.range != at);
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
                 let runs = text.runs(&at, &over);
@@ -286,9 +303,8 @@ impl Project<'_> {
     ) -> Result<(), Refused> {
         self.commit(d, Lost::Rejected, |project, d, open| {
             let range = real(&d.state, range.start)..real(&d.state, range.end);
-            let range = words::whole(&open.text, range, &[]);
-            let words = Words::of(&open.text[range.clone()]);
-            if words.is_empty() {
+            let mut range = words::whole(&open.text, range, &[]);
+            if Words::of(&open.text[range.clone()]).is_empty() {
                 return Err(Refused::Missing);
             }
             let is_it = |mark: &Mark| matches!(mark.what, What::Name { id: i, .. } if i == id);
@@ -302,7 +318,8 @@ impl Project<'_> {
             };
             open.finds
                 .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
-            open.marks.retain(|mark| !mark.over(&range));
+            meet(open, project.names, &mut range);
+            let words = Words::of(&open.text[range.clone()]);
             let what = What::Name {
                 number,
                 by_hand,
@@ -522,51 +539,74 @@ fn find(open: &mut Open, range: Range<usize>, category: Category) {
     }
 }
 
-/// Words left as is are no longer, where they are at `at`.
-fn decide_anew(open: &mut Open, at: &Range<usize>) {
-    let is_left = |mark: &Mark| matches!(mark.what, What::Left(_)) && mark.over(at);
-    let (left, kept): (Vec<_>, Vec<_>) = open.marks.drain(..).partition(is_left);
+/// The marks at `at` that `which` picks go. They are returned, with what is
+/// left of each of them beside it.
+fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mark>, Vec<Mark>) {
+    let (met, kept): (Vec<_>, Vec<_>) =
+        (open.marks.drain(..)).partition(|mark| which(mark) && mark.over(at));
     open.marks = kept;
-    if left.is_empty() {
-        return;
+    if (met.iter()).all(|mark| at.start <= mark.range.start && mark.range.end <= at.end) {
+        return (met, Vec::new());
     }
     let mut over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
     over.push(at.clone());
-    let rest: Vec<Mark> = {
-        let text = Text::of(&open.text, &open.cuts());
-        let rest = |mark: &Mark| {
-            let what = mark.what;
-            let runs = text.runs(&mark.range, &over).into_iter();
-            runs.map(move |range| Mark { range, what })
-        };
-        left.iter().flat_map(rest).collect()
+    let mut cuts = open.cuts();
+    cuts.extend([at.start, at.end]);
+    let text = Text::of(&open.text, &cuts);
+    let rest = |mark: &Mark| {
+        let what = mark.what;
+        let runs = text.runs(&mark.range, &over).into_iter();
+        runs.map(move |range| Mark { range, what })
     };
+    let rest = met.iter().flat_map(rest).collect();
+    (met, rest)
+}
+
+/// Words left as is are no longer, where they are at `at`.
+fn decide_anew(open: &mut Open, at: &Range<usize>) {
+    let (_, rest) = cut(open, at, |mark| matches!(mark.what, What::Left(_)));
     open.marks.extend(rest);
     open.sort();
 }
 
-/// One decision over a place; what stood inside it goes.
-pub(super) fn put(
+/// A new mark at `range` meets the old ones, and they make room: of words
+/// left as is the rest stays so, and the rest of a name is asked about. Only
+/// a bare alias goes whole. Returned are the places that went.
+fn meet(open: &mut Open, names: &Names, range: &mut Range<usize>) -> Vec<PlaceId> {
+    for mark in open.marks.iter().filter(|mark| mark.is_gone()) {
+        if mark.over(range) {
+            *range = range.start.min(mark.range.start)..range.end.max(mark.range.end);
+        }
+    }
+    let (met, rest) = cut(open, range, |_| true);
+    for mark in rest {
+        match mark.name().and_then(|number| names.category(number)) {
+            Some(category) if !Words::of(&open.text[mark.range.clone()]).is_empty() => {
+                open.add_find(mark.range, category);
+            }
+            Some(_) => {}
+            None => open.marks.push(mark),
+        }
+    }
+    open.sort();
+    let id = |mark: &Mark| match mark.what {
+        What::Name { id, .. } => Some(id),
+        _ => None,
+    };
+    met.iter().filter_map(id).collect()
+}
+
+/// One decision over a place.
+fn put(
     d: &mut Document,
     open: &mut Open,
+    names: &Names,
     mut range: Range<usize>,
     number: Number,
     by_hand: bool,
 ) {
-    let mut ids = Vec::new();
-    open.marks.retain(|mark| {
-        let inside = mark.over(&range) && !matches!(mark.what, What::Left(_));
-        if let (true, What::Name { id, .. }) = (inside, mark.what) {
-            ids.push(id);
-        }
-        if inside {
-            range = range.start.min(mark.range.start)..range.end.max(mark.range.end);
-        }
-        !inside
-    });
-    decide_anew(open, &range);
     // One place stays that place, whoever is there now.
-    let id = match ids[..] {
+    let id = match meet(open, names, &mut range)[..] {
         [id] => id,
         _ => {
             d.given += 1;
@@ -656,6 +696,16 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
 }
 
 impl State {
+    /// `range` of the text, with each alias it touches whole.
+    pub(super) fn whole(&self, mut range: Range<usize>) -> Range<usize> {
+        for Place { range: at, .. } in &self.places {
+            if overlap(at, &range) {
+                range = range.start.min(at.start)..range.end.max(at.end);
+            }
+        }
+        range
+    }
+
     /// `range` in the text, an alias it touches inside whole.
     pub fn shown(&self, range: &Range<At>) -> Range<usize> {
         let alias = |at: At| {

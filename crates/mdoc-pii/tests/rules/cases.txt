@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-twelve on real words. `##` starts a case with an empty Vault, `--` goes on in the
+46 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -509,3 +509,49 @@ A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / A: type Then A
 ## a known name leaves in no possessive, and is none across a note's label
 A: doc Maya Hart came. / A: scan Maya Hart / A: all / B: doc Paid by Hart's‎and Leeds. / B: refused
 C: doc Foo\n\nBar / C: scan Foo\n\nBar=org / D: doc See Foo [^Bar] so. / D: asks
+## a new document leaves only once all of it was scanned
+A: unscanned Ann Lee met Bob Hart. / A: mark Ann Lee / A: all / A: refused
+## each spelling that stands is known, whatever parts its words
+A: doc Write alice.smith@example.com or alice+smith@example.com now. / A: scan alice.smith@example.com|alice+smith@example.com / A: all / A: = Write EMAIL_1 or EMAIL_2 now. / B: doc To alice+smith@example.com. / B: refused
+A@2: doc Elm Row paid. / A: scan Elm Row=org / A: all / B@2: doc Elm, Row paid. / B: scan Elm, Row=org / B: all / C@2: doc Elm, Row left. / C: refused
+## a direction mark ends a word beside formatting too
+A: doc Ann Lee came. / A: scan Ann Lee / A: all / B: doc We told _Lee_‎and Dee. / B: refused
+## what a copy holds of the document's own words is no name
+A: doc See ANN_LEE_2025 by Bob. / A: scan Bob / A: all / A: hand / A: over ANN_LEE|x / A: reopen / A: nowhere ANN_LEE
+## somebody forgotten counts for initials with a surname too
+A: doc Ann Lee met Alice Lee. Then A. Lee signed. / A: scan Ann Lee|Alice Lee / A: replace Ann Lee / A: replace Alice Lee / A: forget Alice Lee / A: scan A. Lee / A: all / A: = PERSON_1 met PERSON_2. Then PERSON_3 signed.
+## corrected to one word, it is a whole name too
+A: doc Ann Lee met Lee yesterday. / A: scan Ann Lee|Lee yesterday / A: all / A: fix Lee yesterday|Lee / A: = PERSON_1 met PERSON_2 yesterday.
+## initials typed over stay known
+A: doc Ann Lee came. A. L. signed. / A: scan Ann Lee|A. L. / A: all / A: over A. L.|She / B: doc Then A. L. left. / B: refused
+## nobody is an e-mail address with the same words
+A: doc See ann.lee@x.invalid and ann.lee@x.invalid, Ann Lee. / A: scan Ann Lee|ann.lee@x.invalid#1 / A: not-one ann.lee@x.invalid#0 / A: all / A: = See ann.lee@x.invalid and EMAIL_1, PERSON_2.
+## correcting a name into its neighbour asks about what is left of that one
+A: doc Ann Lee Bob Hart signed. / A: scan Ann Lee|Bob Hart / A: all / A: fix Ann Lee|Ann Lee Bob / A: asks Hart / A: refused / B: doc Bob Hart sat. / B: refused
+## a replaced place stays as it is, and only the words beside it are asked about
+A: doc Ann Lee met Bob Hill. / A: scan Ann Lee|Bob Hill / A: all / B: doc Ann Lee Hill called. / B: replace Ann Lee / B: asks Hill / B: all / B: stands PERSON_1 PERSON_3 called.
+C@2: doc Ann Maria Lee sat. / C: scan Ann Maria=org / C: all / C: scan Maria Lee / C: asks Lee / C: all / C: = ORG_4 PERSON_5 sat.
+## people who are one move by the fullest name of all of them
+A@2: doc Bob Lee met Cy Lee. Lee sat. / A: scan Bob Lee|Cy Lee / A: all / B: doc Lee paid. / B: scan Lee / B: all / C: doc Ann Lee signed. / C: scan Ann Lee / C: all / C: list-merge 4|5
+B: move 2 / C: move 2 / B: = PERSON_5 paid. / C: = PERSON_5 signed.
+## a person's surname joins no firm, whoever has the full name
+A: doc Maya Bennett came. / A: scan Maya Bennett / A: all / A: org Maya Bennett / B: doc Maya Bennett signed. Ms Bennett agreed. / B: scan Maya Bennett / B: all / B: stands ORG_1 signed. Ms PERSON_2 agreed.
+## words taken back stay so when their name gets others
+A: doc Tenant Ann Lee signed. Bob paid. / A: scan Tenant Ann Lee|Bob / A: all / A: copy / A: not Tenant Ann Lee / A: give Bob|1 / A: over Bob|He / B: doc Tenant Ann Lee sat. / B: asks
+## an answer typed at its aliases reads as one that came so
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: copy / A: save x Person 1 sat. / A: answer-over x |xy / A: saved xyPerson 1 sat.
+A: save x Person 1 sat. / A: answer-over 1|1x / A: saved x Person 1x sat.
+A: rename Ann Lee|Buyer / A: copy / A: rename Ann Lee|Co buyer / A: copy / A: save x BUYER_1 sat. / A: answer-over x |x CO_ / A: saved x Ann Lee sat.
+## the clipboard takes as many turns as its names need
+A: doc Maya Hart came. / A: scan Maya Hart / A: all / A: clip Then Daniel Hart met Daniel Moss. Then Ben Moss met Ben Hill. => Then PERSON_2 met PERSON_3. Then PERSON_4 met PERSON_5.
+## a known name ends at a hyphen or an apostrophe
+A: doc Ann Lee met Harrow & Finch. / A: scan Ann Lee|Harrow & Finch=org / A: all / B: doc Harrow & Finch-owned, and Harrow & Finch'll pay. / B: asks Harrow & Finch|Harrow & Finch
+C: doc Then Lee'll sign, or Lee'sBob. / C: asks Lee|Lee / D: doc Ask Smith-Ann LeeJones. / D: asks Smith-Ann LeeJones / E: doc A lee-side wind. / E: asks
+A@2: doc Ann Smith-Jones sat. / A: scan Ann Smith-Jones=org / A: all / B@2: doc _Ann Smith-Jones_‎and. / B: asks Ann Smith-Jones
+C@3: doc Paid by M. Lee Ann Smith-Jones today. / C: scan M. Lee / C: all / D@3: doc Ann Moss came. / D: scan Ann Moss / D: all / C: asks Ann Smith-Jones
+## a place corrected to somebody else leaves an added name its number
+A: doc Ann Lee Bob Hart signed. / A: add Ann Lee / A: replace Ann Lee / A: fix Ann Lee|Lee Bob Hart / A: asks Ann / A: stands Ann PERSON_2 signed.
+## a combined person moves by the full name, not by a lone surname
+B: doc Moss paid. / B: scan Moss / B: all / C@2: doc Bob Hart met Moss. / C: scan Bob Hart|Moss / C: all / C: list-merge Moss|Bob Hart / C: move 1 / C: = PERSON_2 met PERSON_2.
+## a half of a name ends at what nobody sees
+A: doc Paid by *Maya* Hart_‎and. / A: scan Maya / A: asks *Maya* Hart

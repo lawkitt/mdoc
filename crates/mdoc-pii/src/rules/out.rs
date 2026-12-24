@@ -22,17 +22,9 @@ impl Project<'_> {
         way: Way,
         part: Option<Range<usize>>,
     ) -> Result<(String, Copy), Refused> {
-        let whole = |state: &State, mut range: Range<usize>| {
-            for place in &state.places {
-                if place.range.start < range.end && range.start < place.range.end {
-                    range = range.start.min(place.range.start)..range.end.max(place.range.end);
-                }
-            }
-            range
-        };
         // `part` is of the text as the user saw it.
         let part = part.map(|part| {
-            let part = whole(&d.state, part);
+            let part = d.state.whole(part);
             real(&d.state, part.start.into())..real(&d.state, part.end.into())
         });
         self.refresh(d);
@@ -75,12 +67,13 @@ impl Project<'_> {
     /// known to the Project from here on.
     pub fn clipboard(&mut self, text: &str) -> Result<(String, Copy), Refused> {
         let mut d = Document::new("", text);
+        // Only known names are replaced there.
+        d.needs_scan = false;
         // Accepting can leave the rest of a longer one to ask about.
-        for _ in 0..3 {
+        let mut was = None;
+        while was.as_ref() != Some(&d.state) {
+            was = Some(d.state.clone());
             let asked = self.proposals(&d);
-            if asked.is_empty() {
-                break;
-            }
             let known: Vec<_> = self.names.iter().map(|(number, _)| number).collect();
             self.accept(&mut d, &asked)?;
             for place in &d.state.places {
@@ -143,7 +136,14 @@ fn sent(state: &State, range: &Range<usize>) -> Vec<Sent> {
             continue;
         };
         if !ends.contains(&all_of_it.end()) {
-            of(&mut all, &said[1], number).own = true;
+            let word = said[1].to_uppercase();
+            let token = (Category::ALL.iter().map(|c| c.token())).find(|t| word.ends_with(t));
+            if let Some(token) = token {
+                of(&mut all, token, number).own = true;
+            }
+            if token != Some(&word[..]) {
+                of(&mut all, "", number).own = true;
+            }
         }
     }
     for (at, category, number) in loose(text) {

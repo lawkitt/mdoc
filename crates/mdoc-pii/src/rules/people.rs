@@ -61,6 +61,11 @@ impl Project<'_> {
             }
         };
         if let Some(known) = known.filter(|n| self.names.category(*n) == Some(category)) {
+            let all = self.seen("", &nothing).known_words();
+            // "Lee, Ann" is she, and no text with it is found by "Lee Ann".
+            if !all.iter().any(|(words, _)| words.finds(&read)) {
+                self.hold(known, words);
+            }
             return Ok(known);
         }
         let number = self.new_name(category, None)?;
@@ -70,11 +75,11 @@ impl Project<'_> {
 
     pub(super) fn hold(&mut self, number: Number, words: &str) {
         if let Some(name) = self.names.0.get_mut(&number) {
-            name.words.push(Held {
+            name.know(vec![Held {
                 words: words.to_owned(),
                 by_hand: false,
                 added: true,
-            });
+            }]);
         }
     }
 
@@ -227,11 +232,7 @@ impl Project<'_> {
                 && own(name)
                 && !name.words.is_empty()
             {
-                if std::mem::take(&mut there.taken_back) {
-                    there.words.clear();
-                }
-                let all = there.words.iter().chain(&name.words).cloned().collect();
-                there.words = fullest(all, from.names.is_person(*number));
+                there.know(name.words.clone());
             }
         }
         for number in all.iter().filter(|number| !been.contains(number)) {
@@ -251,7 +252,7 @@ impl Project<'_> {
                 let stood = stood(from.documents, *number);
                 new.words = match stood.is_empty() {
                     true => name.words.clone(),
-                    false => fullest(stood, from.names.is_person(*number)),
+                    false => fullest(stood),
                 };
                 new.taken_back = name.words.is_empty() || name.taken_back;
             }
@@ -362,13 +363,14 @@ fn meeting(
         let mut doubt = false;
         if known.is_empty() && to.id.is_some() {
             let person = from.names.is_person(*root);
-            let full = group
-                .iter()
-                .filter_map(|n| here.full.get(n))
-                .flat_map(|full| {
-                    full.iter()
-                        .filter(|w| !full.iter().any(|other| w.within(other, person)))
-                });
+            // They are one person, by the fullest names of them all.
+            let all: Vec<_> = (group.iter().filter_map(|n| here.full.get(n)))
+                .flatten()
+                .collect();
+            // Beside a full name a lone surname says nothing.
+            let lone = all.iter().all(|w| w.len() < 2);
+            let full = (all.iter().filter(|w| lone || w.len() > 1))
+                .filter(|w| !all.iter().any(|other| w.within(other, person)));
             for words in full.filter(|words| !shared(words, *root)) {
                 let held: BTreeSet<Number> = (there.holders(words, &wordings).into_iter())
                     .map(|n| to.names.root(n))

@@ -2,6 +2,7 @@
 //! arrives, by its number, with the copies that really left.
 use super::{
     Copy, DocumentId, Number, Project, Reply,
+    open::overlap,
     out::loose,
     records::{ReplyState, Sent, Summary},
     words::Words,
@@ -38,13 +39,32 @@ impl Project<'_> {
         reply
     }
 
-    /// Text over `range` of an answer, at its end for one still arriving. Each
-    /// new alias in it reads whom it stood for; what was there keeps whom it
-    /// has.
+    /// Text over `range` of an answer, at its end for one still arriving. The
+    /// aliases at it are read as in one that arrives so; each that is still
+    /// the same keeps whom it has.
     pub fn edit_reply(&self, reply: &mut Reply, range: Range<usize>, new: &str) {
         let ReplyState { text, names } = &mut reply.state;
+        // What stands beside an alias without a blank can be a part of it.
+        let blank = char::is_whitespace;
+        let from = (text[..range.start].char_indices().rev())
+            .find(|(_, c)| blank(*c))
+            .map_or(0, |(at, c)| at + c.len_utf8());
+        let to = text[range.end..]
+            .find(blank)
+            .unwrap_or(text.len() - range.end);
+        let beside = |text: &str, at: &Range<usize>| {
+            let before = text[..at.start].rsplit(blank).next().map(str::to_owned);
+            (
+                before,
+                text[at.end..].split(blank).next().map(str::to_owned),
+            )
+        };
+        let was: Vec<_> = names.iter().map(|(at, _)| beside(text, at)).collect();
         text.replace_range(range.clone(), new);
         let end = range.start + new.len();
+        let near = |at: &Range<usize>| at.start <= end + to && from <= at.end;
+        let read = self.read(text, reply.answers.as_deref());
+        let mut was = was.into_iter();
         names.retain_mut(|(at, _)| {
             let cut = match range.is_empty() {
                 true => at.start < range.start && range.start < at.end,
@@ -53,20 +73,12 @@ impl Project<'_> {
             if !cut && at.start >= range.end {
                 *at = at.start + end - range.end..at.end + end - range.end;
             }
-            // One more digit is another alias.
-            !cut && !digit(text, at.end)
+            let was = was.next();
+            !cut && (was == Some(beside(text, at)) || read.iter().any(|(now, _)| now == at))
         });
-        for (at, number) in self.read(text, reply.answers.as_deref()) {
-            // What went beside it may have been a part of it.
-            let new = match range.is_empty() {
-                true => at.start < end && range.start < at.end,
-                false => at.start <= end && range.start <= at.end,
-            };
-            if new
-                && !names
-                    .iter()
-                    .any(|(old, _)| old.start < at.end && at.start < old.end)
-            {
+        for (at, number) in read {
+            let there = |(old, _): &(Range<usize>, Number)| overlap(old, &at);
+            if let Some(number) = number.filter(|_| near(&at) && !names.iter().any(there)) {
                 names.push((at, number));
             }
         }
@@ -81,9 +93,10 @@ impl Project<'_> {
         names.sort_by_key(|(at, _)| at.start);
     }
 
-    /// The aliases of `text` that stood for one person: in what was sent of
-    /// the document it answers, or, where that never held one, in all.
-    fn read(&self, text: &str, answers: Option<&str>) -> Vec<(Range<usize>, Number)> {
+    /// The aliases of `text`, each with the one person it stood for: in what
+    /// was sent of the document it answers, or, where that never held one, in
+    /// all.
+    fn read(&self, text: &str, answers: Option<&str>) -> Vec<(Range<usize>, Option<Number>)> {
         let all: Vec<&Copy> = self.copies.iter().collect();
         let mine: Vec<&Copy> = (all.iter().copied())
             .filter(|copy| answers.is_some() && copy.document.as_deref() == answers)
@@ -103,7 +116,7 @@ impl Project<'_> {
             let one = self.names.one_of(&names?)?;
             Some(self.speaker(one, answers).map_or(one, |(number, _)| number))
         };
-        let mut found: Vec<(Range<usize>, Number)> = Vec::new();
+        let mut found = Vec::new();
         for said in NUMBER.captures_iter(text) {
             let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
                 continue;
@@ -115,17 +128,13 @@ impl Project<'_> {
                 let start = at.start().checked_sub(label.len())?;
                 (text.get(start..at.start())?.to_uppercase() == label).then_some((start, label))
             });
-            if let Some((start, label)) = label
-                && let Some(one) = one(&label, number, false)
-            {
-                found.push((start..at.end(), one));
+            if let Some((start, label)) = label {
+                found.push((start..at.end(), one(&label, number, false)));
             }
         }
         for (at, category, number) in loose(text) {
-            if !digit(text, at.end)
-                && let Some(one) = one(category.token(), number, true)
-            {
-                found.push((at, one));
+            if !digit(text, at.end) {
+                found.push((at, one(category.token(), number, true)));
             }
         }
         found
@@ -135,7 +144,7 @@ impl Project<'_> {
     fn labels(&self, number: Number) -> Vec<String> {
         let sent = self.copies.iter().flat_map(|copy| &copy.aliases);
         let mut labels: Vec<String> = sent
-            .filter(|sent| sent.number == number)
+            .filter(|sent| sent.number == number && !sent.stood.is_empty())
             .map(|sent| sent.label.clone())
             .collect();
         labels.extend(self.names.get(number).map(|name| name.label.clone()));
@@ -151,8 +160,7 @@ impl Project<'_> {
         for copy in copies {
             let there = copy.document.as_deref().and_then(|id| self.summary_of(id));
             for sent in copy.aliases.iter().filter(|sent| sent.number == number) {
-                // The text's own words may end so: "The_PERSON_1".
-                if sent.own && sent.label.ends_with(label) {
+                if sent.own && (sent.label == label || sent.label.is_empty() && !token(label)) {
                     stood.insert(None);
                 }
                 if sent.label != label {
@@ -255,6 +263,11 @@ fn best_of<'w>(words: &[&'w str]) -> Option<&'w str> {
 
 fn best(words: &[&str]) -> Option<String> {
     best_of(words).map(|words| reading::flow(words).into_owned())
+}
+
+/// Whether mdoc makes `label` itself.
+fn token(label: &str) -> bool {
+    (crate::Category::ALL.iter()).any(|category| category.token() == label)
 }
 
 /// Whether a digit of any script stands at `at`: an alias never ends there.

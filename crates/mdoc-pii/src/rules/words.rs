@@ -11,7 +11,6 @@ use crate::{
     },
     reading::{self, Part, Reading},
     restore::InTextCause,
-    view::direction_mark,
 };
 use std::{collections::HashMap, ops::Range};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -25,9 +24,6 @@ enum Gap {
     Blank,
     Mark(String),
 }
-
-/// What makes one value of the words beside it: an address, a path.
-const GLUE: [char; 4] = ['_', '/', '@', '\\'];
 
 #[derive(Clone, Debug)]
 struct Word {
@@ -65,15 +61,6 @@ impl Word {
     /// One word, or a case form of it.
     fn alike(&self, other: &Self) -> bool {
         self.lower == other.lower || self.bases.iter().any(|base| other.bases.contains(base))
-    }
-
-    /// The marks before it that make one value of it and the last word.
-    fn glue(&self) -> impl Iterator<Item = char> {
-        let mark = match &self.gap {
-            Gap::Mark(mark) => mark.as_str(),
-            _ => "",
-        };
-        mark.chars().filter(|c| GLUE.contains(c))
     }
 
     fn nick_of(&self, given: &Self) -> bool {
@@ -243,7 +230,7 @@ pub(super) struct Words {
 
 impl PartialEq for Words {
     fn eq(&self, other: &Self) -> bool {
-        self.lower().eq(other.lower()) && self.glued_as(other)
+        self.lower().eq(other.lower()) && (self.reads(other, 0) || other.reads(self, 0))
     }
 }
 impl Eq for Words {}
@@ -272,23 +259,62 @@ impl Words {
         Self { read, words }
     }
 
-    /// One for each spelling, whatever stands between its words.
+    /// One for each spelling.
     pub fn key(&self) -> String {
-        let word = |w: &Word| format!("{}{}", if w.capital { "^" } else { "" }, w.lower);
         let mut key = String::new();
-        for (n, w) in self.words.iter().enumerate() {
-            if n > 0 {
-                key.extend(w.glue().chain([' ']));
-            }
-            key += &word(w);
+        for (n, word) in self.words.iter().enumerate() {
+            key += match &word.gap {
+                _ if n == 0 => "",
+                Gap::Apart => "\n",
+                Gap::Joined => "",
+                Gap::Blank => " ",
+                Gap::Mark(mark) => mark,
+            };
+            key += if word.capital { "^" } else { "" };
+            key += &word.lower;
         }
         key
     }
 
-    /// "alice.smith@example.com" is no "alice@smith.example.com".
-    fn glued_as(&self, other: &Self) -> bool {
-        let pairs = self.words.iter().zip(&other.words).skip(1);
-        self.len() == other.len() && pairs.into_iter().all(|(a, b)| a.glue().eq(b.glue()))
+    /// Whether these words, all of them, are `name` as it may be written:
+    /// in any case form and in capitals; `turn`: from which word of it on.
+    fn reads(&self, name: &Self, turn: usize) -> bool {
+        self.len() == name.len() && name.read_at(turn, |k| &self.words[k])
+    }
+
+    /// [`Self::reads`] of the words that `here` gives.
+    fn read_at<'w>(&self, turn: usize, here: impl Fn(usize) -> &'w Word) -> bool {
+        let word = |k: usize| &self.words[(k + turn) % self.len()];
+        (0..self.len()).all(|k| {
+            let (here, want) = (here(k), word(k));
+            here.alike(want)
+                && (k == 0 || turn != 0 && here.gap == Gap::Blank || {
+                    joins(&want.gap, &here.gap, !want.long || !word(k - 1).long)
+                })
+        })
+    }
+
+    /// From which of its words a name may be written: a Russian one has its
+    /// surname first or last.
+    fn turns(&self) -> Range<usize> {
+        match (2..=3).contains(&self.len()) && self.russian() {
+            true => 0..self.len(),
+            false => 0..1.min(self.len()),
+        }
+    }
+
+    /// A lone word is a name by its capital; so is "Rose Hill".
+    fn any_case(&self) -> bool {
+        self.len() > 1 && !self.lower().all(common_word)
+    }
+
+    /// Whether `other`, all of it, is found in a text where these are known.
+    pub fn finds(&self, other: &Self) -> bool {
+        let capitals = |turn: usize| {
+            (other.words.iter().enumerate())
+                .all(|(k, w)| w.capital || !self.words[(k + turn) % self.len()].capital)
+        };
+        (self.turns()).any(|turn| other.reads(self, turn) && (self.any_case() || capitals(turn)))
     }
 
     fn lower(&self) -> impl Iterator<Item = &str> {
@@ -320,16 +346,11 @@ impl Words {
     /// The same words, in any case form or in capitals; a Russian name with
     /// its surname first or last.
     pub fn same(&self, other: &Self) -> bool {
-        let n = self.len();
-        let alike = |turn: usize| {
-            (self.words.iter().enumerate()).all(|(i, w)| w.alike(&other.words[(i + turn) % n]))
+        let is = |a: &Self, b: &Self| {
+            let mut turns = b.turns();
+            turns.any(|turn| a.reads(b, turn) && !a.two_own_names(b, turn))
         };
-        let turns = match (2..=3).contains(&n) && self.russian() {
-            true => n,
-            false => 1.min(n),
-        };
-        self.glued_as(other)
-            && (0..turns).any(|turn| alike(turn) && !self.two_own_names(other, turn))
+        is(self, other) || is(other, self)
     }
 
     /// Whether they are two people's own names, one a case of the other.
@@ -406,14 +427,6 @@ impl Words {
         full.fullness().0 > 1 && self.some_of(full, person)
     }
 
-    /// Whether each of its words is known by itself, because `full` is. The
-    /// "Bill" of William Penrow isn't.
-    pub fn said_by(&self, full: &Self, person: bool) -> bool {
-        let alone = full.alone();
-        let known = |word: &Word| alone.iter().any(|w| w.words[0].alike(word));
-        person && self.within(full, person) && self.words.iter().all(|w| !w.long || known(w))
-    }
-
     fn some_of(&self, full: &Self, person: bool) -> bool {
         let first = |word: &Word| word.lower.chars().next();
         // "EH" for Edda Hollin.
@@ -479,6 +492,9 @@ struct Placed {
     soft: bool,
 }
 
+/// What makes one word of two, or a word of a name and an ending.
+const HYPHENS: [char; 3] = ['-', '\'', '’'];
+
 type Index = HashMap<String, Vec<usize>>;
 
 fn index(words: &[Placed]) -> Index {
@@ -503,6 +519,9 @@ pub(super) struct Text<'s> {
     /// too: "Row LLP\u{200e}and". Empty where there is none.
     split: Vec<Placed>,
     split_index: Index,
+    /// The parts with a hyphenated word, parted at the hyphens too.
+    hyphens: Vec<Placed>,
+    hyphens_index: Index,
     /// Its replaced places, and those whose words the user corrected.
     pub named: Vec<Range<usize>>,
     pub corrected: Vec<Range<usize>>,
@@ -514,7 +533,7 @@ impl<'s> Text<'s> {
         let reading = Reading::of(source);
         let has = |which: Part| reading.parts().any(|(part, _)| part == which);
         let (formatted, asides) = (has(Part::Flow), has(Part::Asides));
-        let (mut words, mut split): (Vec<Placed>, Vec<Placed>) = (Vec::new(), Vec::new());
+        let (mut words, mut split, mut hyphens) = (Vec::new(), Vec::new(), Vec::new());
         for (part, text) in reading.parts() {
             // The flow reads all but the links' targets, tags and comments.
             let beside_only = part == Part::Plain && formatted;
@@ -555,17 +574,23 @@ impl<'s> Text<'s> {
             };
             let mut soft = Vec::new();
             let before = cuts.len();
-            for piece in reading.passed().iter().filter(|_| part != Part::Labels) {
-                let at = reading.read_range(part, piece.start..piece.start).start;
+            for (at, ends) in reading.unseen(source, part) {
                 if inside(at) {
                     cuts.push(at);
-                    if !source[piece.clone()].contains(|c| c == '&' || direction_mark(c)) {
-                        soft.push(at);
-                    }
+                    soft.extend((!ends).then_some(at));
                 }
             }
             if cuts.len() > before {
                 split.extend(place(&cuts, &soft));
+            }
+            // "Harrow & Finch-owned", "Lee'll".
+            let before = cuts.len();
+            for word in &placed {
+                let marks = text[word.read.clone()].match_indices(HYPHENS);
+                cuts.extend(marks.map(|(at, mark)| word.read.start + at + mark.len()));
+            }
+            if cuts.len() > before {
+                hyphens.extend(place(&cuts, &soft));
             }
             words.extend(placed);
         }
@@ -576,6 +601,8 @@ impl<'s> Text<'s> {
             words,
             split_index: index(&split),
             split,
+            hyphens_index: index(&hyphens),
+            hyphens,
             named: Vec::new(),
             corrected: Vec::new(),
         }
@@ -584,12 +611,40 @@ impl<'s> Text<'s> {
     /// Where `name` stands, in any case form, in capitals too.
     pub fn occurrences(&self, name: &Words) -> Vec<Range<usize>> {
         let mut found = occurrences(&self.words, &self.index, name);
-        for range in occurrences(&self.split, &self.split_index, name) {
+        let split = occurrences(&self.split, &self.split_index, name);
+        let hyphens = occurrences(&self.hyphens, &self.hyphens_index, name);
+        let hyphens = hyphens.into_iter().map(|range| self.hyphened(range));
+        for range in split.into_iter().chain(hyphens) {
             if !found.contains(&range) {
                 found.push(range);
             }
         }
         found
+    }
+
+    /// `range` with what a hyphen makes one name of it: "Smith-Ann", but not
+    /// "Finch-owned".
+    fn hyphened(&self, range: Range<usize>) -> Range<usize> {
+        let names = |rest: &str| {
+            let mut parts = rest.split(HYPHENS).filter(|part| !part.is_empty());
+            parts.all(|part| part.starts_with(char::is_uppercase))
+        };
+        let (mut start, mut end) = (range.start, range.end);
+        for word in self.touched(&range).map(|w| &w.at) {
+            if word.start < start {
+                let before = &self.source[word.start..start];
+                if before.ends_with(HYPHENS) && names(before) {
+                    start = word.start;
+                }
+            }
+            if end < word.end {
+                let after = &self.source[end..word.end];
+                if after.starts_with(HYPHENS) && names(after) {
+                    end = word.end;
+                }
+            }
+        }
+        start..end
     }
 
     /// The words that `range` touches, in the order of the text.
@@ -619,27 +674,24 @@ impl<'s> Text<'s> {
 
     /// The runs of whole words in `range` that none of `over` touches.
     pub fn runs(&self, range: &Range<usize>, over: &[Range<usize>]) -> Vec<Range<usize>> {
-        let mut words: Vec<&Placed> = self
+        let mut words: Vec<Range<usize>> = self
             .touched(range)
-            .filter(|w| range.start <= w.at.start)
+            .map(|w| range.start.max(w.at.start)..range.end.min(w.at.end))
             .collect();
-        words.sort_by_key(|w| w.at.start);
+        words.sort_by_key(|at| at.start);
         let mut runs: Vec<Range<usize>> = Vec::new();
         let mut open = false;
         for word in words {
-            if over
-                .iter()
-                .any(|o| o.start < word.at.end && word.at.start < o.end)
-            {
+            if over.iter().any(|o| overlap(o, &word)) {
                 open = false;
                 continue;
             }
             let between = |run: &Range<usize>| {
-                (over.iter()).any(|o| run.end <= o.start && o.end <= word.at.start)
+                (over.iter()).any(|o| run.end <= o.start && o.end <= word.start)
             };
             match runs.last_mut().filter(|run| open && !between(run)) {
-                Some(run) => run.end = run.end.max(word.at.end),
-                None => runs.push(word.at.clone()),
+                Some(run) => run.end = run.end.max(word.end),
+                None => runs.push(word),
             }
             open = true;
         }
@@ -666,7 +718,7 @@ impl<'s> Text<'s> {
             let glued = |k: usize| {
                 (self.words.get(k)).is_some_and(|w| match &w.word.gap {
                     Gap::Joined => true,
-                    Gap::Mark(mark) => mark.contains(GLUE),
+                    Gap::Mark(mark) => mark.contains(['_', '/', '@', '\\']),
                     _ => false,
                 })
             };
@@ -686,11 +738,19 @@ impl<'s> Text<'s> {
                     (Gap::Blank, false) => true,
                     _ => false,
                 });
-        if let Some(before) = before {
+        let after = named(i + 1)
+            .filter(|w| w.word.gap == Gap::Blank && w.word.long)
+            .map(|w| {
+                // As far as nothing unseen parts it: "Hart\u{200e}and".
+                let first = self.split.iter().find(|part| part.at.start == w.at.start);
+                range.start..first.map_or(w.at.end, |part| part.at.end)
+            });
+        // A place of its own is somebody already, if the other word is free.
+        let taken = |w: &Placed| self.named.iter().any(|at| overlap(at, &w.at));
+        if let Some(before) = before.filter(|w| after.is_none() || !taken(w)) {
             return Some(before.at.start..range.end);
         }
-        let after = named(i + 1).filter(|w| w.word.gap == Gap::Blank && w.word.long)?;
-        Some(range.start..after.at.end)
+        after
     }
 
     /// Where an alias can take the place of `found`, formatting at its edges
@@ -704,12 +764,7 @@ impl<'s> Text<'s> {
 fn occurrences(words: &[Placed], index: &Index, name: &Words) -> Vec<Range<usize>> {
     let n = name.len();
     let mut found = Vec::new();
-    let turns = if (2..=3).contains(&n) && name.russian() {
-        n
-    } else {
-        1.min(n)
-    };
-    for turn in 0..turns {
+    for turn in name.turns() {
         let word = |k: usize| &name.words[(k + turn) % n];
         let first = word(0);
         let keys = std::iter::once(&first.lower)
@@ -720,22 +775,16 @@ fn occurrences(words: &[Placed], index: &Index, name: &Words) -> Vec<Range<usize
             .collect();
         starts.sort_unstable();
         starts.dedup();
-        // A lone word is a name by its capital; so is "Rose Hill".
-        let any_case = n > 1 && !name.lower().all(common_word);
         for i in starts.into_iter().filter(|i| i + n <= words.len()) {
-            let fits = (0..n).all(|k| {
-                let (here, want) = (&words[i + k].word, word(k));
-                words[i + k].part == words[i].part
-                    && here.alike(want)
-                    && (here.capital || !want.capital || any_case)
-                    && (k == 0 || turn != 0 && here.gap == Gap::Blank || {
-                        joins(&want.gap, &here.gap, !want.long || !word(k - 1).long)
-                    })
-            });
+            let here = &words[i..i + n];
             // A lone word doesn't end at what nobody sees.
-            let soft = n == 1 && (words[i].soft || words.get(i + 1).is_some_and(|w| w.soft));
-            if fits && !soft {
-                found.push(words[i].at.start..words[i + n - 1].at.end);
+            let soft = n == 1 && (here[0].soft || words.get(i + 1).is_some_and(|w| w.soft));
+            if !soft
+                && here[n - 1].part == here[0].part
+                && name.read_at(turn, |k| &here[k].word)
+                && (name.any_case() || (0..n).all(|k| here[k].word.capital || !word(k).capital))
+            {
+                found.push(here[0].at.start..here[n - 1].at.end);
             }
         }
     }

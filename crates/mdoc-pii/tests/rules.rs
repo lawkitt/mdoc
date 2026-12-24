@@ -40,7 +40,7 @@ fn every_fixed_case_holds() {
             }
         }
     }
-    assert_eq!(cases, 149 + 27);
+    assert_eq!(cases, 149 + 46);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -75,7 +75,7 @@ fn a_text_with_an_old_alias_is_read_as_it_is() {
         range: start.into()..end.into(),
         category: Category::Person,
     };
-    project.found(&mut d, &[find(0, 7)]);
+    project.scanned(&mut d, &[find(0, 7)]);
     let asked = project.proposals(&d);
     project.accept(&mut d, &asked).expect("Ann Lee");
     project.rename(1, "Managing director").expect("a label");

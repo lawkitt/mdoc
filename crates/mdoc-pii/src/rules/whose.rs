@@ -116,7 +116,7 @@ impl<'a> Seen<'a> {
                 let words = self.known.get(held.words.as_str())?;
                 let stands = (self.named().map(|(_, n, w)| (n, w)))
                     .chain(self.elsewhere().map(|(n, w, ..)| (n, w)))
-                    .any(|(n, w)| n == number && w.same(words));
+                    .any(|(n, w)| n == number && w.finds(words));
                 (!stands).then_some((number, words, held.by_hand))
             })
     }
@@ -255,26 +255,34 @@ impl<'a> Seen<'a> {
             }
         }
         found.extend(beside);
-        // Corrected words are settled: only the rest beside them is asked.
-        let corrected = |range: &Range<usize>| {
-            self.open
-                .marks
-                .iter()
-                .any(|mark| mark.corrected() && mark.over(range))
+        // A replaced place stays as it is, and what is beside it is asked
+        // about. Only a name seen whole goes over the places inside it, but
+        // not over corrected words or a bare alias.
+        let stays = |range: &Range<usize>| {
+            let inside = |at: &Range<usize>| range.start <= at.start && at.end <= range.end;
+            self.open.marks.iter().any(|mark| {
+                mark.over(range)
+                    && !matches!(mark.what, What::Left(_))
+                    && (mark.corrected() || mark.is_gone() || !inside(&mark.range))
+            })
         };
         let mut all: Vec<Span> = Vec::new();
         for find in found {
-            match corrected(&find.range) {
+            match stays(&find.range) {
                 false => all.push(find),
                 true => all.extend(self.rest(&find, &marks)),
             }
         }
-        let mut all: Vec<(Span, bool)> = (all.into_iter())
-            .map(|find| match self.text.takes_alias(&find.range) {
-                Ok(range) => (Span { range, ..find }, false),
-                Err(_) => (find, true),
-            })
-            .collect();
+        let placed = |find: Span, over: &[Range<usize>]| {
+            let new = |range: &Range<usize>| {
+                (over.iter()).any(|o| overlap(o, range) && !overlap(o, &find.range))
+            };
+            match self.text.takes_alias(&find.range) {
+                Ok(range) if !new(&range) => (Span { range, ..find }, false),
+                _ => (find, true),
+            }
+        };
+        let mut all: Vec<(Span, bool)> = all.into_iter().map(|find| placed(find, &marks)).collect();
         // The longest first; of another one over it, what is left. One that
         // no alias can replace hides none that an alias can.
         all.sort_by_key(|(find, blocked)| {
@@ -295,14 +303,8 @@ impl<'a> Seen<'a> {
             }
             let mut over = marks.clone();
             over.extend(taken.iter().map(|(other, _)| other.range.clone()));
-            taken.extend(self.rest(&find, &over).into_iter().map(|rest| {
-                match self.text.takes_alias(&rest.range) {
-                    Ok(range) if !over.iter().any(|o| overlap(o, &range)) => {
-                        (Span { range, ..rest }, false)
-                    }
-                    _ => (rest, true),
-                }
-            }));
+            let rest = self.rest(&find, &over).into_iter();
+            taken.extend(rest.map(|rest| placed(rest, &over)));
         }
         taken.sort_by_key(|(find, _)| find.range.start);
         taken
@@ -446,7 +448,7 @@ impl<'a> Asked<'a> {
         }
         let by_hand = seen.given(words, &self.wordings);
         let sure = |one: Number| by_hand.iter().all(|n| names.root(*n) == names.root(one));
-        if category == Category::Person && !(corrected && words.len() > 1) {
+        if category == Category::Person && !corrected {
             let longer = self.longer(words);
             if let [
                 Longer {
@@ -457,7 +459,7 @@ impl<'a> Asked<'a> {
             ] = &longer[..]
             {
                 match self.is(full) {
-                    Ok(one) if sure(one) => return Ok(one),
+                    Ok(one) if sure(one) && names.is_person(one) => return Ok(one),
                     Err(key) if by_hand.is_empty() => return Err(key),
                     _ => {}
                 }
@@ -533,17 +535,7 @@ impl<'a> Asked<'a> {
         if names.category(one) != Some(category) {
             return None;
         }
-        let start = inside
-            .iter()
-            .map(|at| marks[*at].range.start)
-            .min()?
-            .min(range.start);
-        let end = inside
-            .iter()
-            .map(|at| marks[*at].range.end)
-            .max()?
-            .max(range.end);
-        let all = Words::of(&seen.open.text[start..end]);
+        let all = Words::of(&seen.open.text[range.clone()]);
         let person = category == Category::Person;
         let other = |at: &usize| !marks[*at].by_hand() && !inside.contains(at);
         let mut others: Vec<_> = (seen.named())
@@ -578,12 +570,15 @@ impl<'a> Asked<'a> {
         let marks = &seen.open.marks;
         if let Some((_, one, _)) = seen
             .named()
-            .find(|(at, _, w)| seen.teaches[*at] && w.same(words))
+            .find(|(at, n, w)| seen.teaches[*at] && w.same(words) && seen.names.is_person(*n))
         {
             return Ok(one);
         }
         let asked = (words.len() > 1)
-            .then(|| self.words.iter().position(|w| w.same(words)))
+            .then(|| {
+                let mut asked = self.spans.iter().zip(&self.words);
+                asked.position(|(find, w)| find.category == Category::Person && w.same(words))
+            })
             .flatten()
             .filter(|at| {
                 !marks
@@ -645,13 +640,14 @@ impl<'a> Asked<'a> {
                     });
                 }
             }
-            if seen.open.marks.iter().any(|mark| mark.is_gone()) {
-                out.push(Longer {
-                    words: None,
-                    who: None,
-                    lends: false,
-                });
-            }
+        }
+        let gone = || seen.open.marks.iter().any(|mark| mark.is_gone());
+        if (words.len() == 1 || !out.is_empty()) && gone() {
+            out.push(Longer {
+                words: None,
+                who: None,
+                lends: false,
+            });
         }
         // Of two that are the same person, the full name alone.
         let who = |one: &Longer| {
@@ -726,9 +722,15 @@ impl Seen<'_> {
         fit(&here, words, self.names.is_person(number))
     }
 
-    /// [`Self::fits`], in each other document too.
+    /// [`Self::fits`], in each other document too, and beside what the user
+    /// added.
     pub fn fits_everywhere(&self, number: Number, words: &Words) -> bool {
+        let held = (self.names.get(number).into_iter()).flat_map(|name| &name.words);
+        let added: Vec<_> = (held.filter(|held| held.added))
+            .filter_map(|held| self.known.get(held.words.as_str()))
+            .collect();
         self.fits(number, words)
+            && fit(&added, words, self.names.is_person(number))
             && self.others.iter().all(|other| {
                 let there: Vec<_> = (other.places.iter())
                     .filter(|used| used.number == number && !used.by_hand)

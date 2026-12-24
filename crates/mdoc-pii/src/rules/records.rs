@@ -181,7 +181,8 @@ pub struct Document {
     pub redo: Vec<State>,
     /// The last place id given. Undo doesn't take it back.
     pub given: PlaceId,
-    /// Its text was not looked through for names yet.
+    /// Not all of its text was looked through for names yet: what the user
+    /// points at says nothing of the rest.
     pub needs_scan: bool,
 }
 
@@ -194,6 +195,7 @@ impl Document {
         Self {
             id: id.into(),
             state,
+            needs_scan: true,
             ..Self::default()
         }
     }
@@ -278,6 +280,8 @@ pub struct Copy {
 /// An alias of a [`Copy`], or words of the document's own that read like one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sent {
+    /// Of the document's own words only a category's token is kept; any other
+    /// word may be a name, so it is empty and stands for each typed label.
     pub label: String,
     pub number: Number,
     /// The numbers that really stood under it, and at which places.
