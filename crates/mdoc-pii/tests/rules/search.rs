@@ -117,6 +117,39 @@ fn letter(dice: &mut Dice) -> String {
 }
 
 /// A step that fits the world as it is, or one that names nothing.
+/// Steps that only show something one after another: typing that is done again
+/// in another Project, and a name typed over that somebody else has too.
+fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
+    let letters: Vec<String> = world.letters.keys().cloned().collect();
+    let (one, other) = (dice.of(&letters).clone(), dice.of(&letters).clone());
+    let full = |m: &Mention| matches!(m.is, Is::Replaced(..)) && m.words.contains(' ');
+    let names: Vec<_> = world.mentions(&one).into_iter().filter(full).collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let words = dice.of(&names).words.replace('\n', "\\n");
+    let typed = format!("{one}: over {words}|She");
+    match dice.below(2) {
+        0 => vec![
+            typed,
+            format!("{one}: undo"),
+            format!("{one}: move {}", dice.below(3)),
+            format!("{one}: redo"),
+        ],
+        _ => {
+            let project = world.letters[&one].project.unwrap_or_default();
+            vec![
+                format!("{other}: move {project}"),
+                format!("{other}: type {words} called."),
+                format!("{other}: scan {words}"),
+                format!("{other}: new {words}"),
+                typed,
+                format!("{other}: not {words}"),
+            ]
+        }
+    }
+}
+
 fn step(world: &mut World, dice: &mut Dice) -> String {
     let letters: Vec<String> = world.letters.keys().cloned().collect();
     let letter = dice.of(&letters).clone();
@@ -299,6 +332,12 @@ fn fuller(full: &str, words: &str) -> bool {
     may_be(full, words) && stems(full).len() >= stems(words).len()
 }
 
+/// Whose the places are that the user corrected as they were asked about.
+fn new_corrected(was: &[Place], now: &[Place]) -> impl Iterator<Item = Number> {
+    let new = |p: &&Place| p.corrected && !was.iter().any(|was| was.id == p.id);
+    now.iter().filter(new).map(|p| p.number)
+}
+
 /// Whether a new document that says only `words` is held back.
 fn knows(world: &mut World, owner: &Owner, words: &str) -> bool {
     let mut d = Document::new("new", words);
@@ -343,7 +382,14 @@ impl Sent {
         let token = |c: &Category| alias.starts_with(&format!("{}_", c.token()));
         if !label.is_empty() && !Category::ALL.iter().any(token) {
             let number = &alias[alias.rfind('_').unwrap_or_default()..];
-            let all = text.match_indices(number).map(|(at, _)| at + number.len());
+            // "ORG_1" is no other label's.
+            let other = |at: usize| {
+                Category::ALL
+                    .iter()
+                    .any(|c| text[..at].ends_with(c.token()))
+            };
+            let all = text.match_indices(number).filter(|(at, _)| !other(*at));
+            let all = all.map(|(at, _)| at + number.len());
             let all = all.filter(|end| !text[*end..].starts_with(|c: char| c.is_ascii_digit()));
             let mine = self.stood.iter().filter(|(a, _)| a.ends_with(number));
             let mine = mine.flat_map(|(_, places)| places.values());
@@ -515,7 +561,16 @@ impl Judge {
         }
         let letters = world.letters_of(&owner);
         let now = world.letters[letter].d.state.places.clone();
-        for p in &before.letters[letter].d.state.places {
+        let was = &before.letters[letter].d.state.places;
+        let fixed: Vec<Number> = (now.iter().filter(|p| p.corrected))
+            .filter_map(|p| {
+                was.iter()
+                    .find(|was| was.id == p.id && was.words != p.words)
+            })
+            .map(|was| was.number)
+            .chain(new_corrected(was, &now))
+            .collect();
+        for p in was {
             let gone = !now.iter().any(|now| now.id == p.id);
             let Some(words) = p.words.as_deref().filter(|w| gone && !stems(w).is_empty()) else {
                 continue;
@@ -523,7 +578,10 @@ impl Judge {
             let typed = matches!(verb, "over" | "after")
                 || verb == "redo"
                     && before.letters[letter].d.real_text() != world.letters[letter].d.real_text();
-            if typed && !knows(world, &owner, words) {
+            // The user says something of the name they correct, and nothing of
+            // the one beside it.
+            let beside = verb == "fix" && !fixed.contains(&p.number);
+            if (typed || beside) && !knows(world, &owner, words) {
                 return Err(format!("{words:?} of {} is known no more", p.number));
             }
             if typed {
@@ -560,6 +618,7 @@ impl Judge {
             let gone = |p: &&Place| !now.state.places.contains(p);
             let mut gone = was.state.places.iter().filter(gone);
             gone.any(|p| p.number == number)
+                || new_corrected(&was.state.places, &now.state.places).any(|n| n == number)
         };
         let says = verb.starts_with("not") || matches!(verb, "fix" | "undo" | "redo");
         self.typed.retain(|(at, number, _)| {
@@ -572,10 +631,24 @@ impl Judge {
             }
         }
         for (at, number, words) in &self.typed {
-            if !knows(world, at, words) {
-                return Err(format!(
-                    "{words:?} of {number}, typed over once, is forgotten"
-                ));
+            let names = world.names.get(at).cloned().unwrap_or_default();
+            let person = names.get(names.root(*number));
+            let person = person.is_some_and(|name| name.category == Category::Person);
+            // Each word of a person's full name is known with it.
+            let long = |w: &&str| {
+                let one_script = w.is_ascii() || !w.contains(|c: char| c.is_ascii());
+                one_script
+                    && w.chars().all(char::is_alphabetic)
+                    && w.starts_with(char::is_uppercase)
+                    && w.chars().count() > 2
+            };
+            let each = words.split(' ').filter(|_| person).filter(long);
+            for words in std::iter::once(&words[..]).chain(each) {
+                if !stems(words).is_empty() && !knows(world, at, words) {
+                    return Err(format!(
+                        "{words:?} of {number}, typed over once, is forgotten"
+                    ));
+                }
             }
         }
         Ok(())
@@ -1316,9 +1389,15 @@ pub fn search(seed: u64) -> Result<usize, String> {
         world.step(step).map_err(|e| format!("{e:?}"))?;
     }
     let mut judge = Judge::default();
+    let mut then: Vec<String> = Vec::new();
     for _ in 0..6 + dice.below(18) {
-        let made =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| step(&mut world, &mut dice)));
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if then.is_empty() && dice.below(12) == 0 {
+                then = chain(&mut world, &mut dice);
+                then.reverse();
+            }
+            then.pop().unwrap_or_else(|| step(&mut world, &mut dice))
+        }));
         let Ok(next) = made else {
             return Err(format!(
                 "it panicked before the next step\n    {}",
