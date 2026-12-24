@@ -1,0 +1,637 @@
+//! What a Project knows, what a document still asks about, and whose each
+//! place is (#2170, decisions 8, 9 and 20).
+use super::{
+    Names, Proposal, Whose,
+    open::{Open, Span, What, overlap},
+    records::{Number, Summary},
+    words::{Over, Text, Words},
+};
+use crate::Category;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    ops::Range,
+    rc::Rc,
+};
+
+/// The name of a place or a proposal, or who a new one would be.
+type Who = Result<Number, String>;
+
+/// A document and all that is known around it, read once.
+pub(super) struct Seen<'a> {
+    pub names: &'a Names,
+    open: &'a Open,
+    others: Vec<&'a Summary>,
+    pub text: Text<'a>,
+    /// The words at each of the document's marks.
+    pub words: Vec<Rc<Words>>,
+    /// Whether a mark says anything of other places.
+    pub teaches: Vec<bool>,
+    known: HashMap<&'a str, Rc<Words>>,
+    /// Each name's full words here: the fullest, and each form of two words
+    /// or more ("Ann Lee" of "Ann Maria Lee").
+    pub full: BTreeMap<Number, Vec<Rc<Words>>>,
+}
+
+/// A longer name that holds the words asked about.
+struct Longer {
+    /// None for somebody forgotten here, who may have been the one.
+    words: Option<Rc<Words>>,
+    who: Option<Number>,
+    /// A person's name lends its parts, one the user chose by hand doesn't.
+    lends: bool,
+}
+
+impl<'a> Seen<'a> {
+    pub fn of(names: &'a Names, documents: &'a [Summary], id: &str, open: &'a Open) -> Self {
+        let text = Text::of(&open.text, &open.cuts());
+        let words: Vec<_> = (open.marks.iter())
+            .map(|mark| Rc::new(Words::of(&open.text[mark.range.clone()])))
+            .collect();
+        let teaches = (open.marks.iter().zip(&words))
+            .map(|(mark, words)| {
+                mark.name().is_some()
+                    && !mark.by_hand()
+                    && (words.len() != 1 || text.half_of(&mark.range).is_none())
+            })
+            .collect();
+        let others: Vec<_> = documents
+            .iter()
+            .filter(|other| other.document != id)
+            .collect();
+        let mut seen = Self {
+            names,
+            open,
+            others,
+            text,
+            words,
+            teaches,
+            known: HashMap::new(),
+            full: BTreeMap::new(),
+        };
+        seen.read();
+        seen.full = seen.full_names();
+        seen
+    }
+
+    fn read(&mut self) {
+        let used = self.others.iter().flat_map(|other| {
+            let places = other.places.iter().filter_map(|used| used.words.as_deref());
+            places.chain(other.finds.iter().map(|(words, _)| words.as_str()))
+        });
+        let held = self.names.0.values().flat_map(|name| &name.words);
+        for words in used.chain(held.map(|held| held.words.as_str())) {
+            self.known
+                .entry(words)
+                .or_insert_with(|| Rc::new(Words::of(words)));
+        }
+    }
+
+    /// The names in this document, with their words.
+    fn named(&self) -> impl Iterator<Item = (usize, Number, &Rc<Words>)> {
+        (self.open.marks.iter().zip(&self.words).enumerate())
+            .filter_map(|(at, (mark, words))| Some((at, mark.name()?, words)))
+    }
+
+    /// The names in the other documents: number, words, whether the user
+    /// chose it by hand, and whether it teaches.
+    fn elsewhere(&self) -> impl Iterator<Item = (Number, &Rc<Words>, bool, bool)> {
+        (self.others.iter().flat_map(|other| &other.places)).filter_map(|used| {
+            let words = self.known.get(used.words.as_deref()?)?;
+            Some((used.number, words, used.by_hand, used.teaches))
+        })
+    }
+
+    /// The words that names hold and that stand at no place of theirs.
+    fn remembered(&self) -> impl Iterator<Item = (Number, &Rc<Words>, bool)> {
+        (self.names.iter())
+            .filter(|(_, name)| !name.taken_back)
+            .flat_map(|(number, name)| name.words.iter().map(move |held| (number, held)))
+            .filter_map(|(number, held)| {
+                let words = self.known.get(held.words.as_str())?;
+                let stands = (self.named().map(|(_, n, w)| (n, w)))
+                    .chain(self.elsewhere().map(|(n, w, ..)| (n, w)))
+                    .any(|(n, w)| n == number && w.same(words));
+                (!stands).then_some((number, words, held.by_hand))
+            })
+    }
+
+    fn full_names(&self) -> BTreeMap<Number, Vec<Rc<Words>>> {
+        let mut all: BTreeMap<Number, Vec<Rc<Words>>> = BTreeMap::new();
+        let here = self
+            .named()
+            .filter(|(at, ..)| self.teaches[*at])
+            .map(|(_, n, words)| (n, words));
+        let there = self
+            .elsewhere()
+            .filter(|(.., teaches)| *teaches)
+            .map(|(n, words, ..)| (n, words));
+        let held = self
+            .remembered()
+            .filter(|(.., by_hand)| !by_hand)
+            .map(|(n, words, _)| (n, words));
+        for (number, words) in here.chain(there).chain(held) {
+            let known = all.entry(number).or_default();
+            if !known.contains(words) {
+                known.push(words.clone());
+            }
+        }
+        for (number, known) in &mut all {
+            let person = self.names.is_person(*number);
+            let shorter: Vec<bool> = (known.iter())
+                .map(|w| w.len() < 2 && known.iter().any(|full| w.within(full, person)))
+                .collect();
+            let mut shorter = shorter.into_iter();
+            known.retain(|_| !shorter.next().unwrap_or_default());
+        }
+        all
+    }
+
+    /// The words that may not leave this document undecided, each with its
+    /// category.
+    pub fn known_words(&self) -> Vec<(Rc<Words>, Category)> {
+        let mut known: Vec<(Rc<Words>, Category)> = Vec::new();
+        let mut at: HashMap<String, usize> = HashMap::new();
+        let finds = (self.open.finds.iter()).map(|find| {
+            (
+                Rc::new(Words::of(&self.open.text[find.range.clone()])),
+                find.category,
+            )
+        });
+        let others =
+            (self.others.iter().flat_map(|other| &other.finds)).filter_map(|(words, category)| {
+                Some((self.known.get(words.as_str())?.clone(), *category))
+            });
+        let named = (self.named().map(|(_, n, words)| (n, words)))
+            .chain(self.elsewhere().map(|(n, words, ..)| (n, words)))
+            .chain(self.remembered().map(|(n, words, _)| (n, words)))
+            .filter_map(|(n, words)| Some((words.clone(), self.names.category(n)?)));
+        for (words, category) in named.chain(finds).chain(others) {
+            let alone = match category {
+                Category::Person => words.alone(),
+                _ => Vec::new(),
+            };
+            for words in std::iter::once(words).chain(alone.into_iter().map(Rc::new)) {
+                if words.is_empty() {
+                    continue;
+                }
+                let next = known.len();
+                match *at.entry(words.key()).or_insert(next) {
+                    old if old < next => {
+                        if category == Category::Person {
+                            known[old].1 = category;
+                        }
+                    }
+                    _ => known.push((words, category)),
+                }
+            }
+        }
+        known
+    }
+
+    /// What was decided here, and where.
+    fn over(&self) -> Vec<Over> {
+        (self.open.marks.iter())
+            .map(|mark| Over {
+                range: mark.range.clone(),
+                replaced: !matches!(mark.what, What::Left(_)),
+            })
+            .collect()
+    }
+
+    /// What the document still asks about, in order, and why no alias can
+    /// stand there.
+    pub fn asked(&self) -> Vec<(Span, bool)> {
+        let over = self.over();
+        let marks: Vec<Range<usize>> = over.iter().map(|over| over.range.clone()).collect();
+        let covered = |range: &Range<usize>| self.text.covered(range, &over);
+        let mut hints: Vec<(Range<usize>, Span)> = Vec::new();
+        let mut beside: Vec<Span> = Vec::new();
+        let mut found: Vec<Span> = (self.open.finds.iter())
+            .filter(|find| !covered(&find.range))
+            .cloned()
+            .collect();
+        for (words, category) in self.known_words() {
+            for range in self.text.occurrences(&words) {
+                if covered(&range) {
+                    continue;
+                }
+                if category == Category::Person
+                    && words.len() == 1
+                    && let Some(near) = self.text.half_of(&range)
+                    && !covered(&near)
+                {
+                    // "Hart" of a "Daniel Hart" that nobody found.
+                    let near = Span {
+                        range: near,
+                        category,
+                    };
+                    hints.push((range, near));
+                    continue;
+                }
+                found.push(Span { range, category });
+            }
+        }
+        // A name found whole is no half of another: a word inside it is its
+        // own, and one beside it is asked about alone.
+        for (lone, near) in hints {
+            let whole = found.iter().find(|find| {
+                let inside =
+                    near.range.start <= find.range.start && find.range.end <= near.range.end;
+                find.range.len() > lone.len() && overlap(&find.range, &near.range) && !inside
+            });
+            match whole {
+                Some(find) if overlap(&find.range, &lone) => {}
+                Some(_) => beside.push(Span {
+                    range: lone,
+                    category: near.category,
+                }),
+                None => beside.push(near),
+            }
+        }
+        found.extend(beside);
+        // Corrected words are settled: only the rest beside them is asked.
+        let corrected = |range: &Range<usize>| {
+            self.open
+                .marks
+                .iter()
+                .any(|mark| mark.corrected() && mark.over(range))
+        };
+        let mut all: Vec<Span> = Vec::new();
+        for find in found {
+            match corrected(&find.range) {
+                false => all.push(find),
+                true => all.extend(self.rest(&find, &marks)),
+            }
+        }
+        let mut all: Vec<(Span, bool)> = (all.into_iter())
+            .map(|find| match self.text.takes_alias(&find.range) {
+                Ok(range) => (Span { range, ..find }, false),
+                Err(_) => (find, true),
+            })
+            .collect();
+        // The longest first; of another one over it, what is left. One that
+        // no alias can replace hides none that an alias can.
+        all.sort_by_key(|(find, blocked)| {
+            (
+                *blocked,
+                std::cmp::Reverse(find.range.len()),
+                find.range.start,
+            )
+        });
+        let mut taken: Vec<(Span, bool)> = Vec::new();
+        for (find, blocked) in all {
+            if !taken
+                .iter()
+                .any(|(other, _)| overlap(&other.range, &find.range))
+            {
+                taken.push((find, blocked));
+                continue;
+            }
+            let mut over = marks.clone();
+            over.extend(taken.iter().map(|(other, _)| other.range.clone()));
+            taken.extend(self.rest(&find, &over).into_iter().map(|rest| {
+                match self.text.takes_alias(&rest.range) {
+                    Ok(range) if !over.iter().any(|o| overlap(o, &range)) => {
+                        (Span { range, ..rest }, false)
+                    }
+                    _ => (rest, true),
+                }
+            }));
+        }
+        taken.sort_by_key(|(find, _)| find.range.start);
+        taken
+    }
+
+    /// `find` without what is under `over`, titles left alone aside.
+    fn rest(&self, find: &Span, over: &[Range<usize>]) -> Vec<Span> {
+        (self.text.runs(&find.range, over).into_iter())
+            .filter(|run| !Words::of(&self.open.text[run.clone()]).is_empty())
+            .map(|range| Span {
+                range,
+                category: find.category,
+            })
+            .collect()
+    }
+
+    /// The proposals, in positions of the real words.
+    pub fn proposals(&self) -> Vec<Proposal> {
+        let (taken, blocked): (Vec<Span>, Vec<bool>) = self.asked().into_iter().unzip();
+        let asked = Asked::of(self, taken);
+        (asked.spans.iter().zip(blocked))
+            .enumerate()
+            .map(|(at, (find, blocked))| Proposal {
+                range: find.range.clone(),
+                words: self.open.text[find.range.clone()].to_owned(),
+                category: find.category,
+                whose: match asked.whose(at, false) {
+                    Ok(number) => Whose::Known(number),
+                    Err(key) => Whose::New(key),
+                },
+                blocked: (blocked.then(|| self.text.takes_alias(&find.range).err())).flatten(),
+            })
+            .collect()
+    }
+}
+
+/// A document's proposals beside all that is known, to say whose each is.
+pub(super) struct Asked<'a> {
+    seen: &'a Seen<'a>,
+    pub spans: Vec<Span>,
+    words: Vec<Rc<Words>>,
+}
+
+impl<'a> Asked<'a> {
+    pub fn of(seen: &'a Seen<'a>, spans: Vec<Span>) -> Self {
+        let words = (spans.iter())
+            .map(|find| Rc::new(Words::of(&seen.open.text[find.range.clone()])))
+            .collect();
+        Self { seen, spans, words }
+    }
+
+    /// Whose the proposal `at` is; `corrected`: the user said that these
+    /// words are a name's.
+    pub fn whose(&self, at: usize, corrected: bool) -> Who {
+        let (seen, names, open) = (self.seen, self.seen.names, self.seen.open);
+        let (range, category) = (&self.spans[at].range, self.spans[at].category);
+        let words = &self.words[at];
+        if let Some(one) = self.decided_inside(range, category) {
+            return Ok(one);
+        }
+        // Perhaps half of somebody else's name.
+        if words.len() == 1
+            && let Some(near) = seen.text.half_of(range)
+        {
+            return Err(format!("half {}", Words::of(&open.text[near]).key()));
+        }
+        if words.len() > 1
+            && let Some(one) = names.one_of(&self.named(|at| {
+                open.marks[at].corrected()
+                    && !open.marks[at].by_hand()
+                    && seen.words[at].same(words)
+            }))
+        {
+            return Ok(one);
+        }
+        let by_hand = seen.given(words);
+        let sure = |one: Number| by_hand.iter().all(|n| names.root(*n) == names.root(one));
+        if category == Category::Person && !(corrected && words.len() > 1) {
+            let longer = self.longer(words);
+            if let [
+                Longer {
+                    words: Some(full),
+                    lends: true,
+                    ..
+                },
+            ] = &longer[..]
+            {
+                match self.is(full) {
+                    Ok(one) if sure(one) => return Ok(one),
+                    Err(key) if by_hand.is_empty() => return Err(key),
+                    _ => {}
+                }
+            }
+            if !longer.is_empty() {
+                // Nobody can say whose it is: the name such places have here
+                // already, or a new one.
+                let lone = self.named(|at| {
+                    let name = open.marks[at].name();
+                    seen.teaches[at]
+                        && seen.words[at].same(words)
+                        && !seen
+                            .named()
+                            .any(|(_, n, w)| Some(n) == name && words.within(w, true))
+                });
+                return names.one_of(&lone).ok_or_else(|| self.first(words));
+            }
+        }
+        let mut exact = seen.holders(words);
+        exact.retain(|n| seen.fits(*n, words));
+        if !exact.is_empty() && names.one_of(&exact).is_none() {
+            // Two people of the same words: the one of this document.
+            let here = self.named(|at| {
+                seen.teaches[at] && open.marks[at].name().is_some_and(|n| exact.contains(&n))
+            });
+            if !here.is_empty() {
+                exact = here;
+            }
+        }
+        match names.one_of(&exact) {
+            Some(one) if sure(one) => Ok(one),
+            None if exact.is_empty() => Err(self.first(words)),
+            _ => Err(format!("which {}", self.first(words))),
+        }
+    }
+
+    /// The names at the marks that `which` picks, each once.
+    fn named(&self, which: impl Fn(usize) -> bool) -> Vec<Number> {
+        let found: HashSet<Number> = (self.seen.named())
+            .filter(|(at, ..)| which(*at))
+            .map(|(_, number, _)| number)
+            .collect();
+        found.into_iter().collect()
+    }
+
+    /// The name of a place decided before that is now seen whole.
+    fn decided_inside(&self, range: &Range<usize>, category: Category) -> Option<Number> {
+        let (seen, names) = (self.seen, self.seen.names);
+        let marks = &seen.open.marks;
+        let inside: Vec<usize> = seen
+            .named()
+            .map(|(at, ..)| at)
+            .filter(|at| marks[*at].over(range))
+            .collect();
+        let one = marks[*inside.last()?].name()?;
+        if inside
+            .iter()
+            .any(|at| marks[*at].name().map(|n| names.root(n)) != Some(names.root(one)))
+        {
+            return None;
+        }
+        if inside.iter().any(|at| marks[*at].by_hand()) {
+            return Some(one);
+        }
+        if names.category(one) != Some(category) {
+            return None;
+        }
+        let start = inside
+            .iter()
+            .map(|at| marks[*at].range.start)
+            .min()?
+            .min(range.start);
+        let end = inside
+            .iter()
+            .map(|at| marks[*at].range.end)
+            .max()?
+            .max(range.end);
+        let all = Words::of(&seen.open.text[start..end]);
+        let person = category == Category::Person;
+        let other = |at: &usize| !marks[*at].by_hand() && !inside.contains(at);
+        let others: Vec<_> = (seen.named())
+            .filter(|(at, number, _)| *number == one && other(at))
+            .map(|(.., words)| words)
+            .collect();
+        // No "Bob Lee" is Ann Lee.
+        fit(&others, &all, person).then_some(one)
+    }
+
+    /// Who the full name `words` of this document is.
+    fn is(&self, words: &Words) -> Who {
+        let seen = self.seen;
+        let marks = &seen.open.marks;
+        if let Some((_, one, _)) = seen
+            .named()
+            .find(|(at, _, w)| seen.teaches[*at] && w.same(words))
+        {
+            return Ok(one);
+        }
+        let asked = (words.len() > 1)
+            .then(|| self.words.iter().position(|w| w.same(words)))
+            .flatten()
+            .filter(|at| {
+                !marks
+                    .iter()
+                    .any(|m| m.by_hand() && m.over(&self.spans[*at].range))
+            });
+        match asked {
+            Some(at) => self.whose(at, false),
+            // Left as is, or never found.
+            None => Err(format!("half {}", words.key())),
+        }
+    }
+
+    /// Each longer name with `words` in it that the document has or only
+    /// hints at.
+    fn longer(&self, words: &Words) -> Vec<Longer> {
+        let seen = self.seen;
+        let mut out: Vec<Longer> = Vec::new();
+        let mut add = |full: &Rc<Words>, who: Option<Number>, lends: bool| {
+            if !words.within(full, true) {
+                return;
+            }
+            let known = out.iter_mut().find(|one| {
+                one.words.as_ref().is_some_and(|w| w.same(full))
+                    && (who.is_none() || one.who.is_none() || one.who == who)
+            });
+            match known {
+                Some(one) => {
+                    one.who = one.who.or(who);
+                    one.lends |= lends;
+                }
+                None => out.push(Longer {
+                    words: Some(full.clone()),
+                    who,
+                    lends,
+                }),
+            }
+        };
+        for (mark, full) in seen.open.marks.iter().zip(&seen.words) {
+            let who = mark.name().map(|n| seen.names.root(n));
+            let person = who.is_none_or(|n| seen.names.is_person(n));
+            add(full, who, !mark.by_hand() && person);
+        }
+        for (find, full) in self.spans.iter().zip(&self.words) {
+            add(full, None, find.category == Category::Person);
+        }
+        // "Letter Ann Lee" hints at nobody longer.
+        if words.len() == 1 {
+            for near in (seen.text.occurrences(words).iter()).filter_map(|r| seen.text.half_of(r)) {
+                let full = Rc::new(Words::of(&seen.open.text[near]));
+                if !out
+                    .iter()
+                    .any(|one| one.words.as_ref().is_some_and(|w| w.same(&full)))
+                {
+                    out.push(Longer {
+                        words: Some(full),
+                        who: None,
+                        lends: true,
+                    });
+                }
+            }
+            if seen.open.marks.iter().any(|mark| mark.is_gone()) {
+                out.push(Longer {
+                    words: None,
+                    who: None,
+                    lends: false,
+                });
+            }
+        }
+        let shorter: Vec<bool> = (out.iter())
+            .map(|one| {
+                let inside =
+                    |full: &Longer| Some(one.words.as_ref()?.within(full.words.as_ref()?, true));
+                out.iter().any(|full| inside(full) == Some(true))
+            })
+            .collect();
+        let mut shorter = shorter.into_iter();
+        out.retain(|_| !shorter.next().unwrap_or_default());
+        out
+    }
+
+    /// The key of somebody new with `words`: the first proposal here of the
+    /// same ones, in any case form.
+    fn first(&self, words: &Words) -> String {
+        self.words
+            .iter()
+            .find(|w| w.same(words))
+            .map_or_else(|| words.key(), |w| w.key())
+    }
+}
+
+impl Seen<'_> {
+    /// Whom the user gave `words` by hand: a full name in any document of the
+    /// Project, one word only in this one.
+    pub fn given(&self, words: &Words) -> Vec<Number> {
+        let here = self
+            .named()
+            .filter(|(at, ..)| self.open.marks[*at].by_hand());
+        let there = self
+            .elsewhere()
+            .filter(|(_, _, by_hand, _)| *by_hand && words.len() > 1);
+        (here
+            .map(|(_, n, w)| (n, w))
+            .chain(there.map(|(n, w, ..)| (n, w))))
+        .filter(|(_, w)| w.same(words))
+        .map(|(n, _)| n)
+        .collect()
+    }
+
+    /// Whose these words are in the Project, by the full names there.
+    pub fn holders(&self, words: &Words) -> Vec<Number> {
+        // Each form it has: "Петрову" is his or hers.
+        let fits = |w: &Rc<Words>| words.same(w) || words.len() != w.len() && w.len() > 1;
+        (self.full.iter())
+            .filter(|(_, full)| full.iter().any(|w| words.same(w)))
+            .filter(|(_, full)| words.len() > 1 || full.iter().all(fits))
+            .map(|(number, _)| *number)
+            .collect()
+    }
+
+    /// Whether `number` stands in this document for nobody but whom `words`
+    /// may mean: "Bob Hart" there is no "Ann Lee".
+    pub fn fits(&self, number: Number, words: &Words) -> bool {
+        let here: Vec<_> = (self.named())
+            .filter(|(at, n, _)| *n == number && !self.open.marks[*at].by_hand())
+            .map(|(.., w)| w)
+            .collect();
+        fit(&here, words, self.names.is_person(number))
+    }
+
+    /// [`Self::fits`], in each other document too.
+    pub fn fits_everywhere(&self, number: Number, words: &Words) -> bool {
+        self.fits(number, words)
+            && self.others.iter().all(|other| {
+                let there: Vec<_> = (other.places.iter())
+                    .filter(|used| used.number == number && !used.by_hand)
+                    .filter_map(|used| self.known.get(used.words.as_deref()?))
+                    .collect();
+                fit(&there, words, self.names.is_person(number))
+            })
+    }
+}
+
+/// Whether the fullest of `all` are `words`, in a longer or shorter form.
+fn fit(all: &[&Rc<Words>], words: &Words, person: bool) -> bool {
+    (all.iter())
+        .filter(|w| !all.iter().any(|full| w.within(full, person)))
+        .all(|w| words.same(w) || words.within(w, person) || w.within(words, person))
+}

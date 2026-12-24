@@ -1,0 +1,325 @@
+//! What is stored of names, documents, replies and copies (#2170, decision
+//! 4). Only [`Names`] and [`Document`] hold real words.
+use super::{Refused, open::Open};
+use crate::Category;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, ops::Range};
+
+/// What is after the label of an alias, given once in the whole Vault and one
+/// person's for good.
+pub type Number = u64;
+/// A replaced place of a document, never given again in it.
+pub type PlaceId = u32;
+pub type DocumentId = String;
+
+/// The names of one Project, or of one Unfiled document, by number. The owner
+/// and the number together are a name's id.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Names(pub(super) BTreeMap<Number, Name>);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Name {
+    pub label: String,
+    pub category: Category,
+    /// The name it was combined into.
+    pub into: Option<Number>,
+    /// Its words from Add name, and those that stand in no document any more.
+    pub words: Vec<Held>,
+    /// Only answers read `words`: the user took them back after a copy with
+    /// them had left, or they came along with such a copy.
+    pub taken_back: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub words: String,
+    pub by_hand: bool,
+}
+
+impl Names {
+    pub fn get(&self, number: Number) -> Option<&Name> {
+        self.0.get(&number)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (Number, &Name)> {
+        self.0.iter().map(|(number, name)| (*number, name))
+    }
+
+    /// The name that `number` shows: itself, or the one it was combined into.
+    pub fn root(&self, mut number: Number) -> Number {
+        while let Some(into) = self.0.get(&number).and_then(|name| name.into) {
+            number = into;
+        }
+        number
+    }
+
+    /// All that are one with `number`, itself included.
+    pub fn group(&self, number: Number) -> Vec<Number> {
+        let root = self.root(number);
+        (self.0.keys().copied())
+            .filter(|n| self.root(*n) == root)
+            .collect()
+    }
+
+    /// What documents write for `number`.
+    pub fn alias(&self, number: Number) -> Option<String> {
+        self.own_alias(self.root(number))
+    }
+
+    pub(super) fn own_alias(&self, number: Number) -> Option<String> {
+        Some(format!("{}_{number}", self.0.get(&number)?.label))
+    }
+
+    pub(super) fn category(&self, number: Number) -> Option<Category> {
+        Some(self.0.get(&self.root(number))?.category)
+    }
+
+    pub(super) fn is_person(&self, number: Number) -> bool {
+        self.category(number) == Some(Category::Person)
+    }
+
+    /// The one name `numbers` are, the kept one where it is among them; none
+    /// where they are two people.
+    pub(super) fn one_of(&self, numbers: &[Number]) -> Option<Number> {
+        let root = self.root(*numbers.first()?);
+        let one = numbers.iter().all(|n| self.root(*n) == root);
+        one.then(|| match numbers.contains(&root) {
+            true => root,
+            false => numbers.iter().copied().min().unwrap_or(root),
+        })
+    }
+}
+
+/// How many numbers a device gives.
+pub const BLOCK: Number = 1_000_000;
+
+/// The numbers one device gives, in one series for its whole Vault. Stored,
+/// and never worked out from the names: a forgotten name's stays used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Numbers {
+    /// It gives those above `block * BLOCK`, up to the next one.
+    pub block: u64,
+    pub given: u64,
+}
+
+impl Numbers {
+    pub(super) fn give(&mut self) -> Result<Number, Refused> {
+        if self.given >= BLOCK {
+            return Err(Refused::NoNumber);
+        }
+        self.given += 1;
+        Ok(self.block * BLOCK + self.given)
+    }
+}
+
+/// A document's text, its places, what is left as is and its finds: one value.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    /// With aliases. One may be out of date until [`super::Project::refresh`].
+    pub text: String,
+    pub places: Vec<Place>,
+    pub left: Vec<LeftAsIs>,
+    pub finds: Vec<Find>,
+}
+
+/// A replaced place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    /// Where its alias is in the text.
+    pub range: Range<usize>,
+    pub number: Number,
+    /// What stands there; none once the person was forgotten.
+    pub words: Option<String>,
+    /// The user chose whose it is.
+    pub by_hand: bool,
+    /// The user said which words are the name's.
+    pub corrected: bool,
+    pub id: PlaceId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftAsIs {
+    pub range: Range<usize>,
+    pub how: Left,
+}
+
+/// How the user left words as they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Left {
+    Keep(Category),
+    NotAName,
+}
+
+/// Words still to decide.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Find {
+    pub range: Range<At>,
+    pub category: Category,
+}
+
+/// A position in a document's real words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct At {
+    /// In the text; inside a replaced place, where its alias starts.
+    pub offset: usize,
+    /// How far into that place's words.
+    pub inside: usize,
+}
+
+impl From<usize> for At {
+    fn from(offset: usize) -> Self {
+        Self { offset, inside: 0 }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Document {
+    pub id: DocumentId,
+    pub state: State,
+    pub undo: Vec<State>,
+    pub redo: Vec<State>,
+    /// The last place id given. Undo doesn't take it back.
+    pub given: PlaceId,
+    /// Its text was not looked through for names yet (#1821).
+    pub needs_scan: bool,
+}
+
+impl Document {
+    pub fn new(id: impl Into<DocumentId>, text: impl Into<String>) -> Self {
+        let state = State {
+            text: text.into(),
+            ..State::default()
+        };
+        Self {
+            id: id.into(),
+            state,
+            ..Self::default()
+        }
+    }
+
+    /// Before each thing the user does in it: what Undo brings back.
+    pub fn step(&mut self) {
+        self.undo.push(self.state.clone());
+        self.redo.clear();
+    }
+
+    /// Its text with the real words.
+    pub fn real_text(&self) -> String {
+        Open::of(&self.state).text
+    }
+
+    pub(super) fn states(&self) -> impl Iterator<Item = &State> {
+        std::iter::once(&self.state)
+            .chain(&self.undo)
+            .chain(&self.redo)
+    }
+}
+
+/// An answer. It holds no real words: each name is in it by number.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    /// The document it answers; none for a whole Project.
+    pub answers: Option<DocumentId>,
+    pub state: ReplyState,
+    pub undo: Vec<ReplyState>,
+    pub redo: Vec<ReplyState>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyState {
+    pub text: String,
+    /// Where an alias reads a name, and whose, in order.
+    pub names: Vec<(Range<usize>, Number)>,
+}
+
+impl Reply {
+    /// Before each edit of it: what Undo brings back.
+    pub fn step(&mut self) {
+        self.undo.push(self.state.clone());
+        self.redo.clear();
+    }
+
+    /// False when there is nothing to undo.
+    pub fn undo(&mut self) -> bool {
+        let Some(state) = self.undo.pop() else {
+            return false;
+        };
+        self.redo.push(std::mem::replace(&mut self.state, state));
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(state) = self.redo.pop() else {
+            return false;
+        };
+        self.undo.push(std::mem::replace(&mut self.state, state));
+        true
+    }
+
+    pub(super) fn states(&self) -> impl Iterator<Item = &ReplyState> {
+        std::iter::once(&self.state)
+            .chain(&self.undo)
+            .chain(&self.redo)
+    }
+}
+
+/// What left mdoc once. Written then, never changed, with no names in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Copy {
+    /// None for a text that is no document.
+    pub document: Option<DocumentId>,
+    /// The Project it was in then; none for an Unfiled one.
+    pub project: Option<String>,
+    pub way: Way,
+    pub aliases: Vec<Sent>,
+}
+
+/// An alias of a [`Copy`], or words of the document's own that read like one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sent {
+    pub label: String,
+    pub number: Number,
+    /// The numbers that really stood under it, and at which places.
+    pub stood: Vec<(Number, PlaceId)>,
+    /// The document's own words say it too.
+    pub own: bool,
+    /// They say it in a loose spelling ("Case 1").
+    pub own_loose: bool,
+}
+
+/// How a text left.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Way {
+    CopyForAi,
+    Share,
+    Shelf,
+    /// A connected app, by its grant.
+    Connector(String),
+    /// The label in a link Ask opens.
+    Label,
+    /// Replace Known Names in Clipboard.
+    Clipboard,
+    /// The user's own: Copy text, Export text and Export Project.
+    ByHand,
+}
+
+/// What a Project's other documents read of one (#2170, decision 25).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Summary {
+    pub document: DocumentId,
+    pub places: Vec<Used>,
+    pub finds: Vec<(String, Category)>,
+}
+
+/// The places of one document with the same number and words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Used {
+    pub number: Number,
+    /// None once the person was forgotten.
+    pub words: Option<String>,
+    pub by_hand: bool,
+    /// They say something of other documents: no choice by hand, and no lone
+    /// word that may be half of a longer name.
+    pub teaches: bool,
+    pub ids: Vec<PlaceId>,
+}

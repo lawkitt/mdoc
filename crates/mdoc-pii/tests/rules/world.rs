@@ -1,0 +1,891 @@
+//! A small Vault in memory for the rules, and a player of written steps. A
+//! step is `<letter>: <what the user does>` or `<letter>: <what it must show>`.
+use mdoc_pii::{
+    Category,
+    rules::{
+        At, Copy, Document, Find, Left, Names, Number, Numbers, Project, Proposal, Refused, Reply,
+        Way, Whose,
+    },
+};
+use std::{collections::BTreeMap, ops::Range};
+
+/// Why a step could not be played, or what it broke.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stop {
+    /// It names something that isn't there.
+    Missing(String),
+    Refused(Refused),
+    Broken(String),
+}
+
+impl From<Refused> for Stop {
+    fn from(refused: Refused) -> Self {
+        Self::Refused(refused)
+    }
+}
+
+pub type Played<T = ()> = Result<T, Stop>;
+
+fn missing<T>(what: &str) -> Played<T> {
+    Err(Stop::Missing(what.into()))
+}
+
+/// Whose names these are: a Project's, or an Unfiled letter's.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Owner {
+    Project(u32),
+    Letter(String),
+}
+
+#[derive(Clone, Default)]
+pub struct World {
+    pub numbers: Numbers,
+    pub names: BTreeMap<Owner, Names>,
+    pub letters: BTreeMap<String, Letter>,
+    pub copies: Vec<Copy>,
+    pub replies: Vec<(Option<u32>, Reply)>,
+}
+
+#[derive(Clone, Default)]
+pub struct Letter {
+    pub d: Document,
+    pub project: Option<u32>,
+}
+
+/// A place, words left as is, or a proposal, by its real words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mention {
+    pub range: Range<usize>,
+    pub words: String,
+    /// Where the words are in the real text.
+    pub real: Range<usize>,
+    pub is: Is,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Is {
+    Replaced(Number, u32, bool),
+    /// The alias of someone forgotten.
+    Gone(Number, u32),
+    Left(Left),
+    Asked(Box<Proposal>),
+}
+
+/// Where position `at` of the real words is in the text.
+pub fn at(d: &Document, at: usize) -> At {
+    let (mut real, mut last) = (0, 0);
+    for place in &d.state.places {
+        let start = real + place.range.start - last;
+        let len = place.words.as_ref().map_or(place.range.len(), String::len);
+        if at <= start {
+            break;
+        }
+        if at < start + len {
+            return At {
+                offset: place.range.start,
+                inside: at - start,
+            };
+        }
+        (real, last) = (start + len, place.range.end);
+    }
+    At::from(last + at - real)
+}
+
+fn span(d: &Document, real: Range<usize>) -> Range<At> {
+    at(d, real.start)..at(d, real.end)
+}
+
+/// Where position `x` of the text, at no alias's inside, is in the real words.
+fn real(d: &Document, x: usize) -> usize {
+    let places = d.state.places.iter().take_while(|p| p.range.end <= x);
+    places.fold(x, |x, p| {
+        x + p.words.as_ref().map_or(p.range.len(), String::len) - p.range.len()
+    })
+}
+
+/// What a finder would call these words.
+pub fn category(words: &str) -> Category {
+    let has = |any: &[&str]| any.iter().any(|w| words.contains(w));
+    match words {
+        _ if words.chars().all(|c| c.is_ascii_digit()) => Category::CaseNumber,
+        _ if has(&["Harbour", "Leeds"]) => Category::Address,
+        _ if has(&["Elm", "Corp", "Ltd", "Finch"]) => Category::Organization,
+        _ => Category::Person,
+    }
+}
+
+impl World {
+    pub fn owner(&self, letter: &str) -> Owner {
+        match self.letters.get(letter).and_then(|l| l.project) {
+            Some(project) => Owner::Project(project),
+            None => Owner::Letter(letter.into()),
+        }
+    }
+
+    pub fn letters_of(&self, owner: &Owner) -> Vec<String> {
+        self.letters
+            .keys()
+            .filter(|l| self.owner(l) == *owner)
+            .cloned()
+            .collect()
+    }
+
+    /// Runs `act` on a Project as the app would: its names, the summaries of
+    /// its documents, and what was sent.
+    pub fn within<T>(
+        &mut self,
+        owner: &Owner,
+        act: impl FnOnce(&mut Project, &mut Self) -> T,
+    ) -> T {
+        self.reading(owner, |_| true, act)
+    }
+
+    /// [`Self::within`], with only the copies that `reads` takes.
+    pub fn reading<T>(
+        &mut self,
+        owner: &Owner,
+        reads: impl Fn(&Copy) -> bool,
+        act: impl FnOnce(&mut Project, &mut Self) -> T,
+    ) -> T {
+        let id = match owner {
+            Owner::Project(project) => Some(project.to_string()),
+            Owner::Letter(_) => None,
+        };
+        let letters = self.letters_of(owner);
+        let here = |copy: &&Copy| {
+            let from = match owner {
+                Owner::Project(_) => copy.project == id,
+                Owner::Letter(letter) => {
+                    copy.project.is_none() && copy.document.as_ref() == Some(letter)
+                }
+            };
+            from || copy.document.as_ref().is_some_and(|d| letters.contains(d))
+        };
+        let copies: Vec<Copy> = self
+            .copies
+            .iter()
+            .filter(here)
+            .filter(|c| reads(c))
+            .cloned()
+            .collect();
+        let mut names = self.names.remove(owner).unwrap_or_default();
+        let mut numbers = self.numbers;
+        let empty = Project {
+            names: &mut names,
+            numbers: &mut numbers,
+            id: id.as_deref(),
+            documents: &[],
+            copies: &copies,
+        };
+        let documents: Vec<_> = letters
+            .iter()
+            .map(|letter| empty.summary(&self.letters[letter].d))
+            .collect();
+        let mut project = Project {
+            documents: &documents,
+            ..empty
+        };
+        let done = act(&mut project, self);
+        self.numbers = numbers;
+        self.names.insert(owner.clone(), names);
+        done
+    }
+
+    /// Runs `act` on one letter; what was refused is not stored.
+    pub fn on<T>(
+        &mut self,
+        letter: &str,
+        act: impl FnOnce(&mut Project, &mut Document) -> Result<T, Refused>,
+    ) -> Played<T> {
+        let owner = self.owner(letter);
+        let before = (self.names.get(&owner).cloned(), self.numbers);
+        let Some(held) = self.letters.get(letter) else {
+            return missing(letter);
+        };
+        let mut d = held.d.clone();
+        let done = self.within(&owner, |project, _| act(project, &mut d));
+        match &done {
+            Ok(_) => self.letters.get_mut(letter).expect("it is there").d = d,
+            Err(_) => {
+                self.names.insert(owner, before.0.unwrap_or_default());
+                self.numbers = before.1;
+            }
+        }
+        // A document brings its aliases up to date when it is read.
+        for owner in self.names.keys().cloned().collect::<Vec<_>>() {
+            for letter in self.letters_of(&owner) {
+                self.within(&owner, |project, world| {
+                    project.refresh(&mut world.letters.get_mut(&letter).expect("it is there").d)
+                });
+            }
+        }
+        Ok(done?)
+    }
+
+    pub fn doc(&mut self, letter: &str, text: &str, project: Option<u32>) {
+        let d = Document::new(letter, text);
+        self.letters.insert(letter.into(), Letter { d, project });
+    }
+
+    pub fn proposals(&mut self, letter: &str) -> Vec<Proposal> {
+        self.on(letter, |project, d| Ok(project.proposals(d)))
+            .unwrap_or_default()
+    }
+
+    pub fn alias(&self, letter: &str, number: Number) -> String {
+        self.names
+            .get(&self.owner(letter))
+            .and_then(|names| names.alias(number))
+            .unwrap_or_default()
+    }
+
+    /// Every mention of a letter, in order.
+    pub fn mentions(&mut self, letter: &str) -> Vec<Mention> {
+        let asked = self.proposals(letter);
+        let Some(Letter { d, .. }) = self.letters.get(letter) else {
+            return Vec::new();
+        };
+        let of = |range: &Range<usize>, words: Option<&String>, is: Is| {
+            let words = words.map_or_else(|| d.state.text[range.clone()].to_owned(), String::clone);
+            let start = real(d, range.start);
+            Mention {
+                range: range.clone(),
+                real: start..start + words.len(),
+                words,
+                is,
+            }
+        };
+        let mut all: Vec<Mention> = (d.state.places.iter())
+            .map(|p| match &p.words {
+                Some(words) => of(
+                    &p.range,
+                    Some(words),
+                    Is::Replaced(p.number, p.id, p.by_hand),
+                ),
+                None => of(&p.range, None, Is::Gone(p.number, p.id)),
+            })
+            .chain(
+                d.state
+                    .left
+                    .iter()
+                    .map(|left| of(&left.range, None, Is::Left(left.how))),
+            )
+            .collect();
+        for p in asked {
+            let (range, words) = (p.range.clone(), p.words.clone());
+            all.push(of(&range, Some(&words), Is::Asked(Box::new(p))));
+        }
+        all.sort_by_key(|m| (m.real.start, m.real.end));
+        all
+    }
+
+    pub fn move_to(&mut self, letter: &str, to: Option<u32>) -> Played {
+        let from = self.owner(letter);
+        let Some(held) = self.letters.get(letter) else {
+            return missing(letter);
+        };
+        if held.project == to {
+            return missing("there already");
+        }
+        let mut d = held.d.clone();
+        let target = match to {
+            Some(project) => Owner::Project(project),
+            None => Owner::Letter(letter.into()),
+        };
+        let mine = |r: &&(Option<u32>, Reply)| r.1.answers.as_deref() == Some(letter);
+        let replies: Vec<Reply> = self
+            .replies
+            .iter()
+            .filter(mine)
+            .map(|(_, r)| r.clone())
+            .collect();
+        self.within(&from, |old, world| {
+            world.within(&target, |new, _| {
+                old.move_document(new, &mut d, &replies);
+            });
+        });
+        let held = self.letters.get_mut(letter).expect("it is there");
+        *held = Letter { d, project: to };
+        self.on(letter, |_, _| Ok(()))
+    }
+
+    pub fn forget(&mut self, owner: &Owner, number: Number) {
+        let letters = self.letters_of(owner);
+        let mut documents: Vec<_> = letters.iter().map(|l| self.letters[l].d.clone()).collect();
+        let of = |world: &Self, (project, reply): &(Option<u32>, Reply)| match &reply.answers {
+            Some(letter) => world.owner(letter) == *owner,
+            None => project.map(Owner::Project).as_ref() == Some(owner),
+        };
+        let here: Vec<usize> = (0..self.replies.len())
+            .filter(|i| of(self, &self.replies[*i]))
+            .collect();
+        let mut replies: Vec<Reply> = here.iter().map(|i| self.replies[*i].1.clone()).collect();
+        self.within(owner, |project, _| {
+            project.forget(number, &mut documents, &mut replies)
+        });
+        for (letter, d) in letters.iter().zip(documents) {
+            self.letters.get_mut(letter).expect("it is there").d = d;
+        }
+        for (i, reply) in here.into_iter().zip(replies) {
+            self.replies[i].1 = reply;
+        }
+    }
+
+    pub fn out(&mut self, letter: &str, way: Way, part: Option<Range<usize>>) -> Played<String> {
+        let (text, copy) = self.on(letter, |project, d| project.let_out(d, way, part))?;
+        self.copies.push(copy);
+        Ok(text)
+    }
+
+    /// Whose the answer is: a letter's, or a Project's by its number.
+    fn answered(&self, to: &str) -> (Owner, Option<String>) {
+        match to.parse() {
+            Ok(project) => (Owner::Project(project), None),
+            Err(_) => (self.owner(to), Some(to.into())),
+        }
+    }
+
+    pub fn receive(&mut self, to: &str, text: &str, reads: impl Fn(&Copy) -> bool) -> Reply {
+        let (owner, answers) = self.answered(to);
+        self.reading(&owner, reads, |project, _| project.receive(text, answers))
+    }
+
+    pub fn save(&mut self, to: &str, reply: Reply) {
+        self.replies.push((to.parse().ok(), reply));
+    }
+
+    pub fn shown(&mut self, i: usize) -> String {
+        let (project, reply) = self.replies[i].clone();
+        let to = reply
+            .answers
+            .clone()
+            .or(project.map(|p| p.to_string()))
+            .unwrap_or_default();
+        self.show(&to, &reply)
+    }
+
+    pub fn show(&mut self, to: &str, reply: &Reply) -> String {
+        let (owner, _) = self.answered(to);
+        self.within(&owner, |project, _| project.shown(reply))
+    }
+
+    // ---- written steps ---------------------------------------------------
+
+    pub fn mention(&mut self, letter: &str, named: &str) -> Played<Mention> {
+        let (words, nth) = named.split_once('#').unwrap_or((named, "0"));
+        let words = words.replace("\\n", "\n");
+        let hits: Vec<Mention> = (self.mentions(letter).into_iter())
+            .filter(|m| {
+                let alias = match &m.is {
+                    Is::Replaced(number, ..) => self.alias(letter, *number),
+                    Is::Asked(p) => match p.whose {
+                        Whose::Known(number) => self.alias(letter, number),
+                        Whose::New(_) => String::new(),
+                    },
+                    _ => String::new(),
+                };
+                let titled = m.words.strip_prefix("Mr ").or(m.words.strip_prefix("Ms "));
+                m.words == words
+                    || alias == words
+                    || titled == Some(&words)
+                    || words.strip_prefix("Mr ") == Some(&m.words)
+            })
+            .collect();
+        let nth: usize = nth.parse().unwrap_or(0);
+        hits.into_iter()
+            .nth(nth)
+            .ok_or_else(|| Stop::Missing(named.into()))
+    }
+
+    /// Every mention of the same name, or of the same new one.
+    pub fn alike(&mut self, letter: &str, of: &Mention) -> Vec<Mention> {
+        let owner = self.owner(letter);
+        let names = self.names.get(&owner).cloned().unwrap_or_default();
+        let who = |m: &Mention| match &m.is {
+            Is::Replaced(number, ..) => format!("name {}", names.root(*number)),
+            Is::Asked(p) => match &p.whose {
+                Whose::Known(number) => format!("name {}", names.root(*number)),
+                Whose::New(key) => format!("new {key}"),
+            },
+            _ => format!("at {}", m.real.start),
+        };
+        self.mentions(letter)
+            .into_iter()
+            .filter(|m| who(m) == who(of))
+            .collect()
+    }
+
+    pub fn accept(&mut self, letter: &str, which: &[Mention]) -> Played {
+        let asked: Vec<Proposal> = (which.iter())
+            .filter_map(|m| match &m.is {
+                Is::Asked(p) => Some((**p).clone()),
+                _ => None,
+            })
+            .collect();
+        self.on(letter, |project, d| project.accept(d, &asked))
+    }
+
+    /// The name of a mention; one still proposed is accepted first.
+    pub fn named(&mut self, letter: &str, of: &Mention) -> Played<Number> {
+        match &of.is {
+            Is::Replaced(number, ..) => return Ok(*number),
+            Is::Asked(_) => {}
+            _ => return missing("left as is"),
+        }
+        let all = self.alike(letter, of);
+        self.accept(letter, &all)?;
+        (self.mentions(letter).into_iter())
+            .find_map(|m| match m.is {
+                Is::Replaced(number, ..)
+                    if m.real.start <= of.real.start && of.real.end <= m.real.end =>
+                {
+                    Some(number)
+                }
+                _ => None,
+            })
+            .ok_or_else(|| Stop::Missing("no alias can stand there".into()))
+    }
+
+    fn category_of(&self, letter: &str, m: &Mention) -> Category {
+        let names = self.names.get(&self.owner(letter));
+        match &m.is {
+            Is::Replaced(number, ..) => names
+                .and_then(|names| names.get(names.root(*number)))
+                .map_or(Category::Person, |name| name.category),
+            Is::Asked(p) => p.category,
+            _ => category(&m.words),
+        }
+    }
+
+    /// A name of a letter's Project by words it has, as its list shows them.
+    pub fn listed(&mut self, letter: &str, words: &str) -> Played<Number> {
+        if let Ok(number) = words.parse() {
+            return Ok(number);
+        }
+        let owner = self.owner(letter);
+        let names = self.names.get(&owner).cloned().unwrap_or_default();
+        let mut hold: Vec<Number> = Vec::new();
+        for l in self.letters_of(&owner) {
+            let places = &self.letters[&l].d.state.places;
+            hold.extend(
+                places
+                    .iter()
+                    .filter(|p| p.words.as_deref() == Some(words))
+                    .map(|p| p.number),
+            );
+        }
+        hold.extend(
+            names
+                .iter()
+                .filter(|(n, name)| {
+                    names.remembers(*n) && name.words.iter().any(|h| h.words == words)
+                })
+                .map(|(n, _)| n),
+        );
+        let linked = hold
+            .iter()
+            .find(|n| names.get(**n).is_some_and(|name| name.into.is_some()));
+        linked
+            .or(hold.first())
+            .copied()
+            .ok_or_else(|| Stop::Missing(words.into()))
+    }
+
+    fn where_is(&self, letter: &str, words: &str) -> Played<Range<usize>> {
+        let words = words.replace("\\n", "\n");
+        let text = self
+            .letters
+            .get(letter)
+            .map(|l| l.d.real_text())
+            .unwrap_or_default();
+        match text.find(&words) {
+            Some(at) => Ok(at..at + words.len()),
+            None => missing(&words),
+        }
+    }
+
+    pub fn step(&mut self, step: &str) -> Played {
+        let (letter, act) = step
+            .split_once(": ")
+            .ok_or_else(|| Stop::Missing(step.into()))?;
+        let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
+        let (one, other) = rest.split_once('|').unwrap_or((rest, ""));
+        let (letter, project) = match letter.split_once('@') {
+            Some((letter, project)) => (letter, project.parse().ok().filter(|p| *p > 0)),
+            None => (letter, Some(1)),
+        };
+        if verb == "doc" {
+            self.doc(letter, &rest.replace("\\n", "\n"), project);
+            return Ok(());
+        }
+        let before = self.letters.get(letter).map(|l| l.d.clone());
+        // What the user does is one step of Undo.
+        let decides = matches!(
+            verb,
+            "all"
+                | "replace"
+                | "replace-one"
+                | "keep"
+                | "keep-one"
+                | "not"
+                | "not-one"
+                | "new"
+                | "same"
+                | "merge"
+                | "fix"
+                | "mark"
+                | "over"
+                | "after"
+                | "type"
+                | "give"
+                | "leave"
+        );
+        if let Some(held) = self.letters.get_mut(letter).filter(|_| decides) {
+            held.d.step();
+        }
+        let done = self.act(letter, verb, rest, one, other);
+        if let (true, Err(_), Some(before), Some(held)) =
+            (decides, &done, before, self.letters.get_mut(letter))
+        {
+            held.d = before;
+        }
+        done
+    }
+
+    fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
+        match verb {
+            "scan" | "mark" => {
+                for words in rest.split('|') {
+                    let (words, kind) = match words.split_once("=") {
+                        Some((words, "org")) => (words, Category::Organization),
+                        _ => (words, category(words)),
+                    };
+                    let (words, nth) = words.split_once('#').unwrap_or((words, "0"));
+                    let first = self.where_is(letter, words)?;
+                    let text = self.letters[letter].d.real_text();
+                    let nth: usize = nth.parse().unwrap_or(0);
+                    let starts: Vec<_> = text
+                        .match_indices(&text[first.clone()])
+                        .map(|(i, _)| i)
+                        .collect();
+                    let Some(start) = starts.get(nth) else {
+                        return missing(words);
+                    };
+                    let real = *start..start + first.len();
+                    self.on(letter, |project, d| {
+                        let range = span(d, real);
+                        match verb {
+                            "scan" => project.found(
+                                d,
+                                &[Find {
+                                    range,
+                                    category: kind,
+                                }],
+                            ),
+                            _ => project.point(d, range, kind),
+                        }
+                        Ok(())
+                    })?;
+                }
+                Ok(())
+            }
+            "all" => {
+                let asked = self.mentions(letter);
+                self.accept(letter, &asked)
+            }
+            "replace" | "replace-one" => {
+                let m = self.mention(letter, one)?;
+                let which = if verb == "replace" {
+                    self.alike(letter, &m)
+                } else {
+                    vec![m]
+                };
+                self.accept(letter, &which)
+            }
+            "keep" | "keep-one" | "not" | "not-one" => {
+                let m = self.mention(letter, one)?;
+                let which = if verb.ends_with("one") {
+                    vec![m.clone()]
+                } else {
+                    self.alike(letter, &m)
+                };
+                let how = match verb.starts_with("keep") {
+                    true => Left::Keep(self.category_of(letter, &m)),
+                    false => Left::NotAName,
+                };
+                let ranges: Vec<_> = (which.iter())
+                    .filter(|m| matches!(m.is, Is::Replaced(..) | Is::Asked(_)))
+                    .map(|m| m.range.clone())
+                    .collect();
+                self.on(letter, |project, d| project.leave(d, &ranges, how))
+            }
+            "new" => {
+                let m = self.mention(letter, one)?;
+                if matches!(m.is, Is::Left(_) | Is::Gone(..)) {
+                    return missing(one);
+                }
+                let kind = self.category_of(letter, &m);
+                self.on(letter, |project, d| {
+                    let number = project.new_name(kind, None)?;
+                    project.assign(d, m.range, number)
+                })
+            }
+            "same" => {
+                let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
+                if matches!(m.is, Is::Left(_) | Is::Gone(..)) || m.real == to.real {
+                    return missing(one);
+                }
+                let number = self.named(letter, &to)?;
+                let range = self.letters[letter]
+                    .d
+                    .state
+                    .shown(&span(&self.letters[letter].d, m.real));
+                self.on(letter, |project, d| project.assign(d, range, number))
+            }
+            "merge" => {
+                let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
+                let number = self.named(letter, &m)?;
+                let again = (self.mentions(letter).into_iter())
+                    .find(|x| x.real.start <= to.real.start && to.real.end <= x.real.end);
+                let into = match again {
+                    Some(to) => self.named(letter, &to)?,
+                    None => return missing(other),
+                };
+                self.on(letter, |project, _| project.combine(number, into))
+            }
+            "list-merge" => {
+                let (a, b) = (self.listed(letter, one)?, self.listed(letter, other)?);
+                self.on(letter, |project, _| project.combine(a, b))
+            }
+            "unmerge" => {
+                let number = self.listed(letter, one)?;
+                self.on(letter, |project, _| project.separate(number))
+            }
+            "rename" | "org" => {
+                let m = self.mention(letter, one)?;
+                let number = self.named(letter, &m)?;
+                self.on(letter, |project, _| match verb {
+                    "org" => project.set_category(number, Category::Organization),
+                    _ => project.rename(number, other),
+                })
+            }
+            "add" => self.on(letter, |project, _| {
+                project.add_name(category(one), one).map(drop)
+            }),
+            "fix" => {
+                let m = self.mention(letter, one)?;
+                self.named(letter, &m)?;
+                let text = self.letters[letter].d.real_text();
+                let other = other.replace("\\n", "\n");
+                let to = (text
+                    .match_indices(&other)
+                    .map(|(at, _)| at..at + other.len()))
+                .find(|to| to.start < m.real.end && m.real.start < to.end);
+                let Some(to) = to.filter(|to| *to != m.real) else {
+                    return missing(&other);
+                };
+                let id = self.mentions(letter).into_iter().find_map(|x| match x.is {
+                    Is::Replaced(_, id, _)
+                        if x.real.start <= m.real.start && m.real.end <= x.real.end =>
+                    {
+                        Some(id)
+                    }
+                    _ => None,
+                });
+                let Some(id) = id else { return missing(one) };
+                self.on(letter, |project, d| project.correct(d, id, span(d, to)))
+            }
+            "over" | "after" | "type" => {
+                let real = match verb {
+                    "type" => {
+                        let end = self.letters[letter].d.real_text().len();
+                        end..end
+                    }
+                    "over" => self.where_is(letter, one)?,
+                    _ => {
+                        let at = self.where_is(letter, one)?.end;
+                        at..at
+                    }
+                };
+                let new = if verb == "type" {
+                    format!(" {rest}")
+                } else {
+                    other.to_owned()
+                };
+                self.on(letter, |project, d| {
+                    let at = span(d, real);
+                    // Typed inside a name, it is inside the alias.
+                    let edge = |at: At| at.offset + usize::from(at.inside > 0);
+                    project.edit(d, edge(at.start)..edge(at.end), &new)
+                })
+            }
+            "undo" | "redo" => {
+                let done = self.on(letter, |project, d| {
+                    Ok(match verb {
+                        "undo" => project.undo(d),
+                        _ => project.redo(d),
+                    })
+                })?;
+                if done {
+                    Ok(())
+                } else {
+                    missing("nothing to undo")
+                }
+            }
+            "forget" => {
+                let number = self.listed(letter, one)?;
+                self.forget(&self.owner(letter), number);
+                Ok(())
+            }
+            "reopen" => {
+                let held = self
+                    .letters
+                    .get_mut(letter)
+                    .ok_or(Stop::Missing(letter.into()))?;
+                held.d.undo.clear();
+                held.d.redo.clear();
+                Ok(())
+            }
+            "move" => self.move_to(letter, one.parse().ok().filter(|p| *p > 0)),
+            "copy" => self.out(letter, Way::CopyForAi, None).map(drop),
+            "hand" => self.out(letter, Way::ByHand, None).map(drop),
+            // What an app was sent: a part, or all.
+            "app" => {
+                let to = other
+                    .split_once('-')
+                    .and_then(|(a, b)| Some(a.parse().ok()?..b.parse().ok()?));
+                self.out(letter, Way::Connector(one.into()), to).map(drop)
+            }
+            "save" => {
+                let reply = self.receive(letter, rest, |_| true);
+                self.save(letter, reply);
+                Ok(())
+            }
+            // Whose a place is, by the list of names.
+            "give" => {
+                let (m, number) = (self.mention(letter, one)?, self.listed(letter, other)?);
+                self.on(letter, |project, d| project.assign(d, m.range, number))
+            }
+            // Words left as they are, whatever is in them.
+            "leave" => {
+                let real = self.where_is(letter, rest)?;
+                self.on(letter, |project, d| {
+                    let range = d.state.shown(&span(d, real));
+                    project.leave(d, &[range], Left::NotAName)
+                })
+            }
+            "tell" | "answer-over" | "answer-undo" => {
+                let i = self.last_reply(letter)?;
+                let mut reply = self.replies[i].1.clone();
+                let (owner, _) = self.answered(letter);
+                let at = reply
+                    .state
+                    .text
+                    .find(one)
+                    .ok_or(Stop::Missing(one.into()))?;
+                let range = at..at + one.len();
+                let number = if verb == "tell" {
+                    self.listed(letter, other)?
+                } else {
+                    0
+                };
+                self.within(&owner, |project, _| match verb {
+                    "tell" => project.tell(&mut reply, range, number),
+                    "answer-undo" => drop(reply.undo()),
+                    _ => {
+                        reply.step();
+                        project.edit_reply(&mut reply, range, other);
+                    }
+                });
+                self.replies[i].1 = reply;
+                Ok(())
+            }
+            _ => self.shows(letter, verb, rest),
+        }
+    }
+
+    /// The last saved answer to a letter, or to a Project.
+    fn last_reply(&self, to: &str) -> Played<usize> {
+        let of = |(project, reply): &(Option<u32>, Reply)| match &reply.answers {
+            Some(letter) => letter == to,
+            None => project.is_some_and(|p| p.to_string() == to),
+        };
+        self.replies
+            .iter()
+            .rposition(of)
+            .ok_or_else(|| Stop::Missing("no answer".into()))
+    }
+
+    /// What must be seen.
+    fn shows(&mut self, letter: &str, verb: &str, rest: &str) -> Played {
+        let same = |seen: String, want: &str| match seen == want.replace("\\n", "\n") {
+            true => Ok(()),
+            false => Err(Stop::Broken(format!("{verb}: {seen:?}, not {want:?}"))),
+        };
+        match verb {
+            // As it leaves, checked and recorded.
+            "=" => match self.out(letter, Way::CopyForAi, None) {
+                Ok(text) => same(text, rest),
+                Err(stop) => Err(Stop::Broken(format!("{stop:?}, not {rest:?}"))),
+            },
+            "refused" => match self.out(letter, Way::CopyForAi, None) {
+                Err(Stop::Refused(_)) => Ok(()),
+                other => Err(Stop::Broken(format!("{other:?}, not refused"))),
+            },
+            // As it stands, with nothing recorded.
+            "stands" => same(self.letters[letter].d.state.text.clone(), rest),
+            "real" => same(self.letters[letter].d.real_text(), rest),
+            "asks" => {
+                let asked = self.proposals(letter);
+                same(
+                    asked
+                        .iter()
+                        .map(|p| p.words.as_str())
+                        .collect::<Vec<_>>()
+                        .join("|"),
+                    rest,
+                )
+            }
+            // An answer, and how it reads.
+            "reads" | "app-reads" => {
+                let (app, rest) = match verb {
+                    "app-reads" => rest.split_once(' ').unwrap_or_default(),
+                    _ => ("", rest),
+                };
+                let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
+                let only = Way::Connector(app.into());
+                let reply = self.receive(letter, text, |copy| app.is_empty() || copy.way == only);
+                same(self.show(letter, &reply), want)
+            }
+            "saved" => {
+                let i = self.last_reply(letter)?;
+                same(self.shown(i), rest)
+            }
+            // Something that must not work.
+            "no" => match self.step(&format!("{letter}: {rest}")) {
+                Err(Stop::Broken(why)) => Err(Stop::Broken(why)),
+                Err(_) => Ok(()),
+                Ok(()) => Err(Stop::Broken(format!("{rest}: it worked"))),
+            },
+            // Words that no record of a Project holds.
+            "nowhere" => {
+                let owner = self.answered(letter).0;
+                let records = format!(
+                    "{:?}{:?}{:?}{:?}",
+                    self.names.get(&owner),
+                    self.letters_of(&owner)
+                        .iter()
+                        .map(|l| &self.letters[l].d)
+                        .collect::<Vec<_>>(),
+                    self.replies,
+                    self.copies,
+                );
+                match records.contains(rest) {
+                    true => Err(Stop::Broken(format!("{rest} in {records}"))),
+                    false => Ok(()),
+                }
+            }
+            _ => missing(verb),
+        }
+    }
+}
