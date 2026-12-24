@@ -132,6 +132,9 @@ pub(crate) struct OpenTab<'a> {
     /// An edit's proposals are still being found again, so `pending` may
     /// undercount.
     pub checking: bool,
+    /// An edit is still to be scanned and nothing is scanning it, as when no
+    /// model is installed: waiting won't help, Find names will.
+    pub unscanned: bool,
     /// Every name the tab knows, pending and kept ones included: they mask
     /// the title and preview.
     pub names: Restorable,
@@ -152,6 +155,8 @@ impl OpenTab<'_> {
             Readiness::LeftToReview(self.pending)
         } else if self.checking {
             Readiness::Checking
+        } else if self.unscanned {
+            Readiness::NotReviewed
         } else {
             Readiness::Ready
         }
@@ -212,6 +217,9 @@ impl ShelfDocument {
     /// the editor's Copy for AI of a document scanned with nothing found.
     pub(crate) fn of_any_tab(tab: OpenTab<'_>) -> Self {
         let names = RestoreMap::from_restorable(tab.names.clone());
+        // An open tab with an applied alias has a review to open, unless
+        // its edit waits for Find names.
+        let scanned = tab.review_readiness() != Readiness::NotReviewed;
         let (readiness, for_ai) = match (tab.review_readiness(), tab.stored) {
             (Readiness::Ready, Some(Ok(text))) => (Readiness::Ready, Some(text)),
             (Readiness::Ready, Some(Err(readiness))) => (refused(readiness), None),
@@ -225,8 +233,7 @@ impl ShelfDocument {
             tab.text,
             (&tab.names, &names),
             tab.project,
-            // An open tab with an applied alias has a review to open.
-            (readiness, true, false),
+            (readiness, scanned, false),
             tab.edited,
             for_ai,
         )

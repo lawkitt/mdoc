@@ -50,7 +50,19 @@ pub(crate) static TEST_SCAN: std::sync::Mutex<Option<TestScan>> = std::sync::Mut
 #[cfg(test)]
 pub(crate) type TestScan = fn(&str) -> Vec<mdoc_pii::Detection>;
 
+#[cfg(test)]
+thread_local! {
+    static NEEDS_MODEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl DocumentView {
+    /// Tests: from now on on this thread, a missing model stops edit scans
+    /// as in the app, instead of [`TEST_SCAN`] standing in for it.
+    #[cfg(test)]
+    pub(crate) fn edit_scans_need_a_model() {
+        NEEDS_MODEL.set(true);
+    }
+
     /// Typing went on: scan the edited paragraphs once it pauses.
     pub(super) fn schedule_edit_scan(&mut self, cx: &mut Context<Self>) {
         self.pii.edit_scan.cancel();
@@ -132,13 +144,14 @@ impl DocumentView {
         else {
             return;
         };
-        #[cfg(not(test))]
-        if mdoc_detect::SUPPORTED
+        let missing = mdoc_detect::SUPPORTED
             && self
                 .model_panel
                 .read(cx)
-                .needs_setup(settings::Model::Pii(config.model))
-        {
+                .needs_setup(settings::Model::Pii(config.model));
+        #[cfg(test)]
+        let missing = missing && NEEDS_MODEL.get();
+        if missing {
             // No name finder: the edits stay owed, and the document not Ready.
             return;
         }
