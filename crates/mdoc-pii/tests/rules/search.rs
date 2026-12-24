@@ -187,7 +187,8 @@ fn stems(words: &str) -> Vec<String> {
     for c in words
         .replace("'s", "")
         .chars()
-        .filter(|c| !"*.,&".contains(*c))
+        .map(|c| if c == '.' { ' ' } else { c })
+        .filter(|c| !"*,&".contains(*c))
     {
         if (bare.chars().next_back())
             .is_some_and(|b| b.is_alphabetic() && c.is_alphabetic() && b.is_ascii() != c.is_ascii())
@@ -199,7 +200,7 @@ fn stems(words: &str) -> Vec<String> {
     let all = bare
         .split_whitespace()
         .map(str::to_lowercase)
-        .filter(|w| w != "mr" && w != "ms");
+        .filter(|w| !["mr", "ms", "mx"].contains(&w.as_str()));
     all.map(|w| {
         let russian = w.chars().any(|c| ('а'..='я').contains(&c));
         let long = w.chars().count();
@@ -254,9 +255,52 @@ pub struct Judge {
     sent: Vec<Sent>,
     /// Each number that a name ever had.
     given: BTreeSet<Number>,
+    /// The words that ever stood under each.
+    stood: BTreeMap<Number, BTreeSet<String>>,
 }
 
 impl Judge {
+    /// mdoc puts no two names that don't fit each other under one number.
+    fn one_person_each(&mut self, world: &World) -> Result<(), String> {
+        for owner in world.names.keys() {
+            let of = world.letters_of(owner);
+            let texts: Vec<String> =
+                (of.iter().map(|id| world.letters[id].d.real_text())).collect();
+            let mut all: BTreeMap<Number, Vec<(&str, bool)>> = BTreeMap::new();
+            for id in world.letters_of(owner) {
+                for place in &world.letters[&id].d.state.places {
+                    let words = place.words.as_deref().filter(|w| stems(w).len() > 1);
+                    let by_mdoc = !place.by_hand && !place.corrected;
+                    (self.stood.entry(place.number).or_default()).extend(place.words.clone());
+                    all.entry(place.number)
+                        .or_default()
+                        .extend(words.map(|w| (w, by_mdoc)));
+                }
+            }
+            for (number, words) in all {
+                let mdoc = || {
+                    words
+                        .iter()
+                        .filter(|(_, by_mdoc)| *by_mdoc)
+                        .map(|(w, _)| *w)
+                };
+                for (a, b) in mdoc().flat_map(|a| mdoc().map(move |b| (a, b))) {
+                    // Two short forms of one longer name are one person, also where
+                    // it only stands in the text, or did.
+                    let both = |full: &str| may_be(a, full) && may_be(b, full);
+                    let mut full = NAMES.iter().flat_map(|forms| forms.iter());
+                    if !may_be(a, b)
+                        && !self.stood[&number].iter().any(|w| both(w))
+                        && !full.any(|w| both(w) && texts.iter().any(|text| text.contains(w)))
+                    {
+                        return Err(format!("{a:?} and {b:?} are both {number}"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Plays one step. An error is a broken rule.
     pub fn play(&mut self, world: &mut World, step: &str) -> Result<(), String> {
         let before = world.clone();
@@ -276,7 +320,7 @@ impl Judge {
         for id in world.letters.keys().cloned().collect::<Vec<_>>() {
             sound(world, &id)?;
         }
-        one_person_each(world)?;
+        self.one_person_each(world)?;
         if verb == "move" {
             apart_stays_apart(world, &before, letter)?;
         }
@@ -359,7 +403,10 @@ impl Judge {
             for words in known.flatten() {
                 let left = |at: usize| {
                     (d.state.left.iter())
-                        .any(|l| l.range.start < at + words.len() && at < l.range.end)
+                        .map(|l| &l.range)
+                        // A label may say what is known only since.
+                        .chain(d.state.places.iter().map(|p| &p.range))
+                        .any(|l| l.start < at + words.len() && at < l.end)
                 };
                 let whole = |at: usize| {
                     let part = |c: char| c.is_alphanumeric();
@@ -470,38 +517,6 @@ fn sound(world: &mut World, id: &str) -> Result<(), String> {
     let read: Document = serde_json::from_str(&stored).map_err(|e| e.to_string())?;
     if read != *d {
         return Err(format!("{id}: not the same once stored"));
-    }
-    Ok(())
-}
-
-/// mdoc puts no two names that don't fit each other under one number.
-fn one_person_each(world: &World) -> Result<(), String> {
-    for owner in world.names.keys() {
-        let mut all: BTreeMap<Number, Vec<(&str, bool)>> = BTreeMap::new();
-        for id in world.letters_of(owner) {
-            for place in &world.letters[&id].d.state.places {
-                let words = place.words.as_deref().filter(|w| stems(w).len() > 1);
-                let by_mdoc = !place.by_hand && !place.corrected;
-                all.entry(place.number)
-                    .or_default()
-                    .extend(words.map(|w| (w, by_mdoc)));
-            }
-        }
-        for (number, words) in all {
-            let mdoc = || {
-                words
-                    .iter()
-                    .filter(|(_, by_mdoc)| *by_mdoc)
-                    .map(|(w, _)| *w)
-            };
-            for (a, b) in mdoc().flat_map(|a| mdoc().map(move |b| (a, b))) {
-                // Two short forms of one longer name are one person.
-                let both = |full: &str| may_be(a, full) && may_be(b, full);
-                if !may_be(a, b) && !words.iter().any(|(full, _)| both(full)) {
-                    return Err(format!("{a:?} and {b:?} are both {number}"));
-                }
-            }
-        }
     }
     Ok(())
 }

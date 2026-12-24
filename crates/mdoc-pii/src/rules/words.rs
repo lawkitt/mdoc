@@ -364,7 +364,7 @@ impl Words {
             return true;
         }
         if self.words.iter().all(|word| !word.long) {
-            return self.len() > 1
+            return (2..=full.len()).contains(&self.len())
                 && (self.words.iter().zip(&full.words)).all(|(a, b)| a.initial_of(b));
         }
         let mut left: Vec<&Word> = full.words.iter().collect();

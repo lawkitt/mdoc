@@ -546,10 +546,17 @@ impl<'a> Asked<'a> {
         let all = Words::of(&seen.open.text[start..end]);
         let person = category == Category::Person;
         let other = |at: &usize| !marks[*at].by_hand() && !inside.contains(at);
-        let others: Vec<_> = (seen.named())
+        let mut others: Vec<_> = (seen.named())
             .filter(|(at, number, _)| *number == one && other(at))
             .map(|(.., words)| words)
             .collect();
+        // Another one asked about over a place of the same name, too: both may
+        // be accepted at once.
+        let beside = self.spans.iter().zip(&self.words).filter(|(find, _)| {
+            let mut over = seen.named().filter(|(at, ..)| marks[*at].over(&find.range));
+            !overlap(&find.range, range) && over.any(|(at, number, _)| number == one && other(&at))
+        });
+        others.extend(beside.map(|(_, words)| words));
         // No "Bob Lee" is Ann Lee.
         fit(&others, &all, person).then_some(one)
     }

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-ten on real words. `##` starts a case with an empty Vault, `--` goes on in the
+twelve on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -467,3 +467,7 @@ A@0: doc Boris Orr sat. / A: scan Boris Orr / A: all / B@0: doc Anna Moss met Bo
 B: list-merge Anna Moss|1 / B: = PERSON_1 met PERSON_1. / B: reads PERSON_1 agreed. => Boris Orr agreed.
 ## Undo of typed text leaves everybody who they were
 A: doc Ann Lee met Bob Hart. / A: scan Ann Lee|Bob Hart / A: all / A: type She left. / A: undo / A: = PERSON_1 met PERSON_2.
+## more initials than the name has words are somebody else's
+A: doc Ann Lee wrote to A. L. K. Then A. L. called. / A: scan Ann Lee|A. L. K|A. L#1 / A: all / A: = PERSON_1 wrote to PERSON_2. Then PERSON_1. called.
+## two full names accepted at once over one surname are two people
+A: doc Bob Lee signed. Ann Lee paid. Lee sat. / A: scan Lee / A: all / A: scan Bob Lee|Ann Lee / A: all / A: = PERSON_2 signed. PERSON_3 paid. PERSON_1 sat.
