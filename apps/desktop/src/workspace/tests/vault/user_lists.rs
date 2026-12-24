@@ -162,6 +162,45 @@ fn user_wide_lists_apply_outside_and_inside_projects_and_survive_a_restart(
     });
 }
 
+/// A second mdoc on the same Vault changed the lists after this window read
+/// them: saving a change made here leaves the other's in place (#2049).
+#[gpui::test]
+fn a_list_change_keeps_what_a_second_mdoc_saved(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    other
+        .update_user_lists(|lists| {
+            lists.add_always("Acme Ltd", Organization);
+            lists.add_never("Riverside");
+        })
+        .unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let settings = cx.update(|_, cx| tabs.read(cx).settings.clone());
+    cx.update(|_, cx| assert!(settings.read(cx).user_lists().never_has("Riverside")));
+
+    other
+        .update_user_lists(|lists| {
+            lists.add_always("Maya Bennett", Person);
+            lists.remove_never("Riverside");
+        })
+        .unwrap();
+    settings.update(cx, |panel, cx| {
+        panel.type_user_list_entry(false, "Supreme Court", cx);
+        panel.add_user_list_entry(false, cx);
+        panel.remove_user_list_entry(true, "Acme Ltd", cx);
+    });
+    cx.run_until_parked();
+
+    let saved = other.user_lists().unwrap().lists;
+    assert!(saved.always_for("Maya Bennett").is_some(), "added there");
+    assert!(!saved.never_has("Riverside"), "removed there");
+    assert!(saved.never_has("Supreme Court"), "added here");
+    assert!(saved.always_for("Acme Ltd").is_none(), "removed here");
+    // This window's scans use what is stored now.
+    cx.update(|_, cx| assert_eq!(*settings.read(cx).user_lists(), saved));
+}
+
 /// Not a name on a saved, replaced name: the document's own mark
 /// (docs/specs/names-saved.md). The Project's name keeps its wording, and
 /// no list gets it.

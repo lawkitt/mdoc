@@ -35,8 +35,8 @@ pub(in crate::workspace) enum Write {
     Export(crate::workspace::projects::export_project::Export),
     /// Publish files sealed beside the queue, as documents.
     Import(crate::workspace::saving::intake::Staged),
-    /// The user-wide lists, as Settings last changed them.
-    UserLists(mdoc_store::lists::Lists),
+    /// What Settings changed in the user-wide lists.
+    UserLists,
     /// A dropped folder's new Project, for the sheet that asked.
     FolderProject(crate::workspace::projects::folder_sheet::FolderProject),
     /// New Project: an empty Project, then its page.

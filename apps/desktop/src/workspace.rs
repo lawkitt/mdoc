@@ -695,9 +695,7 @@ impl Workspace {
                     }
                     crate::settings::Event::RestartToUpdate => this.restart_to_update(window, cx),
                     crate::settings::Event::Shortcuts => this.toggle_shortcuts(window, cx),
-                    crate::settings::Event::UserListsChanged(lists) => {
-                        this.save_user_lists(lists.clone(), window, cx)
-                    }
+                    crate::settings::Event::UserListsChanged => this.save_user_lists(window, cx),
                     crate::settings::Event::UnlockLists => this.unlock_projects(window, cx),
                     crate::settings::Event::ShowRecoveryKey => this.show_recovery_key(cx),
                     crate::settings::Event::CategoriesUnticked(categories) => {

@@ -58,7 +58,7 @@ pub enum Event {
     /// Saved: Settings › Detection stopped detecting these.
     CategoriesUnticked(std::collections::HashSet<mdoc_pii::Category>),
     /// The user-wide lists changed: save them in the Vault.
-    UserListsChanged(mdoc_store::lists::Lists),
+    UserListsChanged,
     /// The lists wait for the locked Vault: unlock it.
     UnlockLists,
     /// Settings › Vault's Show: read the key and hand it back with

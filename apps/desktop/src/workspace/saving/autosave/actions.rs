@@ -377,8 +377,8 @@ impl Workspace {
                 self.run_import(staged, window, cx);
                 Ran::Ended
             }
-            Write::UserLists(lists) => {
-                self.run_user_lists(lists, cx);
+            Write::UserLists => {
+                self.run_user_lists(cx);
                 Ran::Ended
             }
             Write::FolderProject(project) => {
