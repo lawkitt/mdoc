@@ -1266,9 +1266,8 @@ pub(crate) fn sentence_start(source: &str, start: usize) -> bool {
         || before.ends_with(['.', '!', '?', '…', '|'])
 }
 
-/// Whether `range` touches `_`, `/`, `@` or `\\`, or an address's "%20"
-/// follows it: part of an identifier, a path or an address
-/// ("x.invalid/Alice_Morgan", "Alice%20Morgan.pdf").
+/// Whether `range` touches `_`, `/`, `@` or `\\`: part of an identifier, a
+/// path or an address ("x.invalid/Alice_Morgan").
 pub(crate) fn glued(source: &str, range: &Range<usize>) -> bool {
     glue(source, range) != (false, false)
 }
@@ -1277,7 +1276,7 @@ pub(crate) fn glue(source: &str, range: &Range<usize>) -> (bool, bool) {
     let glue = |c: Option<char>| c.is_some_and(|c| "_/@\\".contains(c));
     (
         glue(source[..range.start].chars().next_back()),
-        glue(source[range.end..].chars().next()) || source[range.end..].starts_with("%20"),
+        glue(source[range.end..].chars().next()),
     )
 }
 

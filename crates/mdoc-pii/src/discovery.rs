@@ -142,12 +142,6 @@ impl DiscoveryInput {
             };
             crate::web::whole(&source[..end], range)
         };
-        let targets = crate::view::link_destinations(source);
-        let in_target = |range: &Range<usize>| {
-            let next = targets.partition_point(|t| t.end < range.end);
-            targets.get(next).is_some_and(|t| t.start <= range.start)
-        };
-        let in_target = &in_target;
         let read = reading.parts().flat_map(|(part, text)| {
             let (reading, matcher, originals) = (&reading, &matcher, &self.originals);
             let raw_only = &self.raw_only;
@@ -162,14 +156,30 @@ impl DiscoveryInput {
                 if source[found.clone()] == *originals[pattern] {
                     return None;
                 }
-                // A file name's own spelling ("Ann_Lee.png") is a name of its
-                // own, so that a reply gives it back as it was (#2094).
-                if in_target(&found) {
-                    return None;
-                }
                 Some((pattern, reading.replaceable(source, &found)?))
             })
         });
+        // A file name that spells a name is one of its own, whole, so that a
+        // reply gives it back as it was: no name inside it ("Anna" of
+        // "Anna.petrova.png"), nor the one it spells (#2094).
+        let wordings = (self.originals.iter().zip(&self.raw_only).enumerate())
+            .filter(|(_, (_, raw_only))| !**raw_only)
+            .map(|(index, (original, _))| (index, original.as_ref()));
+        let mut spelled: Vec<Range<usize>> =
+            (crate::restore::file_names(&reading, source, wordings).into_iter())
+                .map(|(range, _)| range)
+                .collect();
+        spelled.sort_by_key(|range| (range.start, range.end));
+        let in_file_name = |index: usize, range: &Range<usize>| {
+            let before = spelled.partition_point(|s| s.start < range.end);
+            (spelled[..before].iter().rev())
+                .take_while(|s| range.start < s.end)
+                .any(|s| match s == range {
+                    true => source[s.clone()] != *self.originals[index],
+                    // A web address around it is replaced whole.
+                    false => s.start < range.start || range.end < s.end,
+                })
+        };
         let mut seen = HashSet::new();
         for (index, (pattern, range)) in raw.chain(decoded).chain(read).enumerate() {
             if index % 1024 == 0 && cancel.load(Ordering::Relaxed) {
@@ -270,6 +280,9 @@ impl DiscoveryInput {
         };
         hits.retain(|(index, range)| {
             self.enabled[*index]
+                // The user's own mark there stands.
+                && (manual(*index) && source[range.clone()] == *self.originals[*index]
+                    || !in_file_name(*index, range))
                 && !crate::intersects(&self.applied, range)
                 && !self.excluded.contains(&(range.start, range.end))
                 && !inside_kept(range)

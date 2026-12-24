@@ -554,8 +554,16 @@ fn a_name_right_before_a_digit_is_left_and_named() {
 /// it was (#2094). A file name that only looks like one stays.
 #[test]
 fn a_known_name_in_a_file_name_is_replaced_and_restored() {
-    let targets = [
+    let anna = [
         ("![A](anna-petrova.png)", "![A](PERSON_2.png)"),
+        ("![A](Anna.petrova.png)", "![A](PERSON_2.png)"),
+        (
+            "[A](archive\\)/anna-petrova.png)",
+            "[A](archive\\)/PERSON_2.png)",
+        ),
+        ("![A](фото_anna-petrova.png)", "![A](PERSON_2.png)"),
+        ("![A](_anna-petrova_.png)", "![A](_PERSON_2_.png)"),
+        ("![A](\n<Anna Petrova.png>)", "![A](\n<PERSON_1.png>)"),
         ("![A](Anna_Petrova.png)", "![A](PERSON_2.png)"),
         ("![A](Anna%20Petrova.png)", "![A](PERSON_2.png)"),
         ("![A](annapetrova.png)", "![A](PERSON_2.png)"),
@@ -574,12 +582,16 @@ fn a_known_name_in_a_file_name_is_replaced_and_restored() {
             "![A](banana-petrovas.png) ![B](anna.png)",
         ),
     ];
-    for (target, hidden) in targets {
+    let short = [("![A](王-小明.png)", "![A](PERSON_2.png)")];
+    let named = |name| move |(target, hidden)| (name, target, hidden);
+    let texts = (anna.into_iter().map(named("Anna Petrova")))
+        .chain(short.into_iter().map(named("王 小明")));
+    for (name, target, hidden) in texts {
         let scratch = Scratch::new();
         let vault = vault(&scratch);
         let project = vault.create_project("Lease".into()).unwrap().id;
-        let text = format!("Anna Petrova signed. {target}");
-        let (letter, _) = saved(&vault, Some(&project), &text, &["Anna Petrova"], "Letter");
+        let text = format!("{name} signed. {target}");
+        let (letter, _) = saved(&vault, Some(&project), &text, &[name], "Letter");
         // The first Replace makes the name known; the file name is next.
         letter.replace_all().unwrap();
         let id = letter.save_into_vault(vault.clone()).unwrap().id;

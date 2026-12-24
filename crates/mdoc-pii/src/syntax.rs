@@ -14,14 +14,15 @@ pub(super) fn protected_syntax(source: &str) -> Vec<Range<usize>> {
     let mut protected = list_markers(source);
     protected.extend(heading_markers(source));
     let bytes = source.as_bytes();
+    let targets = crate::view::link_destinations(source);
     let mut at = 0;
     while let Some(offset) = source[at..].find('<') {
         let open = at + offset;
         let mut parts = Vec::new();
         // A target in angle brackets is no tag ("](<Ann Lee.png>)").
-        let target = source[..open].trim_end_matches([' ', '\t']);
+        let target = targets.binary_search_by_key(&open, |t| t.start).is_ok();
         match html_tag(bytes, open, &mut parts) {
-            Some(end) if !target.ends_with("](") && !target.ends_with("]:") => {
+            Some(end) if !target => {
                 protected.extend(parts);
                 at = end;
             }

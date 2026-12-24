@@ -1204,6 +1204,7 @@ pub(crate) fn link_destinations(source: &str) -> Vec<Range<usize>> {
         let mut end = start;
         while let Some(&byte) = bytes.get(end) {
             match byte {
+                b'\\' if bytes.get(end + 1).is_some_and(u8::is_ascii_punctuation) => end += 1,
                 b'(' => depth += 1,
                 b')' if depth == 0 && bracketed => break,
                 b')' => depth -= 1,
