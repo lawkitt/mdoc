@@ -855,6 +855,7 @@ impl EditorState {
             &lines,
             &self.line_starts(),
             &self.display_substitutions(),
+            &self.annotation_text_colors(),
             &region,
             window,
             &font,
@@ -950,11 +951,14 @@ impl EditorState {
 /// Content-fit column widths for a table region (W4c): each column sized to its
 /// widest cell (header measured bold) + padding, with a minimum. A table wider
 /// than the viewport is NOT scaled down — it scrolls horizontally in place.
+/// `tints` count: gpui shapes the text on each side of a colour change on its
+/// own, so a tinted cell is drawn a little wider.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn table_column_widths(
     lines: &[&str],
     starts: &[usize],
     names: &[(Range<usize>, SharedString)],
+    mut tints: &Tints,
     region: &markdown_syntax::TableRegion,
     window: &mut Window,
     base_font: &Font,
@@ -981,21 +985,25 @@ pub(crate) fn table_column_widths(
             continue; // skip the |---| separator
         }
         let font = cell_font(base_font, li == region.lines.start);
-        let line_names = line_local_names(names, starts[li], starts[li] + lines[li].len());
+        let end = starts[li] + lines[li].len();
+        let line_names = line_local_names(names, starts[li], end);
+        let line_tints = next_line_tints(&mut tints, starts[li], end);
         let cells = markdown_syntax::table_cell_ranges(lines[li]);
         for (c, cell) in cells.into_iter().enumerate().take(cols) {
             let names = cell_names(&line_names, &cell);
+            let tints = tints_within(&line_tints, &cell);
             let content = &lines[li][cell];
             // A `<br>` cell is as wide as its widest line.
-            for line in
-                shape_cell_lines(window, content, &font, font_size, None, color, &[], &names)
-            {
+            for line in shape_cell_lines(
+                window, content, &font, font_size, None, color, &tints, &names,
+            ) {
                 widths[c] = widths[c].max(line.line.width() + pad * 2.);
             }
         }
     }
     for w in &mut widths {
-        *w = (*w).max(px(48.));
+        // Whole pixels: a rounding error short wraps the widest cell.
+        *w = w.ceil().max(px(48.));
     }
     // Explicit widths — the marker's `cols=` list (drag-to-resize persisted),
     // then the live drag — override the measurement (floored so a column can't
@@ -1090,6 +1098,35 @@ fn cell_names(names: &Names, cell: &Range<usize>) -> Vec<(Range<usize>, SharedSt
     line_local_names(names, cell.start, cell.end)
 }
 
+/// Text colours by source range, in source order.
+type Tints = [(Range<usize>, Hsla)];
+
+/// The part of `tints` inside `within`, from its start.
+fn tints_within(tints: &Tints, within: &Range<usize>) -> Vec<(Range<usize>, Hsla)> {
+    (tints.iter())
+        .take_while(|(r, _)| r.start < within.end)
+        .filter_map(|(r, tint)| {
+            let (s, e) = (r.start.max(within.start), r.end.min(within.end));
+            (s < e).then(|| (s - within.start..e - within.start, *tint))
+        })
+        .collect()
+}
+
+/// The colours of the line at `start..end`, from its start. `rest` drops the
+/// ones that end before it, so ask for lines in source order.
+pub(crate) fn next_line_tints(
+    rest: &mut &Tints,
+    start: usize,
+    end: usize,
+) -> Vec<(Range<usize>, Hsla)> {
+    while let [(first, _), later @ ..] = *rest
+        && first.end <= start
+    {
+        *rest = later;
+    }
+    tints_within(rest, &(start..end))
+}
+
 /// Byte ranges of the `<br>`, `<br/>` and `<br />` tags in a table cell:
 /// the shared rule, which the phones' grids draw too.
 pub(crate) fn cell_breaks(content: &str) -> Vec<Range<usize>> {
@@ -1126,12 +1163,7 @@ fn row_cell_lines(
     let (Some(content), Some(range)) = (t.cells.get(c), t.cell_ranges.get(c)) else {
         return Vec::new();
     };
-    let tints: Vec<(Range<usize>, Hsla)> = (t.tints.iter())
-        .filter_map(|(r, tint)| {
-            let (s, e) = (r.start.max(range.start), r.end.min(range.end));
-            (s < e).then(|| (s - range.start..e - range.start, *tint))
-        })
-        .collect();
+    let tints = tints_within(&t.tints, range);
     let names = cell_names(&t.names, range);
     shape_cell_lines(
         window, content, font, font_size, wrap, color, &tints, &names,

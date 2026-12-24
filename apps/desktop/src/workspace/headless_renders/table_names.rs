@@ -246,7 +246,74 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         });
     })?;
     menu_from_afar(d)?;
-    d.resize(1100., 760.)
+    d.resize(1100., 760.)?;
+    aliases_after_a_sign(d)
+}
+
+/// An alias after a sign or a quote keeps to its row. Its colour splits the
+/// text, which makes it a hair wider, or more where the two were kerned: that
+/// must neither wrap the cell nor leave its row a line short.
+fn aliases_after_a_sign(d: &mut Driver) -> Result<()> {
+    let text = "| Payment | Amount | Paid at |\n| --- | --- | --- |\n\
+        | Compensation | £18,500 | “7 Elm Row |\n| Contribution | £750 | 9 Elm Row |\n";
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(text, cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let found = [
+                ("18,500", Category::Other),
+                ("7 Elm Row", Category::Address),
+                ("750", Category::Other),
+                ("9 Elm Row", Category::Address),
+            ];
+            let found = found.map(|(name, category)| {
+                let at = text.find(name).expect("the name");
+                Detection {
+                    range: at..at + name.len(),
+                    category,
+                    score: 1.,
+                    recognizer: Recognizer::Model,
+                }
+            });
+            v.pii.set_reviewing(true);
+            (v.pii.review_mut().ingest(text, found.into())).expect("the names");
+            v.pii.add_scan(Default::default());
+            v.review_changed(cx);
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.close_replacements(window, cx);
+        });
+    })?;
+    let drawn = |d: &mut Driver, for_ai: bool| {
+        d.change(|w, window, cx| {
+            let view = w.active_view().unwrap();
+            view.update(cx, |v, cx| v.show_for_ai(for_ai, window, cx));
+        })?;
+        d.settle()?;
+        d.change(|w, _, cx| {
+            let view = w.active_view().unwrap().read(cx);
+            let editor = view.editor.read(cx);
+            (view.pii.review().applied().iter())
+                .map(|a| editor.annotation_bounds(crate::review::APPLIED_ID | a.id))
+                .collect::<Option<Vec<_>>>()
+        })?
+        .ok_or_else(|| "a name isn't drawn".to_string())
+    };
+    let (names, aliases) = (drawn(d, false)?, drawn(d, true)?);
+    // Two aliases of a kind differ by a digit's shape: one that wraps is
+    // drawn a whole digit short on its first line.
+    let whole =
+        |a: usize, b: usize| (aliases[a].size.width - aliases[b].size.width).abs() < gpui::px(4.);
+    let step = |at: &[gpui::Bounds<gpui::Pixels>]| at[2].top() - at[0].top();
+    let grown = (step(&aliases) - step(&names)).abs() > gpui::px(0.5);
+    if !whole(0, 2) || !whole(1, 3) || grown {
+        return Err(format!("an alias leaves its row: {aliases:?}"));
+    }
+    Ok(())
 }
 
 /// The menu by key, for a selection many screens away, which comes back into
