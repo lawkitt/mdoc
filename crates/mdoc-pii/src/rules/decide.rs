@@ -1,4 +1,4 @@
-//! What the user decides in one document (#2170, decisions 5, 9 to 12 and 14).
+//! What the user decides in one document.
 use super::{
     Document, Number, Project, Proposal, Refused, Summary, Whose,
     open::{Mark, Open, Span, What, kept, overlap, real},

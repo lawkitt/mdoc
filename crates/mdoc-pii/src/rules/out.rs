@@ -1,4 +1,4 @@
-//! The one way out (#2170, decision 13): the text as others get it, and the
+//! The one way out: the text as others get it, and the
 //! record of whom each alias in it stands for.
 use super::{
     Copy, Document, Project, Refused, Way,

@@ -1,4 +1,4 @@
-//! Answers (#2170, decisions 17 and 18): each alias is matched when it
+//! Answers: each alias is matched when it
 //! arrives, by its number, with the copies that really left.
 use super::{
     Copy, DocumentId, Number, Project, Reply,

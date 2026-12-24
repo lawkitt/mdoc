@@ -79,7 +79,7 @@ ideas, and each ticket is an issue
   `maintainer` (the maintainer's rows). `hub:` labels are extra.
 - It does one job and is open only while someone must act. A record holds
   decisions, its comments only corrections; it closes once its work is
-  ticketed or merged, a `test` issue once its test is fixed or deleted. A
+  ticketed or merged, a `test` issue with its test. A
   run has one channel issue, closed with a digest.
 - Only a grill's ticket step or the maintainer creates an `item`: what and
   why, `**Blocked by:**`, `**Done when:**` on one line, its record. Its
@@ -90,9 +90,9 @@ ideas, and each ticket is an issue
   must-fix items.
 - A bug enters the patch milestone when it gives wrong output, loses data or
   makes an action fail silently, and needs no design decision.
-- Finishing an item: its PR says `fixes #n`; a change users can see adds a
-  `changes/<slug>.md` ([format](../changes/README.md)). Roadmap updates ride in it, never in a
-  PR of their own.
+- Roadmap updates ride in an item's PR, never alone.
+- Languages: English, then Russian and Latin-script ones. A bug only in other
+  scripts waits undated, even if a known name leaves.
 - Groom after each release and acceptance run: close the milestone, triage
   issues and fork upstreams, pick the next minor's items, merge green patch
   and minor crate bumps, close superseded ones. Major bumps and new crates go

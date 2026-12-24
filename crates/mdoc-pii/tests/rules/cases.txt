@@ -1,9 +1,8 @@
-The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and nine
-on real words. `##`
-starts a case with an empty Vault, `--` goes on in the one before. Steps stand
-in lines, or on one line with " / " between them; `world.rs` says what each
-does. `A@2` is a letter of Project 2, `A@0` an Unfiled one, `A` one of
-Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
+The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
+ten on real words. `##` starts a case with an empty Vault, `--` goes on in the
+one before. Steps stand in lines, or on one line with " / " between them;
+`world.rs` says what each does. `A@2` is a letter of Project 2,
+`A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
 
 # Filed bugs
 

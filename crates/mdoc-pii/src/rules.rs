@@ -1,6 +1,7 @@
-//! The rules of #2170 as plain functions: a Project's names, a document and
-//! what the user does go in, the changed ones come out. No files, windows or
-//! clocks. A document that is in no Project is a Project of one here.
+//! The rules of names and places as plain functions: a Project's names, a
+//! document and what the user does go in, the changed ones come out. No files,
+//! windows or clocks. A document that is in no Project is a Project of one
+//! here.
 //!
 //! Who somebody is, is decided once, at a place, and only the user changes
 //! it. The words are at the places too, never in a table of names.

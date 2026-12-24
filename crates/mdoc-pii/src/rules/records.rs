@@ -1,5 +1,4 @@
-//! What is stored of names, documents, replies and copies (#2170, decision
-//! 4). Only [`Names`] and [`Document`] hold real words.
+//! What is stored of names, documents, replies and copies. Only [`Names`] and [`Document`] hold real words.
 use super::{Refused, open::Open};
 use crate::Category;
 use serde::{Deserialize, Serialize};
@@ -180,7 +179,7 @@ pub struct Document {
     pub redo: Vec<State>,
     /// The last place id given. Undo doesn't take it back.
     pub given: PlaceId,
-    /// Its text was not looked through for names yet (#1821).
+    /// Its text was not looked through for names yet.
     pub needs_scan: bool,
 }
 
@@ -303,7 +302,7 @@ pub enum Way {
     ByHand,
 }
 
-/// What a Project's other documents read of one (#2170, decision 25).
+/// What a Project's other documents read of one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     pub document: DocumentId,

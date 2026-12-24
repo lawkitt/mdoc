@@ -1,5 +1,4 @@
-//! What the user does with a name, and a document that moves (#2170,
-//! decisions 7, 15, 16 and 19).
+//! What the user does with a name, and a document that moves.
 use super::{
     Document, Names, Number, Project, Refused,
     decide::{fullest, standing},

@@ -76,3 +76,4 @@ Each waits for what it names.
 - The address-label spike and the GLiNER2 fine-tune spike: after the fresh probe round's score ([#1470](https://github.com/lawkitt/mdoc/issues/1470)).
 - An "Also check" review tier, ORG as a leaking category and an ADR replacing 0092: after the two recognition spikes report ([#1470](https://github.com/lawkitt/mdoc/issues/1470)).
 - wordcraft's layout in place of docxide-pdf for the Original: when docxide stalls, tracked-change DOCX should show, or `wordcraft-cli render` beats it on the preview fixtures ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
+- A known name right beside Japanese, Chinese, Korean, Thai or Arabic letters: when mdoc takes up a language in those scripts ([#2082](https://github.com/lawkitt/mdoc/issues/2082)).

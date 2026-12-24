@@ -1,5 +1,5 @@
 //! What a Project knows, what a document still asks about, and whose each
-//! place is (#2170, decisions 8, 9 and 20).
+//! place is.
 use super::{
     Names, Proposal, Whose,
     open::{Mark, Open, Span, What, overlap},

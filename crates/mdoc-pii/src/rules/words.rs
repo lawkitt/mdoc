@@ -137,7 +137,7 @@ fn bases(word: &str) -> Vec<String> {
 }
 
 /// The words of `text` with their ranges. A word ends where Latin and
-/// Cyrillic letters meet (#2170, decision 3), at each of `cuts`, and before a
+/// Cyrillic letters meet, at each of `cuts`, and before a
 /// possessive "'s".
 fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
     let mut found: Vec<Range<usize>> = Vec::new();
