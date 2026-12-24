@@ -6,8 +6,8 @@ use crate::markdown_syntax::SyntaxStyle;
 use crate::table_menu::{TableControl, TableLayout, TablePart, paint_controls};
 use crate::tables::{
     ColResizeGrip, TABLE_CELL_PAD, TABLE_GUTTER, TableColResize, TableThumb, cell_range_boxes,
-    cell_span_width, col_offset, fit_table_widths, line_local_names, paint_table_row,
-    table_caret_pos, table_column_widths, table_row_wrap_rows,
+    cell_span_width, col_offset, fit_table_widths, line_local_names, next_line_tints,
+    paint_table_row, table_caret_pos, table_column_widths, table_row_wrap_rows,
 };
 use crate::{
     AnnotationFlash, Block, BlockChipFn, BlockImageFn, BlockImg, CARET_WIDTH, CHECKBOX_SCALE,
@@ -3506,11 +3506,12 @@ fn shape_document(
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             // The scan generation covers every table byte and the `cols=`
-            // attr — no need to rehash the table text per frame. Names are
-            // drawn in wording of their own.
+            // attr — no need to rehash the table text per frame.
             scan.generation.hash(&mut h);
+            // Names are drawn in wording and colours of their own.
             if !regions.is_empty() {
                 substitutions.hash(&mut h);
+                text_colors.hash(&mut h);
             }
             f32::from(base_font_size).to_bits().hash(&mut h);
             run_epoch.hash(&mut h);
@@ -3556,6 +3557,7 @@ fn shape_document(
                                     &lines,
                                     &starts,
                                     substitutions,
+                                    text_colors,
                                     r,
                                     window,
                                     base_font,
@@ -3602,6 +3604,7 @@ fn shape_document(
     // between paragraphs inherit it (#66).
     let mut last_strong_rtl = false;
     let mut code_block: Vec<usize> = Vec::new();
+    let mut tints_ahead = text_colors;
     let mut code_w = px(0.);
     let mut line_start = 0;
     let mut in_fence = false;
@@ -3779,9 +3782,11 @@ fn shape_document(
             None
         };
 
+        // Before a table row's height is measured, which they can change.
+        let line_tints = next_line_tints(&mut tints_ahead, line_start, line_end);
         // Table row (W4c + cell editing): renders as a grid row; the caret on a
         // header/body row edits in place (caret rendered inside the cell).
-        let mut table = regions
+        let table = regions
             .iter()
             .position(|r| r.lines.contains(&idx))
             .filter(|_| !is_code)
@@ -3805,7 +3810,7 @@ fn shape_document(
                     border: md.map_or(base_color, |m| m.rule),
                     shade: md.map_or(hsla(0., 0., 0., 0.), |m| m.code_bg),
                     rtl: r.rtl,
-                    tints: Vec::new(),
+                    tints: line_tints.clone(),
                     names: line_local_names(substitutions, line_start, line_end),
                 }
             });
@@ -4287,18 +4292,7 @@ fn shape_document(
         } else {
             wrap_width
         };
-        let line_tints: Vec<(Range<usize>, Hsla)> = text_colors
-            .iter()
-            .filter_map(|(r, c)| {
-                let s = r.start.max(line_start);
-                let e = r.end.min(line_end);
-                (s < e).then(|| ((s - line_start)..(e - line_start), *c))
-            })
-            .collect();
         // A table row paints its cells itself, each taking its part.
-        if let Some(t) = table.as_mut() {
-            t.tints.clone_from(&line_tints);
-        }
         let runs = if line_tints.is_empty() || table.is_some() {
             runs
         } else {
@@ -4503,6 +4497,7 @@ fn table_body_row_height(
         }
         t.is_header.hash(&mut h);
         t.names.hash(&mut h);
+        t.tints.hash(&mut h);
         run_epoch.hash(&mut h);
         h.finish()
     };
