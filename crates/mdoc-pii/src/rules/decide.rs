@@ -225,6 +225,7 @@ impl Project<'_> {
                     .any(|m| m.by_hand() && m.name() == Some(number) && m.over(&range));
                 put(d, open, range, number, by_hand);
             }
+            decided(open);
             Ok(())
         })
     }
@@ -241,6 +242,7 @@ impl Project<'_> {
         self.commit(d, false, |_, d, open| {
             let range = real(&d.state, range.start.into())..real(&d.state, range.end.into());
             put(d, open, range, number, true);
+            decided(open);
             Ok(())
         })
     }
@@ -254,16 +256,18 @@ impl Project<'_> {
         how: Left,
     ) -> Result<(), Refused> {
         self.commit(d, how == Left::NotAName, |_, d, open| {
+            let cuts = open.cuts();
+            let text = Text::of(&open.text, &cuts);
             for range in ranges {
                 let at = real(&d.state, range.start.into())..real(&d.state, range.end.into());
                 open.marks.retain(|mark| mark.range != at);
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
-                let runs = Text::of(&open.text, &open.cuts()).runs(&at, &over);
+                let runs = text.runs(&at, &over);
                 open.marks.extend(runs.into_iter().map(|range| Mark {
                     range,
                     what: What::Left(how),
                 }));
-                open.sort();
+                open.marks.sort_by_key(|mark| mark.range.start);
             }
             decided(open);
             Ok(())
@@ -548,7 +552,6 @@ pub(super) fn put(
     };
     open.marks.push(Mark { range, what });
     open.sort();
-    decided(open);
 }
 
 /// A find is what is still to decide.

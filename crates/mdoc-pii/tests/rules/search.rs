@@ -2,6 +2,7 @@
 //! broken sequence is printed as steps to play again. The judges read the
 //! stored records with word rules of their own, never the ones they judge.
 use super::world::{Owner, Stop, World};
+use mdoc_pii::Category;
 use mdoc_pii::rules::{Document, Left, Number, Refused, Way};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -343,11 +344,19 @@ impl Judge {
             return Err(format!("{letter} left with something to decide: {text}"));
         }
         let d = &world.letters[letter].d;
+        let names = world.names.get(&owner).cloned().unwrap_or_default();
         for id in world.letters_of(&owner) {
-            for place in &world.letters[&id].d.state.places {
-                let Some(words) = place.words.as_deref().filter(|w| w.contains(' ')) else {
-                    continue;
-                };
+            let places = world.letters[&id].d.state.places.iter();
+            // A person's full name, and each longer word of it alone.
+            let known = places.filter_map(|p| {
+                let words = p.words.as_deref().filter(|w| w.contains(' '))?;
+                let person = names.get(names.root(p.number))?.category == Category::Person;
+                let alone = words.split(' ').filter(move |w| {
+                    person && w.chars().all(char::is_alphabetic) && w.chars().count() > 2
+                });
+                Some(std::iter::once(words).chain(alone))
+            });
+            for words in known.flatten() {
                 let left = |at: usize| {
                     (d.state.left.iter())
                         .any(|l| l.range.start < at + words.len() && at < l.range.end)
@@ -451,6 +460,11 @@ fn sound(world: &mut World, id: &str) -> Result<(), String> {
             return Err(format!("{id}: {shown:?} stands where {alias:?} should"));
         }
         end = place.range.end;
+    }
+    // Forget leaves her words in no Undo.
+    let mut back = d.undo.iter().chain(&d.redo).flat_map(|state| &state.places);
+    if let Some(p) = back.find(|p| p.words.is_some() && names.get(p.number).is_none()) {
+        return Err(format!("{id}: an Undo holds {:?} of nobody", p.words));
     }
     let stored = serde_json::to_string(d).map_err(|e| e.to_string())?;
     let read: Document = serde_json::from_str(&stored).map_err(|e| e.to_string())?;

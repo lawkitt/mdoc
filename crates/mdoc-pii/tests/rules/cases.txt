@@ -466,3 +466,5 @@ A: doc Cy Hill Bob Hart signed. Then Ann Lee came. / A: scan Cy Hill Bob Hart|An
 ## combined people speak with the kept name, also under the number it came with
 A@0: doc Boris Orr sat. / A: scan Boris Orr / A: all / B@0: doc Anna Moss met Boris Orr. / B: scan Anna Moss|Boris Orr / B: all / A: move 1 / B: move 1
 B: list-merge Anna Moss|1 / B: = PERSON_1 met PERSON_1. / B: reads PERSON_1 agreed. => Boris Orr agreed.
+## Undo of typed text leaves everybody who they were
+A: doc Ann Lee met Bob Hart. / A: scan Ann Lee|Bob Hart / A: all / A: type She left. / A: undo / A: = PERSON_1 met PERSON_2.
