@@ -24,6 +24,8 @@ pub(super) struct Settled {
     /// In memory only.
     seen: Arc<HashMap<u64, Seen>>,
     whole: bool,
+    /// How many times somebody looked for names.
+    looked: u64,
 }
 
 /// What is known of a paragraph, by the hash of its real words. Each name is
@@ -33,8 +35,9 @@ struct Seen {
     /// A scan, or the user, looked for every kind of name in it.
     through: bool,
     /// What scans found in it, and the names that stood in it as aliases
-    /// then, which no scan can read. No answer of the user changes it.
-    found: HashSet<Found>,
+    /// then, which no scan can read, with the last look that did. No answer of
+    /// the user changes it.
+    found: HashMap<Found, u64>,
     /// What stood in it at a decision, or when it was typed into: words that
     /// the user pointed at or left as they are, too.
     stood: HashSet<Found>,
@@ -71,6 +74,7 @@ impl Settled {
             document,
             seen: Arc::new(seen),
             whole,
+            looked: 0,
         };
         settled.stands(project.names, &paragraphs(&settled.document));
         settled
@@ -79,6 +83,10 @@ impl Settled {
     /// All of it was looked through once.
     pub fn is_whole(&self) -> bool {
         self.whole
+    }
+
+    pub fn looked(&self) -> u64 {
+        self.looked
     }
 
     /// The paragraphs that nobody looked through, as ranges of the text.
@@ -128,8 +136,9 @@ impl Settled {
         self.stands(project.names, &now);
     }
 
-    /// Undo and Redo: scans may have found more since.
-    pub fn travel(&mut self, project: &Project<'_>, state: State) {
+    /// Undo and Redo, to a `state` left after `looked` looks: what a later one
+    /// found is asked about there, too.
+    pub fn travel(&mut self, project: &Project<'_>, state: State, looked: u64) {
         let stood = Standing::of(&self.document.state, project.names).names;
         let mut before: HashMap<u64, HashSet<Found>> = HashMap::new();
         for one in paragraphs(&self.document) {
@@ -137,7 +146,7 @@ impl Settled {
         }
         self.document.state = state;
         let now = paragraphs(&self.document);
-        let found = self.known_in(&now, |seen| &seen.found);
+        let found = self.found_in(&now, looked);
         self.settle(project, &now, &found);
         // What the user pointed at may be taken back.
         let standing = Standing::of(&self.document.state, project.names);
@@ -177,8 +186,13 @@ impl Settled {
         // Of equal ones nobody can say which is the new one.
         let new: HashSet<u64> = new.iter().map(|one| one.hash).collect();
         let new = || now.iter().filter(|one| new.contains(&one.hash));
-        let mut found = self.known_in(new(), |seen| &seen.found);
-        found.extend(self.known_in(new(), |seen| &seen.stood));
+        let mut found = self.found_in(new(), 0);
+        found.extend(known_in(new(), |hash| {
+            self.seen
+                .get(&hash)
+                .into_iter()
+                .flat_map(|seen| &seen.stood)
+        }));
         self.settle(project, &now, &found);
         Ok(())
     }
@@ -229,14 +243,15 @@ impl Settled {
                 (pieces.get(next)).is_some_and(|piece| piece.start < one.range.end)
             });
         }
+        self.looked += 1;
         let seen = Arc::make_mut(&mut self.seen);
         for one in &there {
             let seen = seen.entry(one.hash).or_default();
             seen.through |= sight.through;
-            seen.found.extend(one.own(&found));
+            (seen.found).extend(one.own(&found).map(|found| (found, self.looked)));
         }
         self.whole |= sight.pieces.is_none() && sight.through;
-        let found = self.known_in(&there, |seen| &seen.found);
+        let found = self.found_in(&there, 0);
         project.found(&mut self.document, sight.finds);
         self.settle(project, &now, &found);
         self.stands(project.names, &now);
@@ -245,7 +260,7 @@ impl Settled {
     /// Finds of `categories` are not asked about.
     pub fn drop_finds(&mut self, project: &Project<'_>, categories: &[Category]) {
         for seen in Arc::make_mut(&mut self.seen).values_mut() {
-            (seen.found).retain(|(_, category)| !categories.contains(category));
+            (seen.found).retain(|(_, category), _| !categories.contains(category));
         }
         self.decide(project, |_, d| d.drop_finds(categories));
     }
@@ -279,20 +294,22 @@ impl Settled {
         }
     }
 
-    /// What `of` says stands in `paragraphs`, in the real words.
-    fn known_in<'p>(
+    /// What was found in `paragraphs` after `looked` looks, in the real words.
+    fn found_in<'p>(
         &self,
         paragraphs: impl IntoIterator<Item = &'p Paragraph>,
-        of: fn(&Seen) -> &HashSet<Found>,
+        looked: u64,
     ) -> Vec<Found> {
-        let known = paragraphs.into_iter().flat_map(|one| {
-            let seen = self.seen.get(&one.hash).into_iter().flat_map(of);
-            seen.map(|(at, category)| {
-                let real = one.real.start + at.start..one.real.start + at.end;
-                (real, *category)
-            })
-        });
-        known.collect()
+        known_in(paragraphs, |hash| {
+            let found = self
+                .seen
+                .get(&hash)
+                .into_iter()
+                .flat_map(|seen| &seen.found);
+            found
+                .filter(move |(_, look)| **look > looked)
+                .map(|(found, _)| found)
+        })
     }
 
     /// The only place that says whether the document, whose paragraphs are
@@ -312,6 +329,20 @@ impl Settled {
         }
         self.document.state.needs_scan = !self.whole || !now.iter().all(|one| self.is_through(one));
     }
+}
+
+/// What `of` says of the hash of each of `paragraphs`, in the real words.
+fn known_in<'p, 'f, F: Iterator<Item = &'f Found>>(
+    paragraphs: impl IntoIterator<Item = &'p Paragraph>,
+    of: impl Fn(u64) -> F,
+) -> Vec<Found> {
+    let known = paragraphs.into_iter().flat_map(|one| {
+        of(one.hash).map(|(at, category)| {
+            let real = one.real.start + at.start..one.real.start + at.end;
+            (real, *category)
+        })
+    });
+    known.collect()
 }
 
 /// The names that stand in `state` as aliases, in order.

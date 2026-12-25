@@ -10,22 +10,24 @@ use std::collections::{BTreeSet, HashMap};
 pub(super) struct Past {
     /// The state of the history that the document is in.
     at: u64,
-    /// Without their texts: the editor has those.
-    states: HashMap<u64, State>,
+    /// Without their texts: the editor has those. Each with how many times
+    /// somebody had looked for names when it was left.
+    states: HashMap<u64, (State, u64)>,
 }
 
 impl Past {
-    /// The history goes on from the current state, which was `state`.
-    pub fn leave(&mut self, state: State) {
+    /// The history goes on from the current state, which was `state`, after
+    /// `looked` looks for names.
+    pub fn leave(&mut self, state: State, looked: u64) {
         let state = State {
             text: String::new(),
             ..state
         };
-        self.states.insert(self.at, state);
+        self.states.insert(self.at, (state, looked));
     }
 
     pub fn states(&self) -> impl Iterator<Item = &State> {
-        self.states.values()
+        self.states.values().map(|(state, _)| state)
     }
 
     /// Whether it had somebody who was forgotten elsewhere, and so is gone.
@@ -114,14 +116,14 @@ impl OpenDocument {
         }
         let travels = transaction.changes.iter().all(|c| c.edits.is_empty());
         let there =
-            (self.past.states.get(&last.after)).filter(|state| travels && fits(state, text));
-        let edits = if let Some(state) = there.cloned() {
+            (self.past.states.get(&last.after)).filter(|(state, _)| travels && fits(state, text));
+        let edits = if let Some((state, looked)) = there.cloned() {
             let reached = State {
                 text: text.to_owned(),
                 ..state
             };
             let project = self.known.project();
-            self.document.travel(&project, reached.clone());
+            self.document.travel(&project, reached.clone(), looked);
             (self.document).decide(&project, |project, d| project.refresh(d));
             edits::between(&reached, &self.document.state)
         } else {
@@ -138,7 +140,7 @@ impl OpenDocument {
             false => self.move_asked(&edits::by_text(&was.text, &self.document.state.text)),
         }
         was.text = String::new();
-        self.past.leave(was);
+        self.past.leave(was, self.document.looked());
         self.past.at = last.after;
         self.retain(&transaction.retained);
         Ok(edits)

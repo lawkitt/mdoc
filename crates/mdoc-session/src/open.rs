@@ -532,7 +532,7 @@ impl OpenDocument {
         let step = same.state != self.document.state;
         self.move_asked(&self.edits_since(&before));
         if step {
-            self.past.leave(before);
+            self.past.leave(before, self.document.looked());
         }
         step
     }
