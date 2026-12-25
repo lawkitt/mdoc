@@ -839,23 +839,6 @@ impl Judge {
         let owner = world.owner(letter);
         let kept = matches!(owner, Owner::Project(_))
             && (world.letters[letter].d.state.left.iter()).any(|l| matches!(l.how, Left::Keep(_)));
-        let table = world.names.get(&owner).cloned().unwrap_or_default();
-        // The labels in it that the user typed.
-        let labels: BTreeSet<String> = (world.letters[letter].d.state.places.iter())
-            .filter_map(|p| table.get(table.root(p.number)))
-            .filter(|name| name.label != name.category.token())
-            .map(|name| name.label.clone())
-            .collect();
-        let text = match world.out(letter, Way::CopyForAi, None) {
-            Ok(text) => text,
-            Err(Stop::Refused(Refused::Undecided)) if !asked.is_empty() => return Ok(()),
-            Err(Stop::Refused(Refused::Kept)) if kept => return Ok(()),
-            Err(Stop::Refused(Refused::LabelSaysName(_))) if !labels.is_empty() => return Ok(()),
-            Err(why) => return Err(format!("refused without a reason: {why:?}")),
-        };
-        if !asked.is_empty() || kept {
-            return Err(format!("{letter} left with something to decide: {text}"));
-        }
         let names = world.names.get(&owner).cloned().unwrap_or_default();
         let letters = world.letters_of(&owner);
         // Each spelling that stands, or that a name holds, is known.
@@ -867,10 +850,30 @@ impl Judge {
         for (number, name) in names.iter() {
             all.extend(name.known().map(|h| (h.words.clone(), number)));
         }
-        for (words, number) in all.iter().filter(|(w, _)| !stems(w).is_empty()) {
-            let name = names.get(names.root(*number));
+        // The labels in it that the user typed, a forgotten name's too.
+        let state = &world.letters[letter].d.state;
+        let labels: BTreeSet<String> = (state.places.iter())
+            .filter_map(|p| Some(state.text[p.range.clone()].rsplit_once('_')?.0.to_owned()))
+            .filter(|label| !(Category::ALL.iter()).any(|one| one.token() == label))
+            .collect();
+        let said = |words: &str, number: Number| {
+            let name = names.get(names.root(number));
             let person = name.is_some_and(|name| name.category == Category::Person);
-            if labels.iter().any(|label| says(label, words, person)) {
+            labels.iter().any(|label| says(label, words, person))
+        };
+        let says_one = all.iter().any(|(words, number)| said(words, *number));
+        let text = match world.out(letter, Way::CopyForAi, None) {
+            Ok(text) => text,
+            Err(Stop::Refused(Refused::Undecided)) if !asked.is_empty() => return Ok(()),
+            Err(Stop::Refused(Refused::Kept)) if kept => return Ok(()),
+            Err(Stop::Refused(Refused::LabelSaysName(_))) if says_one => return Ok(()),
+            Err(why) => return Err(format!("refused without a reason: {why:?}")),
+        };
+        if !asked.is_empty() || kept {
+            return Err(format!("{letter} left with something to decide: {text}"));
+        }
+        for (words, number) in all.iter().filter(|(w, _)| !stems(w).is_empty()) {
+            if said(words, *number) {
                 return Err(format!("{letter} left with a label of {words:?}: {text}"));
             }
             if !knows(world, &owner, words) {

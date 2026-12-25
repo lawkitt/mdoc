@@ -1,7 +1,7 @@
 //! What the user does with a name, and a document that moves.
 use super::{
     Document, Number, Project, Refused,
-    open::{Open, Span, What},
+    open::{Open, Span, What, overlap, shown},
     records::{Held, Left, Name, Reply, Source, Summary},
     whose::{Seen, Wordings},
     words::{Text, Words, latin},
@@ -160,7 +160,7 @@ impl Project<'_> {
     /// that had one of them goes. `documents` and `replies` are all of the
     /// Project's.
     pub fn forget(&mut self, number: Number, documents: &mut [Document], replies: &mut [Reply]) {
-        let group = self.names.group(number);
+        let group: BTreeSet<Number> = self.names.group(number).into_iter().collect();
         let person = self.names.is_person(number);
         let mut said: BTreeSet<String> = (group.iter())
             .filter_map(|number| self.names.get(*number))
@@ -173,55 +173,10 @@ impl Project<'_> {
             said.extend(held.map(|one| one.words));
         }
         for d in documents.iter_mut() {
-            let mut open = Open::of(&d.state);
-            // What it only proposed stays a proposal, also beside her words.
-            self.note_asked(&d.id, &mut open);
-            let marks: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
-            let rest: Vec<Span> = {
-                let text = Text::of(&open.text, &open.cuts());
-                let rest = |find: &Span| {
-                    let category = find.category;
-                    let runs = text.runs(&find.range, &marks).into_iter();
-                    runs.map(move |range| Span::new(range, category))
-                };
-                open.finds.iter().flat_map(rest).collect()
-            };
-            for Span {
-                range, category, ..
-            } in rest
-            {
-                open.add_find(range, category);
-            }
-            let hers = |n: Number| group.contains(&n);
-            if d.states().any(|state| {
-                let mut places = state.places.iter().filter(|p| p.words.is_some());
-                places.any(|p| hers(p.number)) || state.once.iter().any(|o| hers(o.number))
-            }) {
-                d.undo.clear();
-                d.redo.clear();
-            }
-            open.once.retain(|once| !hers(once.number));
-            (d.belongs).retain(|contact, person| !hers(*contact) && !hers(*person));
-            for at in 0..open.marks.len() {
-                let What::Name { number, id, .. } = open.marks[at].what else {
-                    continue;
-                };
-                if let Some(alias) = self.names.own_alias(number).filter(|_| hers(number)) {
-                    let range = open.marks[at].range.clone();
-                    open.finds
-                        .retain(|f| f.range.end <= range.start || range.end <= f.range.start);
-                    open.rewrite(at, &alias, What::Gone { number, id });
-                }
-            }
-            d.state = open.state(self.names, Some(&d.state));
+            self.forget_in(&group, d);
         }
         for reply in replies {
-            let hers = |(_, n): &(_, Number)| group.contains(n);
-            if reply.states().any(|state| state.names.iter().any(hers)) {
-                reply.undo.clear();
-                reply.redo.clear();
-            }
-            reply.state.names.retain(|name| !hers(name));
+            reply.forget(&group);
         }
         self.names.0.retain(|number, _| !group.contains(number));
         // Nor does an answer say her in somebody else's words.
@@ -236,6 +191,53 @@ impl Project<'_> {
         for name in self.names.0.values_mut() {
             (name.words).retain(|held| held.from != Source::Copies || !hers(held));
         }
+    }
+
+    /// `gone`, all that are one, go from `d`, which may be what a window has
+    /// of it: a name that is no more keeps the alias it shows there.
+    pub fn forget_in(&self, gone: &BTreeSet<Number>, d: &mut Document) {
+        let mut open = Open::of(&d.state);
+        // What it only proposed stays a proposal, also beside her words.
+        self.note_asked(&d.id, &mut open);
+        let marks: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
+        let rest: Vec<Span> = {
+            let text = Text::of(&open.text, &open.cuts());
+            let rest = |find: &Span| {
+                let category = find.category;
+                let runs = text.runs(&find.range, &marks).into_iter();
+                runs.map(move |range| Span::new(range, category))
+            };
+            open.finds.iter().flat_map(rest).collect()
+        };
+        for Span {
+            range, category, ..
+        } in rest
+        {
+            open.add_find(range, category);
+        }
+        let hers = |n: Number| gone.contains(&n);
+        if d.states().any(|state| {
+            let mut places = state.places.iter().filter(|p| p.words.is_some());
+            places.any(|p| hers(p.number)) || state.once.iter().any(|o| hers(o.number))
+        }) {
+            d.undo.clear();
+            d.redo.clear();
+        }
+        open.once.retain(|once| !hers(once.number));
+        (d.belongs).retain(|contact, person| !hers(*contact) && !hers(*person));
+        for at in 0..open.marks.len() {
+            let What::Name { number, id, .. } = open.marks[at].what else {
+                continue;
+            };
+            if hers(number) {
+                let range = open.marks[at].range.clone();
+                open.finds.retain(|find| !overlap(&find.range, &range));
+                let alias = self.names.own_alias(number);
+                let alias = alias.unwrap_or_else(|| shown(&d.state, number, id));
+                open.rewrite(at, &alias, What::Gone { number, id });
+            }
+        }
+        d.state = open.state(self.names, Some(&d.state));
     }
 }
 

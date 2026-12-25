@@ -733,5 +733,9 @@ B: doc HART_1 came. / B: add Maya Hart / B: asks HART / B: refused
 ## an alias of two people who are apart now is asked about, also in a loose spelling
 A: doc Ann Lee met Bob. See Case 1. / A: scan Ann Lee|Bob / A: all / A: list-merge Bob|Ann Lee / A: copy / A: unmerge Bob
 A: unread PERSON_1 and Person 1 and Case 1 and Person 7 left. => PERSON_1|Person 1
+A: unread Person_1, 日PERSON_1 and MYPERSON_7 left. => Person_1|PERSON_1
+## Separate gives an answer to a part of a letter whom that part named
+A: doc Ann Lee sat. Bob left. / A: scan Ann Lee|Bob / A: all / A: list-merge Bob|Ann Lee / A: app bot|14-22
+A: save PERSON_1 left. / A: saved Ann Lee left. / A: unmerge Bob / A: saved Bob left.
 ## a label says no part of a name that starts with a small letter
 A: doc Omar al-Khoury sat. Bob left. / A: scan Omar al-Khoury|Bob / A: all / A: no rename Bob|KHOURY / A: rename Bob|OWNER

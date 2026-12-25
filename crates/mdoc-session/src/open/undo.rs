@@ -63,16 +63,19 @@ fn there(state: &State) -> impl Iterator<Item = Number> {
 }
 
 impl OpenDocument {
-    /// Whether somebody in it was forgotten elsewhere, such as before a Redo
-    /// brought them back: their words go here too.
-    pub(super) fn forget_gone(&mut self, stored: &State, names: &Names) -> bool {
-        let state = [&self.document.state];
-        let gone = forgotten(state.into_iter(), stored, names);
-        if gone.is_empty() {
+    /// Whom others forgot goes here too, also where a Redo brought them back
+    /// since. `forgot`: only Forgets were stored since it was last read. Whether
+    /// there was any.
+    pub(super) fn forget_gone(&mut self, stored: &State, names: &Names, forgot: bool) -> bool {
+        let gone = forgotten(std::iter::once(&self.document.state), stored, names);
+        if gone.is_empty() && !forgot {
             return false;
         }
+        self.outpaces();
+        let before = self.document.state.clone();
         (self.document).forget(&self.known.project(), &gone);
         self.changed();
+        self.move_asked(&self.edits_since(&before));
         true
     }
 

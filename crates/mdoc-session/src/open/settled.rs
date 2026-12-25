@@ -253,23 +253,10 @@ impl Settled {
         self.stands(project.names, &now);
     }
 
-    /// Those of `gone` were forgotten elsewhere: their words go, which is no
-    /// change that a scan has to see.
+    /// [`Project::forget_in`], which is no change that a scan has to see.
     pub fn forget(&mut self, project: &Project<'_>, gone: &BTreeSet<Number>) {
         let before = paragraphs(&self.document);
-        let state = &mut self.document.state;
-        for place in &mut state.places {
-            if gone.contains(&place.number) {
-                place.words = None;
-                let there = place.range.clone();
-                (state.finds).retain(|find| {
-                    find.range.end.offset <= there.start || there.end <= find.range.start.offset
-                });
-            }
-        }
-        state.once.retain(|once| !gone.contains(&once.number));
-        (self.document.belongs)
-            .retain(|contact, person| !gone.contains(contact) && !gone.contains(person));
+        project.forget_in(gone, &mut self.document);
         let now = paragraphs(&self.document);
         for (was, one) in before.iter().zip(&now) {
             if self.is_through(was) {

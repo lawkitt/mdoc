@@ -10,7 +10,7 @@ use common::{Editor, Folder};
 use mdoc_history::{Copied, EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{Number, Refused, State, Way},
+    rules::{self, Number, Refused, State, Way},
 };
 use mdoc_session::open::{
     Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, Spot, ToScan,
@@ -1632,4 +1632,105 @@ fn a_window_that_follows_while_its_save_waits_reads_nothing_anew() {
     let stored = Letter::of(vault, &id);
     assert_eq!(stored.editor.text, letter.editor.text);
     assert!(stored.editor.text.ends_with(&" So.".repeat(8)));
+}
+
+#[test]
+fn each_combined_person_forgotten_in_another_window_keeps_their_own_alias() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee met Maya Hart.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let done = letter.open.replace_all(Some(vault), None);
+    letter.took(done).expect("the names");
+    let done = letter.open.act_on_names(vault, |p| p.combine(2, 1));
+    letter.took(done).expect("one person");
+    letter.typed(0..0, "So. ");
+    assert_eq!(letter.editor.text, "So. PERSON_1 met PERSON_1.");
+    let other = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    let owner = Owner::Document(id.clone());
+    other.forget(&owner, 1).expect("a Forget");
+    letter.save(vault).expect("a save");
+    assert_eq!(letter.editor.text, "So. PERSON_1 met PERSON_2.");
+    let stored = other.document(&id).expect("the document");
+    assert_eq!(stored.markdown, letter.editor.text);
+}
+
+/// The text says no alias of hers yet.
+#[test]
+fn a_name_that_another_window_gave_a_label_gets_no_other_unseen() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee came.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, "Ann Lee");
+    let done = letter.open.act_on_names(vault, add);
+    let ann = letter.took(done).expect("a name");
+    letter.open.asks();
+    let all = Choice {
+        reach: Reach::All,
+        ..choice(letter, "Ann Lee")
+    };
+    let other = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    let owner = Owner::Document(id);
+    let renamed = other.act_on_names(&owner, None, |p| p.rename(ann, "BUYER"));
+    renamed.expect("a label");
+    let done = letter.open.rename(Some(vault), all, "SELLER");
+    assert!(matches!(
+        done,
+        Err(Undone {
+            why: Why::Elsewhere,
+            ..
+        })
+    ));
+    let done = letter.open.rename(Some(vault), all, "SELLER");
+    letter.took(done).expect("what the user sees now");
+}
+
+#[test]
+fn what_a_correction_cuts_off_a_kept_name_is_asked_about() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Maya Hart Boris Lane paid.");
+    let Window { vault, letters, .. } = &mut window;
+    letters.push(Letter::of(vault, &id));
+    let letter = &mut letters[0];
+    let scan = letter.open.to_scan().expect("a scan");
+    let both = Detection {
+        range: 0..20,
+        category: Category::Person,
+        score: 1.,
+        recognizer: Recognizer::Model,
+    };
+    assert!(letter.scanned(&scan, vec![both], Looked::Through));
+    letter.open.asks();
+    let this = choice(letter, "Maya Hart Boris Lane");
+    let done = letter.open.leave(Some(vault), this, false);
+    letter.took(done).expect("a Keep");
+    let done = letter.open.fix_words(Some(vault), this.at, 0..9);
+    letter.took(done).expect("other words");
+    assert_eq!(asked(&mut window), ["Boris Lane"]);
+}
+
+/// The person comes back with another Document.
+#[test]
+fn an_open_answer_reads_nobody_who_was_forgotten_and_is_back() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee paid.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let done = letters[0].open.replace_all(Some(vault), None);
+    letters[0].took(done).expect("a name");
+    let out = letters[0].open.let_out(vault, &Way::CopyForAi, None);
+    out.expect("a copy");
+    let from = SharedFrom::Document(id.clone());
+    let answer = vault.receive_reply(&from, "R".into(), None, "PERSON_1 agrees.");
+    let mut open = OpenReply::open(vault, &answer.expect("an answer").0.id).expect("it opens");
+    open.edit(0..0, "So. ");
+    open.save(vault, None).expect("a save");
+    let owner = Owner::Document(id);
+    vault.forget(&owner, 1).expect("a Forget");
+    open.save(vault, None).expect("a save");
+    assert_eq!(open.shown(), "So. PERSON_1 agrees.");
+    assert!(!open.undo(), "an Undo from before");
 }

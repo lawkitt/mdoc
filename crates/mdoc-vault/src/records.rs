@@ -447,6 +447,14 @@ pub struct DocumentSummary {
 
 impl DocumentSummary {
     /// What the other Documents of its Project read of it.
+    /// Whether it reads the names of `owner`.
+    pub(crate) fn is_of(&self, owner: &Owner) -> bool {
+        match owner {
+            Owner::Project(id) => self.project.as_ref() == Some(id),
+            Owner::Document(id) => self.id == *id && self.project.is_none(),
+        }
+    }
+
     pub(crate) fn known(&self) -> rules::Summary {
         rules::Summary {
             document: self.id.clone(),

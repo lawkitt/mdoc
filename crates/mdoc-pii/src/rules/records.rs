@@ -2,7 +2,10 @@
 use super::{Refused, open::Open};
 use crate::Category;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 /// What is after the label of an alias, given once in the whole Vault and one
 /// person's for good.
@@ -86,6 +89,13 @@ impl Names {
     /// What documents write for `number`.
     pub fn alias(&self, number: Number) -> Option<String> {
         self.own_alias(self.root(number))
+    }
+
+    /// What the user sees of `number`: the name it shows as, its alias and its
+    /// category.
+    pub fn seen(&self, number: Number) -> Option<(Number, String, Category)> {
+        let root = self.root(number);
+        Some((root, self.own_alias(root)?, self.category(root)?))
     }
 
     pub(super) fn own_alias(&self, number: Number) -> Option<String> {
@@ -332,7 +342,17 @@ impl Reply {
         true
     }
 
-    pub(super) fn states(&self) -> impl Iterator<Item = &ReplyState> {
+    /// `gone` are read no more, nor after an Undo.
+    pub fn forget(&mut self, gone: &BTreeSet<Number>) {
+        let hers = |(_, number): &(_, Number)| gone.contains(number);
+        if self.states().any(|state| state.names.iter().any(hers)) {
+            self.undo.clear();
+            self.redo.clear();
+        }
+        self.state.names.retain(|name| !hers(name));
+    }
+
+    pub fn states(&self) -> impl Iterator<Item = &ReplyState> {
         std::iter::once(&self.state)
             .chain(&self.undo)
             .chain(&self.redo)

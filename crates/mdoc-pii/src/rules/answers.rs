@@ -35,6 +35,15 @@ type Stood = BTreeSet<Option<Number>>;
 /// The labels that each number was sent under or has now, the longest first.
 type Labels = HashMap<Number, Vec<String>>;
 
+/// What may be an alias in an answer.
+struct Said {
+    range: Range<usize>,
+    label: String,
+    number: Number,
+    /// "Person 1".
+    is_loose: bool,
+}
+
 /// The most bytes read of what stands beside an alias.
 const BESIDE: usize = 200;
 
@@ -131,8 +140,7 @@ impl Project<'_> {
                 false => stood,
             };
             let names: Option<Vec<Number>> = stood.into_iter().collect();
-            let one = self.names.one_of(&names?)?;
-            Some(self.speaker(one, answers).map_or(one, |(number, _)| number))
+            self.names.one_of(&names?)
         };
         // An answer may say one alias many times.
         let said = RefCell::new(HashMap::new());
@@ -145,28 +153,55 @@ impl Project<'_> {
                 one
             })
         };
+        let aliases = self.aliases(text).into_iter();
+        let read = aliases.map(|said| (said.range, one(&said.label, said.number, said.is_loose)));
+        read.collect()
+    }
+
+    /// All that may be an alias in `text`: under a label that was sent or
+    /// that the name has, in any case and beside any letter; under one of
+    /// mdoc's own only where it stands alone.
+    fn aliases(&self, text: &str) -> Vec<Said> {
         let labels = self.labels();
         let mut found = Vec::new();
         for said in NUMBER.captures_iter(text) {
             let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
                 continue;
             };
-            if digit(text, at.end()) {
-                continue;
-            }
-            let label = (labels.get(&number).into_iter().flatten()).find_map(|label| {
-                let start = at.start().checked_sub(label.len())?;
-                (text.get(start..at.start())?.to_uppercase() == *label).then_some((start, label))
+            let known = |label: &&String| {
+                let start = at.start().checked_sub(label.len());
+                let there = start.and_then(|start| text.get(start..at.start()));
+                there.is_some_and(|there| there.to_uppercase() == **label)
+            };
+            let own = |label: &&str| {
+                let before = text[..at.start()].strip_suffix(label);
+                before.is_some_and(|before| !before.ends_with(char::is_alphanumeric))
+            };
+            let known = labels.get(&number).into_iter().flatten().find(known);
+            let label = known.cloned().or_else(|| {
+                let mut tokens = crate::Category::ALL.iter().map(|category| category.token());
+                tokens.find(own).map(str::to_owned)
             });
-            if let Some((start, label)) = label {
-                found.push((start..at.end(), one(label, number, false)));
+            if let Some(label) = label {
+                found.push(Said {
+                    range: at.start() - label.len()..at.end(),
+                    label,
+                    number,
+                    is_loose: false,
+                });
             }
         }
-        for (at, category, number) in loose(text) {
-            if !digit(text, at.end) {
-                found.push((at, one(category.token(), number, true)));
-            }
-        }
+        found.extend(
+            loose(text)
+                .into_iter()
+                .map(|(range, category, number)| Said {
+                    range,
+                    label: category.token().to_owned(),
+                    number,
+                    is_loose: true,
+                }),
+        );
+        found.retain(|said| !digit(text, said.range.end));
         found
     }
 
@@ -221,28 +256,12 @@ impl Project<'_> {
     /// meant.
     pub fn unread(&self, reply: &Reply) -> Vec<Range<usize>> {
         let ReplyState { text, names } = &reply.state;
-        let sent = self.labels();
-        let own = crate::Category::ALL.map(|category| category.token().to_owned());
         // They are in order, and no two overlap.
         let is_read = |range: &Range<usize>| {
             let last = names.partition_point(|(read, _)| read.start < range.end);
             let last = last.checked_sub(1).map(|last| &names[last].0);
             last.is_some_and(|read| overlap(read, range))
         };
-        let mut found = Vec::new();
-        for said in NUMBER.captures_iter(text) {
-            let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
-                continue;
-            };
-            let mut labels = sent.get(&number).into_iter().flatten().chain(&own);
-            let start = labels.find_map(|label| {
-                let before = text[..at.start()].strip_suffix(&label[..])?;
-                (!before.ends_with(char::is_alphanumeric)).then_some(before.len())
-            });
-            if let Some(start) = start.filter(|_| !digit(text, at.end())) {
-                found.push(start..at.end());
-            }
-        }
         // A loose one that was sent, and that no sent text says itself.
         let sent = || self.copies.iter().flat_map(|copy| &copy.aliases);
         let stood: HashSet<_> = (sent().filter(|sent| !sent.stood.is_empty()))
@@ -251,13 +270,13 @@ impl Project<'_> {
         let own: HashSet<_> = (sent().filter(|sent| sent.own_loose))
             .map(|sent| (&sent.label[..], sent.number))
             .collect();
-        for (range, category, number) in loose(text) {
-            let said = (category.token(), number);
-            if stood.contains(&said) && !own.contains(&said) && !digit(text, range.end) {
-                found.push(range);
-            }
-        }
-        found.retain(|range| !is_read(range));
+        let mut found = self.aliases(text);
+        found.retain(|said| {
+            let alias = (&said.label[..], said.number);
+            !is_read(&said.range)
+                && (!said.is_loose || stood.contains(&alias) && !own.contains(&alias))
+        });
+        let mut found: Vec<_> = found.into_iter().map(|said| said.range).collect();
         found.sort_by_key(|range| range.start);
         found
     }

@@ -203,7 +203,7 @@ impl Vault {
         project: String,
         action: impl FnOnce(&mut rules::Project<'_>) -> Result<(), Refused>,
     ) -> Result<(), TableRefusal> {
-        self.store.act_on_names(&Owner::Project(project), action)?;
+        (self.store).act_on_names(&Owner::Project(project), None, action)?;
         Ok(())
     }
 }

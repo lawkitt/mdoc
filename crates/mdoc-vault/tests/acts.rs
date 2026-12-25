@@ -163,7 +163,7 @@ const ACTS: [(&str, Act); 12] = [
         let owner = Owner::Project(ids.lease.clone());
         let number = number_of(vault, &owner, "Anna Fox");
         let act = |project: &mut Rules<'_>| project.rename(number, "TENANT");
-        vault.act_on_names(&owner, act).map(drop)
+        vault.act_on_names(&owner, None, act).map(drop)
     }),
     ("a text out", |vault, ids| {
         (vault.let_out(&ids.brief, Way::Share, |_| None)).map(drop)
@@ -577,7 +577,7 @@ fn lost_copies_are_never_written_over() {
         let owner = Owner::Project(ids.lease.clone());
         let anna = number_of(&vault, &owner, "Anna Fox");
         vault
-            .act_on_names(&owner, |project| project.rename(anna, "TENANT"))
+            .act_on_names(&owner, None, |project| project.rename(anna, "TENANT"))
             .unwrap();
     }
 }
@@ -678,6 +678,42 @@ fn a_forgotten_name_leaves_the_manifest_at_once() {
     written("Forget");
     vault.discard_documents(&[&ids.annex], |_| true).unwrap();
     written("a delete");
+}
+
+#[test]
+fn a_forgotten_name_leaves_a_document_that_does_not_open() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    spoil(
+        &folder.root,
+        &format!("docs/{}/doc.enc", ids.annex),
+        Some(b"spoiled"),
+    );
+    let vault = folder.open();
+    let last = |vault: &Vault| format!("{:?}", vault.unopened_in(&ids.lease));
+    assert!(last(&vault).contains("Boris Lane"));
+    let owner = Owner::Project(ids.lease.clone());
+    let boris = number_of(&vault, &owner, "Boris Lane");
+    vault.forget(&owner, boris).unwrap();
+    assert!(!last(&folder.open()).contains("Boris Lane"));
+}
+
+#[test]
+fn a_text_without_an_alias_leaves_no_copy() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = new_project(&vault, "Lease");
+    let note = add(&vault, Some(&project), "Note", "It rained.");
+    replace(&vault, &note, &[]);
+    vault.let_out(&note, Way::CopyForAi, |_| None).unwrap();
+    // Nothing left that an answer could need.
+    let file = folder.root.join(format!("records/{project}.enc"));
+    assert!(!file.exists());
+    let from = SharedFrom::Document(note);
+    folder
+        .open()
+        .receive_reply(&from, "A".into(), None, "Yes.")
+        .unwrap();
 }
 
 #[test]
@@ -882,7 +918,7 @@ fn copies_that_are_gone_are_missed_wherever_they_were_made() {
             let project = new_project(&vault, "Clips");
             let owner = Owner::Project(project.clone());
             vault
-                .act_on_names(&owner, |project| {
+                .act_on_names(&owner, None, |project| {
                     project.add_name(Category::Person, "Dora Hill")
                 })
                 .unwrap();

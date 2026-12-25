@@ -186,7 +186,9 @@ fn no_label_says_a_known_name() {
     let owner = mdoc_vault::Owner::Project(project.clone());
     let letter = f.ready(Some(&project), "Letter", "Anna Petrova signed.");
     let rename = |label: &str| {
-        let renamed = f.vault.act_on_names(&owner, |names| names.rename(1, label));
+        let renamed = f
+            .vault
+            .act_on_names(&owner, None, |names| names.rename(1, label));
         renamed.is_ok()
     };
     assert!(rename("Smith-Jones"));

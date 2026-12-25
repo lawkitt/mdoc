@@ -17,7 +17,7 @@ pub use reply::OpenReply;
 pub use scan::{Looked, Scanned, ToScan};
 pub use view::{Hint, Is, Mention, Row, Spot, Who};
 
-use mdoc_pii::rules::{self, Proposal, Refused, State, Way};
+use mdoc_pii::rules::{self, Proposal, Refused, State, Way, Whose};
 use mdoc_vault::{
     Acted, Document as Record, Filed, Known, NewProject, Owner, Project, Unsaved, Vault, VaultError,
 };
@@ -424,11 +424,21 @@ impl OpenDocument {
         self.store(vault)?;
         self.catch_up(vault)?;
         let same = |document: &mut Self| {
-            document.look == look.look
-                || document.document.state == look.document.state && {
-                    let asked = asked.unwrap_or_else(|| look.ask());
-                    document.asks() == asked.proposals
-                }
+            if document.look == look.look {
+                return true;
+            }
+            let was = look.known.clone();
+            if document.document.state != look.document.state {
+                return false;
+            }
+            let asked = asked.unwrap_or_else(|| look.ask()).proposals;
+            // The text says no alias of them yet.
+            let mut known = asked.iter().filter_map(|one| match one.whose {
+                Whose::Known(number) => Some(number),
+                Whose::New(_) => None,
+            });
+            known.all(|number| was.names().seen(number) == document.names().seen(number))
+                && document.asks() == asked
         };
         match !self.afresh && same(self) {
             true => Ok(()),
@@ -531,11 +541,24 @@ impl OpenDocument {
         vault: &Vault,
         action: impl FnOnce(&mut rules::Project<'_>) -> Result<T, Refused>,
     ) -> Result<T, Why> {
-        self.current(vault)?;
-        let home = self.home.as_ref().ok_or(Why::NotStored)?;
-        let (answer, known) = vault.act_on_names(&owner(home), action)?;
-        self.learn(known);
-        Ok(answer)
+        let mut action = Some(action);
+        loop {
+            self.current(vault)?;
+            let home = self.home.as_ref().ok_or(Why::NotStored)?;
+            let once = |p: &mut rules::Project<'_>| match action.take() {
+                Some(action) => action(p),
+                None => Err(Refused::Missing),
+            };
+            match vault.act_on_names(&owner(home), Some(&self.known), once) {
+                Ok((answer, known)) => {
+                    self.learn(known);
+                    return Ok(answer);
+                }
+                // As in `act_stored`.
+                Err(VaultError::Changed) if action.is_some() => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
     }
 
     fn edits_since(&self, before: &State) -> Vec<Edit> {
@@ -634,17 +657,15 @@ impl OpenDocument {
         if !moved && (record.content_revision == written.revision || forgot) {
             let forgot = record.content_revision != written.revision;
             if forgot {
-                // Only Forgets were stored since. What it asked about because
-                // of those people stays asked about, which no Undo knows.
-                let project = self.known.project();
-                (self.document).decide(&project, |project, d| project.found(d, &[]));
+                // What it asked about because of those people stays asked
+                // about, which no Undo knows.
                 written.revision = record.content_revision;
                 self.past = undo::Past::default();
                 self.afresh = true;
             }
             let stored = record.open();
             let gone = self.past.forget(&stored.state, known.names());
-            self.afresh |= self.forget_gone(&stored.state, known.names()) || gone;
+            self.afresh |= self.forget_gone(&stored.state, known.names(), forgot) || gone;
             self.learn(known);
             if forgot {
                 self.document.ask_as(&self.known.project(), &stored);

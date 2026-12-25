@@ -250,7 +250,7 @@ impl Vault {
             let way = checked(way.unwrap_or(Way::Label));
             let left = rules.let_out_parts(&mut document, way, &parts);
             let left = left.map(|(texts, copy)| {
-                if noted && !copy.aliases.is_empty() {
+                if noted {
                     copies.push(copy);
                 }
                 texts
@@ -263,10 +263,7 @@ impl Vault {
                 left,
             });
         }
-        let entries = match copies.is_empty() {
-            true => Vec::new(),
-            false => self.copying(known, true, copies)?,
-        };
+        let entries = self.copying(known, true, copies)?;
         self.commit_some(&lock, entries)?;
         Ok(listed)
     }

@@ -382,12 +382,12 @@ impl<'a> Seen<'a> {
             if let Some(category) = self.names.category(number)
                 && !self.open.marks[at].by_hand()
             {
-                let alike = first.entry(words.stem()).or_default();
+                let alike = first.entry(words.letters()).or_default();
                 alike.push((words, category));
             }
         }
         for ((find, _), words) in asked.iter_mut().zip(&words) {
-            let alike = first.entry(words.stem()).or_default();
+            let alike = first.entry(words.letters()).or_default();
             match alike.iter().find(|(one, _)| wordings.one(one, words)) {
                 Some((_, category)) => find.category = *category,
                 None => alike.push((words, find.category)),
@@ -495,7 +495,7 @@ impl Wordings {
         }
         let mut alike: HashMap<String, Vec<usize>> = HashMap::new();
         for (at, (words, _)) in all.iter().enumerate() {
-            alike.entry(words.stem()).or_default().push(at);
+            alike.entry(words.letters()).or_default().push(at);
         }
         let mut twins = Vec::new();
         for alike in alike.values() {

@@ -176,13 +176,10 @@ impl Open {
             let start = state.text.len();
             let words = &self.text[mark.range.clone()];
             let alias = mark.name().map(|number| {
-                let kept = || {
-                    let was = was?;
-                    let place = was.places.iter().find(|p| Some(p.id) == mark.id())?;
-                    Some(was.text[place.range.clone()].to_owned())
-                };
-                let bare = || format!("{}_{number}", Category::Other.token());
-                names.alias(number).or_else(kept).unwrap_or_else(bare)
+                let nothing = State::default();
+                let was = was.unwrap_or(&nothing);
+                let kept = || shown(was, number, mark.id().unwrap_or_default());
+                names.alias(number).unwrap_or_else(kept)
             });
             state.text.push_str(alias.as_deref().unwrap_or(words));
             let range = start..state.text.len();
@@ -272,6 +269,13 @@ impl Open {
             what,
         };
     }
+}
+
+/// The alias of `number`, which has no name, as place `id` of `state` has it.
+pub(super) fn shown(state: &State, number: Number, id: PlaceId) -> String {
+    let place = state.places.iter().find(|place| place.id == id);
+    let there = place.map(|place| state.text[place.range.clone()].to_owned());
+    there.unwrap_or_else(|| format!("{}_{number}", Category::Other.token()))
 }
 
 /// `places` in a text with aliases, each with how long it really is.

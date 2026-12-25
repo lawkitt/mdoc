@@ -262,7 +262,8 @@ impl Access {
         }
         for id in ids_in(&self.root.join("replies"))? {
             if let Some(reply) = self.opened::<Reply>(&id)? {
-                reply.names.iter().for_each(|(_, number)| note(*number));
+                (reply.names.iter().chain(&reply.title_names))
+                    .for_each(|(_, number)| note(*number));
             }
         }
         Ok(rules::Numbers {

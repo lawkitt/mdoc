@@ -439,12 +439,13 @@ impl Words {
         !self.same(other) && (self.case_of(other) || other.case_of(self))
     }
 
-    /// The same for his and her name: what the ending of a case leaves.
-    pub fn stem(&self) -> String {
-        let stem = |word: &Word| word.lower.trim_end_matches(['а', 'я', 'й', 'ь']).to_owned();
-        let mut stems: Vec<String> = self.words.iter().map(stem).collect();
-        stems.sort_unstable();
-        stems.join(" ")
+    /// The first letters of its words: the same wherever [`Self::same`] or
+    /// [`Self::two_own`] may say yes.
+    pub fn letters(&self) -> String {
+        let parts = self.parts(0).into_iter();
+        let mut letters: Vec<char> = parts.filter_map(|part| part.lower.chars().next()).collect();
+        letters.sort_unstable();
+        letters.into_iter().collect()
     }
 
     /// Whether it is `name`, written in the nominative, or a case of it.

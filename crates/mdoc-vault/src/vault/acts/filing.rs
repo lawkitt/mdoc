@@ -61,7 +61,17 @@ impl Vault {
             }
         }
         self.commit_some(&lock, entries)?;
-        self.write_manifest_now()?;
+        let mut state = self.state();
+        // Those that don't open are in the manifest alone.
+        let last = (state.manifest.documents.damaged.values_mut())
+            .filter_map(|unopened| unopened.last.as_mut())
+            .filter(|last| last.is_of(owner));
+        for last in last {
+            (last.known.places).retain(|used| known.names().get(used.number).is_some());
+        }
+        // Until it is written it has the words.
+        self.write_manifest(&mut state)?;
+        drop(state);
         Ok(known)
     }
 
@@ -206,7 +216,9 @@ impl Vault {
     ) -> Result<(Document, Vec<Entry>), VaultError> {
         self.current_replies()?;
         let replies = self.replies_of(&Owner::Document(stored.id.clone()))?;
-        let replies: Vec<rules::Reply> = replies.iter().map(Reply::open).collect();
+        let replies: Vec<rules::Reply> = (replies.iter())
+            .flat_map(|reply| [reply.open(), reply.open_title()])
+            .collect();
         let was = to.file.clone();
         (from.project()).move_document(&mut to.project(), document, &replies);
         (from.documents).retain(|other| other.document != stored.id);

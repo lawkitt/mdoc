@@ -78,7 +78,7 @@ impl Fixture {
         let owner = Owner::Project(project.into());
         for name in people {
             let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, name);
-            self.vault.act_on_names(&owner, add).unwrap();
+            self.vault.act_on_names(&owner, None, add).unwrap();
         }
     }
 
@@ -479,7 +479,7 @@ fn twelve(f: &Fixture) -> String {
     f.add(&project, &TWELVE);
     let owner = Owner::Project(project.clone());
     let rename = |p: &mut rules::Project<'_>| p.rename(3, "Buyer");
-    f.vault.act_on_names(&owner, rename).unwrap();
+    f.vault.act_on_names(&owner, None, rename).unwrap();
     project
 }
 

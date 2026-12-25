@@ -374,10 +374,7 @@ impl Vault {
     /// What the Documents of `owner` say, and what those that don't open now
     /// said when they last did.
     fn summaries(&self, owner: &Owner) -> (Vec<Summary>, Vec<Summary>) {
-        let of = |summary: &&DocumentSummary| match owner {
-            Owner::Project(id) => summary.project.as_ref() == Some(id),
-            Owner::Document(id) => summary.id == *id && summary.project.is_none(),
-        };
+        let of = |summary: &&DocumentSummary| summary.is_of(owner);
         let table = &self.state().manifest.documents;
         let opened = table.ok.values().map(|entry| &entry.summary);
         let unopened = (table.damaged.values()).filter_map(|unopened| unopened.last.as_ref());
@@ -475,14 +472,19 @@ impl Vault {
     }
 
     /// Applies `action` to the names of `owner` alone: a new label, a
-    /// category, Add name, Combine and Separate.
+    /// category, Add name, Combine and Separate. `seen`: what the user saw;
+    /// refused as [`VaultError::Changed`] once the names are others.
     pub fn act_on_names<T>(
         &self,
         owner: &Owner,
+        seen: Option<&Known>,
         action: impl FnOnce(&mut rules::Project<'_>) -> Result<T, Refused>,
     ) -> Result<(T, Known), VaultError> {
         let lock = self.write_lock()?;
         let mut known = self.known_locked(owner)?;
+        if seen.is_some_and(|seen| seen.names() != known.names()) {
+            return Err(VaultError::Changed);
+        }
         let before = known.file.clone();
         let answer = action(&mut known.project()).map_err(refused)?;
         self.access.keep_given(known.numbers)?;
@@ -665,8 +667,17 @@ impl Vault {
 
     /// The writes of `copies`, one at most of each Document, with it and with
     /// its Project: an answer finds one when the Document is moved away, or
-    /// the other is gone. None where it is there already.
-    fn copy_entries(&self, known: &mut Known, copies: Vec<Copy>) -> Result<Vec<Entry>, VaultError> {
+    /// the other is gone. None where it is there already, or has no alias: no
+    /// answer can be read by it.
+    fn copy_entries(
+        &self,
+        known: &mut Known,
+        mut copies: Vec<Copy>,
+    ) -> Result<Vec<Entry>, VaultError> {
+        copies.retain(|copy| !copy.aliases.is_empty());
+        if copies.is_empty() {
+            return Ok(Vec::new());
+        }
         let by_hand = copies.iter().all(|copy| copy.way == Way::ByHand);
         let mut entries = Vec::new();
         // The user's own copy goes also where it can't be kept.

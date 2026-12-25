@@ -328,7 +328,13 @@ impl OpenDocument {
                 Is::Placed { id, .. } => p.correct(d, *id, range),
                 Is::Kept => {
                     let category = chosen.first.category;
-                    p.point(d, range, category);
+                    // What it leaves out is asked about on its own.
+                    for real in &chosen.real {
+                        p.point(d, d.state.of_real(real), category);
+                    }
+                    if !chosen.real.iter().any(|was| meet(was, &real)) {
+                        p.point(d, range, category);
+                    }
                     let here = |one: &Proposal| {
                         meet(
                             &real,
