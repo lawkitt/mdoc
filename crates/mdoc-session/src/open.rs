@@ -384,7 +384,13 @@ impl OpenDocument {
             }
         };
         self.changed();
-        let step = before != self.document.state;
+        // Where only names changed, such as a label, there is nothing to undo.
+        let mut same = rules::Document {
+            state: before.clone(),
+            ..self.document.clone()
+        };
+        self.known.project().refresh(&mut same);
+        let step = same.state != self.document.state;
         let edits = self.edits_since(&before);
         self.move_asked(&edits);
         if step {

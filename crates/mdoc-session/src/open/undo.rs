@@ -91,8 +91,8 @@ impl OpenDocument {
                 text: text.to_owned(),
                 ..state
             };
-            self.find_again(scans);
             let reached = self.document.state.clone();
+            self.find_again(scans);
             self.known.project().refresh(&mut self.document);
             edits::between(&reached, &self.document.state)
         } else {
