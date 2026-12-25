@@ -230,8 +230,6 @@ mdoc-vault = { path = "../../crates/mdoc-vault", features = ["test-support"] }
 rqrr = { version = "0.11", default-features = false }
 # Locks fixtures for the password card's tests.
 craft-offcrypto = { workspace = true }
-# `exits-suite` lets the exits suite take the AI connector's check out.
-mdoc-connector = { path = "../../crates/mdoc-connector", features = ["exits-suite"] }
 
 # examples/floating_window_spike.rs (Milestone 2 item 4): the spike reaches
 # the GPUI window's HWND and calls the hotkey, tray and capture APIs itself.

@@ -21,9 +21,8 @@ pub(crate) enum Gate {
     ShelfCopy,
     /// The shelf's drag: its text and its `.md` file (`ShelfRows::drag`).
     ShelfDrag,
-    /// The AI connector's reads (Milestone 2): its one
-    /// `Vault::text_for_ai_in` call (`mdoc_connector::Connector::checked`),
-    /// taken out through `mdoc_connector::exits`.
+    /// The AI connector's reads: the Vault's one way out, with its own switch
+    /// (`mdoc_vault::test_support::NoCheck`).
     Connector,
     /// The neutral name the drag's `.md` file leaves under in place of the
     /// title (`ShelfDocument::file_name`, #1208). It checks a name, not
@@ -55,15 +54,14 @@ pub(crate) fn taken_out(gate: Gate) -> bool {
 /// Take `gate`'s check out until the guard drops.
 pub(crate) fn take_out(gate: Gate) -> TakenOut {
     TAKEN_OUT.with(|taken| taken.set(Some(gate)));
-    // The connector's check lives in its own crate, with its own switch.
     TakenOut {
-        _connector: (gate == Gate::Connector).then(mdoc_connector::exits::take_out),
+        _connector: (gate == Gate::Connector).then(mdoc_vault::test_support::NoCheck::new),
     }
 }
 
 /// Puts a taken-out check back when dropped.
 pub(crate) struct TakenOut {
-    _connector: Option<mdoc_connector::exits::TakenOut>,
+    _connector: Option<mdoc_vault::test_support::NoCheck>,
 }
 
 impl Drop for TakenOut {

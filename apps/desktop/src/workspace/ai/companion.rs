@@ -188,16 +188,10 @@ enum Look {
 /// A listed document's state in words.
 fn state(state: mdoc_connector::State) -> (bool, String) {
     use crate::shelf::Readiness as Row;
-    use mdoc_connector::Readiness;
     match state {
         mdoc_connector::State::Ready => (true, crate::i18n::t(text::READY).into()),
-        mdoc_connector::State::NeedsReview(readiness) => {
-            let row = match readiness {
-                Readiness::NamesNotReplaced(n) => Row::NamesNotReplaced(n),
-                Readiness::ChangedSinceReview => Row::ChangedSinceReview,
-                Readiness::Ready | Readiness::NotReviewed => Row::NotReviewed,
-            };
-            (false, text::needs_review(row.label()))
+        mdoc_connector::State::NeedsReview(_) => {
+            (false, text::needs_review(Row::NotReviewed.label()))
         }
     }
 }
@@ -216,7 +210,7 @@ impl Workspace {
         let documents = match (running, &shared) {
             (Some(running), Some(_)) => running
                 .connector
-                .list_documents()
+                .listed()
                 .map(|listed| {
                     (listed.into_iter())
                         .map(|listed| {

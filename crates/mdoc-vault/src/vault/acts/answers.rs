@@ -1,5 +1,5 @@
 //! Answers from an AI, saved, changed, read and made Documents.
-use super::{Known, NamesFile, put};
+use super::{Known, NamesFile, checked, put};
 use crate::{
     ObjectKind, VaultError,
     clock::now,
@@ -13,11 +13,32 @@ use crate::{
         commit::Entry, new_document, not_found,
     },
 };
-use mdoc_pii::rules::{self, Number, Way};
+use mdoc_pii::rules::{self, Number, Refused, Way};
 use std::{collections::BTreeSet, ops::Range};
 
 /// The most characters of a delivery's title kept.
 const TITLE_CHARS: usize = 120;
+
+/// A Document as a list of connected apps shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offered {
+    pub id: String,
+    /// Among those that connected apps may know of, from 1.
+    pub place: usize,
+    pub chars: usize,
+    pub words: usize,
+    /// The parts asked for, or why nothing of it may leave.
+    pub left: Result<Vec<String>, Refused>,
+}
+
+/// What a connected app gets of a Document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Handed {
+    pub texts: Vec<String>,
+    /// Those in `texts`.
+    pub aliases: Vec<String>,
+    pub activity: AiActivity,
+}
 
 impl Vault {
     /// Saves an answer to text shared from `from`. One to a Document in a
@@ -193,25 +214,81 @@ impl Vault {
         Ok((document, entries))
     }
 
-    /// The text of Document `document` of `project` for the connected app
-    /// `app`, whole or the part that `pick` picks of it (`part`: its number),
-    /// with its line in the Project's activity.
-    pub fn hand_to_app(
+    /// The Documents of `project` that connected apps may know of, by their
+    /// ids, the oldest first.
+    pub fn for_apps(&self, project: &str) -> Vec<String> {
+        let mut documents = self.documents_in(Some(project));
+        documents.retain(|document| !document.exclude_from_ai);
+        documents.sort_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id)));
+        documents.into_iter().map(|document| document.id).collect()
+    }
+
+    /// Of each of those that opens, the parts that `pick` picks. `leaves`: the
+    /// way they go; none for one that only the user sees.
+    pub fn list_for_apps(
+        &self,
+        project: &str,
+        leaves: impl Fn(&str) -> Option<Way>,
+        pick: impl Fn(&str) -> Vec<Range<usize>>,
+    ) -> Result<Vec<Offered>, VaultError> {
+        let lock = self.write_lock()?;
+        let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
+        known.has_names()?;
+        let (mut listed, mut copies) = (Vec::new(), Vec::new());
+        for (at, id) in self.for_apps(project).into_iter().enumerate() {
+            let stored: Document = match self.load_record(&id) {
+                Err(VaultError::Damaged { .. }) => continue,
+                stored => stored?,
+            };
+            let mut document = stored.open();
+            let rules = known.project();
+            rules.refresh(&mut document);
+            let parts = pick(&document.state.text);
+            let way = leaves(&id);
+            let noted = way.is_some();
+            let way = checked(way.unwrap_or(Way::Label));
+            let left = rules.let_out_parts(&mut document, way, &parts);
+            let left = left.map(|(texts, copy)| {
+                if noted && !copy.aliases.is_empty() {
+                    copies.push(copy);
+                }
+                texts
+            });
+            listed.push(Offered {
+                id,
+                place: at + 1,
+                chars: document.state.text.chars().count(),
+                words: document.state.text.split_whitespace().count(),
+                left,
+            });
+        }
+        let entries = match copies.is_empty() {
+            true => Vec::new(),
+            false => self.copying(known, true, copies)?,
+        };
+        self.commit_some(&lock, entries)?;
+        Ok(listed)
+    }
+
+    /// Of Document `document` of `project`, the parts that `pick` picks, for
+    /// the connected app `app`, with a line in the Project's activity.
+    /// `part`: the number that the app gave of the part it reads.
+    pub fn hand_to_app<E: From<VaultError>>(
         &self,
         project: &str,
         app: &str,
         document: &str,
         part: Option<usize>,
-        pick: impl FnOnce(&str) -> Option<Range<usize>>,
-    ) -> Result<(String, AiActivity), VaultError> {
+        pick: impl FnOnce(&str) -> Result<Vec<Range<usize>>, E>,
+    ) -> Result<Handed, E> {
         let lock = self.write_lock()?;
         let stored: Document = self.load_record(document)?;
         if stored.project.as_deref() != Some(project) {
-            return Err(not_found::<Document>(document));
+            return Err(not_found::<Document>(document).into());
         }
         let app = app_name(app);
         let way = Way::Connector(app.clone());
-        let (text, mut entries) = self.letting_out(&stored, way, pick)?;
+        let (texts, copy, mut entries) = self.letting_out(&stored, way, pick)?;
         let event = AiEvent::Read {
             document: document.to_owned(),
             part,
@@ -223,7 +300,13 @@ impl Vault {
         };
         entries.push(self.activity_entry(project, &line)?);
         self.commit(&lock, entries)?;
-        Ok((text, line))
+        let replaced = copy.aliases.iter().filter(|sent| !sent.stood.is_empty());
+        let aliases = replaced.map(|sent| format!("{}_{}", sent.label, sent.number));
+        Ok(Handed {
+            texts,
+            aliases: aliases.collect(),
+            activity: line,
+        })
     }
 
     fn activity_entry(&self, project: &str, line: &AiActivity) -> Result<Entry, VaultError> {

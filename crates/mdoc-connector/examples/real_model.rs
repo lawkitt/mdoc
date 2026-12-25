@@ -11,9 +11,10 @@
 //!   delivered. Prints a line per check; fails when one does.
 //!
 //! It never reads the real profile: without a dev profile it stops.
-use mdoc_pii::{Category, names::Names};
 use mdoc_store::{app_paths, os_key, settings};
-use mdoc_vault::{AiEvent, DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
+use mdoc_vault::{
+    AiEvent, DocumentOrigin, NewDocument, NewProject, SourceKind, Vault, test_support::replace_all,
+};
 use serde_json::Value;
 use std::{path::Path, process::ExitCode};
 
@@ -21,10 +22,10 @@ use std::{path::Path, process::ExitCode};
 const PEOPLE: [(&str, &str); 2] = [("PERSON_1", "Anna Petrova"), ("PERSON_2", "Boris Ivanov")];
 
 const LEASE: &str = "# Lease\n\n\
-PERSON_1 rents the flat at 12 Garden Street from PERSON_2 for 900 EUR a month, \
-from 1 March 2026. PERSON_1 pays a deposit of 1,800 EUR. PERSON_2 repairs the \
+Anna Petrova rents the flat at 12 Garden Street from Boris Ivanov for 900 EUR a month, \
+from 1 March 2026. Anna Petrova pays a deposit of 1,800 EUR. Boris Ivanov repairs the \
 heating within 14 days of being told it is broken.\n\n\
-Signed by PERSON_1 and PERSON_2 on 14 February 2026.\n";
+Signed by Anna Petrova and Boris Ivanov on 14 February 2026.\n";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -70,11 +71,6 @@ fn seed() -> Result<bool, String> {
         ..NewProject::default()
     }))
     .map_err(|e| e.to_string())?;
-    let door = (vault.names(&Owner::Project(project.id.clone()))).map_err(|e| e.to_string())?;
-    // Named in order, each takes the alias PEOPLE gives it.
-    for (_, original) in PEOPLE {
-        (door.new_name(Category::Person, &[original], None)).map_err(|e| e.to_string())?;
-    }
     let document = (vault.create_document(NewDocument {
         project: Some(project.id.clone()),
         title: "Lease".into(),
@@ -83,11 +79,9 @@ fn seed() -> Result<bool, String> {
         markdown: LEASE.into(),
     }))
     .map_err(|e| e.to_string())?;
-    (vault.update_document(&document.id, |d| {
-        d.scanned = true;
-        d.set_ready(true);
-    }))
-    .map_err(|e| e.to_string())?;
+    // In the order they stand, each takes the alias PEOPLE gives it.
+    (replace_all(&vault, &document.id, &PEOPLE.map(|(_, original)| original)))
+        .map_err(|e| e.to_string())?;
     println!("{}", project.id);
     Ok(true)
 }
@@ -210,8 +204,9 @@ fn check(transcript: &Path) -> Result<bool, String> {
     report(delivered.is_some(), "the Vault recorded the delivery");
 
     if let Some(reply) = delivered {
-        let received = vault.reply(reply).map_err(|e| e.to_string())?.markdown;
-        let restored = vault.restore_reply(reply).map_err(|e| e.to_string())?.text;
+        let (reply, mut known) = vault.open_reply(reply).map_err(|e| e.to_string())?;
+        let restored = known.project().shown(&reply.open());
+        let received = reply.markdown;
         report(
             answers(&received) && leaks(&received).is_empty(),
             "the reply arrived with both aliases, the rent and no real name",

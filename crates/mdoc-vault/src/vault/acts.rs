@@ -29,6 +29,7 @@ use std::{
 mod answers;
 mod filing;
 
+pub use answers::{Handed, Offered};
 pub use filing::Filed;
 
 /// `names/<owner id>.enc`.
@@ -208,8 +209,16 @@ fn owner_of(document: &Document) -> Owner {
     }
 }
 
-/// The file with every copy of `owner`: a Project's has those of its
-/// Documents too.
+/// As `way`, or, where a test took the check out, as the user's own copy,
+/// which is never refused.
+fn checked(way: Way) -> Way {
+    #[cfg(feature = "test-support")]
+    if crate::test_support::check_is_out() {
+        return Way::ByHand;
+    }
+    way
+}
+
 /// The copies `stored` in the file of `owner` with those of `new`, and the
 /// write that adds those it lacks.
 fn with_copies(
@@ -546,19 +555,22 @@ impl Vault {
     ) -> Result<String, VaultError> {
         let lock = self.write_lock()?;
         let stored: Document = self.load_record(id)?;
-        let (text, entries) = self.letting_out(&stored, way, part)?;
+        let part = |text: &str| Ok::<_, VaultError>(vec![part(text).unwrap_or(0..text.len())]);
+        let (texts, _, entries) = self.letting_out(&stored, way, part)?;
         self.commit_some(&lock, entries)?;
-        Ok(text)
+        Ok(texts.concat())
     }
 
-    fn letting_out(
+    /// The parts of `stored` that `pick` picks, as they leave, what they
+    /// carry, and the writes that note it.
+    fn letting_out<E: From<VaultError>>(
         &self,
         stored: &Document,
         way: Way,
-        part: impl FnOnce(&str) -> Option<Range<usize>>,
-    ) -> Result<(String, Vec<Entry>), VaultError> {
+        pick: impl FnOnce(&str) -> Result<Vec<Range<usize>>, E>,
+    ) -> Result<(Vec<String>, Copy, Vec<Entry>), E> {
         if way != Way::ByHand && stored.exclude_from_ai {
-            return Err(VaultError::ExcludedFromAi);
+            return Err(VaultError::ExcludedFromAi.into());
         }
         let (mut known, named) = match way {
             Way::ByHand => self.known_by_hand(stored)?,
@@ -570,9 +582,11 @@ impl Vault {
         let project = known.project();
         let mut document = stored.open();
         project.refresh(&mut document);
-        let part = part(&document.state.text);
-        let (text, copy) = (project.let_out(&mut document, way, part)).map_err(refused)?;
-        Ok((text, self.copying(known, named, copy)?))
+        let parts = pick(&document.state.text)?;
+        let left = project.let_out_parts(&mut document, checked(way), &parts);
+        let (texts, copy) = left.map_err(refused)?;
+        let entries = self.copying(known, named, vec![copy.clone()])?;
+        Ok((texts, copy, entries))
     }
 
     /// What the owner of `stored` knows, and whether its names are there: the
@@ -593,10 +607,16 @@ impl Vault {
         }
     }
 
-    /// The writes of `copy`; `named`: the names of `known` are the stored ones.
-    fn copying(&self, mut known: Known, named: bool, copy: Copy) -> Result<Vec<Entry>, VaultError> {
+    /// The writes of `copies`; `named`: the names of `known` are the stored
+    /// ones.
+    fn copying(
+        &self,
+        mut known: Known,
+        named: bool,
+        copies: Vec<Copy>,
+    ) -> Result<Vec<Entry>, VaultError> {
         let before = known.file.clone();
-        let mut entries = self.copy_entries(&mut known, copy)?;
+        let mut entries = self.copy_entries(&mut known, copies)?;
         if named {
             entries.extend(self.names_entry(&mut known, &before)?);
         }
@@ -617,7 +637,7 @@ impl Vault {
             }
         }
         let (known, named) = self.known_by_hand(&stored)?;
-        let entries = self.copying(known, named, copy)?;
+        let entries = self.copying(known, named, vec![copy])?;
         self.commit_some(&lock, entries)
     }
 
@@ -637,17 +657,17 @@ impl Vault {
         let before = known.file.clone();
         let (text, copy) = known.project().clipboard(text, roles).map_err(refused)?;
         self.access.keep_given(known.numbers)?;
-        let mut entries = self.copy_entries(&mut known, copy)?;
+        let mut entries = self.copy_entries(&mut known, vec![copy])?;
         entries.extend(self.names_entry(&mut known, &before)?);
         self.commit_some(&lock, entries)?;
         Ok(text)
     }
 
-    /// The writes of `copy`, with its Document and with its Project: an
-    /// answer finds it when the one is moved away, or the other is gone.
-    /// None where it is there already.
-    fn copy_entries(&self, known: &mut Known, copy: Copy) -> Result<Vec<Entry>, VaultError> {
-        let by_hand = copy.way == Way::ByHand;
+    /// The writes of `copies`, one at most of each Document, with it and with
+    /// its Project: an answer finds one when the Document is moved away, or
+    /// the other is gone. None where it is there already.
+    fn copy_entries(&self, known: &mut Known, copies: Vec<Copy>) -> Result<Vec<Entry>, VaultError> {
+        let by_hand = copies.iter().all(|copy| copy.way == Way::ByHand);
         let mut entries = Vec::new();
         // The user's own copy goes also where it can't be kept.
         if known.copies_lost {
@@ -657,13 +677,16 @@ impl Vault {
         } else {
             known.file.copied = true;
             let stored = std::mem::take(&mut known.copies);
-            let (copies, entry) = with_copies(&known.owner, Some(stored), vec![copy.clone()])?;
-            known.copies = copies;
+            let (all, entry) = with_copies(&known.owner, Some(stored), copies.clone())?;
+            known.copies = all;
             entries.extend(entry);
         }
-        if let (Owner::Project(_), Some(id)) = (&known.owner, &copy.document) {
+        for copy in copies {
+            let (Owner::Project(_), Some(id)) = (&known.owner, &copy.document) else {
+                continue;
+            };
             let (new, stored) = match self.access.copies_file(ObjectKind::Records, id) {
-                Err(VaultError::Damaged { .. }) if by_hand => return Ok(entries),
+                Err(VaultError::Damaged { .. }) if by_hand => continue,
                 stored => match stored? {
                     None => (known.copies_of(id), None),
                     stored => (vec![copy.clone()], stored),

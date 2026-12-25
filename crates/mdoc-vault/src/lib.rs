@@ -58,9 +58,9 @@ pub use records::{
 pub use replies::{ReplyChange, Votes};
 pub use vault::{
     ACTIVITY_KEPT, Acted, AiActivity, AiEvent, AiRead, AiText, Delivered, Exit, Exited, Exported,
-    Fault, FaultHook, Filed, Known, ManifestCheck, Move, MoveUndo, Moved, NewDelivery, ORIGINALS,
-    ProjectDocuments, ReadAt, Readiness, ReplyChoice, ReplyHandle, Stage, StagedImport, Unsaved,
-    Vault, WriteStep, WrittenOut,
+    Fault, FaultHook, Filed, Handed, Known, ManifestCheck, Move, MoveUndo, Moved, NewDelivery,
+    ORIGINALS, Offered, ProjectDocuments, ReadAt, Readiness, ReplyChoice, ReplyHandle, Stage,
+    StagedImport, Unsaved, Vault, WriteStep, WrittenOut,
 };
 
 use std::io;

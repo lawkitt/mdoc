@@ -22,25 +22,40 @@ impl Project<'_> {
         way: Way,
         part: Option<Range<usize>>,
     ) -> Result<(String, Copy), Refused> {
-        // `part` is of the text as the user saw it.
-        let part = part.map(|part| {
-            let part = d.state.whole(part);
-            real(&d.state, part.start.into())..real(&d.state, part.end.into())
-        });
+        let part = part.unwrap_or(0..d.state.text.len());
+        let (texts, copy) = self.let_out_parts(d, way, &[part])?;
+        Ok((texts.concat(), copy))
+    }
+
+    /// [`Self::let_out`] of several `parts`, each as a text of its own, with
+    /// one record of them all.
+    pub fn let_out_parts(
+        &self,
+        d: &mut Document,
+        way: Way,
+        parts: &[Range<usize>],
+    ) -> Result<(Vec<String>, Copy), Refused> {
+        // They are of the text as the user saw it.
+        let parts: Vec<_> = (parts.iter())
+            .map(|part| d.state.whole(part.clone()))
+            .map(|part| real(&d.state, part.start.into())..real(&d.state, part.end.into()))
+            .collect();
         self.refresh(d);
         if way != Way::ByHand {
             self.ready(d)?;
         }
-        let range = part.map_or(0..d.state.text.len(), |part| {
-            d.state.shown(&kept(&d.state, &part))
-        });
+        let shown = parts
+            .iter()
+            .map(|part| d.state.shown(&kept(&d.state, part)));
+        let shown: Vec<_> = shown.collect();
         let copy = Copy {
             document: Some(d.id.clone()),
             project: self.id.map(str::to_owned),
             way,
-            aliases: sent(&d.state, &range),
+            aliases: sent(&d.state, &shown),
         };
-        Ok((d.state.text[range].to_owned(), copy))
+        let texts = shown.into_iter().map(|part| d.state.text[part].to_owned());
+        Ok((texts.collect(), copy))
     }
 
     /// Whether `d` may leave by any other way than the user's own copies.
@@ -102,8 +117,8 @@ impl Project<'_> {
     }
 }
 
-/// The aliases in `range` of the text, and its own words that read like one.
-fn sent(state: &State, range: &Range<usize>) -> Vec<Sent> {
+/// The aliases in `parts` of the text, and its own words that read like one.
+fn sent(state: &State, parts: &[Range<usize>]) -> Vec<Sent> {
     fn of<'a>(all: &'a mut Vec<Sent>, label: &str, number: u64) -> &'a mut Sent {
         let label = label.to_uppercase();
         let at = all
@@ -123,42 +138,44 @@ fn sent(state: &State, range: &Range<usize>) -> Vec<Sent> {
         &mut all[at]
     }
     let mut all: Vec<Sent> = Vec::new();
-    let mut ends = Vec::new();
-    for place in state
-        .places
-        .iter()
-        .filter(|p| range.start <= p.range.start && p.range.end <= range.end)
-    {
-        let alias = &state.text[place.range.clone()];
-        if let Some((label, number)) = alias.rsplit_once('_')
-            && let Ok(number) = number.parse()
+    for range in parts {
+        let mut ends = Vec::new();
+        for place in state
+            .places
+            .iter()
+            .filter(|p| range.start <= p.range.start && p.range.end <= range.end)
         {
-            of(&mut all, label, number)
-                .stood
-                .push((place.number, place.id));
-        }
-        ends.push(place.range.end - range.start);
-    }
-    let text = &state.text[range.clone()];
-    // Also "PERSON_1" with a digit typed after it.
-    for said in SAYS.captures_iter(text) {
-        let (Some(all_of_it), Ok(number)) = (said.get(0), said[2].parse()) else {
-            continue;
-        };
-        if !ends.contains(&all_of_it.end()) {
-            let word = said[1].to_uppercase();
-            let token = (Category::ALL.iter().map(|c| c.token())).find(|t| word.ends_with(t));
-            if let Some(token) = token {
-                of(&mut all, token, number).own = true;
+            let alias = &state.text[place.range.clone()];
+            if let Some((label, number)) = alias.rsplit_once('_')
+                && let Ok(number) = number.parse()
+            {
+                of(&mut all, label, number)
+                    .stood
+                    .push((place.number, place.id));
             }
-            if token != Some(&word[..]) {
-                of(&mut all, "", number).own = true;
+            ends.push(place.range.end - range.start);
+        }
+        let text = &state.text[range.clone()];
+        // Also "PERSON_1" with a digit typed after it.
+        for said in SAYS.captures_iter(text) {
+            let (Some(all_of_it), Ok(number)) = (said.get(0), said[2].parse()) else {
+                continue;
+            };
+            if !ends.contains(&all_of_it.end()) {
+                let word = said[1].to_uppercase();
+                let token = (Category::ALL.iter().map(|c| c.token())).find(|t| word.ends_with(t));
+                if let Some(token) = token {
+                    of(&mut all, token, number).own = true;
+                }
+                if token != Some(&word[..]) {
+                    of(&mut all, "", number).own = true;
+                }
             }
         }
-    }
-    for (at, category, number) in loose(text) {
-        if !ends.contains(&at.end) {
-            of(&mut all, category.token(), number).own_loose = true;
+        for (at, category, number) in loose(text) {
+            if !ends.contains(&at.end) {
+                of(&mut all, category.token(), number).own_loose = true;
+            }
         }
     }
     all

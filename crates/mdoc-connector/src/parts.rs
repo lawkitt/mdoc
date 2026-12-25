@@ -6,8 +6,8 @@
 //! The text is cut into sections at its ATX headings (outside fenced code),
 //! and consecutive sections are packed into parts of at most [`PART_MAX`]
 //! characters. A section longer than that is cut at blank lines, then at
-//! line ends, then at a space or a character that splits no alias
-//! (`label::place`). The parts, joined, give the text back.
+//! line ends, then where no alias is cut ([`label::place`]). The parts,
+//! joined, give the text back.
 use crate::label;
 use std::ops::Range;
 
@@ -17,9 +17,6 @@ pub const LONG: usize = 60_000;
 pub const PART_MAX: usize = 60_000;
 /// The most headings an outline lists, across its parts.
 pub const MAX_OUTLINE_HEADINGS: usize = 500;
-/// The most headings a part's read lists beside its text, so a part of
-/// short headings stays within a host's limit for one result.
-pub const MAX_PART_HEADINGS: usize = 100;
 
 /// A heading of the text: its level (1-6) and its text, markers trimmed,
 /// at most 80 characters.
@@ -40,15 +37,22 @@ pub struct PartInfo {
 }
 
 /// A part of the text.
-pub(crate) struct Part<'a> {
-    pub(crate) text: &'a str,
+pub(crate) struct Part {
+    pub(crate) range: Range<usize>,
     pub(crate) chars: usize,
-    pub(crate) headings: Vec<Heading>,
+    pub(crate) headings: Vec<Line>,
+}
+
+/// A heading where it stands in the text: at most [`label::MAX_CHARS`]
+/// characters, its markers aside.
+pub(crate) struct Line {
+    pub(crate) level: u8,
+    pub(crate) range: Range<usize>,
 }
 
 /// The ATX headings of `text` outside fenced code, with the byte offset
 /// where each line starts.
-pub(crate) fn headings(text: &str) -> impl Iterator<Item = (usize, Heading)> + '_ {
+pub(crate) fn headings(text: &str) -> impl Iterator<Item = (usize, Line)> + '_ {
     let mut fence: Option<(u8, usize)> = None;
     lines(text).filter_map(move |(at, line)| {
         let line = line.trim_end_matches(['\n', '\r']);
@@ -67,7 +71,9 @@ pub(crate) fn headings(text: &str) -> impl Iterator<Item = (usize, Heading)> + '
             (None, None) => {}
         }
         let level = mdoc_markdown::lines::heading_level(line)?;
-        let text = line[level as usize..].trim();
+        let rest = &line[level as usize..];
+        let from = at + line.len() - rest.trim_start().len();
+        let text = rest.trim();
         // A closing sequence: `#`s after a space, or a line of `#`s alone.
         let stripped = text.trim_end_matches('#');
         let text = if stripped.is_empty() || stripped.ends_with(' ') {
@@ -75,13 +81,8 @@ pub(crate) fn headings(text: &str) -> impl Iterator<Item = (usize, Heading)> + '
         } else {
             text
         };
-        Some((
-            at,
-            Heading {
-                level,
-                text: label::cut(text, label::MAX_CHARS),
-            },
-        ))
+        let range = from..from + label::cut(text).len();
+        Some((at, Line { level, range }))
     })
 }
 
@@ -112,52 +113,34 @@ fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 /// `text` in parts of at most [`PART_MAX`] characters, cut at headings
 /// where they allow.
-pub(crate) fn parts(text: &str) -> Vec<Part<'_>> {
-    let mut parts: Vec<(Range<usize>, usize, Vec<Heading>)> = Vec::new();
+pub(crate) fn parts(text: &str) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
     for (section, heading) in sections(text) {
         let mut heading = heading;
         for piece in pieces(text, section) {
             let chars = text[piece.clone()].chars().count();
-            let headings: Vec<Heading> = heading.take().into_iter().collect();
+            let headings = heading.take().into_iter();
             match parts.last_mut() {
                 // Pieces are consecutive, so the part grows in place.
-                Some((range, total, held)) if *total + chars <= PART_MAX => {
-                    range.end = piece.end;
-                    *total += chars;
-                    held.extend(headings);
+                Some(part) if part.chars + chars <= PART_MAX => {
+                    part.range.end = piece.end;
+                    part.chars += chars;
+                    part.headings.extend(headings);
                 }
-                _ => parts.push((piece, chars, headings)),
+                _ => parts.push(Part {
+                    range: piece,
+                    chars,
+                    headings: headings.collect(),
+                }),
             }
         }
     }
-    (parts.into_iter())
-        .map(|(range, chars, headings)| Part {
-            text: &text[range],
-            chars,
-            headings,
-        })
-        .collect()
-}
-
-/// The outline of `parts`: at most [`MAX_OUTLINE_HEADINGS`] headings in all.
-pub(crate) fn outline(parts: &[Part<'_>]) -> Vec<PartInfo> {
-    let mut left = MAX_OUTLINE_HEADINGS;
-    (parts.iter().enumerate())
-        .map(|(index, part)| {
-            let headings: Vec<Heading> = part.headings.iter().take(left).cloned().collect();
-            left -= headings.len();
-            PartInfo {
-                part: index + 1,
-                chars: part.chars,
-                headings,
-            }
-        })
-        .collect()
+    parts
 }
 
 /// `text` cut before each heading: each section with its heading, the
 /// first without one when the text does not start with a heading.
-fn sections(text: &str) -> Vec<(Range<usize>, Option<Heading>)> {
+fn sections(text: &str) -> Vec<(Range<usize>, Option<Line>)> {
     let mut sections = Vec::new();
     let mut start = 0;
     let mut heading = None;
@@ -176,7 +159,7 @@ fn sections(text: &str) -> Vec<(Range<usize>, Option<Heading>)> {
 
 /// The section `range` of `text` in pieces of at most [`PART_MAX`]
 /// characters: cut at the last blank line that fits, else the last line
-/// end, else at a space or a character that splits no alias.
+/// end, else at a [`label::place`].
 fn pieces(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
     let mut pieces = Vec::new();
     let mut start = range.start;
@@ -190,13 +173,8 @@ fn pieces(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
         let cut = (window.rfind("\n\n").map(|at| at + 2))
             .or_else(|| window.rfind('\n').map(|at| at + 1))
             .unwrap_or_else(|| label::place(rest, PART_MAX));
-        // Short words joined by hyphens, a part long: before the last
-        // hyphen, where no generated alias is cut into another.
-        let cut = if cut > 0 {
-            cut
-        } else {
-            (window.rfind('-').filter(|&at| at > 0)).unwrap_or(limit)
-        };
+        // One word as long as a part, which is no alias.
+        let cut = if cut > 0 { cut } else { limit };
         pieces.push(start..start + cut);
         start += cut;
     }
@@ -206,14 +184,11 @@ fn pieces(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
 mod tests {
     use super::*;
 
-    fn joined(parts: &[Part<'_>]) -> String {
-        parts.iter().map(|part| part.text).collect()
-    }
-
     #[test]
     fn a_text_with_no_line_end_is_cut_at_a_character() {
         let text = "é".repeat(PART_MAX * 2 + 5);
-        let parts = parts(&text);
-        assert_eq!(joined(&parts), text);
+        let parts = parts(&text).into_iter();
+        let joined: String = parts.map(|part| &text[part.range]).collect();
+        assert_eq!(joined, text);
     }
 }

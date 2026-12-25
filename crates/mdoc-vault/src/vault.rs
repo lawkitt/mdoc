@@ -14,7 +14,7 @@ mod replies;
 mod staging;
 
 pub use activity::{ACTIVITY_KEPT, AiActivity, AiEvent};
-pub use acts::{Acted, Filed, Known, Unsaved};
+pub use acts::{Acted, Filed, Handed, Known, Offered, Unsaved};
 pub use deliveries::{Delivered, NewDelivery};
 pub use exits::{Exit, Exited};
 pub use export::{Exported, ORIGINALS};

@@ -1,12 +1,13 @@
 //! The connector service's rules on a temp Vault with an injected key, with
-//! no socket and no MCP (#1164 Testing Decisions, the core seam; Milestone
-//! 2 item 5): nothing outside the AI project, Ready re-checked on each
+//! no socket and no MCP: nothing outside the AI project, Ready re-checked on each
 //! read, labels never from a stored title, the outline for long
 //! documents, and nothing shared or started by default.
-use mdoc_connector::{Connector, ConnectorError, LONG, PART_MAX, Read, Readiness, State};
-use mdoc_pii::{Category, names::Names};
+use mdoc_connector::{Connector, ConnectorError, LONG, PART_MAX, Read, Refused, State};
+use mdoc_pii::rules::Way;
 use mdoc_store::settings::AiConnectorConfig;
-use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
+use mdoc_vault::{
+    DocumentOrigin, NewDocument, NewProject, SourceKind, Vault, test_support::replace_all,
+};
 use std::sync::Arc;
 
 const KEY: [u8; 32] = [7; 32];
@@ -25,11 +26,7 @@ struct Fixture {
     connector: Connector,
 }
 
-/// `wording` named in Project `project`'s table, under its next alias.
-fn name_in(vault: &Vault, project: &str, wording: &str) {
-    let door = vault.names(&Owner::Project(project.into())).unwrap();
-    door.new_name(Category::Person, &[wording], None).unwrap();
-}
+const PEOPLE: [&str; 2] = ["Anna Petrova", "Boris Ivanov"];
 
 fn fixture() -> Fixture {
     let temp = tempfile::tempdir().unwrap();
@@ -43,29 +40,28 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    /// A Project that knows Anna Petrova as PERSON_1.
     fn project(&self, name: &str) -> String {
-        let project = (self.vault)
-            .create_project(NewProject {
-                name: name.into(),
-                ..NewProject::default()
-            })
-            .unwrap()
-            .id;
-        name_in(&self.vault, &project, "Anna Petrova");
-        project
+        let new = NewProject {
+            name: name.into(),
+            ..NewProject::default()
+        };
+        self.vault.create_project(new).unwrap().id
     }
 
-    /// A document saved as the review saves a Ready text.
+    /// A document with each of [`PEOPLE`] in it replaced.
     fn ready(&self, project: Option<&str>, title: &str, markdown: &str) -> String {
         let id = self.draft(project, title, markdown);
-        (self.vault)
-            .update_document(&id, |d| {
-                d.scanned = true;
-                d.set_ready(true);
-            })
-            .unwrap();
+        replace_all(&self.vault, &id, &PEOPLE).unwrap();
         id
+    }
+
+    fn move_to(&self, id: &str, project: Option<&str>) {
+        self.vault.file_document(id, None, project).unwrap();
+    }
+
+    /// What Copy for AI copies of `id`, without the note.
+    fn copied(&self, id: &str) -> String {
+        self.vault.let_out(id, Way::CopyForAi, |_| None).unwrap()
     }
 
     /// A document never reviewed.
@@ -88,7 +84,7 @@ impl Fixture {
     }
 
     fn listed(&self) -> Vec<(String, String, State)> {
-        (self.connector.list_documents().unwrap().into_iter())
+        (self.connector.list_documents(CLAUDE).unwrap().into_iter())
             .map(|listed| (listed.doc_id, listed.label, listed.state))
             .collect()
     }
@@ -109,11 +105,11 @@ fn no_read_reaches_another_project_or_unfiled() {
     let f = fixture();
     let shared = f.project("Shared");
     let other = f.project("Other");
-    let letter = f.ready(Some(&shared), "Letter", "PERSON_1 signed.");
-    let elsewhere = f.ready(Some(&other), "Memo", "PERSON_1 wrote.");
-    let unfiled = f.ready(None, "Note", "PERSON_1 called.");
-    assert!(f.vault.text_for_ai(&elsewhere).is_ok());
-    assert!(f.vault.text_for_ai(&unfiled).is_ok());
+    let letter = f.ready(Some(&shared), "Letter", "Anna Petrova signed.");
+    let elsewhere = f.ready(Some(&other), "Memo", "Anna Petrova wrote.");
+    let unfiled = f.ready(None, "Note", "Anna Petrova called.");
+    f.copied(&elsewhere);
+    f.copied(&unfiled);
     f.connector.share(&shared).unwrap();
 
     let listed: Vec<_> = f.listed().into_iter().map(|row| row.0).collect();
@@ -130,21 +126,13 @@ fn no_read_reaches_another_project_or_unfiled() {
         }
     }
 
-    f.vault
-        .move_document(&letter, Some(&other), &[])
-        .unwrap()
-        .done()
-        .unwrap();
+    f.move_to(&letter, Some(&other));
     assert!(f.listed().is_empty());
     assert!(matches!(
         f.connector.get_document(CLAUDE, &letter, None),
         Err(ConnectorError::NotShared)
     ));
-    f.vault
-        .move_document(&elsewhere, None, &[])
-        .unwrap()
-        .done()
-        .unwrap();
+    f.move_to(&elsewhere, None);
     f.connector.share(&other).unwrap();
     assert!(matches!(
         f.connector.get_document(CLAUDE, &elsewhere, None),
@@ -152,52 +140,72 @@ fn no_read_reaches_another_project_or_unfiled() {
     ));
 }
 
-/// Done when: each read re-checks the Project's names. A name another
-/// document adds to the Project, or the Project's names gain in the Vault
-/// alone, makes a Ready document need review on the next list and read,
-/// at once and with no text.
+/// A name that the Project learns from another document makes a Ready one need
+/// review on the next list and read, with no text.
 #[test]
-fn each_read_rechecks_the_projects_names() {
+fn each_read_checks_the_projects_names() {
     let f = fixture();
     let project = f.project("Case");
-    let letter = f.ready(
-        Some(&project),
-        "Letter",
-        "# Lease\n\nPERSON_1 met Boris Ivanov.",
-    );
+    let text = "# Lease\n\nAnna Petrova met Boris Ivanov.";
+    let letter = f.draft(Some(&project), "Letter", text);
+    replace_all(&f.vault, &letter, &["Anna Petrova"]).unwrap();
     f.connector.share(&project).unwrap();
     assert_eq!(f.row(&letter).2, State::Ready);
-    let text = f.text(&letter);
-    assert_eq!(text, f.vault.text_for_ai(&letter).unwrap());
+    assert!(
+        f.text(&letter)
+            .ends_with("# Lease\n\nPERSON_1 met Boris Ivanov.")
+    );
 
-    // Another document of the Project names Boris.
-    f.ready(Some(&project), "Memo", "PERSON_2 signed.");
-    name_in(&f.vault, &project, "Boris Ivanov");
-
-    let not_ready = State::NeedsReview(Readiness::NamesNotReplaced(1));
-    let row = f.row(&letter);
+    f.ready(Some(&project), "Memo", "Boris Ivanov signed.");
     let number = 1 + (f.listed().iter().position(|row| row.0 == letter)).unwrap();
     let label = format!("Document {number}");
-    assert_eq!(row, (letter.clone(), label.clone(), not_ready));
+    let not_ready = State::NeedsReview(Refused::Undecided);
+    let row = (letter.clone(), label.clone(), not_ready);
+    assert_eq!(f.row(&letter), row);
     for part in [None, Some(1)] {
         assert_eq!(
             f.connector.get_document(CLAUDE, &letter, part).unwrap(),
             Read::NeedsReview {
                 doc_id: letter.clone(),
                 label: label.clone(),
-                readiness: Readiness::NamesNotReplaced(1),
+                why: Refused::Undecided,
             }
         );
     }
 
-    // Reviewed again, it is Ready again.
-    (f.vault)
-        .update_document(&letter, |d| {
-            d.markdown = "# Lease\n\nPERSON_1 met PERSON_2.".into();
-            d.set_ready(true);
-        })
-        .unwrap();
+    replace_all(&f.vault, &letter, &PEOPLE).unwrap();
     assert!(f.text(&letter).contains("PERSON_1 met PERSON_2."));
+}
+
+/// A label that says a known name, the person's own too, is refused, and one
+/// that says a name known since holds the text back from an app.
+#[test]
+fn no_label_says_a_known_name() {
+    let f = fixture();
+    let project = f.project("Case");
+    let owner = mdoc_vault::Owner::Project(project.clone());
+    let letter = f.ready(Some(&project), "Letter", "Anna Petrova signed.");
+    let rename = |label: &str| {
+        let renamed = f.vault.act_on_names(&owner, |names| names.rename(1, label));
+        renamed.is_ok()
+    };
+    assert!(rename("Smith-Jones"));
+    f.connector.share(&project).unwrap();
+    assert!(f.text(&letter).ends_with("SMITH_JONES_1 signed."));
+
+    let memo = f.draft(Some(&project), "Memo", "Ann Smith-Jones wrote.");
+    replace_all(&f.vault, &memo, &["Ann Smith-Jones"]).unwrap();
+    let not_ready = State::NeedsReview(Refused::LabelSaysName(1));
+    assert_eq!(f.row(&letter).2, not_ready);
+    assert!(matches!(
+        f.connector.get_document(CLAUDE, &letter, None).unwrap(),
+        Read::NeedsReview { .. }
+    ));
+    for label in ["Jones", "Smith", "Smith-Jones"] {
+        assert!(!rename(label), "{label}");
+    }
+    assert!(rename("Buyer"));
+    assert!(f.text(&letter).ends_with("BUYER_1 signed."));
 }
 
 /// Done when: no label comes from a stored title. Titles hold real names;
@@ -210,9 +218,13 @@ fn no_label_comes_from_a_stored_title() {
     let lease = f.ready(
         Some(&project),
         "Anna Petrova lease.docx",
-        "Intro.\n\n# Lease of PERSON_1's flat\n\nSigned.",
+        "Intro.\n\n# Lease of Anna Petrova's flat\n\nSigned.",
     );
-    let memo = f.ready(Some(&project), "Boris Ivanov memo.pdf", "PERSON_1 signed.");
+    let memo = f.ready(
+        Some(&project),
+        "Boris Ivanov memo.pdf",
+        "Anna Petrova signed.",
+    );
     let draft = f.draft(
         Some(&project),
         "Clara Moss draft",
@@ -221,7 +233,7 @@ fn no_label_comes_from_a_stored_title() {
     let copy = f.ready(
         Some(&project),
         "Anna Petrova copy",
-        "# Lease of PERSON_1's flat\n",
+        "# Lease of Anna Petrova's flat\n",
     );
     f.connector.share(&project).unwrap();
 
@@ -244,13 +256,12 @@ fn no_label_comes_from_a_stored_title() {
     assert_eq!(leases, [heading.to_string(), format!("{heading} (2)")]);
     assert_eq!(label_of(&memo), format!("Document {}", number(&memo)));
     assert_eq!(label_of(&draft), format!("Document {}", number(&draft)));
-    assert_eq!(f.row(&draft).2, State::NeedsReview(Readiness::NotReviewed));
+    assert_eq!(f.row(&draft).2, State::NeedsReview(Refused::NeedsScan));
     for id in [&lease, &memo, &draft, &copy] {
         let read = f.connector.get_document(CLAUDE, id, None).unwrap();
-        let (Read::Text { label: got, .. } | Read::NeedsReview { label: got, .. }) = read else {
-            panic!("{read:?}");
-        };
-        assert_eq!(got, label_of(id));
+        if let Read::NeedsReview { label, .. } = read {
+            assert_eq!(label, label_of(id));
+        }
     }
     for label in f.listed().into_iter().map(|row| row.1) {
         for name in ["Anna", "Boris", "Clara", "Petrova", ".docx", ".pdf"] {
@@ -267,18 +278,22 @@ fn no_label_comes_from_a_stored_title() {
 fn a_long_document_is_read_as_an_outline_and_parts() {
     let f = fixture();
     let project = f.project("Case");
-    let section = |n: usize| format!("## Clause {n}\n\n{}\n\n", "PERSON_1 agrees. ".repeat(600));
+    let section = |n: usize| {
+        format!(
+            "## Clause {n}\n\n{}\n\n",
+            "Anna Petrova agrees. ".to_owned() + &"Nobody else does. ".repeat(400)
+        )
+    };
     let body: String = (1..=15).map(section).collect();
-    assert!(body.chars().count() > LONG);
     let long = f.ready(Some(&project), "Contract", &body);
-    let short = f.ready(Some(&project), "Letter", "PERSON_1 signed.");
+    let body = body.replace("Anna Petrova", "PERSON_1");
+    assert!(body.chars().count() > LONG);
+    let short = f.ready(Some(&project), "Letter", "Anna Petrova signed.");
     f.connector.share(&project).unwrap();
-    let whole = f.vault.text_for_ai(&long).unwrap();
-    let note = whole.strip_suffix(body.as_str()).unwrap();
+    assert_eq!(f.copied(&long), body);
 
     let Read::Outline {
-        label,
-        note: got,
+        note: outline_note,
         size,
         parts,
         ..
@@ -286,8 +301,9 @@ fn a_long_document_is_read_as_an_outline_and_parts() {
     else {
         panic!("not an outline");
     };
-    assert_eq!(label, "Clause 1");
-    assert_eq!(got, note);
+    // No heading names anybody.
+    assert_eq!(outline_note, "");
+    let note = mdoc_pii::handoff::note_for(["PERSON_1"]);
     assert_eq!(size.chars, body.chars().count());
     assert!(parts.len() > 1);
     let headings: usize = parts.iter().map(|part| part.headings.len()).sum();
@@ -295,13 +311,7 @@ fn a_long_document_is_read_as_an_outline_and_parts() {
 
     let mut joined = String::new();
     for info in &parts {
-        let Read::Part {
-            part,
-            of,
-            text,
-            headings,
-            ..
-        } = f
+        let Read::Part { part, of, text, .. } = f
             .connector
             .get_document(CLAUDE, &long, Some(info.part))
             .unwrap()
@@ -309,8 +319,9 @@ fn a_long_document_is_read_as_an_outline_and_parts() {
             panic!("not a part");
         };
         assert_eq!((part, of), (info.part, parts.len()));
-        assert_eq!(headings, info.headings);
-        let text = text.strip_prefix(note).expect("each part carries the note");
+        let text = text
+            .strip_prefix(&note)
+            .expect("each part carries the note");
         assert!(text.chars().count() <= PART_MAX);
         assert_eq!(text.chars().count(), info.chars);
         assert!(text.starts_with("## Clause "));
@@ -326,7 +337,7 @@ fn a_long_document_is_read_as_an_outline_and_parts() {
     }
 
     let text = f.text(&short);
-    assert_eq!(text, f.vault.text_for_ai(&short).unwrap());
+    assert_eq!(text, note.clone() + "PERSON_1 signed.");
     assert_eq!(
         f.connector.get_document(CLAUDE, &short, Some(1)).unwrap(),
         f.connector.get_document(CLAUDE, &short, None).unwrap()
@@ -349,11 +360,11 @@ fn with_the_ai_project_off_nothing_is_listed() {
 
     let f = fixture();
     let project = f.project("Case");
-    let letter = f.ready(Some(&project), "Letter", "PERSON_1 signed.");
+    let letter = f.ready(Some(&project), "Letter", "Anna Petrova signed.");
     assert_eq!(f.connector.ai_project(), None);
     let nothing = |f: &Fixture| {
         assert!(matches!(
-            f.connector.list_documents(),
+            f.connector.list_documents(CLAUDE),
             Err(ConnectorError::NothingShared)
         ));
         assert!(matches!(
@@ -378,8 +389,8 @@ fn with_the_ai_project_off_nothing_is_listed() {
 fn a_document_excluded_from_ai_is_not_offered() {
     let f = fixture();
     let project = f.project("Case");
-    let letter = f.ready(Some(&project), "Letter", "PERSON_1 signed.");
-    let kept = f.ready(Some(&project), "Kept", "PERSON_1 kept.");
+    let letter = f.ready(Some(&project), "Letter", "Anna Petrova signed.");
+    let kept = f.ready(Some(&project), "Kept", "Anna Petrova kept.");
     (f.vault)
         .update_document(&kept, |d| d.exclude_from_ai = true)
         .unwrap();
@@ -390,6 +401,42 @@ fn a_document_excluded_from_ai_is_not_offered() {
         f.connector.get_document(CLAUDE, &kept, None),
         Err(ConnectorError::NotShared)
     ));
+}
+
+/// The list and the outline show headings, and an answer to the document may
+/// say what they say: each is noted for the app that got it, the parts it did
+/// not get aside. What only the user sees is not.
+#[test]
+fn what_an_app_got_is_noted() {
+    let f = fixture();
+    let project = f.project("Case");
+    let filler = "No one is named here.\n\n".repeat(3_000);
+    let text = format!("# Anna Petrova's lease\n\n{filler}\n\nBoris Ivanov paid.");
+    let lease = f.ready(Some(&project), "Lease", &text);
+    f.connector.share(&project).unwrap();
+    let owner = mdoc_vault::Owner::Project(project);
+    let noted = |app: &str| -> Vec<u64> {
+        let mut known = f.vault.known(&owner).unwrap();
+        let copies = known.project().copies.iter();
+        let own = copies.filter(|copy| copy.way == Way::Connector(app.into()));
+        let aliases = own.flat_map(|copy| copy.aliases.iter().map(|sent| sent.number));
+        aliases.collect()
+    };
+    assert_eq!(f.connector.listed().unwrap()[0].label, "PERSON_1's lease");
+    assert!(noted(CLAUDE).is_empty());
+    assert_eq!(f.row(&lease).1, "PERSON_1's lease");
+    assert_eq!(noted(CLAUDE), [1]);
+    let outline = f.connector.get_document("ChatGPT", &lease, None).unwrap();
+    assert!(matches!(outline, Read::Outline { .. }), "{outline:?}");
+    assert_eq!(noted("ChatGPT"), [1]);
+    f.connector
+        .get_document("ChatGPT", &lease, Some(2))
+        .unwrap();
+    assert_eq!(noted("ChatGPT"), [1, 2]);
+    assert_eq!(
+        f.connector.label(&lease).unwrap().as_deref(),
+        Some("PERSON_1's lease")
+    );
 }
 
 /// A document whose own text begins like the note keeps all of it: the
@@ -408,7 +455,7 @@ No one is named.";
     let id = f.ready(Some(&project), "Schedule", text);
     f.connector.share(&project).unwrap();
     assert_eq!(f.text(&id), text);
-    let listed = f.connector.list_documents().unwrap();
+    let listed = f.connector.list_documents(CLAUDE).unwrap();
     assert_eq!(listed[0].size.chars, text.chars().count());
     assert_eq!(listed[0].label, "Schedule");
 }

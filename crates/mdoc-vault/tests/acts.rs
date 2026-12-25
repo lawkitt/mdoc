@@ -169,7 +169,11 @@ const ACTS: [(&str, Act); 12] = [
         (vault.let_out(&ids.brief, Way::Share, |_| None)).map(drop)
     }),
     ("a text to an app", |vault, ids| {
-        (vault.hand_to_app(&ids.lease, "Clerk", &ids.brief, None, |_| None)).map(drop)
+        (vault.hand_to_app(&ids.lease, "Clerk", &ids.brief, None, |text| {
+            let whole = 0..text.len();
+            Ok::<_, VaultError>(vec![whole])
+        }))
+        .map(drop)
     }),
     ("Forget", |vault, ids| {
         let owner = Owner::Project(ids.lease.clone());

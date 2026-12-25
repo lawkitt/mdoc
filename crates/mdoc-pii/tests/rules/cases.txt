@@ -497,7 +497,7 @@ A: doc Dee Park met Robert Hill. / A: scan Dee Park|Robert Hill / A: all / A: sa
 ## words typed over in an Unfiled letter go along into the Project
 A@0: doc Ann Lee signed. Lee paid. / A: scan Ann Lee / A: all / A: over Ann Lee|The tenant / A: move 1 / B: doc Then Ann paid. / B: refused
 ## a label says no part of a known name
-A: doc Ann Smith-Jones met Pat O'Connor and Eva Müller and Bob Stone. / A: scan Ann Smith-Jones|Pat O'Connor|Eva Müller|Bob Stone / A: all / A: no rename Bob Stone|Smith-Jones / A: no rename Bob Stone|O'Connor / A: no rename Bob Stone|Müller
+A: doc Ann Smith-Jones met Pat O'Connor and Eva Müller and Bob Stone. / A: scan Ann Smith-Jones|Pat O'Connor|Eva Müller|Bob Stone / A: all / A: no rename Bob Stone|Smith-Jones / A: no rename Bob Stone|O'Connor / A: no rename Bob Stone|Müller / A: no rename Ann Smith-Jones|Jones / A: no rename Ann Smith-Jones|Smith / A: no rename Ann Smith-Jones|Smith-Jones / A: no rename Bob Stone|Jones
 ## a name takes no words along that are Not a name
 A: doc Authorized Person Ann Lee signed. / A: leave Authorized Person Ann / A: scan Ann Lee / A: replace Ann Lee / A: = Authorized Person PERSON_1 signed.
 ## a name keeps its words, whoever else has longer ones

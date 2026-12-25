@@ -1044,7 +1044,7 @@ fn hand_out(via: Via, fixture: &mut Fixture<'_>) -> Handed {
             }
         }
         Via::ConnectorList => {
-            let rows = connector(fixture).list_documents().unwrap();
+            let rows = connector(fixture).listed().unwrap();
             let row = rows
                 .into_iter()
                 .find(|row| row.doc_id == fixture.document.as_str());

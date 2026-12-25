@@ -1,10 +1,10 @@
-//! The connector over the pipe (Milestone 2 item 7): one wire request
+//! The connector over the pipe: one wire request
 //! from the `mdoc-mcp` shim, answered through [`Connector`] alone, so
 //! every read and delivery is the service's, checked and recorded as it
 //! is. The answer holds what the service handed out (checked text,
 //! labels, headings, counts, ids) and refusals by code: no error's words,
 //! so a Vault message never reaches an AI app.
-use crate::{Connector, ConnectorError, Delivery, DeliveryKind, Read, Readiness, State};
+use crate::{Connector, ConnectorError, Delivery, DeliveryKind, Read, Refused, State};
 use mdoc_mcp::wire::{
     self, Answer, Call, Done, Heading, Kind, Listed, PartRow, Refusal, Request, Why,
 };
@@ -23,7 +23,7 @@ pub fn answer_line(connector: &Connector, line: &[u8]) -> Vec<u8> {
 pub fn answer(connector: &Connector, request: Request) -> Answer {
     let app = request.app;
     let done = match request.call {
-        Call::ListDocuments => connector.list_documents().map(|rows| Done::Documents {
+        Call::ListDocuments => connector.list_documents(&app).map(|rows| Done::Documents {
             documents: rows
                 .into_iter()
                 .map(|row| Listed {
@@ -33,7 +33,7 @@ pub fn answer(connector: &Connector, request: Request) -> Answer {
                     words: row.size.words,
                     needs_review: match row.state {
                         State::Ready => None,
-                        State::NeedsReview(readiness) => Some(why(readiness)),
+                        State::NeedsReview(why) => Some(why_not(why)),
                     },
                 })
                 .collect(),
@@ -72,33 +72,15 @@ pub fn answer(connector: &Connector, request: Request) -> Answer {
 }
 
 fn read(read: Read) -> Done {
-    let headings = |headings: Vec<crate::Heading>| {
-        (headings.into_iter())
-            .map(|heading| Heading {
-                level: heading.level,
-                text: heading.text,
-            })
-            .collect()
-    };
     match read {
-        Read::Text {
-            doc_id,
-            label,
-            text,
-        } => Done::Text {
-            doc_id,
-            label,
-            text,
-        },
+        Read::Text { doc_id, text } => Done::Text { doc_id, text },
         Read::Outline {
             doc_id,
-            label,
             note,
             size,
             parts,
         } => Done::Outline {
             doc_id,
-            label,
             note,
             chars: size.chars,
             words: size.words,
@@ -106,42 +88,40 @@ fn read(read: Read) -> Done {
                 .map(|part| PartRow {
                     part: part.part,
                     chars: part.chars,
-                    headings: headings(part.headings),
+                    headings: (part.headings.into_iter())
+                        .map(|heading| Heading {
+                            level: heading.level,
+                            text: heading.text,
+                        })
+                        .collect(),
                 })
                 .collect(),
         },
         Read::Part {
             doc_id,
-            label,
             part,
             of,
-            headings: these,
             text,
         } => Done::Part {
             doc_id,
-            label,
             part,
             of,
-            headings: headings(these),
             text,
         },
-        Read::NeedsReview {
+        Read::NeedsReview { doc_id, label, why } => Done::NeedsReview {
             doc_id,
             label,
-            readiness,
-        } => Done::NeedsReview {
-            doc_id,
-            label,
-            why: why(readiness),
+            why: why_not(why),
         },
     }
 }
 
-fn why(readiness: Readiness) -> Why {
-    match readiness {
-        Readiness::ChangedSinceReview => Why::ChangedSinceReview,
-        Readiness::NamesNotReplaced(count) => Why::NamesNotReplaced { count },
-        Readiness::NotReviewed | Readiness::Ready => Why::NotReviewed,
+fn why_not(why: Refused) -> Why {
+    match why {
+        Refused::Undecided | Refused::Kept => Why::NamesNotReplaced,
+        Refused::LabelSaysName(_) => Why::AliasIsAName,
+        Refused::NameLost => Why::NameLost,
+        _ => Why::NotReviewed,
     }
 }
 

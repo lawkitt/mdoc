@@ -174,12 +174,9 @@ impl Workspace {
                 let Some(running) = &self.ai.connector else {
                     return;
                 };
-                // The label the app will see: from the connector's own
-                // list, never a title.
-                let label = match running.connector.list_documents() {
-                    Ok(listed) => (listed.into_iter())
-                        .find(|row| row.doc_id == document)
-                        .map(|row| row.label),
+                // The label the app will see, never a title.
+                let label = match running.connector.label(document) {
+                    Ok(label) => label,
                     Err(error) => {
                         self.notices.post(text::could_not_ask(error));
                         return;
