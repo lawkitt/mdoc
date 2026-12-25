@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// A Project page's names list (#1599): one row per group of names. A row
-/// shows Unused when no document refers to it (Decision 34), its merged
-/// names with Separate (Decision 48), the names apart from it that hold one
-/// of its wordings with Merge (Decisions 25 and 75), Rename, and Forget,
-/// which asks first (Decision 39). The names are the Vault's table's (#1642).
+/// shows Unused when no document refers to it, its merged
+/// names with Separate, the names apart from it that hold one
+/// of its wordings with Merge, Rename, and Forget,
+/// which asks first. The names are the Vault's table's (#1642).
 struct ProjectNamesList: View {
     let names: NamesListModel
     /// The rows matching the search, read once by the page.
@@ -75,7 +75,7 @@ final class NamesListModel {
     func act(on row: NameRow, _ action: ProjectNameRowView.Action) {
         switch action {
         case .merge(let other):
-            act(on: row.id) { try $0.merge(row.name.id, into: other.id, seen: row.names + [other]) }
+            act(on: row.id) { try $0.merge(row.name.id, into: other.other.id, seen: row.names + other.names) }
         case .separate(let member):
             act(on: row.id) { try $0.separate(member.id, seen: row.names) }
         case .changeCategory(let category):
@@ -153,8 +153,8 @@ struct NamesListDialogs: ViewModifier {
     /// the text of a group changes.
     static func forgetDetail(_ row: NameRow) -> String {
         row.members.isEmpty
-            ? String(localized: "mdoc permanently forgets this identity's originals in this Project. In document text, its alias stays.")
-            : String(localized: "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again.")
+            ? String(localized: "mdoc permanently forgets this identity's originals in this Project. In document text, its alias stays. A document outside this Project keeps them and brings them back when you move it here.")
+            : String(localized: "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document outside this Project keeps them and brings them back when you move it here.")
     }
 
     private func present<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
@@ -167,7 +167,7 @@ struct NamesListDialogs: ViewModifier {
 /// the last refusal.
 struct ProjectNameRowView: View {
     enum Action {
-        case merge(NameView)
+        case merge(NameRow.Duplicate)
         case separate(NameView)
         case changeCategory(Category)
     }
@@ -199,7 +199,7 @@ struct ProjectNameRowView: View {
             }
             ForEach(row.duplicates, id: \.other.id) { duplicate in
                 line(sameNameAs(duplicate.other), button: "Merge", id: "project-name-merge") {
-                    act(.merge(duplicate.other))
+                    act(.merge(duplicate))
                 }
             }
             if let refusal {
@@ -222,8 +222,7 @@ struct ProjectNameRowView: View {
         .accessibilityIdentifier("project-name-row")
     }
 
-    /// "Same name as PERSON_7", with its category when that differs
-    /// (Decision 75).
+    /// "Same name as PERSON_7", with its category when that differs.
     private func sameNameAs(_ other: NameView) -> String {
         other.category == row.name.category
             ? String(localized: "Same name as \(other.alias)")

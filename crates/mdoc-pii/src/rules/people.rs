@@ -186,7 +186,8 @@ impl Project<'_> {
         let said: Vec<&Words> = said.iter().filter(|words| !short(words)).collect();
         let hers = |held: &Held| {
             let text = Text::of(&held.words, &[]);
-            said.iter().any(|words| !text.occurrences(words).is_empty())
+            said.iter()
+                .any(|words| !text.occurrences(words, person).is_empty())
         };
         for name in self.names.0.values_mut() {
             (name.words).retain(|held| held.from != Source::Copies || !hers(held));

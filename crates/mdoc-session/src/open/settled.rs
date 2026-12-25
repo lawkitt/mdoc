@@ -128,17 +128,6 @@ impl Settled {
         self.stands(project.names, &now);
     }
 
-    /// The user corrected a name: what scans found beside it on its own is
-    /// asked about, as after a Redo. Whether that is something new.
-    pub fn recall(&mut self, project: &Project<'_>) -> bool {
-        let before = self.document.state.finds.len();
-        let now = paragraphs(&self.document);
-        let found = self.known_in(&now, |seen| &seen.found);
-        self.settle(project, &now, &found);
-        self.stands(project.names, &now);
-        self.document.state.finds.len() != before
-    }
-
     /// Undo and Redo: scans may have found more since.
     pub fn travel(&mut self, project: &Project<'_>, state: State) {
         let stood = Standing::of(&self.document.state, project.names).names;

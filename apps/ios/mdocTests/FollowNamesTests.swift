@@ -72,7 +72,7 @@ final class FollowNamesTests: XCTestCase {
         session.endTyping()
         open.model.refresh()
         let typed = try XCTUnwrap(open.model.snapshot.undoStep)
-        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT", seen: [])
+        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT", seen: open.views([open.id("PERSON_1")]))
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not followed yet")
         open.app.takeInChanges()
         let followed = open.model.snapshot
@@ -178,7 +178,7 @@ final class FollowNamesTests: XCTestCase {
         let open = try open()
         open.model.enterEditMode()
         XCTAssertTrue(open.model.isEditing)
-        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT", seen: [])
+        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT", seen: open.views([open.id("PERSON_1")]))
         open.app.takeInChanges()
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not while editing")
         open.model.doneEditing()

@@ -197,7 +197,7 @@ impl Project<'_> {
             find.corrected = false;
         }
         // It is what the user says wherever these words are asked about.
-        let words = Words::of(&open.text[at.clone()]);
+        let words = Words::named(&open.text[at.clone()], Some(category));
         for find in &mut open.finds {
             if words.same(&Words::of(&open.text[find.range.clone()])) {
                 find.category = category;
@@ -338,14 +338,13 @@ impl Project<'_> {
             };
             let was = open.text[mark.range.clone()].to_owned();
             let was = vec![Rejected::Of(number, was)];
-            open.finds
-                .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
+            drop_corrected(open, &mark.range, &range);
             range = (open.take_alias(vec![range]).pop()).ok_or(Refused::Missing)??;
             meet(open, project.names, &mut range);
             if let Some(category) = project.names.category(number) {
                 cut_off(open, &mark.range, &range, category);
             }
-            let words = Words::of(&open.text[range.clone()]);
+            let words = Words::named(&open.text[range.clone()], project.names.category(number));
             let what = What::Name {
                 number,
                 by_hand,
@@ -392,7 +391,7 @@ impl Project<'_> {
             return Err(Refused::Missing);
         }
         decide_anew(&mut open, &range);
-        (open.finds).retain(|f| !(was.start <= f.range.start && f.range.end <= was.end));
+        drop_corrected(&mut open, &was, &range);
         cut_off(&mut open, &was, &range, proposal.category);
         // Other words that were corrected are cut, too.
         let (cut, kept): (Vec<_>, Vec<_>) =
@@ -735,8 +734,17 @@ fn cut_off(open: &mut Open, was: &Range<usize>, range: &Range<usize>, category: 
         text.cut_off(was, &over)
     };
     for name in names {
-        open.add_find(name, category);
+        if !open.finds.iter().any(|find| find.range == name) {
+            open.add_find(name, category);
+        }
     }
+}
+
+/// The name at `was` is at `range` now: what was found of it goes. Another
+/// find that `was` covered and `range` doesn't is asked about again.
+fn drop_corrected(open: &mut Open, was: &Range<usize>, range: &Range<usize>) {
+    let inside = |at: &Range<usize>| was.start <= at.start && at.end <= was.end;
+    (open.finds).retain(|f| !(inside(&f.range) && (f.range == *was || overlap(&f.range, range))));
 }
 
 /// One decision over a place.
@@ -766,7 +774,8 @@ fn put(
     open.sort();
 }
 
-/// A find is what is still to decide.
+/// A find is what is still to decide, or part of a longer replaced name: the
+/// user may yet say that the name ends before it.
 fn decided(open: &mut Open) {
     if open.finds.is_empty() {
         return;
@@ -779,10 +788,12 @@ fn decided(open: &mut Open) {
         .collect();
     let left: Vec<Span> = {
         let text = Text::of(&open.text, &open.cuts());
-        open.finds
-            .iter()
-            .filter(|f| !text.covered(&f.range, &over))
-            .cloned()
+        (open.finds.iter())
+            .filter_map(|find| match text.covered(&find.range, &over) {
+                false => Some(find.clone()),
+                true => (open.is_part(&find.range))
+                    .then(|| Span::new(find.range.clone(), find.category)),
+            })
             .collect()
     };
     open.finds = left;

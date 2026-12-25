@@ -235,6 +235,12 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             app.scan(letter, true);
             adopt(world, app, letter)?;
             let held = world.letters.get_mut(letter).expect("a letter");
+            // Somebody forgotten's alias is no name, wherever it is copied to.
+            let state = &held.d.state;
+            let mut gone = state.places.iter().filter(|place| place.words.is_none());
+            if gone.any(|place| state.text[place.range.clone()] == words) {
+                return Ok(Both::Did(Ok(()), Ok(())));
+            }
             // The app may take no such find: "*Maya* Hart".
             held.found.push(words.clone());
             if world.bare(letter).is_some() {

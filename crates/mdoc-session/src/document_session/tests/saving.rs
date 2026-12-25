@@ -61,9 +61,8 @@ fn a_save_moves_no_text_under_the_keyboard() {
     let id = session.save_into_vault().unwrap().id;
     type_at_end(&session, " Ok");
     let name = identity(&session.snapshot().unwrap(), "Ann Lee");
-    let renamed = phone
-        .vault
-        .rename_name(project, name, "CUSTOMER".into(), vec![]);
+    let seen = phone.vault.project_names(project.clone()).unwrap();
+    let renamed = (phone.vault).rename_name(project, name, "CUSTOMER".into(), seen);
     renamed.unwrap();
     let shown = "PERSON_1 met Bob Hart and Cy Moss. Ok";
     session.save_pending_into_vault().unwrap();
@@ -172,6 +171,42 @@ fn an_open_document_follows_the_others() {
     session.save_pending_into_vault().unwrap();
     assert_eq!(phone.stored(&id).title, "Named");
     assert!(phone.stored(&id).markdown.ends_with(" Ok."));
+}
+
+/// A list that shows two names apart, which another window made one, changes
+/// neither: the user asked about one of them.
+#[test]
+fn a_list_from_before_a_merge_changes_nobody() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Lease".into()).unwrap().id;
+    let session = phone.scanned(LETTER, &["Ann Lee", "Bob Hart", "Cy Moss"], Some(&project));
+    for name in ["Ann Lee", "Bob Hart", "Cy Moss"] {
+        replace(&session, name);
+    }
+    session.save_into_vault().unwrap();
+    let names = || phone.vault.project_names(project.clone()).unwrap();
+    let shown = names();
+    let [ann, bob, cy] = &shown[..] else {
+        panic!("{shown:?}");
+    };
+    let at = || project.clone();
+    let (vault, both) = (&phone.vault, vec![ann.clone(), bob.clone()]);
+    let merged = vault.merge_name(at(), bob.id.clone(), ann.id.clone(), both);
+    merged.unwrap();
+    let after = names();
+    let seen = || vec![ann.clone()];
+    let renamed = vault.rename_name(at(), ann.id.clone(), "CLIENT".into(), seen());
+    let other = Category::Organization;
+    let category = vault.set_name_category(at(), ann.id.clone(), other, seen());
+    let pair = vec![cy.clone(), ann.clone()];
+    let merged = vault.merge_name(at(), cy.id.clone(), ann.id.clone(), pair);
+    for refused in [renamed, category, merged] {
+        assert!(
+            matches!(refused, Err(crate::TableRefusal::Changed)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(names(), after);
 }
 
 /// Forget reaches the open document, where nothing brings the words back.

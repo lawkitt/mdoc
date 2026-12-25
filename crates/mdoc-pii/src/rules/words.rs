@@ -141,6 +141,28 @@ impl Word {
     }
 }
 
+impl Word {
+    /// Whether it can only be a Russian name's basic form: "Орлов".
+    fn is_basic(&self) -> bool {
+        let declines = || given_forms(&self.lower).len() > 1;
+        matches!(&self.bases[..], [_]) && declines()
+    }
+
+    /// Whether it reads as another case of a Russian name: "Павлову". A woman's
+    /// own name can be a case of a man's: "Марина", but not "Дмитрия".
+    fn is_case(&self) -> bool {
+        let known = |name: &String| !nicknames(name).is_empty();
+        let mut others = self.bases.iter().filter(|base| **base != self.lower);
+        match self.lower.ends_with(['а', 'я']) {
+            true => {
+                woman_by_patronymic(&self.lower) == Some(false)
+                    || !known(&self.lower) && others.any(known)
+            }
+            false => others.next().is_some(),
+        }
+    }
+}
+
 /// Whether `his` surname has the woman's form `her`: "Павлов", "Павлова".
 fn surname_of_both(his: &str, her: &str) -> bool {
     MENS.iter().any(|end| his.ends_with(end)) && her.strip_suffix('а') == Some(his)
@@ -324,6 +346,8 @@ pub(super) struct Words {
     /// As the text has them.
     pub written: String,
     words: Vec<Word>,
+    /// Known to be no person's: "B Plan" is not the firm "Plan B".
+    thing: bool,
 }
 
 impl PartialEq for Words {
@@ -356,6 +380,15 @@ impl Words {
             read,
             written: written.to_owned(),
             words,
+            thing: false,
+        }
+    }
+
+    pub fn named(written: &str, category: Option<Category>) -> Self {
+        let thing = category.is_some_and(|category| category != Category::Person);
+        Self {
+            thing,
+            ..Self::of(written)
         }
     }
 
@@ -392,10 +425,10 @@ impl Words {
 
     /// From which of its words a name may be written: a Russian one has its
     /// surname first or last, and so has any with initials.
-    fn turns(&self) -> Range<usize> {
+    fn turns(&self, person: bool) -> Range<usize> {
         let letter = |word: &Word| word.lower.starts_with(char::is_alphabetic);
         let either = self.russian() || self.fullness().0 == 1 && self.words.iter().all(letter);
-        match (2..=3).contains(&self.len()) && either {
+        match person && (2..=3).contains(&self.len()) && either {
             true => 0..self.len(),
             false => 0..1.min(self.len()),
         }
@@ -455,7 +488,7 @@ impl Words {
     /// its surname first or last.
     pub fn same(&self, other: &Self) -> bool {
         let is = |a: &Self, b: &Self| {
-            let mut turns = b.turns();
+            let mut turns = b.turns(!a.thing && !b.thing);
             turns.any(|turn| a.reads(b, turn) && (a.len() != b.len() || !a.two_own_names(b, turn)))
         };
         is(self, other) || is(other, self)
@@ -581,9 +614,12 @@ impl Words {
             .max()
     }
 
-    /// Whether it stands letter for letter in `full`.
+    /// Whether it stands letter for letter in `full`, which is written in its
+    /// basic form.
     pub fn stands_in(&self, full: &Self) -> bool {
-        (self.words.iter()).all(|word| full.words.iter().any(|w| w.lower == word.lower))
+        // "Артем Орлов" is no case of "Арть", as "Орлов" says.
+        let basic = full.words.iter().any(Word::is_basic) || !full.words.iter().any(Word::is_case);
+        basic && (self.words.iter()).all(|word| full.words.iter().any(|w| w.lower == word.lower))
     }
 
     /// Whether it is a word of `full` in its basic form, or a case of one
@@ -616,6 +652,7 @@ impl Words {
             .map(|i| Self {
                 read: self.words[i].lower.clone(),
                 written: String::new(),
+                thing: self.thing,
                 words: vec![Word {
                     gap: Gap::Apart,
                     ..self.words[i].clone()
@@ -801,7 +838,7 @@ impl<'s> Text<'s> {
     }
 
     /// Where `name` stands, in any case form, in capitals too.
-    pub fn occurrences(&self, name: &Words) -> Vec<Range<usize>> {
+    pub fn occurrences(&self, name: &Words, person: bool) -> Vec<Range<usize>> {
         // "MS" is no "Ms Lee": only the exact check finds it.
         if name.nobody() {
             return Vec::new();
@@ -817,14 +854,12 @@ impl<'s> Text<'s> {
                 self.reading.stands(self.source, part, &read, true)
             })
         };
-        let mut found = occurrences(&self.words, &self.index, name, stands);
-        let split = occurrences(&self.split, &self.split_index, name, stands);
-        for range in split.into_iter().chain(occurrences(
-            &self.hyphens,
-            &self.hyphens_index,
-            name,
-            stands,
-        )) {
+        let turns = name.turns(person);
+        let of = |words, index| occurrences(words, index, name, turns.clone(), stands);
+        let mut found = of(&self.words, &self.index);
+        let split = of(&self.split, &self.split_index);
+        let hyphens = of(&self.hyphens, &self.hyphens_index);
+        for range in split.into_iter().chain(hyphens) {
             let range = self.widened(range);
             if !found.contains(&range) {
                 found.push(range);
@@ -850,6 +885,38 @@ impl<'s> Text<'s> {
     pub fn widened(&self, range: Range<usize>) -> Range<usize> {
         let words: Vec<_> = self.touched(&range).map(|w| w.at.clone()).collect();
         (words.iter()).fold(range, |range, word| hyphened(self.source, word, range))
+    }
+
+    /// `range`, a person's name, without the initials after its surname that
+    /// are the next name's: "Penrow, J. Smith" is two people. Two with no
+    /// comma are the surname's: "Иванов И. И. Иванов показал".
+    pub fn without_next(&self, range: Range<usize>) -> Range<usize> {
+        let touched = self.by_place.touched(&self.words, &range);
+        let long = touched.into_iter().rev().find(|i| self.words[*i].word.long);
+        match long.filter(|i| self.words[*i].at.end < range.end && self.next_has_initials(*i)) {
+            Some(surname) => range.start..self.words[surname].at.end,
+            None => range,
+        }
+    }
+
+    /// Whether the initials right after the word `at` are of the name that
+    /// follows them.
+    fn next_has_initials(&self, at: usize) -> bool {
+        let near = |k: usize| {
+            let word = self.words.get(k)?;
+            (word.part == self.words[at].part && word.word.capital).then_some(&word.word)
+        };
+        let mark = |word: &Word, of: &str| matches!(&word.gap, Gap::Mark(mark) if mark == of);
+        let parted = |word: &Word| word.gap == Gap::Blank || mark(word, ".");
+        let comma = near(at + 1).is_some_and(|word| mark(word, ","));
+        let initials = (at + 1..)
+            .map_while(near)
+            .take_while(|word| !word.long)
+            .enumerate()
+            .take_while(|(k, word)| parted(word) || *k == 0 && comma)
+            .count();
+        let next = near(at + 1 + initials).filter(|word| word.long && parted(word));
+        next.is_some() && (initials == 1 || comma && initials > 0)
     }
 
     /// The words that `range` touches, in the order of the text.
@@ -1003,7 +1070,8 @@ impl<'s> Text<'s> {
             if let Some(first) = ahead.last() {
                 return Some(first.at.start..range.end);
             }
-            let after = (i + 1..).take(2).map_while(|k| {
+            let own = (i + 1..).take(2).filter(|_| !self.next_has_initials(i));
+            let after = own.map_while(|k| {
                 let fits = |w: &&Placed| match k == i + 1 {
                     true => w.word.gap == Gap::Blank,
                     false => parted(w),
@@ -1084,13 +1152,14 @@ fn occurrences(
     words: &[Placed],
     index: &Index,
     name: &Words,
+    turns: Range<usize>,
     stands: impl Fn(&Placed) -> bool,
 ) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = Vec::new();
     // Where it stands as it is written: "J. L." after "J. L. Penrow" is no
     // part of that one turned around.
     let mut first = 0;
-    for turn in name.turns() {
+    for turn in turns {
         let want = name.parts(turn);
         let n = want.len();
         let keys = std::iter::once(&want[0].lower)

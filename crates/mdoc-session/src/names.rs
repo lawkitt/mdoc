@@ -41,7 +41,8 @@ pub fn list(known: &mut Known) -> Vec<Listed> {
     project.names.iter().map(name).collect()
 }
 
-/// `action` on the names of `owner`; `seen`: those it is about.
+/// `action` on the names of `owner`; `seen`: those it is about, each with all
+/// that it was one with.
 pub fn act<T>(
     vault: &Vault,
     owner: &Owner,
@@ -63,16 +64,12 @@ pub fn forget(
 ) -> Result<Project, VaultError> {
     let owner = Owner::Project(project.to_owned());
     let known = as_seen(vault, &owner, seen)?;
-    let group = known.names().group(number);
-    let shown: BTreeSet<_> = seen.iter().map(|one| one.number).collect();
-    if !shown.contains(&number) || shown.len() != group.len() {
-        return Err(VaultError::Changed);
-    }
     vault.forget(&owner, number, Some(&known))?;
     vault.project(project)
 }
 
-/// What `owner` knows now, where each of `seen` is still as it was shown.
+/// What `owner` knows now, where each of `seen` is still as it was shown, and
+/// is one with nobody else.
 fn as_seen(vault: &Vault, owner: &Owner, seen: &[Listed]) -> Result<Known, VaultError> {
     let known = vault.known(owner)?;
     let same = |shown: &Listed| {
@@ -82,7 +79,12 @@ fn as_seen(vault: &Vault, owner: &Owner, seen: &[Listed]) -> Result<Known, Vault
                 && name.into == shown.into
         })
     };
-    match seen.iter().all(same) {
+    let shown: BTreeSet<_> = seen.iter().map(|one| one.number).collect();
+    let whole = |one: &Listed| {
+        let group = known.names().group(one.number);
+        group.iter().all(|number| shown.contains(number))
+    };
+    match !seen.is_empty() && seen.iter().all(|one| same(one) && whole(one)) {
         true => Ok(known),
         false => Err(VaultError::Changed),
     }

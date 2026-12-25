@@ -240,6 +240,13 @@ impl Open {
         }
     }
 
+    /// Whether what is at `at` is part of a longer replaced name.
+    pub fn is_part(&self, at: &Range<usize>) -> bool {
+        let mut names = self.marks.iter().filter(|mark| mark.name().is_some());
+        names
+            .any(|Mark { range, .. }| range.start <= at.start && at.end <= range.end && range != at)
+    }
+
     /// Every edge a decision or a find has.
     pub fn cuts(&self) -> Vec<usize> {
         (self.marks.iter().map(|mark| &mark.range))

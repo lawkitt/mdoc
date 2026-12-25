@@ -59,7 +59,10 @@ impl<'a> Seen<'a> {
             .collect();
         text.roles = &open.roles;
         let words: Vec<_> = (open.marks.iter())
-            .map(|mark| Rc::new(Words::of(&open.text[mark.range.clone()])))
+            .map(|mark| {
+                let category = mark.name().and_then(|number| names.category(number));
+                Rc::new(Words::named(&open.text[mark.range.clone()], category))
+            })
             .collect();
         let teaches = (open.marks.iter().zip(&words))
             .map(|(mark, words)| {
@@ -180,7 +183,10 @@ impl<'a> Seen<'a> {
     fn each_once(&self, found: bool) -> Vec<(Rc<Words>, Category)> {
         let finds = (self.open.finds.iter()).map(|find| {
             (
-                Rc::new(Words::of(&self.open.text[find.range.clone()])),
+                Rc::new(Words::named(
+                    &self.open.text[find.range.clone()],
+                    Some(find.category),
+                )),
                 find.category,
             )
         });
@@ -260,7 +266,8 @@ impl<'a> Seen<'a> {
         });
         let known = with_alone(wordings.clone());
         let forms = known.iter().flat_map(|(words, category)| {
-            let found = self.text.occurrences(words).into_iter();
+            let person = *category == Category::Person;
+            let found = self.text.occurrences(words, person).into_iter();
             found.map(|range| (range, *category, words.len() == 1))
         });
         // A guess never takes a word that the user left as it is.
@@ -270,6 +277,14 @@ impl<'a> Seen<'a> {
         };
         let mut said = HashSet::new();
         for (range, category, lone) in exact.chain(forms) {
+            let (range, lone) = match category {
+                Category::Person => {
+                    let own = self.text.without_next(range.clone());
+                    let cut = own != range && Words::of(&self.open.text[own.clone()]).len() == 1;
+                    (own, lone || cut)
+                }
+                _ => (range, lone),
+            };
             if said.insert((range.start, range.end, category)) {
                 if covered(&range) {
                     continue;
@@ -378,7 +393,10 @@ impl<'a> Seen<'a> {
     /// user replaced, or the first find's.
     fn one_category(&self, asked: &mut [(Span, bool)]) {
         let words: Vec<_> = (asked.iter())
-            .map(|(find, _)| Rc::new(Words::of(&self.open.text[find.range.clone()])))
+            .map(|(find, _)| {
+                let words = &self.open.text[find.range.clone()];
+                Rc::new(Words::named(words, Some(find.category)))
+            })
             .collect();
         let wordings = Wordings::of(&[self], &words);
         let mut first: HashMap<String, Vec<(&Rc<Words>, Category)>> = HashMap::new();
@@ -536,7 +554,10 @@ impl Wordings {
 impl<'a> Asked<'a> {
     pub fn of(seen: &'a Seen<'a>, spans: Vec<Span>) -> Self {
         let words: Vec<_> = (spans.iter())
-            .map(|find| Rc::new(Words::of(&seen.open.text[find.range.clone()])))
+            .map(|find| {
+                let words = &seen.open.text[find.range.clone()];
+                Rc::new(Words::named(words, Some(find.category)))
+            })
             .collect();
         let wordings = Wordings::of(&[seen], &words);
         Self {
@@ -785,7 +806,9 @@ impl<'a> Asked<'a> {
         // "Letter Ann Lee" hints at nobody longer.
         if words.len() == 1 {
             let mut said = HashSet::new();
-            for near in (seen.text.occurrences(words).iter()).filter_map(|r| seen.text.half_of(r)) {
+            for near in
+                (seen.text.occurrences(words, true).iter()).filter_map(|r| seen.text.half_of(r))
+            {
                 let full = Rc::new(Words::of(&seen.open.text[near]));
                 if !said.insert(full.key()) {
                     continue;

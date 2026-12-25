@@ -1,34 +1,32 @@
 import Foundation
 
-// A Project's names as its page's list reads and changes them, in the shape
-// of the names spec's door (docs/specs/names.md, The door): every name by
-// id, with its alias, category, wordings and link, on the Vault's table
-// (`CoreNames`, #1642).
+// A Project's names as its page's list reads and changes them: every name by
+// id, with its alias, category, wordings and link (docs/specs/names.md),
+// in the Vault (`CoreNames`, #1642).
 
-/// One name of a Project's table (the door's `NameView`).
+/// One name of a Project.
 struct NameView: Identifiable, Hashable, Sendable {
     var id: String
     var alias: String
     var category: Category
     /// The wordings it stands for, the one restore puts back first.
     var wordings: [String]
-    /// The name it is linked into, which it shows as (Decision 15).
+    /// The name it is linked into, which it shows as.
     var mergedInto: String?
 }
 
-/// Why the names refused an action: it changed nothing (the door's
-/// `NameError`).
+/// Why the names refused an action: it changed nothing.
 enum NameRefusal: Error, Equatable, Sendable {
     /// An alias is made of Latin letters.
     case noLabel
     /// An alias may not be a word of a known name.
     case knownWord
-    /// Merge across categories: change one first (Decision 48).
+    /// Merge across categories: change one first.
     case otherCategory(Category)
     /// The name changed under the action: merged, forgotten, gone, in
     /// one group already, or its group not the one shown (ADR 0130).
     case changed
-    /// Reading or writing the table failed.
+    /// Reading or writing the names failed.
     case storage(String)
 
     var message: String {
@@ -53,7 +51,7 @@ enum NameRefusal: Error, Equatable, Sendable {
     }
 }
 
-/// A Project's names, through the door. Every action takes the name
+/// A Project's names. Every action takes the name
 /// given, and a refused one throws `NameRefusal` and changes nothing.
 /// `seen`: the names it is about, as the list showed them; one that another
 /// window changed since refuses it with `changed` (ADR 0130).
@@ -61,16 +59,16 @@ protocol ProjectNames: AnyObject {
     /// Every name as stored, in the order they were made; a read that failed
     /// throws `NameRefusal.storage`, and the list says so.
     func names() throws -> [NameView]
-    /// The names a document of the Project refers to (Decision 34).
+    /// The names a document of the Project refers to.
     func namesInUse() throws -> Set<String>
     /// `label`: what stands before the name's number.
     func rename(_ name: String, to label: String, seen: [NameView]) throws
-    /// The name and every name whose links pass through it (Decision 47).
+    /// The name and every name whose links pass through it.
     func setCategory(_ name: String, to category: Category, seen: [NameView]) throws
     func merge(_ name: String, into: String, seen: [NameView]) throws
     func separate(_ name: String, seen: [NameView]) throws
     /// Erases the wordings of the name and of each name whose links pass
-    /// through it (Decision 16): `seen`, all of them.
+    /// through it: `seen`, all of them.
     func forget(_ name: String, seen: [NameView]) throws
 }
 
@@ -78,12 +76,11 @@ protocol ProjectNames: AnyObject {
 struct NameRow: Identifiable, Hashable, Sendable {
     /// The name the group shows as; the row's actions pass it.
     var name: NameView
-    /// The names linked into it, each with its Separate (Decision 48).
+    /// The names linked into it, each with its Separate.
     var members: [NameView]
     /// No document of the Project refers to a name of the group.
     var unused: Bool
-    /// The groups apart from it that hold one of its wordings (Decisions 25
-    /// and 75).
+    /// The groups apart from it that hold one of its wordings.
     var duplicates: [Duplicate]
 
     var id: String { name.id }
@@ -95,8 +92,11 @@ struct NameRow: Identifiable, Hashable, Sendable {
     var wordings: [String] { names.flatMap(\.wordings) }
 
     struct Duplicate: Hashable, Sendable {
-        var other: NameView
+        /// The name the group shows as, then those linked into it.
+        var names: [NameView]
         var wording: String
+
+        var other: NameView { names[0] }
     }
 
     /// The rows of `names`, in the order of the names they show as (desktop's
@@ -145,7 +145,7 @@ struct NameRow: Identifiable, Hashable, Sendable {
                     shared[other] = wording
                 }
             }
-            rows[index].duplicates = shared.keys.sorted().map { Duplicate(other: rows[$0].name, wording: shared[$0]!) }
+            rows[index].duplicates = shared.keys.sorted().map { Duplicate(names: rows[$0].names, wording: shared[$0]!) }
         }
         return rows
     }

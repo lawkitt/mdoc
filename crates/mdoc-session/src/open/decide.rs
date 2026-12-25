@@ -353,9 +353,6 @@ impl OpenDocument {
                 }
             }
         })?;
-        if self.document.recall(&self.known.project()) {
-            self.changed();
-        }
         Ok(done)
     }
 

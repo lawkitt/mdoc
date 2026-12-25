@@ -908,3 +908,29 @@ A: all / A: = PERSON_1 и подруга. PERSON_2 ушла. Передать PE
 ## nor of two sisters with a man beside them
 A: doc Павлова Марина Сергеевна и сестра. Павлова ушла. Передать Павловой Ирине Сергеевне и Павлову Дмитрию Андреевичу. / A: scan Павлова Марина Сергеевна|Павловой Ирине Сергеевне|Павлову Дмитрию Андреевичу
 A: all / A: = PERSON_1 и сестра. PERSON_2 ушла. Передать PERSON_3 и PERSON_4.
+## initials before the next name are that name's, not the known one's
+O: doc J. L. Penrow sat. / O: scan J. L. Penrow / O: all / A: doc Present: L. Penrow, J. Smith and Cy. / A: asks L. Penrow
+C: doc J. Smith sat. / C: scan J. Smith / C: all / B: doc Present: Smith, J. Bennett and Lee. / B: asks Smith
+## so are the Russian ones
+O: doc И. Иванов показал. / O: scan И. Иванов / O: all / A: doc Были: Иванов, И. Сидоров. / A: asks Иванов
+C: doc Иван Иванович Петров ушёл. / C: scan Иван Иванович Петров / C: all / B: doc Тогда Петров И. И. Петров показал. / B: asks Петров И. И.|Петров
+## one letter after a surname, before a capitalized word, is no initial of hers
+A: doc Vera Bennett and Maya Bennett sue. BENNETT V. CARTER is the case. / A: scan Vera Bennett|Maya Bennett / A: all / A: = PERSON_1 and PERSON_2 sue. PERSON_3 V. CARTER is the case.
+O: doc Anna Hart sat. / O: scan Anna Hart / O: all / B: doc We gave Hart A. The rest got B. / B: asks Hart / C: doc For Hart J. Smith signed. / C: asks Hart
+## nor in Russian
+O: doc Марина Павлова ушла. / O: scan Марина Павлова / O: all / A: doc Сдал Павловой М. Сидоров взял. / A: asks Павловой
+## a lone surname in an oblique case fits both, where neither name is in its basic form
+A: doc Выдать Павловой Марине Сергеевне и Павлову Дмитрию Андреевичу. Павлову вызвали повторно. / A: scan Павловой Марине Сергеевне|Павлову Дмитрию Андреевичу / A: all / A: = Выдать PERSON_1 и PERSON_2. PERSON_3 вызвали повторно.
+B: doc Выдать Марине Орловой и Дмитрию Орлову. Орлову вызвали. / B: scan Марине Орловой|Дмитрию Орлову / B: all / B: = Выдать PERSON_4 и PERSON_5. PERSON_6 вызвали.
+## so does a lone first name
+A: doc Выдать Александру Орлову и Александре Беловой. Александру вызвали. / A: scan Александру Орлову|Александре Беловой / A: all / A: = Выдать PERSON_1 и PERSON_2. PERSON_3 вызвали.
+## of two names one of which is in its basic form, too, where the word can be his
+A: doc Дело ведёт Марина Павлова против Дмитрия Павлова. Павлова вызвали. / A: scan Марина Павлова|Дмитрия Павлова / A: all / A: = Дело ведёт PERSON_1 против PERSON_2. PERSON_3 вызвали.
+## a basic form goes to the one written so
+A: doc Тут Артём Орлов и Ирина Орлова. Орлов вышел. / A: scan Артём Орлов|Ирина Орлова / A: all / A: = Тут PERSON_1 и PERSON_2. PERSON_1 вышел.
+## what a scan found is asked about when Fix the words lets go of it
+A: doc Anna Fox adidas paid. / A: scan Anna Fox|adidas=org / A: fix Anna Fox|Anna Fox adidas / A: all / A: reopen / A: fix Anna Fox adidas|Anna Fox / A: asks adidas / A: refused
+B: doc Vera Fox puma paid. / B: scan Vera Fox|puma=org / B: all / B: fix Vera Fox|Vera Fox puma / B: reopen / B: fix Vera Fox puma|Vera Fox / B: asks puma / B: refused
+## only a person's name is written turned round
+O: doc Plan B sat. / O: scan Plan B=org / O: all / A: doc The B Plan sat. / A: asks / A: scan B Plan=org / A: all / A: = The ORG_2 sat.
+O: doc Красный Октябрь платит. / O: scan Красный Октябрь=org / O: all / B: doc Вот Октябрь Красный настал. / B: asks

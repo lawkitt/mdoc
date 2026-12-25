@@ -319,18 +319,31 @@ fn says(label: &str, words: &str, person: bool) -> bool {
         .collect();
     let letters = |w: &str| -> String { w.chars().filter(|c| c.is_alphabetic()).collect() };
     let whole = letters(words).to_uppercase();
+    // "Ms Lee" says "Lee", and so does "Leeова", which is of two scripts.
+    let bare = stems(words).concat().to_uppercase();
+    let latin = |w: &str| {
+        w.split(|c| c > '\u{250}')
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     // "Le.e" is no "Lee".
     let apart = |c: char| !c.is_alphanumeric();
     let mut single = (words.split([' ', '-']))
         .filter(|w| !w.trim_matches(apart).contains('.'))
         .map(letters);
-    label.concat() == whole && whole.chars().count() > 1
-        || person
-            && single.any(|w| {
-                w.chars().count() > 2
-                    && w.starts_with(char::is_uppercase)
-                    && label.contains(&w.to_uppercase())
-            })
+    let says = |w: &str| {
+        w.chars().count() > 2
+            && w.starts_with(char::is_uppercase)
+            && label.contains(&w.to_uppercase())
+    };
+    // What a mark glues to a word makes another word of it.
+    let bare = if words.contains('\u{200e}') {
+        whole.clone()
+    } else {
+        bare
+    };
+    [whole, bare].contains(&label.concat()) && label.concat().chars().count() > 1
+        || person && single.any(|w| says(&w) || latin(&w).iter().any(|w| says(w)))
 }
 
 /// The lowercase stems of a name's words, its title aside: rough, for the
@@ -1413,7 +1426,12 @@ fn fits_one(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), Strin
         let of = |lone: bool| -> BTreeSet<Number> {
             // What a mark glues to a word makes another word of it.
             let own = |p: &&Place| !p.words.iter().any(|w| w.contains('\u{200e}'));
-            let fit = places.iter().filter(own).filter(|p| {
+            // "ann.lee@x.invalid" is nobody "Ann" may be short for.
+            let person = |p: &&Place| {
+                let name = names.get(names.root(p.number));
+                name.is_some_and(|name| name.category == Category::Person)
+            };
+            let fit = places.iter().filter(own).filter(person).filter(|p| {
                 let full = p.words.as_deref().map(stems).unwrap_or_default();
                 let long = full.iter().filter(|w| w.len() > 1).count();
                 full.contains(&words[0]) && if lone { full.len() == 1 } else { long > 1 }
@@ -1485,7 +1503,6 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         let mut found = persons.filter(|w| fuller(w, &p.words) && !form(w));
         let beside = (here.places.iter().filter_map(|q| q.words.as_deref()))
             .chain(asked.iter().map(|q| q.words.as_str()))
-            .chain(here.left.iter().map(|left| &here.text[left.range.clone()]))
             .chain(
                 NAMES
                     .iter()
@@ -1493,11 +1510,12 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
                     .copied()
                     .filter(|w| real.contains(w)),
             );
-        let mut longer = beside.filter(|w| {
-            super::world::category(w) == Category::Person
-                && stems(w).len() > stems(&p.words).len()
-                && may_be(w, &p.words)
-        });
+        // Left as is, it may have been anybody.
+        let left = (here.left.iter()).map(|left| &here.text[left.range.clone()]);
+        let beside = beside.filter(|w| super::world::category(w) == Category::Person);
+        let mut longer = beside
+            .chain(left)
+            .filter(|w| stems(w).len() > stems(&p.words).len() && may_be(w, &p.words));
         // "Петров" alone is no "Анна Петрова".
         let hers = |w: &str| fuller(&p.words, w) && (w.is_ascii() || stems(w).len() > 1);
         if person && longer.next().is_none() && found.next().is_none() && also.all(hers) {
@@ -1534,7 +1552,10 @@ fn sound(world: &mut World, id: &str) -> Result<(), String> {
     let over = |at: Range<usize>| {
         (d.state.places.iter()).any(|p| p.range.start <= at.start && at.end <= p.range.end)
     };
-    if let Some(find) = d.state.finds.iter().find(|find| over(at(find))) {
+    // One that is part of a longer name waits under it.
+    let inside = |find: &&Find| find.range.start.inside > 0 || find.range.end.inside > 0;
+    let mut finds = d.state.finds.iter().filter(|find| !inside(find));
+    if let Some(find) = finds.find(|find| over(at(find))) {
         return Err(format!("{id}: {find:?} was decided in {:?}", d.state));
     }
     // Forget leaves her words in no Undo.
