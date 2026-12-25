@@ -1,10 +1,11 @@
 //! Scanning an edit: once typing pauses, the paragraphs edited since they
 //! were scanned are scanned as a fresh document is (the name finder with
-//! this tab's lists and categories), so a new name becomes a proposal
-//! (`mdoc_pii` `edited`). One scan at a time; an edit cancels it.
+//! this tab's lists and categories), so a new name becomes a proposal. One
+//! scan at a time; an edit cancels it.
 //! Copy for AI starts it at once and waits for it.
 use crate::document::DocumentView;
 use gpui::{Context, Task};
+use mdoc_session::open::ToScan;
 use mdoc_store::settings;
 use std::{
     sync::{
@@ -23,9 +24,9 @@ const PAUSE: Duration = Duration::from_millis(1500);
 pub(crate) struct EditScan {
     pause: Option<Task<()>>,
     cancel: Option<Arc<AtomicBool>>,
-    /// All of the text is owed (`owe_whole_text`): its scan is this tab's
-    /// Find names.
-    whole: bool,
+    /// It was left while somebody typed in it: its first scan follows by
+    /// itself, and is this tab's Find names.
+    owed: bool,
 }
 
 impl EditScan {
@@ -63,10 +64,17 @@ impl DocumentView {
         NEEDS_MODEL.set(true);
     }
 
+    /// Whether what changed in the document waits for a scan by itself. One
+    /// nobody looked through waits for Find names.
+    fn edits_unscanned(&self) -> bool {
+        let open = &self.pii.open;
+        open.needs_scan() && (open.is_looked_through() || self.pii.edit_scan.owed)
+    }
+
     /// Typing went on: scan the edited paragraphs once it pauses.
     pub(super) fn schedule_edit_scan(&mut self, cx: &mut Context<Self>) {
         self.pii.edit_scan.cancel();
-        if !self.pii.review.edits_unscanned() {
+        if !self.edits_unscanned() {
             return;
         }
         self.pii.edit_scan.pause = Some(cx.spawn(async move |this, cx| {
@@ -79,35 +87,23 @@ impl DocumentView {
     }
 
     /// Whether its names were looked for: a scan of all of it ran, or one
-    /// owed since it was left mid-edit is due, whose result decides.
-    /// Reviewed needs it: an applied alias alone, such as a mark by hand,
-    /// is no scan (#1821).
+    /// owed since it was left mid-edit is due, whose result decides. An
+    /// applied alias alone, such as a mark by hand, is no scan (#1821).
     pub(crate) fn names_looked_for(&self) -> bool {
-        self.names_searched() || self.pii.edit_scan.whole
+        self.names_searched() || self.pii.edit_scan.owed
     }
 
     /// Whether a scan of all of it ran, not only came due: what the panel
     /// says, since without a model a due scan never runs.
     pub(super) fn names_searched(&self) -> bool {
-        !self.pii.scans().is_empty() || self.session.document.scanned
+        self.pii.open.is_looked_through()
     }
 
-    /// A Vault document just loaded, its review or names back: saved
-    /// unscanned and not Ready, with a review or aliases (a move clears the
-    /// review), it may have been left mid-edit, so it owes a scan of all of
-    /// it. One never reviewed waits for Find names as before.
-    pub(crate) fn owe_if_left_mid_edit(&mut self, cx: &mut Context<Self>) {
-        let stored = &self.session.document;
-        let reviewed = stored.review.is_some() || !self.pii.review.applied().is_empty();
-        if stored.vault.is_some() && !stored.scanned && !stored.ready && reviewed {
-            self.owe_whole_text(cx);
-        }
-    }
-
-    /// None of the text counts as scanned, and its scan follows the pause.
-    fn owe_whole_text(&mut self, cx: &mut Context<Self>) {
-        self.pii.review.owe_whole_text();
-        self.pii.edit_scan.whole = true;
+    /// A Vault document just loaded: one with names, which was changed after
+    /// its scan, may have been left mid-edit. One never reviewed waits for
+    /// Find names.
+    pub(super) fn owe_if_left_mid_edit(&mut self, cx: &mut Context<Self>) {
+        self.pii.edit_scan.owed = self.pii.open.needs_scan() && self.pii.open.was_scanned();
         self.schedule_edit_scan(cx);
     }
 
@@ -120,20 +116,20 @@ impl DocumentView {
         }
     }
 
-    /// Discovery or a full scan finding names first: an edit scan whose
-    /// pause ended meanwhile starts now.
+    /// What the document asks about was read first: an edit scan whose pause
+    /// ended meanwhile starts now.
     pub(super) fn resume_edit_scan(&mut self, cx: &mut Context<Self>) {
-        if !self.pii.edit_scan.pending() && self.pii.review.edits_unscanned() {
+        if !self.pii.edit_scan.pending() && self.edits_unscanned() {
             self.start_edit_scan(cx);
         }
     }
 
     fn start_edit_scan(&mut self, cx: &mut Context<Self>) {
-        // Discovery and a full scan go first; each resumes this when done.
-        if self.pii.discovery_job.is_some() || self.pii.scanning() {
+        // These go first; the look resumes this when done.
+        if self.pii.looking() || self.pii.scanning() || !self.edits_unscanned() {
             return;
         }
-        let Some(edited) = self.pii.review.edited_text() else {
+        let Some(edited) = self.pii.open.to_scan() else {
             return;
         };
         let Ok(config) = self
@@ -155,19 +151,13 @@ impl DocumentView {
             // No name finder: the edits stay owed, and the document not Ready.
             return;
         }
-        let lists = self.scan_lists(cx);
-        let found_as = (self.pii.edit_scan.whole).then(|| config.clone());
-        let revision = self.editor.read(cx).revision();
         let identity = self.session.generation;
         let cancel = Arc::new(AtomicBool::new(false));
         self.pii.edit_scan.cancel = Some(cancel.clone());
-        let text = edited.text().to_owned();
+        let text = edited.text.clone();
         let task = cx.background_executor().spawn({
             let cancel = cancel.clone();
-            async move {
-                scan(&text, &cancel, &config)
-                    .map(|found| mdoc_detect::lists::apply(&text, found, &lists))
-            }
+            async move { scan(&text, &cancel, &config) }
         });
         cx.spawn(async move |this, cx| {
             let found = task.await;
@@ -182,7 +172,7 @@ impl DocumentView {
                     return;
                 }
                 this.pii.edit_scan.cancel = None;
-                this.take_edit_scan(revision, identity, &edited, found, found_as, cx);
+                this.take_edit_scan(identity, &edited, found, cx);
                 cx.emit(crate::workspace::TabEvent::NamesFound);
             });
         })
@@ -192,17 +182,15 @@ impl DocumentView {
     /// The edit scan's finds, unless the text or document changed since.
     fn take_edit_scan(
         &mut self,
-        revision: u64,
         identity: u64,
-        edited: &mdoc_pii::EditedText,
+        edited: &ToScan,
         found: Result<Vec<mdoc_pii::Detection>, mdoc_detect::DetectError>,
-        found_as: Option<settings::PiiConfig>,
         cx: &mut Context<Self>,
     ) {
-        if revision != self.editor.read(cx).revision() || identity != self.session.generation {
+        if identity != self.session.generation {
             return;
         }
-        let mut found = match found {
+        let found = match found {
             Ok(found) => found,
             // Another document holds the name finder: try again after the
             // pause.
@@ -217,22 +205,8 @@ impl DocumentView {
                 return;
             }
         };
-        let skip = self.scan_skip();
-        found.retain(|d| !skip.contains(&d.category));
-        let source = self.editor.read(cx).text().to_owned();
-        if (self.pii.review)
-            .ingest_edited(&source, edited, found)
-            .is_ok_and(|taken| taken)
-        {
-            if let Some(config) = found_as {
-                // All of its text scanned, as Find names would.
-                self.pii.edit_scan.whole = false;
-                self.pii.scans.push(config);
-            }
-            self.review_changed(cx);
-            self.fade_in_candidates(cx);
-            self.schedule_autosave(cx);
-            cx.notify();
+        if self.take_scan(edited, found, cx) {
+            self.pii.edit_scan.owed = false;
         }
     }
 }

@@ -661,7 +661,6 @@ impl PreviewState {
                 {
                     let item = this.source_copy_item(copy, cx);
                     clipboard::write(cx, item);
-                    cx.emit(crate::workspace::TabEvent::Left(copy.text.clone()));
                 }
                 _ => {}
             }

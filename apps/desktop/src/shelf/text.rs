@@ -1,47 +1,46 @@
 //! The words the shelf shows: its rows' states, ages and counts, the
 //! Clipboard section, the footer, the first-close note and the tray's menu,
 //! each a constant or a function, with their counts and plurals worded here.
-use super::{ClipboardRestore, Readiness, ShelfDocument};
-use crate::i18n::{localized, phrase, t};
+use super::ShelfDocument;
+use crate::{
+    i18n::{localized, phrase, t},
+    review::refusal::Readiness,
+};
 use mdoc_pii::Category;
+use mdoc_session::{open::NotReady, text::RestoredReply};
 use std::{fmt::Display, time::SystemTime};
 
 // ---- A row ------------------------------------------------------------------
 
-impl Readiness {
-    /// The row's state, as the row and VoiceOver read it.
-    pub(crate) fn label(self) -> String {
-        match self {
-            Self::Ready => crate::i18n::translation("Ready").unwrap_or("ready").into(),
-            Self::LeftToReview(n) => {
-                localized("{n} places left to review", &[("n", &n)], || match n {
-                    1 => "1 place left to review".into(),
-                    _ => format!("{n} places left to review"),
-                })
-            }
-            Self::Checking => t("Checking names").into(),
-            Self::ChangedSinceReview => crate::i18n::t("Changed since review").into(),
-            Self::NotReviewed => crate::i18n::t("Not reviewed").into(),
-            Self::NamesNotReplaced(n) => {
-                crate::i18n::localized("{n} names not replaced", &[("n", &n)], || match n {
-                    1 => "1 name not replaced".into(),
-                    _ => format!("{n} names not replaced"),
-                })
-            }
-        }
-    }
-}
-
 impl ShelfDocument {
-    /// The row's state as it and VoiceOver read it: never scanned reads
-    /// apart from a review left unfinished, as its step differs, and one
-    /// moved since it was saved Ready says so (#1292).
+    /// The row's state, as the row and VoiceOver read it.
     pub(crate) fn state(&self) -> String {
-        match self.readiness {
-            Readiness::NotReviewed if !self.scanned => t("Names not looked for yet").into(),
-            Readiness::NotReviewed if self.moved => t("Moved · open it to share").into(),
-            readiness => readiness.label(),
-        }
+        let why = match &self.readiness {
+            Readiness::Ready => {
+                return crate::i18n::translation("Ready").unwrap_or("ready").into();
+            }
+            Readiness::Checking => return t("Checking names").into(),
+            Readiness::Not(why) => why,
+        };
+        t(match why {
+            NotReady::NotScanned => "Names not looked for yet",
+            NotReady::Undecided { proposals: 0, .. } => "Not reviewed",
+            NotReady::Undecided { proposals, .. } => {
+                return localized("{n} places left to review", &[("n", proposals)], || {
+                    match proposals {
+                        1 => "1 place left to review".into(),
+                        n => format!("{n} places left to review"),
+                    }
+                });
+            }
+            NotReady::ChangeInText { .. } => "A known name needs a change in the text",
+            NotReady::Kept { .. } => "A kept name is written out",
+            NotReady::AliasIsAName { .. } => "An alias is also a known name",
+            NotReady::NameLost => "A name can't be read",
+            NotReady::ExcludedFromAi => "This document is excluded from AI.",
+            NotReady::Unreadable { .. } => "A document of its Project can't be read",
+        })
+        .into()
     }
 }
 
@@ -198,16 +197,11 @@ pub(crate) fn names_from(source: impl Display) -> String {
 }
 /// A clipboard action with no text to act on.
 pub(crate) const NO_TEXT: &str = "The clipboard has no text";
-/// What Replace names did: how many names it replaced.
-/// Pseudonymize refused: a known word would stay written out (#1955 Q3).
-pub(crate) fn names_left(left: usize) -> String {
-    match left {
-        1 => "1 name would stay written out · clipboard unchanged".to_string(),
-        n => format!("{n} names would stay written out · clipboard unchanged"),
-    }
-}
+/// Replace names refused: a known word would stay written out (#1955 Q3).
+pub(crate) const NAME_LEFT: &str = "A name would stay visible · clipboard unchanged";
 /// Pseudonymize could not record what it would send.
 pub(crate) const NOT_RECORDED: &str = "Couldn't record the names · clipboard unchanged";
+/// What Replace names did: how many names it replaced.
 pub(crate) fn names_replaced(count: usize) -> String {
     match count {
         0 => t("No known names found").to_string(),
@@ -217,25 +211,17 @@ pub(crate) fn names_replaced(count: usize) -> String {
         n => phrase("{n} names replaced", &[("n", &n)]),
     }
 }
-impl ClipboardRestore {
-    /// "7 names restored · 1 unrecognized".
-    pub(crate) fn summary(&self) -> String {
-        localized(
-            "{restored} names restored · {unknown} unrecognized",
-            &[
-                ("restored", &self.restored),
-                ("unknown", &self.unrecognised),
-            ],
-            || {
-                format!(
-                    "{} {} restored · {} unrecognized",
-                    self.restored,
-                    if self.restored == 1 { "name" } else { "names" },
-                    self.unrecognised
-                )
-            },
-        )
-    }
+/// "7 names restored · 1 unrecognized".
+pub(crate) fn names_restored(reply: &RestoredReply) -> String {
+    let (restored, unknown) = (reply.values, reply.unrecognised);
+    localized(
+        "{restored} names restored · {unknown} unrecognized",
+        &[("restored", &restored), ("unknown", &unknown)],
+        || {
+            let names = if restored == 1 { "name" } else { "names" };
+            format!("{restored} {names} restored · {unknown} unrecognized")
+        },
+    )
 }
 
 // ---- The footer, Restart to update and the tray's menu ----------------------

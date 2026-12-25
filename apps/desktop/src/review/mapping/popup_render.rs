@@ -1,17 +1,20 @@
 //! How the replacement popup draws, anchored at its word: its alias field,
 //! its menus and its scope control.
 use super::{
-    Applying, MappingAction, Scope,
+    Scope,
     panel_rows::Excerpt,
     popup::{self, Step},
 };
-use crate::i18n::{phrase, t};
+use crate::i18n::t;
 use crate::review::text;
 use crate::review::view::{counted, localized};
 use crate::ui::MenuPanel;
 use crate::{
     document::DocumentView,
-    review::{APPLIED_ID, PiiClosePopup, PiiConfirm, Popup},
+    review::{
+        PiiClosePopup, PiiConfirm, Popup,
+        shown::{Kind, Name},
+    },
     ui::style,
 };
 use gpui::{
@@ -19,21 +22,12 @@ use gpui::{
     anchored, deferred, div, prelude::*, px, uniform_list,
 };
 use mdoc_pii::Category;
-use mdoc_session::review::{asked_name, known_person_name, stands};
 use std::{ops::Range, sync::Arc, time::Duration};
 
 /// The name card's padding above its rows and under its decision.
 const CARD_PAD: gpui::Pixels = px(12.);
 /// Between the card's rows.
 const CARD_GAP: gpui::Pixels = px(6.);
-
-fn possible_matches_label(n: usize) -> String {
-    let key = "{n} possible matches";
-    if crate::i18n::translation(key).is_none() {
-        return text::possible_matches(n);
-    }
-    format!("{} · {} →", phrase(key, &[("n", &n)]), t("Review"))
-}
 
 fn replace_label(n: usize) -> String {
     if n == 1 {
@@ -51,156 +45,6 @@ fn secondary(v: crate::ui::Control, theme: crate::ui::style::Theme) -> crate::ui
         .border_1()
         .border_color(theme.pdf_style().border)
 }
-impl DocumentView {
-    /// An uncertain mention's question: whose it is, in its sentence with
-    /// the other full name in bold, and the two answers.
-    fn doubt_choice(
-        &self,
-        doubt: &mdoc_pii::UncertainMention,
-        alias: &str,
-        enabled: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = self.theme.get();
-        let palette = theme.pdf_style();
-        let source = self.editor.read(cx).text();
-        let drawn = self.editor.read(cx).revision();
-        let known = asked_name(&self.pii.review, doubt.identity);
-        let name = doubt.words.clone();
-        let (sentence, bold) = sentence_excerpt(source, &doubt.sentence, &doubt.name, &name);
-        let different = {
-            let doubt = doubt.clone();
-            secondary(
-                self.popup_control("doubt-different", t(text::DIFFERENT_PERSON), enabled, cx),
-                theme,
-            )
-            .tooltip(crate::ui::style::tooltip(
-                localized(
-                    "“{name}” gets an alias of its own",
-                    &[("name", &name)],
-                    || text::gets_own_alias(&name),
-                ),
-                theme,
-            ))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.settle_uncertain(doubt.clone(), false, drawn, window, cx)
-            }))
-        };
-        let same = {
-            let doubt = doubt.clone();
-            secondary(
-                self.popup_control("doubt-same", t(text::SAME_PERSON), enabled, cx),
-                theme,
-            )
-            .tooltip(crate::ui::style::tooltip(
-                match stands(&self.pii.review, source, doubt.identity) {
-                    true => localized(
-                        "“{name}” becomes {alias} too",
-                        &[("name", &name), ("alias", &alias)],
-                        || text::becomes_alias(&name, alias),
-                    ),
-                    // No one is left to join.
-                    false => localized(
-                        "“{name}” gets an alias of its own",
-                        &[("name", &name)],
-                        || text::gets_own_alias(&name),
-                    ),
-                },
-                theme,
-            ))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.settle_uncertain(doubt.clone(), true, drawn, window, cx)
-            }))
-        };
-        div()
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(
-                div()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(localized(
-                        "Is {name} the same person as {known}?",
-                        &[("name", &name), ("known", &known)],
-                        || text::same_person_as(&name, &known),
-                    )),
-            )
-            .child(
-                div()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                    .line_height(px(18.))
-                    .text_color(palette.header_muted)
-                    .child(gpui::StyledText::new(sentence).with_highlights([(
-                        bold,
-                        gpui::HighlightStyle {
-                            font_weight: Some(gpui::FontWeight::SEMIBOLD),
-                            color: Some(palette.header_fg),
-                            ..Default::default()
-                        },
-                    )])),
-            )
-            .child(
-                div()
-                    .mt(px(4.))
-                    .pt(px(12.))
-                    .border_t_1()
-                    .border_color(palette.border)
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(different)
-                    .child(div().flex_1())
-                    .child(same),
-            )
-            .into_any_element()
-    }
-}
-
-/// The sentence around an uncertain mention, cut to about 60 characters
-/// either side of the other full name, and that name's range in it.
-/// `words`: the name without its formatting.
-fn sentence_excerpt(
-    source: &str,
-    sentence: &std::ops::Range<usize>,
-    name: &std::ops::Range<usize>,
-    words: &str,
-) -> (String, std::ops::Range<usize>) {
-    const SIDE: usize = 60;
-    let before = source.get(sentence.start..name.start).unwrap_or_default();
-    let after = source.get(name.end..sentence.end).unwrap_or_default();
-    // Cut at a word, so the excerpt never opens or closes mid-word.
-    let before = if before.chars().count() > SIDE {
-        let tail: String = (before
-            .chars()
-            .rev()
-            .take(SIDE)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev())
-        .collect();
-        let word = (tail.char_indices())
-            .find(|(_, c)| c.is_whitespace())
-            .map_or(0, |(i, c)| i + c.len_utf8());
-        format!("…{}", tail[word..].trim_start())
-    } else {
-        before.to_string()
-    };
-    let after = if after.chars().count() > SIDE {
-        let head: String = after.chars().take(SIDE).collect();
-        let word = head.rfind(char::is_whitespace).unwrap_or(head.len());
-        format!("{}…", head[..word].trim_end())
-    } else {
-        after.to_string()
-    };
-    let start = before.len();
-    (
-        format!("{before}{words}{after}"),
-        start..start + words.len(),
-    )
-}
-
 /// The alias cue: one soft accent glow, `delay` ms after the popup opens.
 fn cue_glow(delta: f32, delay: f32, accent: Hsla) -> Hsla {
     const TOTAL: f32 = 850.;
@@ -292,10 +136,7 @@ impl DocumentView {
                 if hidden.start > at {
                     out.push_str(&visible(at..hidden.start));
                 }
-                // An uncertain surname and its full name share one mask.
-                if span == *range || hidden.end <= range.start || hidden.start >= range.end {
-                    out.push_str(Excerpt::MASK);
-                }
+                out.push_str(Excerpt::MASK);
                 at = hidden.end;
             }
             if at < span.end {
@@ -354,12 +195,9 @@ impl DocumentView {
         let mut word = clean(read(range.clone()));
         if word.trim().is_empty() {
             word = if self.pii.for_ai {
-                self.pii
-                    .review
-                    .applied()
-                    .iter()
-                    .find(|a| a.range == *range)
-                    .map_or_else(|| Excerpt::MASK.to_owned(), |a| a.step.after.to_string())
+                (self.pii.shown.places.iter())
+                    .find(|one| one.range == *range && one.kind == Kind::Replaced)
+                    .map_or_else(|| Excerpt::MASK.to_owned(), |one| one.alias.clone())
             } else {
                 editor.display_text(range.clone())
             };
@@ -445,44 +283,29 @@ impl DocumentView {
         let (alias, category) = self.selected_name()?;
         let range = self.active_replacement_range()?;
         let original = self.active_original()?;
-        let review = &self.pii.review;
         let kept = self.active_is_kept();
-        // A mention that may be this person or the full name it stands in
-        // asks whose it is before anything else (#1880); until then, no
-        // change for the person reaches it.
-        let doubt = self.active_doubt();
-        // A doubt's card is titled with the whole name it asks about.
-        let title = match &doubt {
-            Some(doubt) => doubt.words.clone(),
-            None => original.to_string(),
-        };
-        // A kept mention shows its name read-only; ticking Replace brings
-        // the alias and category controls back.
-        let identity = review.identity(id).filter(|_| !kept && doubt.is_none());
+        // A kept mention shows its name read-only; Review again brings the
+        // alias and category controls back.
+        let identity = self.active_name().filter(|_| !kept);
+        let blocked = self.active_place().and_then(|place| place.blocked);
         let mapping = &self.pii.mapping;
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let enabled = !self.pii.scanning();
-        let applied = annotation & APPLIED_ID != 0;
+        let applied = !kept && !self.active_is_asked();
         // Cancel addition while this mention's addition is the latest step:
         // it backs out the mark and any replacement made with it.
         let cancel = !kept
             && mapping
                 .added_at(self.editor.read(cx).history_id())
                 .is_some_and(|(added, _)| added.original == original);
-        // This person's other doubts, each settled in its own card.
-        let doubts: Vec<_> = (review.uncertain_mentions().into_iter())
-            .filter(|m| m.identity == id && doubt.as_ref() != Some(m))
-            .collect();
         let mentions = self.popup_occurrences(id);
         let index = mentions
             .iter()
             .position(|(a, _)| *a == annotation)
             .unwrap_or(0);
-        // Stepping includes kept places. Renaming acts on live ranges only.
-        let (scoped_candidates, scoped_applied) = self.scoped_mentions();
-        let pending = scoped_candidates.len();
-        let replaced = scoped_applied.len();
+        let pending = self.scoped_count(mapping.scope, Kind::Asked);
+        let replaced = self.scoped_count(mapping.scope, Kind::Replaced);
         let draft = mapping.alias.read(cx).value().trim().to_string();
         let changed = draft != alias;
         let input_focused = mapping.alias.read(cx).focus_handle(cx).is_focused(window);
@@ -502,27 +325,25 @@ impl DocumentView {
         };
         // Contacts and identifiers can belong to a person or organization;
         // the category menu holds that choice. A case number
-        // belongs to the dispute, not to one party.
-        let ownable = identity.is_some_and(|i| {
-            i.owner.is_some()
-                || !matches!(
-                    i.category,
-                    Category::Person
-                        | Category::Organization
-                        | Category::Date
-                        | Category::CaseNumber
-                        | Category::Other
-                )
+        // belongs to the dispute, not to one party. Only names have an owner.
+        let ownable = identity.is_some_and(|name| {
+            name.number().is_some()
+                && (name.belongs.is_some()
+                    || !matches!(
+                        name.category,
+                        Category::Person
+                            | Category::Organization
+                            | Category::Date
+                            | Category::CaseNumber
+                            | Category::Other
+                    ))
         });
         let owner = identity
-            .and_then(|i| i.owner)
-            .and_then(|owner| review.identity(owner))
-            .map(|owner| owner.alias.clone());
+            .and_then(|name| name.belongs)
+            .and_then(|owner| self.pii.open.names().alias(owner));
         // The alias stands for another wording too: say whose, by its
         // fullest wording.
-        let same_as = identity
-            .map(|_| known_person_name(&self.pii.review, id))
-            .filter(|name| *name != original.as_ref() && *name != alias);
+        let same_as = (identity.map(Name::words)).filter(|name| *name != original);
 
         // Geometry, in the editor's own coordinates. The card leaves its
         // name's cell or lines readable where there is room (`card_place`),
@@ -681,7 +502,7 @@ impl DocumentView {
                 }),
             );
         // Its place among this name's places, to step through them.
-        let stepper = (mentions.len() > 1 && doubt.is_none()).then(|| {
+        let stepper = (mentions.len() > 1).then(|| {
             let step = |id: &'static str, sign: &'static str, label, tip: String, step: Step| {
                 self.popup_control(id, sign, true, cx)
                     .size(px(24.))
@@ -794,7 +615,7 @@ impl DocumentView {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(palette.header_fg)
                             // Wrapped, never cut: the wording is what is decided.
-                            .child(title),
+                            .child(original.to_string()),
                     )
                             // Beside the name; under one that needs the width.
                             .children(stepper),
@@ -812,8 +633,7 @@ impl DocumentView {
                             })),
                     ),
             )
-            // A doubt is a question about who this is: no category or state.
-            .when(doubt.is_none(), |v| {
+            .map(|v| {
                 v.child(
                     div()
                         .flex_shrink_0()
@@ -915,12 +735,12 @@ impl DocumentView {
             // Where a decision applies, beside where it is, and above the
             // alias so its menu never hides it. A fresh addition keeps its
             // scope too.
-            .when(mentions.len() > 1 && doubt.is_none(), |v| {
+            .when(mentions.len() > 1, |v| {
                 v.child(self.scope_control(mentions.len(), &alias, enabled, cx))
             })
             // What AI sees: the alias, a button to rename or choose another,
             // and whose name it already stands for; a kept name says so.
-            .when(doubt.is_none(), |v| {
+            .map(|v| {
                 v.child(
                     div()
                         .flex_shrink_0()
@@ -1042,55 +862,30 @@ impl DocumentView {
                         ),
                 )
             })
-            .when_some(
-                doubts
-                    .first()
-                    .filter(|_| doubt.is_none())
-                    .map(|m| m.range.start),
-                |v, at| {
-                    v.child(
-                        div().flex().child(
-                            self.popup_control(
-                                "doubt-elsewhere",
-                                possible_matches_label(doubts.len()),
-                                enabled,
-                                cx,
-                            )
-                            .px_1()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                            .text_color(palette.header_fg)
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.pii.dismiss_popup();
-                                    this.open_card_at(at, window, cx)
-                                },
-                            )),
-                        ),
-                    )
-                },
-            )
-            .when_some(doubt.clone(), |v, doubt| {
-                v.child(self.doubt_choice(&doubt, &alias, enabled, cx))
+            .when_some(blocked, |v, cause| {
+                v.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                        .text_color(style::markdown_style(theme).alert_warning)
+                        .child(text::change_in_text(&original, cause)),
+                )
             });
         // The decision, always in reach.
         let foot = div()
             .flex_shrink_0()
             .px(px(14.))
-            .pb(CARD_PAD - if doubt.is_some() { CARD_GAP } else { px(0.) })
+            .pb(CARD_PAD)
             .flex()
             .flex_col()
             .gap(CARD_GAP)
-            .when(doubt.is_none(), |v| {
+            .map(|v| {
                 v.child({
                     // The decision, one per state (#1432): to decide, Keep or
                     // Replace; replaced, Review again or Keep; kept, Review
                     // again or Replace. Replace, filled, is always on the
                     // right; the places a choice reaches are the radios'.
-                    let kept_here = if kept {
-                        self.scoped_kept(mapping.scope).len()
-                    } else {
-                        0
-                    };
+                    let kept_here = self.scoped_count(mapping.scope, Kind::Kept);
                     // The row never overflows the card: the long primary
                     // shrinks, its label cut short as a last resort.
                     let primary = |id: &'static str, label: String, on: bool| {
@@ -1234,12 +1029,12 @@ impl DocumentView {
                                     v.child(
                                         primary(
                                             "direct-apply",
-                                            replace_label(self.replace_count(pending)),
+                                            replace_label(self.replace_count()),
                                             enabled,
                                         )
                                         .on_click(
                                             cx.listener(|this, _, window, cx| {
-                                                this.replace_in_scope(cx);
+                                                this.apply_scope(cx);
                                                 this.focus_card(window, cx)
                                             }),
                                         ),
@@ -1274,14 +1069,12 @@ impl DocumentView {
                                     )
                                     .on_click(cx.listener(
                                         |this, _, window, cx| {
-                                            this.replace_kept(window, cx);
+                                            this.apply_scope(cx);
                                             this.focus_card(window, cx)
                                         },
                                     )),
                                 )
                             } else if replaced > 0 && pending == 0 {
-                                let undo: std::collections::HashSet<u64> =
-                                    scoped_applied.iter().copied().collect();
                                 v.child(
                                     quiet(self.fixed_control(
                                         "direct-undo",
@@ -1299,7 +1092,9 @@ impl DocumentView {
                                     ))
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| {
-                                            this.undo_replacements(undo.clone(), cx);
+                                            if let Some(choice) = this.selected_choice() {
+                                                this.ask_again(choice, cx);
+                                            }
                                             this.focus_card(window, cx)
                                         },
                                     )),
@@ -1310,12 +1105,12 @@ impl DocumentView {
                                 v.child(keep).child(div().flex_1()).child(
                                     primary(
                                         "direct-apply",
-                                        replace_label(self.replace_count(pending)),
+                                        replace_label(self.replace_count()),
                                         enabled,
                                     )
                                     .on_click(cx.listener(
                                         |this, _, window, cx| {
-                                            this.replace_in_scope(cx);
+                                            this.apply_scope(cx);
                                             this.focus_card(window, cx)
                                         },
                                     )),
@@ -1333,15 +1128,18 @@ impl DocumentView {
                         .child(t(text::HIDDEN_SOURCE_VALUE)),
                 )
             })
-            .when_some(mapping.field_error.clone(), |v, error| {
-                v.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                        .text_color(style::markdown_style(theme).alert_warning)
-                        .child(crate::i18n::message(error)),
-                )
-            });
+            .when_some(
+                mapping.field_error.clone().or(self.pii.error.clone()),
+                |v, error| {
+                    v.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                            .text_color(style::markdown_style(theme).alert_warning)
+                            .child(crate::i18n::message(error)),
+                    )
+                },
+            );
         // The editor records geometry during paint, after this popup is
         // rendered. Reconcile once on the next frame so Apply, resize,
         // stepping and a moved editor (For AI's note, Original beside it,
@@ -1506,7 +1304,7 @@ impl DocumentView {
         self.focus_card(window, cx);
         self.pii
             .mapping
-            .set_scope(if here { Scope::Mention } else { Scope::Entity });
+            .set_scope(if here { Scope::This } else { Scope::All });
         cx.notify();
     }
 
@@ -1539,10 +1337,7 @@ impl DocumentView {
         let id = if self.active_is_kept() {
             SharedString::from("direct-not-a-name")
         } else {
-            let current = self
-                .selected_entity()
-                .and_then(|id| self.pii.review.identity(id))
-                .map_or(Category::ALL[0], |identity| identity.category);
+            let current = (self.selected_name()).map_or(Category::ALL[0], |(_, category)| category);
             SharedString::from(format!("direct-category-{}", current.token()))
         };
         window.focus(&self.pii.popup_control_focus(id, cx), cx);
@@ -1665,7 +1460,7 @@ impl DocumentView {
         &self,
         window: &Window,
         scroll: &gpui::ScrollHandle,
-        identity: Option<&mdoc_pii::Identity>,
+        identity: Option<&Name>,
         owner: Option<Option<String>>,
         enabled: bool,
         cx: &mut Context<Self>,
@@ -1852,7 +1647,7 @@ impl DocumentView {
     #[allow(clippy::too_many_arguments)]
     fn alias_menu(
         &self,
-        identity: &mdoc_pii::Identity,
+        identity: &Name,
         draft: &str,
         changed: bool,
         selected_count: usize,
@@ -1860,7 +1655,6 @@ impl DocumentView {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let new_alias = self.pii.review.next_alias(identity.category);
         let count = targets.len();
         let others = if draft.is_empty() || !changed {
             self.other_category_targets(cx)
@@ -1876,7 +1670,7 @@ impl DocumentView {
             cx,
         )
         // A menu shifted up to fit the window can cover both radios.
-        .when(self.pii.mapping.scope == Scope::Mention, |v| {
+        .when(self.pii.mapping.scope == Scope::This, |v| {
             v.child(self.menu_heading(t(text::ONLY_HERE)))
         })
         .when(changed && !draft.is_empty(), |v| {
@@ -1891,28 +1685,32 @@ impl DocumentView {
                     cx,
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.confirm_alias(false, Applying::Nothing, cx);
+                    this.confirm_alias(cx);
                     window.focus(&this.pii.focus, cx);
                 })),
             )
         })
         .child(
-            self.menu_action_row(
-                "direct-new-alias",
-                t(text::NEW_ALIAS),
-                new_alias,
-                enabled,
-                cx,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
+            self.menu_action_row("direct-new-alias", t(text::NEW_ALIAS), "", enabled, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
         )
+        .when_some(self.joined_here(), |v, joined| {
+            v.child(
+                self.menu_action_row("direct-separate", t("Separate"), "", enabled, cx)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.pii.mapping.close_pickers();
+                        this.separate_name(joined, cx);
+                        window.focus(&this.pii.focus, cx);
+                    })),
+            )
+        })
         // The name it stands for now, ticked, before the others.
         .child(crate::ui::menu_divider(self.theme.get()))
         .child(self.menu_heading(t(text::SAME_AS)))
         .children(self.selected_entity().map(|current| {
             self.menu_row(
                 "direct-current-alias",
-                known_person_name(&self.pii.review, current),
+                identity.words().to_string(),
                 identity.alias.clone(),
                 Some(true),
                 enabled,
@@ -1921,7 +1719,7 @@ impl DocumentView {
             .on_click(cx.listener(move |this, _, window, cx| {
                 // Its own alias back in the field: a search typed there
                 // must not become the alias (#1432 review).
-                if let Some(alias) = this.pii.review.identity(current).map(|i| i.alias.clone()) {
+                if let Some(alias) = this.pii.shown.name(current).map(|name| name.alias.clone()) {
                     this.pii
                         .mapping
                         .alias
@@ -2021,7 +1819,7 @@ impl DocumentView {
     /// The owner picker, opened from the category menu's "Belongs to…".
     fn owner_menu(
         &self,
-        identity: &mdoc_pii::Identity,
+        identity: &Name,
         id: u64,
         enabled: bool,
         cx: &mut Context<Self>,
@@ -2046,12 +1844,12 @@ impl DocumentView {
                 "direct-owner-none",
                 t(text::NOBODY),
                 "",
-                Some(identity.owner.is_none()),
+                Some(identity.belongs.is_none()),
                 enabled,
                 cx,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.change_mapping(MappingAction::Owner(id, None), cx);
+                this.set_owner(id, None, cx);
                 window.focus(&this.pii.focus, cx);
             })),
         )
@@ -2068,11 +1866,8 @@ impl DocumentView {
                                 original,
                                 ..
                             } = owners[index].clone();
-                            let current = this
-                                .pii
-                                .review
-                                .identity(id)
-                                .is_some_and(|i| i.owner == Some(target_id));
+                            let current = (this.pii.shown.name(id))
+                                .is_some_and(|name| name.belongs == Some(target_id));
                             this.menu_row(
                                 SharedString::from(format!("direct-owner-{target_id}")),
                                 alias,
@@ -2084,10 +1879,7 @@ impl DocumentView {
                             .h(px(30.))
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
-                                    this.change_mapping(
-                                        MappingAction::Owner(id, Some(target_id)),
-                                        cx,
-                                    );
+                                    this.set_owner(id, Some(target_id), cx);
                                     window.focus(&this.pii.focus, cx);
                                 },
                             ))
@@ -2133,9 +1925,9 @@ impl DocumentView {
                     .text_color(palette.header_muted)
                     .child(t(text::WHERE_TO_REPLACE)),
             )
-            .children([Scope::Entity, Scope::Mention].into_iter().map(|scope| {
+            .children([Scope::All, Scope::This].into_iter().map(|scope| {
                 let (label, tip) = match scope {
-                    Scope::Mention => (
+                    Scope::This => (
                         t(text::ONLY_HERE).to_string(),
                         t(text::ONLY_THIS_MENTION).to_string(),
                     ),
@@ -2264,25 +2056,4 @@ pub(super) fn snippet_bounds(source: &str, range: &Range<usize>) -> (usize, usiz
             .unwrap_or(range.end);
     }
     (start, end)
-}
-
-#[cfg(test)]
-mod tests {
-    /// A sentence cut where Word put a non-breaking space never splits a
-    /// character (it would panic while drawing the card).
-    #[test]
-    fn an_excerpt_cuts_at_any_space() {
-        let lead = "x".repeat(70);
-        let source =
-            format!("{lead}\u{a0}y said to her husband, Daniel Bennett, that it was fine.");
-        let name = source.find("Daniel Bennett").unwrap();
-        let (excerpt, bold) = super::sentence_excerpt(
-            &source,
-            &(0..source.len()),
-            &(name..name + 14),
-            "Daniel Bennett",
-        );
-        assert_eq!(&excerpt[bold], "Daniel Bennett");
-        assert!(excerpt.starts_with('…'));
-    }
 }

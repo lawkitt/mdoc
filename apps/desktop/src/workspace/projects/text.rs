@@ -171,13 +171,6 @@ pub(crate) fn could_not_create(name: &str, error: impl std::fmt::Display) -> Str
 pub(crate) fn names_not_written(error: impl std::fmt::Display) -> String {
     phrase("Names not changed: {error}", &[("error", &error)])
 }
-/// A Project member whose names couldn't be read: it doesn't open.
-pub(crate) fn names_not_read(error: impl std::fmt::Display) -> String {
-    phrase(
-        "Could not read its Project's names: {error}",
-        &[("error", &error)],
-    )
-}
 /// A taken name, numbered: "Lease 2".
 pub(crate) fn numbered(name: &str, n: usize) -> String {
     format!("{name} {n}")
@@ -355,19 +348,6 @@ pub(crate) const SEPARATE: &str = "Separate";
 pub(crate) const RENAME_NAME: &str = "Rename";
 pub(crate) const NEW_ALIAS: &str = "New alias";
 pub(crate) const SAVE_ALIAS: &str = "Save";
-/// A rename to an alias another name holds or held (Decision 27).
-pub(crate) fn alias_held(alias: &str) -> String {
-    phrase(
-        "{alias} is another name's alias, given to it or used before. Choose another alias.",
-        &[("alias", &alias)],
-    )
-}
-pub(crate) const INVALID_ALIAS: &str =
-    "An alias starts with a letter and holds only letters, digits, - and _.";
-/// A custom alias that reads as a generated one, or holds one (#1955,
-/// correction 8).
-pub(crate) const GENERATED_ALIAS: &str =
-    "An alias may not look like one mdoc gives, such as PERSON_1 or NAME_P1.";
 /// Merge refused across categories (Decision 48): the user changes one first.
 pub(crate) fn other_category(theirs: &str) -> String {
     phrase(
@@ -453,13 +433,6 @@ pub(crate) fn projects_not_opened(failed: usize) -> String {
         },
     )
 }
-/// A move that could not start.
-pub(crate) fn could_not_move_curly(title: &str, error: impl std::fmt::Display) -> String {
-    phrase(
-        "Could not move “{title}”: {error}",
-        &[("title", &title), ("error", &error)],
-    )
-}
 /// A move the Vault refused.
 pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> String {
     phrase(
@@ -467,34 +440,6 @@ pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> Stri
         &[("title", &title), ("error", &error)],
     )
 }
-/// Asks before a move to Project `place`, which forgot `names`.
-pub(crate) fn forgotten_there(names: &[&str], place: &str) -> String {
-    let names = match names {
-        _ if crate::i18n::translation("You forgot {names} in “{place}”.").is_some() => {
-            names.join(", ")
-        }
-        [one] => one.to_string(),
-        [one, two] => format!("{one} and {two}"),
-        [more @ .., last] => format!("{}, and {last}", more.join(", ")),
-        [] => String::new(),
-    };
-    phrase(
-        "You forgot {names} in “{place}”.",
-        &[("names", &names), ("place", &place)],
-    )
-}
-/// What that move does, and how to take it back.
-pub(crate) fn forgotten_there_detail(names: usize) -> &'static str {
-    t(if names == 1 {
-        "If you move this document there, mdoc can't restore the name in it or in its replies. \
-         You can move the document back to restore it."
-    } else {
-        "If you move this document there, mdoc can't restore these names in it or in its replies. \
-         You can move the document back to restore them."
-    })
-}
-/// The question's button that moves it.
-pub(crate) const MOVE: &str = "Move";
 /// Where a document went, for the toast.
 pub(crate) const UNFILED: &str = "Unfiled";
 /// The toast after an Undo.
@@ -504,37 +449,11 @@ pub(crate) fn moved_back(title: &str, place: &str) -> String {
         &[("title", &title), ("place", &place)],
     )
 }
-/// The toast after a move, with the aliases it renumbered.
-pub(crate) fn moved(title: &str, place: &str, renumbered: usize) -> String {
-    if renumbered > 0 {
-        localized(
-            "“{title}” moved to {place}. {renumbered} aliases renumbered to fit.",
-            &[
-                ("title", &title),
-                ("place", &place),
-                ("renumbered", &renumbered),
-            ],
-            || {
-                format!(
-                    "“{title}” moved to {place}. {renumbered} {} renumbered to fit.",
-                    if renumbered == 1 { "alias" } else { "aliases" }
-                )
-            },
-        )
-    } else {
-        phrase(
-            "“{title}” moved to {place}.",
-            &[("title", &title), ("place", &place)],
-        )
-    }
-}
-/// A move took apart names merged where the document came from: the place
-/// it joined holds them apart, and a move links no two names there (#1527
-/// Decision 21).
-pub(crate) fn merged_names_apart(title: &str) -> String {
+/// The toast after a move.
+pub(crate) fn moved(title: &str, place: &str) -> String {
     phrase(
-        "Names merged where “{title}” came from are apart here. You can merge them again.",
-        &[("title", &title)],
+        "“{title}” moved to {place}.",
+        &[("title", &title), ("place", &place)],
     )
 }
 /// Deleting a Project: the question.
@@ -559,6 +478,18 @@ pub(crate) fn delete_detail(count: usize, replies: usize) -> String {
             &[("count", &count)],
         )
     };
+    with_reply_warning(choice, count, replies)
+}
+
+/// The detail where `unopened` of its `count` documents don't open: nobody
+/// can move those.
+pub(crate) fn delete_unopened_detail(count: usize, unopened: &[String], replies: usize) -> String {
+    let titles: Vec<_> = unopened.iter().map(|title| format!("“{title}”")).collect();
+    let choice = phrase(
+        "mdoc can't open {titles}. While that is so, the Project's documents can't move to \
+         Unfiled, only be deleted with it. This cannot be undone.",
+        &[("titles", &titles.join(", "))],
+    );
     with_reply_warning(choice, count, replies)
 }
 

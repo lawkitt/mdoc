@@ -10,7 +10,7 @@ use crate::workspace::{
 use gpui::{Context, PromptLevel, Window};
 use mdoc_session::writer::Target;
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{ProjectDocuments, VaultError};
+use mdoc_vault::ProjectDocuments;
 
 impl Workspace {
     /// Ask, then delete the Project: a non-empty one asks whether its
@@ -31,36 +31,45 @@ impl Workspace {
             self.test_only.asked_to_delete.push_back(members.clone());
         }
         let count = members.len();
+        // One that doesn't open can't be moved: it goes with the Project.
+        let unopened: Vec<String> = (self.vault.vault().into_iter())
+            .flat_map(|vault| vault.unopened_in(&project_id))
+            .map(|summary| summary.title)
+            .collect();
+        let movable = count > 0 && unopened.is_empty();
         // Its documents' replies follow them; its own go either way.
         let replies = self.own_replies(&project_id);
-        let answer = if count == 0 {
-            crate::ui::confirm_dialog::ask(
-                PromptLevel::Critical,
-                &text::delete_project_question(&name),
-                Some(&text::delete_empty_detail(replies.len())),
-                &[text::DELETE_BUTTON, crate::ui::text::CANCEL],
-                window,
-                cx,
-            )
-        } else {
-            crate::ui::confirm_dialog::ask(
-                PromptLevel::Warning,
-                &text::delete_project_question(&name),
-                Some(&text::delete_detail(count, replies.len())),
-                &[
-                    gpui::PromptButton::new(text::MOVE_TO_UNFILED),
-                    gpui::PromptButton::new(text::DELETE_DOCUMENTS),
-                    gpui::PromptButton::cancel(crate::ui::text::CANCEL),
-                ],
-                window,
-                cx,
-            )
+        let detail = match (count, movable) {
+            (0, _) => text::delete_empty_detail(replies.len()),
+            (_, true) => text::delete_detail(count, replies.len()),
+            (_, false) => text::delete_unopened_detail(count, &unopened, replies.len()),
         };
+        let move_out = movable.then(|| gpui::PromptButton::new(text::MOVE_TO_UNFILED));
+        let answer = crate::ui::confirm_dialog::ask(
+            match movable {
+                true => PromptLevel::Warning,
+                false => PromptLevel::Critical,
+            },
+            &text::delete_project_question(&name),
+            Some(&detail),
+            &(move_out.into_iter())
+                .chain([
+                    gpui::PromptButton::new(match count {
+                        0 => text::DELETE_BUTTON,
+                        _ => text::DELETE_DOCUMENTS,
+                    }),
+                    gpui::PromptButton::cancel(crate::ui::text::CANCEL),
+                ])
+                .collect::<Vec<_>>(),
+            window,
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
-            // An empty Project has no documents to move.
             let documents = match answer.await {
-                Some(0) => ProjectDocuments::MoveToUnfiled,
-                Some(1) if count > 0 => ProjectDocuments::Delete,
+                Some(0) if movable => ProjectDocuments::MoveToUnfiled,
+                Some(0) if count == 0 => ProjectDocuments::MoveToUnfiled,
+                Some(0) => ProjectDocuments::Delete,
+                Some(1) if movable => ProjectDocuments::Delete,
                 _ => return,
             };
             let _ = this.update_in(cx, |this, window, cx| {
@@ -70,12 +79,14 @@ impl Workspace {
         .detach();
     }
 
-    /// Project `project_id`'s documents as the Vault lists them now.
+    /// Project `project_id`'s documents as the Vault lists them now, those
+    /// that don't open too.
     pub(in crate::workspace) fn project_members(&self, project_id: &str) -> Vec<VaultId> {
         let Some(vault) = self.vault.vault() else {
             return Vec::new();
         };
         (vault.documents_in(Some(project_id)).into_iter())
+            .chain(vault.unopened_in(project_id))
             .filter_map(|summary| VaultId::parse(&summary.id))
             .collect()
     }
@@ -100,8 +111,8 @@ impl Workspace {
 
     /// Delete Project `project_id` now, its documents going as `documents`
     /// says, while they are still `members` and its own replies `replies`,
-    /// the ones the user was asked about. Its open members load again as
-    /// Unfiled, or close unwritten.
+    /// the ones the user was asked about. Its open members show as Unfiled,
+    /// or close unwritten.
     fn forget_project_asked(
         &mut self,
         project_id: &str,
@@ -131,8 +142,7 @@ impl Workspace {
         self.queue_write(target, Write::Op(id, op), window, cx);
     }
 
-    /// Run a Project delete at the head of the writer's queue; the job ends
-    /// once its members have loaded again.
+    /// Run a Project delete at the head of the writer's queue.
     pub(in crate::workspace) fn run_delete(
         &mut self,
         project_id: String,
@@ -142,10 +152,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Ran {
+        for member in &members {
+            self.projects.moving.remove(member);
+        }
         let Some(vault) = self.vault.vault().cloned() else {
-            for member in &members {
-                self.projects.moving.remove(member);
-            }
             return Ran::Ended;
         };
         // The Project's documents or replies changed since the question (an
@@ -162,32 +172,27 @@ impl Workspace {
         own.sort();
         own_asked.sort();
         if now != asked || own != own_asked {
-            return self.ask_delete_again(project_id, &members, window, cx);
+            return self.ask_delete_again(project_id, window, cx);
         }
-        // Moved to Unfiled, each open member loads again from the Vault:
-        // what it shows now is written first, edits made while the delete
-        // waited included. One that can't be written stops the delete
-        // before anything moves, so no stored revision replaces its edit.
+        // Moved to Unfiled, what each open member shows now is written first,
+        // edits made while the delete waited included. One that can't be
+        // written stops the delete before anything moves.
         if documents == ProjectDocuments::MoveToUnfiled {
             for member in &members {
                 let Some(tab) = self.find_document(&DocumentId::Vault(member.clone()), None, cx)
                 else {
                     continue;
                 };
-                // A name applied while the delete waited joins the
-                // Project's names, which each member takes to Unfiled; an
-                // alias reconciled on the way is in the text written next.
-                if let Err(error) = self.write_tab_now(tab, &vault, cx) {
-                    for member in &members {
-                        self.projects.moving.remove(member);
-                    }
+                if let Err(error) = self.write_tab_now(tab, cx) {
                     // Its edit is in no file: eviction keeps it.
                     self.tabs.unsaved.insert(tab);
                     let name = (self.tabs.get(tab).and_then(|tab| tab.view().cloned()))
                         .map(|view| view.read(cx).display_name())
                         .unwrap_or_default();
-                    self.notices
-                        .post(text::delete_member_not_saved(&name, &error));
+                    self.notices.post(text::delete_member_not_saved(
+                        &name,
+                        crate::workspace::saving::text::text_not_saved(&error),
+                    ));
                     cx.notify();
                     return Ran::Ended;
                 }
@@ -197,16 +202,13 @@ impl Workspace {
         // Project's documents and replies with the ones asked about under
         // its write lock, so one that came or went since stops it.
         let confirmed: Vec<String> = members.iter().map(|m| m.as_str().to_string()).collect();
-        let result = vault.delete_project_with(&project_id, documents, &confirmed, &replies);
+        let result = vault.discard_project(&project_id, documents, Some((&confirmed, &replies)));
         if let Ok(false) = result {
-            return self.ask_delete_again(project_id, &members, window, cx);
+            return self.ask_delete_again(project_id, window, cx);
         }
         let result = result.map(|_| ());
-        let tabs: Vec<(u64, VaultId)> = (members.iter())
-            .filter_map(|member| {
-                let tab = self.find_document(&DocumentId::Vault(member.clone()), None, cx)?;
-                Some((tab, member.clone()))
-            })
+        let tabs: Vec<u64> = (members.iter())
+            .filter_map(|member| self.find_document(&DocumentId::Vault(member.clone()), None, cx))
             .collect();
         match result {
             Ok(()) => {
@@ -219,70 +221,19 @@ impl Workspace {
                     );
                 }
                 self.project_gone(&project_id, cx);
-                for (tab, member) in tabs {
+                for tab in tabs {
                     match documents {
                         ProjectDocuments::MoveToUnfiled => {
-                            self.empty_member_box(tab, &member, &vault, window, cx);
-                            self.reload_tab(tab, member, window, cx);
+                            if let Some(view) = self.tab_view(tab) {
+                                let _ = view.update(cx, |view, cx| view.follow(cx));
+                            }
+                            self.attach_project(tab, cx);
                         }
-                        ProjectDocuments::Delete => {
-                            self.projects.moving.remove(&member);
-                            self.remove(tab, window, cx);
-                        }
-                    }
-                }
-                for member in &members {
-                    if self
-                        .find_document(&DocumentId::Vault(member.clone()), None, cx)
-                        .is_none()
-                    {
-                        self.projects.moving.remove(member);
+                        ProjectDocuments::Delete => self.remove(tab, window, cx),
                     }
                 }
             }
-            Err(error) => {
-                // What it moved or deleted before the failure is as the
-                // Vault holds it now.
-                let project = vault.project(&project_id);
-                // Gone, it failed after its replies went (its table's
-                // removal): its members' boxes empty as on success.
-                let gone = matches!(project, Err(VaultError::NotFound { .. }));
-                if let Ok(project) = project {
-                    self.projects.put(project);
-                }
-                for (tab, member) in tabs {
-                    match documents {
-                        // Written at the head: the Vault holds what it showed.
-                        ProjectDocuments::MoveToUnfiled => {
-                            if gone {
-                                self.empty_member_box(tab, &member, &vault, window, cx);
-                            }
-                            self.reload_tab(tab, member, window, cx);
-                        }
-                        // Not written first: one still there keeps its view
-                        // and its edits; one gone closes.
-                        ProjectDocuments::Delete => {
-                            self.projects.moving.remove(&member);
-                            let gone = matches!(
-                                vault.document(member.as_str()),
-                                Err(VaultError::NotFound { .. })
-                            );
-                            if gone {
-                                self.remove(tab, window, cx);
-                            }
-                        }
-                    }
-                }
-                for member in &members {
-                    if self
-                        .find_document(&DocumentId::Vault(member.clone()), None, cx)
-                        .is_none()
-                    {
-                        self.projects.moving.remove(member);
-                    }
-                }
-                self.notices.post(text::could_not_delete(&error));
-            }
+            Err(error) => self.notices.post(text::could_not_delete(&error)),
         }
         // Its own replies went with it, also from the box of a document that
         // had left it.
@@ -296,29 +247,7 @@ impl Workspace {
         self.refresh_saved_replies(cx);
         self.checkpoint(window, cx);
         cx.notify();
-        self.hold_for_reloads()
-    }
-
-    /// Member `member`'s box in tab `tab`, its Project deleted: its draft
-    /// goes as the Project's replies did, since read in Unfiled an alias
-    /// it was pasted with could name someone else (#1892). Only its
-    /// document's own reply, unedited, stays.
-    fn empty_member_box(
-        &mut self,
-        tab: u64,
-        member: &VaultId,
-        vault: &mdoc_vault::Vault,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(view) = self.tab_view(tab) else {
-            return;
-        };
-        let reply = &view.read(cx).reply;
-        let kept = mdoc_session::reply_box::stays_after_its_project(vault, reply, member.as_str());
-        if !kept {
-            view.update(cx, |view, cx| view.empty_reply(window, cx));
-        }
+        Ran::Ended
     }
 
     /// A Project delete found other documents or replies than its question
@@ -326,13 +255,9 @@ impl Workspace {
     pub(super) fn ask_delete_again(
         &mut self,
         project_id: String,
-        members: &[VaultId],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Ran {
-        for member in members {
-            self.projects.moving.remove(member);
-        }
         self.notices.post(crate::i18n::t(text::DELETE_CHANGED));
         self.delete_project(project_id, window, cx);
         cx.notify();

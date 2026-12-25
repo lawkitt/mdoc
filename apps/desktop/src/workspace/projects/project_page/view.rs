@@ -349,7 +349,7 @@ impl Workspace {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let id = project.id.clone();
-        let names = self.project_exported(&project.id).len();
+        let names = self.project_name_count(&project.id);
         let field = (self.project_ui.renaming.as_ref()).filter(|(id, _)| *id == project.id);
         let renaming = field.is_some();
         let name = match field {

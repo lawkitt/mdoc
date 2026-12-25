@@ -3,8 +3,13 @@
 //! names. GPUI-free.
 
 use crate::app::clock;
+use crate::names::Names;
 use mdoc_vault::{Project, ProjectSummary};
-use std::collections::HashSet;
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 /// What a tab, a reply and the shelf know of a Project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,13 +31,11 @@ impl ProjectLink {
 pub(in crate::workspace) struct Projects {
     projects: Vec<Project>,
     loaded: bool,
-    /// Documents a move or a delete is rewriting: their autosaves wait
-    /// until they load again.
+    /// Documents that a queued move or delete is about: no second one is
+    /// offered.
     pub(in crate::workspace) moving: HashSet<mdoc_store::document_id::VaultId>,
-    /// Of those, the ones whose tab loads them again now, with that load's
-    /// generation: an older load ending is not the reload.
-    pub(in crate::workspace) reloading:
-        std::collections::HashMap<mdoc_store::document_id::VaultId, u64>,
+    /// The names of the Projects that the window shows, as last read.
+    names: RefCell<HashMap<String, Rc<Names>>>,
 }
 
 impl Projects {
@@ -49,11 +52,32 @@ impl Projects {
     /// The Vault is gone for this run: no Projects.
     pub(in crate::workspace) fn clear(&mut self) {
         self.projects.clear();
+        self.names.take();
         self.loaded = false;
     }
 
     pub(in crate::workspace) fn project(&self, id: &str) -> Option<&Project> {
         self.projects.iter().find(|project| project.id == id)
+    }
+
+    /// Project `id`'s names as the window shows them; `read` where it doesn't
+    /// yet.
+    pub(in crate::workspace) fn names(
+        &self,
+        id: &str,
+        read: impl FnOnce() -> Option<Names>,
+    ) -> Option<Rc<Names>> {
+        if let Some(names) = self.names.borrow().get(id) {
+            return Some(names.clone());
+        }
+        let names = Rc::new(read()?);
+        (self.names.borrow_mut()).insert(id.to_owned(), names.clone());
+        Some(names)
+    }
+
+    /// Project `id`'s names are read again when they next show.
+    pub(in crate::workspace) fn forget_names(&self, id: &str) {
+        self.names.borrow_mut().remove(id);
     }
 
     pub(in crate::workspace) fn link(&self, id: &str) -> Option<ProjectLink> {
@@ -102,6 +126,7 @@ impl Projects {
     }
 
     pub(in crate::workspace) fn remove(&mut self, id: &str) -> bool {
+        self.forget_names(id);
         let before = self.projects.len();
         self.projects.retain(|project| project.id != id);
         self.projects.len() != before

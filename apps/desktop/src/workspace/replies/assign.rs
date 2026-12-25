@@ -1,48 +1,28 @@
 //! Giving an alias that restores no one a name, in one saved reply alone
 //! (#1785): a click on it in the Reply page or a box's Reply view opens a
-//! menu of the names its reply's table offers, and the choice is written
-//! as a job of the writer (ADR 0130), for that reply by its id. A box's
-//! draft is saved before its menu opens, so the names are those of the
-//! reply it saved, where the document is (#1804 review). Nothing
-//! remembers Leave unresolved; any navigation closes the menu.
+//! menu of the names it may mean, and the choice is stored for that reply. A
+//! box's draft is saved before its menu opens. Nothing remembers Leave
+//! unresolved; any navigation closes the menu.
 use super::text;
 use crate::ui::{self, MenuPanel};
 use crate::workspace::Workspace;
-use crate::workspace::saving::autosave::Write;
 use gpui::{AnyElement, Context, Pixels, Point, Window, div, prelude::*, px};
-use mdoc_session::writer::Target;
-use mdoc_vault::ReplyChoice;
-
-/// An alias clicked in tab `tab`'s box: its draft is saved first, where
-/// it was pasted, and the menu offers the names of the reply that saved.
-#[derive(Clone, Debug, PartialEq)]
-pub(in crate::workspace) struct BoxMenu {
-    tab: u64,
-    alias: String,
-    at: Point<Pixels>,
-}
-
-/// A name chosen for an alias of saved reply `reply`, waiting for its
-/// write: it names that reply whatever its box holds by then.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::workspace) struct Assign {
-    reply: String,
-    alias: String,
-    name: String,
-}
+use mdoc_pii::rules::Number;
+use mdoc_session::open::OpenReply;
 
 /// The open menu: the reply, the alias as written, and its choices.
 pub(in crate::workspace) struct AliasMenu {
-    reply: String,
+    reply: OpenReply,
     alias: String,
-    choices: Vec<ReplyChoice>,
+    choices: Vec<(Number, String)>,
     at: Point<Pixels>,
 }
 
 impl Workspace {
     /// An alias that restores no one, clicked in tab `tab`'s box: the box
-    /// is saved at the head of the writer's queue before its menu opens.
-    pub(in crate::workspace) fn queue_box_alias_menu(
+    /// is saved before its menu opens. A draft that could not be saved says
+    /// why, and no menu opens.
+    pub(in crate::workspace) fn open_box_alias_menu(
         &mut self,
         tab: u64,
         alias: String,
@@ -50,31 +30,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.vault.vault().is_none() {
-            return;
-        }
-        self.document_writer.next_op += 1;
-        let target = Target::Op(self.document_writer.next_op);
-        let menu = BoxMenu { tab, alias, at };
-        self.queue_write(target, Write::BoxAliasMenu(menu), window, cx);
-    }
-
-    /// Save the box, then offer the names its saved reply's table gives.
-    /// A draft that could not be saved says why, and no menu opens.
-    pub(in crate::workspace) fn run_box_alias_menu(
-        &mut self,
-        menu: BoxMenu,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(vault) = self.vault.vault().cloned() else {
-            return;
-        };
-        if let Some(view) = self.tab_view(menu.tab) {
-            view.update(cx, |view, _| view.reply.unsave_forgotten());
-        }
-        if let Ok(Some(reply)) = self.save_box(menu.tab, false, &vault, window, cx) {
-            self.open_alias_menu(reply, menu.alias, menu.at, window, cx);
+        match self.save_box(tab, cx) {
+            Ok(Some(reply)) => self.open_alias_menu(&reply, alias, at, window, cx),
+            Ok(None) => {}
+            Err(why) => {
+                self.notices.post(text::could_not_save(why));
+                cx.notify();
+            }
         }
     }
 
@@ -82,7 +44,7 @@ impl Workspace {
     /// menu at `at`.
     pub(in crate::workspace) fn open_alias_menu(
         &mut self,
-        reply: String,
+        reply: &str,
         alias: String,
         at: Point<Pixels>,
         window: &mut Window,
@@ -91,14 +53,15 @@ impl Workspace {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        let choices = match vault.reply_choices(&reply, &alias) {
-            Ok(choices) => choices,
+        let mut reply = match OpenReply::open(&vault, reply) {
+            Ok(reply) => reply,
             Err(error) => {
                 self.notices.post(text::could_not_assign(error));
                 cx.notify();
                 return;
             }
         };
+        let choices = reply.choices();
         self.menus.menu_return = window.focused(cx);
         self.reply_menu = Some(AliasMenu {
             reply,
@@ -119,61 +82,30 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A name chosen: the menu closes, and the write waits its turn.
+    /// A name chosen: the alias has it in that reply, which the page and every
+    /// box that hold it read again.
     pub(in crate::workspace) fn choose_alias_name(
         &mut self,
-        name: String,
+        name: Number,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(menu) = self.reply_menu.take() else {
+        let (Some(mut menu), Some(vault)) = (self.reply_menu.take(), self.vault.vault().cloned())
+        else {
             return;
         };
         if let Some(focus) = self.menus.menu_return.take() {
             window.focus(&focus, cx);
         }
-        let assign = Assign {
-            reply: menu.reply,
-            alias: menu.alias,
-            name,
-        };
-        self.document_writer.next_op += 1;
-        let target = Target::Op(self.document_writer.next_op);
-        self.queue_write(target, Write::Assign(assign), window, cx);
-        cx.notify();
-    }
-
-    /// Give the alias its name in its reply at the head of the writer's
-    /// queue; the page and every box that hold that reply read it again.
-    pub(in crate::workspace) fn run_assign(
-        &mut self,
-        assign: Assign,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(vault) = self.vault.vault().cloned() else {
-            return;
-        };
-        let reply = assign.reply;
-        match vault.assign_reply_alias(&reply, &assign.alias, &assign.name) {
-            Ok(assigned) => {
-                if let Some(page) = self.reply_page.as_mut()
-                    && page.id == assigned.id
-                {
-                    page.loaded = Ok(assigned);
-                    page.made_from = None;
-                    self.refresh_reply_page(cx);
-                }
-                let views: Vec<_> = (self.tabs.iter())
-                    .filter_map(|tab| tab.view().cloned())
-                    .filter(|view| view.read(cx).reply.saved_id().as_deref() == Some(&reply))
-                    .collect();
-                for view in views {
-                    self.reread_box_reply(&view, cx);
-                }
-            }
-            Err(error) => self.notices.post(text::could_not_assign(error)),
+        if let Err(error) = menu.reply.tell(&vault, &menu.alias, name) {
+            self.notices.post(text::could_not_assign(error));
         }
+        for (_, view) in self.open_views() {
+            if view.read(cx).reply.saved_id() == Some(menu.reply.id()) {
+                self.reread_box_reply(&view, cx);
+            }
+        }
+        self.refresh_reply_page(cx);
         cx.notify();
     }
 
@@ -231,20 +163,15 @@ impl Workspace {
             .max_h(px(320.))
             .overflow_y_scroll();
         for (at, choice) in menu.choices.iter().enumerate() {
-            let name = choice.name.clone();
+            let (name, words) = choice.clone();
             list = list.child(
-                ui::control(
-                    ("reply-alias-choice", at),
-                    choice.wording.clone(),
-                    theme,
-                    true,
-                )
-                .when(cfg!(test), move |v| {
-                    v.debug_selector(move || format!("reply-alias-choice-{at}"))
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.choose_alias_name(name.clone(), window, cx)
-                })),
+                ui::control(("reply-alias-choice", at), words, theme, true)
+                    .when(cfg!(test), move |v| {
+                        v.debug_selector(move || format!("reply-alias-choice-{at}"))
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.choose_alias_name(name, window, cx)
+                    })),
             );
         }
         panel = panel.child(ui::menu_divider(theme)).child(

@@ -113,8 +113,8 @@ fn documents() -> Vec<CompanionDocument> {
     vec![
         document(0, "Services Agreement", "Ready"),
         document(1, "Witness statement", "Ready"),
-        document(2, "Document 3", "Needs review · 2 names not replaced"),
-        document(3, "Document 4", "Needs review · Changed since review"),
+        document(2, "Document 3", "Needs review · Not reviewed"),
+        document(3, "Document 4", "Needs review · Not reviewed"),
         document(4, "Document 5", "Needs review · Not reviewed"),
     ]
 }
@@ -130,7 +130,6 @@ fn reply() -> CompanionReply {
                    this."
             .into(),
         saved: false,
-        saving: false,
         failed: false,
     }
 }
@@ -143,7 +142,7 @@ fn content(shared: bool, rows: bool) -> CompanionContent {
         reply: None,
         review: None,
         rows: if rows {
-            shelf::documents(false).0
+            shelf::documents(false).expect("the shelf's fixture").0
         } else {
             Vec::new()
         },
@@ -252,9 +251,9 @@ fn reviewing(step: &str, proposals_shown: bool) -> Value {
 /// What Document 3's review proposes, with public, synthetic names.
 fn proposals() -> Vec<CompanionProposal> {
     [
-        ("Anna Petrova", "PERSON_1", 3),
-        ("Northwind Traders Ltd", "ORG_1", 2),
-        ("boris.ivanov@example.com", "EMAIL_1", 1),
+        ("Anna Petrova", "PERSON", 3),
+        ("Northwind Traders Ltd", "ORG", 2),
+        ("boris.ivanov@example.com", "EMAIL", 1),
     ]
     .into_iter()
     .map(|(original, alias, mentions)| CompanionProposal {
@@ -326,7 +325,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         Hover::Nothing,
         reviewing("ready", false),
     )?;
-    let left = ReviewStep::InMdoc("Needs review · 2 names not replaced".into());
+    let left = ReviewStep::InMdoc("Needs review · Not reviewed".into());
     stage(
         d,
         "companion-review-in-mdoc",

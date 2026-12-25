@@ -1,13 +1,14 @@
 //! Merge hints in the Replacements panel: one line under the
 //! shorter (or later) identity's header, "Looks like … · Merge ×". Nothing
 //! links without the click; Merge is one undo step.
-use super::{MappingAction, PanelCursor, panel_rows::MENTION_INSET};
+use super::{PanelCursor, panel_rows::MENTION_INSET};
 use crate::i18n::t;
 use crate::review::text;
 use crate::review::view::localized;
 use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
-use mdoc_pii::{merge_hints::MergeHint, names::NameId};
+use mdoc_pii::rules::Number;
+use mdoc_session::open::Hint;
 use std::sync::Arc;
 
 impl DocumentView {
@@ -15,19 +16,16 @@ impl DocumentView {
     /// and primary wording; the other alias retires.
     pub(super) fn merge_from_hint(
         &mut self,
-        hint: &MergeHint,
+        hint: &Hint,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let review = &self.pii.review;
-        if review.identity(hint.from).is_none() || review.identity(hint.into).is_none() {
-            return;
-        }
-        let before = self.editor.read(cx).history_id();
-        self.change_mapping(MappingAction::Merge(hint.from, hint.into), cx);
-        let after = self.editor.read(cx).history_id();
-        if after != before {
-            self.pii.mapping.record_merged(hint.wording.clone(), after);
+        if let Some(from) = self.all_of(hint.from)
+            && self.merge_names(from, hint.into, cx)
+        {
+            let after = self.editor.read(cx).history_id();
+            let words = hint.words.as_str().into();
+            self.pii.mapping.record_merged(words, after);
             self.flash_notice(cx);
         }
         self.pii.mapping.cursor = Some(PanelCursor::Header(hint.into));
@@ -39,14 +37,12 @@ impl DocumentView {
     /// otherwise for the tab's life.
     pub(super) fn dismiss_merge_hint(
         &mut self,
-        hint: &MergeHint,
+        hint: &Hint,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((from, into)) = self.hint_names(hint)
-            && self.pii.mapping.dismiss_hint(&from, &into)
-            && self.project.link().is_some()
-        {
+        let (from, into) = (hint.from, hint.into);
+        if self.pii.mapping.dismiss_hint(from, into) && self.project.link().is_some() {
             cx.emit(crate::workspace::TabEvent::Project(
                 crate::workspace::ProjectEvent::DismissHint(from, into),
             ));
@@ -56,22 +52,11 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// The ids of the names a hint joins, `from`'s first; `None` while
-    /// either has no name in its door.
-    pub(crate) fn hint_names(&self, hint: &MergeHint) -> Option<(NameId, NameId)> {
-        let key = |id| {
-            (self.pii.review.identity(id))
-                .map(|identity| identity.key.clone())
-                .filter(|key| !key.is_empty())
-        };
-        Some((key(hint.from)?, key(hint.into)?))
-    }
-
     /// Every dismissed hint, by ids, sorted: a Project made from this tab
     /// keeps those between the names the move brings it (the Vault's
     /// rule, names-moves.md).
-    pub(crate) fn dismissed_merge_hints(&self) -> Vec<(NameId, NameId)> {
-        let mut pairs: Vec<_> = self.pii.mapping.dismissed_hints.iter().cloned().collect();
+    pub(crate) fn dismissed_merge_hints(&self) -> Vec<(Number, Number)> {
+        let mut pairs: Vec<_> = self.pii.mapping.dismissed_hints.iter().copied().collect();
         pairs.sort_unstable();
         pairs
     }
@@ -79,11 +64,11 @@ impl DocumentView {
     /// Hints the Project's members dismissed stay hidden here.
     pub(crate) fn dismiss_project_hints(
         &mut self,
-        pairs: &[(NameId, NameId)],
+        pairs: &[(Number, Number)],
         cx: &mut Context<Self>,
     ) {
         for (from, into) in pairs {
-            self.pii.mapping.dismiss_hint(from, into);
+            self.pii.mapping.dismiss_hint(*from, *into);
         }
         cx.notify();
     }
@@ -93,7 +78,7 @@ impl DocumentView {
     pub(super) fn hint_row(
         &self,
         index: usize,
-        hint: Arc<MergeHint>,
+        hint: Arc<Hint>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme.get();
@@ -107,7 +92,7 @@ impl DocumentView {
             .entry((from, into))
             .or_insert_with(|| [cx.focus_handle(), cx.focus_handle()].map(|f| f.tab_stop(true)))
             .clone();
-        let wording = hint.wording.to_string();
+        let wording = hint.words.clone();
         let merge = hint.clone();
         let dismiss = hint;
         div()

@@ -1,8 +1,11 @@
 //! What Side by side, the Original, the Pseudonymized and the Reply views
 //! do: opening, switching and closing them, following every change to
 //! the replacements.
-use super::{APPLIED_ID, CompareMode, CompareState, CopyFrom, compare_texts, to_after, to_before};
-use crate::{document::DocumentView, review::highlights::replaced_mark};
+use super::{CompareMode, CompareState, CopyFrom, compare_texts, to_after, to_before};
+use crate::{
+    document::DocumentView,
+    review::{highlights::replaced_mark, shown::Kind},
+};
 use gpui::{AppContext, Context, Focusable, Hsla, SharedString, Window, px};
 use std::{
     collections::{HashMap, HashSet},
@@ -56,9 +59,11 @@ impl DocumentView {
                             this.open_link(src, cx);
                             return;
                         }
-                        // A hand copy from either column: the window records it.
-                        mdoc_editor::EditorEvent::Copied(text) => {
-                            cx.emit(crate::workspace::TabEvent::Left(text.clone()));
+                        // The Original's is real words.
+                        mdoc_editor::EditorEvent::Copied { range, text } => {
+                            if from == CopyFrom::Pseudonymized {
+                                this.left_by_hand(range.clone(), text, cx);
+                            }
                             return;
                         }
                         mdoc_editor::EditorEvent::ActivateAnnotation(id) => *id,
@@ -190,39 +195,23 @@ impl DocumentView {
             return;
         }
         let editor = self.editor.read(cx);
-        let key = Some((
-            editor.revision(),
-            self.pii.review.revision(),
-            self.theme.get(),
-        ));
+        let key = Some((editor.revision(), self.pii.shown.revision, self.theme.get()));
         if key == state.key {
             return;
         }
         let text = editor.text();
-        // A name forgotten from its table shows no wording (Decision 16):
-        // its occurrences keep their alias in the original too.
-        let forgotten: std::collections::HashSet<u64> = (self.pii.review.forgotten_applied())
-            .iter()
-            .map(|a| a.id)
-            .collect();
-        let applied: Vec<_> = self
-            .pii
-            .review
-            .applied()
-            .iter()
-            .filter(|a| text.get(a.range.clone()) == Some(a.step.after.as_ref()))
-            .filter(|a| !forgotten.contains(&a.id))
+        // Nobody can say a forgotten name's words: its places keep their alias
+        // in the original too.
+        let applied: Vec<_> = (self.pii.shown.all(Kind::Replaced))
+            .filter_map(|place| Some((place, place.words.clone()?)))
             .collect();
         if applied.is_empty() {
             self.close_compare(window, cx);
             return;
         }
         let text = text.to_owned();
-        let wordings: Vec<_> = (applied.iter())
-            .map(|a| self.pii.review.applied_wording(a))
-            .collect();
-        let pairs: Vec<_> = (applied.iter().zip(&wordings))
-            .map(|(a, wording)| (a.range.clone(), wording.as_ref()))
+        let pairs: Vec<_> = (applied.iter())
+            .map(|(place, words)| (place.range.clone(), words.as_ref()))
             .collect();
         let (before, marks) = compare_texts(&text, &pairs);
         let theme = self.theme.get();
@@ -233,19 +222,19 @@ impl DocumentView {
         let mut added = HashSet::new();
         let mut rolls: Vec<(Range<usize>, SharedString)> = Vec::new();
         for (i, before_range, after_range) in &marks {
-            let a = applied[*i];
-            let id = APPLIED_ID | a.id;
+            let (place, words) = &applied[*i];
+            let (id, now) = (place.id, &text[place.range.clone()]);
             match state.shown.get(&id) {
                 None => {
                     added.insert(id);
-                    rolls.push((after_range.clone(), wordings[*i].to_string().into()));
+                    rolls.push((after_range.clone(), words.to_string().into()));
                 }
-                Some((alias, _)) if alias.as_str() != a.step.after.as_ref() => {
+                Some((alias, _)) if alias != now => {
                     rolls.push((after_range.clone(), alias.clone().into()));
                 }
                 Some(_) => {}
             }
-            shown.insert(id, (a.step.after.to_string(), before_range.clone()));
+            shown.insert(id, (now.to_owned(), before_range.clone()));
             left_marks.push(replaced_mark(id, before_range.clone(), false, theme));
             right_marks.push(replaced_mark(id, after_range.clone(), true, theme));
         }
@@ -395,19 +384,12 @@ impl DocumentView {
         let Some(state) = self.compare.as_ref() else {
             return;
         };
-        let review = &self.pii.review;
-        let id = review
-            .applied()
-            .iter()
-            .find(|a| a.range.start == offset)
-            .map(|a| APPLIED_ID | a.id);
+        let there = (self.pii.shown.places.iter()).find(|place| place.range.start == offset);
+        let id = (there.filter(|place| place.kind == Kind::Replaced)).map(|place| place.id);
         // A pending mention is plain text in both columns: a gold ghost
         // marks it instead.
-        let pending = review
-            .candidates()
-            .iter()
-            .find(|c| id.is_none() && c.range.start == offset)
-            .map(|c| c.range.len());
+        let pending = there.filter(|place| place.kind == Kind::Asked);
+        let pending = pending.map(|place| place.range.len());
         let left_offset = to_before(offset, &state.marks);
         let theme = self.theme.get();
         for (editor, scroll, at, accent) in [

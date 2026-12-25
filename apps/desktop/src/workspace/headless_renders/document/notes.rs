@@ -80,7 +80,7 @@ pub(in crate::workspace::headless_renders) fn promoted(d: &mut Driver) -> Result
         let view = view.read(cx);
         assert!(view.from_reply.is_some(), "the promoted document opened");
         assert!(
-            view.pii.review().remaining() > 0,
+            view.pii.shown().asked() > 0,
             "its Project's names are marked again"
         );
     })?;

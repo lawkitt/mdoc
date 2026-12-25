@@ -4,7 +4,11 @@
 //! no model runs.
 use super::{Driver, Result, expect::ensure};
 use crate::review::PiiApplyAll;
-use mdoc_pii::{Category, Detection, Recognizer};
+use crate::{document::DocumentView, review::shown::Kind};
+use gpui::Context;
+use mdoc_pii::{Category, Detection};
+use mdoc_session::open::{Choice, Reach, Whom};
+use mdoc_store::document_id::VaultId;
 use serde_json::json;
 
 pub(super) const AGREEMENT: &str =
@@ -28,19 +32,32 @@ pub(super) fn detections(text: &str) -> Vec<Detection> {
         ("maya.bennett@example.com", Category::Email),
         ("07700 900461", Category::Phone),
     ];
-    let mut out: Vec<Detection> = names
-        .iter()
-        .flat_map(|(name, category)| {
-            text.match_indices(name).map(|(at, _)| Detection {
-                range: at..at + name.len(),
-                category: *category,
-                score: 1.,
-                recognizer: Recognizer::Model,
-            })
-        })
-        .collect();
-    out.sort_by_key(|d| d.range.start);
-    out
+    crate::review::scan::finds(text, &names)
+}
+
+/// The user says that `others` are `first`, all as the document writes them.
+pub(super) fn same_person(
+    v: &mut DocumentView,
+    others: &[&str],
+    first: &str,
+    cx: &mut Context<DocumentView>,
+) {
+    let at = |v: &DocumentView, words: &str| {
+        let mut places = v.pii.shown().places.iter();
+        places
+            .find(|place| *place.label() == *words)
+            .expect(words)
+            .at
+    };
+    for other in others {
+        let (from, to) = (at(v, other), at(v, first));
+        let all = Choice {
+            at: from,
+            reach: Reach::All,
+        };
+        let did = v.act(cx, |open, vault| open.same_as(vault, &[all], Whom::At(to)));
+        assert!(did.is_some(), "{other}: {:?}", v.pii.error);
+    }
 }
 
 pub(super) fn scenes(d: &mut Driver) -> Result<()> {
@@ -58,41 +75,23 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
+            v.put_text(AGREEMENT.into(), cx);
+            v.make_record(cx).expect("a record");
             v.session.source = Some(source.clone());
             v.begin_preview(source.clone());
             v.preview.show();
             v.load_docx(source, preview, window, cx);
             v.preview.hide();
-            v.editor.update(cx, |e, cx| e.set_text(AGREEMENT, cx));
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            let text = v.editor.read(cx).text().to_string();
-            v.pii.set_reviewing(true);
-            v.pii
-                .review_mut()
-                .ingest(&text, detections(&text))
-                .expect("agreement fixture");
-            // The agreement's own reading: Ms Bennett and Mia are Maya
-            // Bennett, as a user links them; Daniel Bennett stays his own
-            // person.
-            let review = v.pii.review_mut();
-            let identity_of = |review: &mdoc_pii::Review, wording: &str| {
-                (review.variants().iter())
-                    .find(|x| &*x.original == wording)
-                    .map(|x| x.identity)
-                    .expect("fixture name")
-            };
-            let maya = identity_of(review, "Maya Bennett");
-            for other in ["Ms Bennett", "Mia"] {
-                let other = identity_of(review, other);
-                review.merge_identity(other, maya).expect("one person");
-            }
             v.pii.set_decision_clock(|| "14:02".into());
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
+            v.scan_found(detections(v.pii.open().text()), cx);
+            // The agreement's own reading: Ms Bennett and Mia are Maya
+            // Bennett, as a user says; Daniel Bennett stays his own person.
+            same_person(v, &["Ms Bennett", "Mia"], "Maya Bennett", cx);
             v.go_to_names(window, cx);
         });
     })?;
@@ -311,18 +310,26 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         }
     })?;
     d.settle()?;
-    let switch = |d: &mut Driver| {
-        d.change(|w, window, cx| {
-            w.switch_document(false, window, cx);
-            w.confirm_switcher(window, cx);
-        })
-    };
-    switch(d)?;
+    let agreement = d.change(|w, _, cx| {
+        let open = w.active_view().unwrap().read(cx).pii.open();
+        VaultId::parse(open.id().expect("a record")).expect("its id")
+    })?;
+    d.change(|w, window, cx| {
+        w.switch_document(false, window, cx);
+        w.confirm_switcher(window, cx);
+    })?;
     d.settle()?;
-    // Return to a document with the Inspector open while in Focus.
+    // Return to a document with the Inspector open while in Focus. It may
+    // have made room for the other one, so it is opened anew.
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
     d.settle()?;
-    switch(d)?;
+    d.change(|w, window, cx| w.open_vault_document(agreement, window, cx))?;
+    d.settle()?;
+    on_view(d, |v, window, cx| {
+        if !v.replacements_open() {
+            v.toggle_replacements_panel(window, cx)
+        }
+    })?;
     d.capture_with("focus-mode", json!({}))?;
     restore(d)?;
     d.change(|w, window, cx| w.toggle_focus(window, cx))?;
@@ -333,18 +340,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.close_replacements(window, cx);
             v.scroll.set_offset(gpui::Point::default());
-            let applied = v.pii.review().applied();
-            let maya = (applied.iter())
-                .find(|a| a.step.original() == "Maya Bennett")
-                .expect("Maya Bennett")
-                .step
-                .identity;
             // Her first mention in the body, as Ms Bennett.
-            let id = (applied.iter())
-                .find(|a| a.step.identity == maya && a.step.original() == "Ms Bennett")
-                .expect("Ms Bennett")
-                .id;
-            v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+            let hers =
+                (v.pii.shown().all(Kind::Replaced)).find(|place| *place.label() == *"Ms Bennett");
+            let id = hers.expect("Ms Bennett").id;
+            v.activate_annotation(id, window, cx);
         });
     })?;
     d.settle()?;
@@ -376,11 +376,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             w.active_view().unwrap().update(cx, |v, cx| {
                 v.render_card_step("close", window, cx);
                 v.scroll.set_offset(gpui::Point::default());
-                let id = (v.pii.review().applied().iter())
-                    .find(|a| a.step.original() == wording)
+                let id = (v.pii.shown().all(Kind::Replaced))
+                    .find(|place| *place.label() == *wording)
                     .unwrap_or_else(|| panic!("{wording}"))
                     .id;
-                v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+                v.activate_annotation(id, window, cx);
             });
         })
     };
@@ -753,8 +753,8 @@ fn small_window(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) ->
     // The name under review holds its place as the panel closes on it.
     let clause = "to her professional";
     view(d, &|v, _, cx| {
-        let ids: Vec<u64> = (v.pii.review().applied().iter())
-            .map(|name| crate::review::APPLIED_ID | name.id)
+        let ids: Vec<u64> = (v.pii.shown().all(Kind::Replaced))
+            .map(|place| place.id)
             .collect();
         v.editor.update(cx, |editor, cx| {
             let below = editor

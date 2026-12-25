@@ -43,7 +43,7 @@ pub(crate) mod spelling;
 #[cfg(test)]
 pub(crate) use import_flow::PasswordPrompt;
 pub(crate) use import_flow::known_ocr_state;
-mod autosave;
+pub(crate) mod autosave;
 mod copy_markdown;
 pub(crate) use copy_markdown::COPIED_FOR;
 mod files;
@@ -404,10 +404,7 @@ impl DocumentView {
                     let from = crate::review::CopyFrom::Editor;
                     this.copy_action(from, &editor, range.clone(), label, cx)
                 }
-                // A hand copy left as it is: the window records it.
-                EditorEvent::Copied(text) => {
-                    cx.emit(crate::workspace::TabEvent::Left(text.clone()));
-                }
+                EditorEvent::Copied { range, text } => this.left_by_hand(range.clone(), text, cx),
                 // A hovered replacement shows its tooltip.
                 EditorEvent::HoverAnnotation(_) => cx.notify(),
                 EditorEvent::OpenLink(_) | EditorEvent::Link(_) | EditorEvent::EditLink => {
@@ -504,9 +501,7 @@ impl DocumentView {
 
     /// This tab has a completed scan or replacement data, not just an open review.
     pub(crate) fn pseudonymized(&self) -> bool {
-        !self.pii.scans().is_empty()
-            || !self.pii.review().variants().is_empty()
-            || !self.pii.review().applied().is_empty()
+        self.pii.open().was_scanned()
     }
 
     /// Keep a running job's task, dropping those that have ended.

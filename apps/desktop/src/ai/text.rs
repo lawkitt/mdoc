@@ -189,7 +189,6 @@ pub(crate) const REPLY_HIDDEN: &str =
 pub(crate) const POINT_TO_READ: &str = "Point here to read it with the names restored";
 pub(crate) const COPY: &str = "Copy";
 pub(crate) const SAVED_AS_DOCUMENT: &str = "Saved as a document";
-pub(crate) const SAVING: &str = "Saving…";
 pub(crate) const NOT_SAVED: &str = "Not saved. Try again";
 pub(crate) const SAVE_AS_DOCUMENT: &str = "Save as document";
 /// The reply's heading.

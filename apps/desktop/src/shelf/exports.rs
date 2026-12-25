@@ -54,13 +54,9 @@ impl ShelfExports {
         &self.root
     }
 
-    /// Write `document`'s Copy for AI text to a fresh `.md` file under its
-    /// neutral name (`ShelfDocument::file_name`). `None` when the document
-    /// is not ready.
-    pub(crate) fn export(&self, document: &ShelfDocument) -> io::Result<Option<PathBuf>> {
-        let Some(text) = document.text_for_ai() else {
-            return Ok(None);
-        };
+    /// Write `text`, as `document` left, to a fresh `.md` file under its
+    /// neutral name (`ShelfDocument::file_name`).
+    pub(crate) fn export(&self, document: &ShelfDocument, text: &str) -> io::Result<PathBuf> {
         let folder = self
             .root
             .join(self.next.fetch_add(1, Ordering::Relaxed).to_string());
@@ -69,7 +65,7 @@ impl ShelfExports {
         let mut file = private_file(&path)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
-        Ok(Some(path))
+        Ok(path)
     }
 
     /// Remove every export, at quit. The folder itself goes with the lock.

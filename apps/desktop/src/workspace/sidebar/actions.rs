@@ -186,6 +186,7 @@ impl Workspace {
                 || view.lifecycle.loading()
                 || view.lifecycle.prompting()
                 || view.import.password_prompt().is_some()
+                || view.reply.is_unsaved()
                 // Text no document holds yet: a New one before its first
                 // write.
                 || (document.is_none() && !view.editor.read(cx).text().is_empty())

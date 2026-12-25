@@ -6,4 +6,6 @@ pub(super) mod intake;
 pub(super) mod live_views;
 pub(super) mod quit_flow;
 pub(super) mod session_writer;
-mod text;
+pub(super) mod text;
+
+pub(crate) use text::DOCUMENTS_UNAVAILABLE;

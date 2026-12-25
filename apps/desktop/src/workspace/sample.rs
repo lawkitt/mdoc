@@ -5,14 +5,14 @@
 //! needs review, and its Project goes as one unit.
 
 use mdoc_pii::{
-    Category,
-    names::Names,
-    saved::{SavedApplied, SavedReview},
+    Category, Detection, Recognizer,
+    rules::{Refused, Way},
 };
+use mdoc_session::open::{Looked, OpenDocument, Undone};
 use mdoc_vault::{
-    DocumentOrigin, DocumentSummary, NewDocument, NewProject, NewReply, Owner, ReplyOwner,
-    SourceKind, Vault,
+    DocumentOrigin, DocumentSummary, NewDocument, NewProject, SharedFrom, SourceKind, Vault,
 };
+use std::ops::Range;
 
 /// The agreement as stored in the repository: fictional people, companies,
 /// addresses and numbers.
@@ -146,28 +146,26 @@ impl super::Workspace {
     }
 }
 
-/// Every wording of `NAMES` in `text`, as (start, end, name, wording),
-/// in order and never overlapping: at each place the longest wording wins.
-fn occurrences(text: &str) -> Vec<(usize, usize, usize, usize)> {
-    let mut wordings: Vec<(&str, usize, usize)> = (NAMES.iter().enumerate())
-        .flat_map(|(name, (_, words))| {
-            (words.iter().enumerate()).map(move |(no, word)| (*word, name, no))
-        })
+/// Where `text` has each of `NAMES`, never overlapping: at each place the
+/// longest wording wins.
+fn occurrences(text: &str) -> Vec<Vec<Range<usize>>> {
+    let mut wordings: Vec<(&str, usize)> = (NAMES.iter().enumerate())
+        .flat_map(|(name, (_, words))| words.iter().map(move |word| (*word, name)))
         .collect();
-    wordings.sort_by_key(|(word, _, _)| std::cmp::Reverse(word.len()));
+    wordings.sort_by_key(|(word, _)| std::cmp::Reverse(word.len()));
     let boundary = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
-    let mut found = Vec::new();
+    let mut found = vec![Vec::new(); NAMES.len()];
     let mut at = 0;
     while at < text.len() {
         let rest = &text[at..];
-        let hit = wordings.iter().find(|(word, _, _)| {
+        let hit = wordings.iter().find(|(word, _)| {
             rest.starts_with(word)
                 && boundary(text[..at].chars().next_back())
                 && boundary(rest[word.len()..].chars().next())
         });
         match hit {
-            Some((word, name, no)) => {
-                found.push((at, at + word.len(), *name, *no));
+            Some((word, name)) => {
+                found[*name].push(at..at + word.len());
                 at += word.len();
             }
             None => at += rest.chars().next().map_or(1, char::len_utf8),
@@ -187,73 +185,64 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
             pinned: false,
         })
         .map_err(|e| error(&e))?;
-    let names = vault
-        .names(&Owner::Project(project.id.clone()))
-        .map_err(|e| error(&e))?;
-    let mut made = Vec::new();
-    for (category, words) in NAMES {
-        let refs = names
-            .new_name(*category, words, None)
-            .map_err(|e| error(&e))?;
-        let alias = (names.name(&refs[0].name))
-            .map(|name| name.alias)
-            .ok_or("no alias")?;
-        made.push((refs, alias));
-    }
-    // The text with each name's alias in its place, and where each went.
-    let mut text = String::with_capacity(AGREEMENT.len());
-    let mut review = SavedReview::default();
-    let mut from = 0;
-    for (start, end, name, wording) in occurrences(AGREEMENT) {
-        text.push_str(&AGREEMENT[from..start]);
-        let alias = &made[name].1;
-        review.provenance_id += 1;
-        review.applied.push(SavedApplied {
-            form_of: None,
-            id: review.provenance_id,
-            range: text.len()..text.len() + alias.len(),
-            name: made[name].0[wording].clone(),
-        });
-        text.push_str(alias);
-        from = end;
-    }
-    text.push_str(&AGREEMENT[from..]);
     let document = vault
         .create_document(NewDocument {
             project: Some(project.id.clone()),
             title: TITLE.into(),
             source_kind: SourceKind::Markdown,
             origin: DocumentOrigin::Sample,
-            markdown: text,
+            markdown: AGREEMENT.into(),
         })
         .map_err(|e| error(&e))?;
-    vault
-        .update_document(&document.id, |stored| {
-            stored.review = Some(review);
-            // Its names are all found and replaced: ready to copy for AI
-            // with no model (review of #1925, finding 2).
-            stored.scanned = true;
-            stored.set_ready(true);
+    let refused = |undone: Undone| format!("{:?}", undone.why);
+    let mut open = OpenDocument::open(vault, &document.id).map_err(|e| error(&e))?;
+    // Its names are known, so it is ready to copy for AI with no model: the
+    // full ones as found, the other wordings as the user would choose them.
+    let scan = open.whole();
+    let places = occurrences(AGREEMENT);
+    let is_full = |name: usize, at: &Range<usize>| AGREEMENT[at.clone()] == *NAMES[name].1[0];
+    let found = (NAMES.iter().zip(&places).enumerate()).flat_map(|(name, ((category, _), at))| {
+        let full = at.iter().filter(move |at| is_full(name, at));
+        full.map(|at| Detection {
+            range: at.clone(),
+            category: *category,
+            score: 1.,
+            recognizer: Recognizer::Model,
         })
-        .map_err(|e| error(&e))?;
-    // Copied for AI once, so its reply restores the names that copy
-    // carried (#1955 decision 9).
-    vault
-        .exit(mdoc_vault::Exit::Copy {
-            document: &document.id,
+    });
+    let (found, lists, skip) = (found.collect(), Default::default(), Default::default());
+    let scanned = (open.look()).read(&scan, found, Looked::Through, &lists, &skip);
+    open.take_scan(scanned.ok_or("the text is the scanned one")?);
+    let numbers = open
+        .act(Some(vault), |p, d| {
+            let mut numbers = Vec::new();
+            for (name, (_, wordings)) in NAMES.iter().enumerate() {
+                let mut full = p.proposals(d);
+                full.retain(|one| one.words == wordings[0]);
+                p.accept(d, &full)?;
+                let mut replaced = d.state.places.iter();
+                let place = replaced.find(|one| one.words.as_deref() == Some(wordings[0]));
+                let number = place.ok_or(Refused::Missing)?.number;
+                let others = places[name].iter().filter(|at| !is_full(name, at));
+                let shown = |at: &Range<usize>| d.state.shown(&d.state.of_real(at));
+                let others: Vec<_> = others.map(shown).collect();
+                p.assign(d, &others, number)?;
+                numbers.push(number);
+            }
+            Ok(numbers)
         })
-        .map_err(|e| error(&e))?;
+        .map_err(refused)?
+        .answer;
+    open.save(vault).map_err(refused)?;
+    // Copied for AI once: the reply reads only names that a copy carried.
+    (open.let_out(vault, &Way::CopyForAi, None)).map_err(refused)?;
     let mut reply = REPLY.to_string();
-    for (n, (_, alias)) in made.iter().enumerate() {
-        reply = reply.replace(&format!("{{{n}}}"), alias);
+    for (n, number) in numbers.iter().enumerate() {
+        let alias = open.names().alias(*number).ok_or("no alias")?;
+        reply = reply.replace(&format!("{{{n}}}"), &alias);
     }
-    vault
-        .save_reply(NewReply {
-            owner: ReplyOwner::Project(project.id.clone()),
-            title: format!("Reply to {TITLE}"),
-            source_app: None,
-            markdown: reply,
-        })
+    let from = SharedFrom::Project(project.id.clone());
+    (vault.receive_reply(&from, format!("Reply to {TITLE}"), None, &reply))
         .map_err(|e| error(&e))?;
     Ok(project.id)
 }
@@ -261,6 +250,7 @@ pub(in crate::workspace) fn seed(vault: &Vault) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mdoc_session::open::OpenReply;
 
     /// Every name in the agreement is replaced, so nothing real is left
     /// for the sample to leak (#1437).
@@ -278,7 +268,11 @@ mod tests {
                 assert!(!stored.markdown.contains(word), "{word} is left");
             }
         }
+        let mut open = OpenDocument::open(&vault, &documents[0].id).unwrap();
+        assert!(open.ready().is_ok(), "it can go to an AI app");
         let replies = vault.replies();
         assert_eq!(replies.len(), 1);
+        let mut reply = OpenReply::open(&vault, &replies[0].id).unwrap();
+        assert!(reply.restored().text.contains("Ms Maya Bennett"));
     }
 }

@@ -2,6 +2,7 @@
 //! the list and its footer.
 use super::{DropTarget, PanelDrag, PanelFilter, PanelMenu, ROW_HEIGHT, replacement_summary};
 use crate::i18n::{phrase, t};
+use crate::review::shown::Kind;
 use crate::review::text::{self, SetupCopy};
 use crate::review::view::localized;
 use crate::{document::DocumentView, ui, ui::style};
@@ -401,7 +402,6 @@ impl DocumentView {
         } else {
             t(crate::document::text::FIND_NAMES)
         };
-        let pending = self.pii.review.remaining();
         let history = self.editor.read(cx).history_id();
         // The latest step's after-action notice, newest kind first.
         let notice = mapping
@@ -443,40 +443,28 @@ impl DocumentView {
             })
             .flatten();
         // A mention of a multi-mention entity dragged over the panel can get a
-        // new alias: the next free token of its entity's category.
+        // new alias.
         let new_alias = ((cx.has_active_drag() && mapping.drag_in_panel) || mapping.key_moving)
-            .then_some(mapping.dragging.as_ref())
-            .flatten()
-            .filter(|d| {
-                matches!(d, PanelDrag::Mention { .. })
-                    && self.pii.review.identity_count(d.identity()) > 1
-            })
-            .and_then(|d| self.pii.review.identity(d.identity()))
-            .map(|identity| self.pii.review.next_alias(identity.category));
+            && (mapping.dragging.as_ref()).is_some_and(|d| {
+                matches!(d, PanelDrag::Mention { .. }) && self.places_to_keep(d.identity()) > 1
+            });
         let rows_height = px(ROW_HEIGHT * count as f32);
-        let kept = self.kept_mention_count(cx);
-        let applied = self.pii.review.applied().len();
+        let shown = &self.pii.shown;
+        let (kept, applied) = (shown.count(Kind::Kept), shown.count(Kind::Replaced));
         let projection = self.replacement_projection(cx);
         // A forgotten name still has places but no item in Review.
         let listed: usize = projection.rows.iter().map(|r| r.applied).sum();
         let summary = replacement_summary(
             busy,
-            (self.pending_name_count(cx), self.pending_place_count(cx)),
+            (self.pending_name_count(cx), self.pending_place_count()),
             (
                 (listed == applied).then(|| self.applied_name_count(cx)),
                 applied,
             ),
             kept,
-            projection.doubts,
         );
         let search_focused =
             gpui::Focusable::focus_handle(mapping.search.read(cx), cx).is_focused(window);
-        let upgrade = self.pii.review.applied().iter().any(|a| {
-            self.pii
-                .review
-                .identity(a.step.identity)
-                .is_some_and(|i| a.step.after.as_ref() != i.alias)
-        });
         let panel = ui::side_pane("identity-panel", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "identity-panel".into()))
             .on_drag_move::<PanelDrag>(cx.listener(
@@ -581,7 +569,7 @@ impl DocumentView {
                     .map(|v| {
                         // While the new-alias area shows, the list keeps its rows'
                         // height (shrinking if needed) and the area takes the rest.
-                        if new_alias.is_some() {
+                        if new_alias {
                             v.flex_basis(rows_height).flex_shrink(1.)
                         } else {
                             v.flex_1()
@@ -607,9 +595,8 @@ impl DocumentView {
                     )
                     .child(self.wheel_steps(cx)),
             )
-            .when_some(new_alias, |v, alias| {
-                // The free space under the rows becomes a contoured drop area
-                // that names the alias a separated mention would get.
+            .when(new_alias, |v| {
+                // The free space under the rows becomes a contoured drop area.
                 let accent = theme.applied();
                 let over = mapping.drop_target == Some(DropTarget::NewEntity);
                 v.child(
@@ -644,12 +631,6 @@ impl DocumentView {
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(palette.header_muted)
                                 .child(t(text::DROP_FOR_A_NEW_ALIAS)),
-                        )
-                        .child(
-                            div()
-                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                                .text_color(accent)
-                                .child(format!("→ {alias}")),
                         )
                         .on_drag_move::<PanelDrag>(cx.listener(
                             |this, e: &gpui::DragMoveEvent<PanelDrag>, _, cx| {
@@ -752,22 +733,6 @@ impl DocumentView {
                                     .text_color(palette.header_fg)
                                     .child(summary),
                             )
-                            .when(upgrade && pending == 0, |v| {
-                                v.child(
-                                    ui::link_button(
-                                        "apply-identity-map",
-                                        t(text::UPDATE_ALIASES),
-                                        theme,
-                                        !busy,
-                                    )
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(|| "apply-identity-map".into())
-                                    })
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.apply_replacements(cx)),
-                                    ),
-                                )
-                            })
                             .child(
                                 ui::link_button("review-rescan", find, theme, !busy)
                                     .whitespace_nowrap()

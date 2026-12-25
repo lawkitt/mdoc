@@ -201,8 +201,9 @@ impl Workspace {
         }
         // Its Projects and the user-wide lists come with it.
         if let Some(vault) = self.vault.vault() {
-            for view in self.tabs.iter().filter_map(|tab| tab.view()) {
-                view.read(cx).pii.number_in(vault);
+            for view in self.tabs.iter().filter_map(|tab| tab.view().cloned()) {
+                let vault = vault.clone();
+                view.update(cx, |view, _| view.pii.set_vault(vault));
             }
             self.load_projects(cx);
             self.start_ai_connector(window, cx);

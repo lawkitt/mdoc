@@ -84,7 +84,7 @@ impl Workspace {
             .filter_map(|tab| {
                 let view = tab.view()?.read(cx);
                 let document = self.live_document(tab, cx)?;
-                Some((document.as_str().to_string(), view.pii.review().remaining()))
+                Some((document.as_str().to_string(), view.pii.shown().asked()))
             })
             .collect()
     }

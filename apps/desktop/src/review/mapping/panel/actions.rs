@@ -1,11 +1,12 @@
 //! What the Replacements panel does: opening Settings for its model,
 //! drops on an identity or a new one, undo and redo, expanding and
 //! collapsing identities, and renaming one from its row.
-use super::{DropTarget, MappingAction, PanelDrag, PanelItem, PanelMenu};
+use super::{DropTarget, PanelDrag, PanelItem, PanelMenu};
 use crate::document::DocumentView;
-use crate::review::{KEPT_ID, mapping::PanelCursor};
+use crate::review::mapping::{PanelCursor, Scope};
 use gpui::{Context, Focusable, Window};
 use mdoc_pii::Category;
+use mdoc_session::open::Choice;
 use mdoc_store::settings;
 
 impl DocumentView {
@@ -41,24 +42,15 @@ impl DocumentView {
         self.pii.mapping.drop_target = None;
         self.pii.mapping.drag_in_panel = false;
         let had_popup = self.pii.popup.is_some();
-        match drag.clone() {
-            PanelDrag::Mention {
-                identity, range, ..
-            } if identity != target => self.change_mapping(
-                MappingAction::Scoped {
-                    identity,
-                    ranges: vec![range],
-                    target: Some(target),
-                    alias: None,
-                    category: None,
-                    scope: crate::review::mapping::Scope::Mention,
-                },
-                cx,
-            ),
-            PanelDrag::Entity { identity, .. } if identity != target => {
-                self.change_mapping(MappingAction::Merge(identity, target), cx)
-            }
-            _ => {}
+        let from = match *drag {
+            PanelDrag::Mention { at, .. } => Some(Choice {
+                at,
+                reach: Scope::This,
+            }),
+            PanelDrag::Entity { identity, .. } => self.all_of(identity),
+        };
+        if let Some(from) = from.filter(|_| drag.identity() != target) {
+            self.merge_names(from, target, cx);
         }
         self.after_drop(had_popup, cx);
         cx.notify();
@@ -73,22 +65,14 @@ impl DocumentView {
         self.pii.mapping.drop_target = None;
         self.pii.mapping.drag_in_panel = false;
         let had_popup = self.pii.popup.is_some();
-        if let PanelDrag::Mention {
-            identity, range, ..
-        } = drag.clone()
-            && self.pii.review.identity_count(identity) > 1
+        if let PanelDrag::Mention { identity, at, .. } = *drag
+            && self.places_to_keep(identity) > 1
         {
-            self.change_mapping(
-                MappingAction::Scoped {
-                    identity,
-                    ranges: vec![range],
-                    target: None,
-                    alias: None,
-                    category: None,
-                    scope: crate::review::mapping::Scope::Mention,
-                },
-                cx,
-            );
+            let choice = Choice {
+                at,
+                reach: Scope::This,
+            };
+            self.split_off(choice, None, cx);
         }
         self.after_drop(had_popup, cx);
         cx.notify();
@@ -211,12 +195,15 @@ impl DocumentView {
             .to_owned();
         let typed =
             (self.pii.mapping.header_edit.as_ref()).is_none_or(|(_, given)| *given != value);
-        if typed && (self.pii.review.identity(id)).is_some_and(|i| i.alias != value) {
-            self.change_mapping(MappingAction::Rename(id, value), cx);
-            if self.pii.error.is_some() {
-                cx.notify();
-                return;
-            }
+        if typed
+            && (self.pii.shown.name(id)).is_some_and(|name| name.alias != value)
+            && let Some(choice) = self.all_of(id)
+            && !self.rename_in(choice, &value, cx)
+        {
+            // The list says why under itself.
+            self.pii.error = self.pii.mapping.field_error.take();
+            cx.notify();
+            return;
         }
         self.cancel_header_alias(window, cx);
     }
@@ -281,27 +268,14 @@ impl DocumentView {
             return;
         }
         self.pii.mapping.expanded.insert(id);
-        match self.identity_occurrences(id).into_iter().next() {
-            Some((annotation, _)) => {
+        let first = self.pii.shown.of_name(id).next().map(|place| place.id);
+        match first {
+            Some(annotation) => {
                 self.open_from_panel(annotation, window, cx);
                 self.pii.mapping.cursor = Some(PanelCursor::Header(id));
             }
             None => window.focus(&self.pii.mapping.focus, cx),
         }
-        cx.notify();
-    }
-
-    /// A click on a kept mention's row: its popup opens on it, unticked.
-    pub(in crate::review::mapping) fn open_kept_row(
-        &mut self,
-        start: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Like a kept marker in the text: the popup opens on it, unticked.
-        self.show_text_for_card(window, cx);
-        self.reveal_replacement_offset(start, cx);
-        self.activate_annotation(KEPT_ID | start as u64, window, cx);
         cx.notify();
     }
 
@@ -319,7 +293,9 @@ impl DocumentView {
             self.close_panel_menu(window, cx);
         } else {
             self.close_category_for_change(window, cx);
-            self.change_mapping(MappingAction::Category(id, category), cx);
+            if let Some(choice) = self.all_of(id) {
+                self.set_category_in(choice, category, cx);
+            }
         }
         cx.notify();
     }

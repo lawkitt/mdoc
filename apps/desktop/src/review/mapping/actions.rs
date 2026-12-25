@@ -1,27 +1,20 @@
 //! What the identity review does on a tab: opening the Inspector,
 //! selecting mentions, and every mapping change, applied as one undo step.
-use super::{Applying, MappingAction, Popup, Scope, Selection};
+use super::{Popup, Scope};
 use crate::document::DocumentView;
-use crate::review::{APPLIED_ID, KEPT_ID, card_place, text};
+use crate::review::card_place;
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
-use mdoc_pii::decisions::Mentions;
-use mdoc_pii::{Category, decisions::Decision};
-use mdoc_session::{
-    App as Core,
-    leaving::InTextCause,
-    review::{PlanError, apply_all_plans, stage},
-};
-use std::ops::Range;
+use mdoc_pii::{Category, decisions::Decision, rules::Number};
+use mdoc_session::open::Spot;
+use mdoc_session::open::{Choice, Whom, Why};
+use std::sync::Arc;
 
 impl DocumentView {
     /// Whether the Replacements panel has anything to show: a review is
     /// under way or names were found or applied (the toolbar's panel button).
     pub(crate) fn can_show_replacements(&self) -> bool {
         !self.lifecycle.source_only()
-            && (self.pii.reviewing()
-                || self.replacements_open()
-                || !self.pii.review().variants().is_empty()
-                || !self.pii.review().applied().is_empty())
+            && (self.pii.reviewing() || self.replacements_open() || !self.pii.shown().is_empty())
     }
     /// View › Go to Review: the list, opened if needed, takes the keys
     /// on the row it was on, else its first; wherever they were.
@@ -83,8 +76,7 @@ impl DocumentView {
     /// review, so Pseudonymize starts afresh next time.
     pub(in crate::review) fn stop_pii_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pii.cancel();
-        let review = &self.pii.review;
-        if review.variants().is_empty() && review.applied().is_empty() {
+        if self.pii.shown.is_empty() {
             self.pii.reviewing = false;
             self.close_replacements(window, cx);
         }
@@ -109,19 +101,7 @@ impl DocumentView {
         cx.notify();
     }
     pub(in crate::review) fn selected_entity(&self) -> Option<u64> {
-        match self.pii.mapping.selected.as_ref()? {
-            Selection::Entity(id) => Some(*id),
-            Selection::Candidate {
-                variant: group,
-                range,
-            } => self.pii.review.occurrence_identity(*group, range),
-            Selection::Applied(id) => self
-                .pii
-                .review
-                .applied_occurrence(*id)
-                .map(|a| a.step.identity),
-            Selection::Kept { identity, .. } => Some(*identity),
-        }
+        self.active_place().map(|place| place.name)
     }
     pub(super) fn reveal_replacement_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| e.set_cursor(offset, cx));
@@ -136,47 +116,24 @@ impl DocumentView {
             self.scroll.set_offset(scroll);
         }
     }
-    pub(in crate::review) fn select_occurrence(
-        &mut self,
-        selected: Selection,
-        cx: &mut Context<Self>,
-    ) {
+    pub(in crate::review) fn select_occurrence(&mut self, selected: Spot, cx: &mut Context<Self>) {
         let previous = self.selected_entity();
         self.pii.mapping.select(selected);
         // A newly selected entity's group opens and the scope returns to the
         // whole entity; within an entity the chosen scope stays.
         if let Some(id) = self.selected_entity().filter(|id| previous != Some(*id)) {
             self.pii.mapping.expanded.insert(id);
-            self.pii.mapping.set_scope(Scope::Entity);
+            self.pii.mapping.set_scope(Scope::All);
         }
         if let Some((alias, _)) = self.selected_name() {
             self.pii.mapping.give_alias(alias, cx);
         }
         cx.notify();
     }
-    /// The selected entity's alias and category; a fully kept entity no
-    /// longer in the review answers from its untick-time record.
+    /// The selected name's alias and category.
     pub(in crate::review) fn selected_name(&self) -> Option<(String, Category)> {
-        let id = self.selected_entity()?;
-        if let Some(identity) = self.pii.review.identity(id) {
-            return Some((identity.alias.clone(), identity.category));
-        }
-        let original = self.active_original()?;
-        let name = self.pii.mapping.kept_names.get(&original)?;
+        let name = self.pii.shown.name(self.selected_entity()?)?;
         Some((name.alias.clone(), name.category))
-    }
-    /// The kept mention starting at `start`, as a selection.
-    pub(in crate::review) fn kept_selection(&self, start: usize) -> Option<Selection> {
-        self.kept_entries()
-            .into_iter()
-            .find(|(range, _, _)| range.start == start)
-            .and_then(|(range, original, identity)| {
-                Some(Selection::Kept {
-                    identity: identity?,
-                    range,
-                    original,
-                })
-            })
     }
     pub(in crate::review) fn sync_replacement_annotation(
         &mut self,
@@ -185,299 +142,117 @@ impl DocumentView {
     ) {
         // The name card decides; the Inspector stays as the user left it,
         // its row following along when it is open.
-        let review = &self.pii.review;
-        let selection = if annotation & KEPT_ID != 0 {
-            self.kept_selection((annotation & !KEPT_ID) as usize)
-        } else if annotation & APPLIED_ID != 0 {
-            review
-                .applied_occurrence(annotation & !APPLIED_ID)
-                .map(|_| Selection::Applied(annotation & !APPLIED_ID))
-        } else {
-            review.candidate(annotation).map(|c| Selection::Candidate {
-                variant: c.variant,
-                range: c.range.clone(),
+        if let Some(at) = self.pii.shown.place(annotation).map(|place| place.at) {
+            self.select_occurrence(at, cx);
+        }
+    }
+    /// The first place of name `id`, for an action on all of it.
+    pub(in crate::review) fn all_of(&self, id: u64) -> Option<Choice> {
+        let at = self.pii.shown.of_name(id).next()?.at;
+        Some(Choice {
+            at,
+            reach: Scope::All,
+        })
+    }
+    /// Merge name `from` into `into`, both of the list.
+    pub(super) fn merge_names(&mut self, from: Choice, into: u64, cx: &mut Context<Self>) -> bool {
+        let Some(to) = self.all_of(into) else {
+            return false;
+        };
+        let words = |this: &Self, at| {
+            let place = this.pii.shown.at(at)?;
+            Some(match from.reach {
+                Scope::All => this.pii.shown.name(place.name)?.words(),
+                _ => place.label(),
             })
         };
-        if let Some(selection) = selection {
-            self.select_occurrence(selection, cx);
+        let named = words(self, from.at).zip(self.pii.shown.name(into).map(|name| name.words()));
+        let did = self.act(cx, |open, vault| {
+            open.same_as(vault, &[from], Whom::At(to.at))
+        });
+        let Some(did) = did else {
+            return false;
+        };
+        if let Some((from, into)) = named {
+            self.record_decision(did.before, Decision::Merge { from, into }, cx);
         }
+        true
     }
-    pub(in crate::review) fn sync_identity_selection_after_history(
+    /// The places of `choice` get an alias of their own, as `label` where one
+    /// is typed.
+    pub(super) fn split_off(
         &mut self,
+        choice: Choice,
+        label: Option<&str>,
         cx: &mut Context<Self>,
-    ) {
-        // An undo or redo can turn the popup's mention kept or live again:
-        // follow it by its place among the entity's mentions.
-        if let (Some((id, index)), Some(_)) = (self.pii.mapping.active_place, &self.pii.popup) {
-            let mentions = self.popup_occurrences(id);
-            let current = self
-                .active_annotation()
-                .is_some_and(|a| mentions.iter().any(|(m, _)| *m == a));
-            if !current && let Some(&(annotation, _)) = mentions.get(index) {
-                self.sync_replacement_annotation(annotation, cx);
-                self.pii.keep_selection_popup();
-                self.remember_active_replacement(cx);
-                return;
-            }
-        }
-        if let Some(selected) = self.pii.mapping.selected.clone() {
-            if self.selected_entity().is_some() {
-                self.select_occurrence(selected, cx);
-            } else {
-                self.pii.mapping.deselect();
-            }
-        }
+    ) -> bool {
+        let original = self.pii.shown.at(choice.at).map(|place| place.label());
+        let did = self.act(cx, |open, vault| open.new_alias(vault, choice, label));
+        let (Some(did), Some(original)) = (did, original) else {
+            return false;
+        };
+        let decision = Decision::Split {
+            original,
+            category: None,
+        };
+        self.record_decision(did.before, decision, cx);
+        true
     }
-    /// Merge `from` into `into` as the mapping panel does (tests).
-    #[cfg(test)]
-    pub(crate) fn merge_identities(&mut self, from: u64, into: u64, cx: &mut Context<Self>) {
-        self.change_mapping(MappingAction::Merge(from, into), cx);
-    }
-    /// Rename `id` to `alias` as the mapping panel does (tests); `Err` with
-    /// the panel's message when refused.
-    #[cfg(test)]
-    pub(crate) fn rename_identity(
+    /// Rename in `choice`. A refusal shows at the field it was typed in.
+    pub(super) fn rename_in(
         &mut self,
-        id: u64,
-        alias: &str,
+        choice: Choice,
+        label: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
-        self.pii.error.take().map_or(Ok(()), Err)
+    ) -> bool {
+        let original = self.original_of(choice);
+        let did = self.act(cx, |open, vault| open.rename(vault, choice, label));
+        let Some(did) = did else {
+            let error = self.pii.error.take();
+            self.pii.mapping.set_field_error(error);
+            return false;
+        };
+        let alias = self.pii.open.names().alias(did.answer);
+        if let (Some(original), Some(alias)) = (original, alias) {
+            self.record_decision(did.before, Decision::Rename { original, alias }, cx);
+        }
+        true
     }
-    /// Give `id` the category `category` as the mapping panel does (tests).
-    #[cfg(test)]
-    pub(crate) fn categorize_identity(
+    pub(super) fn set_category_in(
         &mut self,
-        id: u64,
+        choice: Choice,
         category: Category,
         cx: &mut Context<Self>,
     ) {
-        self.change_mapping(MappingAction::Category(id, category), cx);
-    }
-    /// Same as `target` on every proposed mention of `wording`, as the card
-    /// does (tests).
-    #[cfg(test)]
-    pub(crate) fn assign_wording(&mut self, wording: &str, target: u64, cx: &mut Context<Self>) {
-        let review = &self.pii.review;
-        let of = |c: &&mdoc_pii::Candidate| {
-            (review.variant(c.variant)).is_some_and(|v| &*v.original == wording)
-        };
-        let found: Vec<_> = review.candidates().iter().filter(of).collect();
-        let action = MappingAction::Scoped {
-            identity: (review.occurrence_identity(found[0].variant, &found[0].range)).unwrap(),
-            ranges: found.iter().map(|c| c.range.clone()).collect(),
-            target: Some(target),
-            alias: None,
-            category: None,
-            scope: Scope::Wording,
-        };
-        self.change_mapping(action, cx);
-    }
-    /// Same as `target` on the replaced mention `applied`, this mention
-    /// only, as the card does, or New alias with none (tests); `Err` with
-    /// its message when refused.
-    #[cfg(test)]
-    pub(crate) fn assign_mention(
-        &mut self,
-        applied: u64,
-        target: Option<u64>,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        self.change_mapping(MappingAction::AssignApplied(applied, target), cx);
-        self.pii.error.take().map_or(Ok(()), Err)
-    }
-    /// Tests: give the pending mention at `range` an identity of its own,
-    /// as the popup's assignment to a new identity does.
-    #[cfg(test)]
-    pub(crate) fn split_mention(&mut self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
-        let variant = (self.pii.review.candidates().iter())
-            .find(|c| c.range == range)
-            .map(|c| c.variant)
-            .expect("a pending mention there");
-        self.change_mapping(MappingAction::AssignCandidate(variant, range, None), cx);
-    }
-    pub(super) fn change_mapping(&mut self, action: MappingAction, cx: &mut Context<Self>) {
-        self.change_mapping_with_apply(action, Applying::Nothing, cx);
-    }
-    pub(super) fn change_mapping_with_apply(
-        &mut self,
-        action: MappingAction,
-        apply: Applying,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.can_copy_markdown() || self.pii.scanning() {
-            return;
+        let original = self.original_of(choice);
+        let did = self.act(cx, |open, vault| open.set_category(vault, choice, category));
+        if let (Some(did), Some(original)) = (did, original) {
+            self.record_decision(did.before, Decision::Category { original, category }, cx);
         }
-        // The action is on what this window shows: what changed elsewhere
-        // since, every window follows after the action, done or refused.
-        let Some(changed) = self.read_names(cx) else {
-            return;
-        };
-        if changed {
-            cx.emit(crate::workspace::TabEvent::NamesReloaded);
-        }
-        // Refused before anything waiting is named: it changes no name.
-        if let Some(refused) = self.rename_refused(&action) {
-            self.pii.error = Some(refused);
-            cx.notify();
-            return;
-        }
-        // A name forgotten since, still to decide here, is someone new: the
-        // action is tried again on them.
-        match self.pii.review.bring_up() {
-            Ok(false) => {}
-            named => {
-                self.pii.error = named
-                    .err()
-                    .or(Some(text::DOCUMENT_CHANGED_TRY_AGAIN.into()));
-                self.review_changed(cx);
-                return;
-            }
-        }
-        self.change_read_mapping(action, apply, cx);
     }
-    /// Why the alias `action` gives is refused, as the names stand.
-    fn rename_refused(&self, action: &MappingAction) -> Option<String> {
-        let review = &self.pii.review;
-        let (id, alias, split) = match action {
-            MappingAction::Rename(id, alias) => (*id, alias, false),
-            MappingAction::Scoped {
-                identity,
-                ranges,
-                target: None,
-                alias: Some(alias),
-                ..
-            } => {
-                let all = ranges.len() == review.identity_count(*identity);
-                (*identity, alias, !all)
-            }
-            _ => return None,
-        };
-        (review.rename_refusal(id, alias, split)).map(|why| text::held_or(why, alias))
-    }
-    fn change_read_mapping(
-        &mut self,
-        action: MappingAction,
-        apply: Applying,
-        cx: &mut Context<Self>,
-    ) {
-        let active = self.active_replacement_range();
-        let revision = self.editor.read(cx).revision();
-        let history = self.editor.read(cx).history_id();
-        let source = self.editor.read(cx).text().to_owned();
-        // Named before the change: a merge or split renames what it names.
-        let decision = self.mapping_decision(&action);
-        // A tab out of its Project refuses only what its own mapping holds.
-        let names = match self.project.link() {
-            Some(_) => self.pii.review.names().names(),
-            None => Vec::new(),
-        };
-        let left = match &apply {
-            Applying::Nothing => None,
-            Applying::Ranges(ranges) => {
-                self.left_running_on(cx, |r| ranges.contains(&(r.start, r.end)))
-            }
-            Applying::All => self.left_running_on(cx, |_| true),
-        };
-        let review = &mut self.pii.review;
-        let staged = match stage(Core::Desktop, review, &source, &action, &apply, &names) {
-            Ok(Some(staged)) => staged,
-            // What it chooses is so already: no undo step and no entry in
-            // What you did.
-            Ok(None) => {
-                self.pii.mapping.close_pickers();
-                self.pii.error = left;
-                cx.notify();
-                return;
-            }
-            Err(error) => {
-                self.pii.error = Some(text::mapping_refused(error));
-                cx.notify();
-                return;
-            }
-        };
-        let edits: Vec<_> = (staged.plans.iter())
-            .map(|p| (p.range.clone(), p.after.to_string()))
-            .collect();
-        let before = Some(staged.before.clone());
-        let Some(after) = self.commit_plans(revision, &staged.plans, before, cx) else {
-            self.pii.error = Some(text::REVIEW_THE_MAPPING_AGAIN.into());
-            cx.notify();
-            return;
-        };
-        // One undo point, one entry: an alias confirmed with Apply lists
-        // both ("Renamed … · applied 4 replacements").
-        if let Some(decision) = decision {
-            self.record_decision(history, decision, cx);
+    /// The words that What you did says for `choice`.
+    fn original_of(&self, choice: Choice) -> Option<Arc<str>> {
+        let place = self.pii.shown.at(choice.at)?;
+        match choice.reach {
+            Scope::All => Some(self.pii.shown.name(place.name)?.words()),
+            _ => Some(place.label()),
         }
-        if !staged.applying.is_empty() {
-            let applied = Mentions::of(staged.applying.iter().cloned());
-            self.record_decision(history, Decision::Apply(applied), cx);
-        }
-        let selected_after = staged.now;
-        staged.settle(&mut self.pii.review, after);
-        self.pii.review.refresh(self.editor.read(cx).text());
-        self.pii.error = left;
-        self.pii.dismiss_popup();
-        if let Some(id) = selected_after {
-            self.select_occurrence(Selection::Entity(id), cx);
-        }
-        self.review_changed(cx);
-        self.restore_active_replacement(active, &edits, cx);
-        cx.notify();
-    }
-    pub(super) fn apply_aliases(&mut self, cx: &mut Context<Self>) {
-        if self.pii.scanning() || !self.can_copy_markdown() || !self.follow_stored(cx) {
-            return;
-        }
-        let source = self.editor.read(cx).text().to_owned();
-        let revision = self.editor.read(cx).revision();
-        let review = &self.pii.review;
-        let plans = match apply_all_plans(review, &source) {
-            Ok(plans) => plans,
-            Err(PlanError::Pending(_)) => return,
-            Err(error) => {
-                self.pii.error = Some(match error {
-                    PlanError::Overlap => text::CANDIDATES_OVERLAP.into(),
-                    PlanError::Refused(why) | PlanError::Pending(why) => why,
-                });
-                cx.notify();
-                return;
-            }
-        };
-        if !plans.is_empty() && self.commit_plans(revision, &plans, None, cx).is_none() {
-            return;
-        }
-        self.pii.reviewing = true;
-        self.pii.review.refresh(self.editor.read(cx).text());
-        self.pii.dismiss_popup();
-        self.pii.error = self.left_running_on(cx, |_| true);
-        self.review_changed(cx);
-        cx.notify();
-    }
-    /// Why Replace leaves a proposal among `these` (`Review::run_on`).
-    pub(in crate::review) fn left_running_on(
-        &self,
-        cx: &App,
-        these: impl Fn(&Range<usize>) -> bool,
-    ) -> Option<String> {
-        let left = (self.pii.review).run_on(self.editor.read(cx).text(), these)?;
-        Some(text::change_in_text(left, InTextCause::RunsOn))
     }
     pub(super) fn assign_selected_identity(&mut self, target: u64, cx: &mut Context<Self>) {
-        if self.pii.mapping.scope == Scope::Entity {
-            if let Some(from) = self.selected_entity() {
-                self.change_mapping(MappingAction::Merge(from, target), cx);
-            }
-        } else if let Some(action) = self.scoped_mapping_action(Some(target), None, None) {
-            self.change_mapping(action, cx);
+        if let Some(from) = self.selected_choice() {
+            self.merge_names(from, target, cx);
         }
     }
-    pub(super) fn separate_selected_identity(&mut self, cx: &mut Context<Self>) {
-        if let Some(action) = self.scoped_mapping_action(None, None, None) {
-            self.change_mapping(action, cx);
-        }
+    /// Name `id` belongs to `owner`, a person or an organization.
+    pub(super) fn set_owner(&mut self, id: Number, owner: Option<Number>, cx: &mut Context<Self>) {
+        self.act(cx, |open, vault| open.set_belongs(vault, id, owner));
+    }
+    /// The name that the user combined into another is itself again.
+    pub(in crate::review) fn separate_name(&mut self, name: Number, cx: &mut Context<Self>) {
+        self.act(cx, |open, vault| match vault {
+            Some(vault) => open.separate(vault, name),
+            None => Err(Why::NotStored.into()),
+        });
     }
     pub(in crate::review) fn navigate_identity_mention(
         &mut self,

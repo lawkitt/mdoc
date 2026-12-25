@@ -9,6 +9,7 @@ use crate::{
 };
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, actions, prelude::*};
 use mdoc_import::ocr;
+use mdoc_pii::rules::Number;
 use mdoc_store::session_store::ThemeChoice;
 use mdoc_store::{
     document_id::DocumentId,
@@ -38,7 +39,6 @@ pub(crate) use app_actions::bind as bind_app_actions;
 ))]
 pub(crate) mod headless_renders;
 mod home;
-mod left;
 mod notices;
 mod object_menu;
 pub(crate) mod palette;
@@ -49,7 +49,9 @@ pub(crate) use projects::{
     bind_keys as bind_project_keys,
 };
 mod replies;
+pub(crate) use replies::text::reply_title;
 mod saving;
+pub(crate) use saving::{DOCUMENTS_UNAVAILABLE, autosave::first_line_title};
 // The tests read these through `use super::*`.
 use gpui::KeyBinding;
 use palette::PaletteConfirm;
@@ -120,14 +122,8 @@ pub(super) enum TabEvent {
     /// window checks it as the shelf does before anything is copied.
     CopyForAi,
     /// Text left the tab as it is (a hand copy, Copy text, Export text):
-    /// the window records the aliases it carried (#1955 decision 7).
-    Left(String),
-    /// Replace Known Names in Clipboard over this clipboard text: the
-    /// window runs the exit and tells the tab what came of it.
-    ReplaceClipboard(String),
-    /// Restore Clipboard over this clipboard text: the window reads it as
-    /// a reply to the tab's document and tells the tab what came of it.
-    RestoreClipboard(String),
+    /// another document's reply may read its aliases now.
+    Left,
     /// The header's ⋯, its bottom right corner here: the window opens the
     /// document's menu, or closes it (#1431).
     Menu(gpui::Point<gpui::Pixels>),
@@ -142,9 +138,6 @@ pub(super) enum TabEvent {
     /// Discovery or the edited paragraphs' scan finished: a Copy for AI
     /// waiting for it is checked again.
     NamesFound,
-    /// An action read the tab's table as stored and found it changed
-    /// elsewhere: the window follows it as at an activation.
-    NamesReloaded,
     /// A refused Copy for AI's step, from its notice: the
     /// window runs it unless the document is kept from AI.
     CopyStep(crate::review::refusal::Step),
@@ -203,19 +196,23 @@ pub(super) enum DocxEvent {
 pub(super) enum SaveEvent {
     /// Typing paused, or Save was chosen: write what it shows now.
     Changed,
+    /// It has a record in the Vault now.
+    Created,
 }
 
 /// The tab's Project (`Projects`).
 pub(super) enum ProjectEvent {
     /// Show this tab's Project page.
     OpenPage,
-    /// The tab's mapping changed; fold it into the tab's Project.
+    /// The user changed names in it.
     Changed,
+    /// Another window filed the document elsewhere.
+    Moved,
     /// Add a name to the tab's Project before it appears.
     AddTerm(String),
-    /// Keep a dismissed merge hint, as its (shorter, fuller) names' ids, in
-    /// the tab's Project.
-    DismissHint(String, String),
+    /// Keep a dismissed merge hint, as its (shorter, fuller) names, in the
+    /// tab's Project.
+    DismissHint(Number, Number),
     /// The breadcrumb's Project name field ends: saved, or not (Esc).
     FinishRename { save: bool },
     /// Restoring or pseudonymizing found no mapping in the tab; a locked
@@ -265,8 +262,6 @@ type Tab = saving::live_views::LiveView<Entity<DocumentView>>;
 /// What tests set up and read about the window, kept apart from its state.
 #[cfg(test)]
 pub(in crate::workspace) struct TestOnly {
-    /// Tests only: moves run in the order ADR 0130 forbids.
-    pub(in crate::workspace) broken_order: bool,
     /// What a test's loud key read yields.
     pub(in crate::workspace) staged_vault:
         Option<Result<mdoc_vault::Vault, mdoc_store::os_key::KeyError>>,
@@ -567,7 +562,6 @@ impl Workspace {
             },
             #[cfg(test)]
             test_only: TestOnly {
-                broken_order: false,
                 staged_vault: None,
                 test_vault_dir: None,
                 ai_endpoint: None,

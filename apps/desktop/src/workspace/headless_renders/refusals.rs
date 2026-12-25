@@ -2,9 +2,9 @@
 //! ("Replace 2 and copy", "Review", "Find names") and with none (excluded
 //! from AI, still checking), beside Replies. The shelf's rows are in `shelf`.
 use super::{Driver, Result};
-use crate::{document::Inspector, review::refusal::Refusal, shelf::Readiness};
-use mdoc_pii::{Category, Detection, Recognizer};
-use mdoc_session::leaving::{InTextCause, WrittenOutRemedy};
+use crate::{document::Inspector, review::refusal::Refusal};
+use mdoc_pii::{Category, restore::InTextCause};
+use mdoc_session::open::NotReady;
 
 const TEXT: &str = "Anna Petrova wrote to Boris Ivanov about the lease.";
 
@@ -14,38 +14,23 @@ fn document(d: &mut Driver, propose: bool, applied: bool) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(TEXT, cx));
+            v.put_text(TEXT.into(), cx);
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             if propose {
-                let detections = ["Anna Petrova", "Boris Ivanov"]
-                    .iter()
-                    .filter(|name| !applied || **name == "Anna Petrova")
-                    .map(|name| {
-                        let start = TEXT.find(name).unwrap();
-                        Detection {
-                            range: start..start + name.len(),
-                            category: Category::Person,
-                            score: 1.,
-                            recognizer: Recognizer::Model,
-                        }
-                    })
-                    .collect();
-                v.pii
-                    .review_mut()
-                    .ingest(TEXT, detections)
-                    .expect("refusal fixture");
-                v.review_changed(cx);
+                let names = [
+                    ("Anna Petrova", Category::Person),
+                    ("Boris Ivanov", Category::Person),
+                ];
+                v.scan_names(&names[..if applied { 1 } else { 2 }], cx);
             }
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
             if applied {
-                // The finds stand for a scan's (#1821).
-                v.pii.add_scan(Default::default());
                 v.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
             }
             v.inspector = Inspector::Share;
@@ -53,6 +38,10 @@ fn document(d: &mut Driver, propose: bool, applied: bool) -> Result<()> {
         });
     })?;
     d.settle()
+}
+
+fn not_ready(why: NotReady) -> Refusal {
+    Refusal::NotReady { why, title: None }
 }
 
 /// Show `refusal` on the active tab and capture it as `name`.
@@ -72,47 +61,45 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     refused(
         d,
         "copy-refused-replace",
-        Refusal::of(Readiness::LeftToReview(2), true, false),
+        not_ready(NotReady::Undecided {
+            names: 2,
+            proposals: 2,
+        }),
     )?;
     // Never scanned: "Find names".
     document(d, false, false)?;
     refused(
         d,
         "copy-refused-find-names",
-        Refusal::of(Readiness::NotReviewed, false, false),
+        not_ready(NotReady::NotScanned),
     )?;
     // A completed scan with nothing proposed has no names to replace.
     d.change(|w, _, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.copy_refusal = None;
-            v.pii.add_scan(Default::default());
-            cx.notify();
+            v.scan_found(Vec::new(), cx);
         })
     })?;
     d.capture("replies-no-matches")?;
-    // Applied, refused by the Vault's check: "Review", or no step.
+    // Replaced, and still refused: "Review", or no step.
     document(d, true, true)?;
     refused(
         d,
-        "copy-refused-known-name",
-        Refusal::of(Readiness::NamesNotReplaced(1), true, false),
+        "copy-refused-kept",
+        not_ready(NotReady::Kept {
+            wording: "Boris Ivanov".into(),
+        }),
     )?;
     refused(
         d,
-        "copy-refused-changed",
-        Refusal::of(Readiness::ChangedSinceReview, true, false),
-    )?;
-    refused(
-        d,
-        "copy-refused-not-reviewed",
-        Refusal::of(Readiness::NotReviewed, true, false),
+        "copy-refused-unreadable",
+        Refusal::NotReady {
+            why: NotReady::Unreadable { id: "0".repeat(32) },
+            title: Some("Witness statement".into()),
+        },
     )?;
     refused(d, "copy-refused-excluded", Refusal::excluded())?;
-    refused(
-        d,
-        "copy-refused-checking",
-        Refusal::of(Readiness::Checking, true, false),
-    )?;
+    refused(d, "copy-refused-checking", Refusal::Checking)?;
     // One name already replaced, another still pending in the same document.
     use mdoc_store::settings::InterfaceSize;
     crate::ui::tokens::set_interface_size(InterfaceSize::Large);
@@ -124,11 +111,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             let text = v.editor.read(cx).text().to_owned();
             let name = "Boris Ivanov";
             let start = text.find(name).unwrap();
-            v.pii
-                .review_mut()
-                .add_manual(&text, start..start + name.len(), Category::Person)
-                .unwrap();
-            v.review_changed(cx);
+            let range = start..start + name.len();
+            v.act(cx, |open, vault| open.point(vault, range, Category::Person))
+                .expect("pointed at");
             v.show_replies(window, cx);
         })
     })?;
@@ -157,7 +142,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         d.change(|w, window, cx| {
             w.new_tab(window, cx);
             w.active_view().unwrap().update(cx, |v, cx| {
-                v.editor.update(cx, |e, cx| e.set_text(text, cx));
+                v.put_text(text.into(), cx);
                 if !v.replacements_open() {
                     v.toggle_replacements_panel(window, cx);
                 }
@@ -167,9 +152,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         })?;
         d.settle()?;
         let wording = wording.into();
-        let known = Refusal::of(Readiness::NamesNotReplaced(1), true, false);
-        let remedy = WrittenOutRemedy::EditText { wording, cause };
-        refused(d, name, known.naming(Some(remedy)))?;
+        refused(
+            d,
+            name,
+            not_ready(NotReady::ChangeInText { wording, cause }),
+        )?;
     }
     Ok(())
 }

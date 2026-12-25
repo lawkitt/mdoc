@@ -2,13 +2,14 @@
 //! each mention shown with the words around it.
 mod actions;
 mod view;
-use super::{DropTarget, MappingAction, PanelDrag, PanelFilter, PanelMenu};
+use super::{DropTarget, PanelDrag, PanelFilter, PanelMenu};
 pub(super) use crate::review::text::replacement_summary;
-use crate::{document::DocumentView, review::APPLIED_ID, ui::Check};
+use crate::{document::DocumentView, review::shown::Kind, ui::Check};
 use gpui::App;
-use mdoc_pii::{Category, merge_hints::MergeHint};
+use mdoc_pii::Category;
+use mdoc_session::open::Hint;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     ops::Range,
     sync::Arc,
 };
@@ -21,35 +22,26 @@ pub(super) struct ReplacementRow {
     pub category: Category,
     pub mentions: usize,
     pub applied: usize,
-    /// Mentions kept as originals (unticked).
+    /// Mentions kept as originals (unticked): then it has no others.
     pub kept: usize,
-    search_original: String,
-    search_alias: String,
-    /// The full names of its possible matches ("daniel bennett"): each a
-    /// decision still to make, found by its own name.
-    search_doubts: String,
+    search: String,
 }
 
 impl ReplacementRow {
     pub(super) fn tick(&self) -> Check {
-        match (self.mentions > 0, self.kept > 0) {
-            (true, false) => Check::On,
-            (true, true) => Check::Mixed,
-            _ => Check::Off,
+        match self.mentions {
+            0 => Check::Off,
+            _ => Check::On,
         }
     }
     fn visible(&self, query: &str, filter: PanelFilter) -> bool {
         let shown = match filter {
             PanelFilter::All => true,
-            PanelFilter::Proposed => self.mentions > self.applied || !self.search_doubts.is_empty(),
+            PanelFilter::Proposed => self.mentions > self.applied,
             PanelFilter::Applied => self.applied > 0,
             PanelFilter::Kept => self.kept > 0,
         };
-        shown
-            && (query.is_empty()
-                || self.search_original.contains(query)
-                || self.search_alias.contains(query)
-                || self.search_doubts.contains(query))
+        shown && (query.is_empty() || self.search.contains(query))
     }
 }
 
@@ -59,20 +51,14 @@ pub(super) struct PanelProjection {
     revision: (u64, u64),
     rows: Vec<Arc<ReplacementRow>>,
     members: HashMap<u64, Vec<PanelItem>>,
-    active_aliases: HashSet<String>,
-    kept: usize,
-    /// Spans still written out in the preview, including the entire
-    /// uncertain name, even when a filter hides its row.
+    /// Spans still written out in the preview, even when a filter hides
+    /// their row.
     pub(super) unreplaced: Vec<Range<usize>>,
     /// Lazily filled only for drawn places, separately for Text and For AI.
     pub(super) excerpts:
         std::sync::Mutex<HashMap<(Range<usize>, bool), super::panel_rows::Excerpt>>,
-    /// Places that may be someone else, decided on their own card.
-    pub(super) doubts: usize,
-    /// Names no other may be joined to: only possible matches are left.
-    pub(super) only_asked: HashSet<u64>,
-    /// Merge hints by the identity that shows them.
-    hints: HashMap<u64, Vec<Arc<MergeHint>>>,
+    /// Merge hints by the name that shows them.
+    hints: HashMap<u64, Vec<Arc<Hint>>>,
 }
 pub(super) struct EntriesCache {
     revision: (u64, u64),
@@ -97,15 +83,11 @@ pub(super) enum PanelItem {
         mentions: usize,
     },
     Header,
+    /// A place by its annotation, whatever is decided there, and its number.
     Mention(u64, Range<usize>, usize),
-    /// A mention whose original is kept: listed, unticked.
-    Kept(Range<usize>, usize),
-    /// A place that may be someone else (#1880), with the full name it
-    /// stands in: no checkbox, as its card decides it; a click opens it.
-    Doubt(Range<usize>, Arc<str>),
     /// "Looks like … · Merge ×" under the header. Not a keyboard
     /// row: its Merge and × are Tab stops.
-    Hint(Arc<MergeHint>),
+    Hint(Arc<Hint>),
     /// The question before its name is kept in this many places, then its
     /// buttons: two lines, as every row is as tall.
     KeepQuestion(usize),
@@ -123,179 +105,52 @@ impl PanelItem {
 impl DocumentView {
     pub(super) fn replacement_projection(&self, cx: &App) -> Arc<PanelProjection> {
         let mapping = &self.pii.mapping;
-        let revision = (self.pii.review.revision(), self.editor.read(cx).revision());
+        let revision = (self.pii.shown.revision, self.editor.read(cx).revision());
         if let Some(cached) = mapping.projection.borrow().as_ref()
             && cached.revision == revision
         {
             return cached.clone();
         }
-        let review = &self.pii.review;
-        let mut rows = BTreeMap::<u64, ReplacementRow>::new();
-        let mut members = HashMap::<u64, Vec<PanelItem>>::new();
-        let mut add = |id, original: Arc<str>, applied: Option<bool>| {
-            let Some(identity) = review.identity(id) else {
-                return;
-            };
-            let row = rows.entry(id).or_insert_with(|| ReplacementRow {
-                id,
-                original,
-                alias: identity.alias.clone(),
-                category: identity.category,
-                mentions: 0,
-                applied: 0,
-                kept: 0,
-                search_original: String::new(),
-                search_alias: String::new(),
-                search_doubts: String::new(),
-            });
-            match applied {
-                Some(applied) => {
-                    row.mentions += 1;
-                    row.applied += applied as usize;
-                }
-                None => row.kept += 1,
-            }
-        };
-        let asked = review.uncertain_mentions();
-        let only_asked =
-            mdoc_session::review::only_asked_of(&asked, review, self.editor.read(cx).text());
-        let mut unreplaced: Vec<_> = asked.iter().map(|m| m.name.clone()).collect();
-        let uncertain: HashMap<Range<usize>, Arc<str>> = (asked.into_iter())
-            .map(|m| (m.range, m.words.into()))
-            .collect();
-        for c in review.candidates() {
-            if !uncertain.contains_key(&c.range) {
-                unreplaced.push(c.range.clone());
-            }
-            if let (Some(id), Some(group)) = (
-                review.occurrence_identity(c.variant, &c.range),
-                review.variant(c.variant),
-            ) {
-                if let Some(name) = uncertain.get(&c.range) {
-                    members
-                        .entry(id)
-                        .or_default()
-                        .push(PanelItem::Doubt(c.range.clone(), name.clone()));
-                    continue;
-                }
-                add(id, group.original.clone(), Some(false));
-                members
-                    .entry(id)
-                    .or_default()
-                    .push(PanelItem::Mention(c.id, c.range.clone(), 0));
-            }
-        }
-        // A name its table forgot has no row (Decision 16): its alias stays.
-        for a in (review.applied().iter()).filter(|a| !review.of_forgotten_name(a)) {
-            add(a.step.identity, review.applied_wording(a), Some(true));
-            members
-                .entry(a.step.identity)
-                .or_default()
-                .push(PanelItem::Mention(APPLIED_ID | a.id, a.range.clone(), 0));
-        }
-        let kept = self.kept_entries();
-        let kept_count = kept.len();
-        let mut orphans = Vec::new();
-        for (range, original, identity) in kept {
-            unreplaced.push(range.clone());
-            if let Some(id) = identity {
-                members
-                    .entry(id)
-                    .or_default()
-                    .push(PanelItem::Kept(range, 0));
-                if review.identity(id).is_some() {
-                    add(id, original, None);
-                } else {
-                    orphans.push((id, original));
-                }
-            }
-        }
-        for (id, original) in orphans {
-            let Some(name) = mapping.kept_names.get(&original) else {
-                continue;
-            };
-            let row = rows.entry(id).or_insert_with(|| ReplacementRow {
-                id,
-                original: original.clone(),
-                alias: name.alias.clone(),
-                category: name.category,
-                mentions: 0,
-                applied: 0,
-                kept: 0,
-                search_original: String::new(),
-                search_alias: String::new(),
-                search_doubts: String::new(),
-            });
-            row.kept += 1;
-        }
-        for items in members.values_mut() {
-            // A possible match is the decision left to make: it leads its
-            // person's places, so it is in view without scrolling.
-            items.sort_by_key(|item| match item {
-                PanelItem::Doubt(range, _) => (false, range.start),
-                PanelItem::Mention(_, range, _) | PanelItem::Kept(range, _) => (true, range.start),
-                _ => (true, 0),
-            });
-            // Number before filtering, in the card's order. A possible
-            // match is decided separately and never takes a number.
-            for (i, number) in items
-                .iter_mut()
-                .filter_map(|item| match item {
-                    PanelItem::Mention(_, _, n) | PanelItem::Kept(_, n) => Some(n),
-                    _ => None,
+        let shown = &self.pii.shown;
+        let rows = (shown.names.iter())
+            .map(|name| {
+                let words = name.words.iter().map(|words| words.to_lowercase());
+                let search = words.chain([name.alias.to_lowercase()]);
+                Arc::new(ReplacementRow {
+                    id: name.id,
+                    original: name.words(),
+                    alias: name.alias.clone(),
+                    category: name.category,
+                    mentions: name.asked + name.replaced,
+                    applied: name.replaced,
+                    kept: name.kept,
+                    search: search.collect::<Vec<_>>().join("\n"),
                 })
-                .enumerate()
-            {
-                *number = i + 1;
-            }
-        }
-        unreplaced.sort_by_key(|r| r.start);
-        // Both ends must be ordered for lookup by the end of a span.
-        unreplaced.dedup_by(|later, first| {
-            if later.start >= first.end {
-                return false;
-            }
-            first.end = first.end.max(later.end);
-            true
-        });
-        let mut rows: Vec<_> = rows
-            .into_values()
-            .map(|mut row| {
-                row.search_original = row.original.to_lowercase();
-                row.search_alias = row.alias.to_lowercase();
-                row.search_doubts = (members.get(&row.id).into_iter().flatten())
-                    .filter_map(|item| match item {
-                        PanelItem::Doubt(_, name) => Some(name.to_lowercase()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                Arc::new(row)
             })
             .collect();
-        rows.sort_by_key(|row| Category::ALL.iter().position(|c| *c == row.category));
-        let active_aliases = rows
-            .iter()
-            .filter(|row| row.mentions > 0)
-            .map(|row| row.alias.clone())
+        // Somebody forgotten has places but no row: the alias stays.
+        let members = (shown.names.iter())
+            .map(|name| {
+                let places = shown.of_name(name.id).enumerate();
+                let items =
+                    places.map(|(i, one)| PanelItem::Mention(one.id, one.range.clone(), i + 1));
+                (name.id, items.collect())
+            })
             .collect();
-        let listed: HashSet<u64> = rows.iter().map(|row| row.id).collect();
-        let mut hints = HashMap::<u64, Vec<Arc<MergeHint>>>::new();
-        for hint in review.merge_hints() {
-            if listed.contains(&hint.from) && listed.contains(&hint.into) {
-                hints.entry(hint.from).or_default().push(Arc::new(hint));
-            }
+        let unreplaced = (shown.places.iter())
+            .filter(|place| place.kind != Kind::Replaced)
+            .map(|place| place.range.clone())
+            .collect();
+        let mut hints = HashMap::<u64, Vec<Arc<Hint>>>::new();
+        for hint in self.pii.open.hints(&shown.rows, |_, _| false) {
+            hints.entry(hint.from).or_default().push(Arc::new(hint));
         }
         let projection = Arc::new(PanelProjection {
             revision,
             rows,
             members,
-            active_aliases,
-            kept: kept_count,
             unreplaced,
             excerpts: Default::default(),
-            doubts: uncertain.len(),
-            only_asked,
             hints,
         });
         *mapping.projection.borrow_mut() = Some(projection.clone());
@@ -327,16 +182,9 @@ impl DocumentView {
             .filter(|row| row.mentions > row.applied)
             .count()
     }
-    /// The places still to replace, as the Review tab's footer counts them:
-    /// pending mentions but the ones that may be someone else.
-    pub(crate) fn pending_place_count(&self, cx: &App) -> usize {
-        (self.pii.review.remaining()).saturating_sub(self.replacement_projection(cx).doubts)
-    }
-    /// What is still to decide, in names: the names to replace and each
-    /// place that may be someone else (#1880), which its card decides.
-    pub(crate) fn pending_decision_count(&self, cx: &App) -> usize {
-        // Daniel Bennett twice is one name to decide.
-        self.pending_name_count(cx) + self.pii.review.uncertain_people()
+    /// The places still to replace.
+    pub(crate) fn pending_place_count(&self) -> usize {
+        self.pii.shown.asked()
     }
     /// Names with an applied replacement, in the same unit.
     pub(crate) fn applied_name_count(&self, cx: &App) -> usize {
@@ -344,13 +192,16 @@ impl DocumentView {
             .filter(|row| row.applied > 0)
             .count()
     }
-    pub(in crate::review) fn kept_mention_count(&self, cx: &App) -> usize {
-        self.replacement_projection(cx).kept
-    }
-    pub(in crate::review) fn project_alias_is_present(&self, alias: &str, cx: &App) -> bool {
-        self.replacement_projection(cx)
-            .active_aliases
-            .contains(alias)
+    /// The names that look like name `id`.
+    pub(super) fn names_like(&self, id: u64, cx: &App) -> Vec<u64> {
+        let projection = self.replacement_projection(cx);
+        (projection.hints.values().flatten())
+            .filter_map(|hint| match id {
+                _ if hint.from == id => Some(hint.into),
+                _ if hint.into == id => Some(hint.from),
+                _ => None,
+            })
+            .collect()
     }
 
     /// A point on the first visible name header for a headless right-click.
@@ -380,7 +231,7 @@ impl DocumentView {
         let mapping = &self.pii.mapping;
         let query = self.replacement_query(cx);
         let keep = self.list_keep(cx);
-        let revision = (self.pii.review.revision(), self.editor.read(cx).revision());
+        let revision = (self.pii.shown.revision, self.editor.read(cx).revision());
         if let Some(cached) = mapping.entries_cache.borrow().as_ref()
             && cached.revision == revision
             && cached.filter == mapping.filter
@@ -411,32 +262,15 @@ impl DocumentView {
                 entries.push(((*row).clone(), PanelItem::KeepAnswers(ask.places)));
             }
             for hint in projection.hints.get(&row.id).into_iter().flatten() {
-                if !(self.hint_names(hint)).is_some_and(|(a, b)| mapping.hint_dismissed(&a, &b)) {
+                if !mapping.hint_dismissed(hint.from, hint.into) {
                     entries.push(((*row).clone(), PanelItem::Hint(hint.clone())));
                 }
             }
-            // A collapsed identity still shows its possible matches: they
-            // are the decisions left, and must not hide behind a fold.
-            let expanded = mapping.expanded.contains(&row.id);
-            if let Some(items) = projection.members.get(&row.id) {
+            if mapping.expanded.contains(&row.id) {
+                let items = projection.members.get(&row.id).into_iter().flatten();
                 for item in items {
-                    if !expanded && !matches!(item, PanelItem::Doubt(..)) {
-                        continue;
-                    }
-                    let shown = match item {
-                        PanelItem::Mention(annotation, ..) => {
-                            mapping.filter.shows(annotation & APPLIED_ID != 0)
-                                || mapping.filter == PanelFilter::Kept
-                        }
-                        PanelItem::Kept(..) => {
-                            !matches!(mapping.filter, PanelFilter::Proposed | PanelFilter::Applied)
-                        }
-                        PanelItem::Doubt(..) => {
-                            matches!(mapping.filter, PanelFilter::All | PanelFilter::Proposed)
-                        }
-                        _ => false,
-                    };
-                    if shown {
+                    let place = item.mention().and_then(|id| self.pii.shown.place(id));
+                    if place.is_some_and(|place| mapping.filter.shows(place.kind)) {
                         entries.push(((*row).clone(), item.clone()));
                     }
                 }
@@ -490,14 +324,14 @@ impl DocumentView {
     /// popup header show it.
     pub(crate) fn applied_wordings_shown(&mut self, cx: &App) -> Vec<Arc<str>> {
         let projection = self.replacement_projection(cx);
-        let applied: Vec<_> = (self.pii.review.applied().iter())
-            .map(|a| (a.id, a.step.identity))
+        let applied: Vec<_> = (self.pii.shown.all(Kind::Replaced))
+            .map(|place| (place.at, place.name))
             .collect();
         let mut shown = Vec::new();
-        for (id, identity) in applied {
-            let rows = projection.rows.iter().filter(|r| r.id == identity);
+        for (at, name) in applied {
+            let rows = projection.rows.iter().filter(|r| r.id == name);
             shown.extend(rows.map(|r| r.original.clone()));
-            self.pii.mapping.select(super::Selection::Applied(id));
+            self.pii.mapping.select(at);
             shown.extend(self.active_original());
         }
         self.pii.mapping.deselect();

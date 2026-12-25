@@ -3,11 +3,11 @@
 //! Restore on the clipboard, and closing.
 use super::{COPIED_FOR, ClipboardRow, PickedSource, RESULT_FOR, ShelfView, project_source};
 use crate::{
-    shelf::{self, ShelfKey, menu_bar, text},
+    shelf::{ShelfKey, menu_bar, text},
     workspace::{ClipboardNames, ClipboardSource, Quit, Workspace},
 };
 use gpui::{App, ClipboardItem, Context, Window};
-use mdoc_session::leaving::ClipboardRefused;
+use mdoc_vault::VaultError;
 
 impl ShelfView {
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -63,8 +63,6 @@ impl ShelfView {
 
     /// The row is the document used last: the clipboard source follows it.
     pub(super) fn used(&mut self, index: usize, cx: &mut Context<Self>) {
-        // What it handed out changes how open boxes read a reply (#1781).
-        let _ = (self.workspace).update(cx, |workspace, _, cx| workspace.refresh_box_votes(cx));
         let Some(document) = self.rows.read(cx).documents().get(index) else {
             return;
         };
@@ -210,25 +208,24 @@ impl ShelfView {
             None => crate::i18n::t(text::NO_TEXT).to_string(),
             Some(text) => match row {
                 ClipboardRow::Restore => {
-                    let restored = workspace.update(cx, |workspace, _, cx| {
-                        workspace.shelf_restore(&source, &text, cx)
-                    });
+                    let restored = workspace
+                        .read(cx)
+                        .map(|workspace| workspace.shelf_restore(&source, &text, cx));
                     let Ok(Some(restored)) = restored else {
                         return;
                     };
-                    let restored = shelf::ClipboardRestore::of(restored);
                     if restored.text != text {
                         crate::app::clipboard::write(
                             cx,
                             crate::review::restored_clipboard::item(restored.text.clone()),
                         );
                     }
-                    restored.summary()
+                    text::names_restored(&restored)
                 }
                 ClipboardRow::Pseudonymize => {
-                    let replaced = workspace.update(cx, |workspace, _, cx| {
-                        workspace.shelf_pseudonymize(&source, &text, cx)
-                    });
+                    let replaced = workspace
+                        .read(cx)
+                        .map(|workspace| workspace.shelf_pseudonymize(&source, &text, cx));
                     match replaced {
                         Ok(Some(Ok((replaced, count)))) => {
                             if count > 0 {
@@ -239,8 +236,10 @@ impl ShelfView {
                             }
                             text::names_replaced(count)
                         }
-                        Ok(Some(Err(ClipboardRefused::Left(left)))) => text::names_left(left),
-                        Ok(Some(Err(ClipboardRefused::Unrecorded))) => text::NOT_RECORDED.into(),
+                        Ok(Some(Err(VaultError::Refused(_)))) => {
+                            crate::i18n::t(text::NAME_LEFT).into()
+                        }
+                        Ok(Some(Err(_))) => crate::i18n::t(text::NOT_RECORDED).into(),
                         Ok(None) | Err(_) => return,
                     }
                 }

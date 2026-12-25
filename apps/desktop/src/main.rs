@@ -8,8 +8,6 @@ mod ai;
 mod app;
 mod commands;
 mod document;
-#[cfg(test)]
-mod exits;
 mod i18n;
 mod names;
 #[cfg(test)]

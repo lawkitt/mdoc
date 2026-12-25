@@ -15,7 +15,7 @@ mod project_names;
 ))]
 pub(crate) use compare::CompareMode;
 pub(crate) use compare::CompareState;
-mod discovery;
+mod doing;
 pub(crate) mod drawing;
 mod edit_scan;
 mod hand_copy;
@@ -30,7 +30,8 @@ mod view;
 pub(crate) use reply::{ReplyBox, SavedReplyRow, reply_marks, unresolved_alias};
 pub(crate) mod restore;
 pub(crate) mod restored_clipboard;
-mod scan;
+pub(crate) mod scan;
+pub(crate) mod shown;
 mod source_alias;
 pub(crate) mod text;
 pub(crate) use restore::UNRESOLVED_ID;
@@ -40,8 +41,9 @@ mod tests;
 
 use crate::document::DocumentView;
 use gpui::{App, Context, FocusHandle, KeyBinding, Pixels, actions, px};
-use mdoc_pii::Review;
-use mdoc_store::settings;
+use mdoc_session::open::OpenDocument;
+use mdoc_vault::Vault;
+use shown::Shown;
 use std::{
     cell::Cell,
     ops::Range,
@@ -107,9 +109,20 @@ type PopupLayer = Rc<Cell<Option<(gpui::Point<Pixels>, gpui::Point<Pixels>)>>>;
 /// Annotation ids of kept-mention markers carry this bit over the start offset.
 const KEPT_ID: u64 = 1 << 61;
 pub(crate) struct ReviewUi {
-    /// Derived data (panel projection, before/after view, spelling
-    /// exclusions) is keyed on `review.revision()`, which its mutators advance.
-    review: Review,
+    /// The document: its text, names and places. The editor shows it.
+    open: OpenDocument,
+    /// The Vault it is, or will be, in.
+    vault: Option<Arc<Vault>>,
+    /// What `open` shows. Derived data (panel projection, before/after view,
+    /// spelling exclusions) is keyed on its revision.
+    shown: Arc<Shown>,
+    /// The revision of the editor's last transaction that `open` knows of,
+    /// and the state of its history then.
+    seen: u64,
+    at: u64,
+    /// What the user typed that `open` doesn't know of yet.
+    typed: Vec<mdoc_editor::HistoryChange>,
+    looking: doing::Looking,
     /// Candidate highlights are shown; Close review hides them.
     reviewing: bool,
     popup: Option<Popup>,
@@ -126,11 +139,8 @@ pub(crate) struct ReviewUi {
     job: Option<ScanJob>,
     /// When the running scan started, for the toolbar stage label.
     scan_started: std::time::Instant,
-    discovery_job: Option<discovery::DiscoveryJob>,
-    discovery_pending: bool,
     edit_scan: edit_scan::EditScan,
-    scans: Vec<settings::PiiConfig>,
-    error: Option<String>,
+    pub(crate) error: Option<String>,
     /// The panel shows the setup consent card instead of a review.
     setup: bool,
     /// Download & scan was chosen here: scan this document once setup succeeds.
@@ -159,38 +169,8 @@ pub(crate) struct ReviewUi {
     popup_controls: std::cell::RefCell<std::collections::HashMap<gpui::ElementId, FocusHandle>>,
     /// What you did: memory only, as long as the tab.
     decisions: mdoc_pii::decisions::DecisionLog,
-    /// Where the review's names live: its owner's table in the Vault, or
-    /// a table in memory with no Vault. A review that replaces this one
-    /// asks it too.
-    door: ReviewDoor,
-    /// Its document's stored review did not open: it alone records what
-    /// the document's aliases stand for, so no save replaces it
-    /// (names-saved.md, `restore`).
-    pub(crate) unopened: bool,
-    /// The aliases each exit carried before the document's first save,
-    /// read over its table in memory: its first save records them.
-    unsaved_exits: mdoc_session::kept_exits::KeptExits,
     /// Writes an entry's time; renders and tests fix it.
     clock: fn() -> String,
-}
-/// Where a review's names live (docs/specs/names-commit.md).
-#[derive(Clone)]
-pub(crate) enum ReviewDoor {
-    /// A table in memory: a review with no Vault, or one loading.
-    Memory(std::sync::Arc<mdoc_pii::local_names::LocalNames>),
-    /// Its owner's table in the Vault, each action one transaction that
-    /// checks the document is still the owner's (`Vault::names_of`); and
-    /// the Project it opened in (`None`: Unfiled), which its writes check
-    /// under the Vault's lock (#1706).
-    Vault(std::sync::Arc<dyn mdoc_pii::names::Names>, Option<String>),
-}
-impl ReviewDoor {
-    fn attach(&self, review: &mut Review) {
-        match self {
-            Self::Memory(names) => names.attach(review),
-            Self::Vault(names, _) => review.set_names(names.clone()),
-        }
-    }
 }
 impl Drop for ReviewUi {
     fn drop(&mut self) {
@@ -204,11 +184,14 @@ impl ReviewUi {
     }
 
     pub fn new(theme: Rc<Cell<crate::ui::style::Theme>>, cx: &mut Context<DocumentView>) -> Self {
-        let door = ReviewDoor::Memory(mdoc_pii::local_names::LocalNames::new());
-        let mut review = Review::default();
-        door.attach(&mut review);
         Self {
-            review,
+            open: OpenDocument::new(""),
+            vault: None,
+            shown: Default::default(),
+            seen: 0,
+            at: 0,
+            typed: Vec::new(),
+            looking: Default::default(),
             reviewing: false,
             popup: None,
             enter_applies: false,
@@ -219,10 +202,7 @@ impl ReviewUi {
             focus: cx.focus_handle(),
             job: None,
             scan_started: std::time::Instant::now(),
-            discovery_job: None,
-            discovery_pending: false,
             edit_scan: Default::default(),
-            scans: Vec::new(),
             error: None,
             setup: false,
             setup_subscription: None,
@@ -239,80 +219,15 @@ impl ReviewUi {
             popup_controls: Default::default(),
             decisions: Default::default(),
             clock: decisions::local_time,
-            door,
-            unopened: false,
-            unsaved_exits: Default::default(),
         }
-    }
-    /// The review names through `door` from now on.
-    pub(crate) fn set_door(&mut self, door: ReviewDoor) {
-        door.attach(&mut self.review);
-        self.door = door;
-    }
-    /// Its new names take the numbers of `vault`, now open, so filing it
-    /// renumbers none of them.
-    pub(crate) fn number_in(&self, vault: &mdoc_vault::Vault) {
-        if let ReviewDoor::Memory(names) = &self.door {
-            names.draw_from(vault.counter());
-        }
-    }
-    /// The table in memory it names in; none once it names in the Vault.
-    pub(crate) fn memory_names(&self) -> Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>> {
-        match &self.door {
-            ReviewDoor::Memory(names) => Some(names.clone()),
-            ReviewDoor::Vault(..) => None,
-        }
-    }
-    /// Its owner's table in the Vault, through which a stored review
-    /// reopens; none while it names in memory.
-    pub(crate) fn vault_names(&self) -> Option<std::sync::Arc<dyn mdoc_pii::names::Names>> {
-        match &self.door {
-            ReviewDoor::Vault(names, _) => Some(names.clone()),
-            ReviewDoor::Memory(_) => None,
-        }
-    }
-    /// The Project its document was read in (`None`: Unfiled), which a
-    /// write of a Vault document checks (#1706). Naming in memory, it is
-    /// a document this window made, Unfiled until it joins its table.
-    pub(crate) fn vault_place(&self) -> Option<String> {
-        match &self.door {
-            ReviewDoor::Vault(_, place) => place.clone(),
-            ReviewDoor::Memory(_) => None,
-        }
-    }
-    /// `review` takes this one's place, asking the same door.
-    pub(crate) fn replace_review(&mut self, review: Review) {
-        self.review = review;
-        self.door.attach(&mut self.review);
     }
     fn cancel(&mut self) {
-        if let Some(job) = &self.discovery_job {
-            job.cancel.store(true, Ordering::Relaxed);
-        }
-        self.discovery_pending = false;
         self.edit_scan.cancel();
         if let Some(job) = self.job.take() {
             job.cancel.store(true, Ordering::Relaxed);
         }
         self.generation = self.generation.wrapping_add(1);
     }
-    /// The document's review: identities, decisions and their history.
-    pub(crate) fn review(&self) -> &Review {
-        &self.review
-    }
-
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
-    ))]
-    pub(crate) fn review_mut(&mut self) -> &mut Review {
-        &mut self.review
-    }
-
     /// Candidate highlights are shown; Close review hides them.
     pub(crate) fn reviewing(&self) -> bool {
         self.reviewing
@@ -371,31 +286,13 @@ impl ReviewUi {
         });
     }
 
-    pub(crate) fn scans(&self) -> &[settings::PiiConfig] {
-        &self.scans
-    }
-
-    /// Record a scan that ran, for fixtures whose finds stand for one
-    /// (#1821).
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
-    ))]
-    pub(crate) fn add_scan(&mut self, scan: settings::PiiConfig) {
-        self.scans.push(scan);
-    }
-
     pub(crate) fn scanning(&self) -> bool {
         self.job.is_some()
     }
-    /// Discovery or the edited paragraphs' scan is waiting or running: the
-    /// review may still gain proposals.
+    /// What the document asks about is being read, or the edited paragraphs'
+    /// scan waits or runs: the review may still gain proposals.
     pub(crate) fn finding_names(&self) -> bool {
-        self.discovery_job.is_some() || self.discovery_pending || self.edit_scan.pending()
+        self.looking() || self.edit_scan.pending()
     }
     /// Open a popup, remembering where focus returns when it closes.
     /// Retargeting an open popup (stepping, a click on another mention, a
@@ -409,10 +306,6 @@ impl ReviewUi {
             self.popup_previous = previous_focus;
         }
         self.popup = Some(popup);
-    }
-    /// Re-show the selection popup after an edit, keeping the original return focus.
-    fn keep_selection_popup(&mut self) {
-        self.popup = Some(Popup::Selection);
     }
     /// Move the chooser highlight cyclically, returning the new index.
     fn step_choice(&mut self, backwards: bool) -> Option<usize> {

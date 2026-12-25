@@ -6,7 +6,7 @@ use super::{
 use crate::i18n::t;
 use crate::review::{text, view::localized};
 use crate::ui::MenuPanel;
-use crate::{document::DocumentView, review::APPLIED_ID, ui, ui::style};
+use crate::{document::DocumentView, review::shown::Kind, ui, ui::style};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, HighlightStyle, Hsla, Pixels, SharedString,
     StyledText, Window, div, prelude::*, px,
@@ -208,7 +208,7 @@ impl DocumentView {
             .id(SharedString::from(format!(
                 "replacement-entry-{index}-{}-{}-{}",
                 self.pii.for_ai,
-                self.pii.review.revision(),
+                self.pii.shown.revision,
                 self.editor.read(cx).revision()
             )))
             .role(gpui::Role::Button)
@@ -248,8 +248,6 @@ impl DocumentView {
                 self.mention_row(base, &row, annotation, range, n, cx)
             }
             PanelItem::Header => self.header_row(base, &row, window, cx),
-            PanelItem::Kept(range, n) => self.kept_row(base, &row, range, n, cx),
-            PanelItem::Doubt(range, _) => self.doubt_row(base, range, cx),
             PanelItem::Hint(hint) => self.hint_row(index, hint, cx),
             PanelItem::KeepQuestion(places) => self.keep_question_row(index, places),
             PanelItem::KeepAnswers(places) => self.keep_answers_row(index, places, cx),
@@ -313,8 +311,8 @@ impl DocumentView {
             .into_any_element()
     }
 
-    /// A checkbox: ticked will be replaced, unticked keeps the original,
-    /// dashed means some mentions are kept. `name` says what it
+    /// A checkbox: ticked will be replaced, unticked keeps the original.
+    /// `name` says what it
     /// replaces, so a screen reader tells the boxes apart.
     fn tick_box(
         &self,
@@ -576,106 +574,6 @@ impl DocumentView {
         .into_any_element()
     }
 
-    /// A kept mention under its entity: unticked, muted; ticking proposes it
-    /// again, a click shows it in the text.
-    fn kept_row(
-        &self,
-        base: gpui::Stateful<gpui::Div>,
-        row: &ReplacementRow,
-        range: Range<usize>,
-        n: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let id = row.id;
-        let theme = self.theme.get();
-        let palette = theme.pdf_style();
-        let excerpt = self.readable_mention(&range, cx);
-        let word = self.spoken(&excerpt.text());
-        let start = range.start;
-        let tick_range = range.clone();
-        base.aria_label(localized(
-            "{word}: original kept",
-            &[("word", &word)],
-            || text::original_kept(&word),
-        ))
-        .when(cfg!(test), |v| {
-            v.debug_selector(move || format!("kept-{start}"))
-        })
-        .pl(px(MENTION_INSET))
-        .pr_3()
-        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-        .text_color(palette.header_muted)
-        .child(guide(palette.border))
-        .child(number(n, theme))
-        .tooltip(style::tooltip(excerpt.text(), theme))
-        .child(
-            self.tick_box(
-                SharedString::from(format!("kept-tick-{start}")),
-                localized("Replace {word}", &[("word", &word)], || {
-                    text::replace_word(&word)
-                }),
-                ui::Check::Off,
-                cx,
-                move |this, _, cx| this.retick_mention(id, tick_range.clone(), cx),
-            )
-            .when(cfg!(test), |v| {
-                v.debug_selector(move || format!("kept-tick-{start}"))
-            }),
-        )
-        .child(excerpt.draw(palette.header_fg))
-        .on_click(cx.listener(move |this, _, window, cx| this.open_kept_row(start, window, cx)))
-        .into_any_element()
-    }
-
-    /// A place that may be someone else (#1880): its snippet and where it
-    /// is decided, without a checkbox; a click opens its card in Text, and
-    /// shows the place in a view without cards.
-    fn doubt_row(
-        &self,
-        base: gpui::Stateful<gpui::Div>,
-        range: Range<usize>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = self.theme.get();
-        let palette = theme.pdf_style();
-        let excerpt = self.readable_mention(&range, cx);
-        let shown = self.spoken(&excerpt.text());
-        let start = range.start;
-        base.aria_label(localized(
-            "{word}: possible match, review on its card",
-            &[("word", &shown)],
-            || text::possible_match_of(&shown),
-        ))
-        .when(cfg!(test), |v| {
-            v.debug_selector(move || format!("doubt-{start}"))
-        })
-        .pl(px(MENTION_INSET))
-        .pr_3()
-        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-        .child(guide(palette.border))
-        .tooltip(style::tooltip(excerpt.text(), theme))
-        .child(excerpt.draw(theme.proposed()))
-        .child(
-            div()
-                .flex_shrink_0()
-                .max_w(gpui::relative(0.54))
-                .truncate()
-                .text_color(palette.header_muted)
-                .child(t(text::POSSIBLE_MATCH_ROW)),
-        )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.pii.dismiss_popup();
-            if this.comparing_texts() || this.pii.for_ai {
-                this.reveal_replacement_offset(start, cx);
-                this.flash_in_for_ai(range.clone(), cx);
-                cx.notify();
-            } else {
-                this.open_card_at(start, window, cx)
-            }
-        }))
-        .into_any_element()
-    }
-
     fn mention_selected(&self, annotation: u64) -> bool {
         self.active_annotation() == Some(annotation)
             && (self.pii.popup.is_some() || self.pii.mapping.panel_selected)
@@ -693,32 +591,30 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme.get();
-        let applied = annotation & APPLIED_ID != 0;
         let current = self.mention_selected(annotation);
-        let original = if applied {
-            let review = &self.pii.review;
-            review.applied_wording(review.applied_occurrence(annotation & !APPLIED_ID).unwrap())
-        } else {
-            let candidate = self.pii.review.candidate(annotation).unwrap();
-            self.pii
-                .review
-                .variant(candidate.variant)
-                .unwrap()
-                .original
-                .clone()
+        let Some(place) = self.pii.shown.place(annotation).cloned() else {
+            return base.into_any_element();
         };
+        let kept = place.kind == Kind::Kept;
+        let applied = place.kind == Kind::Replaced;
         let excerpt = self.readable_mention(&range, cx);
         let shown = self.spoken(&excerpt.text());
         let palette = theme.pdf_style();
-        let state = if applied {
-            theme.applied()
-        } else {
-            theme.proposed()
+        let state = match place.kind {
+            Kind::Replaced => theme.applied(),
+            Kind::Asked => theme.proposed(),
+            Kind::Kept => palette.header_fg,
         };
-        base.aria_label(format!(
-            "{n}. {shown}{}",
-            if applied { t(text::COMMA_APPLIED) } else { "" }
-        ))
+        base.aria_label(if kept {
+            localized("{word}: original kept", &[("word", &shown)], || {
+                text::original_kept(&shown)
+            })
+        } else {
+            format!(
+                "{n}. {shown}{}",
+                if applied { t(text::COMMA_APPLIED) } else { "" }
+            )
+        })
         .tooltip(style::tooltip(excerpt.text(), theme))
         .when(cfg!(test), |v| {
             v.debug_selector(move || format!("mention-{annotation}"))
@@ -726,6 +622,7 @@ impl DocumentView {
         .pl(px(MENTION_INSET))
         .pr_3()
         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+        .when(kept, |v| v.text_color(palette.header_muted))
         .when(current, |v| v.bg(palette.placeholder_bg))
         .child(guide(palette.border))
         .child(number(n, theme))
@@ -743,7 +640,7 @@ impl DocumentView {
                         text::replace_word(&word)
                     })
                 },
-                ui::Check::On,
+                if kept { ui::Check::Off } else { ui::Check::On },
                 cx,
                 move |this, _, cx| this.toggle_mention(annotation, cx),
             )
@@ -764,14 +661,16 @@ impl DocumentView {
                 this.middle_click_mention(annotation, e.modifiers, true, window, cx);
             }),
         )
-        .on_drag(
-            PanelDrag::Mention {
-                identity: row.id,
-                range: range.clone(),
-                original,
-            },
-            start_drag(cx.entity().downgrade(), theme),
-        )
+        .when(!kept, |v| {
+            v.on_drag(
+                PanelDrag::Mention {
+                    identity: row.id,
+                    at: place.at,
+                    original: place.label(),
+                },
+                start_drag(cx.entity().downgrade(), theme),
+            )
+        })
         .into_any_element()
     }
 

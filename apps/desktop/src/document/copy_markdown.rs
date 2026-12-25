@@ -24,11 +24,10 @@ impl DocumentView {
         }
         // The whole text, copied by hand: marked unless all of it is clean.
         let all = 0..self.editor.read(cx).text().len();
-        let item = self.hand_copy_item(all, cx);
+        let item = self.hand_copy_item(all.clone(), cx);
         crate::app::clipboard::write(cx, item);
-        // Its aliases left: the window records them.
         let text = self.editor.read(cx).text().to_string();
-        cx.emit(crate::workspace::TabEvent::Left(text));
+        self.left_by_hand(all, &text, cx);
         self.copied_for_ai = false;
         self.copied_reply = false;
         self.show_copy_feedback(cx);

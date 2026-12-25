@@ -1,15 +1,14 @@
 //! Whose names the shelf's Pseudonymize and Restore use: the sources its
-//! picker offers (open tabs outside a Project, then every Project), the one
-//! used last, and the names each holds, as the window has them.
-use super::{Workspace, open_tab};
-use crate::shelf::ShelfDocument;
-use gpui::{App, Context};
-use mdoc_pii::restore::{RestoreMap, RestoredText};
-use mdoc_session::leaving::ClipboardRefused;
-use mdoc_vault::SharedFrom;
+//! picker offers (open tabs outside a Project, then every Project) and the one
+//! used last.
+use super::Workspace;
+use crate::review::restore::read_as_reply;
+use gpui::App;
+use mdoc_session::text::RestoredReply;
+use mdoc_vault::{Owner, SharedFrom, VaultError};
 
 /// Whose names the shelf's clipboard rows use: a Project, or an open tab
-/// outside one through its live mapping. Never mixed.
+/// outside one. Never mixed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ClipboardSource {
     Project {
@@ -45,7 +44,7 @@ pub(crate) enum ClipboardNames {
 
 impl Workspace {
     /// Every source the picker offers: open tabs outside a Project that
-    /// have a mapping, then every Project.
+    /// have a name replaced, then every Project.
     pub(crate) fn clipboard_sources(&self, cx: &App) -> Vec<ClipboardSource> {
         let mut sources: Vec<_> = (self.tabs.iter())
             .filter_map(|tab| self.tab_source(tab.id(), cx))
@@ -61,14 +60,13 @@ impl Workspace {
     }
 
     /// Tab `id` as a clipboard source: an Unfiled document with a name
-    /// replaced. Only its title is shown: the Vault is not asked.
+    /// replaced.
     fn tab_source(&self, id: u64, cx: &App) -> Option<ClipboardSource> {
         let view = self.tabs.get(id)?.view()?.read(cx);
-        if view.project.link().is_some() || view.pii.review().applied().is_empty() {
+        if view.project.link().is_some() {
             return None;
         }
-        let (names, title) = (view.known_identities(), view.display_name());
-        let row = ShelfDocument::of_tab(open_tab(id, view, &title, &names, cx)?)?;
+        let row = self.shelf_tab(id, view)?;
         Some(ClipboardSource::Tab {
             id,
             title: row.display_title().to_string(),
@@ -79,22 +77,16 @@ impl Workspace {
     /// with its own names pseudonymized, as a Project is often named after
     /// a person.
     fn project_source(&self, id: &str, name: &str) -> ClipboardSource {
-        let name = match self.projects.project(id) {
-            Some(_) => {
-                RestoreMap::from_names(self.project_known(id))
-                    .pseudonymize(name)
-                    .0
-            }
-            None => name.to_string(),
-        };
+        let names = self.project_names(id);
+        let name = (names.and_then(|names| names.masked(name)))
+            .unwrap_or_else(|| crate::i18n::t(crate::workspace::projects::text::PROJECT).into());
         ClipboardSource::Project {
             id: id.to_string(),
             name,
         }
     }
 
-    /// The document used last: the active tab's Project, or its own
-    /// mapping.
+    /// The document used last: the active tab's Project, or the tab itself.
     pub(crate) fn active_clipboard_source(&self, cx: &App) -> Option<ClipboardSource> {
         let view = self.active_view()?;
         let view = view.read(cx);
@@ -124,43 +116,40 @@ impl Workspace {
 }
 
 impl Workspace {
-    /// The shelf's Restore over `source`: the clipboard's `text` read as a
-    /// reply to its document or Project is (correction 6). `None` when the
-    /// source is gone.
+    /// The shelf's Restore over `source`: `text` read as a reply to its
+    /// document or Project is. `None` when the source is gone.
     pub(crate) fn shelf_restore(
         &self,
         source: &ClipboardSource,
         text: &str,
         cx: &App,
-    ) -> Option<RestoredText> {
-        match source {
-            ClipboardSource::Project { id, .. } => {
-                let from = Some(SharedFrom::Project(id.clone()));
-                Some(self.read_as_reply(from, text, || self.project_known(id)))
-            }
+    ) -> Option<RestoredReply> {
+        let from = match source {
+            ClipboardSource::Project { id, .. } => SharedFrom::Project(id.clone()),
             ClipboardSource::Tab { id, .. } => {
-                let view = self.tabs.get(*id).and_then(|tab| tab.view())?;
-                Some(self.clipboard_read(view, text, cx))
+                let view = self.tabs.get(*id)?.view()?.read(cx);
+                return view.read_as_reply(text);
             }
-        }
+        };
+        read_as_reply(self.vault.vault()?, &from, text)
     }
 
-    /// The shelf's Pseudonymize over `source`: through the exit that
-    /// checks it and records its aliases, as Edit's Replace Known Names in
-    /// Clipboard (review of #2014, finding 1). `None` when the source is
-    /// gone.
+    /// The shelf's Pseudonymize over `source`: `text` with the names it knows
+    /// replaced, recorded as it leaves, and how many there were. `None` when
+    /// the source is gone.
     pub(crate) fn shelf_pseudonymize(
-        &mut self,
+        &self,
         source: &ClipboardSource,
         text: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<Result<(String, usize), ClipboardRefused>> {
-        match source {
-            ClipboardSource::Project { id, .. } => Some(self.project_clipboard_exit(id, text)),
+        cx: &App,
+    ) -> Option<Result<(String, usize), VaultError>> {
+        let owner = match source {
+            ClipboardSource::Project { id, .. } => Owner::Project(id.clone()),
             ClipboardSource::Tab { id, .. } => {
-                let view = self.tabs.get(*id).and_then(|tab| tab.view().cloned())?;
-                Some(self.clipboard_exit(&view, text, cx))
+                return Some(self.tabs.get(*id)?.view()?.read(cx).replaced_names(text));
             }
-        }
+        };
+        let roles = mdoc_detect::role_words(text);
+        Some(self.vault.vault()?.let_out_clipboard(&owner, text, roles))
     }
 }

@@ -14,18 +14,6 @@ pub(crate) mod tray;
 
 pub(crate) use exports::ShelfExports;
 pub(crate) use preview::Preview;
-pub(crate) use state::{
-    ClipboardRestore, MAX_DOCUMENTS, OpenTab, Outbound, Readiness, ShelfDocument, ShelfKey,
-    StoredDocument, Withheld, list,
-};
 #[cfg(test)]
-use {
-    crate::workspace::ProjectLink,
-    mdoc_pii::{
-        names::NameView,
-        restore::{Restorable, RestoreMap},
-    },
-    mdoc_store::document_id::VaultId,
-    preview::{PARAGRAPH_BYTES, preview_lines},
-    std::time::SystemTime,
-};
+use preview::{PARAGRAPH_BYTES, preview_lines};
+pub(crate) use state::{About, MAX_DOCUMENTS, ShelfDocument, ShelfKey, list};

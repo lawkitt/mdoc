@@ -2,7 +2,7 @@
 //! blue double underline while the text keeps the alias; For AI shows the
 //! aliases as they leave, read-only. Either way a name is one unit the caret
 //! steps over, and a switch keeps the caret and its line where they were.
-use super::view::counted;
+use super::{shown::Kind, view::counted};
 use crate::document::{DocumentView, ReadingView};
 use crate::i18n::t;
 use gpui::{App, Context, Window, div, prelude::*, px};
@@ -118,9 +118,7 @@ impl DocumentView {
     /// For AI's pending link: Text, on the first name still to decide,
     /// with its card open.
     pub(crate) fn review_first_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let first = (self.pii.review.candidates().iter())
-            .map(|c| c.range.start)
-            .min();
+        let first = (self.pii.shown().all(Kind::Asked).next()).map(|place| place.range.start);
         if let Some(offset) = first {
             self.open_card_at(offset, window, cx);
         }
@@ -194,20 +192,16 @@ impl DocumentView {
     /// Text: the applied replacements still standing as written, a
     /// forgotten name's in its alias (no wording of it comes back).
     pub(crate) fn name_spans(&self, text: &str) -> Vec<NameSpan> {
-        let review = &self.pii.review;
         let for_ai = self.pii.for_ai;
-        review
-            .applied()
-            .iter()
-            .filter(|a| text.get(a.range.clone()) == Some(a.step.after.as_ref()))
-            .map(|a| {
-                let wording = review.applied_wording(a);
-                let display = (!for_ai && wording.as_ref() != a.step.after.as_ref())
-                    .then(|| gpui::SharedString::from(wording.to_string()));
-                NameSpan {
-                    range: a.range.clone(),
-                    display,
-                }
+        (self.pii.shown().all(Kind::Replaced))
+            .filter_map(|place| {
+                let alias = text.get(place.range.clone())?;
+                let words = place.words.as_deref().filter(|words| *words != alias);
+                Some(NameSpan {
+                    range: place.range.clone(),
+                    display: (words.filter(|_| !for_ai))
+                        .map(|words| gpui::SharedString::from(words.to_owned())),
+                })
             })
             .collect()
     }
@@ -215,7 +209,7 @@ impl DocumentView {
     /// What For AI's line leads with: the decision still to make, the step
     /// Copy for AI needs first, or that the text is ready to copy.
     pub(crate) fn for_ai_state(&self, cx: &App) -> ForAiState {
-        let pending = self.pending_decision_count(cx);
+        let pending = self.pending_name_count(cx);
         if self.pii.scanning() {
             // Copy for AI waits for the scan; so does the line.
             ForAiState::Checking
@@ -223,7 +217,7 @@ impl DocumentView {
             ForAiState::Pending(pending)
         } else if let Some(step) = self.copy_step(cx) {
             ForAiState::Step(step)
-        } else if self.pii.review.applied().is_empty() {
+        } else if self.pii.shown().count(Kind::Replaced) == 0 {
             ForAiState::NothingReplaced
         } else {
             ForAiState::Ready
@@ -240,8 +234,8 @@ impl DocumentView {
         }
         let theme = self.theme.get();
         let p = theme.pdf_style();
-        let applied = self.pii.review.applied().len();
-        let kept = self.kept_mention_count(cx);
+        let applied = self.pii.shown().count(Kind::Replaced);
+        let kept = self.pii.shown().count(Kind::Kept);
         let caution = crate::ui::style::markdown_style(theme).alert_caution;
         let mut counts: Vec<String> = [
             (applied > 0).then(|| {
@@ -367,17 +361,13 @@ impl DocumentView {
     /// The note that goes before the text, word for word, above a
     /// hairline; it is part of what is copied, says so, and scrolls with
     /// the text.
-    pub(crate) fn for_ai_note(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
-        self.pii.for_ai.then(|| self.handoff_note(cx)).flatten()
+    pub(crate) fn for_ai_note(&self) -> Option<gpui::AnyElement> {
+        self.pii.for_ai.then(|| self.handoff_note()).flatten()
     }
 
-    pub(crate) fn handoff_note(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+    pub(crate) fn handoff_note(&self) -> Option<gpui::AnyElement> {
         let p = self.theme.get().pdf_style();
-        let text = self.editor.read(cx).text();
-        let aliases = (self.pii.review.applied().iter())
-            .filter(|a| text.get(a.range.clone()) == Some(a.step.after.as_ref()))
-            .map(|a| a.step.after.as_ref());
-        let note = mdoc_pii::handoff::note_for(aliases);
+        let note = self.pii.open().note();
         let note = note
             .trim_end()
             .trim_end_matches("---")

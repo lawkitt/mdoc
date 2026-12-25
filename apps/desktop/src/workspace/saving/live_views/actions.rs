@@ -9,21 +9,16 @@ use crate::workspace::{
 };
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, Focusable, Window, px};
-use mdoc_store::{document::Document, session_store::Session};
-use mdoc_store::{document_id::DocumentId, session_store::TabRecord};
+use mdoc_store::{
+    document_id::{DocumentId, VaultId},
+    session_store::{Session, TabRecord},
+};
 use std::path::PathBuf;
 
 /// A document as it loaded.
 pub(in crate::workspace) struct Loaded {
-    document: Document,
-    vault: Option<VaultLoaded>,
-}
-
-/// What a Vault document brings beside its text.
-pub(in crate::workspace) struct VaultLoaded {
-    title: String,
-    /// A new document's title follows its first line.
-    follows: bool,
+    record: Box<mdoc_vault::Document>,
+    known: mdoc_vault::Known,
     /// Its original's viewing copy, when it has a Source to show.
     copy: Option<PathBuf>,
     /// Why its original didn't open, shown in the Source pane.
@@ -32,17 +27,6 @@ pub(in crate::workspace) struct VaultLoaded {
     unconverted: bool,
     warning: Option<String>,
     left_out: Option<String>,
-    /// Its door to its owner's table, its Project's or its own.
-    door: crate::review::ReviewDoor,
-    /// Its Project, when reading its table before it opens found what
-    /// another handle changed since: the Project's open documents follow.
-    reloaded: Option<String>,
-    /// Its review as stored, by name in that table.
-    review: Option<mdoc_pii::saved::SavedReview>,
-    /// Its private notes.
-    notes: String,
-    /// The AI Reply it was promoted from.
-    from_reply: Option<String>,
     /// The sample's: its Project's reply, the guide's last step (#1437).
     sample_reply: Option<String>,
 }
@@ -55,8 +39,8 @@ pub(in crate::workspace) fn load_from_vault(
     viewing: Option<PathBuf>,
     language: crate::i18n::Language,
 ) -> Result<Loaded, String> {
-    let stored = vault
-        .document(id.as_str())
+    let (mut stored, known) = vault
+        .open_document(id.as_str())
         .map_err(|error| text::could_not_open(language, &error))?;
     let original = (stored.original.as_ref()).filter(|original| {
         saving::intake::needs_conversion(std::path::Path::new(&original.info.file_name))
@@ -89,19 +73,6 @@ pub(in crate::workspace) fn load_from_vault(
             original.info.left_out.clone(),
         )
     });
-    // Its review names through its owner's table.
-    let owner = match &stored.project {
-        Some(project) => mdoc_vault::Owner::Project(project.clone()),
-        None => mdoc_vault::Owner::Document(id.as_str().to_string()),
-    };
-    let names = (vault.names_of(id.as_str(), &owner))
-        .map_err(|error| text::could_not_open(language, &error))?;
-    // Its table as stored before it opens, another handle's changes
-    // included (Decision 35; names-actions.md, `reload`).
-    let reloaded = (names.reload().unwrap_or(false))
-        .then(|| stored.project.clone())
-        .flatten();
-    let door = crate::review::ReviewDoor::Vault(names, stored.project.clone());
     let sample_reply = (stored.origin == mdoc_vault::DocumentOrigin::Sample)
         .then_some(stored.project.as_ref())
         .flatten()
@@ -112,26 +83,18 @@ pub(in crate::workspace) fn load_from_vault(
                 })
                 .map(|reply| reply.id)
         });
-    let mut document = Document::in_vault(id, stored.markdown, stored.revision);
-    document.ready = stored.ready_fingerprint.is_some();
-    document.scanned = stored.scanned;
+    if unconverted {
+        stored.markdown.clear();
+    }
     Ok(Loaded {
-        document,
-        vault: Some(VaultLoaded {
-            title: stored.title,
-            follows: stored.origin == mdoc_vault::DocumentOrigin::New,
-            copy,
-            source_error,
-            unconverted,
-            warning,
-            left_out,
-            door,
-            reloaded,
-            review: stored.review,
-            notes: stored.notes,
-            from_reply: stored.from_reply,
-            sample_reply,
-        }),
+        record: Box::new(stored),
+        known,
+        copy,
+        source_error,
+        unconverted,
+        warning,
+        left_out,
+        sample_reply,
     })
 }
 
@@ -237,7 +200,7 @@ impl Workspace {
             );
             view.active = id == self.tabs.active();
             if let Some(vault) = self.vault.vault() {
-                view.pii.number_in(vault);
+                view.pii.set_vault(vault.clone());
             }
             view.session.name = record.blank.then(|| record.name.clone()).flatten();
             view.lifecycle.restore(
@@ -286,21 +249,22 @@ impl Workspace {
         }
     }
 
-    /// Load tab `id`'s document from the Vault; the load's generation when
-    /// one started.
+    /// Load tab `id`'s document from the Vault.
     pub(in crate::workspace) fn load_document(
         &mut self,
         id: u64,
         document: DocumentId,
-        record: TabRecord,
+        tab: TabRecord,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<u64> {
+    ) {
         #[cfg(test)]
         {
             self.project_ui.member_reads += 1;
         }
-        let view = self.tabs.get(id).and_then(|tab| tab.view().cloned())?;
+        let Some(view) = self.tab_view(id) else {
+            return;
+        };
         let (generation, notes_writes) = view.update(cx, |view, cx| {
             let generation = view.lifecycle.begin_load();
             view.error = None;
@@ -332,25 +296,13 @@ impl Workspace {
                         // It loads once the key opens the Vault.
                         None => self.vault.wait(id),
                     }
-                    return None;
+                    return;
                 }
             },
         };
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let moved = this.projects.reloading.get(&loading) == Some(&generation);
-                this.move_reload_ended(&loading, generation, window, cx);
-                // Its Project's open documents show what reading its table
-                // found another handle changed, also when its tab went
-                // while it loaded: the table is read, and the next
-                // activation finds nothing new (Codex on #1712, finding 1).
-                let reloaded = (result.as_ref().ok())
-                    .and_then(|loaded| loaded.vault.as_ref())
-                    .and_then(|vault| vault.reloaded.clone());
-                if let Some(project) = &reloaded {
-                    this.project_names_changed(project, cx);
-                }
                 if !this.tabs.contains(id) {
                     // Its viewing copy may have been made after the tab went.
                     if let Some(dir) = this.viewing_dir(id) {
@@ -359,7 +311,8 @@ impl Workspace {
                     return;
                 }
                 if let Ok(loaded) = &result {
-                    this.tabs.set_document(id, loaded.document.id());
+                    this.tabs
+                        .set_document(id, VaultId::parse(&loaded.record.id).map(DocumentId::Vault));
                 }
                 // A dialog, or the recency switcher, keeps the keyboard while
                 // the document loads behind it.
@@ -369,89 +322,67 @@ impl Workspace {
                         return;
                     }
                     match result {
-                        Ok(Loaded { document, vault }) => {
-                            view.session.replace(document);
-                            let mut copy = None;
-                            let mut review = None;
-                            let mut door = None;
-                            let mut source_error = None;
-                            if let Some(vault) = vault {
-                                source_error = vault.source_error;
-                                review = vault.review;
-                                door = Some(vault.door);
-                                view.load_notes(loading.as_str(), vault.notes, notes_writes, cx);
-                                view.from_reply = (vault.from_reply).map(|id| {
-                                    crate::document::notes::FromReply { id, gone: false }
-                                });
-                                view.sample_reply = vault.sample_reply;
-                                view.session.name = Some(vault.title);
-                                view.session.follows_first_line = vault.follows;
-                                view.session.warning = vault.warning;
-                                view.session.left_out = vault.left_out;
-                                copy = vault.copy;
-                                // Admitted but not converted: its source shows
-                                // and converts as an opened file does.
-                                if vault.unconverted
-                                    && let Some(source) = copy.clone()
-                                {
-                                    view.reset_pii(cx);
-                                    // Its conversion's review names through
-                                    // its owner's table too.
-                                    if let Some(door) = door.take() {
-                                        view.pii.set_door(door);
-                                    }
-                                    view.import
-                                        .queue_auto(source.extension().is_some_and(|ext| {
-                                            ext.eq_ignore_ascii_case("pdf")
-                                                || ext.eq_ignore_ascii_case("docx")
-                                        }));
-                                    view.open_source(source, window, cx);
-                                    if view.active {
-                                        view.try_auto_convert(window, cx);
-                                    }
-                                    cx.notify();
-                                    return;
-                                }
-                                view.session.source = copy.clone();
-                            }
+                        Ok(loaded) => {
+                            let record = *loaded.record;
+                            view.session.document.vault = VaultId::parse(&record.id);
+                            view.load_notes(
+                                loading.as_str(),
+                                record.notes.clone(),
+                                notes_writes,
+                                cx,
+                            );
+                            view.from_reply = (record.from_reply.clone())
+                                .map(|id| crate::document::notes::FromReply { id, gone: false });
+                            view.sample_reply = loaded.sample_reply;
+                            view.session.name = Some(record.title.clone());
+                            view.session.follows_first_line =
+                                record.origin == mdoc_vault::DocumentOrigin::New;
+                            view.session.warning = loaded.warning;
+                            view.session.left_out = loaded.left_out;
                             view.reset_pii(cx);
-                            if let Some(door) = door {
-                                view.pii.set_door(door);
+                            view.put_record(&record, loaded.known, cx);
+                            let (copy, source_error) = (loaded.copy, loaded.source_error);
+                            // Admitted but not converted: its source shows
+                            // and converts as an opened file does.
+                            if loaded.unconverted
+                                && let Some(source) = copy.clone()
+                            {
+                                view.import
+                                    .queue_auto(source.extension().is_some_and(|ext| {
+                                        ext.eq_ignore_ascii_case("pdf")
+                                            || ext.eq_ignore_ascii_case("docx")
+                                    }));
+                                view.open_source(source, window, cx);
+                                if view.active {
+                                    view.try_auto_convert(window, cx);
+                                }
+                                cx.notify();
+                                return;
                             }
+                            view.session.source = copy.clone();
                             view.editor.update(cx, |editor, cx| {
-                                editor.set_text(view.session.document.saved.clone(), cx);
-                                let mut caret = record.caret.min(editor.text().len());
+                                let mut caret = tab.caret.min(editor.text().len());
                                 while !editor.text().is_char_boundary(caret) {
                                     caret -= 1;
                                 }
                                 editor.set_cursor(caret, cx);
                             });
-                            // Its review comes back as it was: no rescan.
-                            // One without a stored review (a promoted
-                            // reply's, say) proposes its table's names.
-                            if let Some(review) = review {
-                                view.restore_stored_review(review, cx);
-                            } else {
-                                view.follow_names(cx);
-                            }
-                            view.owe_if_left_mid_edit(cx);
                             view.replace_images(view.save_directory(), window, cx);
                             view.scroll
-                                .set_offset(gpui::point(px(0.), px(record.scroll_y.min(0.))));
+                                .set_offset(gpui::point(px(0.), px(tab.scroll_y.min(0.))));
                             // A Vault document's Source is its viewing copy.
                             let from_vault = copy.is_some();
-                            let attachment = copy.or(record.attachment);
+                            let attachment = copy.or(tab.attachment);
                             if from_vault {
                                 view.preview.restore(
                                     attachment.clone(),
-                                    record.preview_visible,
-                                    record.preview_split,
-                                    record.preview_zoom.map(|zoom| {
-                                        (record.preview_page, zoom, record.preview_fit)
-                                    }),
+                                    tab.preview_visible,
+                                    tab.preview_split,
+                                    tab.preview_zoom
+                                        .map(|zoom| (tab.preview_page, zoom, tab.preview_fit)),
                                 );
                             }
-                            if record.preview_visible
+                            if tab.preview_visible
                                 && view.preview.generation() == 0
                                 && let Some(path) = attachment
                             {
@@ -472,13 +403,6 @@ impl Workspace {
                 if let Some(view) = this.tab_view(id) {
                     this.reread_box_reply(&view, cx);
                 }
-                // A move it landed from changes what its Project's
-                // documents handed out (#1781).
-                this.refresh_box_votes(cx);
-                // Move to New Project's reload: its name is ready to edit.
-                if moved {
-                    this.name_moved_project(Some(id), &loading, window, cx);
-                }
                 // Opened from an AI notification: for review.
                 this.review_if_asked(id, window, cx);
                 this.refresh_saved_replies(cx);
@@ -488,7 +412,6 @@ impl Workspace {
             });
         })
         .detach();
-        Some(generation)
     }
 
     /// Where tab `id` keeps its viewing copy.
@@ -604,12 +527,6 @@ impl Workspace {
         if !self.tabs.contains(id) {
             return;
         }
-        // A member's latest mapping reaches its Project before the tab goes,
-        // with the names a change left to be found again.
-        if let Some(view) = self.tab_view(id) {
-            view.update(cx, |view, cx| view.find_names_now(cx));
-        }
-        self.member_changed(id, cx);
         let Some(tab) = self.tabs.get(id) else {
             return;
         };
@@ -621,6 +538,9 @@ impl Workspace {
         }
         // Its last text is written before the tab goes; a failed write keeps
         // the tab, and its edit, open.
+        if !self.settle_box(id, false, window, cx) {
+            return;
+        }
         self.autosave(id, window, cx);
         if self.write_pending_for(id, cx) {
             self.tabs.closing_after_write.insert(id);

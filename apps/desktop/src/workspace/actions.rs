@@ -283,11 +283,13 @@ impl Workspace {
             }
             TabEvent::Tabs(TabsEvent::Open(paths)) => self.open_paths(paths.clone(), window, cx),
             TabEvent::Reply(event) if !self.quit_flow.quitting() => match event {
-                ReplyEvent::Settled { open } => self.queue_box_save(id, *open, window, cx),
-                ReplyEvent::Pasted(text) => self.queue_pasted_reply(id, text.clone(), window, cx),
+                ReplyEvent::Settled { open } => {
+                    self.settle_box(id, *open, window, cx);
+                }
+                ReplyEvent::Pasted(text) => self.paste_reply(id, text, window, cx),
                 ReplyEvent::Open(reply) => self.open_reply(reply, window, cx),
                 ReplyEvent::Unresolved { alias, at } => {
-                    self.queue_box_alias_menu(id, alias.clone(), *at, window, cx);
+                    self.open_box_alias_menu(id, alias.clone(), *at, window, cx);
                 }
             },
             TabEvent::Import(ImportEvent::State) => {
@@ -297,6 +299,7 @@ impl Workspace {
             }
             TabEvent::Import(ImportEvent::Ocr(state)) => self.set_ocr(state.clone(), cx),
             TabEvent::Project(ProjectEvent::Changed) => self.member_changed(id, cx),
+            TabEvent::Project(ProjectEvent::Moved) => self.attach_project(id, cx),
             TabEvent::Project(ProjectEvent::OpenPage) => {
                 let project = (self.tab_view(id))
                     .and_then(|view| view.read(cx).project.link().map(|link| link.id.clone()));
@@ -314,15 +317,13 @@ impl Workspace {
             }
             TabEvent::Project(ProjectEvent::AddTerm(term)) => self.add_project_term(id, term, cx),
             TabEvent::Project(ProjectEvent::DismissHint(from, into)) => {
-                self.dismiss_project_hint(id, from, into, cx)
+                self.dismiss_project_hint(id, (*from, *into), cx)
             }
             TabEvent::Project(ProjectEvent::FinishRename { save }) => {
                 self.finish_rename(*save, window, cx)
             }
-            TabEvent::CopyForAi => self.copy_tab_for_ai(id, window, cx),
-            TabEvent::Left(text) => self.record_left(id, text.clone(), cx),
-            TabEvent::ReplaceClipboard(text) => self.replace_clipboard(id, text.clone(), cx),
-            TabEvent::RestoreClipboard(text) => self.restore_clipboard(id, text.clone(), cx),
+            TabEvent::CopyForAi => self.copy_tab_for_ai(id, cx),
+            TabEvent::Left => self.text_left(cx),
             TabEvent::Menu(at) => self.toggle_tab_menu(id, *at, window, cx),
             TabEvent::Ask {
                 with,
@@ -332,8 +333,7 @@ impl Workspace {
                 let into = into.clone();
                 self.ask_from_tab(id, *with, *move_to_new, into, window, cx)
             }
-            TabEvent::NamesFound => self.copy_for_ai_after_write(cx),
-            TabEvent::NamesReloaded => self.tab_names_reloaded(id, cx),
+            TabEvent::NamesFound => self.copy_for_ai_after_names(id, cx),
             TabEvent::CopyStep(step) => {
                 self.run_tab_step(id, *step, window, cx);
             }
@@ -366,6 +366,7 @@ impl Workspace {
                 }
             }
             TabEvent::Save(SaveEvent::Changed) => self.autosave(id, window, cx),
+            TabEvent::Save(SaveEvent::Created) => self.took_created(id, cx),
             TabEvent::Import(ImportEvent::Finished) => {
                 self.refresh_import(window, cx);
                 // A converted member of the AI project has text to scan now.

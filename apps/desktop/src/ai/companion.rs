@@ -394,12 +394,6 @@ impl CompanionView {
         self.reply_bounds.get().map(|bounds| bounds.center())
     }
 
-    /// The rows, for tests.
-    #[cfg(test)]
-    pub(crate) fn shelf_rows(&self) -> &Entity<ShelfRows> {
-        &self.rows
-    }
-
     fn set_reply_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.reply_shown != shown {
             self.reply_shown = shown;

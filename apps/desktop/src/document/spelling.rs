@@ -4,6 +4,7 @@
 //! on the UI thread; it only copies the text and the PII ranges.
 use crate::document::DocumentView;
 use crate::document::text;
+use crate::review::shown::Kind;
 use gpui::{App, Context, Focusable, Window, actions, px};
 use mdoc_editor::{Diagnostic, EditorState};
 use mdoc_spell::{Accepted, Exclusions, LineCache, Options, Speller};
@@ -147,7 +148,7 @@ impl DocumentView {
             self.editor.read(cx).revision(),
             self.spelling_options(),
             self.accepted_generation(),
-            self.pii.review().revision(),
+            self.pii.shown().revision,
         )
     }
 
@@ -212,13 +213,10 @@ impl DocumentView {
         self.spelling.ready = false;
         self.spelling.running = true;
         let text = self.editor.read(cx).text().to_owned();
-        let review = &self.pii.review();
-        let entities: Vec<Range<usize>> = review
-            .candidates()
-            .iter()
-            .map(|o| o.range.clone())
-            .collect();
-        let aliases: Vec<Range<usize>> = review.applied().iter().map(|o| o.range.clone()).collect();
+        let shown = self.pii.shown();
+        let at = |kind| shown.all(kind).map(|place| place.range.clone());
+        let entities: Vec<Range<usize>> = at(Kind::Asked).chain(at(Kind::Kept)).collect();
+        let aliases: Vec<Range<usize>> = at(Kind::Replaced).collect();
         let accepted = self.accepted_words();
         let mut cache = std::mem::take(&mut self.spelling.cache);
         let generation = self.spelling.generation;

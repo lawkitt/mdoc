@@ -1,186 +1,27 @@
 //! What the review does on a tab: its lifecycle with the document, the
 //! model's setup, opening and stepping through mentions, adding a name by
 //! hand, Apply all and committing replacements as one undo step.
-use super::project_names::Following;
 use super::{
-    APPLIED_ID, KEPT_ID, PiiAddCandidate, PiiApplyAll, PiiClosePopup, Popup, Pseudonymize, mapping,
-    text,
+    PiiAddCandidate, PiiApplyAll, PiiClosePopup, Popup, Pseudonymize, mapping, shown::Kind, text,
 };
 use crate::document::DocumentView;
 use gpui::{App, Context, FocusHandle, Focusable, Window, px};
-use mdoc_pii::{Category, IdentitySnapshot, Review, tracking::ReplacementPlan};
-use mdoc_session::App as Core;
-use mdoc_session::review::{
-    Replacing, answer_doubt,
-    follow::{Travel, after_travel},
-    mark_category, mark_target, marked_category,
-};
+use mdoc_pii::{Category, decisions::Decision};
 use mdoc_store::settings;
 use std::ops::Range;
 
 impl DocumentView {
-    /// The review as its document keeps it, over the text it last read, or
-    /// why it cannot be kept by name; `None` while it holds nothing.
-    pub(crate) fn saved_review(&self) -> Option<mdoc_store::document::Review> {
-        let review = &self.pii.review;
-        let saved = review.save_names(review.source());
-        (saved != Ok(mdoc_pii::saved::SavedReview::default())).then_some(saved)
-    }
-
-    /// A Vault document's stored review, back over the text it
-    /// was saved with, its names read through its door, its owner's table.
-    /// It is the review as last written, so it is no edit to save unless its
-    /// names show otherwise in the table now. A review
-    /// that does not open (it no longer fits the text, names what the
-    /// table lacks, or has no Vault door) opens nothing, and no save
-    /// replaces it (names-saved.md, `restore`).
-    pub(crate) fn restore_stored_review(
-        &mut self,
-        saved: mdoc_pii::saved::SavedReview,
-        cx: &mut Context<Self>,
-    ) {
-        let editor = self.editor.read(cx);
-        let stored = saved.clone();
-        let restored = (self.pii.vault_names()).and_then(|names| {
-            let table = names.revision();
-            let review =
-                Review::restore_names(saved, editor.text(), names.clone(), editor.history_id());
-            Some((review.ok()?, names.revision() != table))
-        });
-        let Some((review, named)) = restored else {
-            self.pii.unopened = true;
-            return;
-        };
-        self.pii.replace_review(review);
-        self.pii.reviewing = true;
-        // Its names as its owner's table shows them now, a Project's member
-        // or Unfiled; a changed text saves as an edit does (#1731's review,
-        // finding 6).
-        self.render_names(cx);
-        self.review_changed(cx);
-        // A name the open gave is its document's to keep: else the next open
-        // gives another.
-        self.session.document.review = match named {
-            true => Some(Ok(stored)),
-            false => self.saved_review(),
-        };
-    }
-
-    /// Its document `id` was just made, Unfiled: its review names in that
-    /// document's table from now on (docs/specs/names-commit.md, "Before
-    /// the Vault"). One that named nothing takes the table as it is
-    /// (Decision 24); one that named something first brings its names
-    /// there, its review moving with them, before its text is written.
-    pub(crate) fn join_vault(
-        &mut self,
-        vault: &mdoc_vault::Vault,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        if self.pii.memory_names().is_none() {
-            return Ok(());
-        }
-        // The exits before this save stay kept until they are recorded: a
-        // join that fails keeps them for the next (reader R on #2014, R1).
-        let exits = std::mem::take(&mut self.pii.unsaved_exits);
-        let joined = self.join_names(vault, id, &exits, cx);
-        if joined.is_err() {
-            self.pii.unsaved_exits = exits;
-        }
-        joined
-    }
-
-    fn join_names(
-        &mut self,
-        vault: &mdoc_vault::Vault,
-        id: &str,
-        exits: &mdoc_session::kept_exits::KeptExits,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        use mdoc_pii::names::{NameId, NameRef};
-        use mdoc_vault::names::{Incoming, Uses};
-        let Some(memory) = self.pii.memory_names() else {
-            return Ok(());
-        };
-        let owner = mdoc_vault::Owner::Document(id.to_string());
-        let names = vault.names_of(id, &owner).map_err(|e| e.to_string())?;
-        if mdoc_pii::names::Names::names(memory.as_ref()).is_empty() {
-            (vault.record_unsaved(id, exits.all())).map_err(|e| e.to_string())?;
-            self.pii
-                .set_door(crate::review::ReviewDoor::Vault(names, None));
-            return Ok(());
-        }
-        let editor = self.editor.read(cx);
-        let (text, history) = (editor.text().to_string(), editor.history_id());
-        let saved = (self.pii.review.save_names(&text)).map_err(|e| e.to_string())?;
-        let pins = (saved.assignments.iter()).filter_map(|pin| {
-            Some(NameRef {
-                name: pin.name.clone(),
-                wording: pin.wording.clone()?,
-            })
-        });
-        let refs: Vec<NameRef> = (saved.wordings.iter())
-            .filter_map(|wording| wording.name.as_ref())
-            .chain(saved.applied.iter().map(|applied| &applied.name))
-            .cloned()
-            .chain(pins)
-            .collect();
-        let own = (saved.wordings.iter()).filter_map(|wording| wording.own.as_ref());
-        let assigned: Vec<NameId> = (saved.assignments.iter())
-            .map(|pin| &pin.name)
-            .chain(own)
-            .cloned()
-            .collect();
-        // A name an exit carried comes, as a reply's does: its record
-        // names it.
-        let carried: Vec<NameId> = exits.names().cloned().collect();
-        let uses = Uses {
-            refs: &refs,
-            assigned: &assigned,
-            replies: &carried,
-            lost: &[],
-            text: &text,
-        };
-        let table = (vault.names(&owner)).map_err(|e| e.to_string())?.table();
-        let incoming = Incoming::of(&memory.table(), &uses, &table);
-        (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
-        // The exits before this save, under the ids it kept.
-        (vault.record_unsaved(id, exits.all())).map_err(|e| e.to_string())?;
-        let shown = |id: &str| names.shown(id).map(|name| name.alias);
-        let (saved, moved) = saved.rendered(&text, &NameRef::clone, &shown);
-        // A new document's table held nothing an alias could clash with.
-        if moved != text {
-            return Err(super::text::names_not_in_vault(
-                super::text::ALIASES_CHANGED,
-            ));
-        }
-        let review = Review::restore_names(saved, &text, names.clone(), history)
-            .map_err(|e| format!("{e:?}"))?;
-        self.pii
-            .set_door(crate::review::ReviewDoor::Vault(names, None));
-        self.pii.replace_review(review);
-        self.review_changed(cx);
-        Ok(())
-    }
-
+    /// The review starts over: another text or document comes next
+    /// ([`Self::put_text`], [`Self::put_record`]).
     pub(crate) fn reset_pii(&mut self, cx: &mut Context<Self>) {
         self.pii.cancel();
-        self.pii.replace_review(Review::default());
-        self.pii.scans.clear();
+        self.pii.typed.clear();
         self.pii.dismiss_popup();
         self.pii.error = None;
-        self.pii.unopened = false;
         self.pii.mapping = mapping::MappingUi::new(self.theme.clone(), cx);
         self.pii.decisions.clear();
-        // The new review lists nothing; what the old one put on the Project's
-        // lists stays there.
-        self.project.forget_listed();
-        self.review_changed(cx);
     }
     pub(crate) fn pii_edited(&mut self, cx: &mut Context<Self>) {
-        if !self.pii.reviewing && self.pii.review.variants().is_empty() && !self.pii.scanning() {
-            return;
-        }
         let was_scanning = self.pii.scanning();
         self.pii.cancel();
         if self.pii.mapping.popup_revision != Some(self.editor.read(cx).revision()) {
@@ -192,20 +33,7 @@ impl DocumentView {
         if was_scanning {
             self.pii.error = Some(text::SCAN_CANCELLED.into());
         }
-        self.schedule_pii_discovery(cx);
         self.schedule_edit_scan(cx);
-    }
-    /// Names may still be found, or a write of them is due: a Copy for AI
-    /// asked now waits for them.
-    pub(crate) fn finding_names(&self) -> bool {
-        self.pii.finding_names() || self.save_scheduled()
-    }
-
-    /// Domain changes schedule spellcheck and reach the Project. Derived review data
-    /// needs no bump here: it follows `Review::revision`.
-    pub(crate) fn review_changed(&mut self, cx: &mut Context<Self>) {
-        self.refresh_review_exclusions(cx);
-        self.mapping_changed(cx);
     }
     pub(super) fn refresh_review_exclusions(&mut self, cx: &mut Context<Self>) {
         self.sync_annotations(cx);
@@ -256,8 +84,8 @@ impl DocumentView {
                 .into(),
             );
             parts.push(text::crash_counts(
-                self.pii.review.remaining(),
-                self.pii.review.applied().len(),
+                self.pii.shown.asked(),
+                self.pii.shown.count(Kind::Replaced),
             ));
         }
         if self.pii.popup.is_some() {
@@ -276,11 +104,10 @@ impl DocumentView {
     /// 9): scan once, unless a scan runs, and open the Review panel; it
     /// never closes it.
     pub(crate) fn open_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let review = &self.pii.review();
+        let shown = &self.pii.shown;
         let fresh = !self.pii.reviewing()
             && !self.pii.scanning()
-            && review.variants().is_empty()
-            && review.applied().is_empty();
+            && shown.asked() + shown.count(Kind::Replaced) == 0;
         if fresh {
             self.start_pii_scan(cx);
         }
@@ -363,14 +190,10 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let review = &self.pii.review;
-        let available = if id & KEPT_ID != 0 {
-            self.pii.reviewing && self.kept_selection((id & !KEPT_ID) as usize).is_some()
-        } else if id & APPLIED_ID != 0 {
-            review.applied_occurrence(id & !APPLIED_ID).is_some()
-        } else {
-            self.pii.reviewing && review.candidate(id).is_some()
-        };
+        // Of somebody forgotten nothing is left to decide.
+        let available = (self.pii.shown.place(id)).is_some_and(|place| {
+            place.words.is_some() && (self.pii.reviewing || place.kind == Kind::Replaced)
+        });
         if !available {
             return;
         }
@@ -397,65 +220,12 @@ impl DocumentView {
     /// Show the document's earliest pending proposal, as a shelf click on a
     /// document that is not ready does. Returns whether there
     /// was one.
-    /// Every name still to decide is an uncertain mention (#1880): Apply
-    /// leaves those, so only their cards move the review on.
-    pub(crate) fn only_uncertain_left(&self) -> bool {
-        let left = self.pii.review.remaining();
-        left > 0 && left == self.pii.review.uncertain_mentions().len()
-    }
-    /// Settle an uncertain mention from its card: the known person's
-    /// (`same`), pinned to them, or a person of its own, its full name
-    /// marked. One undo step either way; the card then shows the name it
-    /// became.
-    pub(in crate::review) fn settle_uncertain(
-        &mut self,
-        mention: mdoc_pii::UncertainMention,
-        same: bool,
-        drawn: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let source = self.editor.read(cx).text().to_owned();
-        // A card drawn before an edit (even one that keeps every range,
-        // "Daniel" to "Donald") or another choice settles nothing, and
-        // takes no undo step.
-        if self.editor.read(cx).revision() != drawn
-            || !self.pii.review.uncertain_mentions().contains(&mention)
-        {
-            self.pii.mapping.field_error = Some(text::NO_LONGER_IN_DOUBT.into());
-            cx.notify();
-            return;
-        }
-        let settled = self.checkpoint_review_at(cx, |review, at| {
-            answer_doubt(review, &source, &mention, same, at)
-        });
-        match settled {
-            None => return,
-            Some(Err(error)) => {
-                self.pii.mapping.field_error = Some(error);
-                cx.notify();
-                return;
-            }
-            Some(Ok(_)) => {}
-        }
-        self.pii.review.refresh(&source);
-        self.pii.mapping.field_error = None;
-        self.pii.dismiss_popup();
-        self.review_changed(cx);
-        self.open_card_at(mention.name.start, window, cx);
-    }
     pub(crate) fn select_first_proposal(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(start) = self
-            .pii
-            .review
-            .candidates()
-            .iter()
-            .map(|candidate| candidate.range.start)
-            .min()
+        let Some(start) = (self.pii.shown.all(Kind::Asked).next()).map(|place| place.range.start)
         else {
             return false;
         };
@@ -477,21 +247,10 @@ impl DocumentView {
             .then(|| self.active_replacement_range())
             .flatten()
             .map_or_else(|| self.editor.read(cx).cursor(), |name| name.start);
-        let mut mentions: Vec<_> = self
-            .pii
-            .review
-            .candidates()
-            .iter()
-            .map(|o| (o.id, o.range.clone()))
+        let mentions: Vec<_> = (self.pii.shown.places.iter())
+            .filter(|place| place.kind != Kind::Kept && place.words.is_some())
+            .map(|place| (place.id, place.range.clone()))
             .collect();
-        mentions.extend(
-            self.pii
-                .review
-                .applied()
-                .iter()
-                .map(|o| (APPLIED_ID | o.id, o.range.clone())),
-        );
-        mentions.sort_by_key(|(_, range)| range.start);
         let choice = if at_caret {
             mentions
                 .iter()
@@ -519,11 +278,7 @@ impl DocumentView {
     /// review opened without a finished scan counts too: where scanning is
     /// unavailable or failed, marking names by hand is the way in.
     pub(super) fn has_pii_review(&self) -> bool {
-        let review = &self.pii.review;
-        self.pii.reviewing
-            || !self.pii.scans.is_empty()
-            || !review.variants().is_empty()
-            || !review.applied().is_empty()
+        self.pii.reviewing || self.pii.open.was_scanned() || !self.pii.shown.is_empty()
     }
     /// The span a manual addition would replace for the editor selection.
     pub(super) fn manual_target(&self, cx: &App) -> Option<Result<Range<usize>, String>> {
@@ -533,13 +288,28 @@ impl DocumentView {
             && self.has_pii_review()
             && !self.pii.scanning()
             && self.can_copy_markdown())
-        .then(|| mark_target(Core::Desktop, &self.pii.review, editor.text(), selection))
+        .then(|| self.words_to_mark(selection, cx))
+    }
+    /// The words that a mark of `selection` takes. The editor may be a key
+    /// ahead of the document.
+    pub(super) fn words_to_mark(
+        &self,
+        selection: Range<usize>,
+        cx: &App,
+    ) -> Result<Range<usize>, String> {
+        if self.pii.open.text() != self.editor.read(cx).text() {
+            return Err(crate::i18n::t(text::DOCUMENT_CHANGED_TRY_AGAIN).into());
+        }
+        self.pii.open.words_to_mark(selection)
     }
     /// The category Replace gives `range`, and whether another can be
     /// picked: a proposed wording keeps its own (the popup corrects it),
     /// new wording takes a guess.
     pub(super) fn manual_category(&self, source: &str, range: Range<usize>) -> (Category, bool) {
-        mark_category(&self.pii.review, source, range)
+        match (self.pii.shown.all(Kind::Asked)).find(|place| place.range == range) {
+            Some(place) => (place.category, false),
+            None => (mdoc_detect::guess_category(source, range), true),
+        }
     }
     /// Offer "Replace · Person ▾" beside the settled editor selection.
     pub(crate) fn sync_selection_action(&mut self, cx: &mut Context<Self>) {
@@ -615,127 +385,52 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // Other places are in the text as shown; the selection moves with it.
-        let followed = match spread {
-            Spread::All(_) => self.follow_stored_in_place(cx),
-            Spread::Only | Spread::Repeats => self.follow_stored(cx),
-        };
-        if !followed {
-            return false;
-        }
         let Some(Ok(range)) = self.manual_target(cx) else {
             return false;
         };
         self.pii.selection_menu = None;
         let source = self.editor.read(cx).text().to_owned();
-        let review = &self.pii.review;
-        let category = marked_category(Core::Desktop, review, &source, range.clone(), picked);
-        let before = self.editor.read(cx).history_id();
-        let overlaps = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
-        // The proposals outside the place, each where it stands and whose
-        // it is.
-        let outside = |review: &mdoc_pii::Review| {
-            let mut found: Vec<_> = (review.candidates().iter())
-                .filter(|c| !overlaps(&c.range, &range))
-                .map(|c| {
-                    let identity = review.occurrence_identity(c.variant, &c.range);
-                    (c.range.start, c.range.end, identity)
-                })
-                .collect();
-            found.sort_unstable();
-            found
-        };
-        let was = outside(&self.pii.review);
+        let (category, pickable) = self.manual_category(&source, range.clone());
+        let category = picked.filter(|_| pickable).unwrap_or(category);
         let in_project = self.project.link().is_some();
-        let Some(marked) = self.checkpoint_review(cx, |review| {
-            let id = review.add_manual(&source, range.clone(), category)?;
-            match &spread {
-                // A Project has no Keep (#1429): what this mark newly
-                // proposed elsewhere stays proposed, for review.
-                Spread::Repeats => {}
-                Spread::Only if in_project => {}
-                Spread::Only => {
-                    // What this mark newly proposed elsewhere, its name's
-                    // other forms included, stays as written; proposals
-                    // there before stay as they were.
-                    let others: Vec<_> = (review.candidates().iter())
-                        .filter(|c| {
-                            !overlaps(&c.range, &range)
-                                && !was.iter().any(|&(start, end, _)| c.range == (start..end))
-                        })
-                        .map(|c| (c.variant, c.range.clone()))
-                        .collect();
-                    review.keep_mentions(others);
-                }
-                Spread::All(places) => {
-                    // Each spelling its repeats don't reach yet.
-                    for place in places {
-                        let held = (review.candidates().iter()).any(|c| c.range == *place);
-                        if !held && !overlaps(place, &range) {
-                            review.add_manual(&source, place.clone(), category)?;
-                        }
-                    }
-                }
+        let real = self.pii.open.real(&range);
+        let did = self.act(cx, |open, vault| match &spread {
+            Spread::Repeats => open.point(vault, range.clone(), category),
+            // A Project has no Keep (#1429): what this mark newly asks about
+            // elsewhere stays asked about.
+            Spread::Only => {
+                open.point_at(vault, std::slice::from_ref(&range), category, !in_project)
             }
-            Ok(id)
-        }) else {
-            return false;
-        };
-        // Marking this place alone changed a proposal elsewhere: a kept
-        // mention holds what is inside it (#1277), so a name this one
-        // supersedes there can't stay proposed as it was. Taken back
-        // whole, so the review is as it was.
-        if matches!(spread, Spread::Only) && marked.is_ok() && outside(&self.pii.review) != was {
-            self.editor
-                .update(cx, |editor, cx| editor.undo_step(window, cx));
-            // Past the Undo, a step of its own, so no Redo brings the mark
-            // back; as a refused mark leaves one.
-            cx.defer_in(window, |this, _, cx| {
-                this.checkpoint_review(cx, |_| ());
-            });
-            self.pii.error = Some(text::SOURCE_ONLY_REFUSED.into());
-            if !self.pii.mapping.open {
-                self.pii.mapping.open_panel(window.focused(cx));
+            Spread::All(places) => {
+                let mut all = vec![range.clone()];
+                all.extend(places.iter().filter(|one| **one != range).cloned());
+                open.point_at(vault, &all, category, false)
             }
-            cx.notify();
-            return false;
-        }
-        // The selection is valid, so only its names refuse the mark: the
-        // review is as it was, and the refusal shows (#1645, item 9).
-        let id = match marked {
-            Ok(id) => id,
-            Err(refused) => {
-                self.pii.error = Some(refused);
-                // The Review panel says why, so it opens (#1671's review,
-                // finding 4).
-                if !self.pii.mapping.open {
-                    self.pii.mapping.open_panel(window.focused(cx));
-                }
-                self.review_changed(cx);
-                cx.notify();
-                return false;
-            }
-        };
-        let original = source[range.clone()].into();
-        self.record_decision(
-            before,
-            mdoc_pii::decisions::Decision::Add { original, category },
-            cx,
-        );
-        self.pii.reviewing = true;
+        });
         if !self.pii.mapping.open {
+            // The Review panel also says why a mark was refused.
             self.pii.mapping.open_panel(window.focused(cx));
         }
+        let Some(did) = did else {
+            cx.notify();
+            return false;
+        };
+        let original: std::sync::Arc<str> = source[range].into();
+        let decision = Decision::Add {
+            original: original.clone(),
+            category,
+        };
+        self.record_decision(did.before, decision, cx);
+        self.pii.reviewing = true;
         let history = self.editor.read(cx).history_id();
-        self.pii
-            .mapping
-            .record_added(source[range.clone()].into(), history);
+        self.pii.mapping.record_added(original, history);
         self.flash_notice(cx);
-        self.pii.error = None;
-        self.review_changed(cx);
+        self.sync_annotations(cx);
+        let range = self.pii.open.shown(&real);
         self.editor
             .update(cx, |editor, cx| editor.set_cursor(range.start, cx));
-        if let Some(annotation) = self.pii.review.annotation_id(id, &range) {
+        let marked = (self.pii.shown.all(Kind::Asked)).find(|place| place.range == range);
+        if let Some(annotation) = marked.map(|place| place.id) {
             self.pii.manual_activation = true;
             self.activate_annotation(annotation, window, cx);
             self.pii.manual_activation = false;
@@ -756,16 +451,10 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.pii.reviewing && self.only_uncertain_left() {
-            // Nothing Apply may replace: the doubt left is the user's to
-            // settle, in its card (#1891 item 7).
-            self.review_first_pending(window, cx);
-            return;
-        }
-        if self.pii.reviewing && self.pii.review.remaining() > 0 {
+        if self.pii.reviewing && self.pii.shown.asked() > 0 {
             self.apply_replacements(cx);
             // The inspector moves to Replies.
-            if self.pii.review.remaining() == 0 && self.has_applied_aliases() {
+            if self.pii.shown.asked() == 0 && self.has_applied_aliases() {
                 // Replies unmounts Review's fields. Neither current focus nor a
                 // closing popup's return target may stay on those controls.
                 let panel = &self.pii.mapping.focus;
@@ -787,7 +476,7 @@ impl DocumentView {
         // decided in For AI, which is read-only: its note leads to Text.
         if self.pii.reviewing
             && self.pii.popup.is_some()
-            && (self.pii.review.remaining() == 0 || self.pii.for_ai)
+            && (self.pii.shown.asked() == 0 || self.pii.for_ai)
         {
             self.close_pii_popup(&PiiClosePopup, window, cx);
         }
@@ -810,7 +499,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.pii.reviewing
-            || self.pii.review.remaining() == 0
+            || self.pii.shown.asked() == 0
             || !self.review_settled()
             || !self.can_copy_markdown()
             || self.alias_draft_changed(cx)
@@ -819,130 +508,6 @@ impl DocumentView {
         }
         self.apply_all_pii(&PiiApplyAll, window, cx);
         true
-    }
-    /// Record a metadata-only review change as its own undo step. The checkpoint
-    /// commits first so Keep exclusions join the new step's journal entry.
-    pub(super) fn checkpoint_review<R>(
-        &mut self,
-        cx: &mut Context<Self>,
-        change: impl FnOnce(&mut Review) -> R,
-    ) -> Option<R> {
-        self.checkpoint_review_at(cx, |review, _| change(review))
-    }
-    /// [`Self::checkpoint_review`], handing the change its undo step's
-    /// history id, for a pin made there.
-    pub(super) fn checkpoint_review_at<R>(
-        &mut self,
-        cx: &mut Context<Self>,
-        change: impl FnOnce(&mut Review, u64) -> R,
-    ) -> Option<R> {
-        let old = self.pii.review.identity_snapshot();
-        let before = self.editor.read(cx).history_id();
-        let revision = self.editor.read(cx).revision();
-        if !self
-            .editor
-            .update(cx, |e, cx| e.checkpoint_metadata(revision, cx))
-        {
-            return None;
-        }
-        let tx = self.editor.read(cx).last_transaction().cloned().unwrap();
-        self.pii_transaction(&tx, cx);
-        let at = self.editor.read(cx).history_id();
-        let result = change(&mut self.pii.review, at);
-        let after = self.editor.read(cx).history_id();
-        self.pii.review.commit_identity_snapshot(before, after, old);
-        Some(result)
-    }
-    /// Commit planned replacements as one undo step, or a metadata checkpoint when
-    /// there are none. `policy_before` is the identity policy preceding staged
-    /// mapping changes; Undo returns to it. Returns the new history id.
-    pub(super) fn commit_plans(
-        &mut self,
-        revision: u64,
-        plans: &[ReplacementPlan],
-        policy_before: Option<IdentitySnapshot>,
-        cx: &mut Context<Self>,
-    ) -> Option<u64> {
-        let before = self.editor.read(cx).history_id();
-        let replacing = Replacing::new(&mut self.pii.review, plans, policy_before);
-        let flash: std::collections::HashSet<_> = (replacing.added().iter())
-            .map(|a| APPLIED_ID | a.id)
-            .collect();
-        let edits: Vec<_> = plans
-            .iter()
-            .map(|p| (p.range.clone(), p.after.to_string()))
-            .collect();
-        let source = self.editor.read(cx).text().to_owned();
-        let committed = self.editor.update(cx, |e, cx| {
-            if edits.is_empty() {
-                e.checkpoint_metadata(revision, cx)
-            } else {
-                e.replace_ranges(revision, &edits, cx)
-            }
-        });
-        if !committed {
-            replacing.abandon(&mut self.pii.review);
-            return None;
-        }
-        let transaction = self.editor.read(cx).last_transaction().cloned().unwrap();
-        self.pii_transaction(&transaction, cx);
-        let after = self.editor.read(cx).history_id();
-        replacing.settle(&mut self.pii.review, before, after);
-        self.flash_applied(flash, cx);
-        self.roll_replaced(&edits, &source, cx);
-        Some(after)
-    }
-
-    pub(crate) fn pii_transaction(
-        &mut self,
-        transaction: &mdoc_editor::EditorTransaction,
-        cx: &mut Context<Self>,
-    ) {
-        let path = self.editor.read(cx).history_path();
-        // An Undo travels to a state its Redo reaches back from: a known
-        // wording whose mark it took back is a proposal again (#1955,
-        // decision 11).
-        let undone = (transaction.changes.iter()).any(|change| {
-            change.edits.is_empty() && path.steps_to(change.before).is_some_and(|steps| steps > 0)
-        });
-        let travels = (transaction.changes.iter()).any(|change| change.edits.is_empty());
-        let mut travel = Travel::starts(&self.pii.review, travels, undone);
-        self.pii
-            .review
-            .on_transaction(transaction, self.editor.read(cx).text());
-        self.pii.decisions.follow(&path);
-        if transaction
-            .changes
-            .iter()
-            .any(|change| change.edits.is_empty())
-        {
-            // Text history travel leaves proposals awaiting discovery. The
-            // open popup needs them now to follow its restored occurrence
-            // before Changed treats it as a stale source-edit popup (#178).
-            if self.pii.popup.is_some() {
-                self.pii.review.refresh(self.editor.read(cx).text());
-            }
-            self.sync_identity_selection_after_history(cx);
-        }
-        travel.lands(&mut self.pii.review, self.editor.read(cx).text());
-        self.sync_annotations(cx);
-        // The text a travel brings back shows its names as the table does
-        // now: rendered outside Undo (names-saved.md).
-        if let Some(forgotten) = travel.forgotten {
-            after_travel(&mut Following { view: self, cx }, forgotten);
-        }
-        // Text changes emit Changed next and get its one debounced request.
-        if transaction.changes.iter().all(|change| {
-            change.edits.is_empty()
-                || change
-                    .edits
-                    .iter()
-                    .all(|edit| edit.range.is_empty() && edit.new_len == 0)
-        }) {
-            self.schedule_spellcheck(false, cx);
-            self.mapping_changed(cx);
-        }
-        cx.notify();
     }
     /// A popup closed by an edit (an undo, a scan, Apply elsewhere) would
     /// leave focus on its unrendered card, where shortcuts reach nothing.
@@ -967,7 +532,7 @@ impl DocumentView {
         let name = self.selected_entity();
         let previous = self.pii.close_popup();
         // The next popup starts on the whole entity again.
-        self.pii.mapping.set_scope(mapping::Scope::Entity);
+        self.pii.mapping.set_scope(mapping::Scope::All);
         self.editor
             .update(cx, |e, cx| e.set_active_annotation(None, cx));
         if let Some(focus) = previous {
@@ -987,8 +552,7 @@ pub(super) enum Spread {
     /// Its wording everywhere, spacing aside, as Replace marks it.
     Repeats,
     /// The selected place alone: what it would newly propose elsewhere is
-    /// kept as written, and a mark that would change a proposal anywhere
-    /// else is refused.
+    /// kept as written.
     Only,
     /// Its wording everywhere, and these places too, each in its own
     /// spelling ("Acme  Ltd." beside "Acme Ltd."), in the one step.

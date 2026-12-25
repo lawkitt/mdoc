@@ -70,12 +70,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         let witness = (vault.documents_in(Some(project)).into_iter())
             .find(|summary| summary.title == "Witness statement")
             .ok_or("the fixture's witness statement")?;
-        vault
-            .update_document(&witness.id, |d| {
-                d.scanned = true;
-                d.set_ready(true);
-            })
-            .map_err(|e| e.to_string())?;
+        crate::workspace::headless_renders::review::restore::replaced(&vault, &witness.id, &[])?;
         Ok(witness.id)
     })??;
     // Claude asks with nothing shared: the prompt, this Project first.
@@ -148,12 +143,6 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         if let Answer::Ok(wire::Done::Delivered { reply, .. }) = delivered {
             vault.delete_reply(&reply).map_err(|e| e.to_string())?;
         }
-        vault
-            .update_document(&witness, |d| {
-                d.scanned = false;
-                d.set_ready(false);
-            })
-            .map_err(|e| e.to_string())?;
         w.show_project_segment(Segment::Documents, cx);
         w.sidebar.restore(sidebar, Some(sidebar));
         Ok(())

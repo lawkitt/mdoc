@@ -1,10 +1,10 @@
 //! The review's highlights in the editor: a dotted line for what needs
 //! review, one blue hairline for a replacement, nothing for a kept
 //! original, and how they flash, roll and fade as a decision lands.
-use super::{APPLIED_ID, KEPT_ID};
+use super::shown::{Kind, Shown};
 use crate::document::DocumentView;
 use gpui::{Context, Hsla};
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 impl DocumentView {
     pub(crate) fn sync_pii_theme(&mut self, cx: &mut Context<Self>) {
@@ -17,73 +17,41 @@ impl DocumentView {
         // the alias blue.
         let theme = self.theme.get();
         let accent = theme.proposed();
-        let review = &self.pii.review;
-        let show_candidates = self.pii.reviewing;
-        let mut candidates = review
-            .candidates()
-            .iter()
-            .filter(|_| show_candidates)
-            .peekable();
-        let mut applied = review.applied().iter().peekable();
-        let mut annotations = Vec::with_capacity(
-            if show_candidates {
-                review.candidates().len()
-            } else {
-                0
-            } + review.applied().len(),
-        );
-        // Both inputs already follow source order; ordinary edits need no new sort.
-        while candidates.peek().is_some() || applied.peek().is_some() {
-            let candidate_first = match (candidates.peek(), applied.peek()) {
-                (Some(candidate), Some(applied)) => candidate.range.start <= applied.range.start,
-                (Some(_), None) => true,
-                _ => false,
-            };
-            annotations.push(if candidate_first {
-                let occurrence = candidates.next().unwrap();
-                // Needs review: dotted, in the one proposal colour (#1432);
-                // the category's colour is the card's and the menu's dots. A
-                // fill only while hovered or chosen; the glyphs keep their
-                // colour.
-                let category = review
-                    .occurrence_identity(occurrence.variant, &occurrence.range)
-                    .and_then(|id| review.identity(id))
-                    .map(|identity| identity.category)
-                    .or_else(|| review.variant(occurrence.variant).map(|v| v.category));
-                let tint = category.map_or(accent, |c| theme.category(c));
+        let muted = theme.pdf_style().header_muted;
+        let shown = self.pii.shown.places.iter();
+        let shown = shown.filter(|place| self.pii.reviewing || place.kind == Kind::Replaced);
+        let annotations = shown
+            .map(|place| {
+                let range = place.range.clone();
+                let (active, underline) = match place.kind {
+                    Kind::Replaced => {
+                        return replaced_mark(place.id, range, self.pii.for_ai, theme);
+                    }
+                    // Needs review: dotted, in the one proposal colour (#1432);
+                    // the category's colour is the card's and the menu's dots. A
+                    // fill only while hovered or chosen; the glyphs keep their
+                    // colour.
+                    Kind::Asked => {
+                        let tint = theme.category(place.category);
+                        (Hsla { a: 0.2, ..tint }, Some(accent))
+                    }
+                    // Kept originals carry no line: they read as plain text.
+                    // Hovered or chosen they tint, and a click reopens their
+                    // card.
+                    Kind::Kept => (Hsla { a: 0.14, ..muted }, None),
+                };
                 mdoc_editor::SourceAnnotation {
-                    id: occurrence.id,
-                    range: occurrence.range.clone(),
-                    color: gpui::transparent_black(),
-                    active_color: Hsla { a: 0.2, ..tint },
-                    border: gpui::transparent_black(),
-                    text_color: None,
-                    underline: Some(accent),
-                    line: mdoc_editor::UnderlineLine::Dotted,
-                }
-            } else {
-                let occurrence = applied.next().unwrap();
-                let id = APPLIED_ID | occurrence.id;
-                replaced_mark(id, occurrence.range.clone(), self.pii.for_ai, theme)
-            });
-        }
-        // Kept originals carry no line: they read as plain text. Hovered
-        // or chosen they tint, and a click reopens their card.
-        if show_candidates {
-            let muted = theme.pdf_style().header_muted;
-            annotations.extend(self.kept_entries().into_iter().map(|(range, _, _)| {
-                mdoc_editor::SourceAnnotation {
-                    id: KEPT_ID | range.start as u64,
+                    id: place.id,
                     range,
                     color: gpui::transparent_black(),
-                    active_color: Hsla { a: 0.14, ..muted },
+                    active_color: active,
                     border: gpui::transparent_black(),
                     text_color: None,
-                    underline: None,
+                    underline,
                     line: mdoc_editor::UnderlineLine::Dotted,
                 }
-            }));
-        }
+            })
+            .collect();
         let spans = self.name_spans(self.editor.read(cx).text());
         self.editor.update(cx, |editor, cx| {
             editor.set_name_spans(editor.revision(), spans, cx);
@@ -92,13 +60,38 @@ impl DocumentView {
         self.sync_selection_action(cx);
     }
 
+    /// Shows what was just decided, where the places were as in `before`.
+    pub(super) fn flash_decided(&mut self, before: &Shown, cx: &mut Context<Self>) {
+        let (mut applied, mut asked, mut kept) = (HashSet::new(), HashSet::new(), Vec::new());
+        for place in &self.pii.shown.places {
+            let was = before.at(place.at).map(|place| place.kind);
+            match (was, place.kind) {
+                (Some(Kind::Replaced), Kind::Asked) => {
+                    asked.insert(place.id);
+                }
+                (Some(was @ (Kind::Asked | Kind::Replaced)), Kind::Kept) => {
+                    kept.push((place.range.clone(), was == Kind::Replaced));
+                }
+                (was, Kind::Replaced) if was != Some(Kind::Replaced) => {
+                    applied.insert(place.id);
+                }
+                _ => {}
+            }
+        }
+        if !applied.is_empty() {
+            self.flash_applied(applied, cx);
+        }
+        if !asked.is_empty() {
+            self.flash_unapplied(asked, cx);
+        }
+        if !kept.is_empty() {
+            self.fade_out_kept(kept, cx);
+        }
+    }
+
     /// Replacement motion: a just-applied chip eases from the
     /// proposal gold through a soft blue glow to rest.
-    pub(super) fn flash_applied(
-        &mut self,
-        ids: std::collections::HashSet<u64>,
-        cx: &mut Context<Self>,
-    ) {
+    fn flash_applied(&mut self, ids: HashSet<u64>, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
             return;
         }
@@ -156,11 +149,7 @@ impl DocumentView {
         });
     }
     /// Undo replacement: the restored proposal eases from blue back to gold.
-    pub(super) fn flash_unapplied(
-        &mut self,
-        ids: std::collections::HashSet<u64>,
-        cx: &mut Context<Self>,
-    ) {
+    fn flash_unapplied(&mut self, ids: HashSet<u64>, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
             return;
         }
@@ -181,11 +170,7 @@ impl DocumentView {
     }
     /// Keep original: the text loses its chip, so a ghost of the chip (blue
     /// for a reverted replacement, gold for a declined proposal) fades out.
-    pub(super) fn fade_out_kept(
-        &mut self,
-        ranges: Vec<(Range<usize>, bool)>,
-        cx: &mut Context<Self>,
-    ) {
+    fn fade_out_kept(&mut self, ranges: Vec<(Range<usize>, bool)>, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
             return;
         }
@@ -210,20 +195,14 @@ impl DocumentView {
             )
         });
     }
-    /// Mark a place in For AI, where a name still to decide is plain text.
-    pub(super) fn flash_in_for_ai(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        // A comparison marks it in both columns itself.
-        if !self.comparing_texts() {
-            self.fade_out_kept(vec![(range, false)], cx);
-        }
-    }
     /// Scan results fade in together as the sweep stops.
     pub(super) fn fade_in_candidates(&mut self, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
             return;
         }
         let gold = self.theme.get().proposed();
-        let ids = self.pii.review.candidates().iter().map(|c| c.id).collect();
+        let asked = self.pii.shown.all(Kind::Asked);
+        let ids = asked.map(|place| place.id).collect();
         let clear = Hsla { a: 0., ..gold };
         self.editor.update(cx, |editor, cx| {
             editor.flash_annotations(

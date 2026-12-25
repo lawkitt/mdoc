@@ -81,14 +81,12 @@ impl DocumentView {
                         .preview
                         .shows_other_annotations(&imported.source.path, &imported.annotations);
                 // A Vault document stays itself: the conversion fills its text.
-                let kept = (self.session.document.vault.clone()).map(|id| {
-                    let document = &self.session.document;
-                    (id, self.session.name.clone(), document.revision)
-                });
+                let kept =
+                    (self.session.document.vault.clone()).map(|id| (id, self.session.name.clone()));
                 self.session
                     .import(imported.source.path.clone(), imported.warning);
-                if let Some((id, name, revision)) = kept {
-                    self.session.document = Document::in_vault(id, String::new(), revision);
+                if let Some((id, name)) = kept {
+                    self.session.document = Document::in_vault(id);
                     self.session.name = name;
                     self.session.write_due = true;
                 }
@@ -102,8 +100,8 @@ impl DocumentView {
                     self.close_preview(window, cx);
                 }
                 self.replace_images(self.save_directory(), window, cx);
-                self.editor
-                    .update(cx, |editor, cx| editor.set_text(imported.markdown, cx));
+                self.put_text(imported.markdown, cx);
+                self.schedule_autosave(cx);
                 self.reset_markdown_search(cx);
                 if self.active {
                     window.focus(&self.editor.read(cx).focus_handle(cx), cx);
@@ -282,9 +280,8 @@ impl DocumentView {
                             this.error = Some(text::could_not_export(error));
                         } else {
                             this.error = None;
-                            // Its aliases left: the window records them.
                             let text = this.editor.read(cx).text().to_string();
-                            cx.emit(crate::workspace::TabEvent::Left(text));
+                            this.left_by_hand(0..text.len(), &text, cx);
                             LastFolder::note(&path, cx);
                         }
                     }

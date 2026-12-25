@@ -3,6 +3,7 @@
 //! palette searching titles and Project names. They run on a Vault of their
 //! own, so earlier scenes' documents don't crowd the strip; the fixture
 //! Vault comes back after.
+use super::review::restore::replaced;
 use super::{Driver, Result, languages};
 use mdoc_vault::{
     DocumentOrigin, NewDocument, NewProject, NewReply, ReplyOwner, SourceKind, Vault,
@@ -41,9 +42,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     };
     // Reviewed: it never shows.
     let done = document("Engagement letter", None, SourceKind::Word)?;
-    vault
-        .update_document(&done, |document| document.scanned = true)
-        .map_err(|e| e.to_string())?;
+    replaced(&vault, &done, &[])?;
     // Oldest to newest, a second apart, so the strip's order is fixed: the
     // oldest is only counted, then the reply, then two documents.
     document("Schedule of works", Some(&lease), SourceKind::Spreadsheet)?;
@@ -122,9 +121,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             markdown: "# Engagement letter\n".into(),
         })
         .map_err(|e| e.to_string())?;
-    empty
-        .update_document(&only.id, |document| document.scanned = true)
-        .map_err(|e| e.to_string())?;
+    replaced(&empty, &only.id, &[])?;
     d.change(move |w, _, cx| {
         w.restore_vault_for_render(Arc::new(empty));
         w.projects.clear();
@@ -278,6 +275,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    let sample = d.change(|w, _, _| w.active_view().unwrap())?;
+    let history = d.change(|_, _, cx| sample.read(cx).editor.read(cx).history_id())?;
     d.capture("sample-text")?;
     d.change(|w, window, cx| {
         w.active_view()
@@ -299,6 +298,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             .unwrap()
             .update(cx, |v, cx| v.close_replacements(window, cx));
     })?;
+    // Without what the captures' Tab keys typed, it is ready again.
+    super::review::undo_to(d, &sample, history)?;
     d.change(|w, window, cx| {
         if let Some(view) = w.active_view() {
             view.update(cx, |v, cx| v.show_for_ai(true, window, cx));

@@ -3,10 +3,8 @@
 use crate::document::DocumentView;
 use gpui::Context;
 use mdoc_pii::Category;
-use mdoc_store::{
-    lists::{ListChanges, Lists},
-    settings,
-};
+use mdoc_session::open::{Look, Looked, ToScan};
+use mdoc_store::{lists::Lists, settings};
 use std::{
     collections::HashSet,
     sync::{
@@ -75,38 +73,6 @@ impl DocumentView {
             panel.user_lists(),
         )
     }
-    /// What this tab's decisions put on its Project's lists now:
-    /// the wordings of identities it kept whole on Never, the wordings it
-    /// marked by hand, in their categories, on Always. A wording both kept
-    /// and marked is kept; one taken off as Not a name is on neither.
-    fn listed(&self, cx: &gpui::App) -> Lists {
-        let mut listed = Lists::default();
-        let path = self.editor.read(cx).history_path();
-        let not_names: HashSet<_> = self
-            .pii
-            .review
-            .not_a_name_wordings()
-            .into_iter()
-            .map(|(_, wording)| wording)
-            .collect();
-        for (wording, category) in self.pii.decisions.marked(&path) {
-            if !not_names.contains(&*wording) {
-                listed.add_always(&wording, category);
-            }
-        }
-        for wording in self.pii.review.never_wordings() {
-            listed.add_never(&wording);
-        }
-        listed
-    }
-    /// What changed in this tab's contribution to its Project's lists since
-    /// the last save into the Project; `None` outside a Project or when nothing
-    /// did.
-    pub(crate) fn take_list_changes(&mut self, cx: &gpui::App) -> Option<ListChanges> {
-        self.project.link()?;
-        let listed = self.listed(cx);
-        self.project.contribute(listed)
-    }
     /// Settings › Detection stopped detecting `categories`. A tab
     /// without a Project drops their unapplied scan proposals; applied
     /// replacements and manual additions stay. Members follow their Project.
@@ -118,21 +84,16 @@ impl DocumentView {
         if self.project.link().is_some() {
             return;
         }
-        let withdrawn: usize = categories
-            .iter()
-            .map(|&category| self.pii.review.withdraw_detected(category))
-            .sum();
-        if withdrawn > 0 {
-            self.review_changed(cx);
-            cx.notify();
-        }
+        let categories: Vec<_> = categories.iter().copied().collect();
+        self.change(cx, |open| open.drop_finds(&categories));
+        self.schedule_autosave(cx);
     }
     /// It entered the AI project (#1164 Decision 5): scan it, as
     /// Pseudonymize does, unless it was scanned already, is scanning, has
     /// no text yet, or the model isn't set up (no setup card appears by
     /// itself). The scan only proposes. Whether it started.
     pub(crate) fn scan_on_entry(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.can_copy_markdown() || self.pii.scanning() || !self.pii.scans.is_empty() {
+        if !self.can_copy_markdown() || self.pii.scanning() || self.pii.open.is_looked_through() {
             return false;
         }
         let model = match self.preferences.borrow().snapshot() {
@@ -164,7 +125,6 @@ impl DocumentView {
         self.pii.mapping.begin_review();
         let editor = self.editor.read(cx);
         let revision = editor.revision();
-        let source = editor.text().to_owned();
         let config = match self.preferences.borrow().snapshot() {
             Ok(p) => p.pseudonymization,
             Err(e) => {
@@ -189,7 +149,7 @@ impl DocumentView {
         let identity = self.session.generation;
         let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(ScanCount::default());
-        let lists = self.scan_lists(cx);
+        let scan = self.pii.open.whole();
         self.pii.scan_started = std::time::Instant::now();
         self.pii.job = Some(ScanJob {
             cancel: cancel.clone(),
@@ -205,16 +165,16 @@ impl DocumentView {
             return;
         }
         let task = cx.background_executor().spawn(async move {
-            mdoc_detect::scan_config_with_progress(&source, &cancel, &config, &|p| {
-                progress.set(p.done, p.windows)
-            })
-            .map(|detections| mdoc_detect::lists::apply(&source, detections, &lists))
-            .map_err(|e| e.to_string())
+            let found =
+                mdoc_detect::scan_config_with_progress(&scan.text, &cancel, &config, &|p| {
+                    progress.set(p.done, p.windows)
+                });
+            (scan, found.map_err(|e| e.to_string()))
         });
         cx.spawn(async move |this, cx| {
-            let result = task.await;
+            let (scan, found) = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.complete_pii_scan(generation, identity, revision, result, cx)
+                this.complete_pii_scan((generation, identity, revision), scan, found, cx)
             });
         })
         .detach();
@@ -233,14 +193,14 @@ impl DocumentView {
             config: settings::PiiConfig::default(),
             progress: Default::default(),
         });
-        self.complete_pii_scan(generation, identity, revision, Ok(found), cx);
+        let scan = self.pii.open.whole();
+        self.complete_pii_scan((generation, identity, revision), scan, Ok(found), cx);
     }
     pub(super) fn complete_pii_scan(
         &mut self,
-        generation: u64,
-        identity: u64,
-        revision: u64,
-        result: Result<Vec<mdoc_pii::Detection>, String>,
+        (generation, identity, revision): (u64, u64, u64),
+        scan: ToScan,
+        found: Result<Vec<mdoc_pii::Detection>, String>,
         cx: &mut Context<Self>,
     ) {
         let Some(job) = &self.pii.job else {
@@ -257,16 +217,8 @@ impl DocumentView {
         let config = job.config.clone();
         self.pii.job = None;
         self.pii.mapping.show();
-        let source = self.editor.read(cx).text().to_owned();
-        // A Project can switch categories off; scans skip them.
-        // Without a Project, Settings › Detection decides.
-        let skip = self.scan_skip();
-        let result = result.map(|mut detections| {
-            detections.retain(|d| !skip.contains(&d.category));
-            detections
-        });
-        match result.and_then(|detections| self.pii.review.ingest(&source, detections)) {
-            Ok(()) => {
+        match found {
+            Ok(found) => {
                 self.pii.error = None;
                 self.model_panel.update(cx, |panel, cx| {
                     let model = settings::Model::Pii(config.model);
@@ -274,9 +226,7 @@ impl DocumentView {
                         crate::settings::Status::Ready;
                     cx.notify();
                 });
-                self.pii.scans.push(config);
-                self.review_changed(cx);
-                self.fade_in_candidates(cx);
+                self.take_scan(&scan, found, cx);
             }
             Err(error) => {
                 self.pii.error = Some(error);
@@ -287,4 +237,90 @@ impl DocumentView {
         self.sync_selection_action(cx);
         cx.notify();
     }
+
+    /// The document takes what was `found` in `scan`'s text: with its Project's
+    /// lists, or the user's, and without the categories switched off.
+    pub(super) fn take_scan(
+        &mut self,
+        scan: &ToScan,
+        found: Vec<mdoc_pii::Detection>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (lists, skip) = (self.scan_lists(cx), self.scan_skip());
+        let read = |look: Look| look.read(scan, found, Looked::Through, &lists, &skip);
+        let taken = self.change(cx, |open| {
+            read(open.look()).is_some_and(|scanned| open.take_scan(scanned))
+        });
+        if taken {
+            self.schedule_autosave(cx);
+            self.fade_in_candidates(cx);
+        }
+        taken
+    }
+}
+
+#[cfg(any(
+    test,
+    all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    )
+))]
+impl DocumentView {
+    /// As if a scan of all of it had just found `found`.
+    pub(crate) fn scan_found(&mut self, found: Vec<mdoc_pii::Detection>, cx: &mut Context<Self>) {
+        let scan = self.pii.open.whole();
+        self.pii.reviewing = true;
+        assert!(
+            self.take_scan(&scan, found, cx),
+            "the text is the scanned one"
+        );
+    }
+
+    /// As if a scan had found `names` wherever the text says them.
+    pub(crate) fn scan_names(
+        &mut self,
+        names: &[(&str, mdoc_pii::Category)],
+        cx: &mut Context<Self>,
+    ) {
+        let found = finds(self.pii.open.text(), names);
+        self.scan_found(found, cx);
+    }
+}
+
+/// `names` wherever `text` says them, as the name finder tells them.
+#[cfg(any(
+    test,
+    all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    )
+))]
+pub(crate) fn finds(text: &str, names: &[(&str, mdoc_pii::Category)]) -> Vec<mdoc_pii::Detection> {
+    let mut found: Vec<_> = (names.iter())
+        .flat_map(|(name, category)| {
+            (text.match_indices(name)).map(|(at, _)| mdoc_pii::Detection {
+                range: at..at + name.len(),
+                category: *category,
+                score: 1.,
+                recognizer: mdoc_pii::Recognizer::Model,
+            })
+        })
+        .collect();
+    found.sort_by_key(|one| one.range.start);
+    found
+}
+
+/// As if a scan of all of `open` had just found `names`.
+#[cfg(test)]
+pub(crate) fn scanned(open: &mut mdoc_session::open::OpenDocument, names: &[(&str, Category)]) {
+    use mdoc_session::open::Looked;
+    let whole = open.whole();
+    let found = finds(&whole.text, names);
+    let (look, none) = (open.look(), Default::default());
+    let scanned = look.read(&whole, found, Looked::Through, &none, &Default::default());
+    assert!(open.take_scan(scanned.unwrap()));
+    open.asks();
 }

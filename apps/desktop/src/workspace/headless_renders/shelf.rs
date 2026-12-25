@@ -1,4 +1,4 @@
-//! The menu bar shelf: ready, not-ready and changed-since-review
+//! The menu bar shelf: ready and not-ready
 //! rows with prose previews, Project labels and the drag hint; the applied
 //! demos and their "N replaced" hovered; a row's "Copied"; the
 //! first-close note; the empty shelf and the locked shelf; every row that
@@ -8,18 +8,21 @@
 //! its blur) is involved.
 use super::{Driver, HEIGHT, Result, WIDTH, expect::ensure};
 use crate::{
+    review::{scan::finds, shown::Shown},
     shelf::shelf_ui::{NOTE_HEIGHT, NOTE_WIDTH, NoteView, ShelfContent, ShelfView},
-    shelf::{OpenTab, ShelfDocument, StoredDocument},
+    shelf::{About, ShelfDocument, ShelfKey},
     ui::style::Theme,
     workspace::{ClipboardSource, ProjectLink, Workspace},
 };
 use gpui::{AnyView, App, Entity, Render, Window, div, prelude::*, px, size};
-use mdoc_pii::{Category, names::NameView, restore::Restorable};
+use mdoc_pii::Category;
+use mdoc_session::open::{Choice, Looked, OpenDocument, Reach};
+use mdoc_store::document_id::VaultId;
+use mdoc_vault::Vault;
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
     rc::Rc,
-    sync::Arc,
     time::{Duration, SystemTime},
 };
 
@@ -95,259 +98,260 @@ impl Render for Stage {
     }
 }
 
-fn identity(alias: &str, category: Category, original: &str) -> NameView {
-    named(alias, category, vec![original.into()])
-}
-
-/// A name of a demo's table: `wordings` under `alias`.
-fn named(alias: &str, category: Category, wordings: Vec<Arc<str>>) -> NameView {
-    NameView {
-        id: alias.to_lowercase(),
-        alias: alias.into(),
-        custom: false,
-        earlier: Vec::new(),
-        category,
-        wordings: (wordings.into_iter().enumerate())
-            .map(|(n, w)| (n.to_string(), w))
-            .collect(),
-        held: Vec::new(),
-        corrected: Vec::new(),
-        forgotten: false,
-        merged_into: None,
-    }
-}
-
-/// `names` as a shelf row carries them, nothing pending.
-fn restorable(names: Vec<NameView>) -> Restorable {
-    Restorable {
-        names,
-        pending: Vec::new(),
-    }
-}
-
 /// 12 October 2026 plus `hours`: a fixed past day, so rows read the same.
 fn at(hours: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_791_763_200 + hours * 3600)
 }
 
-/// Ready, not-ready and changed-since-review documents, three of them in
-/// one public, synthetic Project. Only their pseudonymized text ever
-/// reaches a row.
-pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
-    let names = vec![
-        identity("PERSON_1", Category::Person, "Anna Petrova"),
-        identity("ORG_1", Category::Organization, "Northwind Traders Ltd"),
-        identity("PERSON_2", Category::Person, "Boris Ivanov"),
-    ];
-    let link = ProjectLink {
-        id: "c".repeat(32),
-        name: "Petrova v Northwind".into(),
-    };
+/// What a shelf's documents are made of: a Vault of their own, which goes with
+/// it.
+struct Shelf {
+    vault: Vault,
+    project: ProjectLink,
+    _dir: tempfile::TempDir,
+}
+
+/// A document of [`Shelf`]: its real words, and the names replaced in it. What
+/// `asked` finds is still to decide.
+struct Letter<'a> {
+    /// The tab it is open in.
+    tab: Option<u64>,
+    title: &'a str,
+    text: &'a str,
+    names: &'a [(&'a str, Category)],
+    asked: &'a [(&'a str, Category)],
+    member: bool,
+    edited: SystemTime,
+}
+
+impl Shelf {
+    fn new() -> Result<Self> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let vault = Vault::open(dir.path().join("vault"), &[9; 32]).map_err(|e| e.to_string())?;
+        let project = vault
+            .create_project(mdoc_vault::NewProject {
+                name: "Petrova v Northwind".into(),
+                colour: None,
+                pinned: false,
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            vault,
+            project: ProjectLink {
+                id: project.id,
+                name: project.name,
+            },
+            _dir: dir,
+        })
+    }
+
+    fn source(&self) -> ClipboardSource {
+        ClipboardSource::Project {
+            id: self.project.id.clone(),
+            name: "PERSON_1 v ORG_2".into(),
+        }
+    }
+
+    /// `letter` with its names replaced, and what the user does then.
+    fn open(
+        &self,
+        letter: &Letter,
+        then: impl FnOnce(&mut OpenDocument, &Vault) -> Result<()>,
+    ) -> Result<ShelfDocument> {
+        let project = letter.member.then(|| self.project.clone());
+        let made = self
+            .vault
+            .create_document(mdoc_vault::NewDocument {
+                project: project.as_ref().map(|project| project.id.clone()),
+                title: letter.title.into(),
+                source_kind: mdoc_vault::SourceKind::Markdown,
+                origin: mdoc_vault::DocumentOrigin::Ordinary,
+                markdown: letter.text.into(),
+            })
+            .map_err(|e| e.to_string())?;
+        let mut open = OpenDocument::open(&self.vault, &made.id).map_err(|e| e.to_string())?;
+        scan(&mut open, letter.names)?;
+        (open.replace_all(Some(&self.vault), None)).map_err(|e| format!("{:?}", e.why))?;
+        if !letter.asked.is_empty() {
+            scan(&mut open, letter.asked)?;
+        }
+        open.asks();
+        then(&mut open, &self.vault)?;
+        open.asks();
+        let shown = Shown::of(&mut open, 0);
+        let id = VaultId::parse(&made.id).ok_or("the document's id")?;
+        let about = About {
+            key: letter.tab.map_or(ShelfKey::Document(id), ShelfKey::Tab),
+            title: letter.title,
+            project,
+            edited: letter.edited,
+            neutral: &|| "Document".into(),
+        };
+        let row = ShelfDocument::of(&open, &shown, about);
+        row.ok_or_else(|| format!("no row for {}", letter.title))
+    }
+}
+
+/// As if a scan of all of it had found `names`.
+fn scan(open: &mut OpenDocument, names: &[(&str, Category)]) -> Result<()> {
+    let (whole, found) = (open.whole(), finds(open.text(), names));
+    let (lists, skip) = (Default::default(), Default::default());
+    let scanned = (open.look())
+        .read(&whole, found, Looked::Through, &lists, &skip)
+        .ok_or("the text is the scanned one")?;
+    match open.take_scan(scanned) {
+        true => Ok(()),
+        false => Err("the scan was not taken".into()),
+    }
+}
+
+fn nothing(_: &mut OpenDocument, _: &Vault) -> Result<()> {
+    Ok(())
+}
+
+/// Ready and not-ready documents, three of them in one public, synthetic
+/// Project. Only their pseudonymized text ever reaches a row.
+pub(super) fn documents(locked: bool) -> Result<(Vec<ShelfDocument>, ClipboardSource)> {
+    let shelf = Shelf::new()?;
+    let anna = ("Anna Petrova", Category::Person);
+    let firm = ("Northwind Traders Ltd", Category::Organization);
+    let boris = ("Boris Ivanov", Category::Person);
     // Page furniture and a heading come first; the preview starts at the
     // prose, with its Markdown hidden.
     let ready = "— 1 —\n\n# Services Agreement\n\nPage 1 of 5\n\nThis **agreement** between \
-                 PERSON_1 and ORG_1 sets out the services, fees and term of the engagement, \
-                 and the _notice_ either may give.\n\nPERSON_2 signs for ORG_1.\n";
-    let uncased = "Minutes of the meeting held with PERSON_1 on the revised payment schedule.\n";
-    let pending = "PERSON_1 asked Boris Ivanov to review the draft.\n";
-    let mut documents = vec![
-        ShelfDocument::of_tab(
-            OpenTab {
-                id: 1,
-                title: "Anna Petrova services agreement.md",
-                text: ready,
-                aliases: vec!["PERSON_1", "ORG_1", "PERSON_2"],
-                pending: 0,
-                checking: false,
-                unscanned: false,
-                names: restorable(names.clone()),
-                project: Some(link.clone()),
-                edited: at(14),
-                stored: None,
-            }
-            .checked(),
-        ),
-        ShelfDocument::of_tab(
-            OpenTab {
-                id: 3,
-                title: "Meeting notes 12 October.md",
-                text: uncased,
-                aliases: vec!["PERSON_1"],
-                pending: 0,
-                checking: false,
-                unscanned: false,
-                names: restorable(names.clone()),
-                project: None,
-                edited: at(13),
-                stored: None,
-            }
-            .checked(),
-        ),
-        ShelfDocument::of_tab(
-            OpenTab {
-                id: 2,
-                title: "Draft memo.md",
-                text: pending,
-                aliases: vec!["PERSON_1"],
-                pending: 2,
-                checking: false,
-                unscanned: false,
-                names: restorable(names.clone()),
-                project: Some(link.clone()),
-                edited: at(12),
-                stored: None,
-            }
-            .checked(),
-        ),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>();
-    // The Vault locked: documents no tab shows are not listed.
-    if !locked && let Some(id) = mdoc_store::document_id::VaultId::parse(&"d".repeat(32)) {
-        documents.extend(ShelfDocument::of_stored(StoredDocument {
-            id,
+                 Anna Petrova and Northwind Traders Ltd sets out the services, fees and term of \
+                 the engagement, and the _notice_ either may give.\n\nBoris Ivanov signs for \
+                 Northwind Traders Ltd.\n";
+    let letters = [
+        Letter {
+            tab: Some(1),
+            title: "Anna Petrova services agreement.md",
+            text: ready,
+            names: &[anna, firm, boris],
+            asked: &[],
+            member: true,
+            edited: at(14),
+        },
+        Letter {
+            tab: Some(3),
+            title: "Meeting notes 12 October.md",
+            text: "Minutes of the meeting held with Anna Petrova on the revised payment schedule.\n",
+            names: &[anna],
+            asked: &[],
+            member: false,
+            edited: at(13),
+        },
+        Letter {
+            tab: Some(2),
+            title: "Draft memo.md",
+            text: "Anna Petrova asked Mr Hart and Leeds Audit LLP to review the draft.\n",
+            names: &[anna],
+            asked: &[
+                ("Mr Hart", Category::Person),
+                ("Leeds Audit LLP", Category::Organization),
+            ],
+            member: true,
+            edited: at(12),
+        },
+        // The Vault locked: documents no tab shows are not listed.
+        Letter {
+            tab: None,
             title: "Anna Petrova notice",
-            text: "PERSON_1 gives notice to ORG_1 under clause 9 and 10.\n",
-            names: restorable(names.clone()),
-            project: Some(link.clone()),
+            text: "Anna Petrova gives notice to Northwind Traders Ltd under clause 9 and 10.\n",
+            names: &[anna, firm],
+            asked: &[("clause 9", Category::Other)],
+            member: true,
             edited: at(9),
-            scanned: true,
-            moved: false,
-            outbound: Some(Err(mdoc_vault::Readiness::ChangedSinceReview)),
-        }));
-    }
-    let source = ClipboardSource::Project {
-        id: link.id.clone(),
-        name: link.name.clone(),
-    };
-    (documents, source)
+        },
+    ];
+    let shown = letters.iter().take(if locked { 3 } else { 4 });
+    let rows = shown.map(|letter| shelf.open(letter, nothing));
+    Ok((rows.collect::<Result<_>>()?, shelf.source()))
 }
 
-/// One row in each state that is not ready, each with its step: names
-/// left to review in an open tab, and stored documents holding a known name,
-/// changed since review, and never saved ready, scanned or not.
-fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
-    let names = vec![
-        identity("PERSON_1", Category::Person, "Anna Petrova"),
-        identity("PERSON_2", Category::Person, "Boris Ivanov"),
-    ];
-    let link = ProjectLink {
-        id: "c".repeat(32),
-        name: "Petrova v Northwind".into(),
+/// One row in each state that is not ready, each with its step: names still to
+/// decide, one kept in a Project, and one where no alias can stand.
+fn refusals() -> Result<(Vec<ShelfDocument>, ClipboardSource)> {
+    let shelf = Shelf::new()?;
+    let anna = ("Anna Petrova", Category::Person);
+    let boris = ("Boris Ivanov", Category::Person);
+    let names = [anna];
+    let letter = |n: u64, title, asked, text| Letter {
+        tab: (n == 0).then_some(2),
+        title,
+        text,
+        names: &names,
+        asked,
+        member: true,
+        edited: at(14 - n),
     };
-    let mut documents: Vec<ShelfDocument> = ShelfDocument::of_tab(OpenTab {
-        id: 2,
-        title: "Draft memo.md",
-        text: "PERSON_1 asked Boris Ivanov to review the draft.
-",
-        aliases: vec!["PERSON_1"],
-        pending: 2,
-        checking: false,
-        unscanned: false,
-        names: restorable(names.clone()),
-        project: Some(link.clone()),
-        edited: at(14),
-        stored: None,
-    })
-    .into_iter()
-    .collect();
-    let stored = [
-        (
-            "Witness statement",
-            mdoc_vault::Readiness::NamesNotReplaced(1),
-            true,
-        ),
-        (
-            "Anna Petrova notice",
-            mdoc_vault::Readiness::ChangedSinceReview,
-            true,
-        ),
-        ("Lease schedule", mdoc_vault::Readiness::NotReviewed, true),
-        ("Reply notes", mdoc_vault::Readiness::NotReviewed, false),
+    let notice = "Anna Petrova gives notice to Boris Ivanov under clause 9.\n";
+    let half = "**Anna Petrova of 12 Harbour Street**, Leeds signed the lease.\n";
+    let rows = vec![
+        shelf.open(&letter(0, "Draft memo.md", &[boris], notice), nothing)?,
+        shelf.open(
+            &letter(1, "Witness statement", &[boris], notice),
+            |open, vault| {
+                let asked = open
+                    .mentions()
+                    .into_iter()
+                    .find(|one| one.words.as_deref() == Some(boris.0));
+                let (at, reach) = (asked.ok_or("Boris")?.at, Reach::This);
+                (open.leave(Some(vault), Choice { at, reach }, false))
+                    .map(drop)
+                    .map_err(|e| format!("{:?}", e.why))
+            },
+        )?,
+        shelf.open(
+            &letter(
+                2,
+                "Lease schedule",
+                &[("12 Harbour Street**, Leeds", Category::Address)],
+                half,
+            ),
+            nothing,
+        )?,
     ];
-    for (n, (title, readiness, scanned)) in stored.into_iter().enumerate() {
-        let Some(id) = mdoc_store::document_id::VaultId::parse(&format!("{:032x}", 0xd0 + n))
-        else {
-            continue;
-        };
-        documents.extend(ShelfDocument::of_stored(StoredDocument {
-            id,
-            title,
-            text: "PERSON_1 gives notice to Boris Ivanov under clause 9.
-",
-            names: restorable(names.clone()),
-            project: Some(link.clone()),
-            edited: at(12 - n as u64),
-            scanned,
-            moved: false,
-            outbound: Some(Err(readiness)),
-        }));
-    }
-    let source = ClipboardSource::Project {
-        id: link.id.clone(),
-        name: link.name.clone(),
-    };
-    (documents, source)
+    Ok((rows, shelf.source()))
 }
 
-/// The settlement demos as applied: the text their Copy for AI sent, without
-/// its note, and the mapping it was sent with (`tests/fixtures/restore`).
+/// The settlement demos as applied.
 fn demos() -> Result<Vec<ShelfDocument>> {
+    let shelf = Shelf::new()?;
     let demos = [
         (
             "Settlement agreement.md",
-            include_str!("../../../../../tests/fixtures/restore/claude-en/sent.md"),
+            include_str!("../../../../../docs/product-media/Settlement agreement.md"),
             include_str!("../../../../../tests/fixtures/restore/claude-en/identities.json"),
         ),
         (
             "Соглашение об урегулировании.md",
-            include_str!("../../../../../tests/fixtures/restore/claude-ru/sent.md"),
+            include_str!("../../../../../docs/product-media/Соглашение об урегулировании.md"),
             include_str!("../../../../../tests/fixtures/restore/claude-ru/identities.json"),
         ),
     ];
     let mut documents = Vec::new();
-    for (index, (title, sent, mapping)) in demos.into_iter().enumerate() {
-        let text = sent
-            .split_once("\n---\n")
-            .map(|(_, text)| text.trim_start())
-            .ok_or("demo note")?;
-        let mapping: Vec<Value> = serde_json::from_str(mapping).map_err(|e| e.to_string())?;
-        let names = mapping
-            .iter()
-            .map(|identity| {
-                Ok(named(
-                    identity["alias"].as_str().ok_or("demo alias")?,
-                    Category::ALL
-                        .into_iter()
-                        .find(|c| Some(c.token()) == identity["category"].as_str())
-                        .ok_or("demo category")?,
-                    identity["originals"]
-                        .as_array()
-                        .ok_or("demo originals")?
-                        .iter()
-                        .map(|v| v.as_str().map(Arc::from).ok_or("demo original"))
-                        .collect::<std::result::Result<_, _>>()?,
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let aliases = names.iter().map(|n| n.alias.as_str()).collect();
-        documents.extend(ShelfDocument::of_tab(
-            OpenTab {
-                id: 10 + index as u64,
-                title,
-                text,
-                aliases,
-                pending: 0,
-                checking: false,
-                unscanned: false,
-                names: restorable(names.clone()),
-                project: None,
-                edited: at(14 - index as u64),
-                stored: None,
-            }
-            .checked(),
-        ));
+    for (index, (title, text, names)) in demos.into_iter().enumerate() {
+        let names: Vec<Value> = serde_json::from_str(names).map_err(|e| e.to_string())?;
+        let mut found: Vec<(&str, Category)> = Vec::new();
+        for one in &names {
+            let category = Category::ALL
+                .into_iter()
+                .find(|c| Some(c.token()) == one["category"].as_str())
+                .ok_or("demo category")?;
+            let words = one["originals"].as_array().ok_or("demo originals")?;
+            found.extend(words.iter().filter_map(|w| Some((w.as_str()?, category))));
+        }
+        let letter = Letter {
+            tab: Some(10 + index as u64),
+            title,
+            text,
+            names: &found,
+            asked: &[],
+            member: false,
+            edited: at(14 - index as u64),
+        };
+        documents.push(shelf.open(&letter, nothing)?);
     }
     Ok(documents)
 }
@@ -516,9 +520,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         {"state": "ready"},
         {"state": "ready"},
         {"state": "2 places left to review"},
-        {"state": "Changed since review"},
+        {},
     ]);
-    let (rows, source) = documents(false);
+    let (rows, source) = documents(false)?;
     shelf(
         d,
         "shelf",
@@ -526,11 +530,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         None,
         json!({"rows": states}),
     )?;
-    let (rows, refusal_source) = refusals();
+    let (rows, refusal_source) = refusals()?;
     let mut not_ready = content(rows, refusal_source.clone());
     not_ready.drag_hint = false;
     shelf(d, "shelf-refusals", not_ready, None, json!({}))?;
-    let (rows, _) = refusals();
+    let (rows, _) = refusals()?;
     let mut refused = content(rows, refusal_source);
     refused.drag_hint = false;
     shelf_refused(d, "shelf-refused", refused, 0)?;
@@ -539,7 +543,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         demos.drag_hint = false;
         shelf_hovering(d, name, demos, None, hover, json!({}))?;
     }
-    let (rows, _) = documents(false);
+    let (rows, _) = documents(false)?;
     let mut copied = content(rows, source.clone());
     copied.drag_hint = false;
     shelf(
@@ -577,7 +581,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         w.vault.opened(crate::workspace::vault::Opening::MayAsk);
         w.projects.clear();
     })?;
-    let (rows, source) = documents(true);
+    let (rows, source) = documents(true)?;
     // A locked Vault lists open tabs only.
     let expected = json!({"rows": [{}, {}, {}], "clipboard_locked": true});
     shelf(d, "shelf-locked", content(rows, source), None, expected)

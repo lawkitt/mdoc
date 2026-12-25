@@ -2,7 +2,7 @@
 use crate::workspace::headless_renders::{Driver, Result};
 use crate::{
     document::DocumentView,
-    review::{APPLIED_ID, KeepThis, PiiClosePopup},
+    review::{KeepThis, PiiClosePopup, shown::Kind},
 };
 use gpui::Entity;
 use serde_json::json;
@@ -14,8 +14,9 @@ pub(in crate::workspace::headless_renders) fn scenes(
 ) -> Result<()> {
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            let id = v.pii.review().applied()[0].id;
-            v.activate_annotation(APPLIED_ID | id, window, cx);
+            let first = v.pii.shown().all(Kind::Replaced).next();
+            let id = first.expect("a replaced name").id;
+            v.activate_annotation(id, window, cx);
         })
     })?;
     d.settle()?;

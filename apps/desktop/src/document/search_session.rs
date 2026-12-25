@@ -7,6 +7,7 @@
 use crate::document::DocumentView;
 use crate::document::text::{self, replace_all_status};
 use crate::i18n::t;
+use crate::review::shown::Kind;
 use gpui::{App, Context, Focusable, SharedString, Window, actions, px};
 use mdoc_editor::{SearchIndex, SearchMatch, SearchOptions};
 use std::{ops::Range, sync::Arc};
@@ -354,11 +355,8 @@ impl DocumentView {
     }
 
     fn applied_alias_ranges(&self) -> Vec<Range<usize>> {
-        self.pii
-            .review()
-            .applied()
-            .iter()
-            .map(|applied| applied.range.clone())
+        (self.pii.shown().all(Kind::Replaced))
+            .map(|place| place.range.clone())
             .collect()
     }
 
