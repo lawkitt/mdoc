@@ -862,8 +862,8 @@ impl<'s> Text<'s> {
         names.collect()
     }
 
-    /// Whether what stands around `word` between two blanks of `run` is only
-    /// letters in lower case, a role or a title.
+    /// Whether what stands around `word` between two blanks of `run` is
+    /// [`no_name`].
     fn is_plain(&self, word: &Range<usize>, run: &Range<usize>) -> bool {
         let (word, blank) = (
             run.start.max(word.start)..run.end.min(word.end),
@@ -873,12 +873,7 @@ impl<'s> Text<'s> {
         let after = self.source[word.end..run.end].split(blank).next();
         let len = |text: Option<&str>| text.map_or(0, str::len);
         let around = word.start - len(before)..word.end + len(after);
-        let text = self.source[around.clone()].trim_matches(|c: char| !c.is_alphanumeric());
-        let lower = |c: char| c.is_lowercase() || is_combining_mark(c) || HYPHENS.contains(&c);
-        !self.source[..around.start].ends_with('@')
-            && (text.chars().all(lower)
-                || self.roles.contains(&text.to_lowercase())
-                || Words::of(text).nobody())
+        !self.source[..around.start].ends_with('@') && no_name(&self.source[around], self.roles)
     }
 
     /// The name that the lone word at `range` may be half of: it and the
@@ -946,6 +941,20 @@ impl<'s> Text<'s> {
             .filter(|at| !(digit(at.end) && crate::runs_on(self.source, at)))
             .ok_or_else(|| self.reading.why_in_text(self.source, found))
     }
+}
+
+/// Whether `text`, which stands between two blanks, is no name by itself: only
+/// letters in lower case, a role or a title.
+pub fn no_name(text: &str, roles: &[String]) -> bool {
+    // Georgian and others have one case, which Unicode calls the lower one.
+    let cased = |c: char| c < '\u{590}' || ('\u{1e00}'..'\u{2000}').contains(&c);
+    let lower =
+        |c: char| c.is_lowercase() && cased(c) || is_combining_mark(c) || HYPHENS.contains(&c);
+    let word = text.trim_matches(|c: char| !c.is_alphanumeric());
+    !text.starts_with('@')
+        && (word.chars().all(lower)
+            || roles.contains(&word.to_lowercase())
+            || Words::of(word).nobody())
 }
 
 /// Where the exact check of `text`, with an alias at each of `aliases`, finds

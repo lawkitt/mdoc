@@ -716,7 +716,11 @@ C@0: doc Bob Ann Lee Row paid. / C: scan Bob Ann Lee Row / C: all / C: fix Bob A
 -- but not roles, titles and words in lower case, and a number is
 A@0: doc Judge Ann Lee signed 4 mr. / A: roles judge / A: scan Judge Ann Lee signed 4 mr / A: fix Judge Ann Lee signed 4 mr|Ann Lee / A: asks Ann Lee|4
 B@0: doc Ann Lee signed. Then Ann Lee signed. / B: scan Ann Lee signed / B: fix Ann Lee signed|Ann Lee / B: asks Ann Lee|Ann Lee signed
+D@0: doc Ann Lee ნინო ბერიძე paid. / D: scan Ann Lee ნინო ბერიძე / D: fix Ann Lee ნინო ბერიძე|Ann Lee / D: asks Ann Lee|ნინო ბერიძე
 C@0: doc Ann Lee ann@x.invalid sat. / C: scan Ann Lee ann@x.invalid / C: fix Ann Lee ann@x.invalid|Ann Lee / C: asks Ann Lee|ann@x.invalid
+-- nor across words that have an answer
+A@0: doc Maya Hart Boris Lane paid. / A: scan Maya Hart Boris Lane / A: fix Maya Hart Boris Lane|Maya Hart / A: not Boris Lane / A: fix Maya Hart|Maya / A: asks Maya|Hart
+B@0: doc Maya Hart Boris Lane paid. / B: scan Maya Hart Boris Lane / B: all / B: fix Maya Hart Boris Lane|Maya Hart / B: keep Boris Lane / B: fix Maya Hart|Maya / B: asks Hart
 ## words that were fixed and then left are not asked about again
 A: doc Maya Hart Ltd paid. / A: scan Maya Hart Ltd / A: fix Maya Hart Ltd|Maya Hart / A: keep-one Maya Hart / A: scan Maya Hart Ltd / A: asks Ltd / A: not Ltd / A: scan Maya Hart Ltd / A: asks
 B: doc Maya Hart Ltd paid. / B: scan Maya Hart Ltd / B: fix Maya Hart Ltd|Maya Hart / B: not-one Maya Hart / B: scan Maya Hart Ltd / B: asks Ltd

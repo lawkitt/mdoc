@@ -619,6 +619,18 @@ fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
         if again.state() != open.state() || again.asks() != open.asks() {
             return Err(format!("{letter} opens again as {:?}", again.state()));
         }
+        // Back and forth over what was just decided.
+        let decided = ["fix ", "not ", "keep ", "replace ", "all"];
+        let act = step
+            .strip_prefix(&format!("{letter}: "))
+            .unwrap_or_default();
+        if decided.iter().any(|verb| act.starts_with(verb)) && editor.travel(open, true) {
+            editor.travel(open, false);
+            if *open.state() != state || open.asks() != asks {
+                let there = (open.asks().to_vec(), open.state());
+                return Err(format!("Redo makes {state:?} {asks:?}\n    into {there:?}"));
+            }
+        }
         let places: Vec<_> = open.mentions().iter().map(|one| one.at).collect();
         if !places.is_sorted() {
             return Err(format!("{letter} has its mentions at {places:?}"));

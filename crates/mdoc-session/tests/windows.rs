@@ -1276,6 +1276,35 @@ fn a_name_forgotten_in_another_window_costs_no_typing() {
     assert!(!format!("{stored:?}").contains("Ann Lee"), "{stored:?}");
 }
 
+/// The scan took "Dear" for a part of the name.
+#[test]
+fn a_redone_correction_asks_what_it_asked() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Dear **Maya Hart** met Ann.");
+    let Window { vault, letters, .. } = &mut window;
+    letters.push(Letter::of(vault, &id));
+    let letter = &mut letters[0];
+    let scan = letter.open.to_scan().expect("a scan");
+    let found = |range| Detection {
+        range,
+        category: Category::Person,
+        score: 1.,
+        recognizer: Recognizer::Model,
+    };
+    assert!(letter.scanned(&scan, vec![found(0..18)], Looked::Through));
+    letter.open.asks();
+    let done = letter.open.replace_all(Some(vault), None);
+    letter.took(done).expect("a name");
+    letter.open.asks();
+    let at = letter.open.mentions()[0].at;
+    let done = letter.open.fix_words(Some(vault), at, 23..26);
+    letter.took(done).expect("other words");
+    let asks = letter.open.asks().to_vec();
+    letter.travel(true);
+    letter.travel(false);
+    assert_eq!(letter.open.asks(), asks);
+}
+
 /// "*Maya*" is the same somebody new, and no alias can take its place.
 #[test]
 fn the_same_as_a_name_whose_first_mention_no_alias_can_replace() {

@@ -255,6 +255,11 @@ impl<'a> Seen<'a> {
             let found = self.text.occurrences(words).into_iter();
             found.map(|range| (range, *category, words.len() == 1))
         });
+        // A guess never takes a word that the user left as it is.
+        let left_beside = |near: &Range<usize>, lone: &Range<usize>| {
+            let mut left = self.open.marks.iter().filter(|mark| mark.is_left());
+            left.any(|mark| overlap(&mark.range, near) && !overlap(&mark.range, lone))
+        };
         let mut said = HashSet::new();
         for (range, category, lone) in exact.chain(forms) {
             if said.insert((range.start, range.end, category)) {
@@ -265,6 +270,7 @@ impl<'a> Seen<'a> {
                     && lone
                     && let Some(near) = self.text.half_of(&range)
                     && !covered(&near)
+                    && !left_beside(&near, &range)
                     && !self.found_alone(&range, &near, &wordings)
                 {
                     // "Hart" of a "Daniel Hart" that nobody found.

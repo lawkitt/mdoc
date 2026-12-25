@@ -6,7 +6,7 @@
 use super::view::to_real;
 use mdoc_pii::{
     Category,
-    rules::{At, Document, Find, Left, Names, Number, Project, Refused, State},
+    rules::{At, Document, Find, Left, Names, Number, Project, Refused, State, no_name},
 };
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -340,6 +340,7 @@ struct Standing {
     over: Vec<Range<usize>>,
     /// Where the user said which words are the name's.
     corrected: Vec<Range<usize>>,
+    roles: Vec<String>,
 }
 
 impl Standing {
@@ -375,20 +376,26 @@ impl Standing {
             names: standing,
             over: joined(over),
             corrected: joined(corrected),
+            roles: state.roles.clone(),
         }
     }
 
     /// Whether each word at `range` of `words` is decided or asked about, or
-    /// the user said that only some of them are a name.
+    /// is plain beside one that is, or the user said that only some of them
+    /// are a name.
     fn answers(&self, words: &str, range: &Range<usize>) -> bool {
         let mut at = range.start;
         let mut open = String::new();
-        for over in met(&self.over, range) {
+        let over = met(&self.over, range);
+        for over in over {
             open.push_str(words.get(at..over.start).unwrap_or_default());
+            open.push(' ');
             at = over.end;
         }
         open.push_str(words.get(at..range.end).unwrap_or_default());
-        !met(&self.corrected, range).is_empty() || !open.contains(char::is_alphanumeric)
+        let mut open = open.split_whitespace();
+        !met(&self.corrected, range).is_empty()
+            || !over.is_empty() && open.all(|word| no_name(word, &self.roles))
     }
 }
 

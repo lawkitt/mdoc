@@ -23,6 +23,8 @@ pub use records::{
     Numbers, Once, Place, PlaceId, Reply, ReplyState, Sent, Source, State, Summary, Used, Way,
 };
 
+pub use words::no_name;
+
 use crate::{Category, restore::InTextCause};
 use std::ops::Range;
 
