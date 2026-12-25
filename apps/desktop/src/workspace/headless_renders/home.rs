@@ -5,9 +5,7 @@
 //! Vault comes back after.
 use super::review::restore::replaced;
 use super::{Driver, Result, languages};
-use mdoc_vault::{
-    DocumentOrigin, NewDocument, NewProject, NewReply, ReplyOwner, SourceKind, Vault,
-};
+use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, SharedFrom, SourceKind, Vault};
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
 
@@ -47,13 +45,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     // oldest is only counted, then the reply, then two documents.
     document("Schedule of works", Some(&lease), SourceKind::Spreadsheet)?;
     std::thread::sleep(Duration::from_millis(1_100));
-    vault
-        .save_reply(NewReply {
-            owner: ReplyOwner::Project(smith.clone()),
-            title: "Reply to Witness statement".into(),
-            source_app: None,
-            markdown: "PERSON_1 confirms the timeline.\n".into(),
-        })
+    let from = SharedFrom::Project(smith.clone());
+    let markdown = "PERSON_1 confirms the timeline.\n";
+    (vault.receive_reply(&from, "Reply to Witness statement".into(), None, markdown))
         .map_err(|e| e.to_string())?;
     std::thread::sleep(Duration::from_millis(1_100));
     // Same second or not, newest first and by title agree.

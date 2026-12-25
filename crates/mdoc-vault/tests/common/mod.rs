@@ -1,18 +1,17 @@
 //! What the Vault's integration tests share (#1667): a temp folder opened
-//! with an injected key, the files under it, and the names (made in a
-//! table), Projects and Documents a test starts from.
+//! with an injected key, the files under it, and the Projects and Documents
+//! a test starts from.
 #![allow(dead_code, reason = "each test file uses its own part")]
 
-use mdoc_pii::Category;
-use mdoc_vault::{
-    DocumentOrigin, NewDocument, NewProject, Owner, Project, SourceKind, Vault,
-    names::{Incoming, IncomingName},
+use mdoc_pii::{
+    Category,
+    rules::{Document as Open, Find, Project as Rules, Proposal, Way},
 };
+use mdoc_vault::{Document, DocumentOrigin, NewDocument, NewProject, SourceKind, Vault};
 use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 pub const KEY: [u8; 32] = [7; 32];
@@ -77,90 +76,41 @@ pub fn new_document(project: Option<&str>, title: &str, markdown: &str) -> NewDo
     }
 }
 
-/// A name to make in a table: its alias, category and wordings.
-pub struct Person {
-    pub alias: String,
-    pub category: Category,
-    pub custom: bool,
-    pub originals: Vec<Arc<str>>,
+pub fn add(vault: &Vault, project: Option<&str>, title: &str, markdown: &str) -> String {
+    let new = new_document(project, title, markdown);
+    vault.create_document(new).unwrap().id
 }
 
-pub fn person(alias: &str, originals: &[&str]) -> Person {
-    Person {
-        alias: alias.into(),
-        category: Category::Person,
-        custom: false,
-        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
-    }
-}
-
-/// `names` in `owner`'s table, each under its alias: they come there as a
-/// document's names do, which keep theirs.
-pub fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
-    let names = (names.iter())
-        .map(|name| {
-            let words: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
-            IncomingName {
-                custom: name.custom,
-                ..IncomingName::new(&name.alias, name.category, &words)
-            }
-        })
-        .collect();
-    let incoming = Incoming {
-        names,
-        ..Default::default()
+pub fn new_project(vault: &Vault, name: &str) -> String {
+    let new = NewProject {
+        name: name.into(),
+        ..NewProject::default()
     };
-    vault.admit_new(owner, &incoming).unwrap();
+    vault.create_project(new).unwrap().id
 }
 
-/// A Project holding `names` in its table.
-pub fn new_project(vault: &Vault, name: &str, names: &[Person]) -> Project {
-    let project = vault
-        .create_project(NewProject {
-            name: name.into(),
-            ..NewProject::default()
-        })
-        .unwrap();
-    seed(vault, &Owner::Project(project.id.clone()), names);
-    project
-}
-
-/// The aliases Document `document`'s review places in its text, for one that
-/// names everyone of its table.
-pub fn placed(vault: &Vault, document: &str) -> std::collections::HashSet<String> {
-    let owner = match vault.document(document).unwrap().project {
-        Some(project) => Owner::Project(project),
-        None => Owner::Document(document.into()),
+/// Finds each of `names` in `document` and takes all that is asked.
+pub fn replace(vault: &Vault, document: &str, names: &[&str]) -> Document {
+    let scan = |project: &mut Rules<'_>, d: &mut Open| {
+        let finds: Vec<Find> = (names.iter())
+            .flat_map(|name| d.state.text.match_indices(name))
+            .map(|(at, name)| Find::new(at.into()..(at + name.len()).into(), Category::Person))
+            .collect();
+        project.scanned(d, &finds);
+        let all = Proposal::for_all(project.proposals(d));
+        project.accept(d, &all)
     };
-    let table = vault.names(&owner).unwrap().table();
-    (table.names.iter())
-        .flat_map(|name| std::iter::once(&name.alias).chain(&name.earlier))
-        .cloned()
-        .collect()
+    vault.act(document, None, scan).unwrap().record
 }
 
-/// A hand copy of `text` from Document `document`, recorded as an exit: a
-/// reply restores only an alias an exit carried (#1955 decision 9).
-pub fn copied(vault: &Vault, document: &str, text: &str) {
-    let placed = placed(vault, document);
-    let exit = mdoc_vault::Exit::AsIs {
-        document,
-        text,
-        placed: &placed,
-    };
-    vault.exit(exit).unwrap();
-}
-
-/// A Document of Project `project` that was copied by hand as `text`.
-pub fn handed(vault: &Vault, project: &str, text: &str) -> String {
-    let new = new_document(Some(project), "Copied", text);
-    let document = vault.create_document(new).unwrap().id;
-    copied(vault, &document, text);
+/// A Document with `names` replaced, that was copied for an AI.
+pub fn handed(vault: &Vault, project: Option<&str>, markdown: &str, names: &[&str]) -> String {
+    let document = add(vault, project, "Letter", markdown);
+    replace(vault, &document, names);
+    copied(vault, &document);
     document
 }
 
-/// A hand copy of Document `document` as it is stored now.
-pub fn copied_now(vault: &Vault, document: &str) {
-    let text = vault.document(document).unwrap().markdown;
-    copied(vault, document, &text);
+pub fn copied(vault: &Vault, document: &str) -> String {
+    vault.let_out(document, Way::CopyForAi, |_| None).unwrap()
 }

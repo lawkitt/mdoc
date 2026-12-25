@@ -121,7 +121,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
                 .expect("temporary fixture document");
         }
         vault
-            .delete_project(&empty, mdoc_vault::ProjectDocuments::Delete)
+            .discard_project(&empty, mdoc_vault::ProjectDocuments::Delete, None)
             .expect("empty Project");
         w.projects.remove(&empty);
         cx.notify();

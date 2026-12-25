@@ -8,15 +8,12 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Record, names_path, project_records_path, records_path},
-    names::Owner,
-    records::{Document, DocumentSummary, Project, Reply},
+    records::{Document, DocumentSummary, Owner, Project, Reply},
     seal::{Unseal, read_limited},
     vault::Access,
+    version::Version,
 };
-use mdoc_pii::{
-    names::Version,
-    rules::{self, Copy, Names, Number, Numbers, Refused, Summary, Way},
-};
+use mdoc_pii::rules::{self, Copy, Names, Number, Numbers, Refused, Summary, Way};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeSet,
@@ -29,19 +26,19 @@ use std::{
 mod answers;
 mod filing;
 
-pub use answers::{Handed, Offered};
-pub use filing::Filed;
+pub use answers::{Delivered, Handed, NewDelivery, Offered};
+pub use filing::{Filed, ProjectDocuments};
 
 /// `names/<owner id>.enc`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct NamesFile {
     pub(crate) names: Names,
     /// A copy left: without the file of copies, that is lost.
-    copied: bool,
+    pub(super) copied: bool,
     /// Raised by each write.
-    revision: u64,
+    pub(super) revision: u64,
     #[serde(default, skip_serializing_if = "Version::is_empty")]
-    version: Version,
+    pub(super) version: Version,
 }
 
 /// The copies that a Project or a Document keeps.
@@ -263,6 +260,11 @@ fn put<T: Serialize>(kind: ObjectKind, id: &str, record: &T) -> Result<Entry, Va
     })
 }
 
+/// The names of a new Project.
+pub(super) fn no_names(project: &str) -> Result<Entry, VaultError> {
+    put(ObjectKind::Names, project, &NamesFile::default())
+}
+
 impl Access {
     /// The `T` of `kind` and `id` at `path`; none where there is no file.
     fn sealed<T: DeserializeOwned>(
@@ -345,9 +347,11 @@ impl Vault {
         }
         let file = match self.access.names_file(owner.id())? {
             Some(file) => file,
+            // A Project has one from its start.
             None => {
                 let mut places = (documents.iter().chain(&unopened)).flat_map(|d| &d.places);
-                if places.any(|used| used.words.is_some()) {
+                let project = matches!(owner, Owner::Project(_));
+                if project || places.any(|used| used.words.is_some()) {
                     return Err(damaged(ObjectKind::Names, owner.id()));
                 }
                 NamesFile::default()
@@ -721,20 +725,6 @@ impl Vault {
             entries.extend(with_copies(&Owner::Document(id.clone()), stored, new)?.1);
         }
         Ok(entries)
-    }
-
-    /// The Documents of `project` that may not leave now, by their ids, and
-    /// why.
-    pub fn undecided_documents(&self, project: &str) -> Result<Vec<(String, Refused)>, VaultError> {
-        let _lock = self.held_lock()?;
-        let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
-        let mut undecided = Vec::new();
-        for document in self.members(&known.owner)? {
-            if let Err(why) = known.project().ready(&document.open()) {
-                undecided.push((document.id, why));
-            }
-        }
-        Ok(undecided)
     }
 
     /// The Documents of `owner`, but for those that never open.

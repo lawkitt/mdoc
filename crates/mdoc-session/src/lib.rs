@@ -4,18 +4,12 @@
 //! to them; [`vault`] the encrypted Vault's Projects, Documents, originals
 //! and AI Replies; [`setup`] the models that fit the device. The phones
 //! reach it through `mdoc-ffi`, which adds only the bindings.
-pub mod app;
 pub mod document_session;
 mod error;
 pub mod file_names;
-pub mod jobs;
-pub mod kept_exits;
-pub mod leaving;
 pub mod names;
 pub mod open;
 pub mod projects;
-pub mod reply_box;
-pub mod review;
 #[cfg(any(test, feature = "test-support"))]
 pub mod search;
 pub mod setup;
@@ -23,7 +17,6 @@ pub mod text;
 pub mod vault;
 pub mod writer;
 
-pub use app::App;
 pub use document_session::{
     Candidate, Category, CategoryChoice, ChangeInText, DocumentOrigin, DocumentPhase,
     DocumentSession, FixWordsDraft, HandCopy, HandOff, HistoryStep, IdentityRow, ImportOptions,

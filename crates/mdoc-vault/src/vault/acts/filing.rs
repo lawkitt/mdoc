@@ -3,9 +3,8 @@ use super::{Known, NamesFile, Unsaved, damaged, lost, owner_of, with_copies};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::Record,
-    names::Owner,
-    records::{Document, DocumentSummary, NewProject, Project, Reply, ReplyOwner},
-    vault::{ProjectDocuments, Vault, commit::Entry, document_removals, removal, reply_removals},
+    records::{Document, DocumentSummary, NewProject, Owner, Project, Reply, ReplyOwner},
+    vault::{Vault, commit::Entry, document_removals, removal, reply_removals},
 };
 use mdoc_pii::rules::{self, Number, Summary};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +23,25 @@ pub struct Filed {
     pub open: rules::Document,
 }
 
+/// What deleting a Project does with its Documents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectDocuments {
+    /// Each becomes Unfiled with the names it uses.
+    MoveToUnfiled,
+    Delete,
+}
+
 impl Vault {
+    /// The ids of Project `id`'s own AI Replies, the ones deleted with it
+    /// whatever becomes of its Documents, whose replies follow them.
+    pub fn replies_of_project(&self, id: &str) -> Vec<String> {
+        let own = ReplyOwner::Project(id.to_string());
+        (self.replies().into_iter())
+            .filter(|reply| reply.owner == own)
+            .map(|reply| reply.id)
+            .collect()
+    }
+
     /// Forget: the words of `number`, and of all that are one with it, go
     /// from each Document of `owner`, its replies and its names, in one
     /// commit. An open Document's Undo is its app's to clear.
@@ -255,9 +272,11 @@ impl Vault {
                 Owner::Document(_) => to.copies = own,
             }
         }
-        // Without a file, places that have a number are damage.
+        // Without a file, a Project is damaged, and so are places that have a
+        // number.
+        let due = matches!(to.owner, Owner::Project(_)) || !document.state.places.is_empty();
         entries.extend(match self.access.names_file(to.owner.id())? {
-            None if !document.state.places.is_empty() => self.names_put(to, &was)?,
+            None if due => self.names_put(to, &was)?,
             _ => self.names_entry(to, &was)?,
         });
         if stored.project.is_none() {

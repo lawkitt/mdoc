@@ -56,7 +56,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
             .ok_or("the new Project's page")?;
         let vault = w.vault.vault().cloned().ok_or("the fixture Vault")?;
         vault
-            .delete_project(&id, mdoc_vault::ProjectDocuments::Delete)
+            .discard_project(&id, mdoc_vault::ProjectDocuments::Delete, None)
             .map_err(|e| e.to_string())?;
         w.projects.remove(&id);
         w.navigation

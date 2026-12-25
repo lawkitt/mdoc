@@ -590,7 +590,7 @@ fn an_older_tab_never_writes_over_a_newer_save(cx: &mut TestAppContext) {
     let other = Vault::open(&root, &[3; 32]).unwrap();
     let opened = other.document(&id).unwrap();
     let newer = other
-        .update_document_at(&id, opened.project.as_deref(), opened.revision, |d| {
+        .update_document(&id, |d| {
             d.markdown = "Their newer text.".into();
         })
         .unwrap();

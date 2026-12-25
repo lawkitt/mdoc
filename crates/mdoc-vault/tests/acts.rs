@@ -3,47 +3,20 @@
 //! its copy.
 mod common;
 
-use common::{Folder, KEY, new_document, tree};
+use common::{Folder, KEY, add, new_project, replace, tree};
 use mdoc_pii::{
     Category,
-    rules::{Document as Open, Find, Grant, Number, Project as Rules, Proposal, Refused, Way},
+    rules::{Document as Open, Find, Grant, Number, Project as Rules, Refused, Way},
 };
 use mdoc_vault::{
-    AiEvent, Document, Fault, FaultHook, NewDelivery, NewProject, ObjectKind, Owner,
-    ProjectDocuments, SharedFrom, Stage, Unsaved, Vault, VaultError, WriteStep,
+    AiEvent, Fault, FaultHook, NewDelivery, NewProject, ObjectKind, Owner, ProjectDocuments,
+    SharedFrom, Stage, Unsaved, Vault, VaultError, WriteStep,
 };
 use std::{
     fs,
     path::Path,
     sync::{Arc, Mutex},
 };
-
-/// Finds each of `names` in `document` and takes all that is asked.
-fn replace(vault: &Vault, document: &str, names: &[&str]) -> Document {
-    let scan = |project: &mut Rules<'_>, d: &mut Open| {
-        let finds: Vec<Find> = (names.iter())
-            .flat_map(|name| d.state.text.match_indices(name))
-            .map(|(at, name)| Find::new(at.into()..(at + name.len()).into(), Category::Person))
-            .collect();
-        project.scanned(d, &finds);
-        let all = Proposal::for_all(project.proposals(d));
-        project.accept(d, &all)
-    };
-    vault.act(document, None, scan).unwrap().record
-}
-
-fn new_project(vault: &Vault, name: &str) -> String {
-    let new = NewProject {
-        name: name.into(),
-        ..NewProject::default()
-    };
-    vault.create_project(new).unwrap().id
-}
-
-fn add(vault: &Vault, project: Option<&str>, title: &str, text: &str) -> String {
-    let new = new_document(project, title, text);
-    vault.create_document(new).unwrap().id
-}
 
 fn number_of(vault: &Vault, owner: &Owner, words: &str) -> Number {
     let mut known = vault.known(owner).unwrap();
@@ -149,7 +122,7 @@ fn seen(vault: &Vault) -> Vec<String> {
 
 type Act = fn(&Vault, &Ids) -> Result<(), VaultError>;
 
-const ACTS: [(&str, Act); 12] = [
+const ACTS: [(&str, Act); 13] = [
     ("a new name", |vault, ids| {
         let act = |project: &mut Rules<'_>, d: &mut Open| {
             project.edit(d, 0..0, "Dora Hill and ")?;
@@ -206,6 +179,10 @@ const ACTS: [(&str, Act); 12] = [
     }),
     ("a Project's delete", |vault, ids| {
         let documents = ProjectDocuments::MoveToUnfiled;
+        vault.discard_project(&ids.lease, documents, None).map(drop)
+    }),
+    ("a Project's delete with its Documents", |vault, ids| {
+        let documents = ProjectDocuments::Delete;
         vault.discard_project(&ids.lease, documents, None).map(drop)
     }),
     ("a delivery", |vault, ids| {
@@ -369,10 +346,11 @@ fn a_text_with_something_undecided_stays_and_the_users_own_copy_goes() {
         matches!(&out, Err(VaultError::Refused(why)) if *why == undecided),
         "{out:?}"
     );
-    assert_eq!(
-        vault.undecided_documents(&ids.lease).unwrap(),
-        [(new.clone(), undecided)]
-    );
+    let listed = vault.list_for_apps(&ids.lease, |_| None, |_| Vec::new());
+    let stays: Vec<_> = (listed.unwrap().into_iter())
+        .filter_map(|offered| Some((offered.id, offered.left.err()?)))
+        .collect();
+    assert_eq!(stays, [(new.clone(), undecided)]);
     let own = vault.let_out(&new, Way::ByHand, |_| None).unwrap();
     assert_eq!(own, "Anna Fox left.");
 }

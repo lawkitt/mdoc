@@ -4,12 +4,11 @@
 mod common;
 
 use common::{Folder, KEY, new_document};
-use mdoc_pii::{Category, names::Names};
 #[cfg(unix)]
 use mdoc_vault::ProjectDocuments;
 use mdoc_vault::{
     Colour, Document, DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject,
-    ObjectKind, Owner, Project, ProjectSummary, SourceKind, Vault, VaultError,
+    ObjectKind, Project, ProjectSummary, SourceKind, Vault, VaultError,
 };
 use std::{
     path::PathBuf,
@@ -111,7 +110,6 @@ fn a_project_and_a_document_survive_a_reopen() {
             .update_document(&created.id, |d| {
                 d.scanned = true;
                 d.exclude_from_ai = true;
-                d.ready_fingerprint = Some("ab".repeat(32));
             })
             .unwrap();
         assert_eq!(document.revision, created.revision + 1);
@@ -473,24 +471,6 @@ fn two_handles_writing_at_once_lose_no_change() {
     assert_eq!(document.revision, 41);
 }
 
-#[test]
-fn a_stale_copy_from_another_handle_is_not_saved() {
-    let folder = Folder::new();
-    let first = folder.open();
-    let second = folder.open();
-    let d = document(&first, None, "Brief", "one");
-    let stale = second.document(&d.id).unwrap();
-    first
-        .update_document(&d.id, |d| d.markdown = "two".into())
-        .unwrap();
-    let late = second.update_document_at(&d.id, None, stale.content_revision, |d| {
-        d.markdown = "stale".into();
-    });
-    assert!(matches!(late, Err(VaultError::Changed)));
-    let stored = second.document(&d.id).unwrap();
-    assert_eq!((stored.markdown.as_str(), stored.revision), ("two", 2));
-}
-
 #[cfg(unix)]
 #[test]
 fn a_folder_that_cannot_be_listed_fails_the_open_and_keeps_the_manifest() {
@@ -543,7 +523,7 @@ fn a_deleted_document_stays_deleted() {
             })
         ));
         assert!(matches!(
-            vault.update_document_at(&d.id, None, d.content_revision, |_| {}),
+            vault.update_document(&d.id, |_| {}),
             Err(VaultError::NotFound { .. })
         ));
         assert_eq!(vault.documents(), vec![]);
@@ -652,7 +632,7 @@ fn a_failed_move_in_a_project_delete_leaves_that_document() {
         if std::fs::File::create(dir.join("probe")).is_ok() {
             return; // Running as root: permissions do not apply.
         }
-        let deleted = vault.delete_project(&kept.id, ProjectDocuments::MoveToUnfiled);
+        let deleted = vault.discard_project(&kept.id, ProjectDocuments::MoveToUnfiled, None);
         mode(0o700).unwrap();
         assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
         for handle in [&vault, &folder.open()] {
@@ -664,60 +644,13 @@ fn a_failed_move_in_a_project_delete_leaves_that_document() {
         }
         // The other went or stays, as the order had it; put it back.
         if vault.document(other).unwrap().project.is_none() {
-            vault
-                .move_document(other, Some(&kept.id), &[])
-                .unwrap()
-                .done()
-                .unwrap();
+            vault.file_document(other, None, Some(&kept.id)).unwrap();
         }
     }
     vault
-        .delete_project(&kept.id, ProjectDocuments::MoveToUnfiled)
+        .discard_project(&kept.id, ProjectDocuments::MoveToUnfiled, None)
         .unwrap();
     assert_eq!(folder.open().document(&first.id).unwrap().project, None);
-}
-
-/// #1589 lane 1, finding 3 (Decision 77): the names in use are read from
-/// the folder, not this handle's copy: a name another handle's save
-/// brought into use counts here.
-#[test]
-fn names_in_use_reads_another_handles_save() {
-    use mdoc_pii::{
-        Category,
-        names::{NameRef, Names},
-        saved::{SavedApplied, SavedReview},
-    };
-    use mdoc_vault::Owner;
-    let folder = Folder::new();
-    let first = folder.open();
-    let second = folder.open();
-    let p = project(&first, "Matter");
-    let door = first.names(&Owner::Project(p.id.clone())).unwrap();
-    door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
-    let ann = door.names().remove(0);
-    let d = document(&first, Some(&p.id), "Letter", "PERSON_1 signed.");
-    let owner = Owner::Project(p.id.clone());
-    assert!(second.names_in_use(&owner).unwrap().is_empty());
-    let applied = vec![SavedApplied {
-        form_of: None,
-        id: 1,
-        range: 0..8,
-        name: NameRef {
-            name: ann.id.clone(),
-            wording: ann.wordings[0].0.clone(),
-        },
-    }];
-    first
-        .update_document(&d.id, |d| {
-            d.review = Some(SavedReview {
-                applied,
-                next_id: 100,
-                ..Default::default()
-            });
-        })
-        .unwrap();
-    assert!(first.names_in_use(&owner).unwrap().contains(&ann.id));
-    assert!(second.names_in_use(&owner).unwrap().contains(&ann.id));
 }
 
 /// #1589 lane 1, finding 4: a document folder that cannot be searched is
@@ -733,7 +666,7 @@ fn an_unreadable_document_folder_refuses_its_projects_delete() {
     let dir = folder.root.join("docs").join(&d.id);
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
     let searchable = std::fs::metadata(dir.join("doc.enc")).is_ok();
-    let deleted = vault.delete_project(&p.id, ProjectDocuments::Delete);
+    let deleted = vault.discard_project(&p.id, ProjectDocuments::Delete, None);
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     if searchable {
         return; // Running as root: permissions do not apply.
@@ -741,131 +674,6 @@ fn an_unreadable_document_folder_refuses_its_projects_delete() {
     assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
     assert!(dir.join("doc.enc").is_file());
     assert_eq!(vault.document(&d.id).unwrap().markdown, "one");
-}
-
-/// The device's record lost, with the numbers it gave: the next name is
-/// numbered above every other all the same (docs/specs/names.md, Numbers).
-#[test]
-fn a_lost_device_record_gives_no_name_another_s_alias() {
-    let folder = Folder::new();
-    let named = |vault: &Vault, words: &str| {
-        let letter = vault
-            .create_document(new_document(None, words, ""))
-            .unwrap();
-        let door = vault.names(&Owner::Document(letter.id)).unwrap();
-        let made = door.new_name(Category::Person, &[words], None).unwrap();
-        door.name(&made[0].name).unwrap().alias
-    };
-    let vault = folder.open();
-    let given = ["Ann Lee", "Bob Hart"].map(|words| named(&vault, words));
-    assert_eq!(given, ["PERSON_1", "PERSON_2"]);
-    drop(vault);
-    std::fs::remove_file(folder.root.join("device.enc")).unwrap();
-    assert_eq!(named(&folder.open(), "Carl Dunn"), "PERSON_3");
-}
-
-/// Reader X on #2027: `device.enc` stops opening while a scan of one handle
-/// has numbers kept ahead, and another handle makes it anew and counts up
-/// to the same. Its numbers are another device's, so the scan goes on above
-/// them and gives none again.
-#[test]
-fn a_scan_gives_no_number_a_device_made_since_gave() {
-    let folder = Folder::new();
-    let (one, two) = (folder.open(), folder.open());
-    let named = |vault: &Vault, words: &str, scan: &[(Category, u64)]| {
-        let letter = (vault.create_document(new_document(None, words, ""))).unwrap();
-        let door = vault.names(&Owner::Document(letter.id)).unwrap();
-        if !scan.is_empty() {
-            door.expect(scan);
-        }
-        let made = door.new_name(Category::Person, &[words], None).unwrap();
-        door.name(&made[0].name).unwrap().alias
-    };
-    let mut given = vec![named(&one, "Ann Lee", &[(Category::Person, 5)])];
-    std::fs::write(folder.root.join("device.enc"), b"not sealed").unwrap();
-    for words in [
-        "Bob Hart",
-        "Carl Dunn",
-        "Dora Vane",
-        "Eli Marsh",
-        "Fay Quill",
-    ] {
-        given.push(named(&two, words, &[]));
-    }
-    given.push(named(&one, "Gus Orr", &[]));
-    let once: std::collections::HashSet<&String> = given.iter().collect();
-    assert_eq!(once.len(), given.len(), "{given:?}");
-}
-
-#[test]
-fn a_change_shows_in_the_version_of_what_it_changed_alone() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let first = document(&vault, None, "Letter", "Ann Lee met Bob Hart.");
-    let owner = Owner::Document(first.id.clone());
-    let door = vault.names(&owner).unwrap();
-    let ann = (door.new_name(Category::Person, &["Ann Lee"], None).unwrap())[0]
-        .name
-        .clone();
-    let bob = (door
-        .new_name(Category::Person, &["Bob Hart"], None)
-        .unwrap())[0]
-        .name
-        .clone();
-    let versions = |vault: &Vault| {
-        let table = vault.names(&owner).unwrap().table();
-        [&ann, &bob].map(|id| table.name(id).unwrap().version.clone())
-    };
-    let before = versions(&vault);
-    door.rename(&ann, "CLIENT").unwrap();
-    let after = versions(&vault);
-    assert_ne!(after[0], before[0]);
-    assert_eq!(after[1], before[1]);
-
-    // A copy read before another change is saved over it: the stored
-    // version goes on from what is stored, whatever the copy holds.
-    let changed = (vault.update_document(&first.id, |document| document.notes = "Seen.".into()))
-        .unwrap()
-        .version;
-    let mut copy = vault.document(&first.id).unwrap();
-    copy.version = first.version.clone();
-    vault.update_document(&first.id, |d| *d = copy).unwrap();
-    drop((door, vault));
-    let vault = folder.open();
-    let saved = vault.document(&first.id).unwrap().version;
-    assert!(saved != first.version && saved != changed);
-    assert_eq!(versions(&vault), after);
-}
-
-/// ADR 0127: a reply's version counts each change too, the Restore
-/// extension's save among them.
-#[test]
-fn a_reply_counts_its_save_its_edit_and_an_alias_given_in_it() {
-    use mdoc_vault::{ReplyChange, ReplyHandle, SharedFrom};
-    let folder = Folder::new();
-    let vault = folder.open();
-    let letter = document(&vault, None, "Letter", "Ann Lee signed.");
-    let owner = Owner::Document(letter.id.clone());
-    let door = vault.names(&owner).unwrap();
-    let ann = (door.new_name(Category::Person, &["Ann Lee"], None).unwrap())[0]
-        .name
-        .clone();
-    let from = SharedFrom::Document(letter.id.clone());
-    let text = || "PERSON_9 agreed.".to_string();
-    let extension = ReplyHandle::open(&folder.root, &KEY).unwrap();
-    let id = (extension.save_shared_reply(&from, "Reply".into(), None, text()))
-        .unwrap()
-        .id;
-    let version = || folder.open().reply(&id).unwrap().version;
-    let mut seen = vec![mdoc_pii::names::Version::default(), version()];
-    let edit = "PERSON_9 agreed again.".to_string();
-    (vault.update_shared_reply(&id, &from, "Reply".into(), edit, ReplyChange::Edit)).unwrap();
-    seen.push(version());
-    vault.assign_reply_alias(&id, "PERSON_9", &ann).unwrap();
-    seen.push(version());
-    for (at, version) in seen.iter().enumerate() {
-        assert!(!seen[..at].contains(version), "{seen:?}");
-    }
 }
 
 /// A handle that read `device.enc` before another made it anew counts its
@@ -880,7 +688,7 @@ fn a_change_after_the_device_record_is_made_anew_counts_for_the_new_device() {
     let other = document(&two, None, "Other", "Bob Hart paid.");
     let new = two.document(&other.id).unwrap().version;
     let changed = one.update_document(&letter.id, |d| d.notes = "Seen.".into());
-    let devices = |version: &mdoc_pii::names::Version| {
+    let devices = |version: &mdoc_vault::Version| {
         let counts = serde_json::to_value(version).unwrap();
         (counts.as_array().unwrap().iter())
             .map(|count| count[0].as_str().unwrap().to_string())
@@ -891,47 +699,30 @@ fn a_change_after_the_device_record_is_made_anew_counts_for_the_new_device() {
     assert!(now.contains(&devices(&new)[0]), "{now:?}");
 }
 
+/// ADR 0127: each change raises the version of what it changed, whatever a
+/// stale copy holds, the Restore extension's save of a reply among them.
 #[test]
-fn a_scan_cut_short_or_beside_another_window_gives_no_number_twice() {
+fn each_change_raises_the_version_of_what_it_changed() {
+    use mdoc_vault::{ReplyHandle, SharedFrom, Version};
     let folder = Folder::new();
-    let named = |vault: &Vault, letter: &Document, words: &str| {
-        let door = vault.names(&Owner::Document(letter.id.clone())).unwrap();
-        let made = door.new_name(Category::Person, &[words], None).unwrap();
-        door.name(&made[0].name).unwrap().alias
-    };
-    let scans = |vault: &Vault, letter: &Document, names: &[(Category, u64)]| {
-        let door = vault.names(&Owner::Document(letter.id.clone())).unwrap();
-        door.expect(names);
-    };
-    let (one, two) = (folder.open(), folder.open());
-    let first = document(&one, None, "First", "");
-    let second = document(&two, None, "Second", "");
-    // A scan that makes fewer names than it found leaves no gap.
-    scans(&one, &first, &[(Category::Person, 5)]);
-    let mut given = vec![
-        named(&one, &first, "Ann Lee"),
-        named(&one, &first, "Bob Hart"),
-    ];
-    scans(&one, &first, &[]);
-    given.push(named(&two, &second, "Carl Dunn"));
-    assert_eq!(given, ["PERSON_1", "PERSON_2", "PERSON_3"]);
+    let vault = folder.open();
+    let first = document(&vault, None, "Letter", "Ann Lee signed.");
+    let noted = vault
+        .update_document(&first.id, |d| d.notes = "Seen.".into())
+        .unwrap();
+    let copy = first.clone();
+    vault.update_document(&first.id, |d| *d = copy).unwrap();
+    let saved = folder.open().document(&first.id).unwrap().version;
+    assert!(saved != first.version && saved != noted.version);
 
-    // Another window names someone in the middle of one.
-    scans(&one, &first, &[(Category::Person, 5)]);
-    given.push(named(&one, &first, "Dora Vane"));
-    given.push(named(&two, &second, "Eli Marsh"));
-    given.push(named(&one, &first, "Fay Quill"));
-    scans(&one, &first, &[]);
-    for words in ["Gus Orr", "Kim Sato", "Lev Brandt", "Mia Stone", "Ned Fox"] {
-        given.push(named(&two, &first, words));
-    }
-
-    // And one never ends.
-    scans(&one, &first, &[(Category::Person, 5)]);
-    given.push(named(&one, &first, "Hal Penn"));
-    given.push(named(&one, &first, "Ida Rook"));
-    drop((one, two));
-    given.push(named(&folder.open(), &second, "Jon Tull"));
-    let once: std::collections::HashSet<&String> = given.iter().collect();
-    assert_eq!(once.len(), given.len(), "{given:?}");
+    let from = SharedFrom::Document(first.id.clone());
+    let extension = ReplyHandle::open(&folder.root, &KEY).unwrap();
+    let reply = extension.receive_reply(&from, "Reply".into(), None, "Agreed.");
+    let id = reply.unwrap().0.id;
+    let received = vault.reply(&id).unwrap().version;
+    vault
+        .act_on_reply(&id, Some("Answer".into()), |_, _| Ok(()))
+        .unwrap();
+    let titled = folder.open().reply(&id).unwrap().version;
+    assert!(received != Version::default() && received != titled);
 }

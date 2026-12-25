@@ -7,8 +7,8 @@ use crate::{
     ObjectKind, is_id,
     records::{Document, DocumentSummary, Project, ProjectSummary, Reply, ReplySummary},
     seal::{Sealer, Unseal, read_limited},
+    version::Version,
 };
-use mdoc_pii::names::Version;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeMap,
@@ -18,8 +18,9 @@ use std::{
 
 /// The manifest's format; another one is rebuilt. 2: Document summaries
 /// carry the source hash. 3: Document and Reply summaries list the names
-/// they refer to. 4: a Document's holds the words its Project knows by it.
-const FORMAT: u32 = 5;
+/// they refer to. 4: a Document's holds the words its Project knows by it. 6: neither
+/// lists names.
+const FORMAT: u32 = 6;
 
 /// A sealed file's header (magic, kind, nonce) and tag: the nonce is new on
 /// every write, so a stamp tells two writes apart even within one tick of
@@ -236,9 +237,7 @@ impl Record for Document {
         self.unconverted &= stored.pending_conversion() && self.markdown.is_empty();
         self.created = stored.created;
         self.revision = revision;
-        let content = self.markdown != stored.markdown
-            || self.review != stored.review
-            || self.places != stored.places;
+        let content = self.markdown != stored.markdown || self.places != stored.places;
         (self.content_revision, self.written_revision) = match content {
             true => (revision, revision),
             false => (stored.content_revision, stored.written_revision),

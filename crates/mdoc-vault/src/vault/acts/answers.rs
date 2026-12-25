@@ -3,22 +3,52 @@ use super::{Known, NamesFile, checked, put};
 use crate::{
     ObjectKind, VaultError,
     clock::now,
-    names::Owner,
     new_id,
     records::{
-        Document, DocumentOrigin, Given, NewDocument, Project, Reply, ReplyOwner, SharedFrom,
-        SourceKind,
+        Document, DocumentOrigin, Given, NewDocument, Owner, Project, Reply, ReplyOwner,
+        SharedFrom, SourceKind,
     },
-    vault::{
-        AiActivity, AiEvent, Delivered, NewDelivery, Vault, WriteLock, commit::Entry, new_document,
-        not_found,
-    },
+    vault::{AiActivity, AiEvent, Vault, WriteLock, commit::Entry, new_document, not_found},
 };
 use mdoc_pii::rules::{self, Grant, Number, Refused, Way};
 use std::{collections::BTreeSet, ops::Range};
 
 /// The most characters of a delivery's title kept.
 const TITLE_CHARS: usize = 120;
+
+/// A delivery, as the connector hands it over once it checked that each
+/// document it names was read under the current share.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewDelivery {
+    /// The documents the app read for it, by id: at least one, each in the
+    /// Project now.
+    pub read: Vec<String>,
+    /// As the app gave it, aliases and all; `None` or blank: "Reply to"
+    /// the first document read.
+    pub title: Option<String>,
+    pub grant: Grant,
+    /// As received: aliases, never restored text.
+    pub markdown: String,
+    /// Land as a new Document too, promoted from the reply.
+    pub as_document: bool,
+}
+
+/// What a delivery saved: ids and counts, nothing restored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Delivered {
+    /// The AI Reply it was saved as.
+    pub reply: String,
+    /// The Document it landed as, when it asked for one.
+    pub document: Option<String>,
+    /// Values the reply restores now: each identity once, however often
+    /// it is named, as the Reply page counts (#1314).
+    pub restored: usize,
+    /// The alias-shaped tokens in its text that no identity answers, each
+    /// once, in order: the app's own text, never a name.
+    pub unresolved: Vec<String>,
+    /// Its line in the Project's AI activity.
+    pub activity: AiActivity,
+}
 
 /// A Document as a list of connected apps shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,6 +201,29 @@ impl Vault {
         }
         self.write_reply(&lock, &mut reply)?;
         Ok((reply, known))
+    }
+
+    /// The name Document `id` leaves under with its text (a shared file's name, a share sheet's subject and preview
+    /// title): "Document 3 – 2026-11-25", nothing of its stored title,
+    /// which may hold a name nobody reviewed (#1205). The number is its
+    /// place among the Vault's Documents by creation, oldest first, so a
+    /// rename, edit or move keeps it and only deleting an older Document
+    /// changes it. Creation is stored in whole seconds, so Documents made in
+    /// one second sort by id: a newer one may take an older one's number
+    /// within that second, never after. The date is the day it was
+    /// created, in UTC. Whether the
+    /// Document may leave is [`Self::let_out`]'s to decide.
+    pub fn share_name(&self, id: &str) -> Result<String, VaultError> {
+        let document = self.document(id)?;
+        let key = (document.created, document.id.as_str());
+        let older = (self.documents().iter())
+            .filter(|other| (other.created, other.id.as_str()) < key)
+            .count();
+        Ok(format!(
+            "Document {} – {}",
+            older + 1,
+            utc_date(document.created)
+        ))
     }
 
     /// Promote to Document: reply `id` with the real words, where the reply
@@ -435,7 +488,6 @@ fn new_reply(
         source_app,
         markdown: String::new(),
         created: now(),
-        tokens: Vec::new(),
         answers: None,
         names: Vec::new(),
         title_names: Vec::new(),
@@ -453,4 +505,19 @@ fn reply_to(titles: &[String]) -> String {
         [one] => format!("Reply to {one}"),
         [first, rest @ ..] => format!("Reply to {first} and {} more", rest.len()),
     }
+}
+
+/// `seconds` since the Unix epoch as a Gregorian date in UTC,
+/// "2026-11-25"; independent of locale and OS access.
+fn utc_date(seconds: u64) -> String {
+    let days = (seconds / 86_400).min(i32::MAX as u64) as i64 + 719_468;
+    let era = days / 146_097;
+    let doe = days - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
