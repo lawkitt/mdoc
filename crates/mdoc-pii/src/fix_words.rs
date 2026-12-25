@@ -11,8 +11,9 @@ use super::{
 };
 use std::{ops::Range, sync::Arc};
 
+/// The mark of a note after a word is none of it: "Ann¹".
 fn word(c: char) -> bool {
-    c.is_alphanumeric()
+    c.is_alphanumeric() && !view::note_marker(c)
 }
 
 /// The word `at` falls inside, when it is inside one rather than at an edge.

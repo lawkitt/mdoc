@@ -163,6 +163,13 @@ impl OpenDocument {
         true
     }
 
+    /// The user turned `categories` off: what a scan found of them is not asked
+    /// about any more.
+    pub fn drop_finds(&mut self, categories: &[Category]) {
+        (self.document).drop_finds(&self.known.project(), categories);
+        self.changed();
+    }
+
     /// "I checked the names myself": the user looked through all of it.
     pub fn user_checked(&mut self) {
         let sight = Sight {

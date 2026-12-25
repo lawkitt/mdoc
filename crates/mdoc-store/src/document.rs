@@ -1,41 +1,20 @@
-//! What a view holds of its document: a Vault document's id and the text
-//! last saved. Documents are never plain files: Export Markdown writes a
-//! copy. Never opens the old journal database.
+//! Which Vault document a view shows. Documents are never plain files:
+//! Export Markdown writes a copy.
 use crate::document_id::{DocumentId, VaultId};
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
 
-/// A review as its document keeps it, or why it cannot be kept by name.
-pub type Review = Result<mdoc_pii::saved::SavedReview, mdoc_pii::saved::Unrecorded>;
-
 #[derive(Default)]
 pub struct Document {
     /// The Vault document this is, once it was created.
     pub vault: Option<VaultId>,
-    pub saved: String,
-    /// A Vault document's review as last saved with `saved`.
-    pub review: Option<Review>,
-    /// Whether that save recorded it Ready, and scanned.
-    pub ready: bool,
-    pub scanned: bool,
-    /// The Vault revision it was read or last written at: a write names
-    /// it, and is refused once another write came since (#1706).
-    pub revision: u64,
 }
 
 impl Document {
-    /// A Vault document whose text was saved as `saved` at `revision`.
-    pub fn in_vault(id: VaultId, saved: String, revision: u64) -> Self {
-        Self {
-            vault: Some(id),
-            saved,
-            review: None,
-            ready: false,
-            scanned: false,
-            revision,
-        }
+    pub fn in_vault(id: VaultId) -> Self {
+        Self { vault: Some(id) }
     }
 
     /// The Vault document this is, once it was created.

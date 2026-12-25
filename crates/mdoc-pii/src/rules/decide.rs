@@ -818,7 +818,20 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
         });
     }
     state.places.sort_by_key(|place| place.range.start);
-    for left in was.left.iter().filter(|left| inside(&left.range)) {
+    // Moved, words stay as they are; doubled, the user has not said so of both.
+    let as_often = |left: &LeftAsIs| {
+        let of = |state: &State| {
+            let same = |other: &&LeftAsIs| {
+                state.text.get(other.range.clone()) == was.text.get(left.range.clone())
+            };
+            state.left.iter().filter(same).count()
+        };
+        of(state) >= of(was)
+    };
+    let carried: Vec<_> = (was.left.iter())
+        .filter(|left| inside(&left.range) && !as_often(left))
+        .collect();
+    for left in carried {
         let range = moved_range(&left.range);
         (state.left).retain(|other| !overlap(&other.range, &range));
         state.left.push(LeftAsIs {

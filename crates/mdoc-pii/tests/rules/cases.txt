@@ -739,3 +739,17 @@ A: doc Ann Lee sat. Bob left. / A: scan Ann Lee|Bob / A: all / A: list-merge Bob
 A: save PERSON_1 left. / A: saved Ann Lee left. / A: unmerge Bob / A: saved Bob left.
 ## a label says no part of a name that starts with a small letter
 A: doc Omar al-Khoury sat. Bob left. / A: scan Omar al-Khoury|Bob / A: all / A: no rename Bob|KHOURY / A: rename Bob|OWNER
+## an e-mail address is no longer form of the name in it
+A: doc Ann Lee paid. Ann sat. Write to ann.lee@x.invalid / A: scan Ann Lee|Ann|ann.lee@x.invalid / A: all
+A: = PERSON_1 paid. PERSON_1 sat. Write to EMAIL_2
+B: doc Ann Lee paid. Write to ann.lee@x.invalid / B: scan Ann Lee|ann.lee@x.invalid / B: all / B: = PERSON_1 paid. Write to EMAIL_2
+-- also where the user said that it is hers
+A@0: doc Ann Lee paid. Write to ann.lee@x.invalid / A: scan Ann Lee|ann.lee@x.invalid / A: same ann.lee@x.invalid|Ann Lee / A: type Ann Lee called. / A: scan Ann Lee / A: all
+A: = PERSON_3 paid. Write to PERSON_3 PERSON_3 called.
+-- also where the only place of her full name is asked about again
+A@0: doc Ann Lee paid. Write to ann.lee@x.invalid / A: scan Ann Lee|ann.lee@x.invalid / A: all / A: keep Ann Lee / A: mark Ann Lee / A: all
+A: = PERSON_4 paid. Write to EMAIL_5
+## a firm or a street of a known person's name leaves the person who they are
+A: doc Ann Lee paid. / A: scan Ann Lee / A: all
+B: doc Ann Lee owns Ann Lee Ltd. / B: scan Ann Lee|Ann Lee Ltd / B: all / B: = PERSON_1 owns ORG_2.
+C: doc Ann Lee, 12 Ann Lee Harbour Street. / C: scan Ann Lee|12 Ann Lee Harbour Street / C: all / C: = PERSON_1, ADDRESS_3.

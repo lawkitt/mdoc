@@ -1,10 +1,13 @@
 //! A Project's names list: every name by its number, and the list's actions,
 //! each stored in one commit. A refused action changes nothing and says why.
 use super::Vault;
-use crate::{CoreError, document_session::Category, projects::ProjectChange};
-use mdoc_pii::rules::{self, Number, Refused, Source};
-use mdoc_vault::{Known, Owner, VaultError};
-use std::collections::BTreeSet;
+use crate::{
+    CoreError,
+    document_session::Category,
+    names::{self, Listed},
+};
+use mdoc_pii::rules::{self, Number, Refused};
+use mdoc_vault::{Owner, VaultError};
 
 /// One name of a Project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,56 +69,49 @@ fn listed(id: &str) -> Result<Number, TableRefusal> {
     number(id).map_err(|_| TableRefusal::Changed)
 }
 
-/// The words of `numbers`, those that a reply shows first.
-pub(super) fn words(project: &rules::Project<'_>, numbers: &[Number]) -> Vec<String> {
-    let mut words: Vec<String> = Vec::new();
-    let mut add = |new: String| {
-        if !words.contains(&new) {
-            words.push(new);
+impl From<Listed> for TableName {
+    fn from(name: Listed) -> Self {
+        Self {
+            id: name.number.to_string(),
+            alias: name.alias,
+            category: name.category.into(),
+            wordings: name.words,
+            merged_into: name.into.map(|into| into.to_string()),
         }
-    };
-    let spoken = (numbers.first())
-        .and_then(|number| project.speaker(*number, None))
-        .filter(|(number, _)| numbers.contains(number));
-    spoken.into_iter().for_each(|(_, words)| add(words));
-    let places = project.documents.iter().flat_map(|one| &one.places);
-    (places.filter(|used| numbers.contains(&used.number)))
-        .filter_map(|used| used.words.clone())
-        .for_each(&mut add);
-    for name in numbers
-        .iter()
-        .filter_map(|number| project.names.get(*number))
-    {
-        let known = name.words.iter().filter(|held| held.from != Source::Copies);
-        known.for_each(|held| add(held.words.clone()));
     }
-    words
+}
+
+impl TryFrom<TableName> for Listed {
+    type Error = TableRefusal;
+    fn try_from(name: TableName) -> Result<Self, TableRefusal> {
+        Ok(Self {
+            number: listed(&name.id)?,
+            alias: name.alias,
+            category: name.category.into(),
+            words: name.wordings,
+            into: name.merged_into.map(|into| listed(&into)).transpose()?,
+            used: false,
+        })
+    }
+}
+
+fn all_listed(seen: Vec<TableName>) -> Result<Vec<Listed>, TableRefusal> {
+    seen.into_iter().map(Listed::try_from).collect()
 }
 
 impl Vault {
     /// Project `project_id`'s names, in the order they were made.
     pub fn project_names(&self, project_id: String) -> Result<Vec<TableName>, TableRefusal> {
-        let mut known = self.store.known(&Owner::Project(project_id))?;
-        let project = known.project();
-        let name = |(number, name): (Number, &rules::Name)| TableName {
-            id: number.to_string(),
-            alias: format!("{}_{number}", name.label),
-            category: name.category.into(),
-            wordings: words(&project, &[number]),
-            merged_into: name.into.map(|into| into.to_string()),
-        };
-        Ok(project.names.iter().map(name).collect())
+        let names = names::list(&mut self.store.known(&Owner::Project(project_id))?);
+        Ok(names.into_iter().map(TableName::from).collect())
     }
 
     /// The names that stand in Project `project_id`'s documents, as they were
     /// last saved: the list shows the others as Unused.
     pub fn names_in_use(&self, project_id: String) -> Result<Vec<String>, TableRefusal> {
-        let mut known = self.store.known(&Owner::Project(project_id))?;
-        let places = (known.project().documents.iter()).flat_map(|one| &one.places);
-        let used: BTreeSet<Number> = (places.filter(|used| !used.ids.is_empty()))
-            .map(|used| used.number)
-            .collect();
-        Ok(used.iter().map(Number::to_string).collect())
+        let names = names::list(&mut self.store.known(&Owner::Project(project_id))?);
+        let used = names.into_iter().filter(|name| name.used);
+        Ok(used.map(|name| name.number.to_string()).collect())
     }
 
     /// `label`: what stands before the name's number. `seen`, here and below:
@@ -129,7 +125,7 @@ impl Vault {
         seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
         let name = listed(&name)?;
-        self.act(project_id, &seen, |project| {
+        self.act(project_id, seen, |project| {
             project.rename(name, label.trim())
         })
     }
@@ -143,7 +139,7 @@ impl Vault {
         seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
         let name = listed(&name)?;
-        self.act(project_id, &seen, |project| {
+        self.act(project_id, seen, |project| {
             project.set_category(name, category.into())
         })
     }
@@ -157,7 +153,7 @@ impl Vault {
     ) -> Result<(), TableRefusal> {
         let (name, into) = (listed(&name)?, listed(&into)?);
         let mut other = None;
-        let done = self.act(project_id, &seen, |project| {
+        let done = self.act(project_id, seen, |project| {
             let shown = |number| project.names.get(project.names.root(number));
             let category = |number| shown(number).map(|name| name.category);
             other =
@@ -179,7 +175,7 @@ impl Vault {
         seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
         let name = listed(&name)?;
-        self.act(project_id, &seen, |project| project.separate(name))
+        self.act(project_id, seen, |project| project.separate(name))
     }
 
     /// The words of the name, and of all it is one with, go for good. `seen`:
@@ -190,50 +186,17 @@ impl Vault {
         name: String,
         seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
-        let owner = Owner::Project(project_id.clone());
-        let name = listed(&name)?;
-        let mut known = self.as_seen(&owner, &seen)?;
-        let group = known.names().group(name);
-        let shown: BTreeSet<_> = seen.iter().map(|one| one.id.clone()).collect();
-        if !shown.contains(&name.to_string()) || shown.len() != group.len() {
-            return Err(TableRefusal::Changed);
-        }
-        let wordings = words(&known.project(), &group);
-        self.store.forget(&owner, name, Some(&known))?;
-        // The Project's lists keep words as they are.
-        self.store.update_project(&project_id, |project| {
-            ProjectChange::Forget(wordings).apply(project);
-        })?;
+        names::forget(&self.store, &project_id, listed(&name)?, &all_listed(seen)?)?;
         Ok(())
     }
 
     fn act(
         &self,
         project: String,
-        seen: &[TableName],
+        seen: Vec<TableName>,
         action: impl FnOnce(&mut rules::Project<'_>) -> Result<(), Refused>,
     ) -> Result<(), TableRefusal> {
         let owner = Owner::Project(project);
-        let known = self.as_seen(&owner, seen)?;
-        (self.store).act_on_names(&owner, Some(&known), action)?;
-        Ok(())
-    }
-
-    /// What `owner` knows now, where each of `seen` is still as it was shown.
-    fn as_seen(&self, owner: &Owner, seen: &[TableName]) -> Result<Known, TableRefusal> {
-        let known = self.store.known(owner)?;
-        let names = known.names();
-        for shown in seen {
-            let number = listed(&shown.id)?;
-            let same = names.get(number).is_some_and(|name| {
-                format!("{}_{number}", name.label) == shown.alias
-                    && Category::from(name.category) == shown.category
-                    && name.into.map(|into| into.to_string()) == shown.merged_into
-            });
-            if !same {
-                return Err(TableRefusal::Changed);
-            }
-        }
-        Ok(known)
+        Ok(names::act(&self.store, &owner, &all_listed(seen)?, action)?)
     }
 }

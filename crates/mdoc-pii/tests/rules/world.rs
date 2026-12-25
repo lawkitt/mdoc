@@ -595,6 +595,7 @@ impl World {
                 | "keep-one"
                 | "not"
                 | "not-one"
+                | "ask"
                 | "new"
                 | "same"
                 | "merge"
@@ -825,6 +826,33 @@ impl World {
                     .map(|m| m.range.clone())
                     .collect();
                 self.on(letter, |project, d| project.leave(d, &ranges, how))
+            }
+            // Review again: a place that was replaced or kept.
+            "ask" => {
+                let m = self.mention(letter, one)?;
+                if !matches!(m.is, Is::Replaced(..) | Is::Left(Left::Keep(_))) {
+                    return missing(one);
+                }
+                let category = self.category_of(letter, &m);
+                self.on(letter, |project, d| {
+                    project.leave(d, std::slice::from_ref(&m.range), Left::Keep(category))?;
+                    let there = d.state.of_real(&m.real);
+                    project.point(d, there, category);
+                    Ok(())
+                })?;
+                let all = self.mentions(letter);
+                let asked = |one: &&Mention| {
+                    matches!(one.is, Is::Asked(_))
+                        && one.real.start < m.real.end
+                        && m.real.start < one.real.end
+                };
+                match all.iter().any(|one| asked(&one)) {
+                    true => Ok(()),
+                    false => Err(Stop::Broken(format!(
+                        "nobody asks about {:?} again",
+                        m.words
+                    ))),
+                }
             }
             "new" => {
                 let m = self.mention(letter, one)?;

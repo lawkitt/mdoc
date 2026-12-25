@@ -722,11 +722,32 @@ fn the_clipboard_takes_no_title_for_a_name() {
     let ids = base(&folder.root);
     let vault = folder.open();
     let text = "Then Judge Fox left.";
-    let out = vault.let_out_clipboard(&ids.lease, text, vec!["judge".into()]);
-    let out = out.unwrap();
+    let lease = Owner::Project(ids.lease);
+    let out = vault.let_out_clipboard(&lease, text, vec!["judge".into()]);
+    let (out, names) = out.unwrap();
+    assert_eq!(names, 1);
     assert!(out.starts_with("Then Judge PERSON_"), "{out}");
-    let known = vault.known(&Owner::Project(ids.lease)).unwrap();
+    let known = vault.known(&lease).unwrap();
     assert!(!format!("{:?}", known.names()).contains("Judge"));
+}
+
+#[test]
+fn an_answer_reads_no_place_of_the_clipboard_as_one_of_its_document() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let letter = add(&vault, None, "Letter", "Dora Hill paid Carl Dent.");
+    replace(&vault, &letter, &["Dora Hill", "Carl Dent"]);
+    let owner = Owner::Document(letter.clone());
+    let carl = number_of(&vault, &owner, "Carl Dent");
+    // Carl comes first there.
+    let clip = vault.let_out_clipboard(&owner, "Carl Dent thanked Dora Hill.", Vec::new());
+    assert_eq!(clip.unwrap().1, 2);
+    let from = SharedFrom::Document(letter);
+    let answer = format!("PERSON_{carl} wrote.");
+    let (reply, _) = vault
+        .receive_reply(&from, "A".into(), None, &answer)
+        .unwrap();
+    assert_eq!(reply.names[0].1, carl);
 }
 
 #[test]
@@ -748,8 +769,9 @@ fn a_document_nobody_can_say_the_names_of_stops_its_project() {
     assert!(of_annex(
         vault.let_out(&ids.brief, Way::CopyForAi, |_| None)
     ));
-    let clipboard = vault.let_out_clipboard(&ids.lease, "Anna Fox left.", Vec::new());
-    assert!(of_annex(clipboard));
+    let lease = Owner::Project(ids.lease);
+    let clipboard = vault.let_out_clipboard(&lease, "Anna Fox left.", Vec::new());
+    assert!(of_annex(clipboard.map(|(text, _)| text)));
     vault.let_out(&ids.brief, Way::ByHand, |_| None).unwrap();
     // An Unfiled one knows only its own.
     vault.let_out(&ids.loose, Way::CopyForAi, |_| None).unwrap();
@@ -923,7 +945,7 @@ fn copies_that_are_gone_are_missed_wherever_they_were_made() {
                 })
                 .unwrap();
             vault
-                .let_out_clipboard(&project, "Dora Hill paid.", Vec::new())
+                .let_out_clipboard(&owner, "Dora Hill paid.", Vec::new())
                 .unwrap();
             let file = format!("records/{project}.enc");
             (

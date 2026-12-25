@@ -152,6 +152,10 @@ impl OpenDocument {
     pub fn ask_again(&mut self, vault: Option<&Vault>, choice: Choice) -> Result<Done, Undone> {
         let chosen = self.chosen(choice)?;
         self.act(vault, |p, d| {
+            // A replaced name shows its words again before they can be asked
+            // about.
+            let ranges = chosen.ranges(&d.state);
+            p.leave(d, &ranges, Left::Keep(chosen.first.category))?;
             for at in &chosen.real {
                 p.point(d, d.state.of_real(at), chosen.first.category);
             }
@@ -394,7 +398,7 @@ impl OpenDocument {
             let mut asked = p.proposals(d);
             asked.retain(|one| {
                 let one = at(d, one);
-                !was.contains(&one) && !here.iter().any(|here| meet(here, &one))
+                !was.iter().chain(&here).any(|other| meet(other, &one))
             });
             let others: Vec<_> = asked.into_iter().map(|one| one.range).collect();
             p.leave(d, &others, Left::Keep(category))

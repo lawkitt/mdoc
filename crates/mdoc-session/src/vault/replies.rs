@@ -13,7 +13,7 @@
 use super::{
     DocumentInfo, ProjectInfo, Vault, document_infos, names::number, project_infos, vault_key,
 };
-use crate::{CoreError, text::RestoredReply};
+use crate::{CoreError, open::OpenReply, text::RestoredReply};
 use mdoc_pii::rules;
 use mdoc_vault::{DocumentSummary, Known, Reply, ReplySummary, VaultError};
 use std::sync::Arc;
@@ -121,21 +121,13 @@ impl Vault {
 
     /// Whom an alias of saved reply `id` that reads nobody may mean.
     pub fn reply_choices(&self, id: String) -> Result<Vec<ReplyChoice>, CoreError> {
-        let (reply, mut known) = self.store.open_reply(&id)?;
-        let project = known.project();
-        let answers = reply.open().answers;
-        let roots = (project.names.iter()).filter(|(_, name)| name.into.is_none());
-        let mut choices: Vec<ReplyChoice> = roots
-            .filter_map(|(number, _)| {
-                let (_, wording) = project.speaker(number, answers.as_deref())?;
-                Some(ReplyChoice {
-                    name: number.to_string(),
-                    wording,
-                })
+        let choices = OpenReply::open(&self.store, &id)?.choices().into_iter();
+        Ok(choices
+            .map(|(number, wording)| ReplyChoice {
+                name: number.to_string(),
+                wording,
             })
-            .collect();
-        choices.sort_by_key(|choice| choice.wording.to_lowercase());
-        Ok(choices)
+            .collect())
     }
 
     /// `alias` means `name` in saved reply `id` alone, wherever it reads
@@ -146,23 +138,11 @@ impl Vault {
         alias: String,
         name: String,
     ) -> Result<RestoredReply, CoreError> {
-        let number = number(&name)?;
-        let mut told = false;
-        let (reply, mut known) = self.store.act_on_reply(&id, None, |project, reply| {
-            if project.names.get(number).is_none() {
-                return Ok(());
-            }
-            for range in project.unread(reply) {
-                if reply.state.text[range.clone()] == *alias {
-                    project.tell(reply, range, number);
-                    told = true;
-                }
-            }
-            Ok(())
-        })?;
-        match told {
-            true => Ok(restored(&mut known, &reply.open())),
-            false => Err(CoreError::project("That name changed meanwhile.")),
+        let mut reply = OpenReply::open(&self.store, &id)?;
+        match reply.tell(&self.store, &alias, number(&name)?) {
+            Ok(()) => Ok(reply.restored()),
+            Err(VaultError::Changed) => Err(CoreError::project("That name changed meanwhile.")),
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -359,20 +339,12 @@ fn restore_text(
     markdown: &str,
 ) -> Result<RestoredReply, CoreError> {
     let (answer, mut known) = store.read_answer(&from.into(), markdown)?;
-    Ok(restored(&mut known, &answer))
+    Ok(RestoredReply::of(&mut known, &answer))
 }
 
 fn restore(store: &impl Replies, id: &str) -> Result<RestoredReply, CoreError> {
     let (reply, mut known) = store.open_reply(id)?;
-    Ok(restored(&mut known, &reply.open()))
-}
-
-/// `reply` as the user reads it. Copy and Share follow the names, so a reply
-/// that says none of them can still be copied.
-fn restored(known: &mut Known, reply: &rules::Reply) -> RestoredReply {
-    let project = known.project();
-    let restorable = project.names.iter().next().is_some();
-    RestoredReply::of(&project, reply, restorable)
+    Ok(RestoredReply::of(&mut known, &reply.open()))
 }
 
 fn saved(reply: Reply) -> SavedReply {

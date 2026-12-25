@@ -1,6 +1,7 @@
 //! Shared records: a byte range in a document's text, and a reply restored
 //! in place, which the session and the Vault's replies both give.
-use mdoc_pii::rules::{Project, Reply};
+use mdoc_pii::rules::Reply;
+use mdoc_vault::Known;
 use std::{collections::BTreeSet, ops::Range};
 
 /// A byte range in UTF-8 text.
@@ -17,12 +18,16 @@ impl TextRange {
             end: range.end as u64,
         }
     }
+
+    pub fn range(&self) -> Range<usize> {
+        self.start as usize..self.end as usize
+    }
 }
 
 /// A reply restored in place: the restored text, where restored
 /// values and unresolved alias-shaped tokens sit in it, and the counts for
 /// "N values restored · M unrecognised".
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RestoredReply {
     pub text: String,
     pub restored: Vec<TextRange>,
@@ -37,7 +42,11 @@ pub struct RestoredReply {
 }
 
 impl RestoredReply {
-    pub(crate) fn of(project: &Project<'_>, reply: &Reply, restorable: bool) -> Self {
+    /// `reply` as the user reads it by `known`. Copy and Share follow the
+    /// names, so one that says none of them can still be copied.
+    pub fn of(known: &mut Known, reply: &Reply) -> Self {
+        let project = known.project();
+        let restorable = project.names.iter().next().is_some();
         let given = &reply.state.text;
         let voices = project.voices(reply);
         let values: BTreeSet<_> = (voices.iter())

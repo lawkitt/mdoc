@@ -1,7 +1,7 @@
 //! The one way out: the text as others get it, and the
 //! record of whom each alias in it stands for.
 use super::{
-    Copy, Document, Number, Project, Refused, Way,
+    Copy, Document, Number, Project, Proposal, Refused, Way,
     open::{kept, real},
     records::{Left, PlaceId, Sent, State},
 };
@@ -60,6 +60,11 @@ impl Project<'_> {
 
     /// Whether `d` may leave by any other way than the user's own copies.
     pub fn ready(&self, d: &Document) -> Result<(), Refused> {
+        self.ready_but(d, &self.proposals(d))
+    }
+
+    /// [`Self::ready`] of a document that asks about `asked`.
+    pub fn ready_but(&self, d: &Document, asked: &[Proposal]) -> Result<(), Refused> {
         let named = |number: Number| self.names.get(number).is_some();
         let mut places = d.state.places.iter().filter(|place| place.words.is_some());
         if places.any(|place| !named(place.number)) {
@@ -68,7 +73,7 @@ impl Project<'_> {
         if d.state.needs_scan {
             return Err(Refused::NeedsScan);
         }
-        if !self.proposals(d).is_empty() {
+        if !asked.is_empty() {
             return Err(Refused::Undecided);
         }
         let kept = d
@@ -113,6 +118,9 @@ impl Project<'_> {
         }
         let (text, mut copy) = self.let_out(&mut d, Way::Clipboard, None)?;
         copy.document = None;
+        for (_, id) in copy.aliases.iter_mut().flat_map(|sent| &mut sent.stood) {
+            *id = 0;
+        }
         Ok((text, copy))
     }
 }

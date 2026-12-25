@@ -485,7 +485,9 @@ impl Document {
         into: Number,
     ) -> Result<(), CoreError> {
         if let Some(id) = self.open.project() {
-            store.update_project(id, |project| project.dismiss(from, into))?;
+            store.update_project(id, |project| {
+                project.dismiss(from, into);
+            })?;
         }
         if !self.is_dismissed(from, into) {
             self.dismissed.push((from, into));

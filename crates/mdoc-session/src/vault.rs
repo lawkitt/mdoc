@@ -427,7 +427,7 @@ fn project_names(known: &mut Known) -> Vec<ProjectName> {
     let row = |(number, name): (_, &mdoc_pii::rules::Name)| ProjectName {
         alias: format!("{}_{number}", name.label),
         category: name.category.into(),
-        originals: names::words(&project, &project.names.group(number)),
+        originals: crate::names::words(&project, &project.names.group(number)),
     };
     let named = |row: &ProjectName| !row.originals.is_empty();
     roots.map(row).filter(named).collect()

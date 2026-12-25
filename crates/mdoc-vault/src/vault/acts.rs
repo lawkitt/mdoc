@@ -105,6 +105,12 @@ impl Known {
         self.copies.iter().filter(own).cloned().collect()
     }
 
+    /// The Document that keeps every text of its Project here: it doesn't open,
+    /// so nobody can say its names.
+    pub fn unread(&self) -> Option<&str> {
+        self.unread.as_deref()
+    }
+
     /// Before a text leaves by any way but the user's own copy.
     fn has_names(&self) -> Result<(), VaultError> {
         match &self.unread {
@@ -648,26 +654,30 @@ impl Vault {
         self.commit_some(&lock, entries)
     }
 
-    /// Replace Known Names in Clipboard: `text` as it leaves, with what
-    /// `project` knows replaced.
+    /// Replace Known Names in Clipboard: `text` as it leaves, with what `owner`
+    /// knows replaced, and how many names were.
     /// `roles`: the role words that detection sees in it.
     pub fn let_out_clipboard(
         &self,
-        project: &str,
+        owner: &Owner,
         text: &str,
         roles: Vec<String>,
-    ) -> Result<String, VaultError> {
+    ) -> Result<(String, usize), VaultError> {
         let lock = self.write_lock()?;
-        let owner = Owner::Project(project.to_owned());
-        let mut known = self.known_locked(&owner)?;
+        let mut known = self.known_locked(owner)?;
         known.has_names()?;
         let before = known.file.clone();
-        let (text, copy) = known.project().clipboard(text, roles).map_err(refused)?;
+        let (text, mut copy) = known.project().clipboard(text, roles).map_err(refused)?;
+        if let Owner::Document(id) = owner {
+            copy.document = Some(id.clone());
+        }
+        let stood = copy.aliases.iter().filter(|sent| !sent.stood.is_empty());
+        let count = stood.count();
         self.access.keep_given(known.numbers)?;
         let mut entries = self.copy_entries(&mut known, vec![copy])?;
         entries.extend(self.names_entry(&mut known, &before)?);
         self.commit_some(&lock, entries)?;
-        Ok(text)
+        Ok((text, count))
     }
 
     /// The writes of `copies`, one at most of each Document, with it and with

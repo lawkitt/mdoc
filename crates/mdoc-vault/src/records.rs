@@ -45,11 +45,13 @@ pub struct Project {
 }
 
 impl Project {
-    /// Suggests no Combine of `a` and `b` any more.
-    pub fn dismiss(&mut self, a: rules::Number, b: rules::Number) {
-        if !(self.dismissed.iter()).any(|pair| *pair == (a, b) || *pair == (b, a)) {
+    /// Suggests no Combine of `a` and `b` any more; `false` where it didn't.
+    pub fn dismiss(&mut self, a: rules::Number, b: rules::Number) -> bool {
+        let new = !(self.dismissed.iter()).any(|pair| *pair == (a, b) || *pair == (b, a));
+        if new {
             self.dismissed.push((a, b));
         }
+        new
     }
 
     /// Whether the hint to merge `a` and `b`, either way round, was

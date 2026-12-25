@@ -253,6 +253,14 @@ impl Settled {
         self.stands(project.names, &now);
     }
 
+    /// Finds of `categories` are not asked about.
+    pub fn drop_finds(&mut self, project: &Project<'_>, categories: &[Category]) {
+        for seen in Arc::make_mut(&mut self.seen).values_mut() {
+            (seen.found).retain(|(_, category)| !categories.contains(category));
+        }
+        self.decide(project, |_, d| d.drop_finds(categories));
+    }
+
     /// [`Project::forget_in`], which is no change that a scan has to see.
     pub fn forget(&mut self, project: &Project<'_>, gone: &BTreeSet<Number>) {
         let before = paragraphs(&self.document);

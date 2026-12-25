@@ -1,12 +1,14 @@
 //! An answer from an AI, open: its aliases stay in it, and the names are
 //! worked out each time it is shown.
+use crate::text::RestoredReply;
 use mdoc_pii::rules::{Names, Number, Reply, ReplyState, Voice};
-use mdoc_vault::{Known, Reply as Record, Vault, VaultError};
+use mdoc_vault::{Known, Reply as Record, ReplyOwner, Vault, VaultError};
 use std::{collections::BTreeSet, ops::Range};
 
 pub struct OpenReply {
     id: String,
     title: String,
+    owner: ReplyOwner,
     reply: Reply,
     known: Known,
     /// As this window last read or wrote it.
@@ -23,6 +25,7 @@ impl OpenReply {
         let mut opened = Self {
             id: record.id.clone(),
             title: record.title.clone(),
+            owner: record.owner.clone(),
             stored: record.open().state,
             reply: record.open(),
             known: known.clone(),
@@ -39,6 +42,11 @@ impl OpenReply {
         &self.title
     }
 
+    /// Whose it is.
+    pub fn owner(&self) -> &ReplyOwner {
+        &self.owner
+    }
+
     /// As it came, with aliases.
     pub fn text(&self) -> &str {
         &self.reply.state.text
@@ -47,6 +55,25 @@ impl OpenReply {
     /// As the user reads it.
     pub fn shown(&mut self) -> String {
         self.known.project().shown(&self.reply)
+    }
+
+    /// The same, with where each name and each unread alias is in it.
+    pub fn restored(&mut self) -> RestoredReply {
+        RestoredReply::of(&mut self.known, &self.reply)
+    }
+
+    /// Whom an alias that reads nobody may mean, by their words here.
+    pub fn choices(&mut self) -> Vec<(Number, String)> {
+        let project = self.known.project();
+        let roots = (project.names.iter()).filter(|(_, name)| name.into.is_none());
+        let mut choices: Vec<_> = roots
+            .filter_map(|(number, _)| {
+                let (_, words) = project.speaker(number, self.reply.answers.as_deref())?;
+                Some((number, words))
+            })
+            .collect();
+        choices.sort_by_key(|(_, words)| words.to_lowercase());
+        choices
     }
 
     /// Whom each alias that reads somebody shows.
@@ -73,22 +100,22 @@ impl OpenReply {
         self.reply.redo()
     }
 
-    /// Who is: the alias at `range` means `number`. Stored at once. Refused as
-    /// [`VaultError::Changed`] where another window wrote the answer since, or
-    /// made that name another, which this one shows now.
-    pub fn tell(
-        &mut self,
-        vault: &Vault,
-        range: Range<usize>,
-        number: Number,
-    ) -> Result<(), VaultError> {
+    /// Who is: `alias` means `number` wherever it reads nobody here. Stored at
+    /// once. Refused as [`VaultError::Changed`] where another window wrote the
+    /// answer since, or made that name another, which this one shows now.
+    pub fn tell(&mut self, vault: &Vault, alias: &str, number: Number) -> Result<(), VaultError> {
         let seen = self.known.names().seen(number);
-        if self.follow(vault)? {
+        let other = self.follow(vault)?;
+        let mut places = self.unread();
+        places.retain(|range| self.text()[range.clone()] == *alias);
+        if other || places.is_empty() || self.known.names().get(number).is_none() {
             return Err(VaultError::Changed);
         }
         let before = self.reply.clone();
         self.reply.step();
-        (self.known.project()).tell(&mut self.reply, range, number);
+        for range in places {
+            (self.known.project()).tell(&mut self.reply, range, number);
+        }
         let done = self.store(vault, None, |names| names.seen(number) == seen);
         if done.is_err() {
             self.reply = before;

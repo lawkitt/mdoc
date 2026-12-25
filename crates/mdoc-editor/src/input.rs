@@ -982,14 +982,14 @@ impl EditorState {
         cx: &mut Context<Self>,
     ) {
         let metadata = match &self.copy_check {
-            Some(check) => check(&self.content, range, written, cx).metadata,
+            Some(check) => check(&self.content, range.clone(), written, cx).metadata,
             None => self.copy_metadata.clone(),
         };
         cx.write_to_clipboard(match metadata {
             Some(metadata) => ClipboardItem::new_string_with_metadata(text.clone(), metadata),
             None => ClipboardItem::new_string(text.clone()),
         });
-        cx.emit(crate::EditorEvent::Copied(text));
+        cx.emit(crate::EditorEvent::Copied { range, text });
     }
 
     /// The range a Copy of the selection takes; empty without a selection.
@@ -1100,6 +1100,12 @@ impl EditorState {
     fn begin_history(&mut self, coalesce: bool, edits: Vec<super::SourceEdit>) {
         self.history
             .begin(coalesce, edits, &self.content, self.selected_range.end);
+    }
+
+    /// Undo and Redo start here: no earlier text can come back.
+    pub fn forget_history(&mut self) {
+        self.history.reset();
+        self.last_transaction = None;
     }
 
     pub fn history_id(&self) -> u64 {

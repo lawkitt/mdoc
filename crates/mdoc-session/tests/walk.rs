@@ -15,7 +15,7 @@ mod world;
 use common::{Editor, Folder};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{Refused, State, Way},
+    rules::{Left, Refused, State, Way},
 };
 use mdoc_session::open::{
     Choice, Done, Looked, OpenDocument, OpenReply, Reach, Spot, Undone, Whom, Why,
@@ -382,6 +382,9 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
         "replace" | "replace-one" | "keep" | "keep-one" | "not" | "not-one" | "new" | "give" => {
             open(&first)
         }
+        "ask" => {
+            matches!(&first, Some(m) if matches!(m.is, Is::Replaced(..) | Is::Left(Left::Keep(_))))
+        }
         "same" => open(&first) && (placed(&second) || new(&second)),
         "merge" => placed(&first) && (placed(&second) || new(&second)),
         "rename" | "org" => placed(&first),
@@ -465,6 +468,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
         "replace-one" => app.act(letter, |open, vault| open.replace(Some(vault), this)),
         "keep" => app.act(letter, |open, vault| open.leave(Some(vault), all, false)),
         "keep-one" => app.act(letter, |open, vault| open.leave(Some(vault), this, false)),
+        "ask" => app.act(letter, |open, vault| open.ask_again(Some(vault), this)),
         "not" => app.act(letter, |open, vault| open.leave(Some(vault), all, true)),
         "not-one" => app.act(letter, |open, vault| open.leave(Some(vault), this, true)),
         "new" => app.act(letter, |open, vault| {

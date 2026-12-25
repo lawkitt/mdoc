@@ -350,9 +350,7 @@ impl Document {
             }
             A::Mark { range, category } => {
                 let text = self.open.text();
-                let places = self.open.state().places.iter();
-                let aliases: Vec<_> = places.map(|place| place.range.clone()).collect();
-                let range = mdoc_pii::fix_words::words_target(text, span(range), &aliases)
+                let range = (self.open.words_to_mark(span(range)))
                     .map_err(|message| ReviewError::Refused { message })?;
                 let category = category.map_or_else(
                     || mdoc_detect::guess_category(text, range.clone()),

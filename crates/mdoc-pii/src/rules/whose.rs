@@ -2,8 +2,8 @@
 //! place is.
 use super::{
     Names, Proposal, Whose,
-    open::{Mark, Open, Span, overlap, real},
-    records::{Number, Summary},
+    open::{Mark, Open, Span, What, overlap, real},
+    records::{Left, Number, Summary},
     words::{self, Over, Text, Words},
 };
 use crate::Category;
@@ -734,7 +734,8 @@ impl<'a> Asked<'a> {
         let seen = self.seen;
         let mut out: Vec<Longer> = Vec::new();
         let mut add = |full: &Rc<Words>, who: Option<Number>, lends: bool| {
-            if !words.within(full, true) {
+            // Nothing is short for "ann.lee@x.invalid", whoever has it.
+            if !words.within(full, true) || full.key().contains('@') {
                 return;
             }
             let known = out.iter_mut().find(|one| {
@@ -753,13 +754,29 @@ impl<'a> Asked<'a> {
                 }),
             }
         };
+        // "Bennett" may be short for "Bennett Ltd"; a whole name is not.
+        let may = |category: Category| match category {
+            Category::Person => true,
+            Category::Url => false,
+            _ => words.len() == 1,
+        };
         for (mark, full) in seen.open.marks.iter().zip(&seen.words) {
             let who = mark.name().map(|n| seen.names.root(n));
-            let person = who.is_none_or(|n| seen.names.is_person(n));
-            add(full, who, !mark.by_hand() && person);
+            let category = match mark.what {
+                What::Left { how, .. } => match how {
+                    Left::Keep(category) | Left::NotAName(category) => Some(category),
+                },
+                _ => who.and_then(|n| seen.names.category(n)),
+            };
+            if category.is_none_or(may) {
+                let person = who.is_none_or(|n| seen.names.is_person(n));
+                add(full, who, !mark.by_hand() && person);
+            }
         }
         for (find, full) in self.spans.iter().zip(&self.words) {
-            add(full, None, find.category == Category::Person);
+            if may(find.category) {
+                add(full, None, find.category == Category::Person);
+            }
         }
         // "Letter Ann Lee" hints at nobody longer.
         if words.len() == 1 {

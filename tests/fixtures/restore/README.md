@@ -2,8 +2,8 @@
 
 Real ChatGPT and Claude answers to the fictional settlement demos, the gate for
 Restore in a stable release.
-`captured_replies_restore_completely` in `crates/mdoc-pii/src/restore_tests.rs`
-checks every directory here. The synthetic replies in
+`crates/mdoc-session/tests/captured_replies.rs` checks every directory here:
+it sends the document again and reads the answer with the aliases of now. The synthetic replies in
 `crates/mdoc-pii/fixtures/restore/` stay as unit tests for edge shapes.
 
 ## Captures
@@ -65,7 +65,7 @@ The data is fictional, so the mapping is stored in plaintext.
 5. Copy the answer with the assistant's own Copy button and save it as
    `reply.md`. Fill in the model and date above.
 6. Write `expected.md` by hand, then run
-   `cargo test -p mdoc-pii captured_replies`. A difference is either a Restore
+   `cargo test -p mdoc-session captured_replies`. A difference is either a Restore
    bug or a fixture mistake; decide which before changing anything.
 
 Captures are frozen: never regenerate one. A later capture goes in a new

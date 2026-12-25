@@ -1,6 +1,6 @@
 //! Changes to a Project's own fields: its name, its lists, the categories it
 //! skips and the merge hints dismissed in it.
-use mdoc_store::lists::ListChanges;
+use mdoc_pii::rules::Number;
 use mdoc_vault::{Project, Vault, VaultError};
 
 /// One change an app makes to a Project. Each is its own write, made
@@ -10,8 +10,6 @@ use mdoc_vault::{Project, Vault, VaultError};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectChange {
     Name(String),
-    /// A member's Keeps and marks since its last save.
-    Lists(ListChanges),
     /// The Project page's Remove on an Always (`always`) or Never entry.
     Unlist {
         always: bool,
@@ -25,8 +23,8 @@ pub enum ProjectChange {
         token: String,
         skipped: bool,
     },
-    /// A merge hint a member dismissed, by its two names' ids.
-    DismissHint(String, String),
+    /// A merge hint a member dismissed, by its two names.
+    DismissHint(Number, Number),
 }
 
 impl ProjectChange {
@@ -38,7 +36,6 @@ impl ProjectChange {
                 project.name.clone_from(name);
                 changed
             }
-            Self::Lists(changes) => project.lists.apply(changes),
             Self::Unlist {
                 always: true,
                 wording,
@@ -61,7 +58,7 @@ impl ProjectChange {
                 }
                 true
             }
-            Self::DismissHint(from, into) => project.dismiss_hint(from, into),
+            Self::DismissHint(from, into) => project.dismiss(*from, *into),
         }
     }
 }

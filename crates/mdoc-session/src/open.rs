@@ -5,16 +5,20 @@
 //! belong to each of its states.
 mod decide;
 mod edits;
+mod ready;
 mod reply;
 mod scan;
+mod selection;
 mod settled;
 mod undo;
 mod view;
 
 pub use decide::{Choice, Reach, Whom};
 pub use edits::Edit;
+pub use ready::NotReady;
 pub use reply::OpenReply;
 pub use scan::{Looked, Scanned, ToScan};
+pub use selection::SelectionCheck;
 pub use view::{Hint, Is, Mention, Row, Spot, Who};
 
 use mdoc_pii::rules::{self, Proposal, Refused, State, Way, Whose};
@@ -157,6 +161,8 @@ pub struct OpenDocument {
 pub struct Asked {
     look: u64,
     proposals: Vec<Proposal>,
+    /// Why it may not leave.
+    refused: Option<Refused>,
 }
 
 /// A document and what is known, to ask off the main thread.
@@ -168,9 +174,12 @@ pub struct Look {
 
 impl Look {
     pub fn ask(mut self) -> Asked {
+        let project = self.known.project();
+        let proposals = project.proposals(&self.document);
         Asked {
             look: self.look,
-            proposals: self.known.project().proposals(&self.document),
+            refused: project.ready_but(&self.document, &proposals).err(),
+            proposals,
         }
     }
 }
@@ -274,7 +283,9 @@ impl OpenDocument {
         (self.document).decide(&project, |_, d| d.id.clone_from(&record.id));
         self.look += 1;
         // Its record is of the text alone.
-        self.change += 1;
+        if self.document.state != record.open().state {
+            self.change += 1;
+        }
     }
 
     pub fn id(&self) -> Option<&str> {
@@ -376,7 +387,8 @@ impl OpenDocument {
 
     /// Why it may not leave by any way but the user's own copies.
     pub fn ready(&mut self) -> Result<(), Refused> {
-        self.known.project().ready(&self.document)
+        self.asks();
+        self.asked.refused.map_or(Ok(()), Err)
     }
 
     // ---- actions and saves -------------------------------------------------
@@ -571,9 +583,29 @@ impl OpenDocument {
     }
 
     /// Whether an alias in `part` of the text says a known name.
-    pub fn label_says(&mut self, part: &Range<usize>) -> bool {
-        let project = self.known.project();
+    fn label_says(&self, part: &Range<usize>) -> bool {
+        let mut known = self.known.clone();
+        let project = known.project();
         project.label_says(&self.document, part).is_some()
+    }
+
+    /// `line`, such as its title, as others may see it: with the names it knows
+    /// replaced. None where it says one of this text all the same, also run
+    /// together ("AnnaFox") or in capitals.
+    pub fn masked(&self, line: &str) -> Option<String> {
+        let mut known = self.known.clone();
+        let replaced = known
+            .project()
+            .clipboard(line, mdoc_detect::role_words(line));
+        let (line, _) = replaced.ok()?;
+        let said = words_of(&line);
+        let mentions = self.mentions();
+        let mut names = mentions.iter().filter_map(|one| one.words.as_deref());
+        let says = |name: &str| {
+            let name = words_of(name).concat();
+            !name.is_empty() && (0..said.len()).any(|from| begins(&said[from..], &name))
+        };
+        (!names.any(says)).then_some(line)
     }
 
     /// What to store, where something is not.
@@ -818,4 +850,26 @@ fn owner(home: &Home) -> Owner {
         Some(project) => Owner::Project(project.clone()),
         None => Owner::Document(home.id.clone()),
     }
+}
+
+/// The words of `line` as a reader sees them, in lower case.
+fn words_of(line: &str) -> Vec<String> {
+    let read = mdoc_pii::view::as_read(line).to_lowercase();
+    let words = read.split(|c: char| !c.is_alphanumeric());
+    (words.filter(|word| !word.is_empty()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether some of the first `words`, run together, are `name`.
+fn begins(words: &[String], name: &str) -> bool {
+    let mut left = name;
+    for word in words {
+        match left.strip_prefix(word.as_str()) {
+            Some("") => return true,
+            Some(rest) => left = rest,
+            None => return false,
+        }
+    }
+    false
 }
