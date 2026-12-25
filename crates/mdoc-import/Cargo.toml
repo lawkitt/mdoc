@@ -39,7 +39,7 @@ tiff = "0.11"
 # Only on a locked PDF's refusal: tells encryption no password opens
 # (an unknown handler or algorithm) from a missing or wrong password, which
 # pdf-inspector reports alike. The version pdf-inspector reads with.
-lopdf = { version = "0.45", default-features = false }
+lopdf = { version = "0.47", default-features = false }
 # Exact: pre-release API. Without an `api-*` feature it asks ONNX Runtime for
 # C API 17, which 1.17 and later serve: 1.32.0 downloaded on desktop
 # (src/ocr.rs) and packaged on Android, 1.27.0 linked into the app on iOS,
@@ -58,7 +58,7 @@ roxmltree = "0.21"
 [dev-dependencies]
 # The CJK font test (#1036) reads the rendered PDF's fonts and glyphs; both
 # are already in the tree (pdf-inspector, docxide-pdf).
-lopdf = { version = "0.45", default-features = false }
+lopdf = { version = "0.47", default-features = false }
 ttf-parser = "0.25"
 # The TIFF tests' decoded twin of a fax page (image_pdf::tiff), a CCITT
 # decoder independent of PDFium. Already in the tree through gpui-pdf's hayro.
