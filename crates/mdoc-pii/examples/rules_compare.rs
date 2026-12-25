@@ -45,6 +45,8 @@ const NAMES: &[(Category, &str)] = &[
     (Category::Person, "Đặng Thị Hoa"),
     (Category::Person, "**Eva** Novák"),
     (Category::Person, "Zoë Müller"),
+    // With the accents as letters of their own, and not ACCENT.
+    (Category::Person, "Rene\u{300} Noe\u{308}"),
     (Category::Person, "Пётр Семёнов"),
     (Category::Organization, "MS"),
     (Category::Organization, "Rolls-Royce"),
@@ -349,7 +351,7 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
             forgotten: false,
             merged_into: None,
         });
-    let marks = Marks {
+    let mut marks = Marks {
         replaced: (d.state.places.iter())
             .map(|place| {
                 (
@@ -360,12 +362,19 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
             .collect(),
         excused: d.state.left.iter().map(|left| left.range.clone()).collect(),
     };
-    // Beside a replaced place today's check reads "Hoa" in "Hoá", as nowhere
-    // else: there the letter is one that no name has.
+    // Beside a replaced place today's check reads "Hoa" in "Hoá" and "Noë" in
+    // "Noëp", as nowhere else: there the letter is one that no name has.
     let mut text = d.state.text.clone();
     if !marks.replaced.is_empty() {
-        while let Some(at) = text.find(ACCENT) {
-            text.replace_range(at..at + ACCENT.len_utf8(), "ж");
+        let accent = |text: &str| {
+            let mut all = text.char_indices();
+            all.find(|(at, c)| {
+                let next = || text[at + c.len_utf8()..].starts_with(char::is_alphanumeric);
+                *c == ACCENT || ('\u{300}'..'\u{370}').contains(c) && next()
+            })
+        };
+        while let Some((at, c)) = accent(&text) {
+            text.replace_range(at..at + c.len_utf8(), "ж");
             // Something unseen may stand between.
             let mut head = &text[..at];
             for unseen in ["&zwj;", "&zwnj;", "&shy;"] {
@@ -379,6 +388,19 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
         }
     }
     let map = RestoreMap::from_names(views.collect());
+    // It also reads a replaced place at the edge of a comment as if it stood
+    // beside what follows the comment.
+    if let Some(WrittenOut::PartlyHidden { .. }) = written_out(&text, &map, &marks) {
+        for (at, words) in &mut marks.replaced {
+            let apart = |c: char| !c.is_alphanumeric();
+            let before = text[..at.start].trim_end_matches(apart).len();
+            let after = &text[at.end..];
+            let after = &after[..after.len() - after.trim_start_matches(apart).len()];
+            if text[before..at.start].contains("<!--") || after.contains("-->") {
+                *words = "x";
+            }
+        }
+    }
     found(names, &text, &map, &marks).then(|| {
         let excused: Vec<&str> = marks
             .excused
@@ -446,7 +468,13 @@ fn found(names: &[(Category, &str)], text: &str, map: &RestoreMap, marks: &Marks
             .map(|(at, c)| if decided(place.start + at) { ' ' } else { c })
             .collect();
         let known = known(&text[place]);
-        words(&rest).iter().any(|word| known.contains(word))
+        // Where a link goes is no part of a name in it.
+        let rest: Vec<&str> = (rest.split("]("))
+            .map(|part| part.split_once(')').map_or(part, |(_, rest)| rest))
+            .collect();
+        words(&rest.join(" "))
+            .iter()
+            .any(|word| known.contains(word))
     })
 }
 

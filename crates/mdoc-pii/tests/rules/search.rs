@@ -8,9 +8,10 @@ use mdoc_pii::rules::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 19] = [
+const NAMES: [&[&str]; 20] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "Maria"],
@@ -36,6 +37,14 @@ const NAMES: [&[&str]; 19] = [
     &["Pat O'Connor", "O'Connor"],
     &["Кузьма Петров-Водкин", "Петров-Водкин"],
     &["AB-12"],
+    // Its accents are letters of their own, as in text from a PDF.
+    &[
+        "Zoe\u{308} Andre\u{301}",
+        "Andre\u{301}",
+        "André",
+        "Zoe\u{308}",
+        "ZOË ANDRÉ",
+    ],
 ];
 const FRAMES: [&str; 10] = [
     "{} met {}. {} paid.",
@@ -272,12 +281,42 @@ fn any_form(dice: &mut Dice) -> &'static str {
 
 /// What a reader sees of it, whatever formats it.
 fn seen_letters(text: &str) -> String {
-    text.chars().filter(|c| c.is_alphanumeric()).collect()
+    text.nfc().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// The same in any order: "Петрова Анна".
+fn bag(words: &str) -> Vec<String> {
+    let mut all = stems(words);
+    all.sort();
+    all
+}
+
+/// Whether `label` says a name, or a word of a person's.
+fn says(label: &str, words: &str, person: bool) -> bool {
+    let label: Vec<String> = label
+        .split(['_', ' ', '-'])
+        .map(str::to_uppercase)
+        .collect();
+    let letters = |w: &str| -> String { w.chars().filter(|c| c.is_alphabetic()).collect() };
+    let whole = letters(words).to_uppercase();
+    // "Le.e" is no "Lee".
+    let apart = |c: char| !c.is_alphanumeric();
+    let mut single = (words.split([' ', '-']))
+        .filter(|w| !w.trim_matches(apart).contains('.'))
+        .map(letters);
+    label.concat() == whole && !words.contains(char::is_numeric)
+        || person
+            && single.any(|w| {
+                w.chars().count() > 2
+                    && w.starts_with(char::is_uppercase)
+                    && label.contains(&w.to_uppercase())
+            })
 }
 
 /// The lowercase stems of a name's words, its title aside: rough, for the
 /// names above only.
 fn stems(words: &str) -> Vec<String> {
+    let latin = |c: char| c < '\u{250}';
     // Letters of two scripts are two words.
     let mut bare = String::new();
     for c in words
@@ -291,12 +330,13 @@ fn stems(words: &str) -> Vec<String> {
         .filter(|c| !"*,&?".contains(*c))
     {
         if (bare.chars().next_back())
-            .is_some_and(|b| b.is_alphabetic() && c.is_alphabetic() && b.is_ascii() != c.is_ascii())
+            .is_some_and(|b| b.is_alphabetic() && c.is_alphabetic() && latin(b) != latin(c))
         {
             bare.push(' ');
         }
         bare.push(c);
     }
+    let bare: String = bare.nfc().collect();
     let all = bare
         .split_whitespace()
         .map(str::to_lowercase)
@@ -465,6 +505,19 @@ impl Known {
             {
                 no.insert((number, m.words));
             }
+            // Words that are no name are nobody's.
+            let mut nobody: Vec<Vec<String>> = Vec::new();
+            if verb == "leave" {
+                nobody.push(bag(rest));
+            } else if verb.starts_with("not")
+                && let Ok(m) = mid.mention(letter, rest)
+            {
+                let all = match verb {
+                    "not" => mid.alike(letter, &m),
+                    _ => vec![m],
+                };
+                nobody.extend(all.iter().map(|m| bag(&m.words)));
+            }
             let mid = &mid.letters[letter].d.state.places;
             let steps = was.state.places.iter().map(|p| (p, mid));
             for (p, now) in steps.chain(mid.iter().map(|p| (p, &now.state.places))) {
@@ -474,14 +527,15 @@ impl Known {
                 }
                 let pair = (p.number, words.clone());
                 if verb.starts_with("not") || verb == "leave" {
-                    no.insert(pair);
+                    nobody.push(bag(words));
                 } else if !no.contains(&pair) {
                     past.now.insert(pair);
                 }
             }
             let root = |(n, words): &(Number, String)| (names.root(*n), words.clone());
             let no: Pairs = no.iter().map(root).collect();
-            past.now.retain(|pair| !no.contains(&root(pair)));
+            past.now
+                .retain(|pair| !no.contains(&root(pair)) && !nobody.contains(&bag(&pair.1)));
             self.no = Some((letter.into(), no));
         }
         let names = world.names.get(&to).cloned().unwrap_or_default();
@@ -561,7 +615,10 @@ impl Known {
                         && w.starts_with(char::is_uppercase)
                         && w.chars().count() > 2
                 };
-                let each = words.split(' ').filter(|_| person).filter(long);
+                let each = words
+                    .split(' ')
+                    .filter(|_| person && !words.contains("<!--"))
+                    .filter(long);
                 for words in std::iter::once(&words[..]).chain(each) {
                     if !stems(words).is_empty() && !knows(world, &owner, words) {
                         return Err(format!("{words:?} of {number} is known no more"));
@@ -681,12 +738,16 @@ impl Judge {
     fn keeps(&self, before: &World, letter: &str, verb: &str, act: &str) -> Result<(), String> {
         let from = before.owner(letter);
         if let ("rename", Some((_, label))) = (verb, act.split_once('|')) {
-            let say = |w: &str| w.split('-').any(|w| label.split('-').any(|l| l == w));
+            let names = before.names.get(&from).cloned().unwrap_or_default();
             let all = before.letters_of(&from).into_iter();
-            let places = all.flat_map(|l| &before.letters[&l].d.state.places);
-            let mut words = places.filter_map(|p| p.words.as_deref());
-            if let Some(w) = words.find(|w| w.split(' ').any(say)) {
-                return Err(format!("the label {label} says {w:?}"));
+            let mut places = all.flat_map(|l| &before.letters[&l].d.state.places);
+            let said = places.find(|p| {
+                let name = names.get(names.root(p.number));
+                let person = name.is_some_and(|name| name.category == Category::Person);
+                p.words.as_deref().is_some_and(|w| says(label, w, person))
+            });
+            if let Some(p) = said {
+                return Err(format!("the label {label} says {:?}", p.words));
             }
         }
         Ok(())
@@ -779,13 +840,15 @@ impl Judge {
         let places = letters
             .iter()
             .flat_map(|l| &world.letters[l].d.state.places);
-        let mut all: BTreeSet<String> = places.filter_map(|p| p.words.clone()).collect();
-        for (_, name) in names.iter() {
-            all.extend(name.known().map(|h| h.words.clone()));
+        let mut all: BTreeSet<(String, Number)> =
+            (places.filter_map(|p| Some((p.words.clone()?, p.number)))).collect();
+        for (number, name) in names.iter() {
+            all.extend(name.known().map(|h| (h.words.clone(), number)));
         }
-        for words in all.iter().filter(|w| !stems(w).is_empty()) {
-            let mut said = words.split([' ', '-']).map(str::to_uppercase);
-            if said.any(|w| labels.iter().any(|label| label.split('_').any(|l| l == w))) {
+        for (words, number) in all.iter().filter(|(w, _)| !stems(w).is_empty()) {
+            let name = names.get(names.root(*number));
+            let person = name.is_some_and(|name| name.category == Category::Person);
+            if labels.iter().any(|label| says(label, words, person)) {
                 return Err(format!("{letter} left with a label of {words:?}: {text}"));
             }
             if !knows(world, &owner, words) {
@@ -855,7 +918,7 @@ impl Judge {
                         .any(|l| l.start < at + words.len() && at < l.end)
                 };
                 let whole = |at: usize| {
-                    let part = |c: char| c.is_alphanumeric();
+                    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
                     !text[..at].ends_with(part) && !text[at + words.len()..].starts_with(part)
                 };
                 if text
@@ -897,21 +960,22 @@ impl Judge {
         }
         let real = world.letters[letter].d.real_text();
         let mut copy = world.clone();
-        let read = copy.within(&owner, |project, _| {
+        let blocked = copy.within(&owner, |project, _| {
             let mut d = Document::new("", &real[..]);
             d.state.needs_scan = false;
-            let read = project.clipboard(&real).map(drop);
             // Also what is left of a longer name once that is accepted.
-            let blocked = (0..3).any(|_| {
+            (0..3).any(|_| {
                 let asked = project.proposals(&d);
                 let _ = project.accept(&mut d, &asked);
                 asked.iter().any(|p| p.blocked.is_some())
-            });
-            (blocked, read)
+            })
         });
+        let read = world
+            .clone()
+            .within(&owner, |project, _| project.clipboard(&real).map(drop));
         // Such formatting takes no alias, and somebody new may stand in it.
         let nested = real.contains("_*");
-        if let (false, Err(why)) = read
+        if let (false, Err(why)) = (blocked, read)
             && !nested
             && !matches!(why, Refused::LabelSaysName(_))
         {
@@ -1147,6 +1211,7 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
     };
     let (now, owner) = (world.mentions(letter), world.owner(letter));
     let said_now = world.letters[letter].d.state.text.clone();
+    let same = world.letters[letter].d.real_text() == text;
     for m in before.mentions(letter) {
         let own = (fixed.iter()).any(|f| f.start <= m.real.start && m.real.end <= f.end);
         if matches!(m.is, Is::Left(_)) || own {
@@ -1168,6 +1233,14 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
                 let part = |c: char| c.is_alphanumeric();
                 said_now[..at].ends_with(part) || said_now[at + bare.len()..].starts_with(part)
             });
+            // Also where only this one is.
+            let part = |c: char| c.is_alphanumeric();
+            let end = at + bare.len();
+            let glued = glued
+                || same
+                    && (text[..at].ends_with(part) && !now.iter().any(|n| n.real.end == at)
+                        || text[end..].starts_with(part)
+                            && !now.iter().any(|n| n.real.start == end));
             let bared = bare.chars().count() > 1
                 && (bare.starts_with(char::is_uppercase) || m.words.contains('@'))
                 && !glued

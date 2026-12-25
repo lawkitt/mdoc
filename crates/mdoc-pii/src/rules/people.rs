@@ -24,9 +24,10 @@ fn clean(typed: &str) -> Result<String, Refused> {
     }
 }
 
-/// Whether `label` says a word of one of `known`.
+/// Whether `label` says one of `known`, or a word of a person's name.
 fn says_name(label: &str, known: &[(Rc<Words>, Category)]) -> bool {
-    known.iter().any(|(words, _)| words.say(label))
+    let person = |category: &Category| *category == Category::Person;
+    (known.iter()).any(|(words, category)| words.say(label, person(category)))
 }
 
 impl Project<'_> {
@@ -86,13 +87,13 @@ impl Project<'_> {
     fn label(&self, typed: &str) -> Result<String, Refused> {
         let label = clean(typed)?;
         let nothing = Open::default();
-        match says_name(&label, &self.seen("", &nothing).known_words()) {
+        match says_name(&label, &self.seen("", &nothing).decided()) {
             true => Err(Refused::KnownWord),
             false => Ok(label),
         }
     }
 
-    /// Which name in `d` shows a label that says a word of a known name. A
+    /// Which name in `d` shows a label that says a known name. A
     /// category's own, such as `BANK`, says nobody.
     pub(super) fn label_says(&self, d: &Document) -> Option<Number> {
         let shown: BTreeSet<Number> = (d.state.places.iter())
@@ -103,7 +104,7 @@ impl Project<'_> {
             .filter(|(_, name)| name.label != name.category.token())
             .peekable();
         typed.peek()?;
-        let known = self.seen(&d.id, &Open::of(&d.state)).known_words();
+        let known = self.seen(&d.id, &Open::of(&d.state)).decided();
         (typed.find(|(_, name)| says_name(&name.label, &known))).map(|(number, _)| number)
     }
 
@@ -152,6 +153,15 @@ impl Project<'_> {
     /// Project's.
     pub fn forget(&mut self, number: Number, documents: &mut [Document], replies: &mut [Reply]) {
         let group = self.names.group(number);
+        let mut said: BTreeSet<String> = (group.iter())
+            .filter_map(|number| self.names.get(*number))
+            .flat_map(|name| name.words.iter().map(|held| held.words.clone()))
+            .collect();
+        for state in documents.iter().flat_map(|d| d.states()) {
+            let open = Open::of(state);
+            let held = open.held().filter(|one| group.contains(&one.number));
+            said.extend(held.map(|one| one.words));
+        }
         for d in documents.iter_mut() {
             let mut open = Open::of(&d.state);
             // What it only proposed stays a proposal, also beside her words.
@@ -200,6 +210,15 @@ impl Project<'_> {
             reply.state.names.retain(|name| !hers(name));
         }
         self.names.0.retain(|number, _| !group.contains(number));
+        // Nor does an answer say her in somebody else's words.
+        let said: Vec<Words> = said.iter().map(|words| Words::of(words)).collect();
+        let hers = |held: &Held| {
+            let text = Text::of(&held.words, &[]);
+            said.iter().any(|words| !text.occurrences(words).is_empty())
+        };
+        for name in self.names.0.values_mut() {
+            (name.words).retain(|held| held.from != Source::Copies || !hers(held));
+        }
     }
 }
 
@@ -244,9 +263,12 @@ impl Project<'_> {
                 .or_default()
                 .push(*number);
         }
-        // It is back with its words.
-        for name in to.names.0.values_mut() {
-            (name.words).retain(|held| held.from != Source::Gone(d.id.clone()));
+        // What it brings back needs no name to hold it.
+        for one in open.held() {
+            if let Some(name) = to.names.0.get_mut(&one.number) {
+                let gone = Source::Gone(d.id.clone());
+                (name.words).retain(|held| held.from != gone || held.words != one.words);
+            }
         }
         let meets = meeting(from, to, d, &open, &groups);
         let here: BTreeSet<Number> = open.held().map(|one| one.number).collect();

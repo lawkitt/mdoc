@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-79 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+84 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -603,7 +603,7 @@ A: doc Then BOB HART sat. / A: add Mr Bob Hart / A: all / A: type and 1*Hart / A
 ## a text is looked through as it leaves
 A: doc Ann Lee has AB 123456 C. / A: scan Ann Lee|AB 123456 C=org / A: all / B: doc e](Ann Lee`ab123456-c / B: all / B: refused
 ## a label that says a name known since holds the text back, until there is another
-A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: rename Ann Lee|BOB / A: = BOB_1 sat. / B: doc Bob sat. / B: scan Bob / A: refused / A: hand / B: all / A: refused / A: rename Ann Lee|TENANT / A: = TENANT_1 sat.
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: rename Ann Lee|BOB / A: = BOB_1 sat. / B: doc Bob sat. / B: scan Bob / A: = BOB_1 sat. / B: all / A: refused / A: hand / A: rename Ann Lee|TENANT / A: = TENANT_1 sat.
 ## also one word of it, in the same text, but no category's own label
 A: doc Ann Lee paid GB29. / A: scan Ann Lee|GB29=org / A: all / A: rename Ann Lee|BOB / A: type Bob Hart sat. / A: scan Bob Hart / A: all / A: refused / A: hand / A: rename Ann Lee|TENANT / B: doc Org Person Ltd sat. / B: scan Org Person Ltd=org / B: all / A: = TENANT_1 paid ORG_2. PERSON_3 sat.
 ## a name of title words only is asked about, and found where it stands so
@@ -635,3 +635,19 @@ A: doc Ann Lee met Bob Hart. Eve sat. / A: scan Ann Lee|Bob Hart|Eve / A: all / 
 A: over Bob Hart|him / A: list-merge 1|3 / C: doc Bob Hart saw Ann Lee. / C: all / C: = PERSON_2 saw PERSON_3. / A: unmerge 1 / C: = PERSON_2 saw PERSON_1. / A: list-merge 2|1 / A: forget 1 / A: nowhere Hart / D: doc Then Bob Hart sat. / D: = Then Bob Hart sat.
 ## many names inside each other are soon decided
 A: doc Lee. Lee Ann. Lee Ann Bea. Lee Ann Bea Cat. Lee Ann Bea Cat Dee. Lee Ann Bea Cat Dee Eve. Lee Ann Bea Cat Dee Eve Fay. Lee Ann Bea Cat Dee Eve Fay Gia. Lee Ann Bea Cat Dee Eve Fay Gia Hal. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda Pia. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda Rob. / A: scan Lee|Lee Ann|Lee Ann Bea|Lee Ann Bea Cat|Lee Ann Bea Cat Dee|Lee Ann Bea Cat Dee Eve|Lee Ann Bea Cat Dee Eve Fay|Lee Ann Bea Cat Dee Eve Fay Gia|Lee Ann Bea Cat Dee Eve Fay Gia Hal|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda Pia|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda Rob / A: all / A: = PERSON_1. PERSON_2. PERSON_3. PERSON_4. PERSON_5. PERSON_6. PERSON_7. PERSON_8. PERSON_9. PERSON_10. PERSON_11. PERSON_12. PERSON_13. PERSON_14. PERSON_15. PERSON_16. PERSON_17. PERSON_18.
+## an accent of its own belongs to the letter before it
+A: doc We met André today. René-Marie Noël paid; Éva-Zoë. / A: scan André|René-Marie Noël|Éva-Zoë / A: all / A: = We met PERSON_1 today. PERSON_2 paid; PERSON_3.
+B: doc André sat. / B: refused / B: all / B: = PERSON_1 sat. / C: doc So René-Marie Noël and Éva-Zoë. / C: all / C: = So PERSON_2 and PERSON_3.
+A@2: doc Mr André Noë met Ann. / A: scan Mr André Noë|Ann / A: all / A: fix Mr André Noë|André / A: all / A: = Mr PERSON_4 Noë met PERSON_5.
+## Not a name withdraws words typed over too
+A: doc The Tenant paid Bob. / A: scan Tenant|Bob / A: all / A: over Tenant|Tenant / A: not Tenant / A: = The Tenant paid PERSON_2. / B: doc A Tenant sat. / B: = A Tenant sat.
+A@2: doc The Tenant paid. / A: scan Tenant / A: all / A: over Tenant|She / A: type Tenant sat. / A: keep Tenant / A: leave Tenant / B@2: doc A Tenant sat. / B: = A Tenant sat.
+## Forget takes answers' words that say the person
+C: doc Ann Lee sat. / C: scan Ann Lee / C: all / A: doc Rob Ann Lee agreed. / A: scan Rob Ann Lee / A: all / A: copy / A: fix Rob Ann Lee|Ann Lee / A: forget 1 / A: nowhere Rob Ann / A: reads PERSON_2 agreed. => PERSON_2 agreed.
+## a letter that comes back takes only its own words from the names
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: move 2 / A: forget 1 / A: move 1 / C: doc I saw Ann Lee. / C: refused
+## a label may say a word of a firm's name, but not the name
+A: doc Ann sat. / A: scan Ann / A: all / B: doc Bank of America and Elm Trading Company met Finch and Jan van der Berg. / B: scan Bank of America=org|Elm Trading Company=org|Finch=org|Jan van der Berg / B: all
+A: rename Ann|Head of sales / A: = HEAD_OF_SALES_1 sat. / A: rename Ann|Company lawyer / A: = COMPANY_LAWYER_1 sat. / A: rename Ann|Van driver
+A: no rename Ann|New Bank of America / A: no rename Ann|Finch buyer / A: no rename Ann|Berg / A: no rename Ann|ElmTradingCompany
+C: doc Bob left. / C: scan Bob / A: rename Ann|Bob / A: = BOB_1 sat. / C: all / A: refused

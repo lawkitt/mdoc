@@ -393,25 +393,32 @@ impl Words {
         self.words.iter().all(Word::is_title)
     }
 
-    /// Whether `label` says one of them, or a part of one, or all of them
-    /// run together ("BOBHART"). A label has no accents ("MULLER").
-    pub fn say(&self, label: &str) -> bool {
+    /// Whether `label` says these words, also run together ("BOBHART"), or
+    /// one of a `person`'s name. A label has no accents ("MULLER") and no
+    /// digits.
+    pub fn say(&self, label: &str, person: bool) -> bool {
         let bare = |word: &str| -> String {
             let word = latin(word);
             word.chars().filter(char::is_ascii_alphabetic).collect()
         };
         let label = label.to_lowercase();
+        let label: Vec<&str> = label.split('_').collect();
         let all: String = self.words.iter().map(|word| bare(&word.lower)).collect();
-        let run = |said: &str| all.len() > 1 && said == all;
-        run(&label.replace('_', ""))
-            || label.split('_').any(|part| {
-                run(part)
-                    || self.words.iter().any(|word| {
-                        let mut parts = word.lower.split(HYPHENS);
-                        bare(&word.lower) == part
-                            || part.len() > 1 && parts.any(|p| bare(p) == part)
-                    })
+        let digits = (self.words.iter()).any(|word| word.lower.contains(char::is_numeric));
+        let whole = |from: usize| {
+            let mut run = String::new();
+            label[from..].iter().any(|part| {
+                run += part;
+                run == all
             })
+        };
+        let alone = |word: &&Word| word.capital && !word.is_title();
+        let mut single = (self.words.iter().filter(alone)).flat_map(|word| {
+            let parts = word.lower.split(HYPHENS).map(bare);
+            parts.chain([bare(&word.lower)])
+        });
+        all.len() > 1 && !digits && (0..label.len()).any(whole)
+            || person && single.any(|word| word.len() > 2 && label.contains(&word.as_str()))
     }
 
     /// The same words, in any case form or in capitals; a Russian name with
@@ -1044,9 +1051,17 @@ pub(super) fn whole(source: &str, range: Range<usize>, cuts: &[usize]) -> Range<
     start += source[start..end]
         .find(|c| word(c) || "*_[+".contains(c))
         .unwrap_or(0);
-    end = start
-        + source[start..end]
-            .trim_end_matches(|c| !word(c) && !"*_.)]".contains(c))
-            .len();
-    start..end
+    // An accent of its own belongs to the letter before it.
+    loop {
+        let text = &source[start..end];
+        let letter = text.trim_end_matches(is_combining_mark);
+        if letter.ends_with(word) {
+            return start..end;
+        }
+        let kept = letter.trim_end_matches(|c| !word(c) && !"*_.)]".contains(c));
+        end = start + kept.len();
+        if kept.len() == letter.len() {
+            return start..end;
+        }
+    }
 }

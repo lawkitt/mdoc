@@ -162,6 +162,15 @@ impl<'a> Seen<'a> {
 
     /// All that anybody is called in the Project, or that was found.
     fn wordings(&self) -> Vec<(Rc<Words>, Category)> {
+        self.each_once(true)
+    }
+
+    /// The same without what is still to decide.
+    pub fn decided(&self) -> Vec<(Rc<Words>, Category)> {
+        self.each_once(false)
+    }
+
+    fn each_once(&self, found: bool) -> Vec<(Rc<Words>, Category)> {
         let finds = (self.open.finds.iter()).map(|find| {
             (
                 Rc::new(Words::of(&self.open.text[find.range.clone()])),
@@ -178,18 +187,12 @@ impl<'a> Seen<'a> {
             .filter_map(|(n, words)| Some((words.clone(), self.names.category(n)?)));
         let mut all: Vec<(Rc<Words>, Category)> = Vec::new();
         let mut at: HashSet<(String, Category)> = HashSet::new();
-        for (words, category) in named.chain(finds).chain(others) {
+        for (words, category) in named.chain(finds.chain(others).filter(|_| found)) {
             if !words.is_empty() && at.insert((words.written.clone(), category)) {
                 all.push((words, category));
             }
         }
         all
-    }
-
-    /// The words that may not leave this document undecided, each with its
-    /// category.
-    pub fn known_words(&self) -> Vec<(Rc<Words>, Category)> {
-        with_alone(self.wordings())
     }
 
     /// What was decided here, and where.

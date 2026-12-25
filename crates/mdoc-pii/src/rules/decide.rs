@@ -8,6 +8,15 @@ use super::{
 };
 use crate::Category;
 use std::{collections::HashMap, ops::Range};
+use unicode_normalization::char::is_combining_mark;
+
+/// Words that the user says are not what a document has them for.
+enum Rejected {
+    /// Not this name's.
+    Of(Number, String),
+    /// Nobody's.
+    NoName(Words),
+}
 
 impl Open {
     /// Each name in it with its words: of its places, and those that were
@@ -24,11 +33,13 @@ impl Open {
     }
 
     /// What stood at the places of `was` and does so no more stays known, but
-    /// for `rejected`: names, and the words that the user says are not theirs.
-    fn keep(&mut self, was: &Self, rejected: &[(Number, String)], names: &Names) {
+    /// for the words that the user `rejected`.
+    fn keep(&mut self, was: &Self, rejected: &[Rejected], names: &Names) {
         let no = |number: Number, words: &str| {
-            let mut rejected = rejected.iter();
-            rejected.any(|(n, w)| w == words && names.root(*n) == names.root(number))
+            rejected.iter().any(|one| match one {
+                Rejected::Of(n, w) => w == words && names.root(*n) == names.root(number),
+                Rejected::NoName(w) => w.same(&Words::of(words)),
+            })
         };
         self.once.retain(|once| !no(once.number, &once.words));
         let now: HashMap<PlaceId, &str> = (self.marks.iter())
@@ -63,16 +74,11 @@ impl Project<'_> {
         Seen::of(self.names, self.documents, id, open)
     }
 
-    /// One commit in a document. `change` returns the names and the words that
-    /// the user says are not theirs.
+    /// One commit in a document. `change` returns what the user rejects.
     fn commit(
         &mut self,
         d: &mut Document,
-        change: impl FnOnce(
-            &mut Self,
-            &mut Document,
-            &mut Open,
-        ) -> Result<Vec<(Number, String)>, Refused>,
+        change: impl FnOnce(&mut Self, &mut Document, &mut Open) -> Result<Vec<Rejected>, Refused>,
     ) -> Result<(), Refused> {
         let was = Open::of(&d.state);
         let mut open = was.clone();
@@ -216,7 +222,7 @@ impl Project<'_> {
     }
 
     /// Words left as they are: proposals, or replaced places. What the user
-    /// says is no name was none, and is known nowhere because of this place.
+    /// says is no name was none, and is known nowhere because of this document.
     pub fn leave(
         &mut self,
         d: &mut Document,
@@ -234,11 +240,9 @@ impl Project<'_> {
             let text = Text::of(&open.text, &cuts);
             let mut rejected = Vec::new();
             for at in ranges {
-                let is_it = |mark: &mut Mark| mark.range == at;
-                let went: Vec<Mark> = open.marks.extract_if(.., is_it).collect();
+                open.marks.retain(|mark| mark.range != at);
                 if how == Left::NotAName {
-                    let words = |mark: Mark| Some((mark.name()?, open.text[mark.range].to_owned()));
-                    rejected.extend(went.into_iter().filter_map(words));
+                    rejected.push(Rejected::NoName(Words::of(&open.text[at.clone()])));
                 }
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
                 let runs = text.runs(&at, &over);
@@ -278,7 +282,8 @@ impl Project<'_> {
             else {
                 return Err(Refused::Missing);
             };
-            let was = vec![(number, open.text[mark.range.clone()].to_owned())];
+            let was = open.text[mark.range.clone()].to_owned();
+            let was = vec![Rejected::Of(number, was)];
             open.finds
                 .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
             meet(open, project.names, &mut range);
@@ -342,39 +347,43 @@ impl Project<'_> {
             .map(|place| place.range.clone())
             .collect();
         let mut made: HashMap<String, Number> = HashMap::new();
-        for (nth, mut place) in places.into_iter().enumerate() {
+        let mut places = places.into_iter();
+        let first: Vec<Mark> = places.next().into_iter().collect();
+        // The others are read together, beside the corrected one.
+        for (corrected, places) in [(true, first), (false, places.collect())] {
             let whose = {
                 let mut seen = self.seen(&d.id, open);
                 seen.full = full.clone();
                 seen.text.corrected.extend(cut.iter().cloned());
-                let words = Words::of(&open.text[place.range.clone()]);
-                let stays = nth == 0 && seen.fits_everywhere(number, &words);
                 let asked = Asked::of(&seen, spans.clone());
-                let at = asked
-                    .spans
-                    .iter()
-                    .position(|find| find.range == place.range);
-                let whose = at.map(|at| asked.whose(at, place.corrected()));
-                whose.ok_or(Refused::Missing)?.map_err(|key| (key, stays))
+                let whose = |place: &Mark| {
+                    let words = Words::of(&open.text[place.range.clone()]);
+                    let stays = corrected && seen.fits_everywhere(number, &words);
+                    let mut spans = asked.spans.iter();
+                    let at = spans.position(|find| find.range == place.range);
+                    let whose = asked.whose(at.ok_or(Refused::Missing)?, place.corrected());
+                    Ok(whose.map_err(|key| (key, stays)))
+                };
+                places.iter().map(whose).collect::<Result<Vec<_>, _>>()?
             };
-            let one = match whose {
-                Ok(one) => one,
-                Err((key, stays)) => match made.get(&key) {
-                    Some(one) if !stays => *one,
-                    _ => {
-                        let one = match stays {
-                            true => number,
-                            false => self.new_name(category, None)?,
-                        };
-                        made.insert(key, one);
-                        one
-                    }
-                },
-            };
-            if let What::Name { number, .. } = &mut place.what {
-                *number = one;
+            for (mut place, whose) in places.into_iter().zip(whose) {
+                let one = match whose {
+                    Ok(one) => one,
+                    Err((key, true)) => *made.entry(key).or_insert(number),
+                    Err((key, false)) => match made.get(&key) {
+                        Some(one) => *one,
+                        None => {
+                            let one = self.new_name(category, None)?;
+                            made.insert(key, one);
+                            one
+                        }
+                    },
+                };
+                if let What::Name { number, .. } = &mut place.what {
+                    *number = one;
+                }
+                open.marks.push(place);
             }
-            open.marks.push(place);
             open.sort();
         }
         Ok(())
@@ -636,7 +645,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         })
     };
     let text = &open.text;
-    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || is_combining_mark(c));
     open.marks = (open.marks.iter())
         .filter(|mark| !cuts(&mark.range))
         .filter_map(|mark| Some((mark, moved(&mark.range)?)))

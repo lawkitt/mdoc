@@ -603,10 +603,11 @@ impl World {
         {
             held.found.clear();
         }
-        // What waits no more isn't Undo's to lose. A scan says anew what it
+        // What waits no more isn't Undo's to lose, as a word of a person's name
+        // that is a firm's now. A scan says anew what it
         // finds in what is typed.
         while let Some(words) = Some(())
-            .filter(|()| decides)
+            .filter(|()| decides || verb == "org")
             .and_then(|()| self.bare(letter))
         {
             let held = self.letters.get_mut(letter).expect("it is there");
