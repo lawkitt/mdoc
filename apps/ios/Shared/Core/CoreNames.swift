@@ -47,8 +47,8 @@ final class CoreNames: ProjectNames {
         try act { try vault.mergeName(projectId: project, name: name, into: into) }
     }
 
-    func unmerge(_ name: String) throws {
-        try act { try vault.unmergeName(projectId: project, name: name) }
+    func separate(_ name: String) throws {
+        try act { try vault.separateName(projectId: project, name: name) }
     }
 
     func forget(_ name: String, seen: [String]) throws {

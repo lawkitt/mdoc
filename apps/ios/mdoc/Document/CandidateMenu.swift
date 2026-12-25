@@ -110,7 +110,7 @@ enum CandidateMenu {
         case .replaceInstead: (String(localized: "Replace instead"), "eye.slash")
         case .next: (String(localized: "Next"), "arrow.right")
         case .sameAs: (String(localized: "Same as…"), "link")
-        case .separate: (String(localized: "Unmerge"), "arrow.triangle.branch")
+        case .separate: (String(localized: "Separate"), "arrow.triangle.branch")
         case .changeCategory: (String(localized: "Change category"), "tag")
         case .fixWords: (String(localized: "Adjust Words"), "character.cursor.ibeam")
         case .notAName: (String(localized: "Not a name"), "tag.slash")

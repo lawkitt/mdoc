@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A Project page's names list (#1599): one row per group of names. A row
 /// shows Unused when no document refers to it (Decision 34), its merged
-/// names with Unmerge (Decision 48), the names apart from it that hold one
+/// names with Separate (Decision 48), the names apart from it that hold one
 /// of its wordings with Merge (Decisions 25 and 75), Rename, and Forget,
 /// which asks first (Decision 39). The names are the Vault's table's (#1642).
 struct ProjectNamesList: View {
@@ -76,8 +76,8 @@ final class NamesListModel {
         switch action {
         case .merge(let other):
             act(on: row.id) { try $0.merge(row.name.id, into: other.id) }
-        case .unmerge(let member):
-            act(on: row.id) { try $0.unmerge(member.id) }
+        case .separate(let member):
+            act(on: row.id) { try $0.separate(member.id) }
         case .changeCategory(let category):
             act(on: row.id) { try $0.setCategory(row.name.id, to: category) }
         }
@@ -163,12 +163,12 @@ struct NamesListDialogs: ViewModifier {
 }
 
 /// One group of a Project's names: the alias it shows as and its wordings,
-/// Unused, each merged name with Unmerge, each duplicate with Merge, and
+/// Unused, each merged name with Separate, each duplicate with Merge, and
 /// the last refusal.
 struct ProjectNameRowView: View {
     enum Action {
         case merge(NameView)
-        case unmerge(NameView)
+        case separate(NameView)
         case changeCategory(Category)
     }
 
@@ -194,8 +194,8 @@ struct ProjectNameRowView: View {
             ForEach(row.members) { member in
                 line(
                     String(localized: "Merged: \(member.alias) · \(member.wordings.first ?? "")"),
-                    button: "Unmerge", id: "project-name-unmerge"
-                ) { act(.unmerge(member)) }
+                    button: "Separate", id: "project-name-separate"
+                ) { act(.separate(member)) }
             }
             ForEach(row.duplicates, id: \.other.id) { duplicate in
                 line(sameNameAs(duplicate.other), button: "Merge", id: "project-name-merge") {

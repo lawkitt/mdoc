@@ -2,7 +2,7 @@
 //! menu they open and Ask's Unfiled card with no Project, one and a shared
 //! one, a move into a Project with its toast,
 //! the Project page's three segments and its ⋯ menu,
-//! its names list with an unused name, a duplicate, Unmerge, the alias
+//! its names list with an unused name, a duplicate, Separate, the alias
 //! refusal and Forget's question,
 //! the Project page with its rename, categories and lists, the Keychain
 //! explainer, and the delete question.

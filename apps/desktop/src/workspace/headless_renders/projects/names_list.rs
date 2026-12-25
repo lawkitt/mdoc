@@ -1,6 +1,6 @@
 //! The Project page's names list: an unused name, a duplicate pair in two
 //! categories with Merge, Merge asking for one category, a merged name with
-//! Unmerge, the alias refusal under a row, and Forget's question.
+//! Separate, the alias refusal under a row, and Forget's question.
 //! The scenes forget the names they add, so the Project's list shows as it
 //! did.
 use crate::names::Names;
@@ -36,7 +36,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
     // Decision 48: Merge asks for one category first.
     d.change(|w, _, cx| w.merge_project_name(id, &twin, &org, cx))?;
     d.capture_with("project-names-merge-category", page())?;
-    // #607: once merged, the name shows under ORG_1 with Unmerge.
+    // #607: once merged, the name shows under ORG_1 with Separate.
     d.change(|w, _, cx| {
         w.recategorize_project_name(id, &twin, Category::Organization, cx);
         w.merge_project_name(id, &twin, &org, cx);
@@ -61,7 +61,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
     d.key("escape")?;
 
     d.change(|w, _, cx| {
-        w.unmerge_project_name(id, &twin, cx);
+        w.separate_project_name(id, &twin, cx);
         w.forget_project_name(id, &twin, cx);
         w.forget_project_name(id, &harbor, cx);
     })?;

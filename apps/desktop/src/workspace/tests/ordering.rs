@@ -580,7 +580,7 @@ const CORE_METHODS: &[&str] = &[
     "rename_name",
     "set_name_category",
     "merge_name",
-    "unmerge_name",
+    "separate_name",
     "forget_name",
 ];
 

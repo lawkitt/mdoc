@@ -66,7 +66,7 @@ protocol ProjectNames: AnyObject {
     /// The name and every name whose links pass through it (Decision 47).
     func setCategory(_ name: String, to category: Category) throws
     func merge(_ name: String, into: String) throws
-    func unmerge(_ name: String) throws
+    func separate(_ name: String) throws
     /// Erases the wordings of the name and of each name whose links pass
     /// through it (Decision 16): `seen`, their ids as the list showed them
     /// when Forget was asked. Another window's change to the group since
@@ -78,7 +78,7 @@ protocol ProjectNames: AnyObject {
 struct NameRow: Identifiable, Hashable, Sendable {
     /// The name the group shows as; the row's actions pass it.
     var name: NameView
-    /// The names linked into it, each with its Unmerge (Decision 48).
+    /// The names linked into it, each with its Separate (Decision 48).
     var members: [NameView]
     /// No document of the Project refers to a name of the group.
     var unused: Bool
@@ -173,6 +173,6 @@ final class NoNames: ProjectNames {
     func rename(_ name: String, to label: String) throws { throw unread }
     func setCategory(_ name: String, to category: Category) throws { throw unread }
     func merge(_ name: String, into: String) throws { throw unread }
-    func unmerge(_ name: String) throws { throw unread }
+    func separate(_ name: String) throws { throw unread }
     func forget(_ name: String, seen: [String]) throws { throw unread }
 }

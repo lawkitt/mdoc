@@ -181,7 +181,7 @@ protocol DocumentSession: AnyObject, Sendable {
     /// the document is left for another, or mdoc leaves the foreground.
     func saveChanges() throws
     /// The open document follows its Project's names as stored now: a
-    /// rename, merge, Unmerge or Forget made since, here or through another
+    /// rename, merge, Separate or Forget made since, here or through another
     /// handle such as the Restore extension, shows in its text as one edit
     /// outside Undo; its edits, Undo and what it leaves off stay (#1696).
     /// Nil when the names didn't change.

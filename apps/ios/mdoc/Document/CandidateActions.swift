@@ -16,7 +16,7 @@ enum CandidateAction: Hashable {
     /// Same as…: a submenu of identities, or the searchable picker past
     /// eight (`DocumentViewModel.sameAsListLimit`).
     case sameAs
-    /// Unmerge: its own name leaves the one it was combined into.
+    /// Separate: its own name leaves the one it was combined into.
     case separate
     /// Change category: a submenu of the other categories.
     case changeCategory
@@ -69,7 +69,7 @@ extension DocumentViewModel {
 
     /// The long press's actions on a name, in menu order: its decisions
     /// (with Just this one while proposed), Same as… when there is another
-    /// identity and the name is not kept, Unmerge on one that was combined
+    /// identity and the name is not kept, Separate on one that was combined
     /// into another, Change category, then Fix the
     /// words (ADR 0114), and last Not a name (ADR 0122). A replaced name's
     /// original wording is the menu's header (`CandidateMenu`); a forgotten

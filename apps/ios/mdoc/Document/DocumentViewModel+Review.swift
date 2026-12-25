@@ -346,7 +346,7 @@ extension DocumentViewModel {
 
     /// The core's link of all of `identities`, in one step. Undo is offered
     /// where it takes all of it back: a name that has a number is combined,
-    /// which Unmerge takes back. The drag-merge hint is learned.
+    /// which Separate takes back. The drag-merge hint is learned.
     func link(_ identities: [Identity], into target: Identity, toast text: () -> String) {
         guard !identities.isEmpty, !reviewWaitsForJob() else { return }
         let reviewed = reviewedCandidate
@@ -361,7 +361,7 @@ extension DocumentViewModel {
             ? ToastMessage(text: text()) : undoToast(text(), since: before)
     }
 
-    /// Unmerge: this mention's own name, which was combined into the one it
+    /// Separate: this mention's own name, which was combined into the one it
     /// shows, is itself again wherever it stands.
     func separate() {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }

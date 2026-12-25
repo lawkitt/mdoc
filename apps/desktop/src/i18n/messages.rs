@@ -8865,16 +8865,16 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "कोई नाम मेल नहीं खाता।",
             "일치하는 이름이 없습니다.",
         ],
-        "Unmerge" => &[
+        "Separate" => &[
             "Разделить",
             "Separar",
-            "Desfazer mesclagem",
-            "Dissocier",
-            "Zusammenführung aufheben",
-            "取消合并",
-            "統合を解除",
+            "Separar",
+            "Séparer",
+            "Trennen",
+            "分开",
+            "分ける",
             "अलग करें",
-            "병합 해제",
+            "분리",
         ],
         "An alias starts with a letter and holds only letters, digits, - and _." => &[
             "Псевдоним начинается с буквы и содержит только буквы, цифры, - и _.",

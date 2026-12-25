@@ -399,8 +399,8 @@ impl Vault {
         self.0.merge_name(project_id, name, into)
     }
 
-    pub fn unmerge_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
-        self.0.unmerge_name(project_id, name)
+    pub fn separate_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
+        self.0.separate_name(project_id, name)
     }
 
     /// The words of the name, and of all it is one with, go for good. `seen`:

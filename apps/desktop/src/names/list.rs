@@ -12,7 +12,7 @@ use std::{
 pub(crate) struct Row {
     /// The name the group shows as; the row's actions pass it.
     pub(crate) name: NameView,
-    /// The names linked into it, each with its Unmerge (Decision 48).
+    /// The names linked into it, each with its Separate (Decision 48).
     pub(crate) members: Vec<NameView>,
     /// No document of the owner refers to any name of the group.
     pub(crate) unused: bool,

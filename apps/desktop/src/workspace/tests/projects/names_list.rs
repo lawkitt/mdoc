@@ -106,7 +106,7 @@ fn forget_asks_first_and_takes_the_names_merged_into_it(cx: &mut TestAppContext)
     add_duplicate(&tabs, cx, &id, "PERSON_2", Category::Person, "Anna Petrova");
     open_names(&tabs, cx, &id);
     click(cx, "project-merge-PERSON_2-PERSON_1".into());
-    assert!(shown(cx, "project-unmerge-PERSON_2".into()));
+    assert!(shown(cx, "project-separate-PERSON_2".into()));
 
     // Decision 39: it asks, and Cancel keeps both.
     click(cx, "project-forget-PERSON_1".into());

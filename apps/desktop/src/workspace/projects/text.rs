@@ -344,14 +344,14 @@ pub(crate) fn same_name_as(alias: &str, category: Option<&str>) -> String {
     }
 }
 pub(crate) const MERGE: &str = "Merge";
-/// A name linked into the row's, with its Unmerge.
+/// A name linked into the row's, with its Separate.
 pub(crate) fn merged_name(alias: &str, wording: &str) -> String {
     phrase(
         "Merged: {alias} · {wording}",
         &[("alias", &alias), ("wording", &wording)],
     )
 }
-pub(crate) const UNMERGE: &str = "Unmerge";
+pub(crate) const SEPARATE: &str = "Separate";
 pub(crate) const RENAME_NAME: &str = "Rename";
 pub(crate) const NEW_ALIAS: &str = "New alias";
 pub(crate) const SAVE_ALIAS: &str = "Save";

@@ -1,7 +1,7 @@
 //! The Project page's names list: one row per group of names, from the
 //! Project's names table in the Vault (`project_names`). A row shows
 //! Unused when no document refers to it (Decision 34), its linked names
-//! with Unmerge, the names apart from it that hold one of its wordings with
+//! with Separate, the names apart from it that hold one of its wordings with
 //! Merge (Decisions 25 and 75), Rename, refused for an alias another name
 //! holds or held (Decision 27), and Forget, which asks first (Decision 39).
 
@@ -418,14 +418,16 @@ impl Workspace {
         for member in &row.members {
             let wording = member.wordings.first().map_or("", |(_, w)| w);
             let (project, id) = (project.to_string(), member.id.clone());
-            let unmerge = self
+            let separate = self
                 .page_control(
-                    SharedString::from(format!("project-unmerge-{}", member.alias)),
-                    crate::i18n::t(text::UNMERGE),
+                    SharedString::from(format!("project-separate-{}", member.alias)),
+                    crate::i18n::t(text::SEPARATE),
                     cx,
                 )
                 .on_click(
-                    cx.listener(move |this, _, _, cx| this.unmerge_project_name(&project, &id, cx)),
+                    cx.listener(move |this, _, _, cx| {
+                        this.separate_project_name(&project, &id, cx)
+                    }),
                 );
             body = body.child(
                 div()
@@ -441,7 +443,7 @@ impl Workspace {
                             .text_color(p.header_muted)
                             .child(text::merged_name(&member.alias, wording)),
                     )
-                    .child(unmerge),
+                    .child(separate),
             );
         }
         for duplicate in &row.duplicates {
@@ -652,8 +654,8 @@ impl Workspace {
         );
     }
 
-    /// A linked name's Unmerge: it shows apart again.
-    pub(in crate::workspace) fn unmerge_project_name(
+    /// A linked name's Separate: it shows apart again.
+    pub(in crate::workspace) fn separate_project_name(
         &mut self,
         project: &str,
         id: &str,

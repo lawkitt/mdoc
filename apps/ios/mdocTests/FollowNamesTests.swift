@@ -3,7 +3,7 @@ import XCTest
 @testable import mdoc
 
 /// An open document follows its Project's names (#1696): a rename, merge,
-/// Unmerge or Forget made since, here or through another handle of the
+/// Separate or Forget made since, here or through another handle of the
 /// Vault, shows in its text, with Undo and its edits as they were.
 @MainActor
 final class FollowNamesTests: XCTestCase {

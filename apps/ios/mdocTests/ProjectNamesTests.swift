@@ -80,7 +80,7 @@ final class ProjectNamesTests: XCTestCase {
         let list = NamesListModel(library: table.app.library, projectID: table.project)
         let (bob, dee) = try (table.id("PERSON_2"), table.id("PERSON_3"))
         list.forgetting = try XCTUnwrap(try list.read().get().first { $0.id == bob })
-        try table.elsewhere().unmerge(dee)
+        try table.elsewhere().separate(dee)
         list.forget()
         XCTAssertTrue(list.changedMeanwhile, "said on the page")
         XCTAssertTrue(list.refusals.isEmpty)

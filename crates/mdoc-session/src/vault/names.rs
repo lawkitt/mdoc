@@ -165,7 +165,7 @@ impl Vault {
         }
     }
 
-    pub fn unmerge_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
+    pub fn separate_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
         let name = listed(&name)?;
         self.act(project_id, |project| project.separate(name))
     }
