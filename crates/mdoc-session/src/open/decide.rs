@@ -183,8 +183,7 @@ impl OpenDocument {
             true => Left::NotAName(chosen.first.category),
             false => Left::Keep(chosen.first.category),
         };
-        let all = choice.reach == Reach::All;
-        self.act(vault, |p, d| p.leave(d, &chosen.ranges(&d.state), how, all))
+        self.act(vault, |p, d| p.leave(d, &chosen.ranges(&d.state), how))
     }
 
     /// New alias: somebody of their own, called `label` where one is given.
@@ -306,7 +305,7 @@ impl OpenDocument {
                     let range = d.state.of_real(&real);
                     p.correct_proposal(d, &asked.ok_or(Refused::Missing)?, range)?;
                     let words = shown(&d.state, &real);
-                    p.leave(d, &[words], Left::Keep(category), false)
+                    p.leave(d, &[words], Left::Keep(category))
                 }
             }
         })

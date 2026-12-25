@@ -274,14 +274,12 @@ impl Project<'_> {
     }
 
     /// Words left as they are: proposals, or replaced places. What the user
-    /// says is no name was none, and is known nowhere because of this
-    /// document; `everywhere`: nor is it one where the document has it again.
+    /// says is no name was none, and is known nowhere because of this document.
     pub fn leave(
         &mut self,
         d: &mut Document,
         ranges: &[Range<usize>],
         how: Left,
-        everywhere: bool,
     ) -> Result<(), Refused> {
         self.commit(d, |_, d, open| {
             let ranges: Vec<Range<usize>> = (ranges
@@ -298,11 +296,7 @@ impl Project<'_> {
                     || open.finds.iter().any(|f| f.corrected && f.range == at);
                 open.marks.retain(|mark| mark.range != at);
                 if matches!(how, Left::NotAName(_)) {
-                    let words = &open.text[at.clone()];
-                    rejected.push(Rejected::NoName(Words::of(words)));
-                    if everywhere {
-                        open.no_names.insert(words.to_owned());
-                    }
+                    rejected.push(Rejected::NoName(Words::of(&open.text[at.clone()])));
                 }
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
                 let runs = text.runs(&at, &over);

@@ -461,7 +461,11 @@ impl OpenDocument {
             self.current(vault)?;
             let home = self.home.as_ref().ok_or(Why::NotStored)?;
             let once = |p: &mut rules::Project<'_>, d: &mut rules::Document| match action.take() {
-                Some(action) => action(p, d),
+                Some(action) => {
+                    let answer = action(p, d)?;
+                    self.document.uncovered(p, d);
+                    Ok(answer)
+                }
                 None => Err(Refused::Missing),
             };
             let known = Some(&self.known);
@@ -489,6 +493,7 @@ impl OpenDocument {
         let (mut known, mut document) =
             (self.known.clone(), rules::Document::clone(&self.document));
         let answer = action(&mut known.project(), &mut document)?;
+        (self.document).uncovered(&known.project(), &mut document);
         if known.names() != self.known.names() {
             return Err(Why::NotStored);
         }
@@ -620,17 +625,28 @@ impl OpenDocument {
             return Ok(());
         };
         // No save in the background writes it between the two.
-        let written = home.written();
+        let mut written = home.written();
         let (record, known) = vault.open_document(&home.id)?;
         let moved = record.project != home.project;
-        if !moved && record.content_revision == written.revision {
+        let unsaved = written.change < self.change;
+        let forgot = unsaved && record.written_revision <= written.revision;
+        if !moved && (record.content_revision == written.revision || forgot) {
+            if record.content_revision != written.revision {
+                // Only Forgets were stored since. What it asked about because
+                // of those people stays asked about, which no Undo knows.
+                let project = self.known.project();
+                (self.document).decide(&project, |project, d| project.found(d, &[]));
+                written.revision = record.content_revision;
+                self.past = undo::Past::default();
+                self.afresh = true;
+            }
             let stored = record.open().state;
             let gone = self.past.forget(&stored, known.names());
             self.afresh |= self.forget_gone(&stored, known.names()) || gone;
             self.learn(known);
             return Ok(());
         }
-        if written.change < self.change {
+        if unsaved {
             return Err(match moved {
                 true => VaultError::Moved,
                 false => VaultError::Changed,

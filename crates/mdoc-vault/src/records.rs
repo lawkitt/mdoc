@@ -102,6 +102,10 @@ pub struct Document {
     /// title and checks never move it.
     #[serde(default)]
     pub content_revision: u64,
+    /// The one that last did so other than by a Forget, which a writer that
+    /// read this one can take over.
+    #[serde(default)]
+    pub written_revision: u64,
     pub markdown: String,
     /// Imported with no text yet: the app converts its Source Original when
     /// it opens. Set only by [`crate::Vault::import_document`] with empty

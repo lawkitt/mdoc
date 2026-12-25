@@ -706,8 +706,8 @@ B@0: doc Elm *Row LLP*1 sat. / B: scan Elm=org / B: all / B: no fix Elm|Elm *Row
 ## what a correction leaves of other corrected words is asked about
 A@0: doc *Maya* Hart Maya signed. Петрову too. / A: scan *Maya* Hart#0 / A: fix *Maya* Hart|Hart Maya signed / A: scan Петрову
 A: fix Петрову|signed. Петрову / A: asks Maya|Hart Maya|signed. Петрову
-## Not a name goes with its Undo, and with a Forget
-A: doc Maya Hart sat. / A: scan Maya Hart / A: not Maya Hart / A: undo / A: asks Maya Hart
+## an accent of its own before a comma stays with its name
+A: doc See André, Boris. / A: mark André, Boris / A: fix André, Boris|André, / A: asks André / A: all / A: = See PERSON_1, Boris.
 ## words that were fixed and then left are not asked about again
 A: doc Maya Hart Ltd paid. / A: scan Maya Hart Ltd / A: fix Maya Hart Ltd|Maya Hart / A: keep-one Maya Hart / A: scan Maya Hart Ltd / A: asks Ltd / A: not Ltd / A: scan Maya Hart Ltd / A: asks
 B: doc Maya Hart Ltd paid. / B: scan Maya Hart Ltd / B: fix Maya Hart Ltd|Maya Hart / B: not-one Maya Hart / B: scan Maya Hart Ltd / B: asks Ltd

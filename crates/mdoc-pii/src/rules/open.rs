@@ -5,7 +5,7 @@ use super::{
     records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State},
 };
 use crate::Category;
-use std::{collections::BTreeSet, ops::Range};
+use std::ops::Range;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Open {
@@ -15,7 +15,6 @@ pub(super) struct Open {
     pub finds: Vec<Span>,
     pub once: Vec<Once>,
     pub needs_scan: bool,
-    pub no_names: BTreeSet<String>,
     pub roles: Vec<String>,
 }
 
@@ -111,7 +110,6 @@ impl Open {
         let mut open = Self {
             once: state.once.clone(),
             needs_scan: state.needs_scan,
-            no_names: state.no_names.clone(),
             roles: state.roles.clone(),
             ..Self::default()
         };
@@ -169,7 +167,6 @@ impl Open {
         let mut state = State {
             once: self.once.clone(),
             needs_scan: self.needs_scan,
-            no_names: self.no_names.clone(),
             roles: self.roles.clone(),
             ..State::default()
         };
@@ -230,23 +227,6 @@ impl Open {
                 corrected: find.corrected,
             })
             .collect();
-        // Said to be a name again since, or asked about.
-        if !state.no_names.is_empty() {
-            let no_name = |mark: &&Mark| {
-                matches!(
-                    mark.what,
-                    What::Left {
-                        how: Left::NotAName(_),
-                        ..
-                    }
-                )
-            };
-            let marks = self.marks.iter().filter(|mark| !no_name(mark));
-            for range in (marks.map(|mark| &mark.range)).chain(self.finds.iter().map(|f| &f.range))
-            {
-                state.no_names.remove(&self.text[range.clone()]);
-            }
-        }
         state
     }
 

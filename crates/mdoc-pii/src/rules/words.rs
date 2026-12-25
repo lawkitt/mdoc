@@ -1093,7 +1093,8 @@ pub(super) fn whole(source: &str, range: Range<usize>, cuts: &[usize]) -> Range<
         if letter.ends_with(word) {
             return start..end;
         }
-        let kept = letter.trim_end_matches(|c| !word(c) && !"*_.)]".contains(c));
+        let mark = |c: char| !word(c) && !is_combining_mark(c) && !"*_.)]".contains(c);
+        let kept = letter.trim_end_matches(mark);
         end = start + kept.len();
         if kept.len() == letter.len() {
             return start..end;

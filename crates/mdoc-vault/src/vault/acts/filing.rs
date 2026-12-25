@@ -46,6 +46,7 @@ impl Vault {
         for (stored, document) in stored.iter().zip(&documents) {
             if *document != stored.open() {
                 let mut record = self.closed(stored, document, &mut known)?;
+                record.written_revision = stored.written_revision;
                 entries.push(self.document_entry(&mut record)?);
             }
         }

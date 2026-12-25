@@ -326,7 +326,7 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
         .collect();
     if !ranges.is_empty() {
         project
-            .leave(&mut d, &ranges, Left::NotAName(Category::Other), false)
+            .leave(&mut d, &ranges, Left::NotAName(Category::Other))
             .ok()?;
     }
     if project.let_out(&mut d, Way::CopyForAi, None).is_err() {

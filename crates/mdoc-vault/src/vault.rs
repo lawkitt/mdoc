@@ -1396,6 +1396,7 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         updated: now,
         revision: 1,
         content_revision: 1,
+        written_revision: 1,
         markdown: new.markdown,
         unconverted,
         scanned: false,

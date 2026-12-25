@@ -239,10 +239,9 @@ impl Record for Document {
         let content = self.markdown != stored.markdown
             || self.review != stored.review
             || self.places != stored.places;
-        self.content_revision = if content {
-            revision
-        } else {
-            stored.content_revision
+        (self.content_revision, self.written_revision) = match content {
+            true => (revision, revision),
+            false => (stored.content_revision, stored.written_revision),
         };
         self.updated = now;
         self.version.clone_from(&stored.version);

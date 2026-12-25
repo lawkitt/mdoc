@@ -70,9 +70,7 @@ struct Letter {
     /// What the user wrote, with no alias in it, now and at each state that
     /// the editor left.
     wrote: String,
-    /// What the user said to be no name anywhere in it.
-    none: HashSet<String>,
-    then: HashMap<u64, (String, HashSet<String>)>,
+    then: HashMap<u64, String>,
     /// A save that ended, and nobody told the document yet.
     late: Option<Acted<()>>,
     /// What the user saw when they last did something.
@@ -121,7 +119,6 @@ impl Letter {
         Self {
             id: id.into(),
             wrote: words(open.state(), open.text().len()),
-            none: open.state().no_names.iter().cloned().collect(),
             then: HashMap::new(),
             open,
             editor,
@@ -134,8 +131,7 @@ impl Letter {
 
     /// Before the editor may leave the state it is in.
     fn leave(&mut self) {
-        let now = (self.wrote.clone(), self.none.clone());
-        self.then.insert(self.editor.at, now);
+        self.then.insert(self.editor.at, self.wrote.clone());
     }
 
     fn typed(&mut self, range: Range<usize>, new: &str) {
@@ -157,7 +153,7 @@ impl Letter {
             false => self.editor.redo.last(),
         };
         if let Some((at, _)) = to {
-            (self.wrote, self.none) = self.then[at].clone();
+            self.wrote.clone_from(&self.then[at]);
         }
         self.editor.travel(&mut self.open, undo);
     }
@@ -167,7 +163,6 @@ impl Letter {
         self.editor.took(&mut self.open, followed);
         if followed.afresh {
             self.wrote = words(self.open.state(), self.open.text().len());
-            self.none = self.open.state().no_names.iter().cloned().collect();
             self.then.clear();
         }
     }
@@ -234,6 +229,18 @@ impl Letter {
         read.is_some_and(|read| self.open.take_scan(read))
     }
 
+    /// Scans what of it needs it; the user looks through it where the scan
+    /// doesn't.
+    fn scan(&mut self, looked: Looked) {
+        while let Some(scan) = self.open.to_scan() {
+            let found = Window::detect(looked, &scan.text);
+            assert!(self.scanned(&scan, found, looked));
+            if looked == Looked::ForPatterns {
+                break;
+            }
+        }
+    }
+
     /// Some words, which stay where they were.
     fn cut_and_paste(&mut self, dice: &mut Dice) -> Option<String> {
         let at = some_part(dice, &self.editor.text)?;
@@ -269,16 +276,8 @@ impl Window {
         found.collect()
     }
 
-    /// Scans what of a letter needs it; the user looks through it where the
-    /// scan doesn't.
     fn scan(&mut self, letter: usize) {
-        while let Some(scan) = self.letters[letter].open.to_scan() {
-            let found = Self::detect(self.looked, &scan.text);
-            assert!(self.letters[letter].scanned(&scan, found, self.looked));
-            if self.looked == Looked::ForPatterns {
-                break;
-            }
-        }
+        self.letters[letter].scan(self.looked);
     }
 
     /// The names and numbers that stand in a letter and that nobody left as
@@ -313,15 +312,10 @@ impl Window {
         alone.cloned().collect()
     }
 
-    /// A name at `there`, which left, that nobody said to be none.
+    /// A name at `there`, which left, that nobody answered for.
     fn leaks(&self, letter: usize, there: &Range<usize>) -> Option<String> {
         let mut names = self.names_in(letter).into_iter();
-        let left = names.find(|(at, words)| {
-            // Of a number no "+" is left as it is.
-            let mut told = self.letters[letter].none.iter();
-            let told = told.any(|none| words.ends_with(none));
-            there.start < at.end && at.start < there.end && !told
-        });
+        let left = names.find(|(at, _)| there.start < at.end && at.start < there.end);
         left.map(|(_, words)| words)
     }
 
@@ -476,23 +470,22 @@ impl World {
         } = window;
         let looked = *looked;
         let letter = &mut letters[one];
-        // A scan finds after some typing what the user then answers for all.
+        // The user typed on before the scan that finds a name, and then answers
+        // for all of it: Undo goes back to where nobody had found it.
+        let mut new = None;
         if verb == 36 {
-            let end = letter.editor.text.len();
-            letter.typed(end..end, " So.");
-            while let Some(scan) = letter.open.to_scan() {
-                let found = Window::detect(looked, &scan.text);
-                assert!(letter.scanned(&scan, found, looked));
-                if looked == Looked::ForPatterns {
-                    break;
-                }
-            }
+            let (name, end) = (dice.name(), letter.editor.text.len());
+            letter.typed(end..end, &format!("\n\n{name} came."));
+            letter.typed(0..0, "So. ");
+            letter.scan(looked);
+            new = Some(name);
         }
         letter.open.asks();
         let mentions = letter.open.mentions();
         letter.seen = Some(mentions.clone());
         let asked: Vec<&Mention> = (mentions.iter())
             .filter(|one| matches!(one.is, Is::Asked(_)))
+            .filter(|one| new.is_none_or(|name| one.words.as_deref() == Some(name)))
             .collect();
         let placed: Vec<&Mention> = (mentions.iter())
             .filter(|one| matches!(one.is, Is::Placed { .. }) && one.words.is_some())
@@ -554,12 +547,17 @@ impl World {
                     say(format!("{name}: {how} {words:?} {choice:?}, undo {undone}"));
                     let done = letter.open.leave(Some(vault), choice, no);
                     let done = letter.took(done);
-                    if no && done.is_ok() && choice.reach == Reach::All {
-                        let all = mentions.iter().filter(|other| other.who == mention.who);
-                        let words = all.filter_map(|other| other.words.clone());
-                        letter.none.extend(words);
-                    }
                     unless_spurious(done)?;
+                    // The name once more, found by a scan after some typing.
+                    if let Some(name) = new.filter(|_| dice.below(2) == 0) {
+                        say(format!(
+                            "{name}: {how} {words:?} {choice:?}, again, undo {undone}"
+                        ));
+                        letter.typed(0..0, &format!("{name} called.\n\n"));
+                        let end = letter.editor.text.len();
+                        letter.typed(end..end, " Yes.");
+                        letter.scan(looked);
+                    }
                     for _ in 0..undone {
                         letter.travel(true);
                     }
@@ -1213,26 +1211,91 @@ fn words_that_were_pointed_at_and_kept_are_asked_about_where_they_are_pasted() {
     assert_eq!(asked(&mut window), ["Riverside"]);
 }
 
+/// The user answers for all there are, writes the name once more, and types
+/// on before the scan that finds it.
 #[test]
-fn not_a_name_for_all_counts_where_a_paragraph_is_pasted() {
+fn a_name_written_after_not_a_name_for_all_is_asked_about_after_an_undo() {
     let folder = Folder::new();
-    let there = "Call Maya Hart.";
-    let (mut window, id) = letter(&folder, &format!("{there}\n\nMaya Hart left."));
+    let (mut window, id) = letter(&folder, "Maya Hart agreed.\n\nBye.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    letters[0].open.asks();
+    let all = Choice {
+        reach: Reach::All,
+        ..choice(&letters[0], "Maya Hart")
+    };
+    let done = letters[0].open.leave(Some(vault), all, true);
+    letters[0].took(done).expect("an answer");
+    letters[0].typed(0..0, "Maya Hart called me.\n\n");
+    let end = letters[0].editor.text.len();
+    letters[0].typed(end..end, " Yes.");
+    window.scan(0);
+    window.letters[0].travel(true);
+    window.scan(0);
+    assert_eq!(asked(&mut window), ["Maya Hart"]);
+}
+
+/// A scan had found "Ann Lee" before "Ann Lee paid".
+#[test]
+fn a_name_that_a_correction_uncovers_is_asked_about() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee paid.");
     opened(&mut window, &id);
     let Window { vault, letters, .. } = &mut window;
     let letter = &mut letters[0];
     letter.open.asks();
-    let all = Choice {
-        reach: Reach::All,
-        ..choice(letter, "Maya Hart")
-    };
-    let done = letter.open.leave(Some(vault), all, true);
-    letter.took(done).expect("an answer");
-    let end = letter.editor.text.len();
-    letter.typed(end..end, &format!("\n\n{there}"));
-    letter.typed(0..0, &format!("{there}\n\n"));
+    let at = choice(letter, "Ann Lee").at;
+    let done = letter.open.fix_words(Some(vault), at, 0..12);
+    letter.took(done).expect("other words");
+    letter.open.asks();
+    let at = choice(letter, "Ann Lee paid").at;
+    let done = letter.open.fix_words(Some(vault), at, 8..12);
+    letter.took(done).expect("other words");
+    assert_eq!(asked(&mut window), ["Ann Lee", "paid"]);
+}
+
+/// What the user typed is stored with it.
+#[test]
+fn a_name_forgotten_in_another_window_costs_no_typing() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee met Maya Hart.");
+    opened(&mut window, &id);
+    let other = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    letter.open.asks();
+    let done = letter.open.replace(Some(vault), choice(letter, "Ann Lee"));
+    letter.took(done).expect("a name");
+    letter.typed(0..0, "So. ");
+    let owner = Owner::Document(id.clone());
+    other.forget(&owner, 1).expect("a Forget");
+    letter.save(vault).expect("a save");
+    assert_eq!(letter.editor.text, "So. PERSON_1 met Maya Hart.");
+    let stored = other.document(&id).expect("the document");
+    assert_eq!(stored.markdown, letter.editor.text);
+    assert!(!format!("{stored:?}").contains("Ann Lee"), "{stored:?}");
+}
+
+/// It was known from elsewhere alone, and no scan found it here.
+#[test]
+fn a_name_forgotten_in_another_window_is_still_asked_about() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Call Riverside. Riverside left.");
+    opened(&mut window, &id);
+    let other = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let done = letter.open.act_on_names(vault, |project| {
+        project.add_name(Category::Organization, "Riverside")
+    });
+    let number = letter.took(done).expect("a name");
+    letter.typed(0..0, "So. ");
+    let owner = Owner::Document(id.clone());
+    other.forget(&owner, number).expect("a Forget");
+    letter.save(vault).expect("a save");
+    letter.travel(true);
     window.scan(0);
-    assert!(asked(&mut window).is_empty());
+    assert_eq!(asked(&mut window), ["Riverside", "Riverside"]);
 }
 
 /// The user typed before the scan that found it.

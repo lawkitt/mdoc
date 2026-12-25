@@ -803,9 +803,7 @@ impl World {
                     .filter(|m| matches!(m.is, Is::Replaced(..) | Is::Asked(_)))
                     .map(|m| m.range.clone())
                     .collect();
-                self.on(letter, |project, d| {
-                    project.leave(d, &ranges, how, verb == "not")
-                })
+                self.on(letter, |project, d| project.leave(d, &ranges, how))
             }
             "new" => {
                 let m = self.mention(letter, one)?;
@@ -986,7 +984,7 @@ impl World {
                 let real = self.where_is(letter, rest)?;
                 self.on(letter, |project, d| {
                     let range = d.state.shown(&span(d, real));
-                    project.leave(d, &[range], Left::NotAName(Category::Other), false)
+                    project.leave(d, &[range], Left::NotAName(Category::Other))
                 })
             }
             "tell" | "answer-over" | "answer-undo" => {

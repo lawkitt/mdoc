@@ -164,11 +164,8 @@ impl Project<'_> {
             let held = open.held().filter(|one| group.contains(&one.number));
             said.extend(held.map(|one| one.words));
         }
-        let said: Vec<Words> = said.iter().map(|words| Words::of(words)).collect();
-        let says = |text: &str, one: &Words| !Text::of(text, &[]).occurrences(one).is_empty();
         for d in documents.iter_mut() {
             let mut open = Open::of(&d.state);
-            (open.no_names).retain(|words| !said.iter().any(|one| says(words, one)));
             // What it only proposed stays a proposal, also beside her words.
             self.note_asked(&d.id, &mut open);
             let marks: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
@@ -220,10 +217,14 @@ impl Project<'_> {
         }
         self.names.0.retain(|number, _| !group.contains(number));
         // Nor does an answer say her in somebody else's words.
+        let said: Vec<Words> = said.iter().map(|words| Words::of(words)).collect();
         // Her fullest names: a "Lee" of hers is no other Lee.
         let short = |words: &Words| said.iter().any(|full| words.within(full, person));
         let said: Vec<&Words> = said.iter().filter(|words| !short(words)).collect();
-        let hers = |held: &Held| said.iter().any(|one| says(&held.words, one));
+        let hers = |held: &Held| {
+            let text = Text::of(&held.words, &[]);
+            said.iter().any(|words| !text.occurrences(words).is_empty())
+        };
         for name in self.names.0.values_mut() {
             (name.words).retain(|held| held.from != Source::Copies || !hers(held));
         }
