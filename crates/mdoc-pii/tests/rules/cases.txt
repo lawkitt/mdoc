@@ -681,3 +681,13 @@ A: doc Mia Grant sat. / A: scan Mia Grant / A: all / A: clip Grant paid the rent
 ## a corrected proposal that starts inside a replaced name replaces what it shows
 A: doc Ann Lee Smith paid. / A: scan Ann Lee / A: all / A: scan Smith / A: fix Smith|Lee Smith / A: asks Lee Smith / A: replace Lee Smith / A: stands Ann PERSON_1 paid.
 A: asks Ann
+## a name partly in italics or bold is one name
+A: doc Dear *Maya* Hart agreed. / A: detect Maya* Hart / A: asks *Maya* Hart / A: all / A: = Dear PERSON_1 agreed.
+B: doc Paid by Northwind **Trading** Ltd at *12 Harbour* Street, Leeds. / B: detect Northwind **Trading** Ltd|12 Harbour* Street, Leeds / B: all / B: = Paid by ORG_2 at ADDRESS_3.
+## and two numbers over a bold label are not one
+A: doc IBAN 40702810500000012345 **BIC** 044525225 / A: detect 40702810500000012345 **BIC** 044525225=bank / A: asks
+## nor words over a line, a link, a comment or more than the name
+A: doc *Maya*\nHart sat. / A: detect Maya*\nHart / A: asks
+C: doc [*Maya*](https://x.invalid/a) Hart sat. / C: detect Maya*](https://x.invalid/a) Hart / C: asks
+D: doc *Maya* <!-- so --> Hart sat. / D: detect Maya* <!-- so --> Hart / D: asks
+E: doc *Dear Maya* Hart agreed. / E: detect Maya* Hart / E: asks

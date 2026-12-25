@@ -1,7 +1,7 @@
 //! A small Vault in memory for the rules, and a player of written steps. A
 //! step is `<letter>: <what the user does>` or `<letter>: <what it must show>`.
 use mdoc_pii::{
-    Category,
+    Category, Detection, Recognizer,
     rules::{
         At, Copy, Document, Find, Left, Name, Names, Number, Numbers, Project, Proposal, Refused,
         Reply, Way, Whose,
@@ -712,6 +712,33 @@ impl World {
                     }
                 }
                 Ok(())
+            }
+            // What a recognizer read, before the rules take it in.
+            "detect" => {
+                let mut detected = Vec::new();
+                for words in rest.split('|') {
+                    let (words, category) = match words.split_once('=') {
+                        Some((words, "org")) => (words, Category::Organization),
+                        Some((words, "bank")) => (words, Category::Bank),
+                        _ => (words, category(words)),
+                    };
+                    let words = words.replace("\\n", "\n");
+                    let text = &self.letters[letter].d.state.text;
+                    let Some(start) = text.find(&words) else {
+                        return missing(&words);
+                    };
+                    detected.push(Detection {
+                        range: start..start + words.len(),
+                        category,
+                        score: 1.,
+                        recognizer: Recognizer::Model,
+                    });
+                }
+                self.on(letter, |project, d| {
+                    let finds = project.finds(d, detected).expect("they are of its text");
+                    project.found(d, &finds);
+                    Ok(())
+                })
             }
             "all" => self.on(letter, |project, d| {
                 let asked = Proposal::for_all(project.proposals(d));
