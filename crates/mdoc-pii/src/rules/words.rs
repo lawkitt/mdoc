@@ -393,9 +393,9 @@ impl Words {
         self.words.iter().all(Word::is_title)
     }
 
-    /// Whether `label` says these words, also run together ("BOBHART"), or
-    /// one of a `person`'s name. A label has no accents ("MULLER") and no
-    /// digits.
+    /// Whether `label` says these words, or one of a `person`'s name, also
+    /// run together ("BOBHART") or apart ("MC_DONALD"). A label has no
+    /// accents ("MULLER") and no digits.
     pub fn say(&self, label: &str, person: bool) -> bool {
         let bare = |word: &str| -> String {
             let word = latin(word);
@@ -403,22 +403,22 @@ impl Words {
         };
         let label = label.to_lowercase();
         let label: Vec<&str> = label.split('_').collect();
-        let all: String = self.words.iter().map(|word| bare(&word.lower)).collect();
-        let digits = (self.words.iter()).any(|word| word.lower.contains(char::is_numeric));
-        let whole = |from: usize| {
-            let mut run = String::new();
-            label[from..].iter().any(|part| {
-                run += part;
-                run == all
+        let says = |words: &str| {
+            (0..label.len()).any(|from| {
+                let mut run = String::new();
+                label[from..].iter().any(|part| {
+                    run += part;
+                    run == words
+                })
             })
         };
+        let all: String = self.words.iter().map(|word| bare(&word.lower)).collect();
         let alone = |word: &&Word| word.capital && !word.is_title();
         let mut single = (self.words.iter().filter(alone)).flat_map(|word| {
             let parts = word.lower.split(HYPHENS).map(bare);
             parts.chain([bare(&word.lower)])
         });
-        all.len() > 1 && !digits && (0..label.len()).any(whole)
-            || person && single.any(|word| word.len() > 2 && label.contains(&word.as_str()))
+        all.len() > 1 && says(&all) || person && single.any(|word| word.len() > 2 && says(&word))
     }
 
     /// The same words, in any case form or in capitals; a Russian name with

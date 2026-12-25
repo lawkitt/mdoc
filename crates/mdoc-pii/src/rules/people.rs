@@ -153,6 +153,7 @@ impl Project<'_> {
     /// Project's.
     pub fn forget(&mut self, number: Number, documents: &mut [Document], replies: &mut [Reply]) {
         let group = self.names.group(number);
+        let person = self.names.is_person(number);
         let mut said: BTreeSet<String> = (group.iter())
             .filter_map(|number| self.names.get(*number))
             .flat_map(|name| name.words.iter().map(|held| held.words.clone()))
@@ -212,6 +213,9 @@ impl Project<'_> {
         self.names.0.retain(|number, _| !group.contains(number));
         // Nor does an answer say her in somebody else's words.
         let said: Vec<Words> = said.iter().map(|words| Words::of(words)).collect();
+        // Her fullest names: a "Lee" of hers is no other Lee.
+        let short = |words: &Words| said.iter().any(|full| words.within(full, person));
+        let said: Vec<&Words> = said.iter().filter(|words| !short(words)).collect();
         let hers = |held: &Held| {
             let text = Text::of(&held.words, &[]);
             said.iter().any(|words| !text.occurrences(words).is_empty())
@@ -263,12 +267,9 @@ impl Project<'_> {
                 .or_default()
                 .push(*number);
         }
-        // What it brings back needs no name to hold it.
-        for one in open.held() {
-            if let Some(name) = to.names.0.get_mut(&one.number) {
-                let gone = Source::Gone(d.id.clone());
-                (name.words).retain(|held| held.from != gone || held.words != one.words);
-            }
+        // It is back, with what the user said of its words meanwhile.
+        for name in to.names.0.values_mut() {
+            (name.words).retain(|held| held.from != Source::Gone(d.id.clone()));
         }
         let meets = meeting(from, to, d, &open, &groups);
         let here: BTreeSet<Number> = open.held().map(|one| one.number).collect();

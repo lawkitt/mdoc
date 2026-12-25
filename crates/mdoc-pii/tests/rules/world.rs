@@ -8,6 +8,7 @@ use mdoc_pii::{
     },
 };
 use std::{collections::BTreeMap, ops::Range};
+use unicode_normalization::char::is_combining_mark;
 
 /// Why a step could not be played, or what it broke.
 #[derive(Clone, Debug, PartialEq)]
@@ -626,13 +627,16 @@ impl World {
         let owner = self.owner(letter);
         let d = self.letters[letter].d.clone();
         let ready = self.within(&owner, |project, _| project.ready(&d));
-        let held = self.letters.get_mut(letter).expect("it is there");
-        held.waits = matches!(ready, Err(Refused::NeedsScan));
-        if held.waits {
+        let waits = matches!(ready, Err(Refused::NeedsScan));
+        if waits {
             // Another scan comes, and says what it finds.
-            held.d.state.needs_scan = false;
-            held.found.clear();
+            self.within(&owner, |project, world| {
+                let held = world.letters.get_mut(letter).expect("it is there");
+                project.scanned(&mut held.d, &[]);
+                held.found.clear();
+            });
         }
+        self.letters.get_mut(letter).expect("it is there").waits = waits;
         match self.bare(letter) {
             Some(words) => Err(Stop::Broken(format!(
                 "nobody asks about {words:?} any more"
@@ -647,7 +651,7 @@ impl World {
             return None;
         }
         let (text, all) = (self.letters[letter].d.real_text(), self.mentions(letter));
-        let part = |c: char| c.is_alphanumeric();
+        let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
         let bare = |words: &&String| {
             text.match_indices(&words[..]).any(|(at, _)| {
                 let end = at + words.len();
@@ -835,7 +839,7 @@ impl World {
                     // No scan has seen it; then one does.
                     let waits = matches!(project.ready(d), Err(Refused::NeedsScan));
                     let same = d.real_text() == was;
-                    d.state.needs_scan = false;
+                    project.scanned(d, &[]);
                     Ok((waits, same))
                 })
                 .and_then(|(waits, same)| {

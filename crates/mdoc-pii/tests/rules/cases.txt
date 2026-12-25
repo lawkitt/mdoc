@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-84 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+86 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -505,7 +505,7 @@ A: doc William Penrow met Bob. Bill paid. / A: scan William Penrow|Bill / A: all
 ## a surname that two of the letter have is neither's, also of names in each other
 A: doc Ann Lee came. / A: scan Ann Lee / A: all / B: doc Ann Lee met Ann Maria Lee. Lee paid. / B: scan Ann Maria Lee / B: give Ann Lee|Ann Lee / B: all / B: = PERSON_1 met PERSON_2. PERSON_3 paid.
 ## Fix leaves a firm of the same words what it is
-A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / A: type Then Ann Lee paid. / A: scan Ann Lee#1=org / A: all / A: fix Tenant Ann Lee|Ann Lee / A: stands Tenant ORG_2 signed. Then ORG_2 paid.
+A: doc Tenant Ann Lee signed. Then Ann Lee paid. / A: scan Ann Lee#1=org / A: all / A: scan Tenant Ann Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / A: stands Tenant ORG_1 signed. Then ORG_1 paid.
 ## a known name leaves in no possessive, and is none across a note's label
 A: doc Maya Hart came. / A: scan Maya Hart / A: all / B: doc Paid by Hart's‎and Leeds. / B: refused
 C: doc Foo\n\nBar / C: scan Foo\n\nBar=org / D: doc See Foo [^Bar] so. / D: asks
@@ -644,10 +644,15 @@ A: doc The Tenant paid Bob. / A: scan Tenant|Bob / A: all / A: over Tenant|Tenan
 A@2: doc The Tenant paid. / A: scan Tenant / A: all / A: over Tenant|She / A: type Tenant sat. / A: keep Tenant / A: leave Tenant / B@2: doc A Tenant sat. / B: = A Tenant sat.
 ## Forget takes answers' words that say the person
 C: doc Ann Lee sat. / C: scan Ann Lee / C: all / A: doc Rob Ann Lee agreed. / A: scan Rob Ann Lee / A: all / A: copy / A: fix Rob Ann Lee|Ann Lee / A: forget 1 / A: nowhere Rob Ann / A: reads PERSON_2 agreed. => PERSON_2 agreed.
-## a letter that comes back takes only its own words from the names
-A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: move 2 / A: forget 1 / A: move 1 / C: doc I saw Ann Lee. / C: refused
+## a letter that comes back leaves nothing of what it was
+A: doc Rob Ann Lee sat. / A: scan Rob Ann / A: all / A: move 2 / A: fix Rob Ann|Ann Lee / A: move 1 / B: doc Today Rob Ann wrote. / B: scan Rob Ann / B: all / B: = Today PERSON_2 wrote.
 ## a label may say a word of a firm's name, but not the name
 A: doc Ann sat. / A: scan Ann / A: all / B: doc Bank of America and Elm Trading Company met Finch and Jan van der Berg. / B: scan Bank of America=org|Elm Trading Company=org|Finch=org|Jan van der Berg / B: all
 A: rename Ann|Head of sales / A: = HEAD_OF_SALES_1 sat. / A: rename Ann|Company lawyer / A: = COMPANY_LAWYER_1 sat. / A: rename Ann|Van driver
 A: no rename Ann|New Bank of America / A: no rename Ann|Finch buyer / A: no rename Ann|Berg / A: no rename Ann|ElmTradingCompany
 C: doc Bob left. / C: scan Bob / A: rename Ann|Bob / A: = BOB_1 sat. / C: all / A: refused
+## a label may not say a name with a digit, or one word of a name in two parts
+A: doc Eve sat. / A: scan Eve / A: all / B: doc 12 Elm Road, Studio 54 Corp, 3M Corp: Ji-Ho Park, Al-Li Wong and Bob McDonald. / B: scan 12 Elm Road=org|Studio 54 Corp=org|3M Corp=org|Ji-Ho Park|Al-Li Wong|Bob McDonald / B: all
+A: no rename Eve|Elm Road / A: no rename Eve|Studio Corp / A: no rename Eve|M Corp / A: no rename Eve|Ji Ho / A: no rename Eve|Al Li / A: no rename Eve|New Mc Donald / A: rename Eve|Studio manager / A: = STUDIO_MANAGER_1 sat.
+## Forget leaves the answers' words of somebody with the same surname
+C: doc Ann Lee sat. Lee left. / C: scan Ann Lee / C: all / A: doc Bob Lee agreed. / A: scan Bob Lee / A: all / A: copy / A: not Bob Lee / A: forget 1 / A: reads PERSON_2 agreed. => Bob Lee agreed.

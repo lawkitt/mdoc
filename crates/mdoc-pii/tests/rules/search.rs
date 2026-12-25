@@ -304,7 +304,7 @@ fn says(label: &str, words: &str, person: bool) -> bool {
     let mut single = (words.split([' ', '-']))
         .filter(|w| !w.trim_matches(apart).contains('.'))
         .map(letters);
-    label.concat() == whole && !words.contains(char::is_numeric)
+    label.concat() == whole && whole.chars().count() > 1
         || person
             && single.any(|w| {
                 w.chars().count() > 2
@@ -1091,7 +1091,9 @@ impl Judge {
                 let full: Vec<_> = (words)
                     .filter(|w| len(w) == most || w.contains('\u{200e}') || w.contains(".'"))
                     .collect();
+                // The user may give somebody what is left of "Hart's".
                 if names.group(number).len() == 1
+                    && said != "'s"
                     && !full.is_empty()
                     && !full.iter().any(|w| seen_letters(w) == seen_letters(&said))
                     && !fixed.any(|p| {
