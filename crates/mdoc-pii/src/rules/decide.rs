@@ -154,7 +154,8 @@ impl Project<'_> {
             asked.filter(|find| !seen.ordinary(find)).collect()
         };
         for find in asked {
-            open.add_find(find.range, find.category);
+            open.finds.retain(|f| f.range != find.range);
+            open.finds.push(find);
         }
         decided(open);
     }
@@ -171,6 +172,13 @@ impl Project<'_> {
         }
         for find in open.finds.iter_mut().filter(|f| overlap(&f.range, &at)) {
             find.corrected = false;
+        }
+        // It is what the user says wherever these words are asked about.
+        let words = Words::of(&open.text[at.clone()]);
+        for find in &mut open.finds {
+            if words.same(&Words::of(&open.text[find.range.clone()])) {
+                find.category = category;
+            }
         }
         decide_anew(&mut open, &at);
         find(&mut open, at, category, words::whole);

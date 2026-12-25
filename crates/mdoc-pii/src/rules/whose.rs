@@ -357,7 +357,33 @@ impl<'a> Seen<'a> {
             taken.extend(rest.map(|rest| placed(rest, &over)));
         }
         taken.sort_by_key(|(find, _)| find.range.start);
+        self.one_category(&mut taken);
         taken
+    }
+
+    /// The same words have one category in a document: that of a place the
+    /// user replaced, or the first find's.
+    fn one_category(&self, asked: &mut [(Span, bool)]) {
+        let words: Vec<_> = (asked.iter())
+            .map(|(find, _)| Rc::new(Words::of(&self.open.text[find.range.clone()])))
+            .collect();
+        let wordings = Wordings::of(&[self], &words);
+        let mut first: HashMap<String, Vec<(&Rc<Words>, Category)>> = HashMap::new();
+        for (at, number, words) in self.named() {
+            if let Some(category) = self.names.category(number)
+                && !self.open.marks[at].by_hand()
+            {
+                let alike = first.entry(words.stem()).or_default();
+                alike.push((words, category));
+            }
+        }
+        for ((find, _), words) in asked.iter_mut().zip(&words) {
+            let alike = first.entry(words.stem()).or_default();
+            match alike.iter().find(|(one, _)| wordings.one(one, words)) {
+                Some((_, category)) => find.category = *category,
+                None => alike.push((words, find.category)),
+            }
+        }
     }
 
     /// Whether a scan found the lone word at `range` as all of a name
