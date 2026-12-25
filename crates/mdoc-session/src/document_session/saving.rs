@@ -22,6 +22,8 @@ pub struct SavedDocument {
     pub id: String,
     /// `None`: Unfiled.
     pub project_id: Option<String>,
+    /// The save had to change the text, which its view does not show yet.
+    pub changed_text: bool,
 }
 
 /// What of its record a document writes apart from its text.
@@ -111,8 +113,8 @@ impl DocumentSession {
         if let Some(document) = self.lock_document().as_mut() {
             document.save_asked = true;
         }
-        self.store_it()?;
-        self.read_document(|document| document.saved())?
+        let changed_text = self.store_it()?;
+        self.read_document(|document| document.saved(changed_text))?
             .ok_or_else(no_document)
     }
 
@@ -124,8 +126,8 @@ impl DocumentSession {
         if !self.lock_document().as_ref().is_some_and(owes) {
             return Ok(None);
         }
-        self.store_it()?;
-        self.read_document(|document| document.saved())
+        let changed_text = self.store_it()?;
+        self.read_document(|document| document.saved(changed_text))
     }
 
     pub(super) fn lock_saving(&self) -> MutexGuard<'_, ()> {
@@ -191,8 +193,8 @@ impl DocumentSession {
         Ok(())
     }
 
-    /// Everything unsaved, with `saving` held.
-    fn store_it(&self) -> Result<(), CoreError> {
+    /// Everything unsaved, with `saving` held. Whether it changed the text.
+    fn store_it(&self) -> Result<bool, CoreError> {
         self.first_save()?;
         let by_hand = self.by_hand.load(Ordering::Relaxed);
         if by_hand && self.read_document(|document| document.rules_owed)? {
@@ -207,7 +209,7 @@ impl DocumentSession {
             let id = id.ok_or_else(no_document)?;
             (document.open.to_save(), document.generation, id)
         };
-        let mut again = true;
+        let (mut again, mut changed_text) = (true, false);
         while let Some(now) = save.take() {
             let written = now.write(store);
             let mut guard = self.lock_document();
@@ -215,14 +217,14 @@ impl DocumentSession {
                 break;
             };
             match written {
-                Ok(Some(acted)) => {
-                    let followed = document.open.saved(acted);
-                    document.took(&followed);
-                }
-                Ok(None) => {}
+                // Somebody may be typing: the aliases it learned come with the
+                // next [`Self::follow_names`].
+                Ok(_) => {}
                 // Somebody in it may only have been forgotten elsewhere.
                 Err(VaultError::Changed) if again => {
+                    let before = super::snapshot::text_revision(document.open.text());
                     document.follow(store)?;
+                    changed_text = before != super::snapshot::text_revision(document.open.text());
                     again = false;
                     save = document.open.to_save();
                 }
@@ -230,10 +232,10 @@ impl DocumentSession {
             }
         }
         let mut guard = self.lock_document();
-        match guard.as_mut().filter(|one| one.generation == generation) {
-            Some(document) => document.write_about(store, &id),
-            None => Ok(()),
+        if let Some(document) = guard.as_mut().filter(|one| one.generation == generation) {
+            document.write_about(store, &id)?;
         }
+        Ok(changed_text)
     }
 
     /// What other windows and documents did to its names, or to itself, since:
@@ -416,10 +418,11 @@ impl Document {
         self.open.is_unsaved() || self.stored.as_ref() != Some(&self.about())
     }
 
-    fn saved(&self) -> Option<SavedDocument> {
+    fn saved(&self, changed_text: bool) -> Option<SavedDocument> {
         Some(SavedDocument {
             id: self.open.id()?.to_owned(),
             project_id: self.open.project().map(str::to_owned),
+            changed_text,
         })
     }
 

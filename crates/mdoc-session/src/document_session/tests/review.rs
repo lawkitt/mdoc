@@ -246,23 +246,75 @@ fn a_merge_hint_only_suggests_and_stays_dismissed() {
     }
 }
 
-/// Same as… for all of a name, by its row, and Undo of it.
+/// Same as… for several names that nobody has a number for yet: one step.
+#[test]
+fn new_names_are_made_one_in_one_step() {
+    let phone = Phone::new();
+    let session = phone.scanned(LETTER, &["Ann Lee", "Bob Hart", "Cy Moss"], None);
+    let asked = session.snapshot().unwrap();
+    let from = ["Bob Hart", "Cy Moss"].map(|words| identity(&asked, words));
+    let link = ReviewAction::Link {
+        from: from.into(),
+        into: identity(&asked, "Ann Lee"),
+    };
+    let linked = session.review(link).unwrap();
+    assert_eq!(linked.text, "PERSON_1 met PERSON_1 and PERSON_1.");
+    assert_eq!(linked.identities.len(), 1);
+    let undone = session.review(ReviewAction::Undo).unwrap();
+    assert_eq!(undone.text, asked.text);
+    assert_eq!(undone.identities.len(), 3);
+}
+
+/// Two known names are combined, also in an Unfiled document, and taken apart
+/// where the one that was combined stands.
 #[test]
 fn two_names_are_made_one_and_two_again() {
     let phone = Phone::new();
     let session = phone.scanned(LETTER, &["Ann Lee", "Bob Hart"], None);
     let replaced = session.review(ReviewAction::ReplaceAll).unwrap();
-    let from = identity(&replaced, "Bob Hart");
-    let into = identity(&replaced, "Ann Lee");
-    let linked = (session.review(ReviewAction::Link { from, into })).unwrap();
+    let link = ReviewAction::Link {
+        from: vec![identity(&replaced, "Bob Hart")],
+        into: identity(&replaced, "Ann Lee"),
+    };
+    let linked = session.review(link).unwrap();
     assert_eq!(linked.text, "PERSON_1 met PERSON_1 and Cy Moss.");
     assert_eq!(linked.identities.len(), 1);
-    if linked
-        .undo_step
-        .is_some_and(|step| step.kind == StepKind::SameAs)
-    {
-        let undone = session.review(ReviewAction::Undo).unwrap();
-        assert_eq!(undone.text, replaced.text);
-        assert_eq!(undone.identities.len(), 2);
-    }
+    let joined: Vec<_> = linked.mentions.iter().map(|one| one.joined).collect();
+    assert_eq!(joined, [false, true]);
+    let mention = linked.mentions[1].id;
+    let apart = (session.review(ReviewAction::Separate { mention })).unwrap();
+    assert_eq!(apart.text, replaced.text);
+    assert_eq!(apart.identities.len(), 2);
+}
+
+/// A label that says a name known since leaves with the user's own copy only,
+/// which is then marked.
+#[test]
+fn a_copied_label_that_says_a_name_is_marked() {
+    let phone = Phone::new();
+    let session = phone.scanned("Bob came. Maya Hart left.", &["Bob"], None);
+    let shown = session.snapshot().unwrap();
+    let rename = ReviewAction::Rename {
+        mention: shown.mentions[0].id,
+        scope: Scope::All,
+        label: "HART".into(),
+    };
+    let named = session.review(rename).unwrap();
+    let first = TextRange { start: 0, end: 6 };
+    let check = |session: &DocumentSession| session.check_selection(first).unwrap();
+    assert_eq!(check(&session), SelectionCheck::Clean);
+    let start = named.text.find("Maya Hart").unwrap() as u64;
+    let mark = ReviewAction::Mark {
+        range: TextRange {
+            start,
+            end: start + 9,
+        },
+        category: Some(Category::Person),
+    };
+    let marked = session.review(mark).unwrap();
+    let mention = marked.mentions.last().unwrap().id;
+    let scope = Scope::All;
+    let both = (session.review(ReviewAction::Replace { mention, scope })).unwrap();
+    assert!(both.text.starts_with("HART_1 came."), "{}", both.text);
+    assert_ne!(check(&session), SelectionCheck::Clean);
 }

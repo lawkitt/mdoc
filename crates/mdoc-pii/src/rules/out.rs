@@ -79,7 +79,7 @@ impl Project<'_> {
         if kept && self.id.is_some() {
             return Err(Refused::Kept);
         }
-        match self.label_says(d) {
+        match self.label_says(d, &(0..d.state.text.len())) {
             Some(number) => Err(Refused::LabelSaysName(number)),
             None => Ok(()),
         }

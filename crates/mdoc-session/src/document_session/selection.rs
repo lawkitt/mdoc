@@ -76,7 +76,8 @@ impl DocumentSession {
                 .count(),
             None => 0,
         };
-        let known_names = all - proposals + kept;
+        let label = usize::from(document.open.label_says(&range));
+        let known_names = all - proposals + kept + label;
         let changed_since_scan = document.open.is_unscanned(&range);
         Ok(match proposals + known_names > 0 || changed_since_scan {
             true => SelectionCheck::NotClean {

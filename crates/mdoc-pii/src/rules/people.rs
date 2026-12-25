@@ -9,6 +9,7 @@ use super::{
 use crate::Category;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ops::Range,
     rc::Rc,
 };
 
@@ -93,11 +94,12 @@ impl Project<'_> {
         }
     }
 
-    /// Which name in `d` shows a label that says a known name, also one that
-    /// was forgotten. A category's own, such as `BANK`, says nobody.
-    pub(super) fn label_says(&self, d: &Document) -> Option<Number> {
+    /// Which name in `part` of `d` shows a label that says a known name, also
+    /// one that was forgotten. A category's own, such as `BANK`, says nobody.
+    pub fn label_says(&self, d: &Document, part: &Range<usize>) -> Option<Number> {
         let own = |label: &str| Category::ALL.iter().any(|c| c.token() == label);
         let shown: BTreeSet<(Number, &str)> = (d.state.places.iter())
+            .filter(|place| place.range.start < part.end && part.start < place.range.end)
             .filter_map(|place| {
                 let (label, _) = d.state.text[place.range.clone()].rsplit_once('_')?;
                 Some((self.names.root(place.number), label))

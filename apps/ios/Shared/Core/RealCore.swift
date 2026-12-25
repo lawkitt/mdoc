@@ -514,7 +514,7 @@ final class RealLibrary: Library, @unchecked Sendable {
 
     /// A Project's names, on the Vault's table (#1642).
     func projectNames(_ projectID: ProjectID) -> any ProjectNames {
-        CoreNames(vault: vault, project: projectID)
+        CoreNames(vault: vault, project: projectID) { [weak self] in self?.noteChange() }
     }
 
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails {
@@ -1105,7 +1105,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
                 id: CandidateID(rawValue: String(mention.id)),
                 identityID: IdentityID(rawValue: mention.identity),
                 range: SourceRange(mention.range), original: mention.original, alias: mention.alias ?? "",
-                category: mention.category, state: mention.state)
+                category: mention.category, state: mention.state, joined: mention.joined)
         }
         // Names kept everywhere follow the active identities, under Kept
         // (ADR 0098's Show filter).
@@ -1558,8 +1558,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try review(.sameAs(mention: Self.mention(candidate), scope: scope, target: target.rawValue))
     }
 
-    func link(_ identity: IdentityID, into target: IdentityID) throws -> DocumentSnapshot {
-        try review(.link(from: identity.rawValue, into: target.rawValue))
+    func link(_ identities: [IdentityID], into target: IdentityID) throws -> DocumentSnapshot {
+        try review(.link(from: identities.map(\.rawValue), into: target.rawValue))
+    }
+
+    func separate(_ candidate: CandidateID) throws -> DocumentSnapshot {
+        try review(.separate(mention: Self.mention(candidate)))
     }
 
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot {
@@ -1640,6 +1644,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// A tap stored itself: the app hears of it once the taps pause.
     private func savedByTap() {
         lock.withLock { tapped = true }
+        // The other documents' replies restore from these names now.
+        library.noteChange()
         scheduleSave()
     }
 
@@ -1701,6 +1707,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         let saved = try writing { owesFirst ? try ffi.saveIntoVault() : try ffi.savePendingIntoVault() }
         guard let saved else { return false }
         recordSaved(vaultID: saved.id)
+        if saved.changedText { library.report(.joined(id)) }
         return true
     }
 

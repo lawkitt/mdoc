@@ -312,10 +312,11 @@ extension DocumentViewModel {
     /// its alias; This one moves only this mention. Nothing is replaced.
     func sameAs(_ target: IdentityID) {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        // Somebody new gets another id with it.
+        let name = snapshot.identities.first { $0.id == target }?.primaryWording ?? ""
         let before = snapshot.undoStep?.id
         guard changeIdentity(of: candidate, { try session.sameAs(candidate.id, scope: reviewScope, target: target) }) else { return }
         ReviewHint.dragMerge.learn()
-        let name = snapshot.identities.first { $0.id == target }?.primaryWording ?? ""
         toast = undoToast(String(localized: "Same as \(name)"), since: before)
     }
 
@@ -336,22 +337,38 @@ extension DocumentViewModel {
     }
 
     /// The core's link, then a toast `text(from, into)` names, from the two
-    /// identities as they were. Undo has a step only where the text
-    /// changed: two known names are taken apart in the Project's list. The
-    /// drag-merge hint is learned.
+    /// identities as they were.
     func link(_ identity: IdentityID, into target: IdentityID, toast text: (Identity, Identity) -> String) {
-        guard !reviewWaitsForJob(),
-              let from = snapshot.identities.first(where: { $0.id == identity }),
+        guard let from = snapshot.identities.first(where: { $0.id == identity }),
               let into = snapshot.identities.first(where: { $0.id == target }) else { return }
+        link([from], into: into) { text(from, into) }
+    }
+
+    /// The core's link of all of `identities`, in one step. Undo is offered
+    /// where it takes all of it back: a name that has a number is combined,
+    /// which Unmerge takes back. The drag-merge hint is learned.
+    func link(_ identities: [Identity], into target: Identity, toast text: () -> String) {
+        guard !identities.isEmpty, !reviewWaitsForJob() else { return }
         let reviewed = reviewedCandidate
         let reviewedIndex = reviewOrder.index(of: reviewing)
         let before = snapshot.undoStep?.id
-        guard perform({ try session.link(identity, into: target) }) else { return }
+        guard perform({ try session.link(identities.map(\.id), into: target.id) }) else { return }
         Haptics.decision()
         ReviewHint.dragMerge.learn()
         // The bar stays on the same mention, whose range may have moved.
         if let reviewed { updateReview { $0.reselect(near: reviewed, index: reviewedIndex) } }
-        toast = undoToast(text(from, into), since: before)
+        toast = identities.contains(where: \.isKnown)
+            ? ToastMessage(text: text()) : undoToast(text(), since: before)
+    }
+
+    /// Unmerge: this mention's own name, which was combined into the one it
+    /// shows, is itself again wherever it stands.
+    func separate() {
+        guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        guard changeIdentity(of: candidate, { try session.separate(candidate.id) }) else { return }
+        if let now = reviewedCandidate {
+            toast = ToastMessage(text: String(localized: "Split off as \(now.alias)"))
+        }
     }
 
     /// Belongs to…: the identity's owner, or none.

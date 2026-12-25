@@ -11,7 +11,7 @@ mod settled;
 mod undo;
 mod view;
 
-pub use decide::{Choice, Reach};
+pub use decide::{Choice, Reach, Whom};
 pub use edits::Edit;
 pub use reply::OpenReply;
 pub use scan::{Looked, Scanned, ToScan};
@@ -545,6 +545,12 @@ impl OpenDocument {
     /// Whether some of it is not stored.
     pub fn is_unsaved(&self) -> bool {
         (self.home.as_ref()).is_none_or(|home| home.written().change < self.change)
+    }
+
+    /// Whether an alias in `part` of the text says a known name.
+    pub fn label_says(&mut self, part: &Range<usize>) -> bool {
+        let project = self.known.project();
+        project.label_says(&self.document, part).is_some()
     }
 
     /// What to store, where something is not.

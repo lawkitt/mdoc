@@ -7,10 +7,13 @@ import MdocFFI
 final class CoreNames: ProjectNames {
     private let vault: MdocFFI.Vault
     private let project: String
+    /// After each action: saved replies restore from the names as they are.
+    private let changed: () -> Void
 
-    init(vault: MdocFFI.Vault, project: ProjectID) {
+    init(vault: MdocFFI.Vault, project: ProjectID, changed: @escaping () -> Void = {}) {
         self.vault = vault
         self.project = project.rawValue
+        self.changed = changed
     }
 
     /// A failed read throws, so the list shows the error, not an empty or
@@ -33,23 +36,28 @@ final class CoreNames: ProjectNames {
     }
 
     func rename(_ name: String, to label: String) throws {
-        try refused { try vault.renameName(projectId: project, name: name, label: label) }
+        try act { try vault.renameName(projectId: project, name: name, label: label) }
     }
 
     func setCategory(_ name: String, to category: Category) throws {
-        try refused { try vault.setNameCategory(projectId: project, name: name, category: category) }
+        try act { try vault.setNameCategory(projectId: project, name: name, category: category) }
     }
 
     func merge(_ name: String, into: String) throws {
-        try refused { try vault.mergeName(projectId: project, name: name, into: into) }
+        try act { try vault.mergeName(projectId: project, name: name, into: into) }
     }
 
     func unmerge(_ name: String) throws {
-        try refused { try vault.unmergeName(projectId: project, name: name) }
+        try act { try vault.unmergeName(projectId: project, name: name) }
     }
 
     func forget(_ name: String, seen: [String]) throws {
-        try refused { try vault.forgetName(projectId: project, name: name, seen: seen) }
+        try act { try vault.forgetName(projectId: project, name: name, seen: seen) }
+    }
+
+    private func act(_ action: () throws -> Void) throws {
+        defer { changed() }
+        try refused(action)
     }
 
     private func refused(_ action: () throws -> Void) throws {

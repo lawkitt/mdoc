@@ -417,7 +417,7 @@ private struct ReviewButtons: View {
                             .accessibilityHidden(true)
                     }
                 }
-            case .replaceThisOne, .sameAs, .changeCategory, .fixWords:
+            case .replaceThisOne, .sameAs, .separate, .changeCategory, .fixWords:
                 EmptyView()
             }
         }
@@ -471,7 +471,7 @@ private struct ButtonAccessibility: ViewModifier {
             content.accessibilityIdentifier("review-keep")
         case .replace, .replaceInstead:
             content.accessibilityIdentifier("review-replace")
-        case .replaceThisOne, .sameAs, .changeCategory, .fixWords, .notAName:
+        case .replaceThisOne, .sameAs, .separate, .changeCategory, .fixWords, .notAName:
             content
         }
     }

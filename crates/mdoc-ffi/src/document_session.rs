@@ -114,10 +114,15 @@ pub enum ReviewAction {
         identity: String,
         owner: Option<String>,
     },
-    /// Same as… from a merge hint, or for a whole identity.
+    /// Same as… from a merge hint, or for whole identities: one step.
     Link {
-        from: String,
+        from: Vec<String>,
         into: String,
+    },
+    /// The mention's own name, which was combined into another, is itself
+    /// again (`Mention::joined`).
+    Separate {
+        mention: u64,
     },
     /// × on a merge hint: hidden from now on, in the document's Project too.
     DismissHint {
@@ -386,6 +391,8 @@ pub struct Mention {
     pub category: Category,
     /// Its `IdentityRow::id`.
     pub identity: String,
+    /// Its own name was combined into another, which it shows.
+    pub joined: bool,
     /// Stays the same across Replace, Keep, Undo and Redo; transitions by id
     /// take it. Typing before the mention changes it.
     pub id: u64,
@@ -543,6 +550,8 @@ pub struct SavedDocument {
     pub id: String,
     /// `None`: Unfiled.
     pub project_id: Option<String>,
+    /// The save had to change the text, which its view does not show yet.
+    pub changed_text: bool,
 }
 
 /// The platform's view of a long job, and of the device conditions a scan

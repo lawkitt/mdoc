@@ -14,7 +14,7 @@ use mdoc_pii::{
 };
 use mdoc_session::open::{
     Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, Spot, ToScan,
-    Undone, Who, Why,
+    Undone, Who, Whom, Why,
 };
 use mdoc_store::lists::Lists;
 use mdoc_vault::{
@@ -576,7 +576,7 @@ impl World {
                 if let (Some(a), Some(b)) = (dice.of(&placed), dice.of(&placed)) {
                     let choice = choice(a.at, dice);
                     say(format!("{name}: {:?} is {:?} {choice:?}", a.words, b.words));
-                    let done = letter.open.same_as(Some(vault), choice, b.at);
+                    let done = letter.open.same_as(Some(vault), &[choice], Whom::At(b.at));
                     unless_spurious(letter.took(done))?;
                 }
             }
@@ -991,11 +991,13 @@ fn a_mention_given_to_a_combined_person_has_the_name_it_was_given() {
         reach: Reach::All,
         ..maya
     };
-    let done = letter.open.same_as(Some(vault), all, ann.at);
+    let done = letter.open.same_as(Some(vault), &[all], Whom::At(ann.at));
     letter.took(done).expect("one person");
     letter.open.asks();
     let (boris, maya) = (choice(letter, "Boris Lane"), choice(letter, "Maya Hart"));
-    let done = letter.open.same_as(Some(vault), boris, maya.at);
+    let done = letter
+        .open
+        .same_as(Some(vault), &[boris], Whom::At(maya.at));
     letter.took(done).expect("the same person");
     let number = |letter: &Letter, words: &str| {
         let mut places = letter.open.state().places.iter();
@@ -1319,7 +1321,7 @@ fn the_same_as_a_name_whose_first_mention_no_alias_can_replace() {
     letter.took(done).expect("other words");
     letter.open.asks();
     let (this, other) = (choice(letter, "Maya Hart"), choice(letter, "Hart").at);
-    let done = letter.open.same_as(Some(vault), this, other);
+    let done = letter.open.same_as(Some(vault), &[this], Whom::At(other));
     letter.took(done).expect("one person");
     let text = "Dear *Maya* PERSON_1, come. Yours, PERSON_1.";
     assert_eq!(letter.editor.text, text);

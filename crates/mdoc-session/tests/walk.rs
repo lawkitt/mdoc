@@ -17,7 +17,9 @@ use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{Refused, State, Way},
 };
-use mdoc_session::open::{Choice, Done, Looked, OpenDocument, OpenReply, Reach, Spot, Undone, Why};
+use mdoc_session::open::{
+    Choice, Done, Looked, OpenDocument, OpenReply, Reach, Spot, Undone, Whom, Why,
+};
 use mdoc_store::lists::Lists;
 use mdoc_vault::{
     DocumentOrigin, NewDocument, NewProject, Owner, SharedFrom, SourceKind, Vault, VaultError,
@@ -469,13 +471,13 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             open.new_alias(Some(vault), this, None)
         }),
         "same" => app.act(letter, |open, vault| {
-            open.same_as(Some(vault), this, at(&second))
+            open.same_as(Some(vault), &[this], Whom::At(at(&second)))
         }),
         "merge" => app.act(letter, |open, vault| {
-            open.same_as(Some(vault), all, at(&second))
+            open.same_as(Some(vault), &[all], Whom::At(at(&second)))
         }),
         "give" => app.act(letter, |open, vault| {
-            open.same_as_name(Some(vault), this, b.unwrap_or_default())
+            open.same_as(Some(vault), &[this], Whom::Name(b.unwrap_or_default()))
         }),
         "rename" => app.act(letter, |open, vault| open.rename(Some(vault), all, other)),
         "org" => app.act(letter, |open, vault| {

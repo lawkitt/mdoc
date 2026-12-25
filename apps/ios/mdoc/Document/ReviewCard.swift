@@ -6,7 +6,7 @@ import SwiftUI
 /// scroll back to it), its state and a mentions chip when the identity has
 /// more than one. The controls part stays put under the strip, for the
 /// card under review: the category, alias and scope chips (the alias
-/// chip's menu: Rename…, Adjust Words, Same as…, New alias) and a merge
+/// chip's menu: Rename…, Adjust Words, Same as…, Unmerge, New alias) and a merge
 /// hint while the core sees one.
 struct ReviewCard: View {
     enum Part {
@@ -267,6 +267,14 @@ struct ReviewCard: View {
                 .accessibilityIdentifier(id("review-fix-words"))
             }
             sameAsMenu
+            if candidate.joined {
+                Button {
+                    model.separate()
+                } label: {
+                    Label("Unmerge", systemImage: "arrow.triangle.branch")
+                }
+                .accessibilityIdentifier(id("review-unmerge"))
+            }
             Button {
                 model.newAlias()
             } label: {

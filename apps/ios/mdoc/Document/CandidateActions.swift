@@ -16,6 +16,8 @@ enum CandidateAction: Hashable {
     /// Same as…: a submenu of identities, or the searchable picker past
     /// eight (`DocumentViewModel.sameAsListLimit`).
     case sameAs
+    /// Unmerge: its own name leaves the one it was combined into.
+    case separate
     /// Change category: a submenu of the other categories.
     case changeCategory
     /// Fix the words (ADR 0114): handles on the name in the text.
@@ -50,7 +52,7 @@ extension CandidateAction {
         switch self {
         case .replace, .replaceThisOne, .replaceInstead: .replace
         case .keep, .keepInstead: .keep
-        case .next, .sameAs, .changeCategory, .fixWords, .notAName: nil
+        case .next, .sameAs, .separate, .changeCategory, .fixWords, .notAName: nil
         }
     }
 }
@@ -67,7 +69,8 @@ extension DocumentViewModel {
 
     /// The long press's actions on a name, in menu order: its decisions
     /// (with Just this one while proposed), Same as… when there is another
-    /// identity and the name is not kept, Change category, then Fix the
+    /// identity and the name is not kept, Unmerge on one that was combined
+    /// into another, Change category, then Fix the
     /// words (ADR 0114), and last Not a name (ADR 0122). A replaced name's
     /// original wording is the menu's header (`CandidateMenu`); a forgotten
     /// name's is its alias, and it has no words to fix (#1732).
@@ -78,6 +81,7 @@ extension DocumentViewModel {
         if candidate.state != .kept && !sameAsTargets(for: candidate).all.isEmpty {
             actions.append(.sameAs)
         }
+        if candidate.joined { actions.append(.separate) }
         actions.append(.changeCategory)
         if !candidate.isForgotten { actions.append(.fixWords) }
         actions.append(.notAName)
@@ -115,6 +119,8 @@ extension DocumentViewModel {
             if let id = reviewing { beginFixWords(id) }
         case .notAName:
             notAName()
+        case .separate:
+            separate()
         case .sameAs, .changeCategory:
             // Submenus: their choices run `sameAs` and `setCategory`.
             break

@@ -38,6 +38,8 @@ pub struct Mention {
     /// The alias it has or gets; of somebody new only the label.
     pub alias: String,
     pub who: Who,
+    /// Its own name, where that was combined into `who`.
+    pub joined: Option<Number>,
     pub is: Is,
 }
 
@@ -81,6 +83,7 @@ impl OpenDocument {
     /// asks about is as of the last look.
     pub fn mentions(&self) -> Vec<Mention> {
         let (state, names) = (&self.document.state, self.known.names());
+        let joined = |number: Number| Some(number).filter(|one| names.root(*one) != *one);
         let known = |number: Number| {
             let root = names.root(number);
             let name = names.get(root);
@@ -99,6 +102,7 @@ impl OpenDocument {
                 category,
                 alias: state.text[place.range.clone()].to_owned(),
                 who,
+                joined: joined(place.number),
                 is: Is::Placed {
                     id: place.id,
                     by_hand: place.by_hand,
@@ -114,6 +118,7 @@ impl OpenDocument {
                     category,
                     alias: String::new(),
                     who: Who::Words(words.clone()),
+                    joined: None,
                     words: Some(words),
                     is: Is::Kept,
                 });
@@ -134,6 +139,10 @@ impl OpenDocument {
                 category: proposal.category,
                 alias,
                 who,
+                joined: match proposal.whose {
+                    Whose::Known(number) => joined(number),
+                    Whose::New(_) => None,
+                },
                 is: Is::Asked(proposal.clone()),
             });
         }

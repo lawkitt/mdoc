@@ -12,6 +12,8 @@ use std::ops::Range;
 pub enum Reach {
     /// The one alone.
     This,
+    /// Those of its name with the same words.
+    Words,
     /// All of its name.
     All,
 }
@@ -21,6 +23,14 @@ pub enum Reach {
 pub struct Choice {
     pub at: Spot,
     pub reach: Reach,
+}
+
+/// Who somebody is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whom {
+    /// A name of the Project, which may not stand here.
+    Name(Number),
+    At(Spot),
 }
 
 /// Mentions as an action finds them again: by their real words, which no
@@ -39,7 +49,10 @@ impl Chosen {
         let first = first.cloned().ok_or(Refused::Missing)?;
         let all = match choice.reach {
             Reach::This => vec![first.clone()],
-            Reach::All => (mentions.into_iter().filter(|one| one.who == first.who)).collect(),
+            reach => (mentions.into_iter())
+                .filter(|one| one.who == first.who)
+                .filter(|one| reach == Reach::All || one.words == first.words)
+                .collect(),
         };
         let real = |one: &Mention| one.at.start..one.at.end;
         let asked = all.iter().filter_map(|one| match &one.is {
@@ -135,6 +148,17 @@ impl OpenDocument {
         })
     }
 
+    /// Review again: what was replaced or kept is asked about once more.
+    pub fn ask_again(&mut self, vault: Option<&Vault>, choice: Choice) -> Result<Done, Undone> {
+        let chosen = self.chosen(choice)?;
+        self.act(vault, |p, d| {
+            for at in &chosen.real {
+                p.point(d, d.state.of_real(at), chosen.first.category);
+            }
+            Ok(())
+        })
+    }
+
     /// Hide: the words at `range` are a name, replaced here and wherever else
     /// the document asks about it.
     pub fn hide(
@@ -205,38 +229,44 @@ impl OpenDocument {
         })
     }
 
-    /// Same as: whoever is at `other`. Two known names are combined, where
-    /// all of the one is meant; Separate takes that back.
+    /// Same as: all of `choices` are `whom`, in one step. Two known names are
+    /// combined, where all of the one is meant; Separate takes that back.
     pub fn same_as(
         &mut self,
         vault: Option<&Vault>,
-        choice: Choice,
-        other: Spot,
+        choices: &[Choice],
+        whom: Whom,
     ) -> Result<Done<Number>, Undone> {
-        let chosen = self.chosen(choice)?;
-        let other = self.chosen(Choice {
-            at: other,
-            reach: Reach::All,
-        })?;
+        let one = |choice: &Choice| Ok((self.chosen(*choice)?, choice.reach));
+        let chosen: Vec<_> = choices.iter().map(one).collect::<Result<_, Undone>>()?;
+        let other = match whom {
+            Whom::Name(number) => Err(number),
+            Whom::At(at) => Ok(self.chosen(Choice {
+                at,
+                reach: Reach::All,
+            })?),
+        };
         self.act(vault, |p, d| {
-            let into = other.number(p, d)?;
-            one_with(&chosen, choice.reach, p, d, into)?;
+            let into = match &other {
+                Ok(other) => other.number(p, d)?,
+                Err(number) => *number,
+            };
+            for (chosen, reach) in &chosen {
+                match (&chosen.first.who, reach) {
+                    (Who::Known(number), Reach::All) => p.combine(*number, into)?,
+                    _ => chosen.give(p, d, into)?,
+                }
+            }
             Ok(into)
         })
     }
 
-    /// Same as a name of the Project that may not stand here.
-    pub fn same_as_name(
-        &mut self,
-        vault: Option<&Vault>,
-        choice: Choice,
-        number: Number,
-    ) -> Result<Done, Undone> {
-        let chosen = self.chosen(choice)?;
-        self.act(vault, |p, d| one_with(&chosen, choice.reach, p, d, number))
+    /// Separate: `name`, which was combined into another, is itself again.
+    pub fn separate(&mut self, vault: &Vault, name: Number) -> Result<Done, Undone> {
+        self.act_on_names(vault, |p| p.separate(name))
     }
 
-    /// Rename: the name's label everywhere, or somebody new at this mention
+    /// Rename: the name's label everywhere, or somebody new at these mentions
     /// alone.
     pub fn rename(
         &mut self,
@@ -244,7 +274,7 @@ impl OpenDocument {
         choice: Choice,
         label: &str,
     ) -> Result<Done<Number>, Undone> {
-        if choice.reach == Reach::This {
+        if choice.reach != Reach::All {
             return self.new_alias(vault, choice, Some(label));
         }
         let chosen = self.chosen(choice)?;
@@ -265,7 +295,7 @@ impl OpenDocument {
         self.act(vault, |p, d| {
             match (&chosen.first.who, choice.reach) {
                 (Who::Known(number), Reach::All) => p.set_category(*number, category)?,
-                (Who::Known(_), Reach::This) => {
+                (Who::Known(_), _) => {
                     let number = p.new_name(category, None)?;
                     chosen.give(p, d, number)?;
                 }
@@ -333,6 +363,38 @@ impl OpenDocument {
         })
     }
 
+    /// Points at each of `ranges`, and leaves as they are, with `keep`, the
+    /// other places that are asked about only because of it.
+    pub fn point_at(
+        &mut self,
+        vault: Option<&Vault>,
+        ranges: &[Range<usize>],
+        category: Category,
+        keep: bool,
+    ) -> Result<Done, Undone> {
+        self.act(vault, |p, d| {
+            let here: Vec<_> = (ranges.iter())
+                .map(|range| real(&d.state, &d.state.whole(range.clone())))
+                .collect();
+            let at =
+                |d: &Document, one: &Proposal| d.state.real(one.at.start)..d.state.real(one.at.end);
+            let was: Vec<_> = (p.proposals(d).iter()).map(|one| at(d, one)).collect();
+            for range in &here {
+                p.point(d, d.state.of_real(range), category);
+            }
+            if !keep {
+                return Ok(());
+            }
+            let mut asked = p.proposals(d);
+            asked.retain(|one| {
+                let one = at(d, one);
+                !was.contains(&one) && !here.iter().any(|here| meet(here, &one))
+            });
+            let others: Vec<_> = asked.into_iter().map(|one| one.range).collect();
+            p.leave(d, &others, Left::Keep(category))
+        })
+    }
+
     /// Belongs to: `contact` is `person`'s here, or nobody's.
     pub fn set_belongs(
         &mut self,
@@ -341,19 +403,6 @@ impl OpenDocument {
         person: Option<Number>,
     ) -> Result<Done, Undone> {
         self.act(vault, |p, d| p.set_belongs(d, contact, person))
-    }
-}
-
-fn one_with(
-    chosen: &Chosen,
-    reach: Reach,
-    p: &mut Project<'_>,
-    d: &mut Document,
-    into: Number,
-) -> Result<(), Refused> {
-    match (&chosen.first.who, reach) {
-        (Who::Known(number), Reach::All) => p.combine(*number, into),
-        _ => chosen.give(p, d, into),
     }
 }
 

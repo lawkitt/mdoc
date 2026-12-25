@@ -50,6 +50,33 @@ fn a_saved_document_reopens_as_saved() {
     assert_eq!(undone.text, "PERSON_1 wrote to Bob Hart.");
 }
 
+/// A save beside typing leaves the text as the user sees it: an alias that was
+/// renamed elsewhere comes when the app asks for the names.
+#[test]
+fn a_save_moves_no_text_under_the_keyboard() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Case".into()).unwrap().id;
+    let session = phone.scanned(LETTER, &["Ann Lee"], Some(&project));
+    replace(&session, "Ann Lee");
+    let id = session.save_into_vault().unwrap().id;
+    type_at_end(&session, " Ok");
+    let name = identity(&session.snapshot().unwrap(), "Ann Lee");
+    let renamed = phone.vault.rename_name(project, name, "CUSTOMER".into());
+    renamed.unwrap();
+    let shown = "PERSON_1 met Bob Hart and Cy Moss. Ok";
+    session.save_pending_into_vault().unwrap();
+    assert_eq!(session.snapshot().unwrap().text, shown);
+    let end = shown.len();
+    let dot = session.type_text(TextRange::of(&(end..end)), ".".into());
+    assert!(dot.unwrap().edits.is_empty());
+    session.save_pending_into_vault().unwrap();
+    let followed = session.follow_names().unwrap().unwrap();
+    let renamed = "CUSTOMER_1 met Bob Hart and Cy Moss. Ok.";
+    assert_eq!(followed.text, renamed);
+    let reopened = phone.reopened(&id).snapshot().unwrap();
+    assert_eq!(reopened.text, renamed);
+}
+
 /// Scanned stays with the document, also where nothing was found.
 #[test]
 fn scanned_is_kept_with_the_document() {

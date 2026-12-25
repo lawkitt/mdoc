@@ -12,7 +12,7 @@ use super::{
     span,
 };
 use crate::{
-    open::{Choice, Done, Is, Mention, OpenDocument, Reach, Undone, Who},
+    open::{Choice, Done, Is, Mention, OpenDocument, Reach, Undone, Who, Whom},
     text::TextRange,
 };
 use mdoc_pii::rules::Number;
@@ -86,10 +86,15 @@ pub enum ReviewAction {
         identity: String,
         owner: Option<String>,
     },
-    /// Same as… from a merge hint, or for a whole identity.
+    /// Same as… from a merge hint, or for whole identities: one step.
     Link {
-        from: String,
+        from: Vec<String>,
         into: String,
+    },
+    /// The mention's own name, which was combined into another, is itself
+    /// again (`Mention::joined`).
+    Separate {
+        mention: u64,
     },
     /// × on a merge hint: hidden from now on, in the document's Project too.
     DismissHint {
@@ -410,7 +415,7 @@ impl Document {
                 target,
             } => {
                 let one = self.mention(mention)?;
-                self.same_as(store, &one, choice(mention, scope), &target)?;
+                self.same_as(store, &one, &[choice(mention, scope)], &target)?;
             }
             A::NewAlias { mention } => {
                 let one = self.mention(mention)?;
@@ -428,12 +433,22 @@ impl Document {
                 self.did(done)?;
             }
             A::Link { from, into } => {
-                let one = self.first_of(&from)?;
-                let choice = Choice {
+                let all: Vec<_> = (from.iter().filter(|from| **from != into))
+                    .map(|from| self.first_of(from))
+                    .collect::<Result<_, _>>()?;
+                let choice = |one: &Mention| Choice {
                     at: one.at,
                     reach: Reach::All,
                 };
-                self.same_as(store, &one, choice, &into)?;
+                let choices: Vec<_> = all.iter().map(choice).collect();
+                let one = all.first().ok_or(ReviewError::NotFound)?;
+                self.same_as(store, one, &choices, &into)?;
+            }
+            A::Separate { mention } => {
+                let one = self.mention(mention)?;
+                let name = one.joined.ok_or(ReviewError::NotFound)?;
+                let done = self.open.separate(store, name);
+                self.did(done)?;
             }
             A::DismissHint { from, into } => {
                 let (from, into) = (number(&from)?, number(&into)?);
@@ -459,7 +474,7 @@ impl Document {
         &mut self,
         store: &Store,
         one: &Mention,
-        choice: Choice,
+        choices: &[Choice],
         target: &str,
     ) -> Result<(), ReviewError> {
         let there = self.first_of(target);
@@ -469,23 +484,17 @@ impl Document {
             let subject = subject.unwrap_or_default();
             Step::new(StepKind::SameAs, subject, Some(place(one)))
         };
-        match who_of(target) {
+        let whom = match who_of(target) {
             // It may stand in another document of the Project only.
-            Some(Who::Known(number)) => self.act(
-                store,
-                |open, vault| open.same_as_name(vault, choice, number),
-                |(), open| step(open, number),
-            ),
-            _ => {
-                let there = there?.at;
-                self.act(
-                    store,
-                    |open, vault| open.same_as(vault, choice, there),
-                    |number, open| step(open, *number),
-                )
-                .map(drop)
-            }
-        }
+            Some(Who::Known(number)) => Whom::Name(number),
+            _ => Whom::At(there?.at),
+        };
+        self.act(
+            store,
+            |open, vault| open.same_as(vault, choices, whom),
+            |number, open| step(open, *number),
+        )
+        .map(drop)
     }
 }
 

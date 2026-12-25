@@ -108,9 +108,10 @@ final class SlowJobs: mdoc.DocumentSession, @unchecked Sendable {
     func sameAs(_ candidate: CandidateID, scope: Scope, target: IdentityID) throws -> DocumentSnapshot {
         try base.sameAs(candidate, scope: scope, target: target)
     }
-    func link(_ identity: IdentityID, into target: IdentityID) throws -> DocumentSnapshot {
-        try base.link(identity, into: target)
+    func link(_ identities: [IdentityID], into target: IdentityID) throws -> DocumentSnapshot {
+        try base.link(identities, into: target)
     }
+    func separate(_ candidate: CandidateID) throws -> DocumentSnapshot { try base.separate(candidate) }
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot { try base.newAlias(candidate) }
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot {
         try base.setOwner(identity, to: owner)

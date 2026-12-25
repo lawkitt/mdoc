@@ -281,8 +281,12 @@ protocol DocumentSession: AnyObject, Sendable {
     /// keeps its alias and restore wording; `.this` moves only this mention.
     /// Replaces nothing by itself.
     func sameAs(_ candidate: CandidateID, scope: Scope, target: IdentityID) throws -> DocumentSnapshot
-    /// Same as… for a whole identity: an Identities row, or a merge hint.
-    func link(_ identity: IdentityID, into target: IdentityID) throws -> DocumentSnapshot
+    /// Same as… for whole identities, in one step: Identities rows, or a
+    /// merge hint.
+    func link(_ identities: [IdentityID], into target: IdentityID) throws -> DocumentSnapshot
+    /// Takes this mention's own name out of the one it was combined into
+    /// (`Candidate.joined`). Not a step.
+    func separate(_ candidate: CandidateID) throws -> DocumentSnapshot
     /// New alias: this mention split off as an identity of its own.
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot
     /// Belongs to…: a contact's or identifier's owner, a person or an

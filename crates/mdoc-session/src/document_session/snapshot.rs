@@ -90,6 +90,8 @@ pub struct Mention {
     pub category: Category,
     /// Its `IdentityRow::id`.
     pub identity: String,
+    /// Its own name was combined into another, which it shows.
+    pub joined: bool,
     /// Stays the same across Replace, Keep, Undo and Redo; transitions by id
     /// take it. Typing before the mention changes it.
     pub id: u64,
@@ -287,6 +289,7 @@ fn mention(one: &open::Mention) -> Mention {
         alias: (!kept).then(|| one.alias.clone()),
         category: one.category.into(),
         identity: identity_id(&one.who),
+        joined: one.joined.is_some(),
         id: mention_id(one.at),
     }
 }

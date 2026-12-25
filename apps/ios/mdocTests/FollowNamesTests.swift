@@ -131,6 +131,45 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertFalse(open.model.actions(for: forgotten).contains(.fixWords))
     }
 
+    /// A Forget in the Project's names list also reaches the reply shown here,
+    /// which names somebody whose alias the text keeps.
+    func testAForgottenNameLeavesTheReplyToo() throws {
+        let open = try open()
+        _ = try open.model.session.copyForAI()
+        XCTAssertTrue(open.model.perform { try open.model.session.restoreReply("ORG_4 agreed.") })
+        XCTAssertEqual(open.model.snapshot.reply?.restored.text, "Acme agreed.")
+        let acme = try open.id("ORG_4")
+        XCTAssertNil(open.app.library.changeNames(of: open.project) { try $0.forget(acme, seen: [acme]) })
+        XCTAssertEqual(open.model.snapshot.reply?.restored.text, "ORG_4 agreed.")
+    }
+
+    /// Replace N and copy, of a document that another handle wrote meanwhile:
+    /// it shows that text and copies nothing.
+    func testNothingIsCopiedOfATextNobodySaw() throws {
+        let (core, storage) = try Fixture.core()
+        self.storage = storage
+        let session = try core.library.importDocument(.text("Ann Lee met Bob Roe."), title: "Letter", into: nil)
+        _ = try session.recognize(observer: TestObserver())
+        _ = try session.propose(["Ann Lee", "Bob Roe"].map { .init(wording: $0, category: .person) })
+        try core.library.saveChanges()
+        let app = AppModel(
+            core: core, storage: storage,
+            background: NoBackgroundContinuation(), downloader: FakeModelDownloader(seconds: 0),
+            network: FakeNetwork(.wifi), preferences: Fixture.preferences())
+        let model = try app.documents.open(session.id)
+        XCTAssertEqual(model.snapshot.pendingCount, 2)
+        let other = try RealCore.make(storage: storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
+        let same = try other.library.session(for: XCTUnwrap(other.library.snapshot().documents.first).id)
+        for mention in same.snapshot().candidates {
+            _ = try same.decide(mention.id, .keep, scope: .all)
+        }
+        UIPasteboard.general.string = ""
+        model.take(.replaceAndCopy(2))
+        XCTAssertEqual(UIPasteboard.general.string ?? "", "")
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(model.snapshot.pendingCount, 0, "it shows the other's text")
+    }
+
     /// In edit mode a follow waits for Done: the keyboard and the link
     /// sheet hold ranges of the text as it was.
     func testAFollowWaitsForDone() throws {

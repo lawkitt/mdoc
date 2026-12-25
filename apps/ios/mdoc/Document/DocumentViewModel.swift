@@ -520,8 +520,10 @@ final class DocumentViewModel {
         return decide(first.id, decision, scope: .all)
     }
 
-    func replaceAllPending() {
-        guard !reviewWaitsForJob() else { return }
+    /// False when nothing was done, and why shows.
+    @discardableResult
+    func replaceAllPending() -> Bool {
+        guard !reviewWaitsForJob() else { return false }
         let before = snapshot.replacedCount
         let wasReviewing = isReviewing
         let replaced = perform { try session.replaceAllPending() }
@@ -537,6 +539,7 @@ final class DocumentViewModel {
         } else if replaced && snapshot.pendingCount > 0 {
             beginReview()
         }
+        return replaced
     }
 
     // MARK: Hand-off
@@ -631,7 +634,8 @@ final class DocumentViewModel {
 
     func shareReply() {
         guard let reply = snapshot.reply else { return }
-        share = ShareItems(items: [TitledText(text: reply.restored.text, title: snapshot.title)])
+        // Not this document's title: the reply may answer another one.
+        share = ShareItems(items: [TitledText(text: reply.restored.text, title: String(localized: "Reply"))])
     }
 
     /// The Reply pane shows another of the document's saved replies.
@@ -805,7 +809,11 @@ final class DocumentViewModel {
             return
         }
         followsAfterEditing = false
-        guard let followed = try? session.followNames() else { return }
+        guard let followed = try? session.followNames() else {
+            // Its reply may name somebody who isn't in its text.
+            if snapshot.reply != nil { refresh() }
+            return
+        }
         applyReview(followed)
     }
 

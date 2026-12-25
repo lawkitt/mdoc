@@ -102,7 +102,8 @@ extension DocumentViewModel {
             guard confirmNamesChecked() else { return }
             exit?()
         case .replaceAndCopy:
-            replaceAllPending()
+            // Refused, the text may be another window's: nobody asked for it.
+            guard replaceAllPending() else { return }
             // The user decides on what is left first, and nothing is copied.
             guard snapshot.pendingCount == 0 else { return beginReview() }
             copyForAI { UIPasteboard.general.string = $0 }

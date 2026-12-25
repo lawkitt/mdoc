@@ -330,6 +330,8 @@ struct Candidate: Identifiable, Hashable, Sendable {
     var alias: String
     var category: Category
     var state: MentionState
+    /// Its own name was combined into the one it shows.
+    var joined = false
 
     /// A replaced occurrence of a name forgotten since: the core shows its
     /// alias as its wording, none of the name's coming back (#1732).

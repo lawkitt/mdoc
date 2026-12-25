@@ -72,24 +72,13 @@ extension DocumentViewModel {
     }
 
     /// Select › Same as: every selected identity joins the one mentioned
-    /// most, which keeps its alias and restore wording. Undo is offered where
-    /// it takes all of it back: two known names join without a step.
+    /// most, which keeps its alias and restore wording.
     func merge(_ ids: [IdentityID]) {
         let identities = ids.compactMap { id in snapshot.identities.first { $0.id == id } }
         guard identities.count > 1, !reviewWaitsForJob(),
               let target = identities.filter({ $0.state != .kept }).max(by: { $0.mentionCount < $1.mentionCount }) else { return }
-        var (steps, done) = (0, 0)
-        for identity in identities where identity.id != target.id {
-            let before = snapshot.undoStep?.id
-            guard perform({ try session.link(identity.id, into: target.id) }) else { break }
-            done += 1
-            if snapshot.undoStep?.id != before { steps += 1 }
-        }
-        guard done > 0 else { return }
-        Haptics.decision()
-        ReviewHint.dragMerge.learn()
-        let text = String(localized: "Same as \(target.primaryWording)")
-        toast = steps == done ? undoToast(text, steps: steps) : ToastMessage(text: text)
+        let others = identities.filter { $0.id != target.id }
+        link(others, into: target) { String(localized: "Same as \(target.primaryWording)") }
     }
 
     // MARK: Drag-to-merge
