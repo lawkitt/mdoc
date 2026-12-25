@@ -497,9 +497,11 @@ impl Project<'_> {
                 None => whole.push((range, (*new).to_owned())),
             }
         }
+        // Typed again as it was: what stands there stays.
+        whole.retain(|(range, new)| d.state.text.get(range.clone()) != Some(new));
         self.commit(d, |_, d, open| {
             for (Range { start, end }, new) in whole.iter().rev() {
-                open.needs_scan |= d.state.text.get(*start..*end) != Some(new);
+                open.needs_scan = true;
                 let start = real(&d.state, (*start).into());
                 write(open, start..real(&d.state, (*end).into()), new);
             }

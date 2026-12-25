@@ -320,7 +320,12 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             app.scan(letter, true);
             adopt(world, app, letter)?;
             let held = world.letters.get_mut(letter).expect("a letter");
+            // The app may take no such find: "*Maya* Hart".
             held.found.push(words);
+            if world.bare(letter).is_some() {
+                let held = world.letters.get_mut(letter).expect("a letter");
+                held.found.pop();
+            }
             return Ok(Both::Did(Ok(()), Ok(())));
         }
         "over" | "after" | "type" | "undo" | "redo" => {
@@ -452,8 +457,12 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
     let (a, b) = (number(world, one), number(world, other));
     let to = one.parse::<u32>().ok().filter(|project| *project > 0);
     let owner = app.owner(world, letter);
+    let home = world.letters[letter].project;
+    let Some(rules) = model(world.step(step))? else {
+        return Ok(Both::Skipped);
+    };
     // An answer to a Project's document stays there.
-    if verb == "move" && world.letters[letter].project.is_some() {
+    if verb == "move" && home.is_some() && world.letters[letter].project != home {
         let mut stays = (world.replies.iter())
             .map(|(_, reply)| reply.answers.as_deref() == Some(letter))
             .collect::<Vec<_>>()
@@ -461,9 +470,6 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
         app.replies.retain(|_| !stays.next().unwrap_or_default());
         (world.replies).retain(|(_, reply)| reply.answers.as_deref() != Some(letter));
     }
-    let Some(rules) = model(world.step(step))? else {
-        return Ok(Both::Skipped);
-    };
     // Where nothing changed the app has no step of Undo.
     if let Some(held) = world.letters.get_mut(letter)
         && held.d.state == was.state

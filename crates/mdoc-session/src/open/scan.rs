@@ -4,14 +4,18 @@
 use super::{Look, OpenDocument, view::to_real};
 use mdoc_pii::{
     Category, Detection,
-    rules::{Document, Find},
+    rules::{Document, Find, Left},
 };
 use mdoc_store::lists::Lists;
 use std::{
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
+    iter::Peekable,
     ops::Range,
 };
+
+/// Words that are a name, as a range of real words.
+type Found = (Range<usize>, Category);
 
 /// The paragraphs that scans looked through, in memory only.
 #[derive(Default)]
@@ -30,8 +34,12 @@ impl Scans {
         let mut scans = Self::default();
         if !document.state.needs_scan {
             scans.whole = true;
-            let paragraphs = paragraphs(document).into_iter();
-            scans.seen = paragraphs.map(|one| (one.hash, Vec::new())).collect();
+            let mut said = said(document).into_iter().peekable();
+            for one in paragraphs(document) {
+                let found = within(&one.real, &mut said).into_iter();
+                let found = found.map(|(words, category)| (0, words, category));
+                scans.seen.entry(one.hash).or_default().extend(found);
+            }
         }
         scans
     }
@@ -80,6 +88,39 @@ fn paragraphs(document: &Document) -> Vec<Paragraph> {
     paragraphs.collect()
 }
 
+/// What `document` asks about or keeps, in order. A name that was replaced is
+/// known, and so found anywhere.
+fn said(document: &Document) -> Vec<Found> {
+    let state = &document.state;
+    let mut to_place = to_real(state);
+    let kept = state.left.iter().filter_map(|left| match left.how {
+        Left::Keep(category) => {
+            let start = to_place(left.range.start);
+            Some((start..start + left.range.len(), category))
+        }
+        Left::NotAName => None,
+    });
+    let mut said: Vec<Found> = kept.collect();
+    said.extend(state.finds.iter().map(|find| {
+        let real = state.real(find.range.start)..state.real(find.range.end);
+        (real, find.category)
+    }));
+    said.sort_by_key(|(real, _)| (real.start, real.end));
+    said
+}
+
+/// Those of `found`, in order, that are in a paragraph at `real`, by its own
+/// words.
+fn within(real: &Range<usize>, found: &mut Peekable<impl Iterator<Item = Found>>) -> Vec<Found> {
+    let mut inside = Vec::new();
+    while let Some((at, category)) = found.next_if(|(at, _)| at.start < real.end) {
+        if real.start <= at.start && at.end <= real.end {
+            inside.push((at.start - real.start..at.end - real.start, category));
+        }
+    }
+    inside
+}
+
 /// A text to scan: a document's, or its changed paragraphs with blank lines
 /// between.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,9 +159,6 @@ pub enum Looked {
     ForPatterns,
 }
 
-/// What was found, as a range of its paragraph's real words.
-type Found = (Range<usize>, Category);
-
 /// A document with what a scan found in it.
 pub struct Scanned {
     look: u64,
@@ -157,12 +195,12 @@ impl Look {
         if looked == Looked::Through {
             // In order, and none is in a place.
             let mut to_real = to_real(&document.state);
-            let mut finds = (finds.iter())
-                .map(|find| {
-                    let real = to_real(find.range.start.offset)..to_real(find.range.end.offset);
-                    (real, find.category)
-                })
-                .peekable();
+            let real = finds.iter().map(|find| {
+                let range = &find.range;
+                let real = to_real(range.start.offset)..to_real(range.end.offset);
+                (real, find.category)
+            });
+            let mut found = real.collect::<Vec<_>>().into_iter().peekable();
             let mut pieces = scan.pieces.iter().map(|(_, range)| range).peekable();
             for one in paragraphs(&document) {
                 while pieces
@@ -172,20 +210,7 @@ impl Look {
                 if (pieces.peek()).is_none_or(|piece| one.range.end <= piece.start) {
                     continue;
                 }
-                let mut found = Vec::new();
-                while finds
-                    .next_if(|(real, _)| real.start < one.real.start)
-                    .is_some()
-                {}
-                while let Some((real, category)) =
-                    finds.next_if(|(real, _)| real.start < one.real.end)
-                {
-                    if real.end <= one.real.end {
-                        let start = real.start - one.real.start;
-                        found.push((start..start + real.len(), category));
-                    }
-                }
-                seen.push((one.hash, found));
+                seen.push((one.hash, within(&one.real, &mut found)));
             }
         }
         match looked {
@@ -235,6 +260,11 @@ impl OpenDocument {
         if !self.scans.whole {
             return Some(self.whole());
         }
+        let returned = self.returned();
+        if !returned.is_empty() {
+            (self.known.project()).found(&mut self.document, &returned);
+            self.changed();
+        }
         let owed: Vec<_> = self.owed().collect();
         if owed.is_empty() {
             (self.known.project()).scanned(&mut self.document, &[]);
@@ -256,6 +286,39 @@ impl OpenDocument {
             source,
             pieces,
         })
+    }
+
+    /// The names to ask about again in a paragraph that is as it was once
+    /// more, after somebody typed into a name there and took that back.
+    fn returned(&self) -> Vec<Find> {
+        let state = &self.document.state;
+        let mut taken: Vec<Range<usize>> = Vec::new();
+        let mut to_place = to_real(state);
+        for place in &state.places {
+            let start = to_place(place.range.start);
+            let len = place.words.as_ref().map_or(place.range.len(), String::len);
+            taken.push(start..start + len);
+        }
+        let mut to_place = to_real(state);
+        for left in &state.left {
+            let start = to_place(left.range.start);
+            taken.push(start..start + left.range.len());
+        }
+        let real = |find: &Find| state.real(find.range.start)..state.real(find.range.end);
+        taken.extend(state.finds.iter().map(real));
+        taken.sort_by_key(|at| at.start);
+        let mut finds = Vec::new();
+        for one in paragraphs(&self.document) {
+            let before = |at: usize| taken.partition_point(|taken| taken.start < at);
+            let here = &taken[before(one.real.start)..before(one.real.end)];
+            for (_, words, category) in self.scans.seen.get(&one.hash).into_iter().flatten() {
+                let real = one.real.start + words.start..one.real.start + words.end;
+                if !(here.iter()).any(|at| at.start < real.end && real.start < at.end) {
+                    finds.push(Find::new(state.of_real(&real), *category));
+                }
+            }
+        }
+        finds
     }
 
     fn owed(&self) -> impl Iterator<Item = Paragraph> {
