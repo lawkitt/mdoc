@@ -316,7 +316,10 @@ impl Project<'_> {
         if to.id.is_some() {
             let mut asks = Vec::new();
             open.marks.retain(|mark| match mark.what {
-                What::Left(Left::Keep(category)) => {
+                What::Left {
+                    how: Left::Keep(category),
+                    ..
+                } => {
                     asks.push((mark.range.clone(), category));
                     false
                 }

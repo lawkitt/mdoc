@@ -831,8 +831,10 @@ impl World {
             "merge" => {
                 let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
                 let number = self.named(letter, &m)?;
+                // The one itself, or the longer one that it is in by now.
                 let again = (self.mentions(letter).into_iter())
-                    .find(|x| x.real.start <= to.real.start && to.real.end <= x.real.end);
+                    .filter(|x| x.real.start <= to.real.start && to.real.end <= x.real.end)
+                    .min_by_key(|x| x.real.len());
                 let into = match again {
                     Some(to) => self.named(letter, &to)?,
                     None => return missing(other),

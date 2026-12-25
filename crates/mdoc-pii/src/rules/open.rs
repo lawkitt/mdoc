@@ -37,7 +37,10 @@ pub(super) enum What {
         number: Number,
         id: PlaceId,
     },
-    Left(Left),
+    Left {
+        how: Left,
+        corrected: bool,
+    },
 }
 
 /// Words and what they may be.
@@ -73,7 +76,7 @@ impl Mark {
     pub fn id(&self) -> Option<PlaceId> {
         match self.what {
             What::Name { id, .. } | What::Gone { id, .. } => Some(id),
-            What::Left(_) => None,
+            What::Left { .. } => None,
         }
     }
     pub fn by_hand(&self) -> bool {
@@ -85,8 +88,14 @@ impl Mark {
             What::Name {
                 corrected: true,
                 ..
+            } | What::Left {
+                corrected: true,
+                ..
             }
         )
+    }
+    pub fn is_left(&self) -> bool {
+        matches!(self.what, What::Left { .. })
     }
     pub fn is_gone(&self) -> bool {
         matches!(self.what, What::Gone { .. })
@@ -135,7 +144,10 @@ impl Open {
         let real = |at| real(state, at);
         open.marks.extend(state.left.iter().map(|left| Mark {
             range: real(left.range.start.into())..real(left.range.end.into()),
-            what: What::Left(left.how),
+            what: What::Left {
+                how: left.how,
+                corrected: left.corrected,
+            },
         }));
         open.sort();
         open.finds = (state.finds.iter())
@@ -175,7 +187,11 @@ impl Open {
             state.text.push_str(alias.as_deref().unwrap_or(words));
             let range = start..state.text.len();
             match mark.what {
-                What::Left(how) => state.left.push(LeftAsIs { range, how }),
+                What::Left { how, corrected } => state.left.push(LeftAsIs {
+                    range,
+                    how,
+                    corrected,
+                }),
                 What::Name {
                     number,
                     by_hand,

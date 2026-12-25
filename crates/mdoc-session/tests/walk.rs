@@ -15,7 +15,7 @@ mod world;
 use common::{Editor, Folder};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{Refused, State, Way},
+    rules::{Left, Refused, State, Way},
 };
 use mdoc_session::open::{Choice, Done, Looked, OpenDocument, OpenReply, Reach, Spot, Undone, Why};
 use mdoc_store::lists::Lists;
@@ -220,8 +220,9 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             }
             return Ok(Both::Did(Ok(()), Ok(())));
         }
-        "over" | "after" | "type" | "undo" | "redo" => {
+        "over" | "after" | "type" | "twice" | "undo" | "redo" => {
             let mut now = was.clone();
+            let mut twice = Vec::new();
             let played = if matches!(verb, "undo" | "redo") {
                 let owner = world.owner(letter);
                 let did = world.within(&owner, |project, _| match verb {
@@ -237,6 +238,8 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                 let text = &was.state.text;
                 let range = match verb {
                     "type" => text.len()..text.len(),
+                    "twice" if other == "above" => 0..0,
+                    "twice" => text.len()..text.len(),
                     _ => match text.find(one) {
                         Some(at) if verb == "over" => at..at + one.len(),
                         Some(at) => at + one.len()..at + one.len(),
@@ -245,6 +248,36 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                 };
                 let new = match verb {
                     "type" => format!(" {rest}"),
+                    "twice" => {
+                        let real = was.real_text();
+                        let mut at = 0;
+                        let mut parts = Vec::new();
+                        for part in real.split("\n\n") {
+                            parts.push(at..at + part.len());
+                            at += part.len() + 2;
+                        }
+                        parts.retain(|part| !part.is_empty());
+                        let Some(part) = one.parse().ok().and_then(|n: usize| parts.get(n)) else {
+                            return Ok(Both::Skipped);
+                        };
+                        let from = match other {
+                            "above" => 0,
+                            _ => real.len() + 2,
+                        };
+                        let asks = |m: &Mention| {
+                            let there = part.start <= m.real.start && m.real.end <= part.end;
+                            let none = matches!(m.is, Is::Left(Left::NotAName) | Is::Gone(..));
+                            (there && !none).then(|| {
+                                let at = |at| at - part.start + from;
+                                (at(m.real.start)..at(m.real.end), m.words.clone())
+                            })
+                        };
+                        twice = world.mentions(letter).iter().filter_map(asks).collect();
+                        match other {
+                            "above" => format!("{}\n\n", &real[part.clone()]),
+                            _ => format!("\n\n{}", &real[part.clone()]),
+                        }
+                    }
                     _ => other.to_owned(),
                 };
                 now.step();
@@ -268,6 +301,15 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             }
             if let Some(words) = world.bare(letter) {
                 return Err(format!("nobody asks about {words:?} after {verb}"));
+            }
+            let all = world.mentions(letter);
+            for (at, words) in twice {
+                if !all
+                    .iter()
+                    .any(|m| m.real.start < at.end && at.start < m.real.end)
+                {
+                    return Err(format!("nobody asks about {words:?} a second time"));
+                }
             }
             return Ok(Both::Did(Ok(()), Ok(())));
         }
@@ -558,7 +600,15 @@ fn walk(seed: u64) -> Result<(), String> {
         adopt(&mut world, &mut app, name)?;
     }
     for _ in 0..6 + dice.below(18) {
-        let step = search::step(&mut world, &mut dice);
+        let step = match dice.below(12) {
+            0 => {
+                let letters: Vec<_> = world.letters.keys().collect();
+                let letter = letters[dice.below(letters.len())];
+                let to = ["above", "below"][dice.below(2)];
+                format!("{letter}: twice {}|{to}", dice.below(3))
+            }
+            _ => search::step(&mut world, &mut dice),
+        };
         steps.push(step.clone());
         let played = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             play(&mut world, &mut app, &step)
@@ -582,13 +632,23 @@ fn the_app_does_what_the_rules_say() {
     let play = || {
         let seeds = std::iter::from_fn(|| Some(next.fetch_add(1, Ordering::Relaxed)));
         let seeds = seeds.take_while(|seed| *seed < to);
-        let broken = seeds.filter_map(|seed| walk(seed).err());
-        broken.take(3).collect::<Vec<_>>()
+        let played = |seed| {
+            let played = std::panic::catch_unwind(|| walk(seed));
+            played.unwrap_or_else(|_| Err(format!("{seed}: it panicked at its start")))
+        };
+        let broken = seeds.filter_map(|seed| played(seed).err());
+        broken.collect::<Vec<_>>()
     };
     let broken: Vec<String> = std::thread::scope(|scope| {
         let jobs: Vec<_> = (0..4).map(|_| scope.spawn(play)).collect();
         let ended = jobs.into_iter().map(|job| job.join().expect("a walk"));
         ended.flatten().collect()
     });
-    assert!(broken.is_empty(), "{}", broken.join("\n"));
+    let some = &broken[..broken.len().min(12)];
+    assert!(
+        broken.is_empty(),
+        "{} broken\n{}",
+        broken.len(),
+        some.join("\n")
+    );
 }

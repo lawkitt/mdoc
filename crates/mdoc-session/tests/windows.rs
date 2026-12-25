@@ -10,7 +10,7 @@ use common::{Editor, Folder};
 use mdoc_history::{Copied, EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{Number, Refused, State, Way},
+    rules::{Left, Number, Refused, State, Way},
 };
 use mdoc_session::open::{
     Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, Spot, ToScan,
@@ -79,6 +79,15 @@ struct Letter {
     scan: Option<(ToScan, Vec<Detection>)>,
     /// What the user cut, and where it stood.
     cut: Option<(usize, String)>,
+    /// Said to be no name before it was read: nobody knows any more whether
+    /// that was said of one place alone.
+    none: HashSet<String>,
+}
+
+fn no_names(state: &State) -> HashSet<String> {
+    let left = state.left.iter().filter(|left| left.how == Left::NotAName);
+    left.map(|left| state.text[left.range.clone()].to_owned())
+        .collect()
 }
 
 /// An action was refused for others, and the user sees no change.
@@ -119,6 +128,7 @@ impl Letter {
         Self {
             id: id.into(),
             wrote: words(open.state(), open.text().len()),
+            none: no_names(open.state()),
             then: HashMap::new(),
             open,
             editor,
@@ -163,6 +173,7 @@ impl Letter {
         self.editor.took(&mut self.open, followed);
         if followed.afresh {
             self.wrote = words(self.open.state(), self.open.text().len());
+            self.none.extend(no_names(self.open.state()));
             self.then.clear();
         }
     }
@@ -295,8 +306,10 @@ impl Window {
             !word(state.text[..at.start].chars().next_back())
                 && !word(state.text[at.end..].chars().next())
         });
-        let found: Vec<_> = found.collect();
         let within = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+        // The "7" of an alias.
+        let alias = |at: &Range<usize>| state.places.iter().any(|place| within(&place.range, at));
+        let found: Vec<_> = found.filter(|(at, _)| !alias(at)).collect();
         let longer = |at: &Range<usize>| {
             let mut found = found.iter();
             found.any(|(other, _)| other.len() > at.len() && within(other, at))
@@ -315,7 +328,9 @@ impl Window {
     ) -> Option<String> {
         let mut names = self.names_in(letter).into_iter();
         let left = names.find(|(at, words)| {
-            let told = no_name.contains(&(letter, words.clone()));
+            // Of a number no "+" is left as it is.
+            let mut told = no_name.iter().filter(|(at, _)| *at == letter);
+            let told = told.any(|(_, none)| words.ends_with(none));
             there.start < at.end && at.start < there.end && !told
         });
         left.map(|(_, words)| words)
@@ -457,7 +472,7 @@ impl World {
             self.at = (dice.below(2), dice.below(2));
         }
         let (at, one) = self.at;
-        let verb = dice.below(33);
+        let verb = dice.below(36);
         self.steps.push(format!("{at}{one}:{verb}"));
         let other = &self.windows[1 - at].vault;
         let known = match verb {
@@ -526,13 +541,16 @@ impl World {
                     }
                 }
             }
-            3 => {
+            3 | 35 => {
                 if let Some(mention) = dice.of(&asked) {
                     let (choice, no) = (choice(mention.at, dice), dice.below(2) == 0);
-                    say(format!("{name}: leave {:?} {choice:?}", mention.words));
+                    let how = ["keep", "not a name"][usize::from(no)];
+                    say(format!("{name}: {how} {:?} {choice:?}", mention.words));
                     let done = letter.open.leave(Some(vault), choice, no);
-                    if let Some(words) = mention.words.clone().filter(|_| no && done.is_ok()) {
-                        self.no_name.insert((one, words));
+                    if no && done.is_ok() && choice.reach == Reach::All {
+                        let all = mentions.iter().filter(|other| other.who == mention.who);
+                        let words = all.filter_map(|other| other.words.clone());
+                        self.no_name.extend(words.map(|words| (one, words)));
                     }
                     unless_spurious(letter.took(done))?;
                 }
@@ -770,6 +788,20 @@ impl World {
                     }
                 }
             },
+            // Another program has a paragraph of it.
+            33 | 34 => {
+                let text = words(letter.open.state(), letter.open.text().len());
+                let parts: Vec<&str> = text.split("\n\n").filter(|part| !part.is_empty()).collect();
+                if let Some(part) = dice.of(&parts) {
+                    let end = letter.editor.text.len();
+                    let (at, new) = match dice.below(2) {
+                        0 => (0, format!("{part}\n\n")),
+                        _ => (end, format!("\n\n{part}")),
+                    };
+                    say(format!("{name}: a second time, at {at}: {new:?}"));
+                    letter.typed(at..at, &new);
+                }
+            }
             _ => {
                 let at = dice.below(answers.len());
                 if let Some(Answer { open, base }) = answers.get_mut(at) {
@@ -798,9 +830,11 @@ impl World {
     }
 
     /// What holds after each step.
-    fn holds(&self) -> Result<(), String> {
+    fn holds(&mut self) -> Result<(), String> {
         for (at, window) in self.windows.iter().enumerate() {
             for (one, letter) in window.letters.iter().enumerate() {
+                let none = letter.none.iter().map(|words| (one, words.clone()));
+                self.no_name.extend(none);
                 let (editor, open) = (&letter.editor.text, letter.open.text());
                 if editor != open {
                     return Err(format!("{at}{one} shows {editor:?}, and has {open:?}"));
@@ -821,6 +855,9 @@ impl World {
             for one in 0..2 {
                 window.check(one);
                 let Window { vault, letters, .. } = &mut *window;
+                // All that it asks about, so that the rest can leave.
+                let done = letters[one].open.replace_all(Some(vault), None);
+                let _ = letters[one].took(done);
                 if let Ok(text) = letters[one].let_out(vault, &Way::CopyForAi, None)
                     && let Some(words) = window.leaks(one, &(0..text.len()), &self.no_name)
                 {
@@ -873,7 +910,11 @@ fn two_windows_lose_nothing_and_do_what_the_user_saw() {
     let play = || {
         let seeds = std::iter::from_fn(|| Some(next.fetch_add(1, Ordering::Relaxed)));
         let seeds = seeds.take_while(|seed| *seed < to);
-        let broken = seeds.filter_map(|seed| walk(seed).err());
+        let played = |seed| {
+            let played = std::panic::catch_unwind(|| walk(seed));
+            played.unwrap_or_else(|_| Err(format!("{seed}: it panicked at its start")))
+        };
+        let broken = seeds.filter_map(|seed| played(seed).err());
         broken.collect::<Vec<_>>()
     };
     let broken: Vec<String> = std::thread::scope(|scope| {
@@ -1077,6 +1118,113 @@ fn a_kept_name_is_asked_about_when_it_is_put_back_later() {
     }
     assert_eq!(letter.editor.text, "Call Maya Hart.");
     assert_eq!(asked(&mut window), ["Maya Hart"]);
+}
+
+/// "Call Maya Hart." stands twice, and an answer for one of them says nothing
+/// of the other.
+#[test]
+fn a_paragraph_that_stands_twice_is_asked_about_twice() {
+    let there = "Call Maya Hart.";
+    for (reopened, not_a_name, first) in (0..8).map(|n| (n & 1 > 0, n & 2 > 0, n & 4 > 0)) {
+        let folder = Folder::new();
+        let (mut window, id) = letter(&folder, &format!("{there}\n\nBye."));
+        opened(&mut window, &id);
+        let Window { vault, letters, .. } = &mut window;
+        if reopened {
+            letters[0].save(vault).expect("a save");
+            letters[0] = Letter::of(vault, &id);
+        }
+        letters[0].typed(0..0, &format!("{there}\n\n"));
+        window.scan(0);
+        assert_eq!(asked(&mut window), ["Maya Hart", "Maya Hart"]);
+        let Window { vault, letters, .. } = &mut window;
+        let mut mentions = letters[0].open.mentions();
+        let one = mentions.remove(usize::from(!first));
+        let one = Choice {
+            at: one.at,
+            reach: Reach::This,
+        };
+        let done = letters[0].open.leave(Some(vault), one, not_a_name);
+        letters[0].took(done).expect("an answer");
+        assert_eq!(asked(&mut window), ["Maya Hart"]);
+        let other = (window.letters[0].open.mentions().into_iter())
+            .find(|one| matches!(one.is, Is::Asked(_)));
+        assert_eq!(other.expect("the other").at.start < there.len(), !first);
+    }
+}
+
+#[test]
+fn an_answered_paragraph_is_asked_about_where_it_is_pasted() {
+    let there = "Call Maya Hart.";
+    for (reopened, all, above) in (0..8).map(|n| (n & 1 > 0, n & 2 > 0, n & 4 > 0)) {
+        let folder = Folder::new();
+        let (mut window, id) = letter(&folder, &format!("{there}\n\nBye."));
+        opened(&mut window, &id);
+        let Window { vault, letters, .. } = &mut window;
+        letters[0].open.asks();
+        let mut kept = choice(&letters[0], "Maya Hart");
+        if all {
+            kept.reach = Reach::All;
+        }
+        let done = letters[0].open.leave(Some(vault), kept, false);
+        letters[0].took(done).expect("a Keep");
+        if reopened {
+            letters[0] = Letter::of(vault, &id);
+        }
+        let end = letters[0].editor.text.len();
+        match above {
+            true => letters[0].typed(0..0, &format!("{there}\n\n")),
+            false => letters[0].typed(end..end, &format!("\n\n{there}")),
+        }
+        window.scan(0);
+        assert_eq!(
+            asked(&mut window),
+            ["Maya Hart"],
+            "{reopened} {all} {above}"
+        );
+    }
+}
+
+/// No scan finds them.
+#[test]
+fn words_that_were_pointed_at_and_kept_are_asked_about_where_they_are_pasted() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Call Riverside.\n\nBye.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let done = (letter.open).point(Some(vault), 5..14, Category::Organization);
+    letter.took(done).expect("a proposal");
+    letter.open.asks();
+    let done = letter
+        .open
+        .leave(Some(vault), choice(letter, "Riverside"), false);
+    letter.took(done).expect("a Keep");
+    letter.typed(0..0, "Call Riverside.\n\n");
+    window.scan(0);
+    assert_eq!(asked(&mut window), ["Riverside"]);
+}
+
+#[test]
+fn not_a_name_for_all_counts_where_a_paragraph_is_pasted() {
+    let folder = Folder::new();
+    let there = "Call Maya Hart.";
+    let (mut window, id) = letter(&folder, &format!("{there}\n\nMaya Hart left."));
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    letter.open.asks();
+    let all = Choice {
+        reach: Reach::All,
+        ..choice(letter, "Maya Hart")
+    };
+    let done = letter.open.leave(Some(vault), all, true);
+    letter.took(done).expect("an answer");
+    let end = letter.editor.text.len();
+    letter.typed(end..end, &format!("\n\n{there}"));
+    letter.typed(0..0, &format!("{there}\n\n"));
+    window.scan(0);
+    assert!(asked(&mut window).is_empty());
 }
 
 /// Copies what is at `from`, and pastes it at the end, which is returned.

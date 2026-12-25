@@ -173,7 +173,7 @@ impl Project<'_> {
         let mut open = Open::of(&d.state);
         let at = real(&d.state, range.start)..real(&d.state, range.end);
         for mark in open.marks.iter_mut().filter(|mark| mark.over(&at)) {
-            if let What::Name { corrected, .. } = &mut mark.what {
+            if let What::Name { corrected, .. } | What::Left { corrected, .. } = &mut mark.what {
                 *corrected = false;
             }
         }
@@ -267,6 +267,8 @@ impl Project<'_> {
             let text = Text::of(&open.text, &cuts);
             let mut rejected = Vec::new();
             for at in ranges {
+                let corrected = (open.marks.iter()).any(|m| m.corrected() && m.range == at)
+                    || open.finds.iter().any(|f| f.corrected && f.range == at);
                 open.marks.retain(|mark| mark.range != at);
                 if how == Left::NotAName {
                     rejected.push(Rejected::NoName(Words::of(&open.text[at.clone()])));
@@ -275,7 +277,7 @@ impl Project<'_> {
                 let runs = text.runs(&at, &over);
                 open.marks.extend(runs.into_iter().map(|range| Mark {
                     range,
-                    what: What::Left(how),
+                    what: What::Left { how, corrected },
                 }));
                 open.marks.sort_by_key(|mark| mark.range.start);
             }
@@ -568,7 +570,7 @@ impl Project<'_> {
                         (number, Some(open.text[mark.range.clone()].to_owned()), id)
                     }
                     What::Gone { number, id } => (number, None, id),
-                    What::Left(_) => continue,
+                    What::Left { .. } => continue,
                 };
                 let (by_hand, teaches) = (mark.by_hand(), seen.teaches[at]);
                 let used = Used {
@@ -653,7 +655,7 @@ fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mar
 
 /// Words left as is are no longer, where they are at `at`.
 fn decide_anew(open: &mut Open, at: &Range<usize>) {
-    let (_, rest) = cut(open, at, |mark| matches!(mark.what, What::Left(_)));
+    let (_, rest) = cut(open, at, Mark::is_left);
     open.marks.extend(rest);
     open.sort();
 }
@@ -720,7 +722,7 @@ fn decided(open: &mut Open) {
     let over: Vec<_> = (open.marks.iter())
         .map(|mark| words::Over {
             range: mark.range.clone(),
-            replaced: !matches!(mark.what, What::Left(_)),
+            replaced: !mark.is_left(),
         })
         .collect();
     let left: Vec<Span> = {
@@ -769,7 +771,7 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
         (state.left).retain(|other| !overlap(&other.range, &range));
         state.left.push(LeftAsIs {
             range,
-            how: left.how,
+            ..left.clone()
         });
     }
     state.left.sort_by_key(|left| left.range.start);
@@ -820,7 +822,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             // "Ann" left as is that grew into "Annette".
             let grew = mark.range.end == start && word(text[now.end..].chars().next())
                 || mark.range.start == end && word(text[..now.start].chars().next_back());
-            !matches!(mark.what, What::Left(_)) || !grew
+            !mark.is_left() || !grew
         })
         .map(|(mark, range)| Mark {
             range,

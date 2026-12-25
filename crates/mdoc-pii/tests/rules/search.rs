@@ -1335,7 +1335,12 @@ fn fits_one(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), Strin
                 (stems(full) == words) == same && (same || long && fuller(full, &p.words))
             })
         };
-        if person && places.iter().any(|q| q.words.is_none()) && under(false) && !under(true) {
+        // "M. Lee" of this very "A. M. Lee" was replaced.
+        let inside = places.iter().any(|q| {
+            q.number == number && p.range.start <= q.range.start && q.range.end <= p.range.end
+        });
+        let gone = places.iter().any(|q| q.words.is_none());
+        if person && gone && !inside && under(false) && !under(true) {
             return Err(format!("{:?} may be the forgotten one", p.words));
         }
         if !person || words.len() != 1 || words[0].len() < 3 || !words[0].is_ascii() {

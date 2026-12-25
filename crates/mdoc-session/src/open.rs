@@ -251,10 +251,10 @@ impl OpenDocument {
         Self::of(Some(Home::of(record, 0)), document, known)
     }
 
-    fn of(home: Option<Home>, document: rules::Document, known: Known) -> Self {
+    fn of(home: Option<Home>, document: rules::Document, mut known: Known) -> Self {
         Self {
             home,
-            document: settled::Settled::of(document),
+            document: settled::Settled::of(&known.project(), document),
             known,
             change: 0,
             look: 1,

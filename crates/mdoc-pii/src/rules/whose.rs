@@ -2,7 +2,7 @@
 //! place is.
 use super::{
     Names, Proposal, Whose,
-    open::{Mark, Open, Span, What, overlap, real},
+    open::{Mark, Open, Span, overlap, real},
     records::{Number, Summary},
     words::{self, Over, Text, Words},
 };
@@ -203,7 +203,7 @@ impl<'a> Seen<'a> {
         (self.open.marks.iter())
             .map(|mark| Over {
                 range: mark.range.clone(),
-                replaced: !matches!(mark.what, What::Left(_)),
+                replaced: !mark.is_left(),
             })
             .chain(self.fixed().map(|find| Over {
                 range: find.range.clone(),
@@ -307,9 +307,8 @@ impl<'a> Seen<'a> {
             }
             let inside = |at: &Range<usize>| range.start <= at.start && at.end <= range.end;
             self.open.marks.iter().any(|mark| {
-                mark.over(range)
-                    && !matches!(mark.what, What::Left(_))
-                    && (mark.corrected() || mark.is_gone() || !inside(&mark.range))
+                let cut = !mark.is_left() && !inside(&mark.range);
+                mark.over(range) && (mark.corrected() || mark.is_gone() || cut)
             })
         };
         let mut all: Vec<Span> = Vec::new();

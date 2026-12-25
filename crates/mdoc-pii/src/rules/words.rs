@@ -908,9 +908,11 @@ impl<'s> Text<'s> {
     }
 
     /// Where an alias can take the place of `found`, formatting at its edges
-    /// included, or why none can.
+    /// included, or why none can. Before a "1", `ORG_2` would read as `ORG_21`.
     pub fn takes_alias(&self, found: &Range<usize>) -> Result<Range<usize>, InTextCause> {
+        let digit = |at: usize| self.source[at..].starts_with(char::is_numeric);
         (self.reading.replaceable(self.source, found))
+            .filter(|at| !(digit(at.end) && crate::runs_on(self.source, at)))
             .ok_or_else(|| self.reading.why_in_text(self.source, found))
     }
 }

@@ -35,8 +35,8 @@ struct Seen {
     /// What scans found in it, and the names that stood in it as aliases
     /// then, which no scan can read.
     found: HashSet<Found>,
-    /// What stood in it when it was typed into: words that the user pointed
-    /// at or left as they are, too.
+    /// What stood in it at a decision, or when it was typed into: words that
+    /// the user pointed at or left as they are, too.
     stood: HashSet<Found>,
 }
 
@@ -59,7 +59,7 @@ impl Deref for Settled {
 
 impl Settled {
     /// A document as it is opened.
-    pub fn of(document: Document) -> Self {
+    pub fn of(project: &Project<'_>, document: Document) -> Self {
         let whole = !document.state.needs_scan;
         let mut seen: HashMap<u64, Seen> = HashMap::new();
         if whole {
@@ -67,11 +67,13 @@ impl Settled {
                 seen.entry(one.hash).or_default().through = true;
             }
         }
-        Self {
+        let mut settled = Self {
             document,
             seen: Arc::new(seen),
             whole,
-        }
+        };
+        settled.stands(project.names, &paragraphs(&settled.document));
+        settled
     }
 
     /// All of it was looked through once.
@@ -98,16 +100,55 @@ impl Settled {
         decide: impl FnOnce(&Project<'_>, &mut Document) -> T,
     ) -> T {
         let answer = decide(project, &mut self.document);
-        self.settle(project, &paragraphs(&self.document), &[]);
+        let now = paragraphs(&self.document);
+        self.settle(project, &now, &[]);
+        self.stands(project.names, &now);
         answer
+    }
+
+    /// Not a name, said of all that a name is at, `ranges` of the real words:
+    /// it counts where their paragraphs are pasted, too.
+    pub fn no_name(&mut self, project: &Project<'_>, ranges: &[Range<usize>]) {
+        let now = paragraphs(&self.document);
+        let seen = Arc::make_mut(&mut self.seen);
+        for one in &now {
+            let here = |at: &&Range<usize>| one.real.start <= at.start && at.end <= one.real.end;
+            let here: Vec<_> = (ranges.iter().filter(here))
+                .map(|at| at.start - one.real.start..at.end - one.real.start)
+                .collect();
+            if let Some(seen) = seen.get_mut(&one.hash).filter(|_| !here.is_empty()) {
+                let asks = |(at, _): &Found| !here.contains(at);
+                seen.found.retain(asks);
+                seen.stood.retain(asks);
+            }
+        }
+        self.stands(project.names, &now);
     }
 
     /// Undo and Redo: scans may have found more since.
     pub fn travel(&mut self, project: &Project<'_>, state: State) {
+        let stood = Standing::of(&self.document.state, project.names).names;
+        let mut before: HashMap<u64, HashSet<Found>> = HashMap::new();
+        for one in paragraphs(&self.document) {
+            before.entry(one.hash).or_default().extend(one.own(&stood));
+        }
         self.document.state = state;
         let now = paragraphs(&self.document);
         let found = self.known_in(&now, |seen| &seen.found);
         self.settle(project, &now, &found);
+        // What the user pointed at may be taken back.
+        let standing = Standing::of(&self.document.state, project.names);
+        let words = self.real_text();
+        let seen = Arc::make_mut(&mut self.seen);
+        for one in &now {
+            if let (Some(seen), Some(before)) = (seen.get_mut(&one.hash), before.get(&one.hash)) {
+                seen.stood.retain(|found| {
+                    let at = one.real.start + found.0.start..one.real.start + found.0.end;
+                    !before.contains(found) || standing.answers(&words, &at)
+                });
+            }
+        }
+        self.stands(project.names, &now);
     }
 
     /// The user typed `edits`; `copied` as in [`Project::edit_all`].
@@ -130,8 +171,11 @@ impl Settled {
         let last = last.take_while(same).count();
         let (old, new) = (&old[..old.len() - last], &new[..new.len() - last]);
         self.remember(project.names, &was.state, old, edits);
-        let mut found = self.known_in(new, |seen| &seen.found);
-        found.extend(self.known_in(new, |seen| &seen.stood));
+        // Of equal ones nobody can say which is the new one.
+        let new: HashSet<u64> = new.iter().map(|one| one.hash).collect();
+        let new = || now.iter().filter(|one| new.contains(&one.hash));
+        let mut found = self.known_in(new(), |seen| &seen.found);
+        found.extend(self.known_in(new(), |seen| &seen.stood));
         self.settle(project, &now, &found);
         Ok(())
     }
@@ -192,6 +236,7 @@ impl Settled {
         let found = self.known_in(&there, |seen| &seen.found);
         project.found(&mut self.document, sight.finds);
         self.settle(project, &now, &found);
+        self.stands(project.names, &now);
     }
 
     /// Those of `gone` were forgotten elsewhere: their words go, which is no
@@ -219,11 +264,30 @@ impl Settled {
             }
         }
         self.settle(project, &now, &[]);
+        self.stands(project.names, &now);
+    }
+
+    /// Notes what stands in the paragraphs, which are `now`.
+    fn stands(&mut self, names: &Names, now: &[Paragraph]) {
+        let stood = Standing::of(&self.document.state, names).names;
+        if !stood.is_empty() {
+            let seen = Arc::make_mut(&mut self.seen);
+            for one in now {
+                let mut own = one.own(&stood).peekable();
+                if own.peek().is_some() {
+                    seen.entry(one.hash).or_default().stood.extend(own);
+                }
+            }
+        }
     }
 
     /// What `of` says stands in `paragraphs`, in the real words.
-    fn known_in(&self, paragraphs: &[Paragraph], of: fn(&Seen) -> &HashSet<Found>) -> Vec<Found> {
-        let known = paragraphs.iter().flat_map(|one| {
+    fn known_in<'p>(
+        &self,
+        paragraphs: impl IntoIterator<Item = &'p Paragraph>,
+        of: fn(&Seen) -> &HashSet<Found>,
+    ) -> Vec<Found> {
+        let known = paragraphs.into_iter().flat_map(|one| {
             let seen = self.seen.get(&one.hash).into_iter().flat_map(of);
             seen.map(|(at, category)| {
                 let real = one.real.start + at.start..one.real.start + at.end;
@@ -291,6 +355,9 @@ impl Standing {
         for left in &state.left {
             if let Left::Keep(category) = left.how {
                 standing.push((place(left.range.start)..place(left.range.end), category));
+            }
+            if left.corrected {
+                corrected.push(place(left.range.start)..place(left.range.end));
             }
         }
         for find in &state.finds {

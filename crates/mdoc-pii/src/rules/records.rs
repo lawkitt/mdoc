@@ -180,6 +180,8 @@ pub struct Once {
 pub struct LeftAsIs {
     pub range: Range<usize>,
     pub how: Left,
+    /// The user said which words are the name's.
+    pub corrected: bool,
 }
 
 /// How the user left words as they are.

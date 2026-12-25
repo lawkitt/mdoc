@@ -183,7 +183,11 @@ impl OpenDocument {
             true => Left::NotAName,
             false => Left::Keep(chosen.first.category),
         };
-        self.act(vault, |p, d| p.leave(d, &chosen.ranges(&d.state), how))
+        let done = self.act(vault, |p, d| p.leave(d, &chosen.ranges(&d.state), how))?;
+        if not_a_name && choice.reach == Reach::All {
+            (self.document).no_name(&self.known.project(), &chosen.real);
+        }
+        Ok(done)
     }
 
     /// New alias: somebody of their own, called `label` where one is given.
@@ -295,6 +299,15 @@ impl OpenDocument {
                 Is::Kept => {
                     let category = chosen.first.category;
                     p.point(d, range, category);
+                    let here = |one: &Proposal| {
+                        meet(
+                            &real,
+                            &(d.state.real(one.at.start)..d.state.real(one.at.end)),
+                        )
+                    };
+                    let asked = p.proposals(d).into_iter().find(here);
+                    let range = d.state.of_real(&real);
+                    p.correct_proposal(d, &asked.ok_or(Refused::Missing)?, range)?;
                     let words = shown(&d.state, &real);
                     p.leave(d, &[words], Left::Keep(category))
                 }
