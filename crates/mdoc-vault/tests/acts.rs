@@ -678,3 +678,185 @@ fn the_clipboard_takes_no_title_for_a_name() {
     let known = vault.known(&Owner::Project(ids.lease)).unwrap();
     assert!(!format!("{:?}", known.names()).contains("Judge"));
 }
+
+#[test]
+fn a_document_nobody_can_say_the_names_of_stops_its_project() {
+    // Its Project isn't known either: the names may be of any.
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    spoil(
+        &folder.root,
+        &format!("docs/{}/doc.enc", ids.annex),
+        Some(b"spoiled"),
+    );
+    spoil(&folder.root, "manifest.enc", Some(b"another format"));
+    let vault = folder.open();
+    let of_annex = |done: Result<String, VaultError>| match done {
+        Err(VaultError::Damaged { kind, id }) => kind == ObjectKind::Document && id == ids.annex,
+        _ => false,
+    };
+    assert!(of_annex(
+        vault.let_out(&ids.brief, Way::CopyForAi, |_| None)
+    ));
+    let clipboard = vault.let_out_clipboard(&ids.lease, "Anna Fox left.", Vec::new());
+    assert!(of_annex(clipboard));
+    vault.let_out(&ids.brief, Way::ByHand, |_| None).unwrap();
+    // An Unfiled one knows only its own.
+    vault.let_out(&ids.loose, Way::CopyForAi, |_| None).unwrap();
+    assert!(vault.discard_documents(&[&ids.annex], |_| true).unwrap());
+    vault.let_out(&ids.brief, Way::CopyForAi, |_| None).unwrap();
+}
+
+/// A Document that says "Dora Hill", whom the Annex alone knows.
+fn dora(vault: &Vault, ids: &Ids) -> String {
+    let new = add(vault, Some(&ids.lease), "New", "Dora Hill left.");
+    let scan = |project: &mut Rules<'_>, d: &mut Open| {
+        project.scanned(d, &[]);
+        Ok(())
+    };
+    vault.act(&new, None, scan).unwrap();
+    let act = |project: &mut Rules<'_>, d: &mut Open| project.edit(d, 0..0, "Dora Hill. ");
+    vault.act(&ids.annex, None, act).unwrap();
+    replace(vault, &ids.annex, &["Dora Hill"]);
+    new
+}
+
+#[test]
+fn the_later_summary_of_a_damaged_document_wins() {
+    for bytes in [None, Some(&b"spoiled"[..])] {
+        let folder = Folder::new();
+        let ids = base(&folder.root);
+        let idle = folder.open();
+        let new = {
+            let vault = folder.open();
+            let new = dora(&vault, &ids);
+            vault.flush().unwrap();
+            new
+        };
+        let annex = format!("docs/{}/doc.enc", ids.annex);
+        // Another file of it is there, so nobody deleted it.
+        folder
+            .open()
+            .let_out(&ids.annex, Way::ByHand, |_| None)
+            .unwrap();
+        spoil(&folder.root, &annex, bytes);
+        for vault in [&idle, &folder.open(), &idle] {
+            let out = vault.let_out(&new, Way::CopyForAi, |_| None);
+            let undecided = Refused::Undecided;
+            assert!(
+                matches!(&out, Err(VaultError::Refused(why)) if *why == undecided),
+                "{out:?}"
+            );
+            vault.flush().unwrap();
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_that_cannot_be_read_only_now_is_lost() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let vault = folder.open();
+    let owner = Owner::Project(ids.lease.clone());
+    let new = dora(&vault, &ids);
+    vault.flush().unwrap();
+    let annex = folder.root.join(format!("docs/{}/doc.enc", ids.annex));
+    let allow = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(&annex, 0o000);
+    // Forget and both ways to delete the Project wait for it.
+    let boris = number_of(&vault, &owner, "Boris Lane");
+    assert!(matches!(
+        vault.forget(&owner, boris),
+        Err(VaultError::Io(_))
+    ));
+    for documents in [ProjectDocuments::Delete, ProjectDocuments::MoveToUnfiled] {
+        let gone = vault.discard_project(&ids.lease, documents, None);
+        assert!(matches!(gone, Err(VaultError::Io(_))));
+    }
+    // The manifest has what is known of it, and isn't written anew.
+    let manifest = folder.root.join("manifest.enc");
+    let was = fs::read(&manifest).unwrap();
+    allow(&manifest, 0o000);
+    assert!(Vault::open(&folder.root, &KEY).is_err());
+    allow(&manifest, 0o600);
+    assert_eq!(fs::read(&manifest).unwrap(), was);
+    let out = folder.open().let_out(&new, Way::CopyForAi, |_| None);
+    let undecided = Refused::Undecided;
+    assert!(matches!(&out, Err(VaultError::Refused(why)) if *why == undecided));
+    allow(&annex, 0o600);
+    vault.forget(&owner, boris).unwrap();
+}
+
+#[test]
+fn a_document_that_missed_a_forget_harms_no_project_it_moves_to() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let vault = folder.open();
+    let new = add(&vault, Some(&ids.lease), "New", "Dora Hill left.");
+    replace(&vault, &new, &["Dora Hill"]);
+    let file = format!("docs/{new}/doc.enc");
+    let backup = fs::read(folder.root.join(&file)).unwrap();
+    let owner = Owner::Project(ids.lease.clone());
+    let dora = number_of(&vault, &owner, "Dora Hill");
+    spoil(&folder.root, &file, Some(b"spoiled"));
+    vault.forget(&owner, dora).unwrap();
+    fs::write(folder.root.join(&file), backup).unwrap();
+    let empty = new_project(&vault, "Empty");
+    for to in [Some(empty.as_str()), None] {
+        vault.file_document(&new, None, to).unwrap();
+        let (record, _) = vault.open_document(&new).unwrap();
+        assert!(record.open().state.text.contains("PERSON_"));
+        if let Some(project) = to {
+            let other = add(&vault, Some(project), "Other", "Nobody.");
+            let scan = |project: &mut Rules<'_>, d: &mut Open| {
+                project.scanned(d, &[]);
+                Ok(())
+            };
+            vault.act(&other, None, scan).unwrap();
+            vault.let_out(&other, Way::CopyForAi, |_| None).unwrap();
+        }
+    }
+}
+
+#[test]
+fn copies_that_are_gone_are_missed_wherever_they_were_made() {
+    for unfiled in [true, false] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let (file, kind, from) = if unfiled {
+            let new = add(&vault, None, "Letter", "Dora Hill paid.");
+            replace(&vault, &new, &["Dora Hill"]);
+            vault.let_out(&new, Way::CopyForAi, |_| None).unwrap();
+            let file = format!("docs/{new}/records.enc");
+            (file, ObjectKind::Records, SharedFrom::Document(new))
+        } else {
+            // Copies from the clipboard alone.
+            let project = new_project(&vault, "Clips");
+            let owner = Owner::Project(project.clone());
+            vault
+                .act_on_names(&owner, |project| {
+                    project.add_name(Category::Person, "Dora Hill")
+                })
+                .unwrap();
+            vault
+                .let_out_clipboard(&project, "Dora Hill paid.", Vec::new())
+                .unwrap();
+            let file = format!("records/{project}.enc");
+            (
+                file,
+                ObjectKind::ProjectRecords,
+                SharedFrom::Project(project),
+            )
+        };
+        let answer = |vault: &Vault| vault.receive_reply(&from, "A".into(), None, "PERSON_1 paid.");
+        answer(&vault).unwrap();
+        spoil(&folder.root, &file, None);
+        for vault in [&vault, &folder.open()] {
+            assert!(is_damaged(answer(vault), kind));
+        }
+    }
+}

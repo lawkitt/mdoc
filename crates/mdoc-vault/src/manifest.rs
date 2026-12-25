@@ -351,14 +351,16 @@ impl<T: Clone + PartialEq> Table<T> {
             let loaded = load::<R>(sealer, path, id);
             checked.changed |= !matches!(
                 (&loaded, self.damaged.get(id).map(|unopened| &unopened.stamp)),
-                (Err(LoadError::Rejected | LoadError::Damaged), Some(before)) if Some(before) == stamp.as_ref()
+                (Err(_), Some(before)) if *before == stamp.clone().unwrap_or_default()
             );
             match loaded {
                 Ok((record, stamp)) => {
                     checked.opened += 1;
                     self.opened(id, &record, stamp);
                 }
-                Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+                Err(LoadError::Io(e))
+                    if e.kind() == io::ErrorKind::NotFound && !left_behind(path) =>
+                {
                     self.ok.remove(id);
                     self.damaged.remove(id);
                 }
@@ -415,6 +417,15 @@ impl<T: Clone + PartialEq> Table<T> {
     }
 }
 
+impl Table<DocumentSummary> {
+    /// One that doesn't open and never did as far as anybody knows: neither
+    /// its Project nor its names can be said.
+    pub fn unread(&self) -> Option<String> {
+        let mut damaged = self.damaged.iter();
+        damaged.find_map(|(id, one)| one.last.is_none().then(|| id.clone()))
+    }
+}
+
 /// The cache, as sealed in `manifest.enc`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Manifest {
@@ -440,23 +451,22 @@ impl Default for Manifest {
 pub(crate) const MANIFEST_ID: &str = "manifest";
 
 impl Manifest {
-    /// The manifest at `path`: `Ok(None)` when there is none, `Err(())`
-    /// when it is damaged, sealed under another key or of another format.
-    pub fn read(sealer: &Sealer, path: &Path) -> Result<Option<Self>, ()> {
-        let mut file = match std::fs::File::open(path) {
+    /// The manifest under `root`: `Ok(None)` when there is none, `Damaged`
+    /// when it is, or is of another format, `Rejected` under another key.
+    pub fn read(sealer: &Sealer, root: &Path) -> Result<Option<Self>, LoadError> {
+        let mut file = match std::fs::File::open(manifest_path(root)) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(()),
+            Err(e) => return Err(LoadError::Io(e)),
         };
-        let bytes = read_limited(&mut file).map_err(|_| ())?;
-        let plain = sealer
-            .open(ObjectKind::Manifest, MANIFEST_ID, &bytes)
-            .map_err(|_| ())?;
-        let manifest: Self = serde_json::from_slice(&plain).map_err(|_| ())?;
-        if manifest.format != FORMAT {
-            return Err(());
+        let bytes = read_limited(&mut file).map_err(unseal_error)?;
+        let plain =
+            (sealer.open(ObjectKind::Manifest, MANIFEST_ID, &bytes)).map_err(unseal_error)?;
+        let manifest: Self = serde_json::from_slice(&plain).map_err(|_| LoadError::Damaged)?;
+        match manifest.format {
+            FORMAT => Ok(Some(manifest)),
+            _ => Err(LoadError::Damaged),
         }
-        Ok(Some(manifest))
     }
 
     pub fn to_json(&self) -> io::Result<Vec<u8>> {
@@ -464,15 +474,41 @@ impl Manifest {
     }
 
     /// Bring the whole cache in line with the object files under `root`.
-    /// A folder that can't be listed leaves the cache as it was.
+    /// A folder that can't be listed leaves the cache as it was. Of a Document
+    /// that doesn't open, another handle may have written a later summary to
+    /// the manifest: that is all there is to say its names, so where it can't
+    /// be read now, this fails.
     pub fn check(&mut self, sealer: &Sealer, root: &Path) -> io::Result<Checked> {
-        let (projects, documents) = (project_files(root)?, document_files(root)?);
+        let table = &self.documents;
+        let known = |id: &str| table.ok.contains_key(id) || table.damaged.contains_key(id);
+        let (projects, documents) = (project_files(root)?, document_files(root, known)?);
         let replies = reply_files(root)?;
         let mut checked = self.projects.check::<Project>(sealer, projects);
         checked.add(self.documents.check::<Document>(sealer, documents));
         checked.add(self.replies.check::<Reply>(sealer, replies));
+        if !self.documents.damaged.is_empty() {
+            let mut stored = match Self::read(sealer, root) {
+                Err(LoadError::Io(error)) => return Err(error),
+                stored => stored.ok().flatten().unwrap_or_default(),
+            };
+            for (id, Unopened { last, .. }) in &mut self.documents.damaged {
+                let stored = &mut stored.documents;
+                let there = match stored.ok.remove(id) {
+                    Some(entry) => Some(entry.summary),
+                    None => stored.damaged.remove(id).and_then(|there| there.last),
+                };
+                let revision = |one: &Option<DocumentSummary>| one.as_ref().map(|one| one.revision);
+                if revision(&there) > revision(last) {
+                    *last = there;
+                }
+            }
+        }
         Ok(checked)
     }
+}
+
+pub(crate) fn manifest_path(root: &Path) -> PathBuf {
+    root.join("manifest.enc")
 }
 
 pub(crate) fn project_path(root: &Path, id: &str) -> PathBuf {
@@ -549,8 +585,9 @@ fn sealed_files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
 
 /// `docs/<id>/doc.enc`, by id, for every document folder holding one. A
 /// folder that cannot be searched may hold one: its read fails and marks
-/// it damaged, never missing (#1589 lane 1, finding 4).
-fn document_files(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+/// it damaged, never missing (#1589 lane 1, finding 4), and so is one that
+/// was `known` and left its other files behind.
+fn document_files(root: &Path, known: impl Fn(&str) -> bool) -> io::Result<Vec<(String, PathBuf)>> {
     Ok(entries(&root.join("docs"))?
         .into_iter()
         .filter_map(|entry| {
@@ -559,11 +596,28 @@ fn document_files(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
             let path = entry.path().join("doc.enc");
             let held = match std::fs::metadata(&path) {
                 Ok(meta) => meta.is_file(),
-                Err(error) => error.kind() != io::ErrorKind::NotFound,
+                Err(error) => {
+                    error.kind() != io::ErrorKind::NotFound || known(id) && left_behind(&path)
+                }
             };
             held.then(|| (id.to_string(), path))
         })
         .collect())
+}
+
+/// Whether the record at `path` is missing from a Document's folder with
+/// other files of it: a delete takes them all.
+fn left_behind(path: &Path) -> bool {
+    let sealed = |name: &std::ffi::OsStr| name.to_str().is_some_and(|name| name.ends_with(".enc"));
+    path.ends_with("doc.enc")
+        && path
+            .parent()
+            .is_some_and(|dir| match std::fs::read_dir(dir) {
+                Ok(mut files) => {
+                    files.any(|file| file.map_or(true, |file| sealed(&file.file_name())))
+                }
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            })
 }
 
 /// Every folder a write may leave a temp file in.

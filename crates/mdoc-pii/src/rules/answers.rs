@@ -7,7 +7,7 @@ use super::{
     records::{Held, Name, ReplyState, Sent, Source, Summary},
     words::Words,
 };
-use crate::reading;
+use crate::{generated_alias, reading};
 use std::{collections::BTreeSet, ops::Range, sync::LazyLock};
 
 /// What is before it says whether it is an alias.
@@ -314,9 +314,11 @@ impl Project<'_> {
     }
 }
 
-/// The first of `words` with the most words in it.
+/// The first of `words` with the most words in it; a title or a bare alias
+/// has none.
 fn best_of<'w>(words: &[&'w str]) -> Option<&'w str> {
     let len = |words: &str| match Words::of(words) {
+        _ if generated_alias(words) => 0,
         title if title.nobody() => 0,
         words => words.len(),
     };

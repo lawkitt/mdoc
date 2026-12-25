@@ -333,6 +333,9 @@ fn says(label: &str, words: &str, person: bool) -> bool {
 
 /// The lowercase stems of a name's words, its title aside: rough, for the
 /// names above only.
+/// The titles in the texts of the search.
+const TITLES: [&str; 4] = ["mr", "ms", "mx", "miss"];
+
 fn stems(words: &str) -> Vec<String> {
     let latin = |c: char| c < '\u{250}';
     // Letters of two scripts are two words.
@@ -358,7 +361,7 @@ fn stems(words: &str) -> Vec<String> {
     let all = bare
         .split_whitespace()
         .map(str::to_lowercase)
-        .filter(|w| !["mr", "ms", "mx", "miss"].contains(&w.as_str()));
+        .filter(|w| !TITLES.contains(&w.as_str()));
     all.map(|w| {
         let russian = w.chars().any(|c| ('а'..='я').contains(&c));
         let long = w.chars().count();
@@ -1101,15 +1104,24 @@ impl Judge {
             let places = &world.letters[&sent.letter].d.state.places;
             for (number, said) in voices {
                 let own = places.iter().filter(|p| p.number == number);
+                // A bare alias that the user gave to somebody says nothing.
+                let alias = |w: &&str| {
+                    (w.split_once('_')).is_some_and(|(label, number)| {
+                        Category::ALL.iter().any(|c| c.token() == label)
+                            && number.chars().all(|c| c.is_ascii_digit())
+                    })
+                };
                 let words = (own.clone().filter_map(|p| p.words.as_deref()))
-                    .filter(|w| !w.contains("<!--"));
+                    .filter(|w| !w.contains("<!--") && !alias(w));
                 // The user may take a title for a word of the name: "Lee, Ms".
                 let mut fixed = own.filter(|p| p.corrected);
                 // Between other words "Mx" is one of the name's: "A. Mx. Lee".
                 let inner = |w: &str| {
                     let parts: Vec<&str> = w.split(' ').collect();
                     let inside = parts.get(1..parts.len().max(2) - 1).unwrap_or_default();
-                    inside.iter().filter(|w| stems(w).is_empty()).count()
+                    let title =
+                        |w: &&&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
+                    inside.iter().filter(title).count()
                 };
                 let len = |w: &&str| stems(&w.replace(['@', '+'], " ")).len() + inner(w);
                 let most = words.clone().map(|w| len(&w)).max().unwrap_or_default();

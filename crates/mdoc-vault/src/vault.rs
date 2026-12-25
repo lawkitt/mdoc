@@ -29,8 +29,8 @@ use crate::{
     device::Ahead,
     is_id,
     manifest::{
-        Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, document_dir, document_path, load,
-        original_path, write_dirs,
+        Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, Table, document_dir, document_path,
+        load, manifest_path, original_path, write_dirs,
     },
     names::{self, DocumentNames, Owner, VaultNames},
     new_id,
@@ -268,17 +268,19 @@ impl Vault {
                 }
             };
             if writes_manifest && !unopened {
-                sweep_orphans(&vault.root);
                 staging::sweep_staging(&vault.root);
                 commit::sweep_unlisted(&vault.root);
             }
-            let (mut manifest, mut opened) =
-                match Manifest::read(&vault.access.sealer, &vault.manifest_path()) {
-                    Ok(Some(manifest)) => (manifest, ManifestCheck::Current),
-                    Ok(None) => (Manifest::default(), ManifestCheck::Missing),
-                    Err(()) => (Manifest::default(), ManifestCheck::Damaged),
-                };
+            let (mut manifest, mut opened) = match Manifest::read(&vault.access.sealer, &vault.root)
+            {
+                Ok(Some(manifest)) => (manifest, ManifestCheck::Current),
+                Ok(None) => (Manifest::default(), ManifestCheck::Missing),
+                Err(_) => (Manifest::default(), ManifestCheck::Damaged),
+            };
             let checked = manifest.check(&vault.access.sealer, &vault.root)?;
+            if writes_manifest && !unopened {
+                sweep_orphans(&vault.root, &manifest.documents);
+            }
             // The user-wide lists are an object too, kept outside the manifest.
             let lists = vault.user_lists_open();
             // A commit that does not open counts with the files it staged,
@@ -1040,7 +1042,7 @@ impl Vault {
         self.write_object(
             ObjectKind::Manifest,
             MANIFEST_ID,
-            &self.manifest_path(),
+            &manifest_path(&self.root),
             &json,
         )?;
         state.dirty = false;
@@ -1062,10 +1064,6 @@ impl Vault {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.access.state()
-    }
-
-    fn manifest_path(&self) -> PathBuf {
-        self.root.join("manifest.enc")
     }
 
     fn user_lists_path(&self) -> PathBuf {
@@ -1452,7 +1450,7 @@ fn remove_sealed(path: &Path) -> io::Result<()> {
 /// Remove the document folders without a record that have not changed for
 /// [`ORPHAN_AGE`]: what an import that died before its record left. An
 /// import still running writes into its folder all the time.
-fn sweep_orphans(root: &Path) {
+fn sweep_orphans(root: &Path, documents: &Table<DocumentSummary>) {
     let Ok(entries) = std::fs::read_dir(root.join("docs")) else {
         return;
     };
@@ -1462,7 +1460,10 @@ fn sweep_orphans(root: &Path) {
             continue;
         };
         let dir = entry.path();
-        if !dir.is_dir() || !matches!(document_path(root, id).try_exists(), Ok(false)) {
+        if documents.damaged.contains_key(id)
+            || !dir.is_dir()
+            || !matches!(document_path(root, id).try_exists(), Ok(false))
+        {
             continue;
         }
         let old =

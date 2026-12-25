@@ -1,5 +1,5 @@
 //! Forgetting a name, and Documents that move or go, with their names.
-use super::{Known, NamesFile, Unsaved, lost, owner_of};
+use super::{Known, NamesFile, Unsaved, lost, owner_of, with_copies};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::Record,
@@ -30,6 +30,9 @@ impl Vault {
     /// commit. An open Document's Undo is its app's to clear.
     pub fn forget(&self, owner: &Owner, number: Number) -> Result<Known, VaultError> {
         let lock = self.write_lock()?;
+        // One that can't be read only now would keep the words.
+        self.retry_unopened::<Document>()?;
+        self.retry_unopened::<Reply>()?;
         let mut known = self.known_locked(owner)?;
         let before = known.file.clone();
         let stored = self.members(owner)?;
@@ -164,6 +167,7 @@ impl Vault {
             documents: Vec::new(),
             copies: Vec::new(),
             copies_lost: false,
+            unread: None,
         })
     }
 
@@ -204,16 +208,39 @@ impl Vault {
         let was = to.file.clone();
         (from.project()).move_document(&mut to.project(), document, &replies);
         (from.documents).retain(|other| other.document != stored.id);
-        let mut entries = self.names_entry(to, &was)?;
-        let own = (self.access).copies_file(ObjectKind::Records, &stored.id)?;
-        match (&to.owner, own) {
-            (Owner::Project(_), Some(own)) => {
-                let (copies, entry) = self.with_copies(&to.owner, own)?;
-                to.copies = copies;
+        let mut entries = Vec::new();
+        let own = match (self.access).copies_file(ObjectKind::Records, &stored.id)? {
+            Some(own) => own,
+            // Its Project has them too.
+            None if stored.project.is_some() => {
+                let owner = Owner::Document(stored.id.clone());
+                let (own, entry) = with_copies(&owner, None, from.copies_of(&stored.id))?;
                 entries.extend(entry);
+                own
             }
-            (_, own) => to.copies.extend(own.unwrap_or_default()),
+            None => {
+                from.has_copies()?;
+                Vec::new()
+            }
+        };
+        if !own.is_empty() {
+            to.has_copies()?;
+            to.file.copied = true;
+            match &to.owner {
+                Owner::Project(_) => {
+                    let stored = std::mem::take(&mut to.copies);
+                    let (copies, entry) = with_copies(&to.owner, Some(stored), own)?;
+                    to.copies = copies;
+                    entries.extend(entry);
+                }
+                Owner::Document(_) => to.copies = own,
+            }
         }
+        // Without a file, places that have a number are damage.
+        entries.extend(match self.access.names_file(to.owner.id())? {
+            None if !document.state.places.is_empty() => self.names_put(to, &was)?,
+            _ => self.names_entry(to, &was)?,
+        });
         if stored.project.is_none() {
             entries.push(removal(ObjectKind::Names, &stored.id));
         }
@@ -297,6 +324,8 @@ impl Vault {
         asked: Option<(&[String], &[String])>,
     ) -> Result<bool, VaultError> {
         let lock = self.write_lock()?;
+        // One that can't be read only now would stay in a Project that is gone.
+        self.retry_unopened::<Document>()?;
         let owner = Owner::Project(id.to_owned());
         let known = match self.known_locked(&owner) {
             Err(VaultError::Damaged { .. }) if documents == ProjectDocuments::Delete => None,
