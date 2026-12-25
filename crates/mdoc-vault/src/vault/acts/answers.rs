@@ -43,6 +43,7 @@ impl Vault {
             }
         };
         let mut known = self.known_locked(&self.reads(&owner)?)?;
+        known.has_copies()?;
         let answer = known.project().receive(markdown, answers);
         let mut reply = new_reply(owner, title, source_app, answer)?;
         self.write_reply(&lock, &mut reply)?;
@@ -68,7 +69,10 @@ impl Vault {
 
     fn open_reply_locked(&self, id: &str) -> Result<(Reply, Known), VaultError> {
         let reply: Reply = self.load_record(id)?;
-        let known = self.known_locked(&self.reads(&reply.owner)?)?;
+        let mut known = self.known_locked(&self.reads(&reply.owner)?)?;
+        if let Some(read) = &reply.read {
+            only_given(&mut known, reply.source_app.as_deref().unwrap_or(""), read);
+        }
         Ok((reply, known))
     }
 
@@ -83,9 +87,13 @@ impl Vault {
         let (mut reply, mut known) = self.open_reply_locked(id)?;
         let mut answer = reply.open();
         action(&known.project(), &mut answer);
+        if answer.state != reply.open().state {
+            known.has_copies()?;
+        }
         reply.close(answer);
         if let Some(title) = title {
             reply.title = title;
+            reply.title_names.clear();
         }
         self.write_reply(&lock, &mut reply)?;
         Ok((reply, known))
@@ -109,6 +117,7 @@ impl Vault {
         known: &mut Known,
     ) -> Result<(Document, Vec<Entry>), VaultError> {
         let (markdown, names) = known.project().promoted(&reply.open());
+        let title = known.project().shown(&reply.open_title());
         let project = match &known.owner {
             Owner::Project(id) => Some(id.clone()),
             Owner::Document(_) => None,
@@ -116,7 +125,7 @@ impl Vault {
         let unfiled = project.is_none();
         let new = NewDocument {
             project,
-            title: reply.title.clone(),
+            title,
             source_kind: SourceKind::Markdown,
             origin: DocumentOrigin::Ordinary,
             markdown,
@@ -202,10 +211,8 @@ impl Vault {
         }
         let app = app_name(&delivery.app);
         let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
-        known.copies.retain(|copy| {
-            copy.way == Way::Connector(app.clone())
-                && (copy.document.as_ref()).is_some_and(|id| delivery.read.contains(id))
-        });
+        known.has_copies()?;
+        only_given(&mut known, &app, &delivery.read);
         let answers = match &delivery.read[..] {
             [one] => Some(one.clone()),
             _ => None,
@@ -213,10 +220,11 @@ impl Vault {
         let names = known.project();
         let given = (delivery.title.as_deref())
             .and_then(|title| title.lines().map(str::trim).find(|line| !line.is_empty()));
-        let title = match given {
-            Some(title) => names.shown(&names.receive(title, answers.clone())),
-            None => reply_to(&titles),
-        };
+        let mut title = names.receive(given.unwrap_or_default(), answers.clone());
+        cut(&mut title.state);
+        if given.is_none() {
+            title.state.text = reply_to(&titles);
+        }
         let answer = names.receive(&delivery.markdown, answers);
         let read: BTreeSet<Number> = (names.voices(&answer).iter())
             .map(|voice| names.names.root(voice.number))
@@ -228,10 +236,11 @@ impl Vault {
                 unresolved.push(alias.to_owned());
             }
         }
-        let title = title.chars().take(TITLE_CHARS).collect();
         let owner = ReplyOwner::Project(project.to_owned());
         let source_app = (!app.is_empty()).then(|| app.clone());
-        let mut reply = new_reply(owner, title, source_app, answer)?;
+        let mut reply = new_reply(owner, title.state.text, source_app, answer)?;
+        reply.title_names = title.state.names;
+        reply.read = Some(delivery.read.clone());
         let mut entries = vec![self.reply_entry(&mut reply)?];
         let mut document = None;
         if delivery.as_document {
@@ -261,6 +270,24 @@ impl Vault {
     }
 }
 
+/// Of the copies, those that the connected app `app` got of the Documents
+/// `read`.
+fn only_given(known: &mut Known, app: &str, read: &[String]) {
+    known.copies.retain(|copy| {
+        matches!(&copy.way, Way::Connector(to) if to == app)
+            && (copy.document.as_ref()).is_some_and(|id| read.contains(id))
+    });
+}
+
+/// A title of at most [`TITLE_CHARS`], that ends in no part of an alias.
+fn cut(title: &mut rules::ReplyState) {
+    let end = (title.text.char_indices().nth(TITLE_CHARS)).map_or(title.text.len(), |(at, _)| at);
+    let within = title.names.iter().find(|(at, _)| at.end > end);
+    let end = within.map_or(end, |(at, _)| at.start.min(end));
+    title.text.truncate(end);
+    title.names.retain(|(at, _)| at.end <= end);
+}
+
 fn new_reply(
     owner: ReplyOwner,
     title: String,
@@ -277,6 +304,8 @@ fn new_reply(
         tokens: Vec::new(),
         answers: None,
         names: Vec::new(),
+        title_names: Vec::new(),
+        read: None,
         version: Default::default(),
     };
     reply.close(answer);

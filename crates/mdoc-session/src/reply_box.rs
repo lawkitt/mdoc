@@ -440,6 +440,8 @@ mod tests {
             }],
             answers: None,
             names: Vec::new(),
+            title_names: Vec::new(),
+            read: None,
         };
         let (_, revision) = reply.unsaved().unwrap();
         reply.mark_saved(&stored, revision);

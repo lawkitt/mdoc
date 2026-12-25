@@ -204,7 +204,7 @@ impl Project<'_> {
                     open.rewrite(at, &alias, What::Gone { number, id });
                 }
             }
-            d.state = open.state(self.names);
+            d.state = open.state(self.names, Some(&d.state));
         }
         for reply in replies {
             let hers = |(_, n): &(_, Number)| group.contains(n);
@@ -231,14 +231,15 @@ impl Project<'_> {
 }
 
 impl Project<'_> {
-    /// `d` goes from this Project, deleted or moved: its words stay known.
-    pub fn remove(&mut self, d: &Document) {
-        for one in Open::of(&d.state).held() {
-            if let Some(name) = self.names.0.get_mut(&one.number) {
+    /// The document of `d` goes from this Project, deleted or moved: its words
+    /// stay known.
+    pub fn remove(&mut self, d: &Summary) {
+        for one in &d.places {
+            if let (Some(words), Some(name)) = (&one.words, self.names.0.get_mut(&one.number)) {
                 name.hold(Held {
-                    words: one.words,
+                    words: words.clone(),
                     by_hand: one.by_hand,
-                    from: Source::Gone(d.id.clone()),
+                    from: Source::Gone(d.document.clone()),
                 });
             }
         }
@@ -310,7 +311,7 @@ impl Project<'_> {
         match from.id {
             // Its own names went with it.
             None => from.names.0.clear(),
-            Some(_) => from.remove(d),
+            Some(_) => from.remove(&from.summary(d)),
         }
         if to.id.is_some() {
             let mut asks = Vec::new();
@@ -325,7 +326,7 @@ impl Project<'_> {
                 open.add_find(range, category);
             }
         }
-        d.state = open.state(to.names);
+        d.state = open.state(to.names, Some(&d.state));
     }
 }
 

@@ -233,7 +233,7 @@ impl<'a> Seen<'a> {
         // What the exact check finds in the text as it leaves, and the case
         // forms.
         let wordings = self.wordings();
-        let sent = self.open.state(self.names);
+        let sent = self.open.state(self.names, None);
         let aliases: Vec<_> = sent
             .places
             .iter()
@@ -430,6 +430,7 @@ impl<'a> Seen<'a> {
             .enumerate()
             .map(|(at, (find, blocked))| Proposal {
                 range: find.range.clone(),
+                at: find.range.start.into()..find.range.end.into(),
                 words: self.open.text[find.range.clone()].to_owned(),
                 category: find.category,
                 whose: match asked.whose(at, find.corrected) {
@@ -533,7 +534,12 @@ impl<'a> Asked<'a> {
         if let Some(who) = self.said.borrow().get(&(at, corrected)) {
             return who.clone();
         }
-        let who = self.decide(at, corrected);
+        // A number without a name is nobody's to give.
+        let named = |number: &Number| self.seen.names.get(*number).is_some();
+        let who = match self.decide(at, corrected) {
+            Ok(number) if !named(&number) => Err(self.first(&self.words[at])),
+            who => who,
+        };
         self.said.borrow_mut().insert((at, corrected), who.clone());
         who
     }

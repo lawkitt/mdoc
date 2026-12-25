@@ -58,7 +58,7 @@ const FRAMES: [&str; 10] = [
     "See [it](https://x.invalid/Lee), {}. <!-- {} --> {} sat.",
     "Paid by {}\u{200e}and {}. Miss {} too. _{}_\u{200e}and.",
 ];
-const VERBS: [&str; 36] = [
+const VERBS: [&str; 39] = [
     "all",
     "all",
     "all",
@@ -95,6 +95,9 @@ const VERBS: [&str; 36] = [
     "copy",
     "add",
     "give",
+    "look",
+    "late",
+    "late",
 ];
 
 /// Own words in a frame that read like an alias.
@@ -129,7 +132,8 @@ fn letter(dice: &mut Dice) -> String {
 
 /// A step that fits the world as it is, or one that names nothing.
 /// Steps that only show something one after another: typing that is done again
-/// in another Project, and a name typed over that somebody else has too.
+/// in another Project, a name typed over that somebody else has too, and one
+/// that is asked about still when it is forgotten.
 fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     let letters: Vec<String> = world.letters.keys().cloned().collect();
     let (one, other) = (dice.of(&letters).clone(), dice.of(&letters).clone());
@@ -140,8 +144,22 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     }
     let words = dice.of(&names).words.replace('\n', "\\n");
     let typed = format!("{one}: over {words}|She");
-    match dice.below(2) {
-        0 => vec![
+    match dice.below(3) {
+        0 => {
+            let project = world.letters[&one].project.unwrap_or_default();
+            let Is::Replaced(number, ..) = names[0].is else {
+                return Vec::new();
+            };
+            let words = &names[0].words.replace('\n', "\\n");
+            vec![
+                format!("{other}: move {project}"),
+                format!("{other}: type {words} called."),
+                format!("{other}: look"),
+                format!("{one}: forget {number}"),
+                format!("{other}: late"),
+            ]
+        }
+        1 => vec![
             typed,
             format!("{one}: undo"),
             format!("{one}: move {}", dice.below(3)),
@@ -266,7 +284,7 @@ fn step(world: &mut World, dice: &mut Dice) -> String {
         }
         "type" => format!("{} called.", any_form(dice)),
         "move" => dice.below(3).to_string(),
-        "all" | "undo" | "redo" | "copy" => String::new(),
+        "all" | "undo" | "redo" | "copy" | "look" | "late" => String::new(),
         _ => words(dice),
     };
     format!("{letter}: {verb} {rest}")
@@ -497,10 +515,11 @@ impl Known {
             }
             let names = before.names.get(&from).cloned().unwrap_or_default();
             // Whose name the user corrects, and what it was; one still asked
-            // about is accepted first.
+            // about is nobody's yet.
             let (mut mid, mut no) = (before.clone(), Pairs::new());
             let named = rest.split('|').next().filter(|_| verb == "fix");
             if let Some(m) = named.and_then(|words| mid.mention(letter, words).ok())
+                && matches!(m.is, Is::Replaced(..))
                 && let Ok(number) = mid.named(letter, &m)
             {
                 no.insert((number, m.words));
@@ -803,7 +822,7 @@ impl Judge {
         fits_one(world, letter, &asked)?;
         let d = &world.letters[letter].d;
         for p in &asked {
-            let at = real(d, p.range.start)..real(d, p.range.end);
+            let at = d.state.real(p.at.start)..d.state.real(p.at.end);
             let words = &d.real_text()[at];
             if words != p.words {
                 return Err(format!("{:?} is asked about over {words:?}", p.words));
@@ -970,9 +989,9 @@ impl Judge {
                 asked.iter().any(|p| p.blocked.is_some())
             })
         });
-        let read = world
-            .clone()
-            .within(&owner, |project, _| project.clipboard(&real).map(drop));
+        let read = world.clone().within(&owner, |project, _| {
+            project.clipboard(&real, Vec::new()).map(drop)
+        });
         // Such formatting takes no alias, and somebody new may stand in it.
         let nested = real.contains("_*");
         if let (false, Err(why)) = (blocked, read)
@@ -1086,7 +1105,13 @@ impl Judge {
                     .filter(|w| !w.contains("<!--"));
                 // The user may take a title for a word of the name: "Lee, Ms".
                 let mut fixed = own.filter(|p| p.corrected);
-                let len = |w: &&str| stems(&w.replace(['@', '+'], " ")).len();
+                // Between other words "Mx" is one of the name's: "A. Mx. Lee".
+                let inner = |w: &str| {
+                    let parts: Vec<&str> = w.split(' ').collect();
+                    let inside = parts.get(1..parts.len().max(2) - 1).unwrap_or_default();
+                    inside.iter().filter(|w| stems(w).is_empty()).count()
+                };
+                let len = |w: &&str| stems(&w.replace(['@', '+'], " ")).len() + inner(w);
                 let most = words.clone().map(|w| len(&w)).max().unwrap_or_default();
                 let full: Vec<_> = (words)
                     .filter(|w| len(w) == most || w.contains('\u{200e}') || w.contains(".'"))

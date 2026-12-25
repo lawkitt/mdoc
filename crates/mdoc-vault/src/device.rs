@@ -234,7 +234,7 @@ impl Access {
         for id in ids_in(&self.root.join("names"))? {
             match self.names_file(&id) {
                 Err(VaultError::Damaged { .. }) => {}
-                file => file?.names.iter().for_each(|(number, _)| note(number)),
+                file => (file?.unwrap_or_default().names.iter()).for_each(|(n, _)| note(n)),
             }
         }
         for (kind, folder) in [
@@ -242,10 +242,11 @@ impl Access {
             (ObjectKind::ProjectRecords, "records"),
         ] {
             for id in ids_in(&self.root.join(folder))? {
-                for sent in (self.copies_file(kind, &id)?)
-                    .iter()
-                    .flat_map(|copy| &copy.aliases)
-                {
+                let copies = match self.copies_file(kind, &id) {
+                    Err(VaultError::Damaged { .. }) => Vec::new(),
+                    copies => copies?.unwrap_or_default(),
+                };
+                for sent in copies.iter().flat_map(|copy| &copy.aliases) {
                     for (number, _) in &sent.stood {
                         note(sent.number.max(*number));
                     }

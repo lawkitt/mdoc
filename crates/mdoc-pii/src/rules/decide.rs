@@ -85,7 +85,7 @@ impl Project<'_> {
         let rejected = change(self, d, &mut open)?;
         open.keep(&was, &rejected, self.names);
         self.answers_keep(&was, &open);
-        d.state = open.state(self.names);
+        d.state = open.state(self.names, Some(&d.state));
         Ok(())
     }
 
@@ -121,7 +121,8 @@ impl Project<'_> {
         let open = Open::of(&d.state);
         let mut asked = self.seen(&d.id, &open).proposals();
         for proposal in &mut asked {
-            proposal.range = d.state.shown(&kept(&d.state, &proposal.range));
+            proposal.at = kept(&d.state, &proposal.range);
+            proposal.range = d.state.shown(&proposal.at);
         }
         asked
     }
@@ -144,7 +145,7 @@ impl Project<'_> {
             find(&mut open, at, *category, words::widened);
         }
         self.note_asked(&d.id, &mut open);
-        d.state = open.state(self.names);
+        d.state = open.state(self.names, Some(&d.state));
     }
 
     /// All of `d` was looked through, and `finds` are the names in it.
@@ -189,7 +190,7 @@ impl Project<'_> {
         decide_anew(&mut open, &at);
         find(&mut open, at, category, words::whole);
         self.note_asked(&d.id, &mut open);
-        d.state = open.state(self.names);
+        d.state = open.state(self.names, Some(&d.state));
     }
 
     /// The user accepts `proposals`, which [`Self::proposals`] gave for `d`
@@ -198,14 +199,18 @@ impl Project<'_> {
         self.commit(d, |project, d, open| {
             let mut made: HashMap<&str, Number> = HashMap::new();
             let places: Vec<Range<usize>> = (proposals.iter())
-                .map(|p| real(&d.state, p.range.start.into())..real(&d.state, p.range.end.into()))
+                .map(|p| real(&d.state, p.at.start)..real(&d.state, p.at.end))
                 .collect();
             for (p, range) in proposals.iter().zip(places) {
                 if p.blocked.is_some() {
                     continue;
                 }
                 let number = match &p.whose {
-                    Whose::Known(number) => *number,
+                    // Somebody may have forgotten them since it was asked.
+                    Whose::Known(number) => {
+                        project.names.get(*number).ok_or(Refused::Missing)?;
+                        *number
+                    }
                     Whose::New(key) => match made.get(key.as_str()) {
                         Some(number) => *number,
                         None => {
@@ -349,8 +354,7 @@ impl Project<'_> {
         range: Range<At>,
     ) -> Result<(), Refused> {
         let mut open = Open::of(&d.state);
-        let was =
-            real(&d.state, proposal.range.start.into())..real(&d.state, proposal.range.end.into());
+        let was = real(&d.state, proposal.at.start)..real(&d.state, proposal.at.end);
         let range = real(&d.state, range.start)..real(&d.state, range.end);
         let range = words::whole(&open.text, range, &[]);
         if Words::of(&open.text[range.clone()]).is_empty() || !overlap(&was, &range) {
@@ -365,7 +369,7 @@ impl Project<'_> {
             corrected: true,
         });
         self.note_asked(&d.id, &mut open);
-        d.state = open.state(self.names);
+        d.state = open.state(self.names, Some(&d.state));
         Ok(())
     }
 
@@ -510,14 +514,14 @@ impl Project<'_> {
         to.push(d.state.clone());
         let then = Open::of(&state);
         self.answers_keep(&Open::of(&d.state), &then);
-        d.state = then.state(self.names);
+        d.state = then.state(self.names, Some(&state));
         true
     }
 
     /// The aliases in `d` as the names have them now; whether any changed. A
     /// rename, a category, Combine and Separate write only the names.
     pub fn refresh(&self, d: &mut Document) -> bool {
-        let state = Open::of(&d.state).state(self.names);
+        let state = Open::of(&d.state).state(self.names, Some(&d.state));
         let changed = state != d.state;
         d.state = state;
         changed
@@ -765,6 +769,12 @@ impl State {
             }
         }
         range
+    }
+
+    /// Where `at` is in the document's text with the real words, which no
+    /// decision changes.
+    pub fn real(&self, at: At) -> usize {
+        real(self, at)
     }
 
     /// `range` in the text, an alias it touches inside whole.

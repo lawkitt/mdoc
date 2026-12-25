@@ -253,6 +253,8 @@ impl Vault {
             version: stored.version,
             answers: stored.answers,
             names: stored.names,
+            title_names: stored.title_names,
+            read: stored.read,
         };
         self.write_reply(&lock, &mut reply)?;
         Ok(reply)
@@ -275,6 +277,8 @@ impl Vault {
             version: Default::default(),
             answers: None,
             names: Vec::new(),
+            title_names: Vec::new(),
+            read: None,
         };
         self.write_reply(lock, &mut reply)?;
         Ok(reply)

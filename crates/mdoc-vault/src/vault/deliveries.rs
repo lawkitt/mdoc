@@ -115,6 +115,8 @@ impl Vault {
             version: Default::default(),
             answers: None,
             names: Vec::new(),
+            title_names: Vec::new(),
+            read: None,
         };
         let restored = table.restore_reply(&reply);
         let mut unresolved: Vec<String> = Vec::new();

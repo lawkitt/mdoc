@@ -139,7 +139,8 @@ fn seen(vault: &Vault) -> Vec<String> {
         for reply in replies {
             let (reply, mut known) = vault.open_reply(&reply.id).unwrap();
             let shown = known.project().shown(&reply.open());
-            all.push(format!("{name}: {} says {shown}", reply.title));
+            let title = known.project().shown(&reply.open_title());
+            all.push(format!("{name}: {title} says {shown}"));
         }
     }
     all.sort();
@@ -176,17 +177,19 @@ const ACTS: [(&str, Act); 12] = [
         vault.forget(&owner, number).map(drop)
     }),
     ("a move", |vault, ids| {
-        vault.file_document(&ids.brief, Some(&ids.sale)).map(drop)
+        vault
+            .file_document(&ids.brief, None, Some(&ids.sale))
+            .map(drop)
     }),
     ("a move out", |vault, ids| {
-        vault.file_document(&ids.brief, None).map(drop)
+        vault.file_document(&ids.brief, None, None).map(drop)
     }),
     ("a move to a new Project", |vault, ids| {
         let new = NewProject {
             name: "Estate".into(),
             ..NewProject::default()
         };
-        (vault.file_in_new_project(&ids.loose, new, |_| {})).map(drop)
+        (vault.file_in_new_project(&ids.loose, None, new, |_| {})).map(drop)
     }),
     ("a delete", |vault, ids| {
         (vault.discard_documents(&[&ids.brief, &ids.loose], |_| true)).map(drop)
@@ -331,7 +334,9 @@ fn a_forgotten_name_is_in_no_record_and_a_stale_window_cannot_bring_it_back() {
     };
     let saved = vault.act(&ids.brief, Some(unsaved), |_, _| Ok(()));
     assert!(matches!(saved, Err(VaultError::Changed)), "{saved:?}");
-    vault.file_document(&ids.brief, Some(&ids.sale)).unwrap();
+    vault
+        .file_document(&ids.brief, None, Some(&ids.sale))
+        .unwrap();
     let saved = vault.act(&ids.brief, Some(unsaved), |_, _| Ok(()));
     assert!(matches!(saved, Err(VaultError::Moved)), "{saved:?}");
 }
@@ -395,10 +400,281 @@ fn an_answer_reads_a_document_that_moved_and_was_deleted() {
     let ids = base(&folder.root);
     let vault = folder.open();
     let sent = vault.let_out(&ids.loose, Way::CopyForAi, |_| None).unwrap();
-    vault.file_document(&ids.loose, Some(&ids.sale)).unwrap();
+    vault
+        .file_document(&ids.loose, None, Some(&ids.sale))
+        .unwrap();
     assert!(vault.discard_documents(&[&ids.loose], |_| true).unwrap());
     let from = SharedFrom::Project(ids.sale.clone());
     let (reply, mut known) = vault.receive_reply(&from, "A".into(), None, &sent).unwrap();
     let shown = known.project().shown(&reply.open());
     assert_eq!(shown, "Carl Reed called.");
+}
+
+fn is_damaged<T>(done: Result<T, VaultError>, kind: ObjectKind) -> bool {
+    matches!(done, Err(VaultError::Damaged { kind: is, .. }) if is == kind)
+}
+
+/// The file of `id` in `folder`, spoiled, or gone where `bytes` is none.
+fn spoil(root: &Path, file: &str, bytes: Option<&[u8]>) {
+    let path = root.join(file);
+    assert!(path.exists(), "{file}");
+    match bytes {
+        Some(bytes) => fs::write(path, bytes).unwrap(),
+        None => fs::remove_file(path).unwrap(),
+    }
+}
+
+#[test]
+fn a_proposal_of_someone_forgotten_since_is_refused() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let vault = folder.open();
+    let new = add(&vault, Some(&ids.lease), "New", "Boris Lane left.");
+    let act = |project: &mut Rules<'_>, d: &mut Open| {
+        project.scanned(d, &[]);
+        Ok(project.proposals(d))
+    };
+    let asked = vault.act(&new, None, act).unwrap().answer;
+    let owner = Owner::Project(ids.lease.clone());
+    let boris = number_of(&vault, &owner, "Boris Lane");
+    vault.forget(&owner, boris).unwrap();
+    let late = vault.act(&new, None, |project, d| project.accept(d, &asked));
+    let missing = Refused::Missing;
+    assert!(matches!(&late, Err(VaultError::Refused(why)) if *why == missing));
+    let (record, _) = vault.open_document(&new).unwrap();
+    assert!(record.open().state.places.is_empty());
+}
+
+#[test]
+fn lost_names_let_no_text_out_and_stop_no_delete_and_no_own_copy() {
+    for bytes in [None, Some(&b"spoiled"[..])] {
+        let folder = Folder::new();
+        let ids = base(&folder.root);
+        let brief = {
+            let (record, mut known) = folder.open().open_document(&ids.brief).unwrap();
+            let mut open = record.open();
+            known.project().refresh(&mut open);
+            open.state.text
+        };
+        let names = format!("names/{}.enc", ids.lease);
+        spoil(&folder.root, &names, bytes);
+        let vault = folder.open();
+        let out = vault.let_out(&ids.brief, Way::CopyForAi, |_| None);
+        assert!(is_damaged(out, ObjectKind::Names));
+        let mark = vault.act(&ids.brief, None, |_, _| Ok(()));
+        assert!(is_damaged(mark, ObjectKind::Names));
+        let own = vault.let_out(&ids.brief, Way::ByHand, |_| None).unwrap();
+        assert_eq!(own, brief);
+        assert!(vault.discard_documents(&[&ids.annex], |_| true).unwrap());
+        let all = ProjectDocuments::Delete;
+        assert!(vault.discard_project(&ids.lease, all, None).unwrap());
+        assert!(vault.document(&ids.brief).is_err());
+    }
+}
+
+#[test]
+fn a_document_that_missed_a_forget_keeps_its_alias_and_stays() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let file = format!("docs/{}/doc.enc", ids.brief);
+    let backup = fs::read(folder.root.join(&file)).unwrap();
+    let vault = folder.open();
+    let owner = Owner::Project(ids.lease.clone());
+    let boris = number_of(&vault, &owner, "Boris Lane");
+    spoil(&folder.root, &file, Some(b"spoiled"));
+    vault.forget(&owner, boris).unwrap();
+    fs::write(folder.root.join(&file), backup).unwrap();
+    let (record, mut known) = vault.open_document(&ids.brief).unwrap();
+    let mut open = record.open();
+    known.project().refresh(&mut open);
+    let alias = format!("PERSON_{boris}");
+    assert!(open.state.text.contains(&alias), "{}", open.state.text);
+    let out = vault.let_out(&ids.brief, Way::CopyForAi, |_| None);
+    let lost = Refused::NameLost;
+    assert!(matches!(&out, Err(VaultError::Refused(why)) if *why == lost));
+    // The user goes on in it.
+    let typed = vault.act(&ids.brief, None, |project, d| project.edit(d, 0..0, "So "));
+    assert!(typed.unwrap().record.open().state.text.contains(&alias));
+}
+
+#[test]
+fn a_document_that_does_not_open_keeps_its_names_known() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let file = format!("docs/{}/doc.enc", ids.annex);
+    let vault = folder.open();
+    // Dora Hill is in the Annex alone.
+    let act = |project: &mut Rules<'_>, d: &mut Open| project.edit(d, 0..0, "Dora Hill. ");
+    vault.act(&ids.annex, None, act).unwrap();
+    replace(&vault, &ids.annex, &["Dora Hill"]);
+    let new = add(&vault, Some(&ids.lease), "New", "Dora Hill left.");
+    let scan = |project: &mut Rules<'_>, d: &mut Open| {
+        project.scanned(d, &[]);
+        Ok(())
+    };
+    vault.act(&new, None, scan).unwrap();
+    spoil(&folder.root, &file, Some(b"spoiled"));
+    let out = |vault: &Vault| vault.let_out(&new, Way::CopyForAi, |_| None);
+    let undecided = Refused::Undecided;
+    for deleted in [false, true] {
+        if deleted {
+            assert!(vault.discard_documents(&[&ids.annex], |_| true).unwrap());
+        }
+        for vault in [&vault, &folder.open()] {
+            let left = out(vault);
+            assert!(
+                matches!(&left, Err(VaultError::Refused(why)) if *why == undecided),
+                "{deleted}: {left:?}"
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_document_without_permission_stops_no_other() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let file = folder.root.join(format!("docs/{}/doc.enc", ids.annex));
+    let vault = folder.open();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(vault.let_out(&ids.brief, Way::CopyForAi, |_| None).is_ok());
+    assert!(vault.let_out(&ids.loose, Way::CopyForAi, |_| None).is_ok());
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(vault.let_out(&ids.annex, Way::CopyForAi, |_| None).is_ok());
+}
+
+#[test]
+fn lost_copies_are_never_written_over() {
+    for bytes in [None, Some(&b"spoiled"[..])] {
+        let folder = Folder::new();
+        let ids = base(&folder.root);
+        let file = format!("records/{}.enc", ids.lease);
+        spoil(&folder.root, &file, bytes);
+        let vault = folder.open();
+        let records = ObjectKind::ProjectRecords;
+        let out = vault.let_out(&ids.brief, Way::Share, |_| None);
+        assert!(is_damaged(out, records));
+        let from = SharedFrom::Document(ids.brief.clone());
+        let reply = vault.receive_reply(&from, "A".into(), None, "PERSON_1 paid.");
+        assert!(is_damaged(reply, records));
+        vault.let_out(&ids.brief, Way::ByHand, |_| None).unwrap();
+        let now = fs::read(folder.root.join(&file)).ok();
+        assert_eq!(now.as_deref(), bytes);
+        // Its names are all there.
+        let owner = Owner::Project(ids.lease.clone());
+        let anna = number_of(&vault, &owner, "Anna Fox");
+        vault
+            .act_on_names(&owner, |project| project.rename(anna, "TENANT"))
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_step_can_be_redone_after_a_move() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let vault = folder.open();
+    let new = add(&vault, None, "Letter", "Dora Hill paid.");
+    let before = vault.document(&new).unwrap().open();
+    let replaced = replace(&vault, &new, &["Dora Hill"]);
+    vault.let_out(&new, Way::CopyForAi, |_| None).unwrap();
+    let mut open = replaced.open();
+    let after = open.state.clone();
+    (open.state, open.redo) = (before.state, vec![after.clone()]);
+    let unsaved = Unsaved {
+        project: None,
+        revision: replaced.content_revision,
+        document: &open,
+    };
+    let moved = vault.file_document(&new, Some(unsaved), Some(&ids.sale));
+    let mut moved = moved.unwrap();
+    assert_eq!(moved.known.project().copies.len(), 1);
+    assert!(moved.known.project().redo(&mut moved.open));
+    let unsaved = Unsaved {
+        project: Some(&ids.sale),
+        revision: moved.document.content_revision,
+        document: &moved.open,
+    };
+    let saved = vault.act(&new, Some(unsaved), |_, _| Ok(())).unwrap();
+    assert_eq!(saved.record.open().state.text, after.text);
+}
+
+#[test]
+fn a_delivery_reads_its_title_and_its_edits_by_what_the_app_got() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let vault = folder.open();
+    let owner = Owner::Project(ids.lease.clone());
+    let (anna, boris) = (
+        number_of(&vault, &owner, "Anna Fox"),
+        number_of(&vault, &owner, "Boris Lane"),
+    );
+    let delivery = NewDelivery {
+        app: "Clerk".into(),
+        title: Some(format!("On PERSON_{boris}")),
+        markdown: "Paid.".into(),
+        read: vec![ids.annex.clone()],
+        as_document: false,
+    };
+    let reply = vault.deliver(&ids.lease, delivery).unwrap().reply;
+    // Of Anna Fox this app got nothing.
+    let more = format!(" PERSON_{anna} and PERSON_{boris}.");
+    let edit = |project: &Rules<'_>, reply: &mut mdoc_pii::rules::Reply| {
+        let end = reply.state.text.len();
+        project.edit_reply(reply, end..end, &more);
+    };
+    let (stored, mut known) = vault.act_on_reply(&reply, None, edit).unwrap();
+    let read = |stored: &mdoc_vault::Reply, known: &mut mdoc_vault::Known| {
+        let project = known.project();
+        (
+            project.shown(&stored.open_title()),
+            project.shown(&stored.open()),
+        )
+    };
+    let shown = read(&stored, &mut known);
+    let text = format!("Paid. PERSON_{anna} and Boris Lane.");
+    assert_eq!(shown, ("On Boris Lane".into(), text));
+    vault.forget(&owner, boris).unwrap();
+    let (stored, mut known) = vault.open_reply(&reply).unwrap();
+    assert_eq!(read(&stored, &mut known).0, format!("On PERSON_{boris}"));
+}
+
+#[test]
+fn a_forgotten_name_leaves_the_manifest_at_once() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let vault = folder.open();
+    let manifest = folder.root.join("manifest.enc");
+    let owner = Owner::Project(ids.lease.clone());
+    let boris = number_of(&vault, &owner, "Boris Lane");
+    // It is written now, and so not again for a while.
+    vault
+        .act(&ids.annex, None, |p, d| p.edit(d, 0..0, "So "))
+        .unwrap();
+    vault.flush().unwrap();
+    let mut before = fs::read(&manifest).unwrap();
+    let mut written = |what: &str| {
+        let now = fs::read(&manifest).unwrap();
+        assert_ne!(before, now, "{what}");
+        before = now;
+    };
+    vault.forget(&owner, boris).unwrap();
+    written("Forget");
+    vault.discard_documents(&[&ids.annex], |_| true).unwrap();
+    written("a delete");
+}
+
+#[test]
+fn the_clipboard_takes_no_title_for_a_name() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let vault = folder.open();
+    let text = "Then Judge Fox left.";
+    let out = vault.let_out_clipboard(&ids.lease, text, vec!["judge".into()]);
+    let out = out.unwrap();
+    assert!(out.starts_with("Then Judge PERSON_"), "{out}");
+    let known = vault.known(&Owner::Project(ids.lease)).unwrap();
+    assert!(!format!("{:?}", known.names()).contains("Judge"));
 }

@@ -49,6 +49,9 @@ pub struct World {
     pub replies: Vec<(Option<u32>, Reply)>,
 }
 
+/// Proposals, by the real words.
+type Looked = Vec<(Range<usize>, Proposal)>;
+
 #[derive(Clone, Default)]
 pub struct Letter {
     pub d: Document,
@@ -57,6 +60,9 @@ pub struct Letter {
     pub found: Vec<String>,
     /// Whether the last typing or Undo waited for a scan.
     pub waits: bool,
+    /// What another window still asks about, by the real words, and of which
+    /// text.
+    pub looked: Option<(String, Looked)>,
 }
 
 /// A place, words left as is, or a proposal, by its real words.
@@ -293,8 +299,12 @@ impl World {
             )
             .collect();
         for p in asked {
-            let (range, words) = (p.range.clone(), p.words.clone());
-            all.push(of(&range, Some(&words), Is::Asked(Box::new(p))));
+            all.push(Mention {
+                range: p.range.clone(),
+                real: d.state.real(p.at.start)..d.state.real(p.at.end),
+                words: p.words.clone(),
+                is: Is::Asked(Box::new(p)),
+            });
         }
         all.sort_by_key(|m| (m.real.start, m.real.end));
         all
@@ -590,6 +600,7 @@ impl World {
                 | "type"
                 | "give"
                 | "leave"
+                | "late"
         );
         if let Some(held) = self.letters.get_mut(letter).filter(|_| decides) {
             held.d.step();
@@ -706,6 +717,34 @@ impl World {
                 let asked = Proposal::for_all(project.proposals(d));
                 project.accept(d, &asked)
             }),
+            // Another window shows what is asked, and takes all of it later.
+            "look" => {
+                let asked = Proposal::for_all(self.proposals(letter));
+                let held = self.letters.get_mut(letter).expect("it is there");
+                let state = &held.d.state;
+                let real = |p: &Proposal| state.real(p.at.start)..state.real(p.at.end);
+                let asked = asked.into_iter().map(|p| (real(&p), p)).collect();
+                held.looked = Some((held.d.real_text(), asked));
+                Ok(())
+            }
+            "late" => {
+                let held = &self.letters[letter];
+                let Some((text, asked)) = held.looked.clone() else {
+                    return missing("nothing was asked");
+                };
+                if text != held.d.real_text() {
+                    return missing("it was typed in");
+                }
+                self.on(letter, |project, d| {
+                    let there = |(real, mut asked): (_, Proposal)| {
+                        asked.at = span(d, real);
+                        asked.range = d.state.shown(&asked.at);
+                        asked
+                    };
+                    let asked: Vec<_> = asked.into_iter().map(there).collect();
+                    project.accept(d, &asked)
+                })
+            }
             // The role words that detection saw.
             "roles" => {
                 let held = self.letters.get_mut(letter).expect("it is there");
@@ -885,7 +924,7 @@ impl World {
             "delete" => {
                 let d = self.letters[letter].d.clone();
                 self.on(letter, |project, _| {
-                    project.remove(&d);
+                    project.remove(&project.summary(&d));
                     Ok(())
                 })?;
                 self.letters.remove(letter);
@@ -982,7 +1021,7 @@ impl World {
             "clip" => {
                 let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
                 let owner = self.owner(letter);
-                let left = self.within(&owner, |project, _| project.clipboard(text));
+                let left = self.within(&owner, |project, _| project.clipboard(text, Vec::new()));
                 same(
                     left.map_or_else(|why| format!("{why:?}"), |(text, _)| text),
                     want,

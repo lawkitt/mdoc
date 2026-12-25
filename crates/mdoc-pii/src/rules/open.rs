@@ -148,8 +148,10 @@ impl Open {
         open
     }
 
-    /// As it is stored, with the aliases `names` have now.
-    pub fn state(&self, names: &Names) -> State {
+    /// As it is stored, with the aliases `names` have now. A number without a
+    /// name keeps the alias it had in `was`: the words behind it never go into
+    /// the text instead.
+    pub fn state(&self, names: &Names, was: Option<&State>) -> State {
         let mut state = State {
             once: self.once.clone(),
             needs_scan: self.needs_scan,
@@ -161,7 +163,15 @@ impl Open {
             state.text.push_str(&self.text[last..mark.range.start]);
             let start = state.text.len();
             let words = &self.text[mark.range.clone()];
-            let alias = mark.name().and_then(|number| names.alias(number));
+            let alias = mark.name().map(|number| {
+                let kept = || {
+                    let was = was?;
+                    let place = was.places.iter().find(|p| Some(p.id) == mark.id())?;
+                    Some(was.text[place.range.clone()].to_owned())
+                };
+                let bare = || format!("{}_{number}", Category::Other.token());
+                names.alias(number).or_else(kept).unwrap_or_else(bare)
+            });
             state.text.push_str(alias.as_deref().unwrap_or(words));
             let range = start..state.text.len();
             match mark.what {

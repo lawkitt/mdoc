@@ -670,9 +670,14 @@ A: doc Rob Hart sat. / A: scan Rob Hart / A: fix Rob Hart|Hart / A: replace-one 
 A: doc Maya Penrow came. Then Judge Penrow sat. / A: roles judge / A: scan Maya Penrow / A: asks Maya Penrow|Penrow / A: all / A: = PERSON_1 came. Then Judge PERSON_1 sat.
 ## Replace all leaves a known ordinary word at a sentence's start
 A: doc Mia Grant sat. Grant of a room. The landlord, Grant, left. / A: scan Mia Grant / A: all / A: stands PERSON_1 sat. Grant of a room. The landlord, PERSON_1, left.
-A: refused / A: not-one Grant / A: = PERSON_1 sat. Grant of a room. The landlord, PERSON_1, left. / A: clip Grant of land to Mia Grant => Grant of land to PERSON_1
+A: refused / A: not-one Grant / A: = PERSON_1 sat. Grant of a room. The landlord, PERSON_1, left. / A: clip Grant of land to Mia Grant => PERSON_1 of land to PERSON_1
 ## the same words are one category in a document
 A: doc UTR 5550123 is his. Case 5550123 is on. / A: scan 5550123=org|5550123#1 / A: all / A: = UTR ORG_1 is his. Case ORG_1 is on.
 A: doc Edda Ostley wrote. Ostley paid. Ostley left. / A: scan Ostley#1=org|Edda Ostley / A: all / A: = PERSON_2 wrote. ORG_3 paid. ORG_3 left.
 ## Replace all leaves a known number that is an amount
 A: doc Дело 7316. Остаток 7316 рублей. Дело 7316 закрыто. / A: scan 7316=org / A: all / A: stands Дело ORG_1. Остаток 7316 рублей. Дело ORG_1 закрыто. / A: refused
+## the clipboard replaces a known name also where it may be an ordinary word
+A: doc Mia Grant sat. / A: scan Mia Grant / A: all / A: clip Grant paid the rent. => PERSON_2 paid the rent.
+## a corrected proposal that starts inside a replaced name replaces what it shows
+A: doc Ann Lee Smith paid. / A: scan Ann Lee / A: all / A: scan Smith / A: fix Smith|Lee Smith / A: asks Lee Smith / A: replace Lee Smith / A: stands Ann PERSON_1 paid.
+A: asks Ann

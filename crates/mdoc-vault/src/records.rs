@@ -430,6 +430,14 @@ pub struct DocumentSummary {
 }
 
 impl DocumentSummary {
+    /// What the other Documents of its Project read of it.
+    pub(crate) fn known(&self) -> rules::Summary {
+        rules::Summary {
+            document: self.id.clone(),
+            ..self.known.clone()
+        }
+    }
+
     pub fn of(document: &Document) -> Self {
         Self {
             id: document.id.clone(),
@@ -524,6 +532,14 @@ pub struct Reply {
     /// Where an alias in it reads a name, and whose, in order.
     #[serde(default)]
     pub names: Vec<(std::ops::Range<usize>, rules::Number)>,
+    /// The same of its title.
+    #[serde(default)]
+    pub title_names: Vec<(std::ops::Range<usize>, rules::Number)>,
+    /// The Documents that the connected app which delivered it says it read:
+    /// an alias reads only whom that app got under it there. None for an
+    /// answer that came another way.
+    #[serde(default)]
+    pub read: Option<Vec<String>>,
     /// Raised by each write of it, never by a caller.
     #[serde(default, skip_serializing_if = "Version::is_empty")]
     pub version: Version,
@@ -542,10 +558,30 @@ impl Reply {
         }
     }
 
+    /// Its title, as [`Self::open`].
+    pub fn open_title(&self) -> rules::Reply {
+        titled(&self.answers, &self.title, &self.title_names)
+    }
+
     pub(crate) fn close(&mut self, reply: rules::Reply) {
         self.answers = reply.answers;
         self.markdown = reply.state.text;
         self.names = reply.state.names;
+    }
+}
+
+fn titled(
+    answers: &Option<String>,
+    title: &str,
+    names: &[(std::ops::Range<usize>, rules::Number)],
+) -> rules::Reply {
+    rules::Reply {
+        answers: answers.clone(),
+        state: rules::ReplyState {
+            text: title.to_owned(),
+            names: names.to_vec(),
+        },
+        ..rules::Reply::default()
     }
 }
 
@@ -585,6 +621,11 @@ pub struct ReplySummary {
     pub title: String,
     pub source_app: Option<String>,
     pub created: u64,
+    /// [`Reply::answers`] and [`Reply::title_names`]: a title reads names too.
+    #[serde(default)]
+    pub answers: Option<String>,
+    #[serde(default)]
+    pub title_names: Vec<(std::ops::Range<usize>, rules::Number)>,
     /// The names its tokens read, each once, sorted: an Undo of a mark
     /// hands back no wording of theirs (Q5 on #1961).
     #[serde(default)]
@@ -592,6 +633,11 @@ pub struct ReplySummary {
 }
 
 impl ReplySummary {
+    /// [`Reply::open_title`].
+    pub fn open_title(&self) -> rules::Reply {
+        titled(&self.answers, &self.title, &self.title_names)
+    }
+
     pub fn of(reply: &Reply) -> Self {
         let names: std::collections::BTreeSet<&NameId> = (reply.tokens.iter())
             .filter_map(|token| token.name.as_ref())
@@ -602,6 +648,8 @@ impl ReplySummary {
             title: reply.title.clone(),
             source_app: reply.source_app.clone(),
             created: reply.created,
+            answers: reply.answers.clone(),
+            title_names: reply.title_names.clone(),
             names: names.into_iter().cloned().collect(),
         }
     }

@@ -1,7 +1,7 @@
 //! The one way out: the text as others get it, and the
 //! record of whom each alias in it stands for.
 use super::{
-    Copy, Document, Project, Proposal, Refused, Way,
+    Copy, Document, Number, Project, Refused, Way,
     open::{kept, real},
     records::{Left, PlaceId, Sent, State},
 };
@@ -45,6 +45,11 @@ impl Project<'_> {
 
     /// Whether `d` may leave by any other way than the user's own copies.
     pub fn ready(&self, d: &Document) -> Result<(), Refused> {
+        let named = |number: Number| self.names.get(number).is_some();
+        let mut places = d.state.places.iter().filter(|place| place.words.is_some());
+        if places.any(|place| !named(place.number)) {
+            return Err(Refused::NameLost);
+        }
         if d.state.needs_scan {
             return Err(Refused::NeedsScan);
         }
@@ -65,18 +70,20 @@ impl Project<'_> {
         }
     }
 
-    /// Replace Known Names in Clipboard: `text` with what the Project knows
-    /// replaced. Someone new in it ("Daniel Hart", with Maya Hart known) is
-    /// known to the Project from here on.
-    pub fn clipboard(&mut self, text: &str) -> Result<(String, Copy), Refused> {
+    /// Replace Known Names in Clipboard: `text` with all that the Project
+    /// knows replaced, also what may be an ordinary word there, because
+    /// nobody can be asked. Someone new in it ("Daniel Hart", with Maya Hart
+    /// known) is known to the Project from here on. `roles`: its role words.
+    pub fn clipboard(&mut self, text: &str, roles: Vec<String>) -> Result<(String, Copy), Refused> {
         let mut d = Document::new("", text);
+        d.saw_roles(roles, true);
         // Only known names are replaced there.
         d.state.needs_scan = false;
         // Accepting can leave the rest of a longer one to ask about.
         let mut was = None;
         while was.as_ref() != Some(&d.state) {
             was = Some(d.state.clone());
-            let asked = Proposal::for_all(self.proposals(&d));
+            let asked = self.proposals(&d);
             let known: Vec<_> = self.names.iter().map(|(number, _)| number).collect();
             self.accept(&mut d, &asked)?;
             for place in &d.state.places {
@@ -89,12 +96,6 @@ impl Project<'_> {
                 }
             }
         }
-        let ordinary = self
-            .proposals(&d)
-            .into_iter()
-            .filter(|asked| asked.ordinary);
-        let ordinary: Vec<_> = ordinary.map(|asked| asked.range).collect();
-        self.leave(&mut d, &ordinary, Left::NotAName)?;
         let (text, mut copy) = self.let_out(&mut d, Way::Clipboard, None)?;
         copy.document = None;
         Ok((text, copy))

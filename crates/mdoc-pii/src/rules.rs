@@ -48,6 +48,8 @@ pub enum Refused {
     NoNumber,
     /// The name, place or words asked for are not there.
     Missing,
+    /// A place has a number that no name has: a file with it is lost.
+    NameLost,
 }
 
 /// A Project, or an Unfiled document alone, as an action reads it.
@@ -70,6 +72,8 @@ pub struct Project<'a> {
 pub struct Proposal {
     /// Where it is in the document's text, an alias inside it whole.
     pub range: Range<usize>,
+    /// Where its own words are: a corrected one may start inside an alias.
+    pub at: Range<At>,
     /// The words that stand there.
     pub words: String,
     pub category: Category,

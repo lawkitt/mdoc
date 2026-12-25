@@ -1,13 +1,13 @@
 //! Forgetting a name, and Documents that move or go, with their names.
-use super::{Known, NamesFile, owner_of};
+use super::{Known, NamesFile, Unsaved, lost, owner_of};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::Record,
     names::Owner,
-    records::{Document, NewProject, Project, Reply, ReplyOwner},
+    records::{Document, DocumentSummary, NewProject, Project, Reply, ReplyOwner},
     vault::{ProjectDocuments, Vault, commit::Entry, document_removals, removal, reply_removals},
 };
-use mdoc_pii::rules::{self, Number};
+use mdoc_pii::rules::{self, Number, Summary};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A Document where a move put it.
@@ -19,6 +19,9 @@ pub struct Filed {
     /// Where it was: a move back goes there.
     pub from: Option<String>,
     pub known: Known,
+    /// The Document as it is open there, with the Undo and Redo of the
+    /// `unsaved` one that was moved.
+    pub open: rules::Document,
 }
 
 impl Vault {
@@ -32,7 +35,9 @@ impl Vault {
         let stored = self.members(owner)?;
         let replies = self.replies_of(owner)?;
         let mut documents: Vec<rules::Document> = stored.iter().map(Document::open).collect();
-        let mut answers: Vec<rules::Reply> = replies.iter().map(Reply::open).collect();
+        let mut answers: Vec<rules::Reply> = (replies.iter())
+            .flat_map(|reply| [reply.open(), reply.open_title()])
+            .collect();
         (known.project()).forget(number, &mut documents, &mut answers);
         let mut entries = self.names_entry(&mut known, &before)?;
         for (stored, document) in stored.iter().zip(&documents) {
@@ -41,19 +46,24 @@ impl Vault {
                 entries.push(self.document_entry(&mut record)?);
             }
         }
-        for (mut reply, answer) in replies.into_iter().zip(answers) {
-            if answer != reply.open() {
+        let mut answers = answers.into_iter();
+        for mut reply in replies {
+            if let (Some(answer), Some(title)) = (answers.next(), answers.next())
+                && (answer != reply.open() || title != reply.open_title())
+            {
                 reply.close(answer);
+                reply.title_names = title.state.names;
                 entries.push(self.reply_entry(&mut reply)?);
             }
         }
         self.commit_some(&lock, entries)?;
+        self.write_manifest_now()?;
         Ok(known)
     }
 
-    /// The replies that read the names of `owner`.
+    /// The replies that read the names of `owner`, as of the last check of the
+    /// folder.
     fn replies_of(&self, owner: &Owner) -> Result<Vec<Reply>, VaultError> {
-        self.current_replies()?;
         let summaries = match owner {
             Owner::Project(id) => self.project_replies(id),
             Owner::Document(id) => self.document_replies(id),
@@ -68,9 +78,15 @@ impl Vault {
         Ok(replies)
     }
 
-    /// Moves Document `id` into Project `to`, or to Unfiled, with its names
-    /// and the replies saved for it. A move back is one more move.
-    pub fn file_document(&self, id: &str, to: Option<&str>) -> Result<Filed, VaultError> {
+    /// Moves Document `id`, or what its writer has of it, into Project `to`,
+    /// or to Unfiled, with its names and the replies saved for it. A move back
+    /// is one more move.
+    pub fn file_document(
+        &self,
+        id: &str,
+        unsaved: Option<Unsaved<'_>>,
+        to: Option<&str>,
+    ) -> Result<Filed, VaultError> {
         let lock = self.write_lock()?;
         let stored: Document = self.load_record(id)?;
         if stored.project.as_deref() == to {
@@ -88,7 +104,8 @@ impl Vault {
         };
         let mut from = self.known_locked(&owner_of(&stored))?;
         let was = from.file.clone();
-        let (document, mut entries) = self.filing(&stored, &mut from, &mut known)?;
+        let mut open = self.opened_by(&stored, unsaved, &mut from)?;
+        let (document, mut entries) = self.filing(&stored, &mut open, &mut from, &mut known)?;
         if from.owner != Owner::Document(stored.id.clone()) {
             entries.extend(self.names_entry(&mut from, &was)?);
         }
@@ -98,6 +115,7 @@ impl Vault {
             project,
             from: stored.project,
             known,
+            open,
         })
     }
 
@@ -106,6 +124,7 @@ impl Vault {
     pub fn file_in_new_project(
         &self,
         id: &str,
+        unsaved: Option<Unsaved<'_>>,
         new: NewProject,
         setup: impl FnOnce(&mut Project),
     ) -> Result<Filed, VaultError> {
@@ -115,7 +134,8 @@ impl Vault {
         let mut known = self.empty(Owner::Project(project.id.clone()))?;
         let mut from = self.known_locked(&owner_of(&stored))?;
         let was = from.file.clone();
-        let (document, mut entries) = self.filing(&stored, &mut from, &mut known)?;
+        let mut open = self.opened_by(&stored, unsaved, &mut from)?;
+        let (document, mut entries) = self.filing(&stored, &mut open, &mut from, &mut known)?;
         if from.owner != Owner::Document(stored.id.clone()) {
             entries.extend(self.names_entry(&mut from, &was)?);
         }
@@ -130,6 +150,7 @@ impl Vault {
             project: Some(project),
             from: stored.project,
             known,
+            open,
         })
     }
 
@@ -142,28 +163,56 @@ impl Vault {
             numbers: self.access.device()?.given,
             documents: Vec::new(),
             copies: Vec::new(),
+            copies_lost: false,
         })
     }
 
-    /// `stored` as it is once it went from `from` to `to`, and its writes,
-    /// with the names of `to`. An Unfiled Document's own names go with it;
-    /// those of a Project stay to be written.
+    /// `stored` to be moved from `from`, or what its writer has of it with its
+    /// Undo and Redo: a step back after the move stays one.
+    fn opened_by(
+        &self,
+        stored: &Document,
+        unsaved: Option<Unsaved<'_>>,
+        from: &mut Known,
+    ) -> Result<rules::Document, VaultError> {
+        let mut open = self.current(stored, unsaved, from.names())?;
+        if let Some(Unsaved { document, .. }) = unsaved {
+            from.project().saved(&stored.open(), &open);
+            // One with somebody who was forgotten meanwhile brings nobody back.
+            let mut steps = document.undo.iter().chain(&document.redo);
+            if steps.all(|step| lost([step], from.names()).is_empty()) {
+                open.undo.clone_from(&document.undo);
+                open.redo.clone_from(&document.redo);
+            }
+        }
+        Ok(open)
+    }
+
+    /// `document`, which is `stored`, as it is once it went from `from` to
+    /// `to`, and its writes, with the names of `to`. An Unfiled Document's own
+    /// names go with it; those of a Project stay to be written.
     fn filing(
         &self,
         stored: &Document,
+        document: &mut rules::Document,
         from: &mut Known,
         to: &mut Known,
     ) -> Result<(Document, Vec<Entry>), VaultError> {
+        self.current_replies()?;
         let replies = self.replies_of(&Owner::Document(stored.id.clone()))?;
         let replies: Vec<rules::Reply> = replies.iter().map(Reply::open).collect();
         let was = to.file.clone();
-        let mut document = stored.open();
-        (from.project()).move_document(&mut to.project(), &mut document, &replies);
+        (from.project()).move_document(&mut to.project(), document, &replies);
         (from.documents).retain(|other| other.document != stored.id);
         let mut entries = self.names_entry(to, &was)?;
-        if let Owner::Project(_) = to.owner {
-            let own = (self.access).copies_file(ObjectKind::Records, &stored.id)?;
-            entries.extend(self.with_copies(&to.owner, own)?);
+        let own = (self.access).copies_file(ObjectKind::Records, &stored.id)?;
+        match (&to.owner, own) {
+            (Owner::Project(_), Some(own)) => {
+                let (copies, entry) = self.with_copies(&to.owner, own)?;
+                to.copies = copies;
+                entries.extend(entry);
+            }
+            (_, own) => to.copies.extend(own.unwrap_or_default()),
         }
         if stored.project.is_none() {
             entries.push(removal(ObjectKind::Names, &stored.id));
@@ -173,7 +222,7 @@ impl Vault {
             Owner::Project(id) => Some(id.clone()),
             Owner::Document(_) => None,
         };
-        moved.close(&document, &to.project());
+        moved.close(document, &to.project());
         let project = moved.project.clone();
         moved.settle(stored, self.next_revision(stored)?, crate::clock::now());
         moved.project = project;
@@ -197,32 +246,43 @@ impl Vault {
         let lock = self.write_lock()?;
         let (replies, _) = self.current_replies()?;
         let mut entries = Vec::new();
-        let mut projects: BTreeMap<String, Vec<Document>> = BTreeMap::new();
+        let mut projects: BTreeMap<String, Vec<Summary>> = BTreeMap::new();
         for id in ids.iter().collect::<BTreeSet<_>>() {
             match self.load_record::<Document>(id) {
                 Ok(document) if !still(&document) => return Ok(false),
                 Ok(document) => {
                     if let Some(project) = &document.project {
-                        (projects.entry(project.clone()).or_default()).push(document);
+                        let known = DocumentSummary::of(&document).known();
+                        (projects.entry(project.clone()).or_default()).push(known);
                     }
                 }
                 Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
-                Err(_) => {}
+                Err(_) => {
+                    let table = &self.state().manifest.documents;
+                    let last = table.damaged.get(*id);
+                    if let Some(last) = last.and_then(|unopened| unopened.last.as_ref())
+                        && let Some(project) = &last.project
+                    {
+                        (projects.entry(project.clone()).or_default()).push(last.known());
+                    }
+                }
             }
             entries.extend(document_removals(id, &replies));
         }
         for (project, documents) in projects {
             let mut known = match self.known_locked(&Owner::Project(project)) {
-                Err(VaultError::NotFound { .. }) => continue,
+                // Without its names there is none to keep the words on.
+                Err(VaultError::NotFound { .. } | VaultError::Damaged { .. }) => continue,
                 known => known?,
             };
             let before = known.file.clone();
             for document in &documents {
-                known.project().remove(&document.open());
+                known.project().remove(document);
             }
             entries.extend(self.names_entry(&mut known, &before)?);
         }
         self.commit(&lock, entries)?;
+        self.write_manifest_now()?;
         Ok(true)
     }
 
@@ -238,7 +298,10 @@ impl Vault {
     ) -> Result<bool, VaultError> {
         let lock = self.write_lock()?;
         let owner = Owner::Project(id.to_owned());
-        let mut known = self.known_locked(&owner)?;
+        let known = match self.known_locked(&owner) {
+            Err(VaultError::Damaged { .. }) if documents == ProjectDocuments::Delete => None,
+            known => Some(known?),
+        };
         let (replies, _) = self.current_replies()?;
         let members: Vec<String> = (self.documents_in(Some(id)).into_iter())
             .map(|summary| summary.id)
@@ -250,16 +313,19 @@ impl Vault {
             }
         }
         let mut entries = Vec::new();
-        match documents {
-            ProjectDocuments::Delete => {
+        match known.filter(|_| documents == ProjectDocuments::MoveToUnfiled) {
+            None => {
                 for member in &members {
                     entries.extend(document_removals(member, &replies));
                 }
             }
-            ProjectDocuments::MoveToUnfiled => {
+            Some(mut known) => {
                 for stored in self.members(&owner)? {
-                    let mut to = self.empty(Owner::Document(stored.id.clone()))?;
-                    entries.extend(self.filing(&stored, &mut known, &mut to)?.1);
+                    let (mut to, mut open) = (
+                        self.empty(Owner::Document(stored.id.clone()))?,
+                        stored.open(),
+                    );
+                    entries.extend(self.filing(&stored, &mut open, &mut known, &mut to)?.1);
                 }
             }
         }
@@ -275,6 +341,7 @@ impl Vault {
         ];
         entries.extend(own.map(|kind| removal(kind, id)));
         self.commit(&lock, entries)?;
+        self.write_manifest_now()?;
         Ok(true)
     }
 }

@@ -1021,6 +1021,14 @@ impl Vault {
         }
     }
 
+    /// After a Forget or a delete: `manifest.enc` holds what is gone until it
+    /// is written again. The caller holds the write lock.
+    fn write_manifest_now(&self) -> Result<(), VaultError> {
+        let mut state = self.state();
+        state.manifest_written = None;
+        self.write_manifest_debounced(&mut state)
+    }
+
     /// Check the cache against the folder, taking in other handles' writes,
     /// and seal it to `manifest.enc`. The caller holds the write lock.
     fn write_manifest(&self, state: &mut State) -> Result<(), VaultError> {

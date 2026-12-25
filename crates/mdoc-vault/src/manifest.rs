@@ -19,7 +19,7 @@ use std::{
 /// The manifest's format; another one is rebuilt. 2: Document summaries
 /// carry the source hash. 3: Document and Reply summaries list the names
 /// they refer to. 4: a Document's holds the words its Project knows by it.
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 
 /// A sealed file's header (magic, kind, nonce) and tag: the nonce is new on
 /// every write, so a stamp tells two writes apart even within one tick of
@@ -107,12 +107,20 @@ pub(crate) struct Entry<T> {
 }
 
 /// The objects of one kind, by id: those that opened, and those that did
-/// not with their file's stamp, so a damaged file is read again only once
-/// it changes.
+/// not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Table<T> {
     pub ok: BTreeMap<String, Entry<T>>,
-    pub damaged: BTreeMap<String, Stamp>,
+    pub damaged: BTreeMap<String, Unopened<T>>,
+}
+
+/// A file that does not open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Unopened<T> {
+    /// So that it is reported as changed only once it changes.
+    stamp: Stamp,
+    /// What it held when it last opened, where that is known.
+    pub last: Option<T>,
 }
 
 impl<T> Default for Table<T> {
@@ -342,7 +350,7 @@ impl<T: Clone + PartialEq> Table<T> {
             }
             let loaded = load::<R>(sealer, path, id);
             checked.changed |= !matches!(
-                (&loaded, self.damaged.get(id)),
+                (&loaded, self.damaged.get(id).map(|unopened| &unopened.stamp)),
                 (Err(LoadError::Rejected | LoadError::Damaged), Some(before)) if Some(before) == stamp.as_ref()
             );
             match loaded {
@@ -358,14 +366,17 @@ impl<T: Clone + PartialEq> Table<T> {
                     if matches!(error, LoadError::Rejected) {
                         checked.rejected += 1;
                     }
-                    self.ok.remove(id);
+                    let last = match self.ok.remove(id) {
+                        Some(entry) => Some(entry.summary),
+                        None => self.damaged.remove(id).and_then(|unopened| unopened.last),
+                    };
                     // An unreadable file gets the default stamp, which no
                     // file has, so it is tried again at the next check.
                     let stamp = match error {
                         LoadError::Io(_) => Stamp::default(),
                         _ => stamp.unwrap_or_default(),
                     };
-                    self.damaged.insert(id.clone(), stamp);
+                    self.damaged.insert(id.clone(), Unopened { stamp, last });
                 }
             }
         }

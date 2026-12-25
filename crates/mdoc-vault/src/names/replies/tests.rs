@@ -74,6 +74,8 @@ fn reply(markdown: &str, tokens: Vec<NameToken>) -> Reply {
         version: Default::default(),
         answers: None,
         names: Vec::new(),
+        title_names: Vec::new(),
+        read: None,
         created: 5,
         tokens,
     }
