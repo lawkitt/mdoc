@@ -3,16 +3,13 @@
 //! draft until the change lands.
 use super::{KeepAsk, Scope};
 use crate::review::{
+    decision_log::{Decision, Mentions},
     shown::{Kind, Name, Place},
     text,
 };
 use crate::{document::DocumentView, review::PiiClosePopup};
 use gpui::{App, Context, Focusable, Window, px};
-use mdoc_pii::{
-    Category,
-    decisions::{Decision, Mentions},
-    rules::Number,
-};
+use mdoc_pii::{Category, rules::Number};
 use mdoc_session::open::Choice;
 use std::{ops::Range, sync::Arc};
 

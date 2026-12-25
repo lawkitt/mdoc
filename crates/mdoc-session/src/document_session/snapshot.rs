@@ -7,7 +7,7 @@ use crate::{
     open::{self, Is, Spot, Who},
     text::TextRange,
 };
-use mdoc_pii::{restore::InTextCause, rules::Proposal};
+use mdoc_pii::{rules::Proposal, wordings::InTextCause};
 
 /// `mdoc_pii::Category`, as the platforms see it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

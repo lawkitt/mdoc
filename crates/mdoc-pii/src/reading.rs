@@ -17,10 +17,10 @@
 //! checked against the text's structure ([`Reading::replaceable`]).
 use crate::{
     Aliases,
-    restore::InTextCause,
     structure::{Structure, definitions_in, label_key, target_end},
     syntax,
     view::{self, View},
+    wordings::InTextCause,
 };
 use std::{borrow::Cow, cell::OnceCell, ops::Range};
 
@@ -62,11 +62,6 @@ pub(crate) enum Part {
 impl<'s> Reading<'s> {
     pub fn of(source: &'s str) -> Self {
         Self::over(source, Structure::new(source))
-    }
-
-    /// [`Self::of`] a text it holds itself, to be kept.
-    pub fn owned(source: &str) -> Reading<'static> {
-        Reading::over(source, Structure::new(source.to_owned()))
     }
 
     fn over(source: &str, structure: Structure<'s>) -> Self {
@@ -194,74 +189,18 @@ impl<'s> Reading<'s> {
             .as_ref()
     }
 
-    pub fn plain_text(&self) -> &str {
+    pub(crate) fn plain_text(&self) -> &str {
         &self.plain.text
     }
 
-    /// Whether `range` of the source holds formatting or a link's mark.
-    pub fn holds_markup(&self, range: &Range<usize>) -> bool {
-        let first = self.passed.partition_point(|p| p.start < range.start);
-        (self.passed[first..].iter())
-            .take_while(|p| p.start < range.end)
-            .any(|p| p.end <= range.end)
-    }
-
     /// The flow's text; the plain one where it reads the same.
-    pub fn flow_text(&self) -> &str {
+    pub(crate) fn flow_text(&self) -> &str {
         &self.flow.as_ref().unwrap_or(&self.plain).text
-    }
-
-    /// The texts that read `range` of the source, and where: the flow,
-    /// unless it passes the range over, then what stands beside it.
-    pub fn places<'t>(
-        &'t self,
-        range: &'t Range<usize>,
-    ) -> impl Iterator<Item = (Part, &'t str, Range<usize>)> {
-        let of = |part, view: &'t Option<View>| Some((part, view.as_ref()?.text.as_str()));
-        let plain = Some((Part::Plain, self.plain.text.as_str()));
-        let formatted = self.flow.is_some();
-        [
-            of(Part::Flow, &self.flow).or(plain),
-            of(Part::Asides, &self.beside).or(plain.filter(|_| formatted)),
-        ]
-        .into_iter()
-        .flatten()
-        .filter_map(move |(part, text)| {
-            let at = self.read_range(part, range.clone());
-            let read = text.get(at.clone())?;
-            (!read.trim().is_empty()).then_some((part, text, at))
-        })
-    }
-
-    /// `word` of `part`'s text without what formatting inside it parts from
-    /// its end, or from its start where it is `before` the name asked about:
-    /// "Cole[sic]" and "Cole*s*" read as one word, and "Cole" is the name.
-    pub fn unglued(
-        &self,
-        source: &str,
-        part: Part,
-        word: Range<usize>,
-        before: bool,
-    ) -> Range<usize> {
-        let at = self.source_range(part, word.clone());
-        let first = self.passed.partition_point(|p| p.start <= at.start);
-        // A soft hyphen or a direction mark parts nothing.
-        let mut inside = (self.passed[first..].iter())
-            .take_while(|p| p.start < at.end)
-            .filter(|p| p.end < at.end && source[(*p).clone()].contains(|c: char| c.is_ascii()));
-        match before {
-            true => inside.last().map_or(word.clone(), |p| {
-                self.read_range(part, p.end..at.end).start..word.end
-            }),
-            false => inside.next().map_or(word.clone(), |p| {
-                word.start..self.read_range(part, at.start..p.start).end
-            }),
-        }
     }
 
     /// The range of `part`'s text source `range` reads as; of the labels
     /// none.
-    pub fn read_range(&self, part: Part, range: Range<usize>) -> Range<usize> {
+    pub(crate) fn read_range(&self, part: Part, range: Range<usize>) -> Range<usize> {
         let plain = self.plain.view_range(range);
         match (part, &self.flow, &self.beside) {
             (Part::Flow, Some(view), _) | (Part::Asides, _, Some(view)) => view.view_range(plain),
@@ -281,7 +220,7 @@ impl<'s> Reading<'s> {
 
     /// Whether `range` of the source stands beside the words: in a link's
     /// target, a tag, a comment.
-    pub fn is_aside(&self, range: &Range<usize>) -> bool {
+    pub(crate) fn is_aside(&self, range: &Range<usize>) -> bool {
         self.aside(range).is_some()
     }
 
@@ -296,7 +235,7 @@ impl<'s> Reading<'s> {
     /// it lies wholly inside the mark, in what the user read there. A name
     /// in a link's target, a comment or a footnote label the mark reaches
     /// over is not what they marked; one marked in there itself is.
-    pub fn excuses(&self, mark: &Range<usize>, found: &Range<usize>) -> bool {
+    pub(crate) fn excuses(&self, mark: &Range<usize>, found: &Range<usize>) -> bool {
         mark.start <= found.start
             && found.end <= mark.end
             && (self.aside(found))
@@ -309,18 +248,8 @@ impl<'s> Reading<'s> {
         source.get(aside.clone()).filter(|a| a.starts_with("[^"))
     }
 
-    /// The words of `source` at `range`, as they read.
-    pub fn words(&self, source: &str, range: &Range<usize>) -> String {
-        if self.label(source, range).is_some() {
-            return as_label(&source[range.clone()]);
-        }
-        let read = self.read_range(Part::Flow, range.clone());
-        let text = self.flow_text().get(read);
-        text.unwrap_or(&source[range.clone()]).trim().to_string()
-    }
-
     /// Why no alias can stand at `range` of `source`.
-    pub fn why_in_text(&self, source: &str, range: &Range<usize>) -> InTextCause {
+    pub(crate) fn why_in_text(&self, source: &str, range: &Range<usize>) -> InTextCause {
         if self.label(source, range).is_some() {
             return InTextCause::FootnoteLabel;
         }
@@ -356,17 +285,6 @@ impl<'s> Reading<'s> {
         self.widened(found).find(|range| {
             let protected = (self.protected).get_or_init(|| syntax::protected_syntax(source));
             syntax::takes_alias(protected, &self.plain.markup, &self.structure, range)
-        })
-    }
-
-    /// `found` widened as [`Self::replaceable`] does, until it can also be
-    /// marked: the name a question is about, which its answer marks.
-    pub fn answerable(&self, source: &str, found: &Range<usize>) -> Option<Range<usize>> {
-        self.widened(found).find(|range| {
-            let protected = (self.protected).get_or_init(|| syntax::protected_syntax(source));
-            let markup = &self.plain.markup;
-            syntax::takes_alias(protected, markup, &self.structure, range)
-                && syntax::takes_mark(protected, markup, &self.structure, range)
         })
     }
 

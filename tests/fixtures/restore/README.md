@@ -3,8 +3,8 @@
 Real ChatGPT and Claude answers to the fictional settlement demos, the gate for
 Restore in a stable release.
 `crates/mdoc-session/tests/captured_replies.rs` checks every directory here:
-it sends the document again and reads the answer with the aliases of now. The synthetic replies in
-`crates/mdoc-pii/fixtures/restore/` stay as unit tests for edge shapes.
+it sends the document again and reads the answer with the aliases of now. Edge
+shapes are fixed cases in `crates/mdoc-pii/tests/rules/cases.txt`.
 
 ## Captures
 
@@ -50,7 +50,7 @@ Shapes seen:
 `category` is the alias token (`PERSON`, `ORG`, `EMAIL`, `PHONE`, `ADDRESS`,
 `IDENTITY`, `TAX`, `BANK`, `DATE`, `REDACTED`); `previous` lists earlier
 aliases and may be left out. List only originals that were replaced: the test
-pseudonymizes the demo with this map and expects `sent.md` without its note.
+replaces them in the demo and puts the aliases it gets into `reply.md`.
 The data is fictional, so the mapping is stored in plaintext.
 
 ## Capturing

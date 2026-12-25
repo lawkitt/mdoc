@@ -4,8 +4,8 @@
 use super::{APPLIED_ID, KEPT_ID, refusal::Readiness};
 use mdoc_pii::{
     Category,
-    restore::InTextCause,
     rules::{Number, Proposal},
+    wordings::InTextCause,
 };
 use mdoc_session::open::{Is, Mention, OpenDocument, Row, Spot, Who};
 use std::{

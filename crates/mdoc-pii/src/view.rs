@@ -103,13 +103,6 @@ impl View {
         Self::apply(source, Vec::new(), edits)
     }
 
-    /// Only this PR's emphasis gaps and ordinal tags, with the complete
-    /// markup cache retained for source-span validation. Other view rewrites
-    /// must not broaden discovery of an existing wording.
-    pub(super) fn for_discovery(source: &str) -> Self {
-        Self::emphasis(source, true)
-    }
-
     fn emphasis(source: &str, check_roles: bool) -> Self {
         let markup = inline_markup_with(source, check_roles);
         let edits = markup
@@ -255,22 +248,6 @@ pub fn as_read(text: &str) -> std::borrow::Cow<'_, str> {
     crate::reading::flow(text)
 }
 
-/// Whether `a` and `b` are one wording in two spellings, as an AI reads
-/// them, in capitals or in a footnote label too ("Ann_Lee").
-pub fn same_wording(a: &str, b: &str) -> bool {
-    let read = |text| crate::reading::as_label(&as_read(text)).to_lowercase();
-    a == b || read(a) == read(b)
-}
-
-/// Whether `range` still stands in `source` as whole words: a mark an Undo,
-/// an edit or a move left behind may not (#2030). Which words they were is
-/// checked when a review is saved, as a saved mark holds none.
-pub fn whole_words_at(source: &str, range: &Range<usize>, aliases: &crate::Aliases) -> bool {
-    source
-        .get(range.clone())
-        .is_some_and(|text| !text.is_empty() && aliases.whole(source, range, text))
-}
-
 /// `text`, a wording, without a quote's marks at its wrapped lines' starts:
 /// a wording is of one block, so they are never its own.
 pub(crate) fn unquoted(text: &str) -> std::borrow::Cow<'_, str> {
@@ -329,20 +306,6 @@ pub(super) fn push_unescaped(words: &mut String, text: &str) {
 /// Whether `text` is one word with an "@", whose marks are its own.
 fn is_address(text: &str) -> bool {
     text.contains(['@', '＠']) && !text.contains(char::is_whitespace)
-}
-
-/// How full `text` reads as a wording, greater being fuller: the one
-/// rule for a group's primary wording (docs/specs/names-replies.md,
-/// Restoring). Most characters as an AI reads it, formatting and line-end
-/// hyphens undone, a letter and its combining marks one, as NFC writes them;
-/// on a tie one read as written, then one already NFC.
-pub fn wording_rank(text: &str) -> (usize, bool, bool) {
-    let read = as_read(text);
-    (
-        read.nfc().count(),
-        read == text,
-        unicode_normalization::is_nfc(text),
-    )
 }
 
 /// Source ranges and what the view reads for each, in order, never
@@ -883,7 +846,7 @@ fn stands_apart(side: &str) -> bool {
 
 /// The length of an HTML line break tag at the start of `text`: `<br>`,
 /// `<br/>` or `<br />`, in any case.
-pub fn line_break_tag(text: &str) -> Option<usize> {
+pub(crate) fn line_break_tag(text: &str) -> Option<usize> {
     let rest = text
         .get(..3)
         .filter(|tag| tag.eq_ignore_ascii_case("<br"))?;
@@ -1497,7 +1460,7 @@ fn line_break(text: &str) -> Option<usize> {
 /// apart ("Room 2" of "Room 2/3" is not) and it is no field's label (": …").
 /// So may a date of birth a `context` label proposed (#363): "a March
 /// 9,\n1984 birth date" is one date, its year a number before the label.
-pub fn wrapped_value(source: &str, range: &Range<usize>, whole: bool) -> bool {
+pub(crate) fn wrapped_value(source: &str, range: &Range<usize>, whole: bool) -> bool {
     let value = &source[range.clone()];
     let plain = value.match_indices('\n').any(|(i, _)| {
         let at = range.start + i;
@@ -1572,7 +1535,7 @@ pub fn note_marker(c: char) -> bool {
 /// leaves of one) that ends the word, the text's end, a space, a
 /// punctuation mark or an apostrophe after it ("RosalindÂ", "OstrovaÂ’s",
 /// #489). "Â" before a letter is a letter of the word ("Âgé").
-pub fn mojibake_space(after: &str) -> bool {
+pub(crate) fn mojibake_space(after: &str) -> bool {
     after.strip_prefix('Â').is_some_and(|rest| {
         rest.trim_start_matches('Â')
             .chars()

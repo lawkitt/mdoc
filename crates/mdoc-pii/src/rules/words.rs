@@ -5,15 +5,15 @@
 use super::open::overlap;
 use crate::{
     Category,
-    discovery::amount,
-    identities::{TITLES, cyrillic},
-    propagation::{
+    full_names::{TITLES, cyrillic},
+    name_forms::{
         common_word, given_forms, nicknames, own_surname_forms, patronymic_forms,
-        sentence_start_near,
+        sentence_start_near, woman_by_patronymic,
     },
     reading::{self, Part, Reading},
-    restore::{self, InTextCause},
+    values::amount,
     view::{mojibake_space, note_marker},
+    wordings::{self, InTextCause},
 };
 use std::{collections::HashMap, ops::Range, rc::Rc};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -40,6 +40,9 @@ struct Word {
     /// What hyphens and apostrophes make one word of.
     parts: Vec<Word>,
 }
+
+/// Endings of men's surnames that women have with an "а".
+const MENS: [&str; 5] = ["ов", "ев", "ёв", "ин", "ын"];
 
 impl Word {
     fn new(written: &str, gap: Gap) -> Self {
@@ -114,11 +117,31 @@ impl Word {
         let Some(stem) = other.lower.strip_suffix('а') else {
             return false;
         };
-        ["ов", "ев", "ёв", "ин", "ын"]
-            .iter()
-            .any(|s| stem.ends_with(s))
+        MENS.iter().any(|s| stem.ends_with(s))
             && (self.lower == stem || self.lower.strip_suffix("ым") == Some(stem))
     }
+
+    /// Whether it can be a form of `surname`, whose bearer's patronymic says
+    /// whether it is a `woman`: "Павловой" is none of "Павлову Дмитрию
+    /// Андреевичу".
+    fn fits_gender(&self, surname: &Self, woman: Option<bool>) -> bool {
+        let Some(woman) = woman.filter(|_| self.lower != surname.lower) else {
+            return true;
+        };
+        let bases = &surname.bases;
+        // Of "Павлов" and "Павлова", the one that the other gender has.
+        let other = |base: &String| match woman {
+            true => bases.iter().any(|her| surname_of_both(base, her)),
+            false => bases.iter().any(|his| surname_of_both(his, base)),
+        };
+        let mut shared = bases.iter().filter(|base| self.bases.contains(base));
+        shared.any(|base| !other(base))
+    }
+}
+
+/// Whether `his` surname has the woman's form `her`: "Павлов", "Павлова".
+fn surname_of_both(his: &str, her: &str) -> bool {
+    MENS.iter().any(|end| his.ends_with(end)) && her.strip_suffix('а') == Some(his)
 }
 
 /// Whether `her` is `his` with the ending that a woman's own name has too.
@@ -366,9 +389,11 @@ impl Words {
     }
 
     /// From which of its words a name may be written: a Russian one has its
-    /// surname first or last.
+    /// surname first or last, and so has any with initials.
     fn turns(&self) -> Range<usize> {
-        match (2..=3).contains(&self.len()) && self.russian() {
+        let letter = |word: &Word| word.lower.starts_with(char::is_alphabetic);
+        let either = self.russian() || self.fullness().0 == 1 && self.words.iter().all(letter);
+        match (2..=3).contains(&self.len()) && either {
             true => 0..self.len(),
             false => 0..1.min(self.len()),
         }
@@ -435,7 +460,7 @@ impl Words {
     }
 
     /// Whether they are two people's own names, one a case of the other.
-    pub fn two_own(&self, other: &Self) -> bool {
+    pub(crate) fn two_own(&self, other: &Self) -> bool {
         !self.same(other) && (self.case_of(other) || other.case_of(self))
     }
 
@@ -449,7 +474,7 @@ impl Words {
     }
 
     /// Whether it is `name`, written in the nominative, or a case of it.
-    pub fn case_of(&self, name: &Self) -> bool {
+    pub(crate) fn case_of(&self, name: &Self) -> bool {
         let n = self.len();
         let of = |turn: usize| {
             (self.words.iter().enumerate()).all(|(i, w)| {
@@ -471,9 +496,7 @@ impl Words {
         let differ: Vec<_> = differ.collect();
         let women = |his: fn(&(&String, &String)) -> (String, String)| {
             let pairs: Vec<_> = differ.iter().map(his).collect();
-            let surname = |(his, _): &(String, String)| {
-                (["ов", "ев", "ёв", "ин", "ын"].iter()).any(|end| his.ends_with(end))
-            };
+            let surname = |(his, _): &(String, String)| MENS.iter().any(|end| his.ends_with(end));
             // Where all words of a full name differ, one must be a surname that
             // has a woman's form: "Ивана Литвака" is his alone.
             pairs.iter().all(|(his, her)| own_of_woman(his, her))
@@ -485,7 +508,7 @@ impl Words {
     }
 
     /// Whether another case form of it may be written.
-    pub fn declines(&self) -> bool {
+    pub(crate) fn declines(&self) -> bool {
         self.words.iter().any(|word| !word.bases.is_empty())
     }
 
@@ -533,16 +556,38 @@ impl Words {
             return (2..=full.len()).contains(&self.len())
                 && (self.words.iter().zip(&full.words)).all(|(a, b)| a.initial_of(b));
         }
+        let woman = full.woman();
         let mut left: Vec<&Word> = full.words.iter().collect();
         let (long, letters): (Vec<&Word>, Vec<&Word>) = self.words.iter().partition(|w| w.long);
         long.into_iter().chain(letters).all(|word| {
             let hit = left.iter().position(|w| match word.long {
-                true if person => word.alike(w) && !word.relative_of(w) || word.nick_of(w),
+                true if person => {
+                    word.alike(w) && !word.relative_of(w) && word.fits_gender(w, woman)
+                        || word.nick_of(w)
+                }
                 true => word.alike(w),
                 false => word.initial_of(w),
             });
             hit.map(|at| left.remove(at)).is_some()
         })
+    }
+
+    /// Whether a full name's patronymic says that it is a woman's.
+    fn woman(&self) -> Option<bool> {
+        let said = self.words.iter().filter(|_| self.len() > 2);
+        said.filter_map(|word| woman_by_patronymic(&word.lower))
+            .max()
+    }
+
+    /// Whether it stands letter for letter in `full`.
+    pub fn stands_in(&self, full: &Self) -> bool {
+        (self.words.iter()).all(|word| full.words.iter().any(|w| w.lower == word.lower))
+    }
+
+    /// Whether it is a case of a word that `full` has in its basic form.
+    pub fn case_from(&self, full: &Self) -> bool {
+        let written = |base: &String| full.words.iter().any(|w| w.lower == *base);
+        self.words.iter().all(|word| word.bases.iter().any(written))
     }
 
     /// The words of a person's name that give them away alone.
@@ -896,7 +941,7 @@ impl<'s> Text<'s> {
     /// capitalized word it leans on, before or after it ("Daniel" of Hart in
     /// "Daniel Hart"). A word that only opens the sentence is none, but where
     /// it is replaced itself, or the user cut it off this very place.
-    pub fn half_of(&self, range: &Range<usize>) -> Option<Range<usize>> {
+    pub(crate) fn half_of(&self, range: &Range<usize>) -> Option<Range<usize>> {
         let words = |at: &Range<usize>| Words::of(&self.source[at.clone()]).len();
         (self.beside(range)).filter(|whole| words(whole) > words(range))
     }
@@ -986,7 +1031,7 @@ impl<'s> Text<'s> {
 
     /// Where an alias can take the place of `found`, formatting at its edges
     /// included, or why none can. Before a "1", `ORG_2` would read as `ORG_21`.
-    pub fn takes_alias(&self, found: &Range<usize>) -> Result<Range<usize>, InTextCause> {
+    pub(crate) fn takes_alias(&self, found: &Range<usize>) -> Result<Range<usize>, InTextCause> {
         let digit = |at: usize| self.source[at..].starts_with(char::is_numeric);
         (self.reading.replaceable(self.source, found))
             .filter(|at| !(digit(at.end) && crate::runs_on(self.source, at)))
@@ -1021,8 +1066,8 @@ pub(super) fn exact(
         let said = if address { &words.written } else { &words.read };
         (i, said.as_str(), *category)
     });
-    let whole = restore::whole_wordings(&reading, text, wordings.clone());
-    let lone = restore::lone_words(&reading, text, wordings);
+    let whole = wordings::whole_wordings(&reading, text, wordings.clone());
+    let lone = wordings::lone_words(&reading, text, wordings);
     (whole.into_iter().map(|(range, i)| (range, i, false)))
         .chain(lone.into_iter().map(|(range, i)| (range, i, true)))
         .collect()
@@ -1034,7 +1079,10 @@ fn occurrences(
     name: &Words,
     stands: impl Fn(&Placed) -> bool,
 ) -> Vec<Range<usize>> {
-    let mut found = Vec::new();
+    let mut found: Vec<Range<usize>> = Vec::new();
+    // Where it stands as it is written: "J. L." after "J. L. Penrow" is no
+    // part of that one turned around.
+    let mut first = 0;
     for turn in name.turns() {
         let want = name.parts(turn);
         let n = want.len();
@@ -1057,8 +1105,15 @@ fn occurrences(
                 // "и" is no initial of "И. Иванов".
                 && (want.iter().zip(here)).all(|(w, h)| w.long || !w.capital || h.word.capital)
             {
-                found.push(here[0].at.start..here[n - 1].at.end);
+                let at = here[0].at.start..here[n - 1].at.end;
+                let next = found[..first].partition_point(|one| one.end <= at.start);
+                if !(found[..first].get(next)).is_some_and(|one| overlap(one, &at)) {
+                    found.push(at);
+                }
             }
+        }
+        if turn == 0 {
+            first = found.len();
         }
     }
     found
@@ -1071,7 +1126,8 @@ fn read<'w>(want: &[&Word], turned: bool, here: impl Fn(usize) -> &'w Word) -> b
         let here = here(k);
         let joined = || {
             let initial = !want_k.long || !want[k - 1].long;
-            turned && here.gap == Gap::Blank && !want_k.hyphened()
+            let comma = initial && matches!(&here.gap, Gap::Mark(mark) if mark == ",");
+            turned && (here.gap == Gap::Blank || comma) && !want_k.hyphened()
                 || joins(&want_k.gap, &here.gap, initial)
         };
         here.alike(want_k) && (k == 0 || joined())

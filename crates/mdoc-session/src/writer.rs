@@ -18,8 +18,6 @@ pub enum Target {
     /// A move, a delete, an export, an import, a reply's save or delete:
     /// each is its own.
     Op(u64),
-    /// The AI reply in tab `u64`'s reply box: only its latest text waits.
-    Reply(u64),
     /// A Vault document's private notes: only their latest text waits.
     Notes(mdoc_store::document_id::VaultId),
     /// The user-wide lists: one save waits, of all their unsaved changes.

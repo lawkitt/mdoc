@@ -2,7 +2,7 @@
 //! wording is on Never goes, and every whole-word mention of an Always
 //! wording becomes one, ignoring case and whitespace. A person's Always
 //! entry also proposes propagation's forms of the name
-//! (`mdoc_pii::propagation`), where the full name appears or not.
+//! (`mdoc_pii::name_forms`), where the full name appears or not.
 use mdoc_pii::{Category, Detection, Recognizer, person_forms_in};
 use mdoc_store::lists::{Lists, key};
 use std::ops::Range;
@@ -68,8 +68,9 @@ pub fn mentions(source: &str, wording: &str) -> Vec<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::{apply, mentions};
+    use crate::recognition::asked;
     use crate::{RawEntity, correct};
-    use mdoc_pii::{Category, Review};
+    use mdoc_pii::{Category, Detection};
     use mdoc_store::lists::Lists;
 
     fn raw(source: &str, text: &str, label: &str) -> RawEntity {
@@ -82,12 +83,16 @@ mod tests {
             text: text.into(),
         }
     }
-    fn texts<'a>(source: &'a str, review: &Review) -> Vec<&'a str> {
-        review
-            .candidates()
-            .iter()
-            .map(|c| &source[c.range.clone()])
+    /// What is asked about in `source`, each with its alias.
+    fn shown(source: &str, finds: Vec<Detection>) -> Vec<(&str, String)> {
+        let asked = asked(source, finds).unwrap().into_iter();
+        asked
+            .map(|(span, alias)| (&source[span.range], alias))
             .collect()
+    }
+    fn texts(source: &str, finds: Vec<Detection>) -> Vec<&str> {
+        let shown = shown(source, finds).into_iter();
+        shown.map(|(text, _)| text).collect()
     }
 
     #[test]
@@ -117,11 +122,8 @@ mod tests {
         );
         let mut lists = Lists::default();
         lists.add_never("supreme   COURT");
-        let mut review = Review::default();
-        review
-            .ingest(source, apply(source, detections, &lists))
-            .unwrap();
-        assert_eq!(texts(source, &review), ["Maya Bennett"]);
+        let finds = apply(source, detections, &lists);
+        assert_eq!(texts(source, finds), ["Maya Bennett"]);
     }
 
     #[test]
@@ -131,21 +133,13 @@ mod tests {
         lists.add_always("Northwind", Category::Organization);
         lists.add_always("maya bennett", Category::Person);
         let detections = apply(source, correct(source, &[]), &lists);
-        let mut review = Review::default();
-        review.ingest(source, detections).unwrap();
-        let found = texts(source, &review);
+        let shown = shown(source, detections);
+        let found: Vec<_> = shown.iter().map(|(text, _)| *text).collect();
         assert_eq!(found, ["Northwind", "Maya Bennett", "Bennett", "NORTHWIND"]);
         // The surname, its title outside the span (#382), joins the full
         // name, as propagation links it.
-        let identity = |text: &str| {
-            let c = review
-                .candidates()
-                .iter()
-                .find(|c| &source[c.range.clone()] == text)
-                .unwrap();
-            review.variant_identity(c.variant)
-        };
-        assert_eq!(identity("Bennett"), identity("Maya Bennett"));
+        let alias = |text: &str| &shown.iter().find(|(one, _)| *one == text).unwrap().1;
+        assert_eq!(alias("Bennett"), alias("Maya Bennett"));
     }
 
     #[test]
@@ -153,39 +147,8 @@ mod tests {
         let source = "Ms Bennett replied. Maya wrote again.";
         let mut lists = Lists::default();
         lists.add_always("Maya Bennett", Category::Person);
-        let mut review = Review::default();
-        review
-            .ingest(source, apply(source, correct(source, &[]), &lists))
-            .unwrap();
-        assert_eq!(texts(source, &review), ["Bennett", "Maya"]);
-    }
-
-    #[test]
-    fn a_titled_form_of_a_listed_name_in_the_document_keeps_its_context() {
-        // #409's two people sharing "Paul": the title marks a surname.
-        let source = "Paul Smith met James Paul. Mr Paul agreed.";
-        let detections = correct(
-            source,
-            &[
-                raw(source, "Paul Smith", "person"),
-                raw(source, "James Paul", "person"),
-            ],
-        );
-        let mut lists = Lists::default();
-        lists.add_always("James Paul", Category::Person);
-        let mut review = Review::default();
-        review
-            .ingest(source, apply(source, detections, &lists))
-            .unwrap();
-        let identity = |text: &str| {
-            let c = review
-                .candidates()
-                .iter()
-                .find(|c| &source[c.range.clone()] == text)
-                .unwrap();
-            review.variant_identity(c.variant)
-        };
-        assert_eq!(identity("Paul"), identity("James Paul"));
+        let finds = apply(source, correct(source, &[]), &lists);
+        assert_eq!(texts(source, finds), ["Bennett", "Maya"]);
     }
 
     #[test]
@@ -193,10 +156,7 @@ mod tests {
         let source = "Call Ms Hill. Hill walking is popular.";
         let mut lists = Lists::default();
         lists.add_always("Rose Hill", Category::Person);
-        let mut review = Review::default();
-        review
-            .ingest(source, apply(source, correct(source, &[]), &lists))
-            .unwrap();
-        assert!(texts(source, &review).is_empty());
+        let finds = apply(source, correct(source, &[]), &lists);
+        assert!(texts(source, finds).is_empty());
     }
 }

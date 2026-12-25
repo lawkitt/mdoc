@@ -1,8 +1,8 @@
 //! "What you did": the document's pseudonymization decisions, each
 //! marking the undo point it created. Memory only: entries name originals, so
 //! nothing here is serializable, and the log lives as long as its tab.
-use super::{Category, Review};
-use mdoc_history::HistoryPath;
+use mdoc_editor::HistoryPath;
+use mdoc_pii::Category;
 use std::sync::Arc;
 
 /// The mentions one decision acted on: a single one is named, a bulk action
@@ -59,7 +59,6 @@ pub enum Decision {
         original: Arc<str>,
         category: Category,
     },
-    Restore(Mentions),
 }
 
 fn count(n: usize, one: &str, many: &str) -> String {
@@ -103,8 +102,6 @@ impl Decision {
                 category: Some(category),
             } => format!("Separated “{original}” as {}", category.label()),
             Self::Add { original, .. } => format!("Added “{original}”"),
-            Self::Restore(One(original)) => format!("Restored “{original}”"),
-            Self::Restore(Many(n)) => format!("Restored {}", count(*n, "name", "names")),
         }
     }
 }
@@ -145,10 +142,6 @@ impl Entry {
     /// Local wall-clock time of the decision, as the host wrote it ("14:02").
     pub fn time(&self) -> &str {
         &self.time
-    }
-    /// "Kept “Ms Bennett” · 14:02".
-    pub fn line(&self) -> String {
-        format!("{} · {}", self.label(), self.time)
     }
 }
 
@@ -240,78 +233,12 @@ impl DecisionLog {
         }
         path.steps_to(entry.history)
     }
-    /// The wordings this document's manual marks put on its Project's Always
-    /// list, each in the category it was marked in: every mark
-    /// still done, or past the undo limit, oldest first. Undoing a mark
-    /// takes it off.
-    pub fn marked<'a>(
-        &'a self,
-        path: &'a HistoryPath,
-    ) -> impl Iterator<Item = (Arc<str>, Category)> + 'a {
-        self.rows(path)
-            .filter(|(_, state)| *state != EntryState::Undone)
-            .flat_map(|(entry, _)| &entry.decisions)
-            .filter_map(|decision| match decision {
-                Decision::Add { original, category } => Some((original.clone(), *category)),
-                _ => None,
-            })
-    }
-}
-
-impl Review {
-    /// The wordings this document's Keeps put on its Project's Never list: the
-    /// kept wordings of each identity with no mention still
-    /// proposed or replaced, so keeping one mention of a name lists
-    /// nothing. A kept mention outside any identity counts once no mention
-    /// of its wording is proposed or replaced. Follows undo, as the kept
-    /// mentions do.
-    pub fn never_wordings(&self) -> Vec<Arc<str>> {
-        let mut wordings: Vec<Arc<str>> = Vec::new();
-        for exclusion in self.tracking.exclusions.iter().filter(|e| !e.silent) {
-            let listed = match exclusion.identity {
-                Some(id) => self.identity_count(self.shown_as(id)) == 0,
-                None => {
-                    let wording = exclusion.original.as_ref();
-                    !self.candidates().iter().any(|c| {
-                        self.variant(c.variant)
-                            .is_some_and(|v| v.original.as_ref() == wording)
-                    }) && !self
-                        .applied()
-                        .iter()
-                        .any(|a| a.step.original_shared().as_ref() == wording)
-                }
-            };
-            if listed && !wordings.contains(&exclusion.original) {
-                wordings.push(exclusion.original.clone());
-            }
-        }
-        wordings
-    }
-    /// The wording an entry names for identity `id`: its longest original,
-    /// applied or proposed.
-    pub fn identity_wording(&self, id: u64) -> Option<Arc<str>> {
-        let applied = self
-            .applied()
-            .iter()
-            .filter(|a| a.step.identity == id)
-            .map(|a| a.step.original_shared().clone());
-        let proposed = self
-            .variants()
-            .iter()
-            .filter(|v| self.variant_identity(v.id) == Some(id))
-            .map(|v| v.original.clone());
-        applied
-            .chain(proposed)
-            .max_by_key(|original| original.chars().count())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Decision, DecisionLog, EntryState, Mentions};
-    use crate::Category;
-    use mdoc_history::HistoryPath;
-    use std::sync::Arc;
+    use mdoc_editor::HistoryPath;
 
     fn path(undo: &[u64], current: u64, redo: &[u64]) -> HistoryPath {
         HistoryPath {
@@ -322,45 +249,6 @@ mod tests {
     }
     fn kept(name: &str) -> Decision {
         Decision::Keep(Mentions::One(name.into()))
-    }
-    fn added(name: &str, category: Category) -> Decision {
-        Decision::Add {
-            original: name.into(),
-            category,
-        }
-    }
-
-    #[test]
-    fn marks_still_done_are_listed_with_their_category() {
-        let mut log = DecisionLog::default();
-        log.record(
-            1,
-            added("Acme", Category::Organization),
-            "t".into(),
-            &path(&[1], 2, &[]),
-        );
-        log.record(2, kept("Bob"), "t".into(), &path(&[1, 2], 3, &[]));
-        log.record(
-            3,
-            added("Maya", Category::Person),
-            "t".into(),
-            &path(&[1, 2, 3], 4, &[]),
-        );
-        let now = path(&[1, 2, 3], 4, &[]);
-        let marked: Vec<_> = log.marked(&now).collect();
-        assert_eq!(
-            marked,
-            [
-                ("Acme".into(), Category::Organization),
-                ("Maya".into(), Category::Person)
-            ]
-        );
-        // Undoing the last mark takes it off.
-        let back = path(&[2], 3, &[4]);
-        log.follow(&back);
-        let marked: Vec<_> = log.marked(&back).map(|(w, _)| w).collect();
-        assert_eq!(marked, [Arc::<str>::from("Acme")]);
-        assert_eq!(added("Acme", Category::Other).label(), "Added “Acme”");
     }
 
     #[test]

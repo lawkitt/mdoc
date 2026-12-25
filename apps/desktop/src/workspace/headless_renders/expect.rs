@@ -128,7 +128,7 @@ impl Driver {
                     // Counts only: labels name originals, which What you
                     // did never writes to disk.
                     "decisions": w.active_view().map(|v| {
-                        use mdoc_pii::decisions::EntryState;
+                        use crate::review::decision_log::EntryState;
                         let v = v.read(cx);
                         let path = v.editor.read(cx).history_path();
                         let count = |wanted: EntryState| {

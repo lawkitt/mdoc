@@ -1,7 +1,7 @@
 //! Why a document can't leave for an AI, as an app says it, and the note that
 //! goes before its text.
 use super::{Is, OpenDocument, Why};
-use mdoc_pii::{restore::InTextCause, rules::Refused};
+use mdoc_pii::{rules::Refused, wordings::InTextCause};
 use mdoc_vault::{ObjectKind, VaultError};
 
 /// Why a document may not leave for an AI.

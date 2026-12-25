@@ -208,7 +208,7 @@ impl Share {
 /// whatever names there are.
 fn looks_generated(token: &str) -> bool {
     let plain = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_' || b == b'-';
-    token.bytes().all(plain) && mdoc_pii::restore::generated_alias(token).is_some()
+    token.bytes().all(plain) && mdoc_pii::wordings::generated_alias(token).is_some()
 }
 
 impl Connector {

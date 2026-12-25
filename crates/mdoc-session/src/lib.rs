@@ -27,7 +27,7 @@ pub use document_session::{
 };
 pub use error::{CoreError, ReviewError};
 pub use file_names::file_name_stem;
-pub use mdoc_pii::restore::InTextCause;
+pub use mdoc_pii::wordings::InTextCause;
 pub use setup::{
     DetectorPaths, DetectorSpeed, FloorReason, ModelFile, ModelId, ModelInfo, OcrMeasurement,
     OcrPaths, Runtimes, Setup, linked_runtimes, measure_ocr,

@@ -339,13 +339,10 @@ impl CompanionView {
     }
 
     /// Whether the review's proposals show.
-    #[cfg(any(
-        all(test, target_os = "macos"),
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn proposals_shown(&self) -> bool {
         self.shows_proposals()
@@ -362,13 +359,10 @@ impl CompanionView {
     }
 
     /// Whether the restored reply shows (the pointer is over it).
-    #[cfg(any(
-        all(test, target_os = "macos"),
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn reply_shown(&self) -> bool {
         self.shows_reply()

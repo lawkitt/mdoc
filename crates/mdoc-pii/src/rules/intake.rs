@@ -6,8 +6,8 @@ use super::{
     open::{Open, overlap},
 };
 use crate::{
-    Category, Detection, detected_span, discovery::whole_value, exact_boundary, generated_alias,
-    interval_conflict, person_forms_in, placed_initials, structure::Structure, syntax, view,
+    Category, Detection, detected_span, exact_boundary, generated_alias, interval_conflict,
+    person_forms_in, placed_initials, structure::Structure, syntax, values::whole_value, view,
 };
 use std::{
     collections::{BTreeMap, HashSet},

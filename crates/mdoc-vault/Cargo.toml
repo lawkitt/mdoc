@@ -21,11 +21,11 @@ test-support = []
 aes-gcm = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The fingerprint of a text saved while Ready, and source hashes for repeated imports (#1091 Decision 7), as mdoc-import's.
+# Hashes of originals, and of sources for repeated imports (#1091 Decision 7), as mdoc-import's.
 sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
-# Identities, aliases and lining a document's names up with a Project's.
+# The rules of names.
 mdoc-pii = { path = "../mdoc-pii" }
 # The Always and Never lists (`mdoc_store::lists`).
 mdoc-store = { path = "../mdoc-store" }

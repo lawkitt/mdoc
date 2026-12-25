@@ -36,7 +36,7 @@ impl OpenDocument {
     pub fn words_to_mark(&self, selection: Range<usize>) -> Result<Range<usize>, String> {
         let places = self.state().places.iter();
         let aliases: Vec<_> = places.map(|place| place.range.clone()).collect();
-        mdoc_pii::fix_words::words_target(self.text(), selection, &aliases)
+        mdoc_pii::selection::words_target(self.text(), selection, &aliases)
     }
 
     /// What `range` of the text holds. One cutting into a word is checked as

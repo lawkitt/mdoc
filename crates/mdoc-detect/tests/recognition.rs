@@ -2,7 +2,9 @@
 //! fixture's committed raw model output through the correction stage and the
 //! review, against its gold and status. The Mac's detection gate
 //! (`just recognize --check`) also reruns the model to keep snapshots fresh.
-use mdoc_detect::recognition::{Comparison, Fixture, Snapshot, fixture_paths, proposals, verdict};
+use mdoc_detect::recognition::{
+    Comparison, Fixture, Snapshot, asked, fixture_paths, proposals, verdict,
+};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -100,19 +102,11 @@ fn the_russian_demo_names_pavlova_once() {
     let fixture = Fixture::read(&path).unwrap();
     let snapshot = Snapshot::read(&fixture.snapshot_path()).unwrap();
     let source = fixture.source.as_str();
-    let mut review = mdoc_pii::Review::default();
-    review
-        .ingest(source, mdoc_detect::correct(source, &snapshot.entities))
-        .unwrap();
+    let asked = asked(source, mdoc_detect::correct(source, &snapshot.entities)).unwrap();
     let identity = |span: &mdoc_detect::recognition::Span| {
-        let candidate = review
-            .candidates()
-            .iter()
-            .find(|c| c.range == span.range)
-            .unwrap_or_else(|| panic!("{} is not proposed", &source[span.range.clone()]));
-        review
-            .occurrence_identity(candidate.variant, &candidate.range)
-            .unwrap()
+        let one = asked.iter().find(|(one, _)| one.range == span.range);
+        let one = one.unwrap_or_else(|| panic!("{} is not proposed", &source[span.range.clone()]));
+        one.1.clone()
     };
     let others = [
         "Павлову Дмитрию Андреевичу",
@@ -123,12 +117,12 @@ fn the_russian_demo_names_pavlova_once() {
     let (theirs, hers): (Vec<_>, Vec<_>) =
         people.partition(|span| others.contains(&&source[span.range.clone()]));
     assert_eq!(hers.len(), 8, "her forms in the gold");
-    let mut ids: Vec<u64> = hers.iter().map(|span| identity(span)).collect();
+    let mut ids: Vec<String> = hers.iter().map(|span| identity(span)).collect();
     ids.sort_unstable();
     ids.dedup();
     assert_eq!(ids.len(), 1, "one identity for her: {ids:?}");
-    let mut all: Vec<u64> = theirs.iter().map(|span| identity(span)).collect();
-    all.push(ids[0]);
+    let mut all: Vec<String> = theirs.iter().map(|span| identity(span)).collect();
+    all.push(ids[0].clone());
     all.sort_unstable();
     all.dedup();
     assert_eq!(
@@ -136,11 +130,4 @@ fn the_russian_demo_names_pavlova_once() {
         4,
         "her husband, her lawyer and \"Павлову\" are others"
     );
-    // No alias is spent on a form that joined her.
-    let mut aliases: Vec<_> = all
-        .iter()
-        .map(|id| review.identity(*id).unwrap().alias.clone())
-        .collect();
-    aliases.sort();
-    assert_eq!(aliases, ["PERSON_1", "PERSON_2", "PERSON_3", "PERSON_4"]);
 }

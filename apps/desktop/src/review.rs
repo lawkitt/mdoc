@@ -6,6 +6,7 @@ mod actions;
 mod card_place;
 mod chooser;
 mod compare;
+pub(crate) mod decision_log;
 mod decisions;
 mod project_names;
 #[cfg(all(
@@ -168,7 +169,7 @@ pub(crate) struct ReviewUi {
     chooser_scroll: gpui::UniformListScrollHandle,
     popup_controls: std::cell::RefCell<std::collections::HashMap<gpui::ElementId, FocusHandle>>,
     /// What you did: memory only, as long as the tab.
-    decisions: mdoc_pii::decisions::DecisionLog,
+    decisions: decision_log::DecisionLog,
     /// Writes an entry's time; renders and tests fix it.
     clock: fn() -> String,
 }

@@ -3,8 +3,8 @@
 //! many times. The log is memory only and never reaches the session or Project.
 use super::ReviewUi;
 use crate::document::DocumentView;
+use crate::review::decision_log::{Decision, DecisionLog};
 use gpui::{App, Context, Window};
-use mdoc_pii::decisions::{Decision, DecisionLog};
 
 /// The entry's time, as the clock on this computer shows it.
 pub(super) fn local_time() -> String {

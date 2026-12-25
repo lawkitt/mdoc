@@ -106,8 +106,8 @@ impl Workspace {
     }
 
     /// The reply boxes that show names of Project `id` read their replies
-    /// again: its open members', and any whose saved reply reads an owner
-    /// its document has left (names-replies.md). Without `id`, every box
+    /// again: its open members', and any whose saved reply was sent there
+    /// before its document left. Without `id`, every box
     /// with a saved reply. The Reply page does too.
     fn reread_replies(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
         let views: Vec<Entity<DocumentView>> = (self.tabs.iter())

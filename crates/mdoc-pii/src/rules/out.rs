@@ -210,7 +210,7 @@ pub(super) fn loose(text: &str) -> Vec<(Range<usize>, Category, u64)> {
                 .then_some((start, category))
         });
         if let Some((start, category)) = token
-            && crate::restore::alias_stands(text, &(start..end))
+            && crate::wordings::alias_stands(text, &(start..end))
             && let Ok(number) = digits[..len].parse()
         {
             found.push((start..end, category, number));

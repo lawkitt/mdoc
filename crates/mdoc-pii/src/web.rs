@@ -1,5 +1,5 @@
 //! Where a web address starts and ends. The detector
-//! (`mdoc_detect`) and discovery share these rules, so a repeat of a known
+//! (`mdoc_detect`) and the rules share these rules, so a repeat of a known
 //! address counts exactly where a scan would have found that address, and
 //! nowhere inside a longer one.
 use crate::view;
@@ -37,7 +37,7 @@ pub fn scheme_len(text: &str) -> usize {
 /// "alice@site.invalid", also wrapped after its "@" onto the next line,
 /// split by spaces or invisible characters, or with the "@" written as a
 /// reference or percent-encoded ("&#64;", "%40").
-pub fn email_domain(source: &str, start: usize) -> bool {
+pub(crate) fn email_domain(source: &str, start: usize) -> bool {
     let lower =
         source[source.floor_char_boundary(start.saturating_sub(8))..start].to_ascii_lowercase();
     if ["&#64;", "&#x40;", "&commat;", "%40"]

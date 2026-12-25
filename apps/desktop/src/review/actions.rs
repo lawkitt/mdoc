@@ -5,8 +5,9 @@ use super::{
     PiiAddCandidate, PiiApplyAll, PiiClosePopup, Popup, Pseudonymize, mapping, shown::Kind, text,
 };
 use crate::document::DocumentView;
+use crate::review::decision_log::Decision;
 use gpui::{App, Context, FocusHandle, Focusable, Window, px};
-use mdoc_pii::{Category, decisions::Decision};
+use mdoc_pii::Category;
 use mdoc_store::settings;
 use std::ops::Range;
 

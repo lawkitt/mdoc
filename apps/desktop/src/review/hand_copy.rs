@@ -15,9 +15,9 @@
 //! it is marked. No "Replace N and Copy" there.
 use super::{shown::Kind, text};
 use crate::document::DocumentView;
+use crate::review::decision_log::{Decision, Mentions};
 use gpui::{App, ClipboardItem, Context, WeakEntity};
 use mdoc_editor::CopyCheck;
-use mdoc_pii::decisions::{Decision, Mentions};
 use mdoc_session::open::{SelectionCheck, Spot};
 use std::ops::Range;
 

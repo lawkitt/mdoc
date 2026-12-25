@@ -784,12 +784,15 @@ impl<'a> Asked<'a> {
         }
         // "Letter Ann Lee" hints at nobody longer.
         if words.len() == 1 {
+            let mut said = HashSet::new();
             for near in (seen.text.occurrences(words).iter()).filter_map(|r| seen.text.half_of(r)) {
                 let full = Rc::new(Words::of(&seen.open.text[near]));
-                if !out
-                    .iter()
-                    .any(|one| one.words.as_ref().is_some_and(|w| w.same(&full)))
-                {
+                if !said.insert(full.key()) {
+                    continue;
+                }
+                // Nor does a part of a name that was looked at above.
+                let mut all = seen.words.iter().chain(&self.words);
+                if !all.any(|w| w.same(&full) || full.within(w, true)) {
                     out.push(Longer {
                         words: Some(full),
                         who: None,
@@ -827,6 +830,24 @@ impl<'a> Asked<'a> {
             .collect();
         let mut shorter = shorter.into_iter();
         out.retain(|_| !shorter.next().unwrap_or_default());
+        if words.len() == 1 && out.len() > 1 {
+            // "Павлова" is Марина Павлова before it is a case of the name in
+            // "Павлову Дмитрию", whose basic form nobody wrote here.
+            let written = |one: &Longer, says: &dyn Fn(&Words) -> bool| {
+                let Some(full) = &one.words else { return true };
+                let mut all = seen.words.iter().chain(&self.words);
+                all.any(|w| w.same(full) && says(w))
+            };
+            let exact: Vec<bool> = (out.iter())
+                .map(|one| written(one, &|full| words.stands_in(full)))
+                .collect();
+            if exact.contains(&true) {
+                let mut exact = exact.into_iter();
+                out.retain(|one| {
+                    exact.next().unwrap_or_default() || written(one, &|full| words.case_from(full))
+                });
+            }
+        }
         out
     }
 
@@ -884,7 +905,7 @@ impl Seen<'_> {
 
     /// [`Self::fits`], in each other document too, and beside what the name
     /// holds.
-    pub fn fits_everywhere(&self, number: Number, words: &Words) -> bool {
+    pub(crate) fn fits_everywhere(&self, number: Number, words: &Words) -> bool {
         let held = (self.names.get(number).into_iter()).flat_map(|name| name.known());
         let held: Vec<_> = (held.filter(|held| !held.by_hand))
             .filter_map(|held| self.known.get(held.words.as_str()))

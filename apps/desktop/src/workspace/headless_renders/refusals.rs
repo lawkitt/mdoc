@@ -3,7 +3,7 @@
 //! from AI, still checking), beside Replies. The shelf's rows are in `shelf`.
 use super::{Driver, Result};
 use crate::{document::Inspector, review::refusal::Refusal};
-use mdoc_pii::{Category, restore::InTextCause};
+use mdoc_pii::{Category, wordings::InTextCause};
 use mdoc_session::open::NotReady;
 
 const TEXT: &str = "Anna Petrova wrote to Boris Ivanov about the lease.";

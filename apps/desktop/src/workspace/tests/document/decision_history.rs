@@ -1,12 +1,12 @@
 //! Decision history at the window boundary.
+use crate::review::decision_log::EntryState;
 use crate::workspace::tests::*;
-use mdoc_pii::decisions::EntryState;
 
 fn lines(view: &DocumentView, cx: &gpui::App) -> Vec<(String, EntryState)> {
     view.pii
         .decisions()
         .rows(&view.editor.read(cx).history_path())
-        .map(|(entry, state)| (entry.line(), state))
+        .map(|(entry, state)| (format!("{} · {}", entry.label(), entry.time()), state))
         .collect()
 }
 

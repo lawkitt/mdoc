@@ -25,7 +25,7 @@ pub use records::{
 
 pub use words::no_name;
 
-use crate::{Category, restore::InTextCause};
+use crate::{Category, wordings::InTextCause};
 use std::ops::Range;
 
 /// Why something can't be done.

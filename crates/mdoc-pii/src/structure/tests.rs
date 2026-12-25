@@ -1,7 +1,7 @@
 //! Holds the reader against a real parser, which may read no user's text in
 //! the app: it panics on some.
 use super::*;
-use crate::{Category, reading::Reading, restore::RestoreMap};
+use crate::{Category, reading::Reading, wordings::whole_wordings};
 use markdown::{ParseOptions, mdast::Node, to_mdast};
 use std::{panic::catch_unwind, time::Instant};
 
@@ -108,7 +108,7 @@ fn an_alias_leaves_what_is_around_it_as_it_was() {
         let found = words[first].start..words[first + next(words.len() - first)].end;
         let reading = Reading::of(&text);
         if !crate::exact_boundary(&text, &found, &text[found.clone()])
-            || reading.words(&text, &found).contains('\n')
+            || crate::view::wording(&text[found.clone()]).contains('\n')
         {
             continue;
         }
@@ -188,9 +188,21 @@ fn no_alias_stands_where_it_changes_the_text_around_it() {
     assert!(!Structure::new(text).takes(&(10..14), Inside::Own, &[]));
 }
 
-fn elm() -> RestoreMap {
-    let name = crate::tests::view("ORG_1", Category::Organization, &["Elm Row LLP"]);
-    RestoreMap::from_names(vec![name])
+/// `text` with an alias at each "Elm Row LLP", and how many there are.
+fn elm(text: &str) -> (usize, String) {
+    let reading = Reading::of(text);
+    let name = std::iter::once((0, "Elm Row LLP", Category::Organization));
+    let found = whole_wordings(&reading, text, name).into_iter();
+    let mut places: Vec<_> = found
+        .filter_map(|(at, _)| reading.replaceable(text, &at))
+        .collect();
+    places.sort_by_key(|at| at.start);
+    places.dedup();
+    let mut hidden = text.to_owned();
+    for at in places.iter().rev() {
+        hidden.replace_range(at.clone(), "ORG_1");
+    }
+    (places.len(), hidden)
 }
 
 /// Texts with these names in them made the parser panic (#2024).
@@ -203,8 +215,7 @@ fn no_text_stops_the_reading() {
             "| Fee | Term |\n| --- | --- |\n| 100 | late |\n> <Late fee. ORG_1 pays",
         ),
     ] {
-        assert_eq!(elm().unmarked_places(text, &[], &[]).len(), 1, "{text:?}");
-        assert_eq!(elm().pseudonymize(text).0, hidden);
+        assert_eq!(elm(text), (1, hidden.to_owned()));
     }
 }
 
@@ -214,7 +225,7 @@ fn many_names_in_one_block_cost_no_more_each() {
     let table = "| Payer | Paid |\n| --- | --- |\n".to_string();
     let text = table + &"| **Elm** Row LLP | paid 100 |\n".repeat(4_000);
     let started = Instant::now();
-    assert_eq!(elm().unmarked_places(&text, &[], &[]).len(), 4_000);
+    assert_eq!(elm(&text).0, 4_000);
     // Under 0.2 s in a debug build; read again for each, over an hour.
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }

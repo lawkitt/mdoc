@@ -1,10 +1,9 @@
-//! The text handed to an external AI: Copy for AI is
-//! the Markdown with a note asking the AI to keep aliases exactly. The
-//! editor and the shelf build it here, so both copy the same bytes.
+//! The note before a text that goes to an external AI: it asks the AI to keep
+//! every alias exactly.
 
 /// The note Copy for AI puts before the text. It names aliases only, never
 /// original values; `examples` are the first aliases of the text.
-pub fn ai_notice(examples: &[&str]) -> String {
+pub(crate) fn ai_notice(examples: &[&str]) -> String {
     let examples = match examples {
         [] => "PERSON_1".to_string(),
         [one] => one.to_string(),
@@ -19,14 +18,8 @@ pub fn ai_notice(examples: &[&str]) -> String {
     )
 }
 
-/// Copy for AI's text: `text` after the note naming its first two distinct
-/// `aliases` (in source order), or `text` alone when it has none.
-pub fn for_ai<'a>(text: &str, aliases: impl IntoIterator<Item = &'a str>) -> String {
-    note_for(aliases) + text
-}
-
-/// The note [`for_ai`] puts before a text with these `aliases`; empty when
-/// there are none. The AI connector hands it out apart from the text, so
+/// The note that goes before a text with these `aliases`, naming the first two
+/// of them; empty when there are none. The AI connector hands it out apart from the text, so
 /// its labels and parts read the text alone.
 pub fn note_for<'a>(aliases: impl IntoIterator<Item = &'a str>) -> String {
     let mut examples = Vec::new();

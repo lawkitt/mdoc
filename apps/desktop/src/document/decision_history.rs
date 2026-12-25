@@ -4,10 +4,10 @@
 use super::DocumentView;
 use crate::document::text;
 use crate::i18n::{phrase, t};
+use crate::review::decision_log::EntryState;
 use crate::ui;
 use crate::ui::MenuPanel;
 use gpui::{App, Context, FocusHandle, Window, div, prelude::*, px};
-use mdoc_pii::decisions::EntryState;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -268,8 +268,8 @@ impl DocumentView {
 }
 
 /// Render decision copy on the UI thread; the log retains its original data.
-fn history_label(entry: &mdoc_pii::decisions::Entry) -> String {
-    use mdoc_pii::decisions::{
+fn history_label(entry: &crate::review::decision_log::Entry) -> String {
+    use crate::review::decision_log::{
         Decision as D,
         Mentions::{Many, One},
     };
@@ -316,8 +316,6 @@ fn history_label(entry: &mdoc_pii::decisions::Entry) -> String {
                 &[("original", original), ("category", &t(category.label()))],
             ),
             D::Add { original, .. } => phrase("Added “{original}”", &[("original", original)]),
-            D::Restore(One(v)) => phrase("Restored “{original}”", &[("original", v)]),
-            D::Restore(Many(n)) => phrase("Restored {count} names", &[("count", n)]),
         })
         .collect::<Vec<_>>()
         .join(" · ")

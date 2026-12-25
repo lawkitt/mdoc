@@ -211,8 +211,8 @@ impl Vault {
     /// changes it. Creation is stored in whole seconds, so Documents made in
     /// one second sort by id: a newer one may take an older one's number
     /// within that second, never after. The date is the day it was
-    /// created, in UTC. Whether the
-    /// Document may leave is [`Self::let_out`]'s to decide.
+    /// created, in UTC. Whether the Document may leave is
+    /// [`Self::let_out`]'s to decide.
     pub fn share_name(&self, id: &str) -> Result<String, VaultError> {
         let document = self.document(id)?;
         let key = (document.created, document.id.as_str());

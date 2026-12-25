@@ -2735,15 +2735,11 @@ mod tests {
     #[test]
     fn an_escaped_and_a_plain_underscore_are_one_address() {
         let both = r"Write \_roman@kadry.invalid or [mail](mailto:_roman@kadry.invalid).";
-        let mut review = mdoc_pii::Review::default();
-        review.ingest(both, correct(both, &[])).unwrap();
-        let aliases: Vec<_> = review
-            .candidates()
-            .iter()
-            .map(|c| {
-                let variant = review.variant(c.variant).unwrap();
-                (&both[c.range.clone()], variant.replacement.clone())
-            })
+        let asked = recognition::asked(both, correct(both, &[]))
+            .unwrap()
+            .into_iter();
+        let aliases: Vec<_> = asked
+            .map(|(span, alias)| (&both[span.range], alias))
             .collect();
         assert_eq!(
             aliases,

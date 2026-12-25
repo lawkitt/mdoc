@@ -528,7 +528,6 @@ impl Workspace {
             None => false,
         };
         self.document_writer.has(&Target::Tab(id))
-            || self.document_writer.has(&Target::Reply(id))
             || notes
             || document
                 .is_some_and(|document| self.document_writer.has(&Target::Document(document)))

@@ -94,10 +94,10 @@ impl Mark {
             }
         )
     }
-    pub fn is_left(&self) -> bool {
+    pub(crate) fn is_left(&self) -> bool {
         matches!(self.what, What::Left { .. })
     }
-    pub fn is_gone(&self) -> bool {
+    pub(crate) fn is_gone(&self) -> bool {
         matches!(self.what, What::Gone { .. })
     }
     pub fn over(&self, range: &Range<usize>) -> bool {
@@ -231,7 +231,7 @@ impl Open {
         self.marks.sort_by_key(|mark| mark.range.start);
     }
 
-    pub fn add_find(&mut self, range: Range<usize>, category: Category) {
+    pub(crate) fn add_find(&mut self, range: Range<usize>, category: Category) {
         let there = |find: &Span| find.range == range && find.category == category;
         if !self.finds.iter().any(there) {
             self.finds.push(Span::new(range, category));

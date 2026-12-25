@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-150 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+151 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -886,3 +886,17 @@ A: doc Иванов Пётр тут. / A: scan Иванов Пётр / A: all / 
 A: doc Bennett met A. Smith. / A: scan Bennett|A. Smith / A: asks Bennett|A. Smith
 ## hidden name's initials
 A: doc Ann Bennett sat. / A: scan Ann Bennett / A: all / B: doc Bennett A. B. Smith Jr. left. / B: asks Bennett A. B.
+## a surname with initials is the same name with them first, as lists of references write it
+A: doc Penrow, J. L. wrote. J. L. Penrow signed. Penrow J. L. left. / A: scan Penrow, J. L.|J. L. Penrow|Penrow J. L. / A: all
+A: = PERSON_1 wrote. PERSON_1 signed. PERSON_1 left.
+B: doc Иванов, И. И. писал. И. И. Иванов ушёл. / B: scan Иванов, И. И.|И. И. Иванов / B: all / B: = PERSON_2 писал. PERSON_2 ушёл.
+## a lone surname is hers whose full name has it so, not his who is only named in a case, and none that a patronymic rules out
+A: doc Павлова Марина Сергеевна и муж. Павлова ушла. Передать Павлову Дмитрию Андреевичу. Ноутбук Павловой тут. Видели Павлову. / A: scan Павлова Марина Сергеевна|Павлову Дмитрию Андреевичу
+A: all / A: = PERSON_1 и муж. PERSON_1 ушла. Передать PERSON_2. Ноутбук PERSON_1 тут. Видели PERSON_3.
+## with both named in the nominative, a surname that is his in a case is nobody's
+A: doc Павлова Марина Сергеевна и Павлов Дмитрий Андреевич. Встретили Павлова. Ноутбук Павловой тут. / A: scan Павлова Марина Сергеевна|Павлов Дмитрий Андреевич
+A: all / A: = PERSON_1 и PERSON_2. Встретили PERSON_3. Ноутбук PERSON_1 тут.
+## the same for a man, and his wife named in a case
+A: doc Павлов Дмитрий Андреевич и жена. Павлов ушёл. Передать Павловой Марине Сергеевне. Ушли с Павловым. Видели Павлову. / A: scan Павлов Дмитрий Андреевич|Павловой Марине Сергеевне
+A: all / A: = PERSON_1 и жена. PERSON_1 ушёл. Передать PERSON_2. Ушли с PERSON_1. Видели PERSON_3.
+B: doc Дмитрий Павлов и жена. Павлов ушёл. Видели Марину Павлову. / B: scan Дмитрий Павлов|Марину Павлову / B: all / B: = PERSON_4 и жена. PERSON_4 ушёл. Видели PERSON_5.

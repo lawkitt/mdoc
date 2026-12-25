@@ -1,39 +1,32 @@
-//! Propagation: the forms of a known full person name elsewhere in
-//! the document become proposals. A form with exactly one candidate full
-//! name joins that identity; with two or more it keeps an identity of its
-//! own and Same as… or the merge hint offers each.
-//!
-//! Forms: the surname alone (with a title), the first name alone, first name
-//! and patronymic, the surname with initials, the whole name in another
-//! wording (a case form, a patronymic added), Russian case forms of each (a
-//! fixed suffix table, not morphology) and nicknames from [`nicknames`]. A
-//! whole name is found before its parts, so it is one proposal. A surname
-//! with initials ("Penrow, J. L.", «И. И. Иванов») spreads its surname's
-//! forms and other initialled wordings as a full name does (#749).
+//! The forms of a known full person name elsewhere in a document: the surname
+//! alone (with a title), the first name alone, first name and patronymic, the
+//! surname with initials, the whole name in another wording (a case form, a
+//! patronymic added), Russian case forms of each (a fixed suffix table, not
+//! morphology) and nicknames from [`nicknames`]. A whole name is found before
+//! its parts, so it is one proposal. A surname with initials ("Penrow, J. L.",
+//! «И. И. Иванов») spreads its surname's forms and other initialled wordings
+//! as a full name does (#749).
 use super::{
-    Category, Recognizer, Review, exact_boundary,
-    identities::{
-        TITLES, cyrillic, is_particle, merge_particles, name_words, name_words_cased,
+    exact_boundary,
+    full_names::{
+        TITLES, cyrillic, is_particle, merge_particles, name_words_cased,
         split_full_name_inflected, surname_forms,
     },
-    intersects,
-    reading::{Part, Reading},
-    restore::parse_alias,
-    safe_span,
+    intersects, safe_span,
     syntax::protected_syntax,
 };
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap, HashSet},
     ops::Range,
-    sync::{Arc, LazyLock},
+    sync::LazyLock,
 };
 use unicode_normalization::UnicodeNormalization;
 
 /// Nicknames of a lowercase given name, lowercase. Only names already in the
 /// document yield them. Data until the rule pack's `variants` section takes
 /// it over.
-pub fn nicknames(given: &str) -> &'static [&'static str] {
+pub(crate) fn nicknames(given: &str) -> &'static [&'static str] {
     const TABLE: &[(&str, &[&str])] = &[
         // Russian
         ("александр", &["саша", "шура"]),
@@ -272,6 +265,14 @@ pub(crate) fn given_forms(name: &str) -> Vec<String> {
     forms
 }
 
+/// Whether a Russian patronymic, in any case, is a woman's; none for another
+/// word.
+pub(crate) fn woman_by_patronymic(word: &str) -> Option<bool> {
+    patronymic_case(word)
+        .filter(|_| patronymic_like(word))
+        .map(|(woman, ..)| woman)
+}
+
 /// A Russian patronymic and its case forms ("сергеевна" → "сергеевны", …).
 pub(crate) fn patronymic_forms(word: &str) -> Vec<String> {
     let mut forms = vec![word.to_owned()];
@@ -471,7 +472,7 @@ pub(crate) fn own_surname_forms(surname: &str) -> Vec<String> {
         .collect()
 }
 
-/// A wording read as one of the forms propagation knows.
+/// A wording read as one of the forms known here.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Form {
     /// One name word, with a title before it or not.
@@ -490,7 +491,7 @@ pub(crate) enum Form {
     /// A whole name in another wording than a known one: a first name and
     /// a surname, with a patronymic between them or not, in either order
     /// ("Лидией Игоревной Брюн", "Лея Аркадьевна Ли-Вельт" beside "Лея
-    /// Ли-Вельт"). Only propagation reads it: two or three lowercase words.
+    /// Ли-Вельт"). Two or three lowercase words.
     Whole(Vec<String>),
 }
 
@@ -659,7 +660,7 @@ impl Person {
         surname: String,
         given: Vec<String>,
         full: bool,
-        written: crate::identities::Written,
+        written: crate::full_names::Written,
     ) -> Self {
         if let Some((written_surname, written_given)) = written {
             let pair = |base: Option<&String>, as_written: Option<&String>| -> HashSet<String> {
@@ -910,50 +911,6 @@ impl People {
         }
         Self(people, spellings, HashMap::new())
     }
-    /// These people beside `others`, whom the text names too but who take no
-    /// form: each only blocks one that fits them as well. One whose name is
-    /// a form of someone's here, or theirs of it («Анны Петровой», "M.
-    /// Bennett"), is the same person. Initials say so only of someone with
-    /// no other full name: Maya's "M. Bennett" does not make Mark her.
-    fn beside(mut self, others: &[(u64, Arc<str>)]) -> Self {
-        for (owner, wording) in others {
-            let other = Self::new([(*owner, wording.as_ref())]);
-            let shown = |p: &Person| self.2.get(&p.owner).copied().unwrap_or(p.owner);
-            let theirs = |p: &Person| other.has_form(&p.wording);
-            let named_apart = |p: &Person| {
-                !p.full && (self.0.iter()).any(|q| q.full && shown(q) == shown(p) && !theirs(q))
-            };
-            let one =
-                self.has_form(wording) || (self.0.iter()).any(|p| theirs(p) && !named_apart(p));
-            if one {
-                continue;
-            }
-            self.0.extend(other.0.into_iter().map(|person| Person {
-                source: false,
-                ..person
-            }));
-            (self.1).extend(other.1.into_iter().map(|spelling| Spelling {
-                full: false,
-                ..spelling
-            }));
-        }
-        self
-    }
-    /// Whether the full name or name with initials `wording` is a form of
-    /// one of these names.
-    fn has_form(&self, wording: &str) -> bool {
-        let forms = [parse_form(wording), parse_whole(wording)];
-        forms.iter().flatten().any(|form| {
-            matches!(form, Form::Initials { .. } | Form::Whole(_))
-                && !self.candidates(form).link.is_empty()
-        })
-    }
-    /// These people with the identity each of `groups` shows as: a form of
-    /// two names merged into one is that one's.
-    pub(crate) fn grouped(mut self, groups: HashMap<u64, u64>) -> Self {
-        self.2 = groups;
-        self
-    }
     /// These people as `source` reads them: a surname with initials whose
     /// surname is also an ordinary word there, or an institution's
     /// ([`INSTITUTIONS`]), spreads no bare surname ([`Person::ordinary`]).
@@ -983,53 +940,6 @@ impl People {
     }
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty() && self.1.is_empty()
-    }
-    /// Whether `owner` is a known name's identity that forms may join,
-    /// counting no name written as `wording` ("J. Penrow" between John and
-    /// James Penrow is no target of its own).
-    pub(crate) fn is_target_besides(&self, owner: u64, wording: &str) -> bool {
-        self.0
-            .iter()
-            .any(|p| p.owner == owner && p.source && p.wording != wording)
-    }
-    /// Whether `owner` has a surname with initials of `surname` and
-    /// exactly `initials`, which another wording of it may join.
-    pub(crate) fn rewords(&self, surname: &str, initials: &[char], owner: u64) -> bool {
-        self.0.iter().any(|p| {
-            p.owner == owner
-                && p.source
-                && !p.full
-                && p.surname == surname
-                && p.given
-                    .iter()
-                    .map(|g| g.chars().next())
-                    .eq(initials.iter().map(|c| Some(*c)))
-        })
-    }
-    /// Whether `owner` is a full name's identity, which bare initials and a
-    /// scan's surname with initials may join.
-    pub(crate) fn is_full(&self, owner: u64) -> bool {
-        self.0.iter().any(|p| p.owner == owner && p.full)
-    }
-    /// Whether the lone word `form` is one of these people's first names, and
-    /// whether it is a surname of theirs. Of two words the first is the first
-    /// name, whichever this read as the surname («Марина Коваленко»).
-    fn reads(&self, form: &Form) -> (bool, bool) {
-        let Form::Word { word, .. } = form else {
-            return (false, false);
-        };
-        let (mut first, mut surname) = (false, false);
-        for person in self.0.iter().filter(|p| p.source) {
-            let start = person.wording.split_whitespace().next().unwrap_or_default();
-            let turned = person.full
-                && person.given.len() == 1
-                && person.surname_forms.contains(&start.to_lowercase());
-            let given = person.first_forms.contains(word);
-            let last = person.surname_forms.contains(word);
-            first |= if turned { last } else { given };
-            surname |= if turned { given } else { last };
-        }
-        (first, surname)
     }
     pub(crate) fn candidates(&self, form: &Form) -> Candidates {
         let mut found = Candidates::default();
@@ -1182,49 +1092,6 @@ impl People {
             .filter(|s| s.full && s.spelled.iter().any(|s| s.as_slice() == initials))
             .map(|s| s.wording.as_str())
             .collect()
-    }
-    /// The identity `wording` joins: its form's one candidate full name
-    /// (`surname`: found only after a title), or, for bare initials, the
-    /// one full name that spells them.
-    pub(crate) fn target_of(&self, wording: &str, surname: bool) -> Option<u64> {
-        form_in_context(wording, surname)
-            .and_then(|form| self.candidates(&form).target)
-            .or_else(|| {
-                let initials = bare_initials(wording.trim())?;
-                self.spelled(&initials).target
-            })
-    }
-    /// Whether `wording`, as [`Self::target_of`] reads it, fits two people
-    /// or more the text names, and so is none of theirs.
-    fn is_shared(&self, wording: &str, surname: bool) -> bool {
-        let several = |found: Candidates| found.target.is_none() && found.link.len() > 1;
-        form_in_context(wording, surname).is_some_and(|form| several(self.candidates(&form)))
-            || bare_initials(wording.trim())
-                .is_some_and(|initials| several(self.spelled(&initials)))
-    }
-    /// Whether `wording` is a surname with initials whose forms spread, as
-    /// a full name's do (#749).
-    pub(crate) fn spreads_initialled(wording: &str) -> bool {
-        Self::new([(0, wording)])
-            .0
-            .first()
-            .is_some_and(|p| p.source && !p.full)
-    }
-    /// Whether `wording` is a form of the full name `full`, linked or not.
-    pub(crate) fn form_of(wording: &str, full: &str) -> bool {
-        parse_form(wording).is_some_and(|form| {
-            let people = Self::new([(0, full)]);
-            people.0.first().is_some_and(|p| p.full) && people.candidates(&form).proposed
-        })
-    }
-}
-
-/// `wording` as a form; `surname`: found only after a title, so a word is
-/// a surname, never a first name.
-fn form_in_context(wording: &str, surname: bool) -> Option<Form> {
-    match parse_form(wording).or_else(|| parse_whole(wording))? {
-        Form::Word { word, .. } if surname => Some(Form::Word { word, titled: true }),
-        form => Some(form),
     }
 }
 
@@ -1585,65 +1452,6 @@ fn usable_span(
         && exact_boundary(source, range, text)
 }
 
-/// Repeats of known full names in another letter case ("iara veldune",
-/// "IARA VELDUNE" of "Iara Veldune"), outside `covered`: the same name, so
-/// the same identity. Only names of two words or more, never a lone word,
-/// and not one made of ordinary words only ("Rose Hill", "the rose hill").
-/// Each with the index in `names` of the name it repeats.
-fn case_repeats<'a>(
-    source: &'a str,
-    names: &[&str],
-    covered: &[Range<usize>],
-) -> Vec<(&'a str, usize)> {
-    let key = |text: &str| {
-        text.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
-    };
-    let mut usable: Vec<&str> = names
-        .iter()
-        .copied()
-        .filter(|name| {
-            let words = name_words(name);
-            words.len() >= 2 && !words.iter().all(|w| common_word(w))
-        })
-        .collect();
-    if usable.is_empty() {
-        return Vec::new();
-    }
-    // Longest first: a longer name ("Iara Veldune Smith") is never cut to
-    // a shorter one it starts with.
-    usable.sort_by_key(|name| std::cmp::Reverse(name.chars().count()));
-    let pattern = usable
-        .iter()
-        .map(|name| {
-            name.split_whitespace()
-                .map(regex::escape)
-                .collect::<Vec<_>>()
-                .join(r"[ \t]+")
-        })
-        .collect::<Vec<_>>()
-        .join("|");
-    let Ok(regex) = regex::RegexBuilder::new(&pattern)
-        .case_insensitive(true)
-        .build()
-    else {
-        return Vec::new();
-    };
-    let protected = protected_syntax(source);
-    regex
-        .find_iter(source)
-        .filter(|m| !names.contains(&m.as_str()))
-        .filter(|m| usable_span(source, &m.range(), &protected, covered))
-        .filter_map(|m| {
-            let found = key(m.as_str());
-            let index = names.iter().position(|name| key(name) == found)?;
-            Some((m.as_str(), index))
-        })
-        .collect()
-}
-
 /// Spans of forms in `source`, outside `covered` and protected syntax, with
 /// whether each is an ordinary word too. Longer forms win at each place. A
 /// whole name may take in parts of `covered` that are outside `fixed` and
@@ -1933,220 +1741,11 @@ fn find_forms_with(
     found
 }
 
-/// Someone else's full name that a known person's lone first name or
-/// surname at `range` stands in (#1880): "Daniel Bennett" beside a known
-/// "Maya Bennett". Where it is written, and its words. Nobody known is called
-/// by the two, and they do not start a sentence.
-///
-/// First by the text as written, with the word right before it or after it
-/// on its line. Only where that names nobody, through formatting and a
-/// wrapped line, as an AI reads them (#1891). A word beside it is less often
-/// a name's there, so it is the one before a surname ("Daniel **Bennett**",
-/// but not "the **Tenant** Maya") or after a first name, and the whole name
-/// can be marked and replaced: an answer ends the question.
-///
-/// `known`: the lone name itself must be a form of someone known; one found
-/// as such may outlive them. `anothers`: whether a word is proposed only as
-/// a form of somebody else: "Daniel" of a Daniel Smith beside "Bennett" of
-/// Maya is nobody's name.
-pub(crate) fn name_around(
-    around: &Around,
-    range: &Range<usize>,
-    known: bool,
-    anothers: impl Fn(&Range<usize>) -> bool,
-) -> Option<(Range<usize>, String)> {
-    let Around { review, people, .. } = around;
-    let (source, reading) = (&*review.source, &around.read.reading);
-    let lone = |text: &str| {
-        parse_form(text).filter(|form| {
-            matches!(form, Form::Word { titled: false, .. })
-                && (!known || people.candidates(form).proposed)
-        })
-    };
-    let other = |text: &str, place: &Range<usize>| around.names_other(text, anothers(place), place);
-    let is_name = |text: &str, pair: &Range<usize>| {
-        parse_whole(&text[pair.clone()]).is_some_and(|whole| !people.candidates(&whole).proposed)
-            && !sentence_start_near(text, pair.start)
-    };
-    if lone(source.get(range.clone())?).is_some() {
-        let is_other = |word: &Range<usize>| other(&source[word.clone()], word);
-        let previous = word_before(source, range.start).filter(is_other);
-        let next = word_after(source, range.end).filter(is_other);
-        // Each side on its own: "Contact Maya Chen" starts a sentence with
-        // "Contact Maya", yet "Maya Chen" is someone else.
-        let pair = (previous.map(|word| word.start..range.end).into_iter())
-            .chain(next.map(|word| range.start..word.end))
-            .find(|pair| {
-                is_name(source, pair) && exact_boundary(source, pair, &source[pair.clone()])
-            });
-        if let Some(pair) = pair {
-            let words = source[pair.clone()].to_string();
-            return Some((pair, words));
-        }
-    }
-    reading.places(range).find_map(|(part, text, at)| {
-        // A name forgotten or taken off since says neither: it may be both.
-        let (first, surname) = match people.reads(&lone(text.get(at.clone())?)?) {
-            (false, false) => (true, true),
-            reads => reads,
-        };
-        let in_source = |read: &Range<usize>| reading.source_range(part, read.clone());
-        let is_other = |word: &Range<usize>| other(&text[word.clone()], &in_source(word));
-        let previous = (surname.then(|| word_before(text, at.start)).flatten())
-            .map(|word| reading.unglued(source, part, word, true))
-            .filter(|word| is_other(word) && around.one_line(part, text, word, &at));
-        let next = (first.then(|| word_after(text, at.end)).flatten())
-            .map(|word| reading.unglued(source, part, word, false))
-            .filter(|word| is_other(word) && around.one_line(part, text, &at, word));
-        (previous.map(|word| (word, at.clone())).into_iter())
-            .chain(next.map(|word| (at.clone(), word)))
-            .find_map(|(first, second)| {
-                let pair = first.start..second.end;
-                if !is_name(text, &pair)
-                    || around.starts_line(part, text, &first)
-                    || !reading.stands(source, part, &pair, false)
-                {
-                    return None;
-                }
-                let name = reading.answerable(source, &in_source(&pair))?;
-                // Another name in a link's title, replaced or not yet, would
-                // be lost with it.
-                let (first, second) = (in_source(&first), in_source(&second));
-                let beside = [
-                    name.start..first.start,
-                    first.end..second.start,
-                    second.end..name.end,
-                ];
-                let whole = !beside.iter().any(|gap| intersects(&around.covered, gap));
-                whole.then(|| (name, text[pair].to_string()))
-            })
-    })
-}
-
-/// The name word that ends right before the blanks before `at` of `text`,
-/// on its line. No more of `text` is looked at: a paragraph, one line as
-/// read, may hold thousands of names.
-fn word_before(text: &str, at: usize) -> Option<Range<usize>> {
-    let before = text[..at].trim_end_matches([' ', '\t']);
-    let start = before.trim_end_matches(|c: char| !c.is_whitespace()).len();
-    let word = TOKEN.find_iter(&before[start..]).last()?;
-    let word = start + word.start()..start + word.end();
-    (before.len() < at && word.end == before.len()).then_some(word)
-}
-
-/// The name word that starts right after the blanks after `at` of `text`,
-/// on its line.
-fn word_after(text: &str, at: usize) -> Option<Range<usize>> {
-    let after = text[at..].trim_start_matches([' ', '\t']);
-    let start = text.len() - after.len();
-    let end = after.find(char::is_whitespace).unwrap_or(after.len());
-    let word = TOKEN.find(&after[..end])?;
-    (at < start && word.start() == 0).then(|| start..start + word.end())
-}
-
 /// [`sentence_start`], which looks at the whole line before `start`, where
 /// that is as long as a paragraph: only its end and a list's marker count.
 pub(crate) fn sentence_start_near(text: &str, start: usize) -> bool {
     let from = text.floor_char_boundary(start.saturating_sub(256));
     sentence_start(&text[from..], start - from)
-}
-
-/// What the text alone says to [`name_around`], whoever is known.
-pub(crate) struct TextRead {
-    reading: Reading<'static>,
-    /// Its words, as written.
-    words: HashSet<Box<str>>,
-}
-
-impl TextRead {
-    pub fn of(source: &str) -> Self {
-        let mut words = HashSet::new();
-        for word in TOKEN.find_iter(source) {
-            if !words.contains(word.as_str()) {
-                words.insert(Box::from(word.as_str()));
-            }
-        }
-        Self {
-            reading: Reading::owned(source),
-            words,
-        }
-    }
-}
-
-/// What [`name_around`] reads of a review, once for all its questions.
-pub(crate) struct Around<'a> {
-    pub review: &'a Review,
-    pub read: &'a TextRead,
-    pub people: People,
-    /// Each mention, alias and mark, in order.
-    pub covered: Vec<Range<usize>>,
-}
-
-impl Around<'_> {
-    /// Whether the word `text`, at `place` of the source, may be part of
-    /// someone else's name: capitalised, outside `covered`, and no title,
-    /// particle, patronymic or known person's form. The document never
-    /// writes it in lower case ("When Bennett", "Maya brought" are no names).
-    /// `anothers`: it is a mention of somebody else.
-    fn names_other(&self, text: &str, anothers: bool, place: &Range<usize>) -> bool {
-        let written = crate::view::unwrapped(text);
-        let read = read_name(&written);
-        let lower = read.to_lowercase();
-        let known = |form: &Form| self.people.candidates(form).proposed;
-        read.chars().next().is_some_and(char::is_uppercase)
-            && read.chars().count() > 1
-            && !is_title(&written)
-            && !is_particle(&written)
-            && !common_word(&lower)
-            && !patronymic_like(&lower)
-            && (anothers
-                || !intersects(&self.covered, place)
-                    && !parse_form(&written).as_ref().is_some_and(known))
-            && !self.read.words.contains(lower.as_str())
-    }
-
-    /// Whether the word `first` of `part`'s `text` starts a line of the
-    /// source that the one above was not wrapped into: a word of its own, as
-    /// at the start of a sentence ("Monday" above "Contact Bennett").
-    fn starts_line(&self, part: Part, text: &str, first: &Range<usize>) -> bool {
-        let before = text[..first.start].trim_end();
-        (before.char_indices().next_back())
-            .is_some_and(|(at, _)| !self.one_line(part, text, &(at..before.len()), first))
-    }
-
-    /// Whether `first` and `second` of `part`'s `text` are on one line, or on
-    /// two that hold one name: the upper one was wrapped, its length as read,
-    /// without a link's address, and as its author wrote it, for an alias is
-    /// shorter than most names. A short one ends in words of its own ("Kind
-    /// Regards", "Tenant: Bennett" above "Landlord: Cole").
-    fn one_line(
-        &self,
-        part: Part,
-        text: &str,
-        first: &Range<usize>,
-        second: &Range<usize>,
-    ) -> bool {
-        const WRAPPED: isize = 50;
-        let (source, reading) = (&*self.review.source, &self.read.reading);
-        let end = reading.source_range(part, first.clone()).end;
-        let start = reading.source_range(part, second.clone()).start;
-        let between = source.get(end..start).unwrap_or_default();
-        if between.to_ascii_lowercase().contains("<br") {
-            return false;
-        }
-        if !between.contains('\n') {
-            return true;
-        }
-        let line = source[..end].rfind('\n').map_or(0, |i| i + 1)..end;
-        let (part, text) = match part {
-            Part::Flow => (part, text),
-            _ => (Part::Plain, reading.plain_text()),
-        };
-        let read = text.get(reading.read_range(part, line.clone()));
-        // An alias that stands for a forgotten name says no length.
-        (read.zip(self.review.written_longer(&line)))
-            .is_none_or(|(read, longer)| read.trim().chars().count() as isize + longer >= WRAPPED)
-    }
 }
 
 /// Spans of the forms of full person names `names` in `source`, found as
@@ -2183,713 +1782,10 @@ pub fn placed_initials(source: &str, names: &[&str]) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// Which forms [`Review::relink`] moves.
-#[derive(Clone, Copy, PartialEq)]
-enum Links {
-    /// All: each joins the one name it fits, or leaves one it no longer does.
-    Anew,
-    /// Those that join a name.
-    Join,
-    /// Those two people here share, which leave the one they had.
-    Shared,
-}
-
-impl Review {
-    /// Person names that propagate, as `(identity, wording)`: proposed (not
-    /// kept) or applied. Full names, and surnames with initials, whose
-    /// surname's forms propagate too (#749). Each is its own name's, not
-    /// its group's: a form matched to it is that name's wording (#1985).
-    pub(super) fn known_people(&self) -> Vec<(u64, Arc<str>)> {
-        self.known_people_but(&HashSet::new())
-    }
-    /// [`Self::known_people`], but for what the variants `strays` propose,
-    /// whose names are being looked for.
-    pub(super) fn known_people_but(&self, strays: &HashSet<u64>) -> Vec<(u64, Arc<str>)> {
-        let mut names: Vec<(u64, Arc<str>)> = self
-            .variants()
-            .iter()
-            .filter(|v| v.category == Category::Person && !v.kept && !v.mentions.is_empty())
-            .filter(|v| !strays.contains(&v.id))
-            .filter_map(|v| Some((self.own_identity(v.id)?, v.original.clone())))
-            .collect();
-        names.extend(self.applied().iter().filter_map(|a| {
-            let own = (a.step.name.as_ref()).and_then(|name| self.identity_by_key(&name.name));
-            let identity = own.unwrap_or(a.step.identity);
-            (self.identity(identity)?.category == Category::Person)
-                .then(|| (identity, a.step.original_shared().clone()))
-        }));
-        // Nobody joins a name forgotten since.
-        names.retain(|(id, _)| !self.forgotten_here(*id));
-        let mut seen = HashSet::new();
-        names.retain(|(id, wording)| seen.insert((*id, wording.clone())));
-        names
-    }
-    pub(super) fn people(&self) -> People {
-        let names = self.known_people();
-        self.grouped(People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))))
-            .beside(&self.others_named())
-            .reading(&self.source)
-    }
-    /// People the text names who take no form of their name: marked Keep or
-    /// Not a name, replaced and forgotten since, or made an Organization,
-    /// which an earlier alias of theirs tells. While one stands here beside
-    /// someone of the same surname, a lone surname is neither's: mdoc does
-    /// not guess (#2093, #2097). A mark that no longer knows whose it was is
-    /// one more person's.
-    fn others_named(&self) -> Vec<(u64, Arc<str>)> {
-        let person = |id: u64| {
-            self.identity(id).is_some_and(|identity| {
-                let was = |alias: &String| {
-                    parse_alias(alias).is_some_and(|(category, _)| category == Category::Person)
-                };
-                identity.category == Category::Person
-                    || (self.names.names.name(&identity.key))
-                        .is_some_and(|name| name.earlier.iter().any(was))
-            })
-        };
-        let marked = (self.tracking.exclusions.iter().enumerate()).map(|(n, mark)| {
-            let unknown = u64::MAX - n as u64;
-            (mark.identity.unwrap_or(unknown), mark.original.clone())
-        });
-        let waiting = (self.variants().iter())
-            .filter(|v| v.category == Category::Organization && !v.mentions.is_empty())
-            .filter_map(|v| Some((self.own_identity(v.id)?, v.original.clone())));
-        let replaced = (self.applied().iter())
-            .map(|a| (a.step.identity, a.step.original_shared().clone()))
-            .filter(|(id, _)| {
-                self.forgotten_here(*id)
-                    || (self.identity(*id)).is_some_and(|i| i.category == Category::Organization)
-            });
-        (marked.chain(waiting).chain(replaced))
-            .filter(|(id, _)| self.identity(*id).is_none() || person(*id))
-            .collect()
-    }
-    /// `people`, those whose names are merged into one as one.
-    pub(super) fn grouped(&self, people: People) -> People {
-        people.grouped(self.roots.iter().map(|(id, root)| (*id, *root)).collect())
-    }
-    /// The identity a person wording joins: its one candidate full name.
-    pub(super) fn propagation_target(&self, wording: &str) -> Option<u64> {
-        let people = self.people();
-        parse_form(wording)
-            .and_then(|form| people.candidates(&form).target)
-            .or_else(|| people.spelled(&bare_initials(wording.trim())?).target)
-    }
-    /// Seed a form found by propagation: in its one candidate's identity,
-    /// or an identity of its own.
-    pub(super) fn seed_form(
-        &mut self,
-        wording: &str,
-        target: Option<u64>,
-    ) -> Result<u64, super::names::NameError> {
-        let id = self.add_seed_linked(wording, Category::Person, target)?;
-        let seeded = self.variant(id).map(|v| v.identity);
-        if let Some(variant) = self.candidates.variant_mut(id) {
-            variant.managed = true;
-            variant.own = (seeded == Some(id)).then_some(id);
-        }
-        Ok(id)
-    }
-    /// Propose the forms of every known full name found outside existing
-    /// mentions, and link earlier ones again. `marked`: a manual mark of a
-    /// full name did it, as one undo step that withdraws the new forms and
-    /// the links. Returns the variants added.
-    pub(super) fn propagate(&mut self, source: &str, marked: bool) -> Vec<u64> {
-        // Mentions of the seeds so far, so a form inside a longer wording
-        // stays part of it.
-        self.refresh(source);
-        let people = self.people();
-        self.relink_forms(&people, marked);
-        if people.is_empty() {
-            return Vec::new();
-        }
-        // A scan's one-word form of a known name that is also an ordinary
-        // word ("Grant") counts only capitalised mid-sentence, whoever
-        // proposed it; a mark by hand lifts that, and a Project's or restored
-        // wording keeps every mention. Only a scan sets it, so no undo step
-        // changes a variant's own flag.
-        let ordinary: Vec<u64> = self
-            .variants()
-            .iter()
-            .filter(|_| !marked)
-            .filter(|v| {
-                v.category == Category::Person
-                    && v.detected
-                    && self.mark_priority(v) == 0
-                    && !v.mid_sentence
-            })
-            .filter(|v| match parse_form(&v.original) {
-                Some(form @ Form::Word { titled: false, .. }) => {
-                    matches!(&form, Form::Word { word, .. } if common_word(word))
-                        && people.candidates(&form).proposed
-                }
-                _ => false,
-            })
-            .map(|v| v.id)
-            .collect();
-        if !ordinary.is_empty() {
-            for id in ordinary {
-                if let Some(variant) = self.candidates.variant_mut(id) {
-                    variant.mid_sentence = true;
-                }
-            }
-            self.refresh(source);
-        }
-        // A person proposal the user has not kept may become part of a
-        // whole name around it; anything else stays as it is.
-        // Not one the user kept or marked.
-        let part = |c: &&super::Candidate| {
-            self.variant(c.variant).is_some_and(|v| {
-                v.category == Category::Person && !v.kept && self.mark_priority(v) == 0
-            })
-        };
-        let mut fixed: Vec<Range<usize>> = (self.candidates().iter())
-            .filter(|c| !part(c))
-            .map(|c| c.range.clone())
-            .chain(self.applied().iter().map(|a| a.range.clone()))
-            .chain(self.tracking.exclusions.iter().map(|e| e.range.clone()))
-            .collect();
-        let mut covered = fixed.clone();
-        covered.extend(
-            (self.candidates().iter())
-                .filter(part)
-                .map(|c| c.range.clone()),
-        );
-        let merge = |spans: &mut Vec<Range<usize>>| {
-            spans.sort_by_key(|r| r.start);
-            let mut merged: Vec<Range<usize>> = Vec::with_capacity(spans.len());
-            for span in spans.drain(..) {
-                match merged.last_mut() {
-                    Some(last) if span.start < last.end => last.end = last.end.max(span.end),
-                    _ => merged.push(span),
-                }
-            }
-            *spans = merged;
-        };
-        merge(&mut fixed);
-        merge(&mut covered);
-        // Each wording once; a surname when every place it was found
-        // follows a title ("Mr Paul": James Paul, not Paul Smith).
-        let mut found: Vec<(&str, bool, bool)> = Vec::new();
-        for (range, common, after_title) in find_forms_with(source, &people, &covered, &fixed, true)
-        {
-            let wording = &source[range];
-            match found.iter_mut().find(|(w, ..)| *w == wording) {
-                Some((_, _, surname)) => *surname &= after_title,
-                None => found.push((wording, common, after_title)),
-            }
-        }
-        let mut added = Vec::new();
-        let mut widened = false;
-        for (wording, common, surname) in found {
-            let target = people.target_of(wording, surname);
-            if marked {
-                self.forget_cancelled(wording);
-            } else if let Some(id) = self.reseed_cancelled(wording, target) {
-                if let Some(variant) = self.candidates.variant_mut(id) {
-                    variant.mid_sentence = common;
-                    variant.surname = surname;
-                }
-                added.push(id);
-                continue;
-            }
-            if let Some(id) = self.candidates.by_original(wording) {
-                widened |= self.count_outside_cells(id);
-                continue;
-            }
-            if let Some(target) = target.filter(|_| marked) {
-                let _ = self.give_wording(target, wording, super::names::How::Found);
-            }
-            let Ok(id) = self.seed_form(wording, target) else {
-                continue;
-            };
-            if let Some(variant) = self.candidates.variant_mut(id) {
-                variant.recognizer = Some(Recognizer::Propagation);
-                variant.mid_sentence = common;
-                variant.surname = surname;
-                variant.keep_default = marked;
-            }
-            if marked {
-                self.set_kept(id, false);
-            }
-            added.push(id);
-        }
-        // The names just found are known now: link again, so a form two of
-        // them share ("Penrow" beside "J. L. Penrow" and a found "K.
-        // Penrow") is either at once, not only from the next scan on.
-        if !added.is_empty() {
-            self.refresh(source);
-            let people = self.people();
-            self.relink_forms(&people, marked);
-        }
-        // A full name repeated in another letter case joins it by
-        // normalization, as any case-only respelling does.
-        let names: Vec<_> = self
-            .known_people()
-            .into_iter()
-            .filter(|(_, w)| crate::identities::split_full_name(w).is_some())
-            .collect();
-        let wordings: Vec<&str> = names.iter().map(|(_, w)| w.as_ref()).collect();
-        let repeats: Vec<(String, u64)> = case_repeats(source, &wordings, &covered)
-            .into_iter()
-            .map(|(wording, index)| (wording.to_owned(), names[index].0))
-            .collect();
-        for (wording, owner) in repeats {
-            if marked {
-                self.forget_cancelled(&wording);
-            } else if let Some(id) = self.reseed_cancelled(&wording, Some(owner)) {
-                added.push(id);
-                widened = true;
-                continue;
-            }
-            if let Some(id) = self.candidates.by_original(&wording) {
-                widened |= self.count_outside_cells(id);
-                continue;
-            }
-            // Into the name's identity now, even after a merge moved it.
-            self.remember_normalized(&wording, Category::Person, owner);
-            // One its door refuses is not proposed (#1645, item 4).
-            let Ok(id) = self.add_seed(&wording, Category::Person) else {
-                continue;
-            };
-            if let Some(variant) = self.candidates.variant_mut(id) {
-                variant.recognizer = Some(Recognizer::Propagation);
-                variant.keep_default = marked;
-            }
-            if marked {
-                self.set_kept(id, false);
-            }
-            added.push(id);
-        }
-        // A form that is an address's part too counts in the text now (#498).
-        if marked || widened {
-            self.refresh(source);
-        }
-        added
-    }
-    /// Forms of the other known names inside marks that may be taken back,
-    /// as a scan without those marks proposes them: seeded now, though the
-    /// mark holds their mentions until then.
-    pub(super) fn propagate_under_marks(&mut self, source: &str) {
-        let marks: HashSet<u64> = self
-            .variants()
-            .iter()
-            .map(|v| v.id)
-            .filter(|id| self.cancellable_mark(*id))
-            .collect();
-        let (under, free): (Vec<_>, Vec<_>) = self
-            .candidates()
-            .iter()
-            .map(|c| (c.variant, c.range.clone()))
-            .partition(|(id, _)| marks.contains(id));
-        if under.is_empty() {
-            return;
-        }
-        let marked: HashSet<&str> = marks
-            .iter()
-            .filter_map(|id| self.variant(*id))
-            .map(|v| v.original.as_ref())
-            .collect();
-        let names: Vec<_> = self
-            .known_people()
-            .into_iter()
-            .filter(|(_, wording)| !marked.contains(wording.as_ref()))
-            .collect();
-        let people = self
-            .grouped(People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))))
-            .reading(&self.source);
-        let mut covered: Vec<_> = free
-            .into_iter()
-            .map(|(_, range)| range)
-            .chain(self.applied().iter().map(|a| a.range.clone()))
-            .chain(self.tracking.exclusions.iter().map(|e| e.range.clone()))
-            .collect();
-        covered.sort_by_key(|r| r.start);
-        let mut found: Vec<(&str, bool, bool, Option<u64>)> = Vec::new();
-        for (range, common, surname) in find_forms_with(source, &people, &covered, &covered, true) {
-            let wording = &source[range.clone()];
-            if under.iter().any(|(_, mark)| super::overlaps(mark, &range))
-                && !found.iter().any(|(w, ..)| *w == wording)
-            {
-                let target = people.target_of(wording, surname);
-                found.push((wording, common, surname, target));
-            }
-        }
-        let wordings: Vec<_> = names
-            .iter()
-            .filter(|(_, w)| crate::identities::split_full_name(w).is_some())
-            .collect();
-        let texts: Vec<&str> = wordings.iter().map(|(_, w)| w.as_ref()).collect();
-        for (wording, index) in case_repeats(source, &texts, &covered) {
-            if !found.iter().any(|(w, ..)| *w == wording) {
-                found.push((wording, false, false, Some(wordings[index].0)));
-            }
-        }
-        let mut aside = Vec::new();
-        for (wording, common, surname, target) in found {
-            let id = match self.candidates.by_original(wording) {
-                Some(id) if self.cancellable_mark(id) || self.cancelled_mark(id) => {
-                    // One its door refuses is not proposed (#1645, item 4).
-                    let Ok(mark) = self.set_aside_mark(id, Category::Person, target) else {
-                        continue;
-                    };
-                    aside.push(mark);
-                    id
-                }
-                Some(id) => {
-                    self.count_outside_cells(id);
-                    continue;
-                }
-                None => match self.seed_form(wording, target) {
-                    Ok(id) => id,
-                    Err(_) => continue,
-                },
-            };
-            if let Some(variant) = self.candidates.variant_mut(id) {
-                variant.recognizer = Some(Recognizer::Propagation);
-                variant.mid_sentence = common;
-                variant.surname = surname;
-                variant.managed = true;
-            }
-        }
-        for mark in aside {
-            self.put_back_mark(mark);
-        }
-        self.refresh(source);
-    }
-    /// A cancelled mark of `wording` found as a form of `target`: proposed as
-    /// one, the mark kept for Redo. Its variant.
-    fn reseed_cancelled(&mut self, wording: &str, target: Option<u64>) -> Option<u64> {
-        let id = (self.candidates.by_original(wording)).filter(|id| self.cancelled_mark(*id))?;
-        let aside = self.set_aside_mark(id, Category::Person, target).ok()?;
-        self.put_back_mark(aside);
-        if let Some(variant) = self.candidates.variant_mut(id) {
-            variant.recognizer = Some(Recognizer::Propagation);
-            variant.managed = true;
-        }
-        Some(id)
-    }
-    /// Links to a full name whose mark was put back, part of the undo step
-    /// that holds it: its base links stay for when it is taken back.
-    pub(super) fn relink_marked(&mut self, source: &str) {
-        self.refresh(source);
-        let people = self.people();
-        self.relink_forms(&people, true);
-    }
-    /// Link forms again as names come and go: a form joins its one
-    /// candidate full name, and with none (another person shares it, or the
-    /// name is gone) returns to an identity of its own. A lone proposal
-    /// that is a form joins too, a scan's or one the Project's names gave. One the user gave its name, or a
-    /// merge decided, stays, and so does a form that replaced text already. `marked`: as one undo step.
-    pub(super) fn relink_forms(&mut self, people: &People, marked: bool) {
-        self.relink(people, marked, Links::Anew, &[]);
-    }
-    /// Joins each form still waiting to the one full name it fits, and
-    /// nothing else: no form leaves its name. How many moved.
-    /// `except`: wordings no form joins with, as those whose own mark an
-    /// Undo just took back: a Redo makes it again over the table as is.
-    pub(super) fn join_forms(&mut self, except: &[Arc<str>]) -> usize {
-        let people = self.people();
-        self.relink(&people, false, Links::Join, except)
-    }
-    /// After an Undo or Redo to `text`, which may bring back someone typed
-    /// over, or after the table changed, which may part two merged names: a
-    /// surname two people here have again leaves the one it joined while
-    /// they stood alone (#2093). No other form moves, so the state
-    /// reached is as it was left. How many moved.
-    pub fn leave_shared(&mut self, text: &str) -> usize {
-        if self.awaiting_discovery() {
-            self.refresh(text);
-        }
-        let people = self.people();
-        self.relink(&people, false, Links::Shared, &[])
-    }
-    fn relink(
-        &mut self,
-        people: &People,
-        marked: bool,
-        links: Links,
-        except: &[Arc<str>],
-    ) -> usize {
-        let moves: Vec<(u64, Option<u64>)> = self
-            .variants()
-            .iter()
-            .filter(|v| {
-                v.category == Category::Person
-                    && !v.kept
-                    && !except.contains(&v.original)
-                    && self.movable(v)
-                    && (v.managed || self.loose(v) || self.is_theirs_shared(people, v))
-                    && (links != Links::Shared
-                        || people.is_shared(&v.original, self.surname_only(v)))
-                    && !self
-                        .applied()
-                        .iter()
-                        .any(|a| a.step.original_shared().as_ref() == v.original.as_ref())
-            })
-            .filter_map(|v| {
-                // A scan's surname with initials joins a full name only, as
-                // when it was seeded, or another wording of itself ("J. L.
-                // Penrow" of "Penrow, J. L."): "Penrow, J." is no "Penrow,
-                // J. L.".
-                let surname = self.surname_only(v);
-                let target = people.target_of(&v.original, surname).filter(|&target| {
-                    v.managed
-                        || people.is_full(target)
-                        || match parse_form(&v.original) {
-                            Some(Form::Initials { surname, initials }) => {
-                                people.rewords(&surname, &initials, target)
-                            }
-                            _ => true,
-                        }
-                });
-                let current = self.own_identity(v.id)?;
-                let target = target.map(|target| {
-                    // Another name of its own group is who it is already.
-                    match self.shown_as(target) == self.shown_as(current) {
-                        true => current,
-                        false => target,
-                    }
-                });
-                let desired = match target {
-                    Some(target) => Some(target),
-                    // Neither of two people here, and nobody else's who is
-                    // not: the table's "Bennett" is Elizabeth Bennett's.
-                    // One that stands nowhere here changes nothing.
-                    None if !v.mentions.is_empty()
-                        && people.is_shared(&v.original, surname)
-                        && self.is_form_of_name(current, &v.original) =>
-                    {
-                        None
-                    }
-                    // A managed form leaves a name it no longer fits.
-                    None if links == Links::Anew
-                        && v.managed
-                        && people.is_target_besides(current, &v.original) =>
-                    {
-                        None
-                    }
-                    None => Some(current),
-                };
-                (desired != Some(current)).then_some((v.id, desired))
-            })
-            .collect();
-        let moved = moves.len();
-        for (id, desired) in moves {
-            let Some(variant) = self.variant(id) else {
-                continue;
-            };
-            // Its own identity, or the one a respelling of it ("MS BENNETT")
-            // left for already: no other name's, though its own wording
-            // may be a name with initials there.
-            let original = variant.original.clone();
-            let shared = people.is_shared(&original, self.surname_only(variant));
-            let theirs = |review: &Self, identity: &u64| {
-                people.is_target_besides(*identity, &original)
-                    || shared && review.is_form_of_name(*identity, &original)
-            };
-            let own = variant
-                .own
-                .or((variant.identity == variant.id).then_some(variant.id))
-                .filter(|own| !theirs(self, own))
-                .or_else(|| {
-                    self.identities
-                        .normalized_identity(&variant.original, Category::Person)
-                        .filter(|own| !theirs(self, own))
-                });
-            // One its door refuses a name stays as it is (round 2, P2-7
-            // of the review on #1654).
-            let desired = match desired.or(own) {
-                Some(identity) => identity,
-                None => match self.named_identity_for(Category::Person, &original) {
-                    Ok(identity) => identity,
-                    Err(_) => continue,
-                },
-            };
-            let own_name = !theirs(self, &desired);
-            let Some(variant) = self.candidates.variant_mut(id) else {
-                continue;
-            };
-            variant.managed = true;
-            if own_name {
-                variant.own = Some(desired);
-            }
-            let (seed, original) = (variant.identity, variant.original.clone());
-            let step = marked || self.identities.linked(id);
-            let from = (self.own_identity(id)).and_then(|from| self.identity(from));
-            let from = from.map(|from| from.key.clone());
-            // Words another name holds stay theirs in the table: this letter
-            // alone reads them as the form of its own full name, and a move
-            // admits nothing through that (#2006).
-            let apart = (from.as_deref())
-                .is_some_and(|from| self.words_held_apart(from, desired, &original));
-            if let Some(from) = from.as_deref().filter(|_| !apart) {
-                self.leave_wording(from, &original, step);
-            }
-            if step {
-                self.identities
-                    .relink(id, (desired != seed).then_some(desired));
-                // The step's Undo takes the words back from who gets them too.
-                if !apart {
-                    let _ = self.give_wording(desired, &original, super::names::How::Found);
-                }
-            } else if let Some(variant) = self.candidates.variant_mut(id) {
-                variant.identity = desired;
-            }
-            match apart {
-                true => {
-                    (self.identities).index_wording(&original, Category::Person, desired, false)
-                }
-                false => self.remember_normalized(&original, Category::Person, desired),
-            }
-        }
-        self.sync_identity_variants();
-        moved
-    }
-    /// Whether `v` is read as a surname, never a first name: found only after
-    /// a title, or one the Project's names gave that stands after one
-    /// wherever it is here.
-    fn surname_only(&self, v: &super::Variant) -> bool {
-        v.surname || (!v.detected && self.after_titles(v))
-    }
-    /// Whether two people or more here have the name `v` is a form of, and
-    /// the table gives it to one person: that one stands here too, or not.
-    fn is_theirs_shared(&self, people: &People, v: &super::Variant) -> bool {
-        self.mark_priority(v) == 0
-            && !v.mentions.is_empty()
-            && people.is_shared(&v.original, self.surname_only(v))
-            && (self.own_identity(v.id)).is_some_and(|own| self.is_form_of_name(own, &v.original))
-    }
-    /// Whether `wording` is a form of another wording of the name of
-    /// identity `id`, as "Bennett" is of Elizabeth Bennett's.
-    fn is_form_of_name(&self, id: u64, wording: &str) -> bool {
-        let key = self.key_of(id);
-        let name = key.and_then(|key| self.names.names.name(&key));
-        name.is_some_and(|name| {
-            let others = (name.wordings.iter())
-                .filter(|(at, held)| **held != *wording && super::names::Held::own(name.held(at)))
-                .map(|(_, held)| (id, held.as_ref()));
-            People::new(others).target_of(wording, false).is_some()
-        })
-    }
-    /// Whether each mention of `v` follows a courtesy title.
-    fn after_titles(&self, v: &super::Variant) -> bool {
-        !v.mentions.is_empty()
-            && v.mentions.iter().all(|at| {
-                let before = self.source[..at.start].trim_end();
-                let before = before.strip_suffix('.').unwrap_or(before);
-                is_title(
-                    before
-                        .rsplit(|c: char| !c.is_alphabetic())
-                        .next()
-                        .unwrap_or_default(),
-                )
-            })
-    }
-    /// Whether name `from` holds `wording` as its own and another wording
-    /// too, another person's, and the name of identity `to` neither holds
-    /// it nor is shown as one with `from`: a form joining `to` here leaves
-    /// the table as it is (#2006). A name of that wording alone gives it.
-    fn words_held_apart(&self, from: &str, to: u64, wording: &str) -> bool {
-        let door = self.names.names.as_ref();
-        let Some(to) = self.identity(to).map(|i| i.key.clone()) else {
-            return false;
-        };
-        let own = |name: &str| {
-            (door.name(name)).is_some_and(|view| {
-                !view.forgotten
-                    && (view.holding(wording))
-                        .is_some_and(|id| super::names::Held::own(view.held(id)))
-            })
-        };
-        let person = door.name(from).is_some_and(|view| {
-            (view.wordings.iter())
-                .any(|(id, held)| **held != *wording && super::names::Held::own(view.held(id)))
-        });
-        !to.is_empty() && person && own(from) && !own(&to) && !self.same_name(from, &to)
-    }
-    /// Whether the name of identity `to` lacks `wording`, which a live name
-    /// not shown as one with it holds: a form joining `to` leaves the table
-    /// as it is (#2006).
-    pub(super) fn held_by_another(&self, to: u64, wording: &str) -> bool {
-        let Some(key) = self.key_of(to) else {
-            return false;
-        };
-        let door = self.names.names.as_ref();
-        let lacks = door
-            .name(&key)
-            .is_some_and(|name| name.holding(wording).is_none());
-        // Another person's: a name with a wording of its own besides it.
-        let other = |id: &str| {
-            !self.same_name(id, &key)
-                && door.name(id).is_some_and(|view| {
-                    (view.wordings.iter()).any(|(at, held)| {
-                        **held != *wording && super::names::Held::own(view.held(at))
-                    })
-                })
-        };
-        lacks
-            && match door.held(Category::Person, wording) {
-                Some(super::names::Named::One(name)) => other(&name.name),
-                Some(super::names::Named::Several(ids)) => ids.iter().all(|id| other(id)),
-                None => false,
-            }
-    }
-    /// Whether `v` is a form its letter joined to its one full name there,
-    /// whose words another name holds in the table (#2006): its name lacks
-    /// them, and is still the one it fits.
-    pub(super) fn joined_apart(&self, v: &super::Variant) -> bool {
-        if v.category != Category::Person || !v.managed {
-            return false;
-        }
-        let Some(own) = self.own_identity(v.id) else {
-            return false;
-        };
-        let Some(key) = self.key_of(own) else {
-            return false;
-        };
-        let door = self.names.names.as_ref();
-        let held = door.held(Category::Person, &v.original).is_some();
-        let lacks = door
-            .name(&key)
-            .is_some_and(|name| name.holding(&v.original).is_none());
-        held && lacks && {
-            let people = self.people();
-            let surname = self.surname_only(v);
-            (people.target_of(&v.original, surname))
-                .is_some_and(|to| self.shown_as(to) == self.shown_as(own))
-        }
-    }
-    /// Whether propagation may move `v` to another name: the user did not
-    /// mark it here, mdoc attached its wording to its own, and no merge that
-    /// stands decided it.
-    fn movable(&self, v: &super::Variant) -> bool {
-        if self.mark_priority(v) > 0 {
-            return false;
-        }
-        let own = (self.own_identity(v.id)).and_then(|id| self.identity(id));
-        own.is_none_or(|own| self.names.names.movable(&own.key, &v.original))
-    }
-    /// A person proposal in the text, a scan's or one the Project's names
-    /// gave, that nobody decided, with nothing else of its name in the text:
-    /// no other wording, no applied mention.
-    fn loose(&self, v: &super::Variant) -> bool {
-        !v.managed
-            && !v.mentions.is_empty()
-            && self.mark_priority(v) == 0
-            && !self.tracking.uses_identity(v.identity)
-            && (self.variants().iter()).all(|other| {
-                other.id == v.id
-                    || other.mentions.is_empty()
-                    || self.own_identity(other.id) != Some(v.identity)
-            })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::identities::split_full_name;
+    use crate::full_names::split_full_name;
 
     fn form(wording: &str) -> Form {
         parse_form(wording).unwrap_or_else(|| panic!("{wording} is no form"))
@@ -3209,7 +2105,7 @@ mod tests {
         assert_eq!(spelled(&["Jorin Brindle"], "JB"), (true, Some(1)));
         assert_eq!(spelled(&["Jorin Brindle"], "BJ"), (false, None));
         // A middle initial: all of them, or the first name and surname.
-        // Such a name is no propagation target, so the initials stay apart.
+        // Such a name is no target, so the initials stay apart.
         assert_eq!(spelled(&["Ivo D. Penrow"], "IDP"), (true, None));
         let first_and_surname = people(&["Ivo D. Penrow"]).spelled(&['i', 'p']);
         assert!(first_and_surname.proposed);
@@ -3426,38 +2322,6 @@ mod tests {
         // A woman's consonant surname does not decline: "Таль-Шнейдера" is
         // someone else's.
         assert_eq!(target(&names, "Таль-Шнейдера"), None);
-    }
-
-    #[test]
-    fn a_full_name_repeats_in_any_letter_case() {
-        let found = |source, names: &[&str], covered: &[Range<usize>]| -> Vec<String> {
-            case_repeats(source, names, covered)
-                .into_iter()
-                .map(|(text, _)| text.to_owned())
-                .collect()
-        };
-        let source = "Iara Veldune signs. Signed: iara veldune; IARA  VELDUNE; \
-            mail iara.veldune@x.invalid; the rose hill; Iara alone.";
-        let names = ["Iara Veldune", "Rose Hill"];
-        assert_eq!(
-            found(source, &names, &[]),
-            ["iara veldune", "IARA  VELDUNE"]
-        );
-        // Inside an existing mention it is part of it.
-        let start = source.find("iara veldune").unwrap();
-        let covered = [Range {
-            start: start - 8,
-            end: start + 12,
-        }];
-        assert_eq!(found(source, &names, &covered), ["IARA  VELDUNE"]);
-        // A longer name is never cut to a shorter one it starts with, and
-        // each repeat names the name it repeats.
-        let names = ["Iara Veldune", "Iara Veldune Smith", "Iara Veldunex"];
-        let source = "x iara veldune smith; y iara veldunex.";
-        assert_eq!(
-            case_repeats(source, &names, &[]),
-            [("iara veldune smith", 1), ("iara veldunex", 2)]
-        );
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! Merge hints: two identities that very likely name the same
 //! subject. A hint is shown, never applied; nothing links without a click.
 use super::{
-    Category, Review,
-    identities::{cyrillic, name_words, split_full_name, surname_forms},
-    propagation::{Form, People, parse_form},
+    Category,
+    full_names::{cyrillic, name_words, split_full_name, surname_forms},
+    name_forms::{Form, People, parse_form},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -45,9 +45,6 @@ pub struct MergeHint {
     pub into: u64,
     /// The fuller identity's primary wording: "Looks like …".
     pub wording: Arc<str>,
-    /// The identities' primary wordings, `from`'s first. Dismissals hold this
-    /// stable pair even when several variants provide matching signals.
-    pub pair: (Arc<str>, Arc<str>),
     pub signal: Signal,
 }
 
@@ -248,10 +245,6 @@ pub fn merge_hints(identities: &[HintIdentity]) -> Vec<MergeHint> {
             from: identities[f.from].id,
             into: identities[f.into].id,
             wording: identities[f.into].wordings[0].clone(),
-            pair: (
-                identities[f.from].wordings[0].clone(),
-                identities[f.into].wordings[0].clone(),
-            ),
             signal: f.signal,
         })
         .collect()
@@ -359,27 +352,9 @@ fn one_edit(a: &str, b: &str) -> bool {
     }
 }
 
-impl Review {
-    /// Merge hints between the identities this document still replaces, in
-    /// identity order.
-    pub fn merge_hints(&self) -> Vec<MergeHint> {
-        let identities: Vec<_> = self
-            .names_here()
-            .into_iter()
-            .map(|(id, e)| HintIdentity {
-                id,
-                category: e.category,
-                wordings: e.originals,
-            })
-            .collect();
-        merge_hints(&identities)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Detection, Recognizer};
 
     fn identities(list: &[(Category, &[&str])]) -> Vec<HintIdentity> {
         list.iter()
@@ -415,10 +390,6 @@ mod tests {
         assert_eq!((hint.from, hint.into), (2, 1));
         assert_eq!(hint.signal, Signal::ShortForm);
         assert_eq!(hint.wording.as_ref(), "Maya Bennett");
-        assert_eq!(
-            (hint.pair.0.as_ref(), hint.pair.1.as_ref()),
-            ("Ms Bennett", "Maya Bennett")
-        );
         // Russian inflected forms, the full name in either order.
         assert_eq!(
             hints(&people(&["Павлова Марина Сергеевна", "Павловой"])),
@@ -679,72 +650,5 @@ mod tests {
         let hint = merge_hints(&list).remove(0);
         assert_eq!((hint.from, hint.into), (2, 1));
         assert_eq!(hint.wording.as_ref(), "Northwind Traders Ltd");
-        assert_eq!(
-            hint.pair,
-            (Arc::from("NW Ltd."), Arc::from("Northwind Traders Ltd"))
-        );
-    }
-
-    #[test]
-    fn dismissal_pair_is_stable_across_matching_variants_and_recomputations() {
-        let list = identities(&[
-            (Category::Person, &["Maya Bennett", "Ms Bennett"]),
-            (Category::Person, &["Maya Bennett.", "Ms Bennett."]),
-        ]);
-        let expected = merge_hints(&list);
-        for _ in 0..32 {
-            assert_eq!(merge_hints(&list), expected);
-        }
-        assert_eq!(
-            expected[0].pair,
-            (Arc::from("Maya Bennett"), Arc::from("Maya Bennett."))
-        );
-    }
-
-    #[test]
-    fn a_review_hints_at_a_separated_short_form_until_merged() {
-        let source = "Maya Bennett signed. Later Ms Bennett agreed.";
-        let mut review = Review::default();
-        review
-            .ingest(
-                source,
-                vec![Detection {
-                    range: 0..12,
-                    category: Category::Person,
-                    score: 0.9,
-                    recognizer: Recognizer::Model,
-                }],
-            )
-            .unwrap();
-        // Propagation linked the short form; separated, it shows a hint.
-        assert!(review.merge_hints().is_empty());
-        let short = review
-            .variants()
-            .iter()
-            .find(|v| v.original.as_ref() == "Bennett")
-            .unwrap()
-            .id;
-        let own = review.new_identity(Category::Person);
-        review.assign_variant(short, own).unwrap();
-        let all = review.merge_hints();
-        assert_eq!(all.len(), 1, "{all:?}");
-        let hint = &all[0];
-        assert_eq!(hint.wording.as_ref(), "Maya Bennett");
-        assert_eq!(hint.pair.0.as_ref(), "Bennett");
-        let full = review.identity(hint.into).unwrap().alias.clone();
-        review.merge_identity(hint.from, hint.into).unwrap();
-        assert!(review.merge_hints().is_empty());
-        let variants: Vec<_> = review
-            .variants()
-            .iter()
-            .map(|v| (v.original.to_string(), v.replacement.clone()))
-            .collect();
-        assert_eq!(
-            variants,
-            [
-                ("Maya Bennett".to_string(), full.clone()),
-                ("Bennett".to_string(), full)
-            ]
-        );
     }
 }

@@ -3,8 +3,9 @@
 use super::{Popup, Scope};
 use crate::document::DocumentView;
 use crate::review::card_place;
+use crate::review::decision_log::Decision;
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
-use mdoc_pii::{Category, decisions::Decision, rules::Number};
+use mdoc_pii::{Category, rules::Number};
 use mdoc_session::open::Spot;
 use mdoc_session::open::{Choice, Whom, Why};
 use std::sync::Arc;

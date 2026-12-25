@@ -7,7 +7,7 @@
 use super::mapping::PanelFilter;
 use super::refusal::Step;
 use crate::i18n::{localized, phrase, t};
-use mdoc_pii::{Category, restore::InTextCause};
+use mdoc_pii::{Category, wordings::InTextCause};
 use mdoc_session::open::NotReady;
 use mdoc_store::settings;
 use mdoc_vault::{ObjectKind, VaultError};

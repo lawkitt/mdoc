@@ -9,7 +9,7 @@ use crate::{
     open::{Is, Mention},
     text::TextRange,
 };
-use mdoc_pii::fix_words::{words_bounds, words_target};
+use mdoc_pii::selection::{words_bounds, words_target};
 use std::ops::Range;
 
 /// What Hide name's callout or Fix the words' Hide «…» would hide: the
