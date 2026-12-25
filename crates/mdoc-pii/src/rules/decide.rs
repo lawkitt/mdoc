@@ -537,9 +537,19 @@ impl Project<'_> {
         true
     }
 
+    /// No new place of `d` gets the id of one that a copy tells of, which may
+    /// never have been stored.
+    pub fn keep_ids(&self, d: &mut Document) {
+        let of_it = |copy: &&super::Copy| copy.document.as_ref() == Some(&d.id);
+        let sent = self.copies.iter().filter(of_it).flat_map(|c| &c.aliases);
+        let ids = sent.flat_map(|sent| &sent.stood).map(|(_, id)| *id);
+        d.given = d.given.max(ids.max().unwrap_or_default());
+    }
+
     /// The aliases in `d` as the names have them now; whether any changed. A
     /// rename, a category, Combine and Separate write only the names.
     pub fn refresh(&self, d: &mut Document) -> bool {
+        self.keep_ids(d);
         let state = Open::of(&d.state).state(self.names, Some(&d.state));
         let changed = state != d.state;
         d.state = state;

@@ -354,7 +354,8 @@ pub struct Sent {
     /// word may be a name, so it is empty and stands for each typed label.
     pub label: String,
     pub number: Number,
-    /// The numbers that really stood under it, and at which places.
+    /// The numbers that really stood under it, and at which places; at 0
+    /// where the document has no such place.
     pub stood: Vec<(Number, PlaceId)>,
     /// The document's own words say it too.
     pub own: bool,

@@ -509,7 +509,7 @@ impl OpenDocument {
         let step = same.state != self.document.state;
         self.move_asked(&self.edits_since(&before));
         if step {
-            self.past.leave(before, self.scans.count());
+            self.past.leave(before);
         }
         step
     }
@@ -622,8 +622,9 @@ impl OpenDocument {
         let (record, known) = vault.open_document(&home.id)?;
         let moved = record.project != home.project;
         if !moved && record.content_revision == written.revision {
-            let gone = self.past.forget(known.names());
-            self.afresh |= self.forget_gone(&record.open().state, known.names()) || gone;
+            let stored = record.open().state;
+            let gone = self.past.forget(&stored, known.names());
+            self.afresh |= self.forget_gone(&stored, known.names()) || gone;
             self.learn(known);
             return Ok(());
         }
@@ -730,7 +731,8 @@ impl OpenDocument {
         let project = self.known.project();
         let (text, copy) = project.let_out(&mut document, Way::ByHand, part)?;
         if let Some(id) = self.id() {
-            let _ = vault.copied_by_hand(id, copy);
+            let revision = self.home.as_ref().map(|home| home.written().revision);
+            let _ = vault.copied_by_hand(id, revision.unwrap_or_default(), copy);
         }
         Ok(text)
     }
@@ -742,7 +744,13 @@ impl OpenDocument {
         part: Option<&Range<usize>>,
     ) -> Result<String, Why> {
         loop {
-            self.current(vault)?;
+            match self.current(vault) {
+                // What is to decide in it now says more.
+                Err(Why::Elsewhere) => {
+                    return Err(self.ready().err().map_or(Why::Elsewhere, Why::from));
+                }
+                done => done?,
+            }
             let home = self.home.as_ref().ok_or(Why::NotStored)?;
             // Another window may write in between.
             let same = Cell::new(false);

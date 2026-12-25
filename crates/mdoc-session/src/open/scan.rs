@@ -20,7 +20,6 @@ type Found = (Range<usize>, Category);
 /// The paragraphs that scans looked through, in memory only.
 #[derive(Default)]
 pub(super) struct Scans {
-    count: u64,
     /// A scan looked through all of it once.
     whole: bool,
     /// By the hash of its real words.
@@ -32,8 +31,8 @@ pub(super) struct Scans {
 struct Seen {
     /// One, or the user, looked for every kind of name in it.
     through: bool,
-    /// Which scan found what, as ranges of its real words.
-    found: Vec<(u64, Range<usize>, Category)>,
+    /// As ranges of its real words.
+    found: Vec<Found>,
 }
 
 impl Scans {
@@ -60,14 +59,11 @@ impl Scans {
     fn saw(&mut self, hash: u64, found: Vec<Found>, through: bool) {
         let seen = self.seen.entry(hash).or_default();
         seen.through |= through;
-        for (words, category) in found {
-            (seen.found).retain(|(_, at, of)| (at, of) != (&words, &category));
-            seen.found.push((self.count, words, category));
+        for one in found {
+            if !seen.found.contains(&one) {
+                seen.found.push(one);
+            }
         }
-    }
-
-    pub fn count(&self) -> u64 {
-        self.count
     }
 }
 
@@ -287,17 +283,11 @@ impl OpenDocument {
         if !self.scans.whole {
             return Some(self.whole());
         }
-        let returned = self.returned();
-        if !returned.is_empty() {
-            (self.known.project()).found(&mut self.document, &returned);
-            self.changed();
-        }
-        let owed: Vec<_> = self.owed().collect();
-        if owed.is_empty() {
-            (self.known.project()).scanned(&mut self.document, &[]);
-            self.changed();
+        self.settle();
+        if !self.needs_scan() {
             return None;
         }
+        let owed: Vec<_> = self.owed().collect();
         let source = self.text().to_owned();
         let (mut text, mut pieces) = (String::new(), Vec::new());
         for Paragraph { range, .. } in owed {
@@ -316,7 +306,8 @@ impl OpenDocument {
     }
 
     /// The names to ask about again in a paragraph that is as it was once
-    /// more, after somebody typed into a name there and took that back.
+    /// more: somebody typed into a name there, or cut the paragraph, and took
+    /// that back.
     fn returned(&self) -> Vec<Find> {
         let state = &self.document.state;
         let mut taken: Vec<Range<usize>> = Vec::new();
@@ -339,7 +330,7 @@ impl OpenDocument {
             let before = |at: usize| taken.partition_point(|taken| taken.start < at);
             let here = &taken[before(one.real.start)..before(one.real.end)];
             let seen = self.scans.seen.get(&one.hash);
-            for (_, words, category) in seen.iter().flat_map(|seen| &seen.found) {
+            for (words, category) in seen.iter().flat_map(|seen| &seen.found) {
                 let real = one.real.start + words.start..one.real.start + words.end;
                 if !(here.iter()).any(|at| at.start < real.end && real.start < at.end) {
                     finds.push(Find::new(state.of_real(&real), *category));
@@ -370,7 +361,6 @@ impl OpenDocument {
         if scanned.look != self.look {
             return false;
         }
-        self.scans.count += 1;
         let through = scanned.looked == Looked::Through;
         self.scans.whole |= scanned.whole && through;
         for (hash, found) in scanned.seen {
@@ -383,32 +373,26 @@ impl OpenDocument {
 
     /// "I checked the names myself": the user looked through all of it.
     pub fn user_checked(&mut self) {
-        (self.known.project()).scanned(&mut self.document, &[]);
         self.scans.through(&self.document);
-        self.changed();
+        self.settle();
     }
 
-    /// Undo brought back a state from before `scans`: what later ones found
-    /// in its paragraphs is found in it too.
-    pub(super) fn find_again(&mut self, scans: u64) {
-        let mut finds = Vec::new();
-        let mut owed = !self.scans.whole;
-        for one in paragraphs(&self.document) {
-            let Some(seen) = self.scans.seen.get(&one.hash) else {
-                owed = true;
-                continue;
-            };
-            owed |= !seen.through;
-            for (_, words, category) in seen.found.iter().filter(|(scan, ..)| *scan > scans) {
-                let real = one.real.start + words.start..one.real.start + words.end;
-                finds.push(Find::new(self.document.state.of_real(&real), *category));
-            }
-        }
+    /// What was found in its paragraphs before is asked about again, and it
+    /// needs a scan while one of them was never looked through. Whatever ends
+    /// that need without a scan does it here: Undo, a change that was taken
+    /// back, and the user.
+    pub(super) fn settle(&mut self) {
+        let before = self.document.state.clone();
+        let finds = self.returned();
+        let owed = !self.scans.whole || self.owed().next().is_some();
         let project = self.known.project();
         match owed {
             true => project.found(&mut self.document, &finds),
             false => project.scanned(&mut self.document, &finds),
         }
         self.document.state.needs_scan = owed;
+        if self.document.state != before {
+            self.changed();
+        }
     }
 }

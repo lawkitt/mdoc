@@ -10,38 +10,49 @@ use std::collections::{BTreeSet, HashMap};
 pub(super) struct Past {
     /// The state of the history that the document is in.
     at: u64,
-    states: HashMap<u64, Then>,
-}
-
-struct Then {
-    /// Without its text: the editor has that.
-    state: State,
-    /// How many scans there were then.
-    scans: u64,
+    /// Without their texts: the editor has those.
+    states: HashMap<u64, State>,
 }
 
 impl Past {
     /// The history goes on from the current state, which was `state`.
-    pub fn leave(&mut self, state: State, scans: u64) {
+    pub fn leave(&mut self, state: State) {
         let state = State {
             text: String::new(),
             ..state
         };
-        self.states.insert(self.at, Then { state, scans });
+        self.states.insert(self.at, state);
     }
 
     pub fn states(&self) -> impl Iterator<Item = &State> {
-        self.states.values().map(|then| &then.state)
+        self.states.values()
     }
 
-    /// Whether it had somebody whom `names` don't have, and so is gone.
-    pub fn forget(&mut self, names: &Names) -> bool {
-        let gone = (self.states()).any(|state| there(state).any(|n| names.get(n).is_none()));
+    /// Whether it had somebody who was forgotten elsewhere, and so is gone.
+    pub fn forget(&mut self, stored: &State, names: &Names) -> bool {
+        let gone = !forgotten(self.states(), stored, names).is_empty();
         if gone {
             self.states.clear();
         }
         gone
     }
+}
+
+/// Those of `states` who were forgotten elsewhere: `names` don't have them,
+/// nor does the document as `stored`. Whom that has is missing by some damage.
+fn forgotten<'s>(
+    states: impl Iterator<Item = &'s State>,
+    stored: &State,
+    names: &Names,
+) -> BTreeSet<Number> {
+    let mut gone: BTreeSet<Number> = states.flat_map(there).collect();
+    gone.retain(|number| names.get(*number).is_none());
+    if !gone.is_empty() {
+        for number in there(stored) {
+            gone.remove(&number);
+        }
+    }
+    gone
 }
 
 /// Whom `state` has, by number.
@@ -53,17 +64,10 @@ fn there(state: &State) -> impl Iterator<Item = Number> {
 
 impl OpenDocument {
     /// Whether somebody in it was forgotten elsewhere, such as before a Redo
-    /// brought them back: their words go here too. One that the document as
-    /// `stored` has as well is missing from `names` by some damage.
+    /// brought them back: their words go here too.
     pub(super) fn forget_gone(&mut self, stored: &State, names: &Names) -> bool {
         let state = &mut self.document.state;
-        let mut gone: BTreeSet<Number> = there(state).collect();
-        gone.retain(|number| names.get(*number).is_none());
-        if !gone.is_empty() {
-            for number in there(stored) {
-                gone.remove(&number);
-            }
-        }
+        let gone = forgotten([&*state].into_iter(), stored, names);
         if gone.is_empty() {
             return false;
         }
@@ -117,15 +121,15 @@ impl OpenDocument {
             self.past.at = first.before;
         }
         let travels = transaction.changes.iter().all(|c| c.edits.is_empty());
-        let there = (self.past.states.get(&last.after)).filter(|then| travels && then.fits(text));
-        let there = there.map(|then| (then.state.clone(), then.scans));
-        let edits = if let Some((state, scans)) = there {
+        let there =
+            (self.past.states.get(&last.after)).filter(|state| travels && fits(state, text));
+        let edits = if let Some(state) = there.cloned() {
             self.document.state = State {
                 text: text.to_owned(),
                 ..state
             };
             let reached = self.document.state.clone();
-            self.find_again(scans);
+            self.settle();
             self.known.project().refresh(&mut self.document);
             edits::between(&reached, &self.document.state)
         } else {
@@ -142,7 +146,7 @@ impl OpenDocument {
             false => self.move_asked(&edits::by_text(&was.text, &self.document.state.text)),
         }
         was.text = String::new();
-        self.past.leave(was, self.scans.count());
+        self.past.leave(was);
         self.past.at = last.after;
         self.retain(&transaction.retained);
         Ok(edits)
@@ -175,13 +179,9 @@ impl OpenDocument {
     }
 }
 
-impl Then {
-    /// Whether `text` can be its text.
-    fn fits(&self, text: &str) -> bool {
-        let (places, left) = (self.state.places.iter(), self.state.left.iter());
-        let ranges = places.map(|p| &p.range).chain(left.map(|l| &l.range));
-        ranges
-            .into_iter()
-            .all(|range| text.get(range.clone()).is_some())
-    }
+/// Whether `text` can be the text of `state`.
+fn fits(state: &State, text: &str) -> bool {
+    let (places, left) = (state.places.iter(), state.left.iter());
+    let mut ranges = places.map(|p| &p.range).chain(left.map(|l| &l.range));
+    ranges.all(|range| text.get(range.clone()).is_some())
 }

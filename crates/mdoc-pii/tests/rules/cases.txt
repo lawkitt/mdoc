@@ -684,6 +684,9 @@ A: asks Ann
 ## a name partly in italics or bold is one name
 A: doc Dear *Maya* Hart agreed. / A: detect Maya* Hart / A: asks *Maya* Hart / A: all / A: = Dear PERSON_1 agreed.
 B: doc Paid by Northwind **Trading** Ltd at *12 Harbour* Street, Leeds. / B: detect Northwind **Trading** Ltd|12 Harbour* Street, Leeds / B: all / B: = Paid by ORG_2 at ADDRESS_3.
+F: doc ***Maya* Hart** sat. / F: detect Maya* Hart / F: all / F: = **PERSON_1** sat.
+G: doc **Omar *Reed*** sat. / G: detect Omar *Reed / G: all / G: = **PERSON_4** sat.
+H: doc *Omar **Reed*** sat. / H: detect Omar **Reed / H: all / H: = *PERSON_4* sat.
 ## and two numbers over a bold label are not one
 A: doc IBAN 40702810500000012345 **BIC** 044525225 / A: detect 40702810500000012345 **BIC** 044525225=bank / A: asks
 ## nor words over a line, a link, a comment or more than the name

@@ -435,6 +435,7 @@ impl Vault {
             return Err(VaultError::Changed);
         }
         let mut document = self.current(&stored, unsaved, known.names())?;
+        known.project().keep_ids(&mut document);
         let before = known.file.clone();
         let was = stored.open();
         let lost_before = lost([&was.state], known.names());
@@ -603,10 +604,21 @@ impl Vault {
     }
 
     /// Stores a `copy` that the user made by hand of Document `id` as a window
-    /// shows it, saved or not.
-    pub fn copied_by_hand(&self, id: &str, copy: Copy) -> Result<(), VaultError> {
+    /// shows it, saved or not, over its `revision`.
+    pub fn copied_by_hand(
+        &self,
+        id: &str,
+        revision: u64,
+        mut copy: Copy,
+    ) -> Result<(), VaultError> {
         let lock = self.write_lock()?;
         let stored: Document = self.load_record(id)?;
+        if stored.content_revision > revision {
+            // Its new places may have the ids of others by now.
+            for sent in &mut copy.aliases {
+                sent.stood.iter_mut().for_each(|(_, id)| *id = 0);
+            }
+        }
         let (known, named) = self.known_by_hand(&stored)?;
         let entries = self.copying(known, named, copy)?;
         self.commit_some(&lock, entries)

@@ -314,11 +314,20 @@ impl Vault {
         Ok(true)
     }
 
+    /// The Documents of `project` that don't open, as they were last read.
+    pub fn unopened_in(&self, project: &str) -> Vec<DocumentSummary> {
+        let table = &self.state().manifest.documents;
+        let last = (table.damaged.values()).filter_map(|unopened| unopened.last.as_ref());
+        last.filter(|last| last.project.as_deref() == Some(project))
+            .cloned()
+            .collect()
+    }
+
     /// Deletes Project `id` with its names, its own replies, its activity and
     /// its copies, and deletes its Documents or moves them to Unfiled, in one
-    /// commit. `asked`: only while its Documents and its own replies are the
-    /// ones the user was asked about; false when they differ. A Document of it
-    /// that doesn't open goes with it, and can't be moved.
+    /// commit. One of [`Self::unopened_in`] goes with it, and can't be moved.
+    /// `asked`: only while its Documents, those too, and its own replies are
+    /// the ones the user was asked about; false when they differ.
     pub fn discard_project(
         &self,
         id: &str,
@@ -334,34 +343,28 @@ impl Vault {
             known => Some(known?),
         };
         let (replies, _) = self.current_replies()?;
-        let members: Vec<String> = (self.documents_in(Some(id)).into_iter())
-            .map(|summary| summary.id)
-            .collect();
+        let unopened = self.unopened_in(id);
+        if let Some(document) = unopened.first()
+            && documents == ProjectDocuments::MoveToUnfiled
+        {
+            return Err(damaged(ObjectKind::Document, &document.id));
+        }
+        let members = self.documents_in(Some(id)).into_iter().chain(unopened);
+        let members: Vec<String> = members.map(|summary| summary.id).collect();
         if let Some((documents, own)) = asked {
             let set = |ids: &[String]| ids.iter().cloned().collect::<BTreeSet<_>>();
             if set(documents) != set(&members) || set(own) != set(&self.replies_of_project(id)) {
                 return Ok(false);
             }
         }
-        let unopened: Vec<String> = {
-            let table = &self.state().manifest.documents;
-            let of_it = |last: &DocumentSummary| last.project.as_deref() == Some(id);
-            (table.damaged.iter())
-                .filter(|(_, one)| one.last.as_ref().is_some_and(of_it))
-                .map(|(id, _)| id.clone())
-                .collect()
-        };
         let mut entries = Vec::new();
         match known.filter(|_| documents == ProjectDocuments::MoveToUnfiled) {
             None => {
-                for member in members.iter().chain(&unopened) {
+                for member in &members {
                     entries.extend(document_removals(member, &replies));
                 }
             }
             Some(mut known) => {
-                if let Some(id) = unopened.first() {
-                    return Err(damaged(ObjectKind::Document, id));
-                }
                 for stored in self.members(&owner)? {
                     let (mut to, mut open) = (
                         self.empty(Owner::Document(stored.id.clone()))?,

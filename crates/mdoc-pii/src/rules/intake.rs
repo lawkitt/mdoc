@@ -7,11 +7,9 @@ use super::{
 };
 use crate::{
     Category, Detection, detected_span, discovery::whole_value, exact_boundary, generated_alias,
-    interval_conflict, person_forms_in, placed_initials, reading::Reading, structure::Structure,
-    syntax, view,
+    interval_conflict, person_forms_in, placed_initials, structure::Structure, syntax, view,
 };
 use std::{
-    cell::OnceCell,
     collections::{BTreeMap, HashSet},
     ops::Range,
 };
@@ -77,7 +75,6 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     let protected = syntax::protected_syntax(source);
     let markup = view::inline_markup(source);
     let structure = Structure::new(source);
-    let reading = OnceCell::new();
     let mut accepted = BTreeMap::new();
     let mut finds = Vec::new();
     // Part of a longer word, or digits of another number, is no find; but
@@ -115,8 +112,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         if !detected_span(&structure, &markup, &one)
             || syntax::crosses_syntax(&protected, &markup, source, &one.range)
         {
-            let reading = || reading.get_or_init(|| Reading::with(source, &[]));
-            let Some(whole) = partly_formatted(source, &one, reading) else {
+            let Some(whole) = partly_formatted(&structure, &one) else {
                 continue;
             };
             one.range = whole;
@@ -134,20 +130,22 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
 /// A name or an address with only some of its words in italics or bold,
 /// "*Maya* Hart", with the marks that belong to it. What reads as two values
 /// over a bold label stays out: numbers, dates and codes.
-fn partly_formatted<'r>(
-    source: &str,
-    one: &Detection,
-    reading: impl FnOnce() -> &'r Reading<'r>,
-) -> Option<Range<usize>> {
+fn partly_formatted(structure: &Structure<'_>, one: &Detection) -> Option<Range<usize>> {
     let named = matches!(
         one.category,
         Category::Person | Category::Organization | Category::Address
     );
+    let source = structure.source();
     if !named || !source[one.range.clone()].contains(['*', '_']) {
         return None;
     }
-    let whole = reading().replaceable(source, &one.range)?;
+    let whole = structure.around(one.range.clone());
+    let added = [whole.start..one.range.start, one.range.end..whole.end];
+    let marks = |c| c == '*' || c == '_';
     let words = &source[whole.clone()];
-    (words.len() <= 1024 && !words.contains(['[', ']', '`', '|', '<', '>', '\n', '\r']))
-        .then_some(whole)
+    (added.into_iter().all(|at| source[at].chars().all(marks))
+        && words.len() <= 1024
+        && !words.contains(['[', ']', '`', '|', '<', '>', '\n', '\r'])
+        && syntax::whole_formatting(structure, whole.clone()))
+    .then_some(whole)
 }

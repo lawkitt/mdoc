@@ -724,7 +724,20 @@ fn a_document_that_does_not_open_goes_with_its_project_and_cannot_be_moved() {
         "{moved:?}"
     );
     assert!(vault.project(&ids.lease).is_ok());
-    assert!((vault.discard_project(&ids.lease, ProjectDocuments::Delete, None)).unwrap());
+    let known: Vec<String> = (vault.documents_in(Some(&ids.lease)).into_iter())
+        .map(|document| document.id)
+        .collect();
+    let replies = vault.replies_of_project(&ids.lease);
+    let delete = |asked: &[String]| {
+        let asked = Some((asked, &replies[..]));
+        vault.discard_project(&ids.lease, ProjectDocuments::Delete, asked)
+    };
+    // Not one that the user wasn't asked about.
+    assert!(!delete(&known).unwrap());
+    assert!(folder.root.join(&file).exists());
+    let lost = vault.unopened_in(&ids.lease).into_iter();
+    let all: Vec<String> = lost.map(|one| one.id).chain(known).collect();
+    assert!(delete(&all).unwrap());
     assert!(!folder.root.join(file).exists());
 }
 

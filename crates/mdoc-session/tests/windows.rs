@@ -1,15 +1,16 @@
 //! Two windows, each over a Vault handle of its own, on the same letters and
 //! answers, with random steps that seldom wait for each other: neither loses
-//! what the user typed, shows another text than its document has, or does
-//! something else than the user saw. `MDOC_WALK_COUNT` sequences (60) from
+//! what the user typed, shows another text than its document has, does
+//! something else than the user saw, or lets out a name that nobody decided. `MDOC_WALK_COUNT` sequences (60) from
 //! `MDOC_WALK_SEED` (0); a broken one is printed as its steps.
 #[allow(dead_code)]
 mod common;
 
 use common::{Editor, Folder};
+use mdoc_history::{Copied, EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{Number, Way},
+    rules::{Number, Refused, State, Way},
 };
 use mdoc_session::open::{
     Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, Spot, Undone, Who,
@@ -21,7 +22,7 @@ use mdoc_vault::{
     VaultError,
 };
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     ops::Range,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -66,6 +67,10 @@ struct Letter {
     id: String,
     open: OpenDocument,
     editor: Editor,
+    /// What the user wrote, with no alias in it, now and at each state that
+    /// the editor left.
+    wrote: String,
+    then: HashMap<u64, String>,
     /// A save that ended, and nobody told the document yet.
     late: Option<Acted<()>>,
     /// What the user saw when they last did something.
@@ -88,6 +93,17 @@ struct Window {
     looked: Looked,
 }
 
+/// The text of `state` up to `to`, in the words that stand in it.
+fn words(state: &State, to: usize) -> String {
+    let (mut words, mut last) = (String::new(), 0);
+    for place in state.places.iter().filter(|place| place.range.end <= to) {
+        words += &state.text[last..place.range.start];
+        words += (place.words.as_deref()).unwrap_or(&state.text[place.range.clone()]);
+        last = place.range.end;
+    }
+    words + &state.text[last..to]
+}
+
 fn conflict(why: &Why) -> bool {
     matches!(why, Why::Vault(VaultError::Changed | VaultError::Moved))
 }
@@ -98,10 +114,50 @@ impl Letter {
         let editor = Editor::of(&open);
         Self {
             id: id.into(),
+            wrote: words(open.state(), open.text().len()),
+            then: HashMap::new(),
             open,
             editor,
             late: None,
             seen: None,
+        }
+    }
+
+    /// Before the editor may leave the state it is in.
+    fn leave(&mut self) {
+        self.then.insert(self.editor.at, self.wrote.clone());
+    }
+
+    fn typed(&mut self, range: Range<usize>, new: &str) {
+        self.leave();
+        // An alias that is typed into goes whole.
+        let whole = self.whole(range.clone());
+        if self.open.text()[whole.clone()] != *new {
+            let at = |at| words(self.open.state(), at).len();
+            let there = at(whole.start)..at(whole.end);
+            self.wrote.replace_range(there, new);
+        }
+        self.editor.typed(&mut self.open, range, new);
+    }
+
+    fn travel(&mut self, undo: bool) {
+        self.leave();
+        let to = match undo {
+            true => self.editor.undo.last(),
+            false => self.editor.redo.last(),
+        };
+        if let Some((at, _)) = to {
+            self.wrote.clone_from(&self.then[at]);
+        }
+        self.editor.travel(&mut self.open, undo);
+    }
+
+    /// The window shows the document as others left it.
+    fn read(&mut self, followed: &Followed) {
+        self.editor.took(&mut self.open, followed);
+        if followed.afresh {
+            self.wrote = words(self.open.state(), self.open.text().len());
+            self.then.clear();
         }
     }
 
@@ -110,15 +166,20 @@ impl Letter {
     fn took<T>(&mut self, done: Result<Done<T>, Undone>) -> Result<T, String> {
         match done {
             Ok(done) => {
+                self.leave();
                 self.editor.act(&mut self.open, &done.edits, done.step);
                 Ok(done.answer)
             }
             Err(Undone { why, followed }) => {
                 let was = self.seen.take();
-                self.editor.took(&mut self.open, &followed);
+                self.read(&followed);
                 self.open.asks();
                 let same = !followed.afresh && was == Some(self.open.mentions());
                 match (&why, same) {
+                    // It is another document now, with a scan of its own.
+                    (Why::Refused(Refused::NeedsScan), _) if followed.afresh => {
+                        Err("read anew".into())
+                    }
                     (Why::Elsewhere, true) => Err(SPURIOUS.into()),
                     _ => Err(format!("{why:?}")),
                 }
@@ -131,7 +192,7 @@ impl Letter {
             Ok(followed) => (followed, Ok(())),
             Err(undone) => (undone.followed, Err(undone.why)),
         };
-        self.editor.took(&mut self.open, &followed);
+        self.read(&followed);
         did
     }
 
@@ -196,6 +257,36 @@ impl Window {
         }
     }
 
+    /// The names and numbers that stand in a letter and that nobody left as
+    /// they are: all that a scan finds, or that are replaced elsewhere in it.
+    /// Part of a longer word is none.
+    fn names_in(&self, letter: usize) -> Vec<(Range<usize>, String)> {
+        let state = self.letters[letter].open.state();
+        let mut names = vec![PHONE.to_owned()];
+        if self.looked == Looked::Through {
+            names.extend(PEOPLE.map(str::to_owned));
+        }
+        names.extend(state.places.iter().filter_map(|place| place.words.clone()));
+        let found = names.iter().flat_map(|name| {
+            let there = state.text.match_indices(name.as_str());
+            there.map(|(at, _)| (at..at + name.len(), name.clone()))
+        });
+        let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        let found = found.filter(|(at, _)| {
+            !word(state.text[..at.start].chars().next_back())
+                && !word(state.text[at.end..].chars().next())
+        });
+        let found: Vec<_> = found.collect();
+        let within = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+        let longer = |at: &Range<usize>| {
+            let mut found = found.iter();
+            found.any(|(other, _)| other.len() > at.len() && within(other, at))
+        };
+        let left = |at: &Range<usize>| state.left.iter().any(|left| within(&left.range, at));
+        let alone = found.iter().filter(|(at, _)| !longer(at) && !left(at));
+        alone.cloned().collect()
+    }
+
     fn check(&mut self, letter: usize) {
         self.scan(letter);
         if self.looked == Looked::ForPatterns {
@@ -246,6 +337,8 @@ struct World {
     windows: Vec<Window>,
     projects: Vec<String>,
     steps: Vec<String>,
+    /// What the user said to be no name, and in which letter.
+    no_name: HashSet<(usize, String)>,
     _folder: Folder,
 }
 
@@ -301,6 +394,7 @@ impl World {
             windows,
             projects,
             steps,
+            no_name: HashSet::new(),
             _folder: folder,
         }
     }
@@ -308,7 +402,7 @@ impl World {
     /// One step of the user in one window.
     fn step(&mut self, dice: &mut Dice) -> Result<(), String> {
         let (at, one) = (dice.below(2), dice.below(2));
-        let verb = dice.below(24);
+        let verb = dice.below(27);
         self.steps.push(format!("{at}{one}:{verb}"));
         let other = &self.windows[1 - at].vault;
         let known = match verb {
@@ -381,6 +475,9 @@ impl World {
                     let (choice, no) = (choice(mention.at, dice), dice.below(2) == 0);
                     say(format!("{name}: leave {:?} {choice:?}", mention.words));
                     let done = letter.open.leave(Some(vault), choice, no);
+                    if let Some(words) = mention.words.clone().filter(|_| no && done.is_ok()) {
+                        self.no_name.insert((one, words));
+                    }
                     unless_spurious(letter.took(done))?;
                 }
             }
@@ -411,7 +508,7 @@ impl World {
             }
             7 | 8 => {
                 say(format!("{name}: {}", ["undo", "redo"][verb - 7]));
-                letter.editor.travel(&mut letter.open, verb == 7);
+                letter.travel(verb == 7);
             }
             9..=11 => {
                 let text = letter.editor.text.clone();
@@ -428,14 +525,15 @@ impl World {
                     }
                 };
                 say(format!("{name}: type {range:?} {new:?}"));
-                letter.editor.typed(&mut letter.open, range, &new);
+                letter.typed(range, &new);
             }
-            // A phone number cut, and put back where it was.
+            // Cut, and put back where it was.
             12 => {
-                if let Some(at) = letter.editor.text.find(PHONE) {
-                    say(format!("{name}: cut and paste"));
-                    (letter.editor).typed(&mut letter.open, at..at + PHONE.len(), "");
-                    letter.editor.typed(&mut letter.open, at..at, PHONE);
+                let words = [dice.name(), PHONE][dice.below(2)];
+                if let Some(at) = letter.editor.text.find(words) {
+                    say(format!("{name}: cut and paste {words:?}"));
+                    letter.typed(at..at + words.len(), "");
+                    letter.typed(at..at, words);
                 }
             }
             13 => {
@@ -469,7 +567,7 @@ impl World {
                     let current = letter.follow(vault).is_ok();
                     let was = format!("{:?}", letter.open.names());
                     let followed = letter.open.saved(acted);
-                    letter.editor.took(&mut letter.open, &followed);
+                    letter.read(&followed);
                     if current && format!("{:?}", letter.open.names()) != was {
                         return Err("a save that was late brings older names back".into());
                     }
@@ -513,25 +611,26 @@ impl World {
                     copy => return Err(format!("{:?} is copied as {copy:?}", &text[there])),
                 }
             }
-            21 => {
-                say(format!("{name}: copy for AI"));
+            21 | 22 => {
                 window.check(one);
-                let Window { vault, letters, .. } = window;
-                let letter = &mut letters[one];
-                match letter.let_out(vault, &Way::CopyForAi, None) {
-                    Ok(text) if text != letter.editor.text => {
+                let letter = &mut window.letters[one];
+                let shown = letter.editor.text.clone();
+                let part = (verb == 22).then(|| some_range(dice, &shown));
+                say(format!("{name}: copy {part:?} for AI"));
+                let there = letter.whole(part.clone().unwrap_or(0..shown.len()));
+                match letter.let_out(&window.vault, &Way::CopyForAi, part) {
+                    Ok(text) if text != shown[there.clone()] => {
                         return Err(format!("{text:?} left"));
                     }
                     Ok(text) => {
-                        let state = letter.open.state();
-                        let kept = |at: usize| {
-                            let mut left = state.left.iter();
-                            left.any(|left| left.range.start <= at && at < left.range.end)
-                        };
-                        // Its "+" is no word, which left words are.
-                        if (text.match_indices(PHONE)).any(|(at, _)| !kept(at + 1)) {
-                            return Err(format!("{PHONE} left in {text:?}"));
+                        for (at, words) in window.names_in(one) {
+                            let told = self.no_name.contains(&(one, words.clone()));
+                            if there.start < at.end && at.start < there.end && !told {
+                                return Err(format!("{words:?} left in {text:?}"));
+                            }
                         }
+                        let Window { vault, letters, .. } = window;
+                        let letter = &letters[one];
                         let from = SharedFrom::Document(letter.id.clone());
                         let answer = vault.receive_reply(&from, "R".into(), None, &text);
                         let (reply, _) = answer.map_err(|e| format!("{e:?}"))?;
@@ -545,6 +644,25 @@ impl World {
                     Err(why) if why.contains("NeedsScan") => return Err(why),
                     why => unless_spurious(why)?,
                 }
+            }
+            // In the list of names.
+            23 | 24 => {
+                let names: Vec<_> = (letter.open.names().iter())
+                    .filter(|(_, name)| verb == 23 || name.into.is_some())
+                    .map(|(number, _)| number)
+                    .collect();
+                let (one, to) = (dice.of(&names).copied(), dice.of(&names).copied());
+                let (what, new) = (dice.below(3), dice.name());
+                say(format!(
+                    "{name}: names {verb} {what} {one:?} {to:?} {new:?}"
+                ));
+                let done = letter.open.act_on_names(vault, |project| match (one, to) {
+                    (Some(one), _) if verb == 24 => project.separate(one),
+                    (Some(one), Some(to)) if what == 0 => project.combine(one, to),
+                    (Some(one), _) if what == 1 => project.rename(one, "GUEST"),
+                    _ => project.add_name(Category::Person, new).map(drop),
+                });
+                unless_spurious(letter.took(done))?;
             }
             _ => {
                 let at = dice.below(answers.len());
@@ -580,6 +698,10 @@ impl World {
                 let (editor, open) = (&letter.editor.text, letter.open.text());
                 if editor != open {
                     return Err(format!("{at}{one} shows {editor:?}, and has {open:?}"));
+                }
+                let has = words(letter.open.state(), open.len());
+                if letter.wrote != has {
+                    return Err(format!("{at}{one} has {has:?}, not {:?}", letter.wrote));
                 }
             }
         }
@@ -710,6 +832,108 @@ fn a_mention_given_to_a_combined_person_has_the_name_it_was_given() {
     assert_eq!(number(letter, "Boris Lane"), number(letter, "Maya Hart"));
 }
 
+/// By a scan, or by the user, who looks through it where no scan can.
+#[test]
+fn what_was_cut_and_put_back_is_asked_about_after_an_undo() {
+    for (looked, asked) in [
+        (Looked::Through, &["Maya Hart", PHONE][..]),
+        (Looked::ForPatterns, &[PHONE]),
+    ] {
+        let folder = Folder::new();
+        let there = format!("Call Maya Hart on {PHONE}.");
+        let text = format!("Rent is due.\n\n{there}");
+        let (mut window, id) = letter(&folder, &text);
+        window.looked = looked;
+        opened(&mut window, &id);
+        let letter = &mut window.letters[0];
+        let at = text.find(&there).expect("the paragraph");
+        for (range, new) in [(at..text.len(), ""), (at..at, &*there), (0..0, "7 ")] {
+            letter.typed(range, new);
+        }
+        letter.travel(true);
+        assert_eq!(letter.editor.text, text);
+        match looked {
+            Looked::Through => window.scan(0),
+            Looked::ForPatterns => letter.open.user_checked(),
+        }
+        let open = &mut window.letters[0].open;
+        assert!(!open.needs_scan());
+        open.asks();
+        let mentions = open.mentions().into_iter().filter_map(|one| one.words);
+        assert_eq!(mentions.collect::<Vec<_>>(), asked);
+    }
+}
+
+/// The user copies a pasted alias by hand, and the paste is never stored.
+#[test]
+fn an_answer_to_an_unsaved_copy_reads_who_stood_there() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee paid.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let done = letter.open.replace_all(Some(vault), None);
+    letter.took(done).expect("a name");
+    let (text, at) = ("PERSON_1 paid.PERSON_1", 14);
+    let pasted = HistoryChange {
+        before: letter.editor.at,
+        after: letter.editor.at + 1,
+        edits: vec![SourceEdit {
+            range: at..at,
+            new_len: text.len() - at,
+        }],
+        copies: vec![Copied { from: 0..8, to: at }],
+    };
+    let pasted = EditorTransaction {
+        revision: 0,
+        changes: vec![pasted],
+        retained: Vec::new(),
+    };
+    letter.open.typed(&pasted, text).expect("a paste");
+    let copy = (letter.open).let_out(vault, &Way::ByHand, Some(at..text.len()));
+    assert_eq!(copy.expect("a copy").answer, "PERSON_1");
+    window.letters = vec![Letter::of(&window.vault, &id)];
+    let letter = &mut window.letters[0];
+    let end = letter.editor.text.len();
+    letter.typed(end..end, " Maya Hart left.");
+    window.scan(0);
+    let Window { vault, letters, .. } = &mut window;
+    let done = letters[0].open.replace_all(Some(vault), None);
+    letters[0].took(done).expect("another name");
+    let from = SharedFrom::Document(id);
+    let answer = vault.receive_reply(&from, "R".into(), None, "PERSON_1 agrees.");
+    let (reply, _) = answer.expect("an answer");
+    let mut open = OpenReply::open(vault, &reply.id).expect("an answer");
+    assert_eq!(open.shown(), "Ann Lee agrees.");
+}
+
+/// A backup brought back an older file of the names.
+#[test]
+fn a_name_lost_to_damage_stops_no_action() {
+    let folder = Folder::new();
+    let text = "Ann Lee met Maya Hart. Boris Lane paid. Daniel Hart left.";
+    let (mut window, id) = letter(&folder, text);
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let file = folder.0.join("names").join(format!("{id}.enc"));
+    let mut older = Vec::new();
+    for words in ["Ann Lee", "Maya Hart", "Boris Lane", "Daniel Hart"] {
+        letter.open.asks();
+        let done = letter.open.replace(Some(vault), choice(letter, words));
+        letter.took(done).expect(words);
+        match words {
+            "Ann Lee" => older = std::fs::read(&file).expect("the names"),
+            "Maya Hart" => std::fs::write(&file, &older).expect("the names"),
+            _ => {}
+        }
+    }
+    for _ in 0..2 {
+        letter.travel(true);
+    }
+    assert!(letter.editor.text.contains("Boris Lane paid. Daniel Hart"));
+}
+
 #[test]
 fn a_name_that_was_kept_can_be_replaced() {
     let folder = Folder::new();
@@ -736,14 +960,14 @@ fn a_redo_of_somebody_forgotten_elsewhere_brings_no_words_back() {
     let letter = &mut letters[0];
     let done = letter.open.replace_all(Some(vault), None);
     letter.took(done).expect("a name");
-    letter.editor.travel(&mut letter.open, true);
+    letter.travel(true);
     letter.save(vault).expect("a save");
     let other = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
     let owner = Owner::Document(id.clone());
     let numbers = other.known(&owner).expect("the names");
     let number = numbers.names().iter().next().expect("Ann Lee").0;
     other.forget(&owner, number).expect("a Forget");
-    letter.editor.travel(&mut letter.open, false);
+    letter.travel(false);
     assert_eq!(letter.editor.text, "PERSON_1 paid.");
     letter.follow(vault).expect("nothing is lost");
     letter.save(vault).expect("a save");
@@ -783,10 +1007,66 @@ fn a_write_that_fails_after_it_was_committed_locks_nothing() {
     letter.took(done).expect("it is stored");
     mode(&docs, 0o700);
     let end = letter.editor.text.len();
-    letter
-        .editor
-        .typed(&mut letter.open, end..end, " Then left.");
+    letter.typed(end..end, " Then left.");
     letter.save(vault).expect("a save");
     let again = Letter::of(vault, &id);
     assert_eq!(again.editor.text, "PERSON_1 paid. Then left.");
+}
+
+/// Another program writes, a save in the background waits for it, and the
+/// window looks for what others did: its own save is none of that.
+#[test]
+fn a_window_that_follows_while_its_save_waits_reads_nothing_anew() {
+    use mdoc_vault::{Fault, FaultHook, ObjectKind, Stage, WriteStep};
+    use std::{sync::Arc, sync::Barrier, time::Duration};
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee paid.");
+    opened(&mut window, &id);
+    let (_, other) = letter(&folder, "Maya Hart left.");
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    for round in 0..8 {
+        let writes = Arc::new(Barrier::new(2));
+        let there = writes.clone();
+        let hook: FaultHook = Arc::new(move |step: &WriteStep<'_>| {
+            if step.kind == ObjectKind::Document && step.stage == Stage::BeforeRename {
+                there.wait();
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            Fault::Continue
+        });
+        let end = letter.editor.text.len();
+        letter.typed(end..end, " So.");
+        let save = letter.open.to_save().expect("something to save");
+        let acted = std::thread::scope(|scope| {
+            let (root, other) = (&folder.0, &other);
+            scope.spawn(move || {
+                let vault = Vault::open_with_hook(root, &[7; 32], hook).expect("a Vault");
+                let mut other = Letter::of(&vault, other);
+                other.typed(0..0, "Then ");
+                other.save(&vault).expect("a save");
+            });
+            writes.wait();
+            // Either may come first.
+            let wait =
+                |first: bool| std::thread::sleep(Duration::from_millis(20 * u64::from(!first)));
+            let vault = &*vault;
+            let saving = scope.spawn(move || {
+                wait(round % 2 == 0);
+                save.write(vault).expect("a save")
+            });
+            wait(round % 2 == 1);
+            let followed = letter.open.follow(vault).expect("nothing is lost");
+            assert!(!followed.afresh, "round {round}");
+            letter.read(&followed);
+            saving.join().expect("a save")
+        });
+        let followed = letter.open.saved(acted.expect("it wrote"));
+        assert!(!followed.afresh, "round {round}");
+        letter.read(&followed);
+    }
+    letter.save(vault).expect("a save");
+    let stored = Letter::of(vault, &id);
+    assert_eq!(stored.editor.text, letter.editor.text);
+    assert!(stored.editor.text.ends_with(&" So.".repeat(8)));
 }
