@@ -4,7 +4,7 @@ use super::{
     Copy, DocumentId, Number, Project, Reply,
     open::overlap,
     out::loose,
-    records::{ReplyState, Sent, Summary},
+    records::{ReplyState, Sent, Source, Summary},
     words::Words,
 };
 use crate::reading;
@@ -224,19 +224,26 @@ impl Project<'_> {
             .into_iter()
             .collect();
         let all: Vec<&Summary> = self.documents.iter().collect();
-        fn places<'s>(of: &[&'s Summary], one: Number) -> Vec<&'s str> {
+        fn words<'s>(of: &[&'s Summary], one: Number, stand: bool) -> Vec<&'s str> {
             (of.iter().flat_map(|d| &d.places))
-                .filter(|used| used.number == one)
+                .filter(|used| used.number == one && stand != used.ids.is_empty())
                 .filter_map(|used| used.words.as_deref())
                 .collect()
         }
-        // The words this document has for one, or the fullest anywhere.
-        let said = |one: Number| best(&places(&here, one));
+        // The words this document has for one, or had, or the fullest anywhere.
+        let said = |one: Number| best(&words(&here, one, true));
+        let had = |one: Number| best(&words(&here, one, false));
         let known = |one: Number| {
-            let held = (self.names.get(one).into_iter()).flat_map(|name| &name.words);
-            let mut words: Vec<&str> = best_of(&places(&all, one)).into_iter().collect();
-            words.extend(held.map(|held| held.words.as_str()));
-            best(&words)
+            let name = self.names.get(one);
+            let held = |copies: bool| {
+                let held = name.into_iter().flat_map(|name| &name.words);
+                let held = held.filter(move |held| copies == (held.from == Source::Copies));
+                held.map(|held| held.words.as_str())
+            };
+            let mut known: Vec<&str> = best_of(&words(&all, one, true)).into_iter().collect();
+            known.extend(words(&all, one, false));
+            known.extend(held(false));
+            best(&known).or_else(|| best(&held(true).collect::<Vec<_>>()))
         };
         // The kept name, also under the number it had where it came from.
         let kept = known(root).map(|words| Words::of(&words));
@@ -250,13 +257,17 @@ impl Project<'_> {
         who.push(number);
         who.extend(group);
         (who.iter().find_map(|one| Some((*one, said(*one)?))))
+            .or_else(|| who.iter().find_map(|one| Some((*one, had(*one)?))))
             .or_else(|| who.iter().find_map(|one| Some((*one, known(*one)?))))
     }
 }
 
 /// The first of `words` with the most words in it.
 fn best_of<'w>(words: &[&'w str]) -> Option<&'w str> {
-    let len = |words: &str| Words::of(words).len();
+    let len = |words: &str| match Words::of(words) {
+        title if title.nobody() => 0,
+        words => words.len(),
+    };
     let most = words.iter().map(|words| len(words)).max()?;
     words.iter().copied().find(|words| len(words) == most)
 }

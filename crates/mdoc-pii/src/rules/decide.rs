@@ -2,98 +2,60 @@
 use super::{
     Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
     open::{Mark, Open, Span, What, kept, overlap, real},
-    records::{At, Find, Held, Left, Name, Place, PlaceId, State, Used},
+    records::{At, Find, Held, Left, Once, Place, PlaceId, Source, State, Used},
     whose::{Asked, Seen},
     words::{self, Text, Words},
 };
 use crate::Category;
-use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
-    ops::Range,
-};
+use std::{collections::HashMap, ops::Range};
 
-/// The words each name of a document has in it, and whether the user chose
-/// the person at all their places.
-pub(super) type Standing = BTreeMap<Number, Vec<Held>>;
-
-pub(super) fn standing(open: &Open) -> Standing {
-    let mut all = Standing::new();
-    for mark in &open.marks {
-        let Some(number) = mark.name() else { continue };
-        let words = &open.text[mark.range.clone()];
-        let held = all.entry(number).or_default();
-        match held.iter_mut().find(|held| held.words == words) {
-            Some(held) => held.by_hand &= mark.by_hand(),
-            None => held.push(Held {
-                words: words.to_owned(),
+impl Open {
+    /// Each name in it with its words: of its places, and those that were
+    /// there once.
+    pub fn held(&self) -> impl Iterator<Item = Once> {
+        let placed = self.marks.iter().filter_map(|mark| {
+            Some(Once {
+                number: mark.name()?,
+                words: self.text[mark.range.clone()].to_owned(),
                 by_hand: mark.by_hand(),
-                added: false,
-            }),
-        }
+            })
+        });
+        placed.chain(self.once.iter().cloned())
     }
-    all
-}
 
-/// `held` without what is found where the others are known.
-pub(super) fn fullest(held: Vec<Held>) -> Vec<Held> {
-    let mut kept: Vec<(Held, Words)> = Vec::new();
-    for held in held {
-        let words = Words::of(&held.words);
-        if !kept.iter().any(|(_, known)| known.stands_for(&words)) {
-            kept.retain(|(_, known)| !words.stands_for(known));
-            kept.push((held, words));
-        }
-    }
-    kept.into_iter().map(|(held, _)| held).collect()
-}
-
-/// Whose words the user rejects again by doing this step again: those of a
-/// place that is corrected or Not a name in `to`.
-fn rejected(from: &Open, to: &Open) -> BTreeSet<Number> {
-    if from.text != to.text {
-        return BTreeSet::new();
-    }
-    let no = |mark: &&Mark| mark.corrected() || mark.what == What::Left(Left::NotAName);
-    let new = |mark: &&Mark| !from.marks.contains(mark);
-    let was = |mark: &Mark| {
-        let same = |was: &&Mark| match mark.id() {
-            Some(id) => was.id() == Some(id),
-            None => was.over(&mark.range),
+    /// What stood at the places of `was` and does so no more stays known, but
+    /// for `rejected`: names, and the words that the user says are not theirs.
+    fn keep(&mut self, was: &Self, rejected: &[(Number, String)], names: &Names) {
+        let no = |number: Number, words: &str| {
+            let mut rejected = rejected.iter();
+            rejected.any(|(n, w)| w == words && names.root(*n) == names.root(number))
         };
-        from.marks
-            .iter()
-            .filter(same)
-            .filter_map(Mark::name)
-            .collect::<Vec<_>>()
-    };
-    to.marks
-        .iter()
-        .filter(no)
-        .filter(new)
-        .flat_map(was)
-        .collect()
-}
-
-impl Name {
-    /// It holds `words` too. Those taken back stay so.
-    pub(super) fn know(&mut self, words: Vec<Held>) {
-        if std::mem::take(&mut self.taken_back) {
-            self.words.clear();
+        self.once.retain(|once| !no(once.number, &once.words));
+        let now: HashMap<PlaceId, &str> = (self.marks.iter())
+            .filter_map(|mark| Some((mark.id()?, &self.text[mark.range.clone()])))
+            .collect();
+        let mut gone: Vec<Once> = Vec::new();
+        for mark in &was.marks {
+            let (Some(number), Some(id)) = (mark.name(), mark.id()) else {
+                continue;
+            };
+            let words = &was.text[mark.range.clone()];
+            if now.get(&id) != Some(&words) && !no(number, words) {
+                gone.push(Once {
+                    number,
+                    words: words.to_owned(),
+                    by_hand: mark.by_hand(),
+                });
+            }
         }
-        self.words.extend(words);
-        self.words = fullest(std::mem::take(&mut self.words));
+        for one in gone {
+            let same = |o: &&mut Once| o.number == one.number && o.words == one.words;
+            match self.once.iter_mut().find(same) {
+                Some(once) => once.by_hand &= one.by_hand,
+                None => self.once.push(one),
+            }
+        }
     }
-}
-
-/// What becomes of words that a commit leaves standing nowhere.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Lost {
-    /// The name keeps them.
-    Kept,
-    /// Undo took them back.
-    Undone,
-    /// The user said that they are no name's, or not its words.
-    Rejected,
 }
 
 impl Project<'_> {
@@ -101,77 +63,43 @@ impl Project<'_> {
         Seen::of(self.names, self.documents, id, open)
     }
 
-    /// One commit in a document: at its end each name keeps the words that
-    /// stand nowhere any more; those taken back, only where a copy with them
-    /// is out, for its answers.
+    /// One commit in a document. `change` returns the names and the words that
+    /// the user says are not theirs.
     fn commit(
         &mut self,
         d: &mut Document,
-        lost: Lost,
-        change: impl FnOnce(&mut Self, &mut Document, &mut Open) -> Result<(), Refused>,
+        change: impl FnOnce(
+            &mut Self,
+            &mut Document,
+            &mut Open,
+        ) -> Result<Vec<(Number, String)>, Refused>,
     ) -> Result<(), Refused> {
-        let mut open = Open::of(&d.state);
-        let before = standing(&open);
-        change(self, d, &mut open)?;
-        self.settle(&d.id, before, Some(&open), lost);
+        let was = Open::of(&d.state);
+        let mut open = was.clone();
+        let rejected = change(self, d, &mut open)?;
+        open.keep(&was, &rejected, self.names);
+        self.answers_keep(&was, &open);
         d.state = open.state(self.names);
         Ok(())
     }
 
-    /// `after`: the document `id` now; none when it left this Project.
-    pub(super) fn settle(&mut self, id: &str, before: Standing, after: Option<&Open>, lost: Lost) {
-        let taken_back = lost != Lost::Kept;
-        let now = after.map(standing).unwrap_or_default();
-        let there = || {
-            (self.documents.iter().filter(|other| other.document != id))
-                .flat_map(|other| &other.places)
-                .filter_map(|used| Some((used.number, used.words.as_ref()?)))
-        };
-        let gone: Vec<(Number, Vec<Held>)> = (before.into_iter())
-            .filter(|(number, held)| {
-                let here = now.get(number);
-                !held
-                    .iter()
-                    .all(|h| here.is_some_and(|now| now.iter().any(|n| n.words == h.words)))
-            })
-            .collect();
-        if gone.is_empty() {
-            return;
-        }
-        let here = (now.iter()).flat_map(|(n, held)| held.iter().map(|held| (*n, &held.words)));
-        let stand: Vec<(Number, Words)> = (here.chain(there()))
-            .map(|(n, words)| (n, Words::of(words)))
-            .collect();
-        for (number, mut held) in gone {
-            if lost == Lost::Rejected
-                && let Some(name) = self.names.0.get_mut(&number)
-                && !name.taken_back
+    /// Words that the user took back between `was` and `now` stay with their
+    /// name for the answers, if a copy with it is out.
+    fn answers_keep(&mut self, was: &Open, now: &Open) {
+        let now: Vec<Once> = now.held().collect();
+        let here =
+            |one: &Once| (now.iter()).any(|n| n.number == one.number && n.words == one.words);
+        for one in was.held().filter(|one| !here(one)) {
+            let mut sent = self.copies.iter().flat_map(|copy| &copy.aliases);
+            if sent.any(|sent| sent.stood.iter().any(|(n, _)| *n == one.number))
+                && let Some(name) = self.names.0.get_mut(&one.number)
             {
-                // Also where they were typed over once.
-                let here = now.get(&number).into_iter().flatten();
-                let here: Vec<&str> = here.map(|held| held.words.as_str()).collect();
-                let gone = |w: &str| held.iter().any(|h| h.words == w) && !here.contains(&w);
-                name.words.retain(|h| h.added || !gone(&h.words));
+                name.hold(Held {
+                    words: one.words,
+                    by_hand: one.by_hand,
+                    from: Source::Copies,
+                });
             }
-            let stands = stand.iter().any(|(n, _)| *n == number);
-            held.retain(|held| {
-                let words = Words::of(&held.words);
-                // Somebody else may go, and their words with them.
-                let mut own = stand.iter().filter(|(n, _)| *n == number);
-                !stands || !taken_back && !own.any(|(_, w)| w.stands_for(&words))
-            });
-            let sent = || {
-                (self.copies.iter().flat_map(|copy| &copy.aliases))
-                    .any(|sent| sent.stood.iter().any(|(n, _)| *n == number))
-            };
-            let Some(name) = self.names.0.get_mut(&number) else {
-                continue;
-            };
-            if held.is_empty() || taken_back && (!name.words.is_empty() || !sent()) {
-                continue;
-            }
-            name.know(held);
-            name.taken_back = taken_back;
         }
     }
 
@@ -240,7 +168,7 @@ impl Project<'_> {
     /// The user accepts `proposals`, which [`Self::proposals`] gave for `d`
     /// as it is. One that no alias can replace stays.
     pub fn accept(&mut self, d: &mut Document, proposals: &[Proposal]) -> Result<(), Refused> {
-        self.commit(d, Lost::Kept, |project, d, open| {
+        self.commit(d, |project, d, open| {
             let mut made: HashMap<&str, Number> = HashMap::new();
             let places: Vec<Range<usize>> = (proposals.iter())
                 .map(|p| real(&d.state, p.range.start.into())..real(&d.state, p.range.end.into()))
@@ -265,7 +193,7 @@ impl Project<'_> {
                 put(d, open, project.names, range, number, by_hand);
             }
             decided(open);
-            Ok(())
+            Ok(Vec::new())
         })
     }
 
@@ -278,12 +206,12 @@ impl Project<'_> {
         number: Number,
     ) -> Result<(), Refused> {
         self.names.get(number).ok_or(Refused::Missing)?;
-        self.commit(d, Lost::Kept, |project, d, open| {
+        self.commit(d, |project, d, open| {
             let range = d.state.whole(range);
             let range = real(&d.state, range.start.into())..real(&d.state, range.end.into());
             put(d, open, project.names, range, number, true);
             decided(open);
-            Ok(())
+            Ok(Vec::new())
         })
     }
 
@@ -295,11 +223,7 @@ impl Project<'_> {
         ranges: &[Range<usize>],
         how: Left,
     ) -> Result<(), Refused> {
-        let lost = match how {
-            Left::NotAName => Lost::Rejected,
-            Left::Keep(_) => Lost::Kept,
-        };
-        self.commit(d, lost, |_, d, open| {
+        self.commit(d, |_, d, open| {
             let ranges: Vec<Range<usize>> = (ranges
                 .iter()
                 .map(|range| d.state.whole(range.clone())))
@@ -308,8 +232,14 @@ impl Project<'_> {
             let mut cuts = open.cuts();
             cuts.extend(ranges.iter().flat_map(|at| [at.start, at.end]));
             let text = Text::of(&open.text, &cuts);
+            let mut rejected = Vec::new();
             for at in ranges {
-                open.marks.retain(|mark| mark.range != at);
+                let is_it = |mark: &mut Mark| mark.range == at;
+                let went: Vec<Mark> = open.marks.extract_if(.., is_it).collect();
+                if how == Left::NotAName {
+                    let words = |mark: Mark| Some((mark.name()?, open.text[mark.range].to_owned()));
+                    rejected.extend(went.into_iter().filter_map(words));
+                }
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
                 let runs = text.runs(&at, &over);
                 open.marks.extend(runs.into_iter().map(|range| Mark {
@@ -319,7 +249,7 @@ impl Project<'_> {
                 open.marks.sort_by_key(|mark| mark.range.start);
             }
             decided(open);
-            Ok(())
+            Ok(rejected)
         })
     }
 
@@ -333,25 +263,13 @@ impl Project<'_> {
         range: Range<At>,
     ) -> Result<(), Refused> {
         let is_it = |mark: &Mark| matches!(mark.what, What::Name { id: i, .. } if i == id);
-        let mut open = Open::of(&d.state);
+        let open = Open::of(&d.state);
         let range = real(&d.state, range.start)..real(&d.state, range.end);
         let mut range = words::whole(&open.text, range, &[]);
         if Words::of(&open.text[range.clone()]).is_empty() || !open.marks.iter().any(is_it) {
             return Err(Refused::Missing);
         }
-        let was = d.state.clone();
-        // The user says nothing of others beside it: they make room as for
-        // typed words.
-        self.commit(d, Lost::Kept, |project, _, now| {
-            let number = open.marks.iter().find(|m| is_it(m)).and_then(Mark::name);
-            let own: Vec<Mark> = open.marks.extract_if(.., |m| m.name() == number).collect();
-            meet(&mut open, project.names, &mut range);
-            open.marks.extend(own);
-            open.sort();
-            *now = open;
-            Ok(())
-        })?;
-        let done = self.commit(d, Lost::Rejected, |project, d, open| {
+        self.commit(d, |project, d, open| {
             let at = open.marks.iter().position(is_it).ok_or(Refused::Missing)?;
             let mark = open.marks.remove(at);
             let What::Name {
@@ -360,6 +278,7 @@ impl Project<'_> {
             else {
                 return Err(Refused::Missing);
             };
+            let was = vec![(number, open.text[mark.range.clone()].to_owned())];
             open.finds
                 .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
             meet(open, project.names, &mut range);
@@ -375,7 +294,7 @@ impl Project<'_> {
                 open.marks.push(new);
                 open.sort();
                 decided(open);
-                return Ok(());
+                return Ok(was);
             }
             let text = &open.text;
             let (again, kept): (Vec<_>, Vec<_>) = open.marks.drain(..).partition(|mark| {
@@ -389,12 +308,8 @@ impl Project<'_> {
             open.marks = kept;
             project.decide_again(d, open, number, std::iter::once(new).chain(again).collect())?;
             decided(open);
-            Ok(())
-        });
-        if done.is_err() {
-            d.state = was;
-        }
-        done
+            Ok(was)
+        })
     }
 
     /// Whose each of `places` is now, the corrected one first. It keeps the
@@ -474,7 +389,7 @@ impl Project<'_> {
         range: Range<usize>,
         new: &str,
     ) -> Result<(), Refused> {
-        self.commit(d, Lost::Kept, |_, d, open| {
+        self.commit(d, |_, d, open| {
             let (mut start, mut end) = (range.start, range.end);
             let cut = |p: &Range<usize>, start: usize, end: usize| match start < end {
                 true => p.start < end && start < p.end,
@@ -491,7 +406,7 @@ impl Project<'_> {
                 real(&d.state, start.into())..real(&d.state, end.into()),
                 new,
             );
-            Ok(())
+            Ok(Vec::new())
         })
     }
 
@@ -513,18 +428,8 @@ impl Project<'_> {
             return false;
         };
         to.push(d.state.clone());
-        let (now, then) = (Open::of(&d.state), Open::of(&state));
-        let mut before = standing(&now);
-        if undo {
-            self.settle(&d.id, before, Some(&then), Lost::Undone);
-        } else {
-            let no = rejected(&now, &then);
-            let again = before
-                .extract_if(.., |number, _| no.contains(number))
-                .collect();
-            self.settle(&d.id, before, Some(&then), Lost::Kept);
-            self.settle(&d.id, again, Some(&then), Lost::Rejected);
-        }
+        let then = Open::of(&state);
+        self.answers_keep(&Open::of(&d.state), &then);
         d.state = then.state(self.names);
         true
     }
@@ -574,6 +479,13 @@ impl Project<'_> {
                 }
             }
         }
+        places.extend(open.once.iter().map(|once| Used {
+            number: once.number,
+            words: Some(once.words.clone()),
+            by_hand: once.by_hand,
+            teaches: !once.by_hand,
+            ids: Vec::new(),
+        }));
         let mut finds: Vec<(String, Category)> = Vec::new();
         for find in &open.finds {
             let find = (open.text[find.range.clone()].to_owned(), find.category);
@@ -640,7 +552,7 @@ fn meet(open: &mut Open, names: &Names, range: &mut Range<usize>) -> Vec<PlaceId
     let (met, rest) = cut(open, range, |_| true);
     for mark in rest {
         match mark.name().and_then(|number| names.category(number)) {
-            Some(category) if !Words::of(&open.text[mark.range.clone()]).is_empty() => {
+            Some(category) if !Words::of(&open.text[mark.range.clone()]).nobody() => {
                 open.add_find(mark.range, category);
             }
             Some(_) => {}

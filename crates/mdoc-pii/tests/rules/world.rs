@@ -3,8 +3,8 @@
 use mdoc_pii::{
     Category,
     rules::{
-        At, Copy, Document, Find, Left, Names, Number, Numbers, Project, Proposal, Refused, Reply,
-        Way, Whose,
+        At, Copy, Document, Find, Left, Name, Names, Number, Numbers, Project, Proposal, Refused,
+        Reply, Way, Whose,
     },
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -522,14 +522,12 @@ impl World {
                     .map(|p| p.number),
             );
         }
-        hold.extend(
-            names
-                .iter()
-                .filter(|(n, name)| {
-                    names.remembers(*n) && name.words.iter().any(|h| h.words == words)
-                })
-                .map(|(n, _)| n),
-        );
+        for l in self.letters_of(&owner) {
+            let once = self.letters[&l].d.state.once.iter();
+            hold.extend(once.filter(|o| o.words == words).map(|o| o.number));
+        }
+        let known = |name: &Name| name.known().any(|h| h.words == words);
+        hold.extend(names.iter().filter(|(_, name)| known(name)).map(|(n, _)| n));
         let linked = hold
             .iter()
             .find(|n| names.get(**n).is_some_and(|name| name.into.is_some()));
@@ -871,6 +869,15 @@ impl World {
                     .ok_or(Stop::Missing(letter.into()))?;
                 held.d.undo.clear();
                 held.d.redo.clear();
+                Ok(())
+            }
+            "delete" => {
+                let d = self.letters[letter].d.clone();
+                self.on(letter, |project, _| {
+                    project.remove(&d);
+                    Ok(())
+                })?;
+                self.letters.remove(letter);
                 Ok(())
             }
             "move" => self.move_to(letter, one.parse().ok().filter(|p| *p > 0)),

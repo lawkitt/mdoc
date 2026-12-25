@@ -56,9 +56,12 @@ impl Project<'_> {
             .left
             .iter()
             .any(|left| matches!(left.how, Left::Keep(_)));
-        match kept && self.id.is_some() {
-            true => Err(Refused::Kept),
-            false => Ok(()),
+        if kept && self.id.is_some() {
+            return Err(Refused::Kept);
+        }
+        match self.label_says(d) {
+            Some(number) => Err(Refused::LabelSaysName(number)),
+            None => Ok(()),
         }
     }
 

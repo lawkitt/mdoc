@@ -2,7 +2,7 @@
 //! about them, in positions of those.
 use super::{
     Names,
-    records::{At, Find, Left, LeftAsIs, Number, Place, PlaceId, State},
+    records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State},
 };
 use crate::Category;
 use std::ops::Range;
@@ -13,6 +13,7 @@ pub(super) struct Open {
     /// In order, none over another.
     pub marks: Vec<Mark>,
     pub finds: Vec<Span>,
+    pub once: Vec<Once>,
     pub needs_scan: bool,
 }
 
@@ -85,6 +86,7 @@ impl Mark {
 impl Open {
     pub fn of(state: &State) -> Self {
         let mut open = Self {
+            once: state.once.clone(),
             needs_scan: state.needs_scan,
             ..Self::default()
         };
@@ -134,6 +136,7 @@ impl Open {
     /// As it is stored, with the aliases `names` have now.
     pub fn state(&self, names: &Names) -> State {
         let mut state = State {
+            once: self.once.clone(),
             needs_scan: self.needs_scan,
             ..State::default()
         };

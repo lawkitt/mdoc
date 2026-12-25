@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-65 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+79 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -602,3 +602,36 @@ A: doc Римский-Корсаков пришёл. / A: scan Римский-К
 A: doc Then BOB HART sat. / A: add Mr Bob Hart / A: all / A: type and 1*Hart / A: refused
 ## a text is looked through as it leaves
 A: doc Ann Lee has AB 123456 C. / A: scan Ann Lee|AB 123456 C=org / A: all / B: doc e](Ann Lee`ab123456-c / B: all / B: refused
+## a label that says a name known since holds the text back, until there is another
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: rename Ann Lee|BOB / A: = BOB_1 sat. / B: doc Bob sat. / B: scan Bob / A: refused / A: hand / B: all / A: refused / A: rename Ann Lee|TENANT / A: = TENANT_1 sat.
+## also one word of it, in the same text, but no category's own label
+A: doc Ann Lee paid GB29. / A: scan Ann Lee|GB29=org / A: all / A: rename Ann Lee|BOB / A: type Bob Hart sat. / A: scan Bob Hart / A: all / A: refused / A: hand / A: rename Ann Lee|TENANT / B: doc Org Person Ltd sat. / B: scan Org Person Ltd=org / B: all / A: = TENANT_1 paid ORG_2. PERSON_3 sat.
+## a name of title words only is asked about, and found where it stands so
+A: doc MS paid Bob. / A: scan MS=org / A: asks MS / A: all / A: = ORG_1 paid Bob. / B: doc Then MS sat with Ms Lee. / B: asks MS
+## words typed over count whose a longer name is
+B: doc Ann Maria Lee signed. Ann Lee sat. / B: scan Ann Maria Lee|Ann Lee / B: all / A: doc We met Ann Lee Bob Hart there. / A: scan Ann Lee / A: all / B: over Ann Maria Lee|She / B: over Ann Lee|x / A: fix Ann Lee|Lee Bob Hart / A: all / C: doc Then Ann Maria Lee sat. / C: all / C: = Then PERSON_1 sat. / A: = We met PERSON_3 PERSON_2 there.
+## Undo of Not a name brings back what another letter typed over
+B: doc Ann Lee sat. / B: scan Ann Lee / B: all / B: over Ann Lee|She / A: doc We met Ann Lee there. / A: all / A: not Ann Lee / A: undo / A: undo / A: refused / C: doc I saw Ann Lee. / C: refused
+B@2: doc Ann Lee sat. / B: scan Ann Lee / B: all / B: over Ann Lee|She / A@2: doc We met Ann Lee there. / A: all / A: fix Ann Lee|met Ann Lee / A: undo / A: undo / A: refused / C@2: doc I saw Ann Lee. / C: refused
+## Add name is written down, also when the words stand already
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: add Ann Lee / A: not Ann Lee / C: doc I saw Ann Lee. / C: refused
+## a label has no accents, and may be a name run together
+A: doc Bob sat. / A: scan Bob / A: all / A: add Zoë Müller / A: no rename Bob|Zoe Muller / A: no rename Bob|ZOEMULLER / A: add Jörg Weiß / A: no rename Bob|WEISS / A: rename Bob|TENANT / A: = TENANT_1 sat.
+A@0: doc Eve sat. / A: scan Eve / A: all / A: rename Eve|BOBHART / A: = BOBHART_4 sat. / B@2: doc Bob Hart sat. / B: scan Bob Hart / B: all / A: move 2 / A: refused
+## ё and е are one letter
+A: doc Пётр Семёнов сидел. / A: scan Пётр Семёнов / A: all / B: doc Тут Семенов был. / B: refused / B: doc Петр Семенов сидел. / B: all / B: = PERSON_1 сидел.
+## a moved letter leaves its words, also where another has them
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B: doc Then Ann Lee ran. / B: all / A: over Ann Lee|She / A: move 2 / C@2: doc I saw Ann Lee. / C: refused / C@1: doc I saw Ann Lee. / C: refused
+## words typed over stay known, until Undo brings the name back
+A: doc Ann Lee sat. / A: scan Ann Lee / A: replace Ann Lee / A: over Ann Lee|She / B: doc I saw Ann Lee. / B: refused / A: undo / A: undo / A: not Ann Lee / B: = I saw Ann Lee.
+## a deleted letter leaves its words, until Forget
+A: doc Ann Lee met Bob Hart. / A: scan Ann Lee|Bob Hart / A: all / A: over Bob Hart|him / B: doc Then / A: delete / C: doc I saw Ann Lee. / C: refused / C: doc I saw Bob Hart. / C: refused / C: doc So / B: forget 1 / B: forget 2 / B: nowhere Ann Lee / B: nowhere Bob Hart / D: doc Ann Lee met Bob Hart. / D: = Ann Lee met Bob Hart.
+## Forget takes the words that only an Undo or Redo has
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: over Ann Lee|She / A: over She|He / A: forget 1 / A: nowhere Ann Lee
+A@2: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: over Ann Lee|She / A: undo / A: undo / A: forget 2 / A: no redo / A: stands Ann Lee sat. / A: asks Ann Lee
+A@3: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: not Ann Lee / A: forget 3 / A: no undo / A: stands Ann Lee sat.
+## Combine and Separate with typed-over words on either side
+A: doc Ann Lee met Bob Hart. Eve sat. / A: scan Ann Lee|Bob Hart|Eve / A: all / A: over Ann Lee|She / A: list-merge 1|2 / B: doc Then Ann Lee sat. / B: all / B: = Then PERSON_2 sat. / A: unmerge 1 / B: = Then PERSON_1 sat. / A: = She met PERSON_2. PERSON_3 sat.
+A: over Bob Hart|him / A: list-merge 1|3 / C: doc Bob Hart saw Ann Lee. / C: all / C: = PERSON_2 saw PERSON_3. / A: unmerge 1 / C: = PERSON_2 saw PERSON_1. / A: list-merge 2|1 / A: forget 1 / A: nowhere Hart / D: doc Then Bob Hart sat. / D: = Then Bob Hart sat.
+## many names inside each other are soon decided
+A: doc Lee. Lee Ann. Lee Ann Bea. Lee Ann Bea Cat. Lee Ann Bea Cat Dee. Lee Ann Bea Cat Dee Eve. Lee Ann Bea Cat Dee Eve Fay. Lee Ann Bea Cat Dee Eve Fay Gia. Lee Ann Bea Cat Dee Eve Fay Gia Hal. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda Pia. Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda Rob. / A: scan Lee|Lee Ann|Lee Ann Bea|Lee Ann Bea Cat|Lee Ann Bea Cat Dee|Lee Ann Bea Cat Dee Eve|Lee Ann Bea Cat Dee Eve Fay|Lee Ann Bea Cat Dee Eve Fay Gia|Lee Ann Bea Cat Dee Eve Fay Gia Hal|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda Pia|Lee Ann Bea Cat Dee Eve Fay Gia Hal Ida Jan Kim Lia Mia Noa Oda Rob / A: all / A: = PERSON_1. PERSON_2. PERSON_3. PERSON_4. PERSON_5. PERSON_6. PERSON_7. PERSON_8. PERSON_9. PERSON_10. PERSON_11. PERSON_12. PERSON_13. PERSON_14. PERSON_15. PERSON_16. PERSON_17. PERSON_18.

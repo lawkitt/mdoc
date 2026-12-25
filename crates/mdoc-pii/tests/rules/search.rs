@@ -3,7 +3,9 @@
 //! stored records with word rules of their own, never the ones they judge.
 use super::world::{Is, Letter, Mention, Owner, Stop, World, real, span};
 use mdoc_pii::Category;
-use mdoc_pii::rules::{Document, Find, Left, Names, Number, Place, Proposal, Refused, Way, Whose};
+use mdoc_pii::rules::{
+    Document, Find, Left, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -350,12 +352,6 @@ fn fuller(full: &str, words: &str) -> bool {
     may_be(full, words) && stems(full).len() >= stems(words).len()
 }
 
-/// Whose the places are that the user corrected as they were asked about.
-fn new_corrected(was: &[Place], now: &[Place]) -> impl Iterator<Item = Number> {
-    let new = |p: &&Place| p.corrected && !was.iter().any(|was| was.id == p.id);
-    now.iter().filter(new).map(|p| p.number)
-}
-
 /// Whether a new document that says only `words` is held back.
 fn knows(world: &mut World, owner: &Owner, words: &str) -> bool {
     let mut d = Document::new("new", words);
@@ -418,18 +414,174 @@ impl Sent {
     }
 }
 
+type Pairs = BTreeSet<(Number, String)>;
+
+/// Who stood in a letter once, under which words, and was not said to be no
+/// name there; and the same for each step of its Undo and Redo.
+#[derive(Default)]
+struct Past {
+    now: Pairs,
+    undo: Vec<Pairs>,
+    redo: Vec<Pairs>,
+}
+
+/// What a Project must know, by a plain list of what the user did.
+#[derive(Default)]
+struct Known {
+    letters: BTreeMap<String, Past>,
+    /// Of a letter that was moved away.
+    gone: Vec<(Owner, String, Number, String)>,
+    /// By Add name.
+    added: Vec<(Owner, Number, String)>,
+    /// What the last step said to be no name there.
+    no: Option<(String, Pairs)>,
+}
+
+impl Known {
+    fn follow(&mut self, world: &World, before: &World, letter: &str, act: &str) {
+        let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
+        let (from, to) = (before.owner(letter), world.owner(letter));
+        let (was, now) = (&before.letters[letter].d, &world.letters[letter].d);
+        self.no = None;
+        let past = self.letters.entry(letter.into()).or_default();
+        if verb == "undo" && now.undo.len() < was.undo.len() {
+            let back = past.undo.pop().unwrap_or_default();
+            past.redo.push(std::mem::replace(&mut past.now, back));
+        } else if verb == "redo" && now.redo.len() < was.redo.len() {
+            let back = past.redo.pop().unwrap_or_default();
+            past.undo.push(std::mem::replace(&mut past.now, back));
+        } else {
+            if now.undo.len() > was.undo.len() {
+                past.undo.push(past.now.clone());
+                past.redo.clear();
+            }
+            let names = before.names.get(&from).cloned().unwrap_or_default();
+            // Whose name the user corrects, and what it was; one still asked
+            // about is accepted first.
+            let (mut mid, mut no) = (before.clone(), Pairs::new());
+            let named = rest.split('|').next().filter(|_| verb == "fix");
+            if let Some(m) = named.and_then(|words| mid.mention(letter, words).ok())
+                && let Ok(number) = mid.named(letter, &m)
+            {
+                no.insert((number, m.words));
+            }
+            let mid = &mid.letters[letter].d.state.places;
+            let steps = was.state.places.iter().map(|p| (p, mid));
+            for (p, now) in steps.chain(mid.iter().map(|p| (p, &now.state.places))) {
+                let Some(words) = &p.words else { continue };
+                if now.iter().any(|n| n.id == p.id && n.words == p.words) {
+                    continue;
+                }
+                let pair = (p.number, words.clone());
+                if verb.starts_with("not") || verb == "leave" {
+                    no.insert(pair);
+                } else if !no.contains(&pair) {
+                    past.now.insert(pair);
+                }
+            }
+            let root = |(n, words): &(Number, String)| (names.root(*n), words.clone());
+            let no: Pairs = no.iter().map(root).collect();
+            past.now.retain(|pair| !no.contains(&root(pair)));
+            self.no = Some((letter.into(), no));
+        }
+        let names = world.names.get(&to).cloned().unwrap_or_default();
+        match verb {
+            "add" => {
+                let held = |name: &Name| name.known().any(|held| held.words == rest);
+                let number = names.iter().find(|(_, name)| held(name)).map(|(n, _)| n);
+                (self.added).push((to, number.unwrap_or_default(), rest.to_owned()));
+            }
+            "move" => {
+                (self.gone).retain(|(owner, id, ..)| (owner, &id[..]) != (&to, letter));
+                match from {
+                    Owner::Letter(_) => {
+                        let mine = self.added.iter_mut().filter(|(owner, ..)| *owner == from);
+                        mine.for_each(|(owner, ..)| *owner = to.clone());
+                    }
+                    Owner::Project(_) => {
+                        let past = self.letters[letter].now.iter().cloned();
+                        let places = was.state.places.iter();
+                        let past =
+                            past.chain(places.filter_map(|p| Some((p.number, p.words.clone()?))));
+                        let gone = past.map(|(n, words)| (from.clone(), letter.into(), n, words));
+                        self.gone.extend(gone);
+                    }
+                }
+            }
+            "forget" => {
+                let there = |n: Number| names.get(n).is_some();
+                for id in world.letters_of(&to) {
+                    let past = self.letters.entry(id.clone()).or_default();
+                    past.now.retain(|(n, _)| there(*n));
+                    if world.letters[&id].d.undo.is_empty() && world.letters[&id].d.redo.is_empty()
+                    {
+                        past.undo.clear();
+                        past.redo.clear();
+                    }
+                }
+                self.gone
+                    .retain(|(owner, _, n, _)| *owner != to || there(*n));
+                self.added.retain(|(owner, n, _)| *owner != to || there(*n));
+            }
+            _ => {}
+        }
+    }
+
+    /// A new letter with any of it is held back, and what is no name isn't kept.
+    fn check(&self, world: &mut World) -> Result<(), String> {
+        if let Some((id, no)) = &self.no {
+            let names = world.names[&world.owner(id)].clone();
+            let mut once = world.letters[id].d.state.once.iter();
+            if let Some(o) = once.find(|o| no.contains(&(names.root(o.number), o.words.clone()))) {
+                return Err(format!("{:?}, no name in {id}, is kept there", o.words));
+            }
+        }
+        for owner in world.names.keys().cloned().collect::<Vec<_>>() {
+            let names = world.names[&owner].clone();
+            let mut all = Pairs::new();
+            for id in world.letters_of(&owner) {
+                let nothing = Pairs::new();
+                let past = self.letters.get(&id).map_or(&nothing, |past| &past.now);
+                all.extend(past.iter().cloned());
+                let places = world.letters[&id].d.state.places.iter();
+                all.extend(places.filter_map(|p| Some((p.number, p.words.clone()?))));
+            }
+            let gone = self.gone.iter().filter(|(at, ..)| *at == owner);
+            all.extend(gone.map(|(_, _, n, words)| (*n, words.clone())));
+            let added = self.added.iter().filter(|(at, ..)| *at == owner);
+            all.extend(added.map(|(_, n, words)| (*n, words.clone())));
+            for (number, words) in &all {
+                let person = names.get(names.root(*number));
+                let person = person.is_some_and(|name| name.category == Category::Person);
+                // Each word of a person's full name is known with it.
+                let long = |w: &&str| {
+                    let one_script = w.is_ascii() || !w.contains(|c: char| c.is_ascii());
+                    one_script
+                        && w.chars().all(char::is_alphabetic)
+                        && w.starts_with(char::is_uppercase)
+                        && w.chars().count() > 2
+                };
+                let each = words.split(' ').filter(|_| person).filter(long);
+                for words in std::iter::once(&words[..]).chain(each) {
+                    if !stems(words).is_empty() && !knows(world, &owner, words) {
+                        return Err(format!("{words:?} of {number} is known no more"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Judge {
-    /// Words that the user typed over, whose they were and where.
-    typed: Vec<(Owner, Number, String)>,
+    known: Known,
     turn: usize,
     sent: Vec<Sent>,
     /// Each number that a name ever had.
     given: BTreeSet<Number>,
     /// The words that ever stood under each.
     stood: BTreeMap<Number, BTreeSet<String>>,
-    /// What Add name added, and where.
-    added: Vec<(Owner, Number, String)>,
     /// The same Vault, whose letters keep old aliases as long as they may.
     lazy: Option<World>,
 }
@@ -503,8 +655,9 @@ impl Judge {
             }
         }
         same_when_read(&lazy, world)?;
-        self.keeps(world, &before, letter, verb, act)?;
-        self.remembers(world, &before, letter, verb)?;
+        self.keeps(&before, letter, verb, act)?;
+        self.known.follow(world, &before, letter, act);
+        self.known.check(world)?;
         decides(world, &before, letter, act)?;
         nothing_bared(world, &before, letter, act)?;
         self.numbers(world, &before)?;
@@ -524,52 +677,9 @@ impl Judge {
         self.answers(world)
     }
 
-    /// What a Project knows goes only where the user says so.
-    fn keeps(
-        &mut self,
-        world: &mut World,
-        before: &World,
-        letter: &str,
-        verb: &str,
-        act: &str,
-    ) -> Result<(), String> {
-        let (from, owner) = (before.owner(letter), world.owner(letter));
-        let nobody = Names::default();
-        let old = before.names.get(&from).unwrap_or(&nobody);
-        let names = world.names.get(&owner).cloned().unwrap_or_default();
-        for (number, was) in old.iter().filter(|(_, name)| name.taken_back) {
-            let alive = names
-                .get(number)
-                .filter(|_| names.remembers(number) && from == owner);
-            let own = |w: &str| {
-                let mut places = before.letters.values().flat_map(|l| &l.d.state.places);
-                places.any(|p| p.words.as_deref() == Some(w))
-            };
-            let back = |w: &str| alive.is_some_and(|name| name.words.iter().any(|h| h.words == w));
-            if let Some(h) = was.words.iter().find(|h| back(&h.words) && !own(&h.words)) {
-                return Err(format!("{:?}, taken back, is known again", h.words));
-            }
-        }
-        match verb {
-            "add" => {
-                let new = names.iter().find(|(n, _)| old.get(*n).is_none());
-                let words = act.trim_start_matches("add ").to_owned();
-                (self.added).extend(new.map(|(n, _)| (owner.clone(), n, words)));
-            }
-            "forget" => (self.added).retain(|(o, n, _)| *o != owner || names.get(*n).is_some()),
-            "move" if matches!(from, Owner::Letter(_)) => {
-                for (number, name) in old.iter().filter(|(n, _)| old.remembers(*n)) {
-                    let mut words = name.words.iter().map(|h| h.words.as_str());
-                    if let Some(w) = words.find(|w| !knows(world, &owner, w)) {
-                        return Err(format!("the move lost {w:?} of {number}"));
-                    }
-                }
-                for (at, ..) in self.added.iter_mut().filter(|(at, ..)| *at == from) {
-                    *at = owner.clone();
-                }
-            }
-            _ => {}
-        }
+    /// A label says no word of a name that stands somewhere.
+    fn keeps(&self, before: &World, letter: &str, verb: &str, act: &str) -> Result<(), String> {
+        let from = before.owner(letter);
         if let ("rename", Some((_, label))) = (verb, act.split_once('|')) {
             let say = |w: &str| w.split('-').any(|w| label.split('-').any(|l| l == w));
             let all = before.letters_of(&from).into_iter();
@@ -577,98 +687,6 @@ impl Judge {
             let mut words = places.filter_map(|p| p.words.as_deref());
             if let Some(w) = words.find(|w| w.split(' ').any(say)) {
                 return Err(format!("the label {label} says {w:?}"));
-            }
-        }
-        let letters = world.letters_of(&owner);
-        let now = world.letters[letter].d.state.places.clone();
-        let was = &before.letters[letter].d.state.places;
-        let fixed: Vec<Number> = (now.iter().filter(|p| p.corrected))
-            .filter_map(|p| {
-                was.iter()
-                    .find(|was| was.id == p.id && was.words != p.words)
-            })
-            .map(|was| was.number)
-            .chain(new_corrected(was, &now))
-            .collect();
-        for p in was {
-            let gone = !now.iter().any(|now| now.id == p.id);
-            let Some(words) = p.words.as_deref().filter(|w| gone && !stems(w).is_empty()) else {
-                continue;
-            };
-            let typed = matches!(verb, "over" | "after")
-                || verb == "redo"
-                    && before.letters[letter].d.real_text() != world.letters[letter].d.real_text();
-            // The user says something of the name they correct, and nothing of
-            // the one beside it.
-            let beside = verb == "fix" && !fixed.contains(&p.number);
-            if (typed || beside) && !knows(world, &owner, words) {
-                return Err(format!("{words:?} of {} is known no more", p.number));
-            }
-            if typed {
-                (self.typed).push((owner.clone(), p.number, words.to_owned()));
-            }
-            let held = names.get(p.number).filter(|_| names.remembers(p.number));
-            let places = letters
-                .iter()
-                .flat_map(|l| &world.letters[l].d.state.places);
-            let mut stand = places.filter(|now| now.number == p.number && now.words == p.words);
-            if verb.starts_with("not")
-                && stand.next().is_none()
-                && held.is_some_and(|name| name.words.iter().any(|h| h.words == words))
-                && !self.added.iter().any(|(_, n, _)| *n == p.number)
-            {
-                return Err(format!("{words:?}, no name, is still known"));
-            }
-        }
-        Ok(())
-    }
-
-    /// Words typed over stay known, until the user says something of that very
-    /// name.
-    fn remembers(
-        &mut self,
-        world: &mut World,
-        before: &World,
-        letter: &str,
-        verb: &str,
-    ) -> Result<(), String> {
-        let (from, owner) = (before.owner(letter), world.owner(letter));
-        let (was, now) = (&before.letters[letter].d, &world.letters[letter].d);
-        let own = |number: Number| {
-            let gone = |p: &&Place| !now.state.places.contains(p);
-            let mut gone = was.state.places.iter().filter(gone);
-            gone.any(|p| p.number == number)
-                || new_corrected(&was.state.places, &now.state.places).any(|n| n == number)
-        };
-        let says = verb.starts_with("not") || matches!(verb, "fix" | "undo" | "redo");
-        self.typed.retain(|(at, number, _)| {
-            let there = world.names.get(at).or(world.names.get(&owner));
-            !(says && own(*number)) && there.is_some_and(|names| names.get(*number).is_some())
-        });
-        for (at, ..) in self.typed.iter_mut().filter(|(at, ..)| *at == from) {
-            if matches!(from, Owner::Letter(_)) {
-                *at = owner.clone();
-            }
-        }
-        for (at, number, words) in &self.typed {
-            let names = world.names.get(at).cloned().unwrap_or_default();
-            let person = names.get(names.root(*number));
-            let person = person.is_some_and(|name| name.category == Category::Person);
-            // Each word of a person's full name is known with it.
-            let long = |w: &&str| {
-                let one_script = w.is_ascii() || !w.contains(|c: char| c.is_ascii());
-                one_script
-                    && w.chars().all(char::is_alphabetic)
-                    && w.starts_with(char::is_uppercase)
-                    && w.chars().count() > 2
-            };
-            let each = words.split(' ').filter(|_| person).filter(long);
-            for words in std::iter::once(&words[..]).chain(each) {
-                if !stems(words).is_empty() && !knows(world, at, words) {
-                    return Err(format!(
-                        "{words:?} of {number}, typed over once, is forgotten"
-                    ));
-                }
             }
         }
         Ok(())
@@ -738,10 +756,18 @@ impl Judge {
         let owner = world.owner(letter);
         let kept = matches!(owner, Owner::Project(_))
             && (world.letters[letter].d.state.left.iter()).any(|l| matches!(l.how, Left::Keep(_)));
+        let table = world.names.get(&owner).cloned().unwrap_or_default();
+        // The labels in it that the user typed.
+        let labels: BTreeSet<String> = (world.letters[letter].d.state.places.iter())
+            .filter_map(|p| table.get(table.root(p.number)))
+            .filter(|name| name.label != name.category.token())
+            .map(|name| name.label.clone())
+            .collect();
         let text = match world.out(letter, Way::CopyForAi, None) {
             Ok(text) => text,
             Err(Stop::Refused(Refused::Undecided)) if !asked.is_empty() => return Ok(()),
             Err(Stop::Refused(Refused::Kept)) if kept => return Ok(()),
+            Err(Stop::Refused(Refused::LabelSaysName(_))) if !labels.is_empty() => return Ok(()),
             Err(why) => return Err(format!("refused without a reason: {why:?}")),
         };
         if !asked.is_empty() || kept {
@@ -754,10 +780,14 @@ impl Judge {
             .iter()
             .flat_map(|l| &world.letters[l].d.state.places);
         let mut all: BTreeSet<String> = places.filter_map(|p| p.words.clone()).collect();
-        for (_, name) in names.iter().filter(|(n, _)| names.remembers(*n)) {
-            all.extend(name.words.iter().map(|h| h.words.clone()));
+        for (_, name) in names.iter() {
+            all.extend(name.known().map(|h| h.words.clone()));
         }
         for words in all.iter().filter(|w| !stems(w).is_empty()) {
+            let mut said = words.split([' ', '-']).map(str::to_uppercase);
+            if said.any(|w| labels.iter().any(|label| label.split('_').any(|l| l == w))) {
+                return Err(format!("{letter} left with a label of {words:?}: {text}"));
+            }
             if !knows(world, &owner, words) {
                 return Err(format!("a new letter may say {words:?}"));
             }
@@ -800,7 +830,7 @@ impl Judge {
             let places = world.letters[id].d.state.places.iter();
             said.extend(places.filter_map(|p| Some((&id[..], p.number, p.words.as_deref()?))));
         }
-        let added = self.added.iter().filter(|(at, ..)| *at == owner);
+        let added = self.known.added.iter().filter(|(at, ..)| *at == owner);
         said.extend(added.map(|(_, n, words)| ("Add name", *n, &words[..])));
         for (id, number, words) in said {
             // A person's full name, and each longer word of it alone.
@@ -870,13 +900,20 @@ impl Judge {
         let read = copy.within(&owner, |project, _| {
             let mut d = Document::new("", &real[..]);
             d.state.needs_scan = false;
-            let blocked = project.proposals(&d).iter().any(|p| p.blocked.is_some());
-            (blocked, project.clipboard(&real).map(drop))
+            let read = project.clipboard(&real).map(drop);
+            // Also what is left of a longer name once that is accepted.
+            let blocked = (0..3).any(|_| {
+                let asked = project.proposals(&d);
+                let _ = project.accept(&mut d, &asked);
+                asked.iter().any(|p| p.blocked.is_some())
+            });
+            (blocked, read)
         });
         // Such formatting takes no alias, and somebody new may stand in it.
         let nested = real.contains("_*");
         if let (false, Err(why)) = read
             && !nested
+            && !matches!(why, Refused::LabelSaysName(_))
         {
             return Err(format!("the clipboard is refused: {why:?}"));
         }
@@ -1245,6 +1282,10 @@ fn sound(world: &mut World, id: &str) -> Result<(), String> {
     if let Some(p) = back.find(|p| p.words.is_some() && names.get(p.number).is_none()) {
         return Err(format!("{id}: an Undo holds {:?} of nobody", p.words));
     }
+    let mut once = (d.undo.iter().chain(&d.redo).chain([&d.state])).flat_map(|state| &state.once);
+    if let Some(o) = once.find(|o| names.get(o.number).is_none()) {
+        return Err(format!("{id}: it holds {:?} of nobody", o.words));
+    }
     let stored = serde_json::to_string(d).map_err(|e| e.to_string())?;
     let read: Document = serde_json::from_str(&stored).map_err(|e| e.to_string())?;
     if read != *d {
@@ -1262,12 +1303,18 @@ fn joins_by_full_name(world: &World, before: &World, letter: &str) -> Result<(),
         let words = places
             .filter(|p| numbers.contains(&p.number) && !p.by_hand)
             .filter_map(|p| p.words.clone());
+        let letters = w.letters_of(owner).into_iter();
+        let once = letters.flat_map(|l| &w.letters[&l].d.state.once);
+        let once = once
+            .filter(|o| numbers.contains(&o.number) && !o.by_hand)
+            .map(|o| o.words.clone());
         let names = w.names.get(owner);
         let held = numbers
             .iter()
             .filter_map(|n| names?.get(*n))
-            .flat_map(|name| &name.words);
+            .flat_map(|name| name.known());
         words
+            .chain(once)
             .chain(held.filter(|h| !h.by_hand).map(|h| h.words.clone()))
             .map(|w| stems(&w))
             .collect()

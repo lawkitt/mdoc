@@ -22,19 +22,40 @@ pub struct Name {
     pub category: Category,
     /// The name it was combined into.
     pub into: Option<Number>,
-    /// Its words from Add name, and those that stand in no document any more.
+    /// Its words that no document of the Project has for it.
     pub words: Vec<Held>,
-    /// Only answers read `words`: the user took them back after a copy with
-    /// them had left, or they came along with such a copy.
-    pub taken_back: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Held {
     pub words: String,
     pub by_hand: bool,
-    /// From Add name: known wherever else they stand.
-    pub added: bool,
+    pub from: Source,
+}
+
+/// Why a name holds words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Source {
+    /// Add name: known wherever else they stand.
+    Added,
+    /// They stood in this document, which was deleted or moved away.
+    Gone(DocumentId),
+    /// Only answers read them: the user took them back after a copy with the
+    /// name had left, or they came along with such a copy.
+    Copies,
+}
+
+impl Name {
+    /// The words that the Project knows because of it.
+    pub fn known(&self) -> impl Iterator<Item = &Held> {
+        (self.words.iter()).filter(|held| held.from != Source::Copies)
+    }
+
+    pub(super) fn hold(&mut self, held: Held) {
+        if !self.words.contains(&held) {
+            self.words.push(held);
+        }
+    }
 }
 
 impl Names {
@@ -121,6 +142,9 @@ pub struct State {
     pub places: Vec<Place>,
     pub left: Vec<LeftAsIs>,
     pub finds: Vec<Find>,
+    /// The words of its places that were typed over, or went otherwise: they
+    /// stay known. Not where the user said that they are no name's.
+    pub once: Vec<Once>,
     /// Not all of its text was looked through for names yet: what the user
     /// points at says nothing of the rest.
     pub needs_scan: bool,
@@ -139,6 +163,14 @@ pub struct Place {
     /// The user said which words are the name's.
     pub corrected: bool,
     pub id: PlaceId,
+}
+
+/// Words that were replaced in a document once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Once {
+    pub number: Number,
+    pub words: String,
+    pub by_hand: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -316,7 +348,8 @@ pub struct Summary {
     pub finds: Vec<(String, Category)>,
 }
 
-/// The places of one document with the same number and words.
+/// The places of one document with the same number and words, or the words of
+/// some that were there once.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Used {
     pub number: Number,
@@ -326,5 +359,6 @@ pub struct Used {
     /// They say something of other documents: no choice by hand, and no lone
     /// word that may be half of a longer name.
     pub teaches: bool,
+    /// None where they stand no more.
     pub ids: Vec<PlaceId>,
 }

@@ -19,7 +19,7 @@ mod words;
 pub use answers::Voice;
 pub use records::{
     At, BLOCK, Copy, Document, DocumentId, Find, Held, Left, LeftAsIs, Name, Names, Number,
-    Numbers, Place, PlaceId, Reply, ReplyState, Sent, State, Summary, Used, Way,
+    Numbers, Once, Place, PlaceId, Reply, ReplyState, Sent, Source, State, Summary, Used, Way,
 };
 
 use crate::{Category, restore::InTextCause};
@@ -38,6 +38,9 @@ pub enum Refused {
     NoLabel,
     /// A label may not be a word of a known name.
     KnownWord,
+    /// The label that this name shows in the document is a word of a name that
+    /// became known since: the user gives it another.
+    LabelSaysName(Number),
     /// Two names are combined already, or are of two categories.
     NotTwoAlike,
     /// This device's numbers are used up.

@@ -1,11 +1,10 @@
 //! What the user does with a name, and a document that moves.
 use super::{
-    Document, Names, Number, Project, Refused,
-    decide::{Lost, fullest, standing},
+    Document, Number, Project, Refused,
     open::{Open, Span, What},
-    records::{Held, Left, Name, Reply, Summary},
+    records::{Held, Left, Name, Reply, Source, Summary},
     whose::{Seen, Wordings},
-    words::{Text, Words},
+    words::{Text, Words, latin},
 };
 use crate::Category;
 use std::{
@@ -15,7 +14,7 @@ use std::{
 
 /// What a label is made of: Latin letters, its words joined by `_`.
 fn clean(typed: &str) -> Result<String, Refused> {
-    let words: Vec<String> = (typed.split(|c: char| !c.is_ascii_alphabetic()))
+    let words: Vec<String> = (latin(typed).split(|c: char| !c.is_ascii_alphabetic()))
         .filter(|word| !word.is_empty())
         .map(str::to_uppercase)
         .collect();
@@ -23,6 +22,11 @@ fn clean(typed: &str) -> Result<String, Refused> {
         true => Err(Refused::NoLabel),
         false => Ok(words.join("_")),
     }
+}
+
+/// Whether `label` says a word of one of `known`.
+fn says_name(label: &str, known: &[(Rc<Words>, Category)]) -> bool {
+    known.iter().any(|(words, _)| words.say(label))
 }
 
 impl Project<'_> {
@@ -38,7 +42,6 @@ impl Project<'_> {
             category,
             into: None,
             words: Vec::new(),
-            taken_back: false,
         };
         self.names.0.insert(number, name);
         Ok(number)
@@ -61,11 +64,7 @@ impl Project<'_> {
             }
         };
         if let Some(known) = known.filter(|n| self.names.category(*n) == Some(category)) {
-            let all = self.seen("", &nothing).known_words();
-            // "Lee, Ann" is she, and no text with it is found by "Lee Ann".
-            if !all.iter().any(|(words, _)| words.finds(&read)) {
-                self.hold(known, words);
-            }
+            self.hold(known, words);
             return Ok(known);
         }
         let number = self.new_name(category, None)?;
@@ -75,11 +74,11 @@ impl Project<'_> {
 
     pub(super) fn hold(&mut self, number: Number, words: &str) {
         if let Some(name) = self.names.0.get_mut(&number) {
-            name.know(vec![Held {
+            name.hold(Held {
                 words: words.to_owned(),
                 by_hand: false,
-                added: true,
-            }]);
+                from: Source::Added,
+            });
         }
     }
 
@@ -87,14 +86,25 @@ impl Project<'_> {
     fn label(&self, typed: &str) -> Result<String, Refused> {
         let label = clean(typed)?;
         let nothing = Open::default();
-        let known = self.seen("", &nothing).known_words();
-        match label
-            .split('_')
-            .any(|part| known.iter().any(|(words, _)| words.say(part)))
-        {
+        match says_name(&label, &self.seen("", &nothing).known_words()) {
             true => Err(Refused::KnownWord),
             false => Ok(label),
         }
+    }
+
+    /// Which name in `d` shows a label that says a word of a known name. A
+    /// category's own, such as `BANK`, says nobody.
+    pub(super) fn label_says(&self, d: &Document) -> Option<Number> {
+        let shown: BTreeSet<Number> = (d.state.places.iter())
+            .map(|place| self.names.root(place.number))
+            .collect();
+        let mut typed = (shown.into_iter())
+            .filter_map(|number| Some((number, self.names.get(number)?)))
+            .filter(|(_, name)| name.label != name.category.token())
+            .peekable();
+        typed.peek()?;
+        let known = self.seen(&d.id, &Open::of(&d.state)).known_words();
+        (typed.find(|(_, name)| says_name(&name.label, &known))).map(|(number, _)| number)
     }
 
     /// The number stays the person's.
@@ -161,14 +171,13 @@ impl Project<'_> {
             }
             let hers = |n: Number| group.contains(&n);
             if d.states().any(|state| {
-                state
-                    .places
-                    .iter()
-                    .any(|p| p.words.is_some() && hers(p.number))
+                let mut places = state.places.iter().filter(|p| p.words.is_some());
+                places.any(|p| hers(p.number)) || state.once.iter().any(|o| hers(o.number))
             }) {
                 d.undo.clear();
                 d.redo.clear();
             }
+            open.once.retain(|once| !hers(once.number));
             for at in 0..open.marks.len() {
                 let What::Name { number, id, .. } = open.marks[at].what else {
                     continue;
@@ -195,6 +204,19 @@ impl Project<'_> {
 }
 
 impl Project<'_> {
+    /// `d` goes from this Project, deleted or moved: its words stay known.
+    pub fn remove(&mut self, d: &Document) {
+        for one in Open::of(&d.state).held() {
+            if let Some(name) = self.names.0.get_mut(&one.number) {
+                name.hold(Held {
+                    words: one.words,
+                    by_hand: one.by_hand,
+                    from: Source::Gone(d.id.clone()),
+                });
+            }
+        }
+    }
+
     /// `d` goes from this Project to the one of `to`, either perhaps an
     /// Unfiled document's own. It takes its names along, under their numbers,
     /// and its `replies`. Its old Project stays as it was. One whose full name
@@ -222,40 +244,37 @@ impl Project<'_> {
                 .or_default()
                 .push(*number);
         }
-        let (meets, been) = meeting(from, to, d, &open, &groups);
-
-        let before = standing(&open);
-        // An Unfiled document's own names keep nothing where they were.
-        let own = |name: &Name| from.id.is_none() && !name.taken_back;
-        for number in &been {
-            if let (Some(name), Some(there)) = (from.names.get(*number), to.names.0.get_mut(number))
-                && own(name)
-                && !name.words.is_empty()
-            {
-                there.know(name.words.clone());
-            }
+        // It is back with its words.
+        for name in to.names.0.values_mut() {
+            (name.words).retain(|held| held.from != Source::Gone(d.id.clone()));
         }
-        for number in all.iter().filter(|number| !been.contains(number)) {
+        let meets = meeting(from, to, d, &open, &groups);
+        let here: BTreeSet<Number> = open.held().map(|one| one.number).collect();
+        for number in &all {
             let Some(name) = from.names.get(*number) else {
                 continue;
             };
+            // An Unfiled document's own names come with all they hold. Of the
+            // others only answers read more than what stands in it.
+            let mut words = name.words.clone();
+            if from.id.is_some() {
+                if !here.contains(number) && !kept.contains(number) {
+                    words.extend(stood(from.documents, *number));
+                } else {
+                    words.retain(|held| held.from == Source::Copies);
+                }
+                for held in &mut words {
+                    held.from = Source::Copies;
+                }
+            }
+            if let Some(there) = to.names.0.get_mut(number) {
+                words.into_iter().for_each(|held| there.hold(held));
+                continue;
+            }
             let mut new = Name {
-                words: match own(name) {
-                    true => name.words.clone(),
-                    false => Vec::new(),
-                },
-                taken_back: false,
+                words,
                 ..name.clone()
             };
-            if !before.contains_key(number) && !kept.contains(number) {
-                // It comes only with what was sent.
-                let stood = stood(from.documents, *number);
-                new.words = match stood.is_empty() {
-                    true => name.words.clone(),
-                    false => fullest(stood),
-                };
-                new.taken_back = name.words.is_empty() || name.taken_back;
-            }
             if new.into.is_none() {
                 new.into = meets.get(number).copied();
             }
@@ -264,7 +283,7 @@ impl Project<'_> {
         match from.id {
             // Its own names went with it.
             None => from.names.0.clear(),
-            Some(_) => from.settle(&d.id, before, None, Lost::Kept),
+            Some(_) => from.remove(d),
         }
         if to.id.is_some() {
             let mut asks = Vec::new();
@@ -294,6 +313,7 @@ fn coming(from: &Project, d: &Document, replies: &[Reply]) -> BTreeSet<Number> {
         .filter(|(_, name)| from.id.is_none() && !name.words.is_empty())
         .map(|(number, _)| number);
     let placed = d.states().flat_map(|state| &state.places);
+    let once = (d.states().flat_map(|state| &state.once)).map(|once| once.number);
     let replied = replies
         .iter()
         .flat_map(Reply::states)
@@ -302,6 +322,7 @@ fn coming(from: &Project, d: &Document, replies: &[Reply]) -> BTreeSet<Number> {
         .filter(|place| place.words.is_some())
         .map(|place| place.number))
     .chain(replied.map(|(_, number)| *number))
+    .chain(once)
     .chain(sent)
     .chain(own)
     .filter(|number| from.names.get(*number).is_some())
@@ -322,7 +343,7 @@ fn stood(documents: &[Summary], number: Number) -> Vec<Held> {
             None => held.push(Held {
                 words: words.clone(),
                 by_hand: used.by_hand,
-                added: false,
+                from: Source::Copies,
             }),
         }
     }
@@ -330,14 +351,14 @@ fn stood(documents: &[Summary], number: Number) -> Vec<Held> {
 }
 
 /// Whom each of `groups`, by its root, is combined with in `to`, by the
-/// number of each of them that is new there; and those that have been there.
+/// number of each of them that is new there.
 fn meeting(
     from: &Project,
     to: &Project,
     d: &Document,
     open: &Open,
     groups: &BTreeMap<Number, Vec<Number>>,
-) -> (BTreeMap<Number, Number>, BTreeSet<Number>) {
+) -> BTreeMap<Number, Number> {
     let here = Seen::of(from.names, from.documents, &d.id, open);
     let nothing = Open::default();
     let there = Seen::of(to.names, to.documents, &d.id, &nothing);
@@ -408,13 +429,5 @@ fn meeting(
                 .map(|n| (*n, *one)),
         );
     }
-    (meets, been)
-}
-
-impl Names {
-    /// Whether `number` holds words that the Project knows because of it.
-    pub fn remembers(&self, number: Number) -> bool {
-        self.get(number)
-            .is_some_and(|name| !name.taken_back && !name.words.is_empty())
-    }
+    meets
 }

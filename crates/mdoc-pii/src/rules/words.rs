@@ -130,6 +130,26 @@ fn own_of_woman(his: &str, her: &str) -> bool {
     }
 }
 
+/// `text` with plain letters for the Latin ones with accents: "Müller" is
+/// "Muller".
+pub(super) fn latin(text: &str) -> String {
+    let mut plain = String::new();
+    for c in text.nfd().filter(|c| !is_combining_mark(*c)) {
+        match c {
+            'ß' => plain += "ss",
+            'æ' | 'Æ' => plain += "ae",
+            'œ' | 'Œ' => plain += "oe",
+            'þ' | 'Þ' => plain += "th",
+            'ø' | 'Ø' => plain.push('o'),
+            'ł' | 'Ł' => plain.push('l'),
+            'đ' | 'Đ' | 'ð' | 'Ð' => plain.push('d'),
+            'ı' => plain.push('i'),
+            c => plain.push(c),
+        }
+    }
+    plain
+}
+
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{052F}')
 }
@@ -175,11 +195,14 @@ fn bases(word: &str) -> Vec<String> {
     found
 }
 
-/// A hyphen or an apostrophe as each keyboard writes it.
+/// A letter, a hyphen or an apostrophe as each keyboard writes it.
 fn plain(c: char) -> char {
     match c {
         '’' => '\'',
         '\u{2010}' | '\u{2011}' => '-',
+        // Most Russian texts don't tell them apart.
+        'ё' => 'е',
+        'Ё' => 'Е',
         c => c,
     }
 }
@@ -291,7 +314,7 @@ impl Words {
         let titles = (found.iter())
             .take_while(|(at, _)| TITLES.contains(&read[at.clone()].to_lowercase().as_str()))
             .count();
-        // A title alone stays a word: somebody may be called so.
+        // Titles alone stay: a firm may be called "MS".
         if titles < found.len() {
             found.drain(..titles);
             let from = found[0].0.start;
@@ -299,8 +322,6 @@ impl Words {
                 *at = at.start - from..at.end - from;
             }
             read.drain(..from);
-        } else {
-            found.clear();
         }
         let words = (found.into_iter())
             .map(|(at, gap)| Word::new(&read[at], gap))
@@ -357,15 +378,6 @@ impl Words {
         self.len() > 1 && !self.lower().all(common_word)
     }
 
-    /// Whether `other`, all of it, is found in a text where these are known.
-    pub fn finds(&self, other: &Self) -> bool {
-        let here = other.parts(0);
-        self.turns().any(|turn| {
-            let as_written = || capitals(&self.parts(turn), |k| here[k]);
-            other.reads(self, turn) && (self.any_case() || as_written())
-        })
-    }
-
     fn lower(&self) -> impl Iterator<Item = &str> {
         self.words.iter().map(|word| word.lower.as_str())
     }
@@ -375,21 +387,31 @@ impl Words {
     pub fn is_empty(&self) -> bool {
         self.words.is_empty()
     }
-    /// Whether `part` of a label says one of them, or a part of one: a label
-    /// has no room for the marks in "Smith-Jones" and "Müller".
-    pub fn say(&self, part: &str) -> bool {
-        let part = Word::new(part, Gap::Joined);
-        let latin = |c: char| c.is_ascii_alphabetic();
-        self.words.iter().any(|word| {
-            let mut parts = word.lower.split(|c| !latin(c));
-            word.alike(&part)
-                || part.long && parts.any(|p| p == part.lower)
-                || word
-                    .lower
-                    .chars()
-                    .filter(|c| latin(*c))
-                    .eq(part.lower.chars())
-        })
+
+    /// Whether these are titles at most: beside a name they are nobody.
+    pub fn nobody(&self) -> bool {
+        self.words.iter().all(Word::is_title)
+    }
+
+    /// Whether `label` says one of them, or a part of one, or all of them
+    /// run together ("BOBHART"). A label has no accents ("MULLER").
+    pub fn say(&self, label: &str) -> bool {
+        let bare = |word: &str| -> String {
+            let word = latin(word);
+            word.chars().filter(char::is_ascii_alphabetic).collect()
+        };
+        let label = label.to_lowercase();
+        let all: String = self.words.iter().map(|word| bare(&word.lower)).collect();
+        let run = |said: &str| all.len() > 1 && said == all;
+        run(&label.replace('_', ""))
+            || label.split('_').any(|part| {
+                run(part)
+                    || self.words.iter().any(|word| {
+                        let mut parts = word.lower.split(HYPHENS);
+                        bare(&word.lower) == part
+                            || part.len() > 1 && parts.any(|p| bare(p) == part)
+                    })
+            })
     }
 
     /// The same words, in any case form or in capitals; a Russian name with
@@ -500,14 +522,6 @@ impl Words {
             });
             hit.map(|at| left.remove(at)).is_some()
         })
-    }
-
-    /// Whether nothing of `other` is lost where only these stand: "ann lee"
-    /// finds "Ann Lee", but no "Lee" alone.
-    pub fn stands_for(&self, other: &Self) -> bool {
-        let alone = self.alone();
-        let found = |one: &Self| alone.iter().any(|own| own.finds(one));
-        self.finds(other) && other.alone().iter().all(found)
     }
 
     /// The words of a person's name that give them away alone.
@@ -709,6 +723,10 @@ impl<'s> Text<'s> {
 
     /// Where `name` stands, in any case form, in capitals too.
     pub fn occurrences(&self, name: &Words) -> Vec<Range<usize>> {
+        // "MS" is no "Ms Lee": only the exact check finds it.
+        if name.nobody() {
+            return Vec::new();
+        }
         // Beside what nobody sees a lone word is a name where the exact check
         // of a text says so.
         let stands = |word: &Placed| {
@@ -763,12 +781,12 @@ impl<'s> Text<'s> {
 
     /// Whether each word in `range` is under one of `over`, titles aside.
     pub fn covered(&self, range: &Range<usize>, over: &[Over]) -> bool {
-        let mut words = self.touched(range).peekable();
-        if words.peek().is_none() {
+        let title = |w: &&Placed| TITLES.contains(&w.word.lower.as_str());
+        if self.touched(range).all(|w| title(&w)) {
             return self.is_under(range, over);
         }
-        words
-            .filter(|w| !TITLES.contains(&w.word.lower.as_str()))
+        self.touched(range)
+            .filter(|w| !title(w))
             .all(|w| self.is_under(&w.at, over))
     }
 

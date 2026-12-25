@@ -8,6 +8,7 @@ use super::{
 };
 use crate::Category;
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
     rc::Rc,
@@ -85,7 +86,8 @@ impl<'a> Seen<'a> {
             places.chain(other.finds.iter().map(|(words, _)| words.as_str()))
         });
         let held = self.names.0.values().flat_map(|name| &name.words);
-        for words in used.chain(held.map(|held| held.words.as_str())) {
+        let once = self.open.once.iter().map(|once| once.words.as_str());
+        for words in (used.chain(once)).chain(held.map(|held| held.words.as_str())) {
             self.known
                 .entry(words)
                 .or_insert_with(|| Rc::new(Words::of(words)));
@@ -98,8 +100,8 @@ impl<'a> Seen<'a> {
             .filter_map(|(at, (mark, words))| Some((at, mark.name()?, words)))
     }
 
-    /// The names in the other documents: number, words, whether the user
-    /// chose it by hand, and whether it teaches.
+    /// The names in the other documents, or there once: number, words, whether
+    /// the user chose it by hand, and whether it teaches.
     fn elsewhere(&self) -> impl Iterator<Item = (Number, &Rc<Words>, bool, bool)> {
         (self.others.iter().flat_map(|other| &other.places)).filter_map(|used| {
             let words = self.known.get(used.words.as_deref()?)?;
@@ -107,18 +109,24 @@ impl<'a> Seen<'a> {
         })
     }
 
-    /// The words that names hold and that stand at no place of theirs.
+    /// The words that stood in this document once.
+    fn once(&self) -> impl Iterator<Item = (Number, &Rc<Words>, bool)> {
+        (self.open.once.iter()).filter_map(|once| {
+            let words = self.known.get(once.words.as_str())?;
+            Some((once.number, words, once.by_hand))
+        })
+    }
+
+    /// The words that stand at no place: those of [`Self::once`], and those
+    /// that the names hold.
     fn remembered(&self) -> impl Iterator<Item = (Number, &Rc<Words>, bool)> {
-        (self.names.iter())
-            .filter(|(_, name)| !name.taken_back)
-            .flat_map(|(number, name)| name.words.iter().map(move |held| (number, held)))
-            .filter_map(|(number, held)| {
+        let held = self.names.iter().flat_map(move |(number, name)| {
+            (name.known()).filter_map(move |held| {
                 let words = self.known.get(held.words.as_str())?;
-                let stands = (self.named().map(|(_, n, w)| (n, w)))
-                    .chain(self.elsewhere().map(|(n, w, ..)| (n, w)))
-                    .any(|(n, w)| n == number && w.stands_for(words));
-                (!stands).then_some((number, words, held.by_hand))
+                Some((number, words, held.by_hand))
             })
+        });
+        self.once().chain(held)
     }
 
     fn full_names(&self) -> BTreeMap<Number, Vec<Rc<Words>>> {
@@ -338,7 +346,7 @@ impl<'a> Seen<'a> {
     /// `find` without what is under `over`, titles left alone aside.
     fn rest(&self, find: &Span, over: &[Range<usize>]) -> Vec<Span> {
         (self.text.runs(&find.range, over).into_iter())
-            .filter(|run| !Words::of(&self.open.text[run.clone()]).is_empty())
+            .filter(|run| !Words::of(&self.open.text[run.clone()]).nobody())
             .map(|range| Span {
                 range,
                 category: find.category,
@@ -372,6 +380,8 @@ pub(super) struct Asked<'a> {
     pub spans: Vec<Span>,
     words: Vec<Rc<Words>>,
     wordings: Wordings,
+    /// What [`Self::whose`] said before: longer names ask for each other's.
+    said: RefCell<HashMap<(usize, bool), Who>>,
 }
 
 /// Every full name in question, to say which form fits two that are apart:
@@ -444,12 +454,22 @@ impl<'a> Asked<'a> {
             spans,
             words,
             wordings,
+            said: RefCell::default(),
         }
     }
 
     /// Whose the proposal `at` is; `corrected`: the user said that these
     /// words are a name's.
     pub fn whose(&self, at: usize, corrected: bool) -> Who {
+        if let Some(who) = self.said.borrow().get(&(at, corrected)) {
+            return who.clone();
+        }
+        let who = self.decide(at, corrected);
+        self.said.borrow_mut().insert((at, corrected), who.clone());
+        who
+    }
+
+    fn decide(&self, at: usize, corrected: bool) -> Who {
         let (seen, names, open) = (self.seen, self.seen.names, self.seen.open);
         let (range, category) = (&self.spans[at].range, self.spans[at].category);
         let words = &self.words[at];
@@ -715,15 +735,13 @@ impl Seen<'_> {
         let here = self
             .named()
             .filter(|(at, ..)| self.open.marks[*at].by_hand());
-        let there = self
-            .elsewhere()
-            .filter(|(_, _, by_hand, _)| *by_hand && words.len() > 1);
-        (here
-            .map(|(_, n, w)| (n, w))
-            .chain(there.map(|(n, w, ..)| (n, w))))
-        .filter(|(_, w)| wordings.one(w, words))
-        .map(|(n, _)| n)
-        .collect()
+        let there = (self.others.iter().flat_map(|other| &other.places))
+            .filter(|used| used.by_hand && !used.ids.is_empty() && words.len() > 1)
+            .filter_map(|used| Some((used.number, self.known.get(used.words.as_deref()?)?)));
+        (here.map(|(_, n, w)| (n, w)).chain(there))
+            .filter(|(_, w)| wordings.one(w, words))
+            .map(|(n, _)| n)
+            .collect()
     }
 
     /// Whose these words are in the Project, by the full names there.
@@ -743,19 +761,24 @@ impl Seen<'_> {
         let here: Vec<_> = (self.named())
             .filter(|(at, n, _)| *n == number && !self.open.marks[*at].by_hand())
             .map(|(.., w)| w)
+            .chain(
+                self.once()
+                    .filter(|(n, _, by_hand)| *n == number && !by_hand)
+                    .map(|(_, w, _)| w),
+            )
             .collect();
         fit(&here, words, self.names.is_person(number))
     }
 
-    /// [`Self::fits`], in each other document too, and beside what the user
-    /// added.
+    /// [`Self::fits`], in each other document too, and beside what the name
+    /// holds.
     pub fn fits_everywhere(&self, number: Number, words: &Words) -> bool {
-        let held = (self.names.get(number).into_iter()).flat_map(|name| &name.words);
-        let added: Vec<_> = (held.filter(|held| held.added))
+        let held = (self.names.get(number).into_iter()).flat_map(|name| name.known());
+        let held: Vec<_> = (held.filter(|held| !held.by_hand))
             .filter_map(|held| self.known.get(held.words.as_str()))
             .collect();
         self.fits(number, words)
-            && fit(&added, words, self.names.is_person(number))
+            && fit(&held, words, self.names.is_person(number))
             && self.others.iter().all(|other| {
                 let there: Vec<_> = (other.places.iter())
                     .filter(|used| used.number == number && !used.by_hand)

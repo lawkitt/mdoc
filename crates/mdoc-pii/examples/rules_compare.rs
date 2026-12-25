@@ -44,6 +44,9 @@ const NAMES: &[(Category, &str)] = &[
     (Category::Person, "山田太郎"),
     (Category::Person, "Đặng Thị Hoa"),
     (Category::Person, "**Eva** Novák"),
+    (Category::Person, "Zoë Müller"),
+    (Category::Person, "Пётр Семёнов"),
+    (Category::Organization, "MS"),
     (Category::Organization, "Rolls-Royce"),
     (Category::Organization, "Northwind Trading Ltd"),
     (Category::Organization, "AT&T"),
@@ -154,6 +157,23 @@ const BETWEEN: &[&str] = &[
     "\u{301}",
 ];
 
+/// What a user may call somebody.
+const LABELS: &[&str] = &[
+    "Tenant",
+    "Bob",
+    "Lee",
+    "Finch",
+    "Ann Lee",
+    "Moss",
+    "Eva",
+    "Muller",
+    "Elm Row",
+    "Rolls-Royce",
+    "Li",
+    "Harbour",
+    "Managing director",
+];
+
 /// What else a text says.
 const WORDS: &[&str] = &[
     "and",
@@ -240,6 +260,8 @@ struct Before {
     /// Which of the proposals are replaced, or Not a name.
     accept: u64,
     not_names: u64,
+    /// What the user called somebody else in it before the names were known.
+    label: Option<&'static str>,
 }
 
 /// What today's check finds in `pieces` where the rules find nothing, as the
@@ -255,6 +277,20 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
         documents: &[],
         copies: &[],
     };
+    let mut d = Document::new("b", text);
+    if let Some(label) = way.label {
+        d = Document::new("b", format!("Zoe sat.\n\n{}", d.state.text));
+        let zoe = Find {
+            range: 0.into()..3.into(),
+            category: Category::Person,
+        };
+        project.scanned(&mut d, &[zoe]);
+        let asked = project.proposals(&d);
+        project.accept(&mut d, &asked).ok()?;
+        let number = d.state.places.first()?.number;
+        project.rename(number, label).ok()?;
+        project.refresh(&mut d);
+    }
     if way.document {
         let mut finds = Vec::new();
         let mut said = String::new();
@@ -278,7 +314,6 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
     }
     let documents = [project.summary(&other)];
     project.documents = &documents;
-    let mut d = Document::new("b", text);
     project.scanned(&mut d, &[]);
     let pick = |project: &Project<'_>, d: &Document, which: u64| -> Vec<Proposal> {
         let asked = project.proposals(d).into_iter().enumerate();
@@ -325,12 +360,26 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
             .collect(),
         excused: d.state.left.iter().map(|left| left.range.clone()).collect(),
     };
-    // Beside a replaced place today's check reads "Hoa" in "Hoá", as nowhere else.
-    if !marks.replaced.is_empty() && d.state.text.contains(ACCENT) {
-        return None;
+    // Beside a replaced place today's check reads "Hoa" in "Hoá", as nowhere
+    // else: there the letter is one that no name has.
+    let mut text = d.state.text.clone();
+    if !marks.replaced.is_empty() {
+        while let Some(at) = text.find(ACCENT) {
+            text.replace_range(at..at + ACCENT.len_utf8(), "ж");
+            // Something unseen may stand between.
+            let mut head = &text[..at];
+            for unseen in ["&zwj;", "&zwnj;", "&shy;"] {
+                head = head.trim_end_matches(unseen);
+            }
+            let head = head.trim_end_matches(|c: char| !c.is_alphanumeric() && !c.is_whitespace());
+            if let Some((start, letter)) = head.char_indices().next_back() {
+                let letter = start..start + letter.len_utf8();
+                text.replace_range(letter.clone(), &"q".repeat(letter.len()));
+            }
+        }
     }
     let map = RestoreMap::from_names(views.collect());
-    found(names, &d.state.text, &map, &marks).then(|| {
+    found(names, &text, &map, &marks).then(|| {
         let excused: Vec<&str> = marks
             .excused
             .iter()
@@ -358,17 +407,36 @@ fn found(names: &[(Category, &str)], text: &str, map: &RestoreMap, marks: &Marks
     };
     match written_out(text, map, marks) {
         Some(WrittenOut::PartlyHidden { .. }) => return true,
-        Some(WrittenOut::Word { word }) => {
-            let said = marks.excused.iter().flat_map(|at| words(&text[at.clone()]));
-            let said: Vec<String> = said.collect();
-            return !words(&word).iter().all(|word| said.contains(word));
+        // A lone word that stands elsewhere than in what is Not a name.
+        Some(WrittenOut::Word { .. }) => {
+            let mut rest = text.to_owned();
+            for at in &marks.excused {
+                rest.replace_range(at.clone(), &",".repeat(at.len()));
+            }
+            let marks = Marks {
+                replaced: marks.replaced.clone(),
+                excused: Vec::new(),
+            };
+            return unmarked(&rest, map, &marks) > 0;
         }
         _ => {}
     }
-    let known: Vec<String> = (names.iter())
-        .flat_map(|(_, name)| words(name))
-        .filter(|word| word != "MR")
-        .collect();
+    // The words of the names that stand in `place`.
+    let known = |place: &str| -> Vec<String> {
+        let place = words(place);
+        let all = || names.iter().map(|(_, name)| words(name));
+        let there: Vec<_> = all()
+            .filter(|name| name.iter().all(|word| place.contains(word)))
+            .collect();
+        let there = match there.is_empty() {
+            true => all().collect(),
+            false => there,
+        };
+        (there.into_iter().flatten())
+            // Nor the "R" of a "Mr" with something unseen inside.
+            .filter(|word| word != "MR" && word.chars().count() > 1)
+            .collect()
+    };
     let replaced: Vec<_> = marks.replaced.iter().map(|(at, _)| at.clone()).collect();
     let decided = |at: usize| (marks.excused.iter().chain(&replaced)).any(|by| by.contains(&at));
     let places = map.unmarked_places(text, &marks.excused, &replaced);
@@ -377,6 +445,7 @@ fn found(names: &[(Category, &str)], text: &str, map: &RestoreMap, marks: &Marks
         let rest: String = rest
             .map(|(at, c)| if decided(place.start + at) { ' ' } else { c })
             .collect();
+        let known = known(&text[place]);
         words(&rest).iter().any(|word| known.contains(word))
     })
 }
@@ -412,6 +481,7 @@ fn main() {
             document: r.one_in(2),
             accept: some(r),
             not_names: some(r),
+            label: r.one_in(4).then(|| *r.of(LABELS)),
         };
         if differs(&names, &pieces, &way).is_none() {
             continue;
