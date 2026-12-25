@@ -1461,14 +1461,18 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         let of = |w: &str| p.words == w;
         let long = stems(&p.words).iter().filter(|w| w.len() > 1).count();
         let glued = asked.iter().any(|q| q.words.contains('\u{200e}'));
-        if forgotten || glued || p.category != Category::Person || long < 2 {
-            continue;
-        }
         let places = || states.iter().flat_map(|state| &state.places);
         let said = || places().filter(|q| q.words.as_deref().is_some_and(of));
         let form = |w: &str| bag(w) == bag(&p.words);
+        // Nor where another one has it in other letters: "ZOË ANDRÉ".
+        let alike = places().filter(|q| q.words.as_deref().is_some_and(form));
+        let alike: BTreeSet<Number> = alike.map(|q| names.root(q.number)).collect();
         // "Ann Lee Ltd", which the user said is she, may be short for "Ann Lee".
         let longer = |q: &Place, w: &str| q.by_hand && fuller(w, &p.words);
+        let other = forgotten || glued || p.category != Category::Person || long < 2;
+        if other || alike.len() > 1 {
+            continue;
+        }
         let chosen = places().any(|q| {
             (q.words.as_deref())
                 .is_some_and(|w| (q.by_hand || q.corrected) && form(w) || longer(q, w))

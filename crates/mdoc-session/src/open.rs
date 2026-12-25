@@ -598,6 +598,8 @@ impl OpenDocument {
             .project()
             .clipboard(line, mdoc_detect::role_words(line));
         let (line, _) = replaced.ok()?;
+        // A title may be a file's name: "AnnaFox_lease" says her too, which no
+        // rule for a text asks about.
         let said = words_of(&line);
         let mentions = self.mentions();
         let mut names = mentions.iter().filter_map(|one| one.words.as_deref());
