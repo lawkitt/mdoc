@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-94 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+143 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -753,3 +753,118 @@ A: = PERSON_4 paid. Write to EMAIL_5
 A: doc Ann Lee paid. / A: scan Ann Lee / A: all
 B: doc Ann Lee owns Ann Lee Ltd. / B: scan Ann Lee|Ann Lee Ltd / B: all / B: = PERSON_1 owns ORG_2.
 C: doc Ann Lee, 12 Ann Lee Harbour Street. / C: scan Ann Lee|12 Ann Lee Harbour Street / C: all / C: = PERSON_1, ADDRESS_3.
+
+# From the tests of the rules before
+
+## a known name in capitals holds the letter back
+A: doc Anna Petrova sat. / A: scan Anna Petrova / A: all
+B: doc ANNA PETROVA signed. / B: refused / C: doc So ANNA signed. / C: refused
+## a full name in lower case or with two spaces is the same person
+A: doc Iara Veldune signs. / A: scan Iara Veldune / A: all / B: doc Signed: iara veldune. / B: refused / C: doc Signed: IARA  VELDUNE. / C: refused
+## a character reference hides no name
+A: doc Anna Petrova sat. / A: scan Anna Petrova / A: all
+B: doc Dear Ann&#97; Petrova, / B: refused / C: doc Dear Ann&#x61;, / C: refused
+## nor does a soft hyphen
+A: doc Anna Petrova sat. / A: scan Anna Petrova / A: all
+B: doc Pe­trova signed. / B: refused
+## nor a letter written with a combining mark
+A: doc Артём Зайцев тут. / A: scan Артём Зайцев / A: all / B: doc Артём пришёл. / B: refused / C: doc Зайцев пришёл. / C: refused
+## a word split by a line-end hyphen is the known name
+A: doc Дарья Ильинична Верестова тут. / A: scan Дарья Ильинична Верестова / A: all / B: doc Приняла заказ: Верес-\nтова Дарья Ильинична. / B: refused / B: all / B: = Приняла заказ: PERSON_1.
+## an address wrapped over lines or a tag is the known one
+A: doc Dee met 12 Harbour Street, Leeds. / A: scan 12 Harbour Street, Leeds / A: all
+B: doc To 12 Harbour\nStreet, Leeds. / B: refused / C: doc To 12 Harbour<br>Street, Leeds. / C: refused / D: doc To 12 Harbour <!-- x --> Street, Leeds. / D: refused
+## formatting inside a known address hides nothing
+A: doc Dee met 12 Harbour Street, Leeds. / A: scan 12 Harbour Street, Leeds / A: all
+B: doc To 12 ~~Harbour~~ Street, Leeds. / B: refused / C: doc To 12 `Harbour` Street, Leeds. / C: refused / D: doc To 12 <u>Harbour</u> Street, Leeds. / D: refused / E: doc To 12 [Harbour](https://x.invalid) Street, Leeds. / E: refused / F: doc To 12 ==Harbour== Street, Leeds. / F: refused
+## a zero-width non-joiner ends a name as Persian writes it
+A: doc بانک ملت paid. / A: scan بانک ملت=org / A: all / B: doc بانک ملت‌ها / B: refused
+## an e-mail address broken over a line or by an invisible character
+A: doc Write ann.lee@x.invalid now. / A: scan ann.lee@x.invalid / A: all / B: doc Write ann.lee@\nx.invalid now. / B: refused / C: doc Write ann​.lee@x.invalid now. / C: refused
+## an escaped underscore and a plain one are one address
+A: doc Write to snake_case@kadry.invalid now. / A: scan snake_case@kadry.invalid / A: all / B: doc Copy snake\_case@kadry.invalid. / B: refused
+C: doc Pay Elm_Row Ltd now. / C: scan Elm_Row Ltd=org / C: all / D: doc Pay Elm\_Row Ltd now. / D: refused
+## each case of a full name is his
+A: doc Артём Антонович Зайцев тут. / A: scan Артём Антонович Зайцев / A: all
+B: doc Заявление Артёма Антоновича Зайцева. Отдано Артёму Антоновичу Зайцеву. Спор с Артёмом Антоновичем Зайцевым. / B: all / B: = Заявление PERSON_1. Отдано PERSON_1. Спор с PERSON_1.
+## and hers
+A: doc Анна Петровна Иванова тут. / A: scan Анна Петровна Иванова / A: all / B: doc Заявление Анны Петровны Ивановой. Отдано Анне Петровне Ивановой. Видел Анну Петровну Иванову. / B: all / B: = Заявление PERSON_1. Отдано PERSON_1. Видел PERSON_1.
+## another first name is another person
+A: doc Артём Антонович Зайцев тут. / A: scan Артём Антонович Зайцев / A: all
+B: doc Свидетель Ивана Антоновича Зайцева не вызывали. / B: refused
+## first name and patronymic, or first name alone, do not leave
+A: doc Павлова Марина Сергеевна, истец. / A: scan Павлова Марина Сергеевна / A: all / B: doc Марина Сергеевна подписала. / B: refused / C: doc Передали Марине. / C: refused / D: doc С Мариной Сергеевной. / D: refused
+## a person named only in oblique cases still has a surname
+A: doc Заказ Эльзы-Руты Мартыновны Таль-Шнейдер. Выдать Эльзе-Руте Мартыновне Таль-Шнейдер. Таль-Шнейдер просит аванс. / A: detect Эльзы-Руты Мартыновны Таль-Шнейдер|Эльзе-Руте Мартыновне Таль-Шнейдер / A: all / A: = Заказ PERSON_1. Выдать PERSON_1. PERSON_1 просит аванс.
+## a surname shaped like a patronymic is a surname
+A: doc Договор с Якубович Анны Сергеевны. Якубович подписала. / A: detect Якубович Анны Сергеевны / A: all / A: = Договор с PERSON_1. PERSON_1 подписала.
+## a masculine surname in every case
+A: doc Пётр Чайковский тут. Нет Чайковского. Дали Чайковскому. Шли с Чайковским. / A: detect Пётр Чайковский / A: all / A: = PERSON_1 тут. Нет PERSON_1. Дали PERSON_1. Шли с PERSON_1.
+## a surname with its particle, and without it
+A: doc Генриетта Яновна де Лаваль тут. / A: scan Генриетта Яновна де Лаваль / A: all / B: doc Заказ на фамилию де Лаваль. / B: refused / C: doc Лаваль согласна. / C: refused
+## and in English
+A: doc Ludwig van der Berg sat. / A: scan Ludwig van der Berg / A: all / B: doc Met van der Berg. / B: refused / C: doc Met Berg. / C: refused
+## titles stay outside, the possessive goes with the name
+A: doc Priya Raman signed. Raman's counsel, Dr. Raman, and Priya agreed with Ms Raman. / A: detect Priya Raman / A: all / A: = PERSON_1 signed. PERSON_1's counsel, Dr. PERSON_1, and PERSON_1 agreed with Ms PERSON_1.
+## a title in any case marks a surname, and miss is no title
+A: doc Priya Raman signed. MR RAMAN, mr Raman and DR. Raman did not miss Raman. / A: detect Priya Raman / A: all / A: = PERSON_1 signed. MR PERSON_1, mr PERSON_1 and DR. PERSON_1 did not miss PERSON_1.
+## signature initials of a full name
+A: doc Dr Ysolde Qhenn signed. She used the initials Y. Q. on the sheet. / A: detect Ysolde Qhenn / A: asks Ysolde Qhenn|Y. Q. / A: all / A: = Dr PERSON_1 signed. She used the initials PERSON_1 on the sheet.
+## bare initials in a table column and a reference line
+A: doc Instructors: Jorin Brindle and Edda Hollin.\n\n| Week | Lead |\n|---|---|\n| 1 | JB |\n| 2 | EH | / A: detect Jorin Brindle|Edda Hollin / A: all / A: = Instructors: PERSON_1 and PERSON_2.\n\n| Week | Lead |\n|---|---|\n| 1 | PERSON_1 |\n| 2 | PERSON_2 |
+B: doc Sincerely, Ivo D. Penrow, Member of Congress. IDP/ms / B: detect Ivo D. Penrow / B: all / B: = Sincerely, PERSON_3, Member of Congress. PERSON_3/ms
+## a surname in a machine-readable zone does not leave
+A: doc Holder KRENC LIDIIA. / A: scan KRENC LIDIIA / A: all / B: doc P<RUSKRENC<<LIDIIA<<<<<<<<<< / B: refused
+## a document number glued to its check digit does not leave
+A: doc Паспорт № 760531842 выдан. / A: scan 760531842 / A: all / B: doc 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06 / B: refused
+## a lone first name of a Russian pair does not leave
+A: doc Мария Иванова тут. / A: scan Мария Иванова / A: all / B: doc Мария подписала. / B: refused
+## another person's label is no excuse for a lone first name
+A: doc Anna Petrova met Boris Ivanov. / A: scan Anna Petrova|Boris Ivanov / A: all / A: no rename Boris Ivanov|Anna / B: doc Then Anna called. / B: refused
+## a masculine form is never hers
+A: doc Павлова Марина Сергеевна тут. Павлов ушёл. / A: detect Павлова Марина Сергеевна / A: scan Павлов#1 / A: all / A: = PERSON_1 тут. PERSON_2 ушёл.
+## a first name that two people share is neither's
+A: doc Paul Smith met Paul Jones. Then Paul left. / A: detect Paul Smith|Paul Jones / A: scan Paul#2 / A: all / A: = PERSON_1 met PERSON_2. Then PERSON_3 left.
+## a surname that is another person's first name is neither's
+A: doc Paul Smith met James Paul. Then Paul left. / A: detect Paul Smith|James Paul / A: all / A: = PERSON_1 met PERSON_2. Then PERSON_3 left.
+## a different initial is somebody else
+A: doc Павлова Марина Сергеевна тут. Павлова А. С. ушла. / A: detect Павлова Марина Сергеевна|Павлова А. С / A: all / A: = PERSON_1 тут. PERSON_2 ушла.
+## two namesakes by initials: the bare surname is neither's
+A: doc Авторы: Иванов И. И. и Иванов П. С. Иванов показал. / A: detect Иванов И. И|Иванов П. С / A: all / A: = Авторы: PERSON_1. и PERSON_2. PERSON_3 показал.
+## an initial two people share is neither's
+A: doc John Penrow and James Penrow signed. J. Penrow left. / A: detect John Penrow|James Penrow / A: scan J. Penrow / A: all / A: = PERSON_1 and PERSON_2 signed. PERSON_3 left.
+## two namesakes by surname: a titled surname is neither's
+A: doc Maya Bennett signed. Daniel Bennett wrote. Ms Bennett agreed. / A: detect Maya Bennett|Daniel Bennett / A: all / A: = PERSON_1 signed. PERSON_2 wrote. Ms PERSON_3 agreed.
+## one person's first names beside another's surname leave as neither
+A: doc Лидия Игоревна Брюн и Елена Борисовна Ренц тут. / A: scan Лидия Игоревна Брюн|Елена Борисовна Ренц / A: all / B: doc Подписано Лидией Игоревной Ренц. / B: refused / B: all / B: = Подписано PERSON_3 PERSON_4.
+## a name that is an ordinary word, in lower case
+A: doc Rose Hill signed. We met Rose today. The rose wilted. / A: detect Rose Hill / A: all / A: = PERSON_1 signed. We met PERSON_1 today. The rose wilted.
+## initials in prose or a code are no one
+A: doc Jorin Brindle agreed. Later see JB-104 and JB.pdf, JBEH and jb. / A: detect Jorin Brindle / A: all / A: = PERSON_1 agreed. Later see JB-104 and JB.pdf, JBEH and jb.
+## an abbreviation that spells initials is no one
+A: doc Norman Young sat in NY. / A: detect Norman Young / A: all / A: = PERSON_1 sat in NY.
+## words of a firm's name are no names, nor a longer word
+A: doc ООО «Северный двор» и Марина Павлова тут. / A: scan ООО «Северный двор»=org|Марина Павлова / A: all / B: doc Северный ветер; ООО помогло. Маринад и марина. / B: = Северный ветер; ООО помогло. Маринад и марина.
+## titles, particles and two-letter words are no names
+A: doc Ms Anna van der Berg met Li Bo. / A: scan Anna van der Berg|Li Bo / A: all / B: doc Ms Lee met van der Meer, Li and Bo. / B: = Ms Lee met van der Meer, Li and Bo.
+## two blocks never spell a name together
+A: doc Dee met 12 Harbour Street, Leeds. / A: scan 12 Harbour Street, Leeds / A: all / B: doc Dee met 12 Harbour\n\nStreet, Leeds. / B: scan Leeds / B: all / B: = Dee met 12 Harbour\n\nStreet, ADDRESS_2.
+C: doc Dee met Elm\n- Row Ltd paid. / C: = Dee met Elm\n- Row Ltd paid.
+## reshaped aliases still read
+A: doc Anna Petrova met Northwind Ltd. / A: scan Anna Petrova|Northwind Ltd / A: all / A: = PERSON_1 met ORG_2.
+A: reads PERSON 1 signs. => Anna Petrova signs. / A: reads PERSON_01 signs. => Anna Petrova signs. / A: reads PERSON-1 signs. => Anna Petrova signs. / A: reads **PERSON_1** signs. => **Anna Petrova** signs. / A: reads `PERSON_1` signs. => `Anna Petrova` signs. / A: reads PERSON_1’s notice => Anna Petrova’s notice / A: reads [mail](mailto:PERSON_1) => [mail](mailto:Anna Petrova)
+## what only looks like an alias reads nobody
+A: doc Anna Petrova met Northwind Ltd. / A: scan Anna Petrova|Northwind Ltd / A: all / A: = PERSON_1 met ORG_2.
+A: reads PERSONS_1, PERSON__1 and PERSON 1a => PERSONS_1, PERSON__1 and PERSON 1a
+## a name ending in a full stop doubles none
+A: doc Buy from Northwind Ltd. / A: scan Northwind Ltd.=org / A: all / A: = Buy from ORG_1 / A: reads Buy from ORG_1. => Buy from Northwind Ltd.
+## a label reads only as written whole
+A: doc Anna Petrova sat. / A: scan Anna Petrova / A: all
+A: rename Anna Petrova|SELLER / A: = SELLER_1 sat. / A: reads Sellers warrant => Sellers warrant / A: reads SELLER_1 warrants => Anna Petrova warrants
+## an alias glued to a zone's head reads
+A: doc Anna Petrova sat. / A: scan Anna Petrova / A: all / A: = PERSON_1 sat.
+A: reads P<RUSPERSON_1<<<<<<<< => P<RUSAnna Petrova<<<<<<<<
+## a name glued inside another word is no mention
+A: doc Ms Tina Moor signed. / A: scan Tina Moor / A: all / B: doc CHRISTINA<<MARIA<<<<<<<<<<<<<<<< / B: = CHRISTINA<<MARIA<<<<<<<<<<<<<<<<
+## a mark taken back is known nowhere, and Redo knows it again
+A: doc The lease and the lease. / A: mark lease / A: undo / B: doc A lease. / B: = A lease. / A: redo / C: doc The lease. / C: refused

@@ -399,7 +399,7 @@ fn rewrites(source: &str, markup: &[InlineMarkup]) -> Vec<(Range<usize>, String)
             out.push((at..at + 1, " ".into()));
         } else if c == '_'
             && hidden.is_none()
-            && before != Some('_')
+            && !matches!(before, Some('_' | '\\'))
             && let run = source[at..].len() - source[at..].trim_start_matches('_').len()
             && run <= 3
             && let after = source[at + run..].chars().next()

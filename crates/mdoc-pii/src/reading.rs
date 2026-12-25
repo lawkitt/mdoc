@@ -562,7 +562,10 @@ impl Scan {
                     scan.pass(at..at + 2, false);
                     at += 2;
                 }
-                '_' if !(text[..at].ends_with(char::is_alphanumeric)
+                // "snake\_case" reads as "snake_case".
+                '_' if !(text[..at]
+                    .trim_end_matches('\\')
+                    .ends_with(char::is_alphanumeric)
                     && rest[run('_')..].starts_with(char::is_alphanumeric)) =>
                 {
                     let end = at + run('_');

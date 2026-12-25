@@ -517,6 +517,7 @@ impl World {
                 .and_then(|names| names.get(names.root(*number)))
                 .map_or(Category::Person, |name| name.category),
             Is::Asked(p) => p.category,
+            Is::Left(Left::Keep(category)) => *category,
             _ => category(&m.words),
         }
     }
