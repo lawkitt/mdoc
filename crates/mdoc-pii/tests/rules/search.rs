@@ -871,7 +871,13 @@ impl Judge {
             .iter()
             .flat_map(|l| &world.letters[l].d.state.once)
             .map(|once| (once.words.clone(), once.number));
-        let says_one = (all.iter().cloned().chain(once)).any(|(words, n)| said(&words, n));
+        // Or a forgotten one's alias, which was given to somebody as a name.
+        let alias = |words: &str| {
+            let label = words.rsplit_once('_').map(|(label, _)| label);
+            label.is_some_and(|label| labels.iter().any(|one| one.contains(label)))
+        };
+        let says_one =
+            (all.iter().cloned().chain(once)).any(|(words, n)| said(&words, n) || alias(&words));
         let text = match world.out(letter, Way::CopyForAi, None) {
             Ok(text) => text,
             Err(Stop::Refused(Refused::Undecided)) if !asked.is_empty() => return Ok(()),
@@ -1436,19 +1442,22 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         let Whose::New(_) = p.whose else { continue };
         let of = |w: &str| p.words == w;
         let long = stems(&p.words).iter().filter(|w| w.len() > 1).count();
-        let glued = p.words.contains('\u{200e}');
+        let glued = asked.iter().any(|q| q.words.contains('\u{200e}'));
         if forgotten || glued || p.category != Category::Person || long < 2 {
             continue;
         }
         let places = || states.iter().flat_map(|state| &state.places);
         let said = || places().filter(|q| q.words.as_deref().is_some_and(of));
         let form = |w: &str| bag(w) == bag(&p.words);
-        let chosen = places()
-            .any(|q| (q.by_hand || q.corrected) && q.words.as_deref().is_some_and(form))
-            || states
-                .iter()
-                .flat_map(|state| &state.once)
-                .any(|o| o.by_hand);
+        // "Ann Lee Ltd", which the user said is she, may be short for "Ann Lee".
+        let longer = |q: &Place, w: &str| q.by_hand && fuller(w, &p.words);
+        let chosen = places().any(|q| {
+            (q.words.as_deref())
+                .is_some_and(|w| (q.by_hand || q.corrected) && form(w) || longer(q, w))
+        }) || states
+            .iter()
+            .flat_map(|state| &state.once)
+            .any(|o| o.by_hand);
         // Added for somebody else, the words are either's.
         let held = (names.iter())
             .filter(|(_, name)| name.known().any(|held| form(&held.words)))
@@ -1464,11 +1473,16 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
             continue;
         }
         let also = places().filter(|q| names.root(q.number) == *one && !q.by_hand);
-        let mut also = also.filter_map(|q| q.words.as_deref());
+        let once = here.once.iter();
+        let once = once.filter(|o| names.root(o.number) == *one);
+        let mut also = (also.filter_map(|q| q.words.as_deref())).chain(once.map(|o| &*o.words));
         let person = names
             .get(*one)
             .is_some_and(|n| n.category == Category::Person);
         // "Ann Lee" may be short for the "Ann Maria Lee" of this letter.
+        let persons = asked.iter().filter(|q| q.category == Category::Person);
+        let persons = persons.map(|q| q.words.as_str());
+        let mut found = persons.filter(|w| fuller(w, &p.words) && !form(w));
         let beside = (here.places.iter().filter_map(|q| q.words.as_deref()))
             .chain(asked.iter().map(|q| q.words.as_str()))
             .chain(here.left.iter().map(|left| &here.text[left.range.clone()]))
@@ -1486,7 +1500,7 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         });
         // "Петров" alone is no "Анна Петрова".
         let hers = |w: &str| fuller(&p.words, w) && (w.is_ascii() || stems(w).len() > 1);
-        if person && longer.next().is_none() && also.all(hers) {
+        if person && longer.next().is_none() && found.next().is_none() && also.all(hers) {
             return Err(format!("{:?} is asked about as somebody new", p.words));
         }
     }
