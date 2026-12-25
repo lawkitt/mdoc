@@ -6,8 +6,8 @@ use super::{
     open::{Open, overlap},
 };
 use crate::{
-    Category, Detection, detected_span, generated_alias, interval_conflict, person_forms_in,
-    placed_initials, structure::Structure, syntax, view,
+    Category, Detection, detected_span, discovery::whole_value, exact_boundary, generated_alias,
+    interval_conflict, person_forms_in, placed_initials, structure::Structure, syntax, view,
 };
 use std::{collections::BTreeMap, ops::Range};
 
@@ -34,10 +34,9 @@ impl Project<'_> {
             !finds.iter().any(found)
                 && !(d.state.places.iter()).any(|place| overlap(&place.range, form))
         });
-        finds.extend(forms.into_iter().map(|form| Find {
-            range: form.start.into()..form.end.into(),
-            category: Category::Person,
-        }));
+        let person =
+            |form: Range<usize>| Find::new(form.start.into()..form.end.into(), Category::Person);
+        finds.extend(forms.into_iter().map(person));
         finds.sort_by_key(|find| find.range.start);
         Some(finds)
     }
@@ -73,6 +72,25 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     let structure = Structure::new(source);
     let mut accepted = BTreeMap::new();
     let mut finds = Vec::new();
+    // Part of a longer word, or digits of another number, is no find; but
+    // its words may stand whole elsewhere: "C1" read in "C100".
+    let whole = |range: &Range<usize>, category| {
+        exact_boundary(source, range, &source[range.clone()])
+            && (category != Category::CaseNumber || whole_value(source, range))
+    };
+    let detected = detected.into_iter().flat_map(|one| {
+        if whole(&one.range, one.category) {
+            return vec![one];
+        }
+        (source.match_indices(&source[one.range.clone()]))
+            .map(|(at, text)| at..at + text.len())
+            .filter(|range| whole(range, one.category))
+            .map(|range| Detection {
+                range,
+                ..one.clone()
+            })
+            .collect()
+    });
     for mut one in detected {
         let text = &source[one.range.clone()];
         if Category::ALL.iter().any(|c| c.token() == text)
@@ -93,10 +111,8 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             continue;
         }
         accepted.insert(one.range.start, one.range.end);
-        finds.push(Find {
-            range: one.range.start.into()..one.range.end.into(),
-            category: one.category,
-        });
+        let range = one.range.start.into()..one.range.end.into();
+        finds.push(Find::new(range, one.category));
     }
     Some(finds)
 }

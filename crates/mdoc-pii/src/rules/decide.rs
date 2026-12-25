@@ -130,7 +130,10 @@ impl Project<'_> {
                 other.needs_scan = true;
             }
         }
-        for Find { range, category } in finds {
+        for Find {
+            range, category, ..
+        } in finds
+        {
             let at = real(&d.state, range.start)..real(&d.state, range.end);
             find(&mut open, at, *category, words::widened);
         }
@@ -145,9 +148,13 @@ impl Project<'_> {
     }
 
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
-        let asked = self.seen(id, open).asked();
-        for (Span { range, category }, _) in asked {
-            open.add_find(range, category);
+        let asked: Vec<Span> = {
+            let seen = self.seen(id, open);
+            let asked = seen.asked().into_iter().map(|(find, _)| find);
+            asked.filter(|find| !seen.ordinary(find)).collect()
+        };
+        for find in asked {
+            open.add_find(find.range, find.category);
         }
         decided(open);
     }
@@ -161,6 +168,9 @@ impl Project<'_> {
             if let What::Name { corrected, .. } = &mut mark.what {
                 *corrected = false;
             }
+        }
+        for find in open.finds.iter_mut().filter(|f| overlap(&f.range, &at)) {
+            find.corrected = false;
         }
         decide_anew(&mut open, &at);
         find(&mut open, at, category, words::whole);
@@ -193,7 +203,8 @@ impl Project<'_> {
                 };
                 let by_hand = (open.marks.iter())
                     .any(|m| m.by_hand() && m.name() == Some(number) && m.over(&range));
-                put(d, open, project.names, range, number, by_hand);
+                let corrected = (open.finds.iter()).any(|f| f.corrected && f.range == range);
+                put(d, open, project.names, range, number, (by_hand, corrected));
             }
             decided(open);
             Ok(Vec::new())
@@ -212,7 +223,7 @@ impl Project<'_> {
         self.commit(d, |project, d, open| {
             let range = d.state.whole(range);
             let range = real(&d.state, range.start.into())..real(&d.state, range.end.into());
-            put(d, open, project.names, range, number, true);
+            put(d, open, project.names, range, number, (true, false));
             decided(open);
             Ok(Vec::new())
         })
@@ -314,20 +325,34 @@ impl Project<'_> {
         })
     }
 
-    /// The user says which words of `proposal` are the name's: it is replaced
-    /// there, and nowhere else.
+    /// The user says which words of `proposal` are the name's. It stays a
+    /// proposal, of those words, and nothing else changes: the same words
+    /// elsewhere are asked about as they were.
     pub fn correct_proposal(
-        &mut self,
+        &self,
         d: &mut Document,
         proposal: &Proposal,
         range: Range<At>,
     ) -> Result<(), Refused> {
-        let real = real(&d.state, range.start)..real(&d.state, range.end);
-        self.accept(d, std::slice::from_ref(proposal))?;
-        let start = proposal.range.start;
-        let place = (d.state.places.iter()).find(|place| place.range.contains(&start));
-        let id = place.ok_or(Refused::Missing)?.id;
-        self.correct(d, id, kept(&d.state, &real))
+        let mut open = Open::of(&d.state);
+        let was =
+            real(&d.state, proposal.range.start.into())..real(&d.state, proposal.range.end.into());
+        let range = real(&d.state, range.start)..real(&d.state, range.end);
+        let range = words::whole(&open.text, range, &[]);
+        if Words::of(&open.text[range.clone()]).is_empty() || !overlap(&was, &range) {
+            return Err(Refused::Missing);
+        }
+        decide_anew(&mut open, &range);
+        (open.finds).retain(|f| !(was.start <= f.range.start && f.range.end <= was.end));
+        (open.finds).retain(|f| !f.corrected || !overlap(&f.range, &range));
+        open.finds.push(Span {
+            range,
+            category: proposal.category,
+            corrected: true,
+        });
+        self.note_asked(&d.id, &mut open);
+        d.state = open.state(self.names);
+        Ok(())
     }
 
     /// Belongs to: `contact` is `person`'s in `d`, or nobody's.
@@ -368,10 +393,11 @@ impl Project<'_> {
                     .iter()
                     .any(|place| overlap(&place.range, &find.range))
             })
-            .chain(places.iter().map(|place| Span {
-                range: place.range.clone(),
-                category,
-            }))
+            .chain(
+                places
+                    .iter()
+                    .map(|place| Span::new(place.range.clone(), category)),
+            )
             .collect();
         spans.sort_by_key(|find| find.range.start);
         let cut: Vec<Range<usize>> = (places.iter().filter(|place| place.corrected()))
@@ -619,7 +645,7 @@ fn put(
     names: &Names,
     mut range: Range<usize>,
     number: Number,
-    by_hand: bool,
+    (by_hand, corrected): (bool, bool),
 ) {
     // One place stays that place, whoever is there now.
     let id = match meet(open, names, &mut range)[..] {
@@ -632,7 +658,7 @@ fn put(
     let what = What::Name {
         number,
         by_hand,
-        corrected: false,
+        corrected,
         id,
     };
     open.marks.push(Mark { range, what });
@@ -705,7 +731,12 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         };
         let whole = words::widened(&open.text, range, &edges);
         if open.text[whole.clone()].contains(char::is_alphanumeric) {
-            open.add_find(whole, find.category);
+            let corrected = find.corrected && !cuts(&find.range);
+            open.finds.push(Span {
+                range: whole,
+                corrected,
+                ..find
+            });
         }
     }
     decided(open);

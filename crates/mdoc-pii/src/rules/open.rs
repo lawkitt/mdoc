@@ -15,6 +15,7 @@ pub(super) struct Open {
     pub finds: Vec<Span>,
     pub once: Vec<Once>,
     pub needs_scan: bool,
+    pub roles: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +45,18 @@ pub(super) enum What {
 pub(super) struct Span {
     pub range: Range<usize>,
     pub category: Category,
+    /// The user said that these are the name's words.
+    pub corrected: bool,
+}
+
+impl Span {
+    pub fn new(range: Range<usize>, category: Category) -> Self {
+        Self {
+            range,
+            category,
+            corrected: false,
+        }
+    }
 }
 
 pub(super) fn overlap(a: &Range<usize>, b: &Range<usize>) -> bool {
@@ -88,6 +101,7 @@ impl Open {
         let mut open = Self {
             once: state.once.clone(),
             needs_scan: state.needs_scan,
+            roles: state.roles.clone(),
             ..Self::default()
         };
         let mut last = 0;
@@ -128,6 +142,7 @@ impl Open {
             .map(|find| Span {
                 range: real(find.range.start)..real(find.range.end),
                 category: find.category,
+                corrected: find.corrected,
             })
             .collect();
         open
@@ -138,6 +153,7 @@ impl Open {
         let mut state = State {
             once: self.once.clone(),
             needs_scan: self.needs_scan,
+            roles: self.roles.clone(),
             ..State::default()
         };
         let mut last = 0;
@@ -182,6 +198,7 @@ impl Open {
             .map(|find| Find {
                 range: kept(&state, &find.range),
                 category: find.category,
+                corrected: find.corrected,
             })
             .collect();
         state
@@ -192,9 +209,9 @@ impl Open {
     }
 
     pub fn add_find(&mut self, range: Range<usize>, category: Category) {
-        let find = Span { range, category };
-        if !self.finds.contains(&find) {
-            self.finds.push(find);
+        let there = |find: &Span| find.range == range && find.category == category;
+        if !self.finds.iter().any(there) {
+            self.finds.push(Span::new(range, category));
             self.finds
                 .sort_by_key(|find| (find.range.start, find.range.end));
         }

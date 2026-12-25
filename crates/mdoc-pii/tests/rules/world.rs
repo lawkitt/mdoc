@@ -690,13 +690,7 @@ impl World {
                     self.on(letter, |project, d| {
                         let range = span(d, real);
                         match verb {
-                            "scan" => project.found(
-                                d,
-                                &[Find {
-                                    range,
-                                    category: kind,
-                                }],
-                            ),
+                            "scan" => project.found(d, &[Find::new(range, kind)]),
                             _ => project.point(d, range, kind),
                         }
                         Ok(())
@@ -708,9 +702,16 @@ impl World {
                 }
                 Ok(())
             }
-            "all" => {
-                let asked = self.mentions(letter);
-                self.accept(letter, &asked)
+            "all" => self.on(letter, |project, d| {
+                let asked = Proposal::for_all(project.proposals(d));
+                project.accept(d, &asked)
+            }),
+            // The role words that detection saw.
+            "roles" => {
+                let held = self.letters.get_mut(letter).expect("it is there");
+                let roles = rest.split('|').map(str::to_owned).collect();
+                held.d.saw_roles(roles, true);
+                Ok(())
             }
             "replace" | "replace-one" => {
                 let m = self.mention(letter, one)?;

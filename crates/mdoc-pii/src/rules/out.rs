@@ -1,7 +1,7 @@
 //! The one way out: the text as others get it, and the
 //! record of whom each alias in it stands for.
 use super::{
-    Copy, Document, Project, Refused, Way,
+    Copy, Document, Project, Proposal, Refused, Way,
     open::{kept, real},
     records::{Left, PlaceId, Sent, State},
 };
@@ -76,7 +76,7 @@ impl Project<'_> {
         let mut was = None;
         while was.as_ref() != Some(&d.state) {
             was = Some(d.state.clone());
-            let asked = self.proposals(&d);
+            let asked = Proposal::for_all(self.proposals(&d));
             let known: Vec<_> = self.names.iter().map(|(number, _)| number).collect();
             self.accept(&mut d, &asked)?;
             for place in &d.state.places {
@@ -89,6 +89,12 @@ impl Project<'_> {
                 }
             }
         }
+        let ordinary = self
+            .proposals(&d)
+            .into_iter()
+            .filter(|asked| asked.ordinary);
+        let ordinary: Vec<_> = ordinary.map(|asked| asked.range).collect();
+        self.leave(&mut d, &ordinary, Left::NotAName)?;
         let (text, mut copy) = self.let_out(&mut d, Way::Clipboard, None)?;
         copy.document = None;
         Ok((text, copy))

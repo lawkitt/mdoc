@@ -77,6 +77,18 @@ pub struct Proposal {
     /// Why no alias can take its place: the user changes the text there, or
     /// leaves it as is.
     pub blocked: Option<InTextCause>,
+    /// It is an ordinary word too, at the start of a sentence: "Grant".
+    ordinary: bool,
+}
+
+impl Proposal {
+    /// Those of `proposals` that Replace all takes. The user decides alone
+    /// on a known name's ordinary word at the start of a sentence, and on
+    /// what no alias can replace.
+    pub fn for_all(mut proposals: Vec<Self>) -> Vec<Self> {
+        proposals.retain(|proposal| !proposal.ordinary && proposal.blocked.is_none());
+        proposals
+    }
 }
 
 /// Whose a proposal is.

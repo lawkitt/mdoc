@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-90 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+92 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -28,7 +28,7 @@ A: doc Ann Lee met Bob. / A: scan Ann Lee|Bob / A: all / A: same Bob|Ann Lee / A
 B: doc Bob saw Ann Lee. / B: asks Bob
 ## 2003 after Fix the words a name reads by the words given
 A: doc Пётр Иванов писал Анне Ивановой. Иванов ждал. Петра Иванова нет. / A: mark Иванова / A: scan Пётр Иванов
-A: fix Пётр Иванов|Иванов / A: all / A: hand / A: reads PERSON_1 => Иванов
+A: all / A: fix Пётр Иванов|Иванов / A: all / A: hand / A: reads PERSON_1 => Иванов
 ## 2007 two Russian forms after a Forget are one person
 A: doc Анна Петрова писала. Анны Петровой нет. / A: scan Анна Петрова / A: replace-one Анна Петрова / A: forget Анна Петрова / A: reopen / A: all
 A: = PERSON_1 писала. PERSON_2 нет.
@@ -68,7 +68,7 @@ A: reopen / A: = PERSON_1 met Bob. PERSON_1 paid. / A: reopen / A: = PERSON_1 me
 A@0: doc Mr Ann Lee came. Mr Ann Lee ran. Alex sat. / A: scan Lee / A: all / A: keep-one Ann Lee / A: mark Ann Lee / A: all
 A: = Mr PERSON_1 came. Mr PERSON_1 ran. Alex sat.
 ## 2089 after New alias the name left reads its own words
-A: doc Анна Петрова писала. Анны Петровой нет. / A: scan Анна Петрова|Петровой / A: fix Анна Петрова|Анна / A: all / A: new Анны Петровой
+A: doc Анна Петрова писала. Анны Петровой нет. / A: scan Анна Петрова|Петровой / A: all / A: fix Анна Петрова|Анна / A: all / A: new Анны Петровой
 A: hand / A: reads PERSON_1 => Анна
 ## 2089 Same as, New alias, move: Dee reads Dee
 A: doc Dee met 12 Harbour Street, Leeds. / A: scan Dee / A: all / A: scan Leeds / A: same Dee|Leeds / A: new Leeds / A: move 2
@@ -89,7 +89,7 @@ B: doc Maya Bennett signed. / B: scan Maya Bennett / B: all / B: forget Maya Ben
 A: = PERSON_1 signed. Ms PERSON_2 agreed. Her husband, PERSON_3, objected.
 ## 2095 another letter's surname does not speak here
 B: doc Анна Петрова тут. Петровой нет. / B: scan Анна Петрова|Петровой / B: all
-A: doc Анна Петрова писала. Анны Петровой нет. / A: scan Анна Петрова|Петровой / A: fix Анна Петрова|Анна / A: all / A: new Анны Петровой
+A: doc Анна Петрова писала. Анны Петровой нет. / A: scan Анна Петрова|Петровой / A: all / A: fix Анна Петрова|Анна / A: all / A: new Анны Петровой
 A: = PERSON_1 PERSON_2 писала. PERSON_3 нет. / A: reads PERSON_1 PERSON_2 писала. PERSON_3 нет. => Анна Петрова писала. Анны Петровой нет. / B: reads PERSON_1 => Анна Петрова
 ## 2096 typing after a Forget splits nobody
 A: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Alex Lee / A: replace-one Alex Lee / A: forget Alex Lee / A: type Hello / A: mark Bob / A: all
@@ -175,7 +175,7 @@ B: unmerge Cy Orr / B: saved Priya Shah and Cy Orr.
 A: doc Ann Lee met Bob. Cy sat. / A: scan Ann Lee|Bob|Cy / A: all / A: list-merge Cy|Bob / A: = PERSON_1 met PERSON_2. PERSON_2 sat. / A: unmerge Cy
 A: reads PERSON_1 met PERSON_2. PERSON_2 sat. => Ann Lee met PERSON_2. PERSON_2 sat.
 ## 29 a name added by hand is asked about in a new document
-A: doc Dee Fox called. Fox left. / A: add Dee Fox / A: asks Dee Fox|Fox / A: all / A: = PERSON_1 called. PERSON_1 left.
+A: doc Dee Fox called. Fox left. / A: add Dee Fox / A: asks Dee Fox|Fox / A: replace Fox / A: = PERSON_1 called. PERSON_1 left.
 ## 29 Forget: no document, copy or reply holds her
 A: doc Ann Lee met Bob. / A: scan Ann Lee|Bob / A: all / B: doc Ann Lee paid. / B: scan Ann Lee / B: all / A: = PERSON_1 met PERSON_2.
 A: save PERSON_1 met PERSON_2. / A: forget Ann Lee / A: saved PERSON_1 met Bob. / A: real PERSON_1 met Bob. / B: real PERSON_1 paid. / 1: nowhere Ann
@@ -407,7 +407,7 @@ A: doc Lee sat. / A: add Ann Lee / A: give Lee|Ann Lee / B: doc Ann paid. / B: r
 ## H2 a person's surname joins no organization
 A: doc Lee Corp hired Lee. / A: scan Lee Corp|Lee#1 / A: all / A: = ORG_1 hired PERSON_2. / A: reads ORG_1 hired PERSON_2. => Lee Corp hired Lee.
 ## H3 two of one full name, told apart by hand: a surname after them is nobody's
-A: doc John Smith met John Smith. / A: scan John Smith|John Smith#1 / A: all / A: new John Smith#1 / A: type Smith paid. / A: all / A: = PERSON_1 met PERSON_2. PERSON_3 paid.
+A: doc John Smith met John Smith. / A: scan John Smith|John Smith#1 / A: all / A: new John Smith#1 / A: type Smith paid. / A: replace Smith / A: = PERSON_1 met PERSON_2. PERSON_3 paid.
 ## H4 a surname two people of a letter have joins nobody by a move
 A: doc Ann Lee met Bob Lee. Lee sat. / A: mark Ann Lee / A: mark Bob Lee / A: all / B@2: doc Cy Lee met Dan Lee. Lee ran. / B: mark Cy Lee / B: mark Dan Lee / B: all
 B: move 1 / A: = PERSON_1 met PERSON_2. PERSON_3 sat. / B: = PERSON_4 met PERSON_5. PERSON_6 ran.
@@ -662,6 +662,12 @@ A: doc ООО «Кедр» платит Марку Вельту¹. / A: scan О�
 A: doc Then Defendant Holloway struck him. Holloway left. / A: scan Holloway / A: all / A: = Then Defendant PERSON_1 struck him. PERSON_1 left.
 ## a conjunction is no initial
 A: doc Авторы: Иванов И. И. и Иванов П. С. / A: scan Иванов И. И|Иванов П. С / A: asks Иванов И. И|Иванов П. С
-## the words of a proposal corrected: it is replaced there, the others wait
-A: doc Judge Ann Lee sat. Then Judge Ann Lee left. / A: scan Judge Ann Lee / A: fix Judge Ann Lee|Ann Lee / A: stands Judge PERSON_1 sat. Then Judge Ann Lee left.
-A: asks Judge|Judge Ann Lee / A: undo / A: asks Judge Ann Lee|Judge Ann Lee
+## the words of a proposal corrected: it stays one, and the others stay as they were
+A: doc Judge Ann Lee sat. Then Judge Ann Lee left. / A: scan Judge Ann Lee / A: fix Judge Ann Lee|Ann Lee / A: stands Judge Ann Lee sat. Then Judge Ann Lee left.
+A: asks Judge|Ann Lee|Judge Ann Lee / A: undo / A: asks Judge Ann Lee|Judge Ann Lee
+A: doc Rob Hart sat. / A: scan Rob Hart / A: fix Rob Hart|Hart / A: replace-one Hart / A: stands Rob PERSON_1 sat.
+## a role that detection takes off a name is no half of one
+A: doc Maya Penrow came. Then Judge Penrow sat. / A: roles judge / A: scan Maya Penrow / A: asks Maya Penrow|Penrow / A: all / A: = PERSON_1 came. Then Judge PERSON_1 sat.
+## Replace all leaves a known ordinary word at a sentence's start
+A: doc Mia Grant sat. Grant of a room. The landlord, Grant, left. / A: scan Mia Grant / A: all / A: stands PERSON_1 sat. Grant of a room. The landlord, PERSON_1, left.
+A: refused / A: not-one Grant / A: = PERSON_1 sat. Grant of a room. The landlord, PERSON_1, left. / A: clip Grant of land to Mia Grant => Grant of land to PERSON_1

@@ -148,6 +148,9 @@ pub struct State {
     /// Not all of its text was looked through for names yet: what the user
     /// points at says nothing of the rest.
     pub needs_scan: bool,
+    /// Its words that a scan takes for a role or a title ("Judge", "Decl"),
+    /// in lower case: beside a name they are no half of it.
+    pub roles: Vec<String>,
 }
 
 /// A replaced place.
@@ -191,6 +194,18 @@ pub enum Left {
 pub struct Find {
     pub range: Range<At>,
     pub category: Category,
+    /// The user said which words are the name's.
+    pub corrected: bool,
+}
+
+impl Find {
+    pub fn new(range: Range<At>, category: Category) -> Self {
+        Self {
+            range,
+            category,
+            corrected: false,
+        }
+    }
 }
 
 /// A position in a document's real words.
@@ -238,6 +253,18 @@ impl Document {
     pub fn step(&mut self) {
         self.undo.push(self.state.clone());
         self.redo.clear();
+    }
+
+    /// The role words that a scan saw in it, `whole` or in a part.
+    pub fn saw_roles(&mut self, roles: Vec<String>, whole: bool) {
+        if whole {
+            self.state.roles.clear();
+        }
+        for role in roles {
+            if !self.state.roles.contains(&role) {
+                self.state.roles.push(role);
+            }
+        }
     }
 
     /// Finds of `categories` are not asked about, also after an Undo: the

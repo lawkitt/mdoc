@@ -173,11 +173,14 @@ impl Project<'_> {
                 let rest = |find: &Span| {
                     let category = find.category;
                     let runs = text.runs(&find.range, &marks).into_iter();
-                    runs.map(move |range| Span { range, category })
+                    runs.map(move |range| Span::new(range, category))
                 };
                 open.finds.iter().flat_map(rest).collect()
             };
-            for Span { range, category } in rest {
+            for Span {
+                range, category, ..
+            } in rest
+            {
                 open.add_find(range, category);
             }
             let hers = |n: Number| group.contains(&n);

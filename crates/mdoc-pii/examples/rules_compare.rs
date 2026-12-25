@@ -282,10 +282,7 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
     let mut d = Document::new("b", text);
     if let Some(label) = way.label {
         d = Document::new("b", format!("Zoe sat.\n\n{}", d.state.text));
-        let zoe = Find {
-            range: 0.into()..3.into(),
-            category: Category::Person,
-        };
+        let zoe = Find::new(0.into()..3.into(), Category::Person);
         project.scanned(&mut d, &[zoe]);
         let asked = project.proposals(&d);
         project.accept(&mut d, &asked).ok()?;
@@ -299,10 +296,7 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
         for (category, name) in names {
             let start = said.len();
             said += name;
-            finds.push(Find {
-                range: start.into()..said.len().into(),
-                category: *category,
-            });
+            finds.push(Find::new(start.into()..said.len().into(), *category));
             said += " sat.\n\n";
         }
         other = Document::new("a", said);

@@ -40,7 +40,7 @@ fn every_fixed_case_holds() {
             }
         }
     }
-    assert_eq!(cases, 149 + 90);
+    assert_eq!(cases, 149 + 92);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -71,10 +71,7 @@ fn a_text_with_an_old_alias_is_read_as_it_is() {
     };
     let chain = ["Ивана"; 40].join("-");
     let mut d = Document::new("a", format!("Ann Lee met Bob. {chain}"));
-    let find = |start: usize, end: usize| Find {
-        range: start.into()..end.into(),
-        category: Category::Person,
-    };
+    let find = |start: usize, end: usize| Find::new(start.into()..end.into(), Category::Person);
     project.scanned(&mut d, &[find(0, 7)]);
     let asked = project.proposals(&d);
     project.accept(&mut d, &asked).expect("Ann Lee");

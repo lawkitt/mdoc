@@ -640,6 +640,8 @@ pub(super) struct Text<'s> {
     /// Its replaced places, and those whose words the user corrected.
     pub named: Vec<Range<usize>>,
     pub corrected: Vec<Range<usize>>,
+    /// Words of it, in lower case, that are no half of a name.
+    pub roles: &'s [String],
 }
 
 impl<'s> Text<'s> {
@@ -725,6 +727,7 @@ impl<'s> Text<'s> {
             hyphens,
             named: Vec::new(),
             corrected: Vec::new(),
+            roles: &[],
         }
     }
 
@@ -784,6 +787,15 @@ impl<'s> Text<'s> {
     fn touched(&self, range: &Range<usize>) -> impl Iterator<Item = &Placed> {
         let touched = self.by_place.touched(&self.words, range);
         touched.into_iter().map(|i| &self.words[i])
+    }
+
+    /// Whether the lone word at `range` may be no name: an ordinary word
+    /// whose capital only starts the sentence.
+    pub fn ordinary(&self, range: &Range<usize>) -> bool {
+        let mut words = self.touched(range).map(|w| &w.word.lower);
+        words.next().is_some_and(|word| common_word(word))
+            && words.next().is_none()
+            && sentence_start_near(self.source, range.start)
     }
 
     /// Whether each word in `range` is under one of `over`, titles aside.
@@ -862,8 +874,9 @@ impl<'s> Text<'s> {
                     _ => false,
                 })
             };
-            (placed.word.capital && !placed.word.is_title() && !glued(k) && !glued(k + 1))
-                .then_some(placed)
+            let role = self.roles.contains(&placed.word.lower);
+            let name = placed.word.capital && !placed.word.is_title() && !role;
+            (name && !glued(k) && !glued(k + 1)).then_some(placed)
         };
         let before =
             i.checked_sub(1)

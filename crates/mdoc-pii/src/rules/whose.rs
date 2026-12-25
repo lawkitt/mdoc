@@ -51,6 +51,9 @@ impl<'a> Seen<'a> {
         };
         text.named = at(|mark| mark.name().is_some());
         text.corrected = at(Mark::corrected);
+        let fixed = open.finds.iter().filter(|find| find.corrected);
+        text.corrected.extend(fixed.map(|find| find.range.clone()));
+        text.roles = &open.roles;
         let words: Vec<_> = (open.marks.iter())
             .map(|mark| Rc::new(Words::of(&open.text[mark.range.clone()])))
             .collect();
@@ -202,7 +205,17 @@ impl<'a> Seen<'a> {
                 range: mark.range.clone(),
                 replaced: !matches!(mark.what, What::Left(_)),
             })
+            .chain(self.fixed().map(|find| Over {
+                range: find.range.clone(),
+                replaced: true,
+            }))
             .collect()
+    }
+
+    /// The proposals whose words the user corrected: nothing reaches over
+    /// them.
+    fn fixed(&self) -> impl Iterator<Item = &Span> {
+        self.open.finds.iter().filter(|find| find.corrected)
     }
 
     /// What the document still asks about, in order, and why no alias can
@@ -255,14 +268,10 @@ impl<'a> Seen<'a> {
                     && !self.found_alone(&range, &near, &wordings)
                 {
                     // "Hart" of a "Daniel Hart" that nobody found.
-                    let near = Span {
-                        range: near,
-                        category,
-                    };
-                    hints.push((range, near));
+                    hints.push((range, Span::new(near, category)));
                     continue;
                 }
-                found.push(Span { range, category });
+                found.push(Span::new(range, category));
             }
         }
         // A name found whole is no half of another: a word inside it is its
@@ -284,10 +293,7 @@ impl<'a> Seen<'a> {
             });
             match whole {
                 Some(find) if overlap(&find.range, &lone) => {}
-                Some(_) => beside.push(Span {
-                    range: lone,
-                    category: near.category,
-                }),
+                Some(_) => beside.push(Span::new(lone, near.category)),
                 None => beside.push(near),
             }
         }
@@ -296,6 +302,9 @@ impl<'a> Seen<'a> {
         // about. Only a name seen whole goes over the places inside it, but
         // not over corrected words or a bare alias.
         let stays = |range: &Range<usize>| {
+            if self.fixed().any(|find| overlap(&find.range, range)) {
+                return true;
+            }
             let inside = |at: &Range<usize>| range.start <= at.start && at.end <= range.end;
             self.open.marks.iter().any(|mark| {
                 mark.over(range)
@@ -310,6 +319,10 @@ impl<'a> Seen<'a> {
                 true => all.extend(self.rest(&find, &marks)),
             }
         }
+        let marks: Vec<Range<usize>> = (self.open.marks.iter())
+            .map(|mark| mark.range.clone())
+            .collect();
+        all.extend(self.fixed().cloned());
         let placed = |find: Span, over: &[Range<usize>]| {
             let new = |range: &Range<usize>| {
                 (over.iter()).any(|o| overlap(o, range) && !overlap(o, &find.range))
@@ -368,14 +381,18 @@ impl<'a> Seen<'a> {
             && !self.open.marks.iter().any(|mark| beside(&mark.range))
     }
 
+    /// Whether only what is known asks about the ordinary word `asked`, and
+    /// no scan found it.
+    pub fn ordinary(&self, asked: &Span) -> bool {
+        self.text.ordinary(&asked.range)
+            && !(self.open.finds.iter()).any(|find| find.range == asked.range)
+    }
+
     /// `find` without what is under `over`, titles left alone aside.
     fn rest(&self, find: &Span, over: &[Range<usize>]) -> Vec<Span> {
         (self.text.runs(&find.range, over).into_iter())
             .filter(|run| !Words::of(&self.open.text[run.clone()]).nobody())
-            .map(|range| Span {
-                range,
-                category: find.category,
-            })
+            .map(|range| Span::new(range, find.category))
             .collect()
     }
 
@@ -389,10 +406,11 @@ impl<'a> Seen<'a> {
                 range: find.range.clone(),
                 words: self.open.text[find.range.clone()].to_owned(),
                 category: find.category,
-                whose: match asked.whose(at, false) {
+                whose: match asked.whose(at, find.corrected) {
                     Ok(number) => Whose::Known(number),
                     Err(key) => Whose::New(key),
                 },
+                ordinary: self.ordinary(find),
                 blocked: (blocked.then(|| self.text.takes_alias(&find.range).err())).flatten(),
             })
             .collect()
