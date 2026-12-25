@@ -35,7 +35,7 @@ pub(in crate::workspace) struct Projects {
     /// offered.
     pub(in crate::workspace) moving: HashSet<mdoc_store::document_id::VaultId>,
     /// The names of the Projects that the window shows, as last read.
-    names: RefCell<HashMap<String, Rc<Names>>>,
+    names: RefCell<HashMap<String, Result<Rc<Names>, String>>>,
 }
 
 impl Projects {
@@ -61,16 +61,16 @@ impl Projects {
     }
 
     /// Project `id`'s names as the window shows them; `read` where it doesn't
-    /// yet.
+    /// yet. Else why they can't be read.
     pub(in crate::workspace) fn names(
         &self,
         id: &str,
-        read: impl FnOnce() -> Option<Names>,
-    ) -> Option<Rc<Names>> {
+        read: impl FnOnce() -> Option<Result<Names, String>>,
+    ) -> Option<Result<Rc<Names>, String>> {
         if let Some(names) = self.names.borrow().get(id) {
             return Some(names.clone());
         }
-        let names = Rc::new(read()?);
+        let names = read()?.map(Rc::new);
         (self.names.borrow_mut()).insert(id.to_owned(), names.clone());
         Some(names)
     }

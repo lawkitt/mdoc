@@ -43,8 +43,8 @@ impl Vault {
     }
 
     /// Forget: the words of `number`, and of all that are one with it, go
-    /// from each Document of `owner`, its replies and its names, in one
-    /// commit. An open Document's Undo is its app's to clear.
+    /// from each Document of `owner`, its replies, its names and its lists, in
+    /// one commit. An open Document's Undo is its app's to clear.
     pub fn forget(
         &self,
         owner: &Owner,
@@ -63,8 +63,27 @@ impl Vault {
         let mut answers: Vec<rules::Reply> = (replies.iter())
             .flat_map(|reply| [reply.open(), reply.open_title()])
             .collect();
+        let group = known.names().group(number);
+        let words = known.project().words_of(&group);
         (known.project()).forget(number, &mut documents, &mut answers);
         let mut entries = self.names_entry(&mut known, &before)?;
+        if let Owner::Project(id) = owner {
+            let stored: Project = self.load_record(id)?;
+            let mut project = stored.clone();
+            for words in &words {
+                project.lists.remove_always(words);
+                project.lists.remove_never(words);
+            }
+            if project.lists != stored.lists {
+                let revision = self.next_revision(&stored)?;
+                project.settle(&stored, revision, crate::clock::now());
+                entries.push(Entry::Put {
+                    kind: ObjectKind::Project,
+                    id: id.clone(),
+                    plain: self.record_plain(&mut project)?,
+                });
+            }
+        }
         for (stored, document) in stored.iter().zip(&documents) {
             if *document != stored.open() {
                 let mut record = self.closed(stored, document, &mut known)?;

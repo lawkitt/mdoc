@@ -171,6 +171,12 @@ pub(crate) fn could_not_create(name: &str, error: impl std::fmt::Display) -> Str
 pub(crate) fn names_not_written(error: impl std::fmt::Display) -> String {
     phrase("Names not changed: {error}", &[("error", &error)])
 }
+pub(crate) fn names_not_read(error: impl std::fmt::Display) -> String {
+    phrase(
+        "This Project's names can't be read, and nothing in it can leave for an AI: {error}",
+        &[("error", &error)],
+    )
+}
 /// A taken name, numbered: "Lease 2".
 pub(crate) fn numbered(name: &str, n: usize) -> String {
     format!("{name} {n}")

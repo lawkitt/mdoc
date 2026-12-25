@@ -39,6 +39,7 @@ fn row(title: &str, open: &mut OpenDocument) -> ShelfDocument {
         title,
         project: None,
         edited: SystemTime::now(),
+        checking: false,
         neutral: &|| "Document".into(),
     };
     let shown = shown(open);

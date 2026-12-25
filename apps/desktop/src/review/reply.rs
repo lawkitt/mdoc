@@ -156,10 +156,12 @@ impl ReplyBox {
         if !self.unsaved {
             self.text = saved.text().to_owned();
         }
-        match saved.owner() {
+        let stays = match saved.owner() {
             ReplyOwner::Project(id) => project == Some(id.as_str()),
             ReplyOwner::Document(_) => true,
-        }
+        };
+        // What was typed in one that is left behind is saved there first.
+        stays || (self.unsaved && saved.save(vault, None).is_err())
     }
 
     /// Reads it anew where something changed: whether it reads otherwise now.

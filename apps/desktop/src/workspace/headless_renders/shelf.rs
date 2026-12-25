@@ -185,6 +185,7 @@ impl Shelf {
             title: letter.title,
             project,
             edited: letter.edited,
+            checking: false,
             neutral: &|| "Document".into(),
         };
         let row = ShelfDocument::of(&open, &shown, about);

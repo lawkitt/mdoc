@@ -256,16 +256,6 @@ impl DocumentView {
             return true;
         };
         let value = self.pii.mapping.alias.read(cx).value().trim().to_owned();
-        if let Some(id) = self.selected_entity()
-            && (self.pii.shown.names.iter())
-                .any(|name| name.id != id && name.number().is_some() && name.alias == value)
-        {
-            self.pii.mapping.show_alias_choices();
-            let error = crate::i18n::t(text::CHOOSE_EXISTING_ENTITY).into();
-            self.pii.mapping.set_field_error(Some(error));
-            cx.notify();
-            return false;
-        }
         self.rename_in(choice, &value, cx)
     }
     pub(super) fn correct_category(&mut self, category: Category, cx: &mut Context<Self>) {
@@ -330,9 +320,10 @@ impl DocumentView {
     }
     /// Replace in the shown scope, what was kept there too, as one undo step;
     /// the popup stays on its mention. An alias typed in its field counts.
-    pub(in crate::review) fn apply_scope(&mut self, cx: &mut Context<Self>) {
+    /// Whether it was done.
+    pub(in crate::review) fn apply_scope(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(choice) = self.selected_choice() else {
-            return;
+            return false;
         };
         let start = self.editor.read(cx).history_id();
         let words = |this: &Self| -> Vec<Arc<str>> {
@@ -342,13 +333,13 @@ impl DocumentView {
         };
         let replaced = words(self);
         if replaced.is_empty() || !self.confirm_alias(cx) {
-            return;
+            return false;
         }
         // New names are replaced along with the alias they get.
         if !words(self).is_empty() {
             let choice = self.choice_in(choice.reach).unwrap_or(choice);
             if (self.act(cx, |open, vault| open.replace(vault, choice))).is_none() {
-                return;
+                return false;
             }
         }
         self.pii.error = self.left_in_text(|place| place.at == choice.at);
@@ -356,6 +347,7 @@ impl DocumentView {
         let now = self.editor.read(cx).history_id();
         self.pii.mapping.record_apply(start, now);
         cx.notify();
+        true
     }
     /// Why Replace leaves one of `these` as it is.
     pub(in crate::review) fn left_in_text(&self, these: impl Fn(&Place) -> bool) -> Option<String> {
@@ -376,13 +368,11 @@ impl DocumentView {
         };
         let scope = self.pii.mapping.scope;
         let manual = self.pii.enter_applies;
-        let before = self.editor.read(cx).history_id();
         // Afterwards its names may have other ids.
         let order: Vec<_> = (self.panel_entity_order(cx).into_iter())
             .filter_map(|id| Some((id, self.pii.shown.of_name(id).next()?.at)))
             .collect();
-        self.apply_scope(cx);
-        if self.editor.read(cx).history_id() == before || self.pii.popup.is_none() {
+        if !self.apply_scope(cx) || self.pii.popup.is_none() {
             return;
         }
         if manual {
@@ -641,15 +631,15 @@ impl DocumentView {
             self.keep_asking(ask.scope, window, cx);
         }
     }
-    /// Replace all.
-    pub(in crate::review) fn apply_replacements(&mut self, cx: &mut Context<Self>) {
+    /// Replace all. Whether it was done.
+    pub(in crate::review) fn apply_replacements(&mut self, cx: &mut Context<Self>) -> bool {
         let start = self.editor.read(cx).history_id();
         if self.pii.scanning() || !self.can_copy_markdown() || !self.confirm_alias(cx) {
-            return;
+            return false;
         }
         let words: Vec<_> = self.pii.shown.all(Kind::Asked).map(Place::label).collect();
         let Some(did) = self.act(cx, |open, vault| open.replace_all(vault, None)) else {
-            return;
+            return false;
         };
         self.pii.reviewing = true;
         self.pii.error = self.left_in_text(|_| true);
@@ -664,6 +654,7 @@ impl DocumentView {
             self.flash_notice(cx);
         }
         cx.notify();
+        true
     }
     /// The card takes the focus back from a button its own action replaced:
     /// left on that button, no key would reach the card.

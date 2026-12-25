@@ -6,7 +6,7 @@ use mdoc_pii::{
     merge_hints::{HintIdentity, merge_hints},
     rules::{Left, Number, PlaceId, Proposal, State, Whose},
 };
-use std::{ops::Range, sync::Arc};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 /// Whom a mention is of.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -167,11 +167,12 @@ impl OpenDocument {
     /// The names in `mentions`, by category and then by first mention.
     pub fn rows(&self, mentions: &[Mention]) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
+        let mut at: HashMap<&Who, usize> = HashMap::new();
         for one in mentions.iter().filter(|one| one.words.is_some()) {
-            let at = rows.iter().position(|row| row.who == one.who);
-            let row = match at {
-                Some(at) => &mut rows[at],
+            let row = match at.get(&one.who) {
+                Some(at) => &mut rows[*at],
                 None => {
+                    at.insert(&one.who, rows.len());
                     let belongs = match &one.who {
                         Who::Known(number) => self.document.belongs.get(number).copied(),
                         _ => None,

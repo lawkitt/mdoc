@@ -43,12 +43,12 @@ pub(super) fn section(label: &'static str) -> gpui::Div {
         .child(label)
 }
 
-pub(super) fn empty_line(text: &'static str, p: gpui_pdf::PdfStyle) -> gpui::Div {
+pub(super) fn empty_line(text: impl Into<SharedString>, p: gpui_pdf::PdfStyle) -> gpui::Div {
     div()
         .py_2()
         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
         .text_color(p.header_muted)
-        .child(text)
+        .child(text.into())
 }
 
 impl Workspace {
@@ -844,7 +844,7 @@ impl Workspace {
         let (rows, shown) = self.name_rows(project, &open_members, &filter, cx);
         names = names.children(rows);
         if shown == 0 {
-            names = names.child(self.no_names(&filter));
+            names = names.child(self.no_names(&project.id, &filter));
         }
         names = names.child(
             div()

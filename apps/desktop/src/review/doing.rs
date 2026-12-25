@@ -297,6 +297,7 @@ impl DocumentView {
 
     /// After an action: what the document asks about now, all of it shown.
     fn acted(&mut self, cx: &mut Context<Self>) {
+        self.title_follows(cx);
         self.pii.open.asks();
         self.pii.show();
         self.refresh_review_exclusions(cx);
@@ -434,6 +435,19 @@ impl DocumentView {
         .detach();
     }
 
+    /// Its first line may be its title, with a name that is replaced now.
+    fn title_follows(&mut self, cx: &mut Context<Self>) {
+        if !self.session.follows_first_line || self.session.name.is_none() {
+            return;
+        }
+        let title = first_line_title(self.pii.open.text());
+        if self.session.name.as_ref() != Some(&title) {
+            self.session.name = Some(title);
+            self.session.write_due = true;
+            self.schedule_autosave(cx);
+        }
+    }
+
     // ---- leaving ----------------------------------------------------------------
 
     /// Its text for an AI, after the note on its aliases, as it leaves by
@@ -476,13 +490,16 @@ impl DocumentView {
             return;
         };
         self.catch_up_with_typing(cx);
-        // Text shows the real words, which a copy takes.
         let here = self.pii.open.text();
-        let mut places = self.pii.open.state().places.iter();
-        let with_alias = |at: &Range<usize>| {
-            at.start < range.end && range.start < at.end && text.contains(&here[at.clone()])
-        };
-        if range.end > here.len() || !places.any(|place| with_alias(&place.range)) {
+        if range.end > here.len() {
+            return;
+        }
+        // Text shows the real words, which a copy takes.
+        let places = self.pii.open.state().places.iter();
+        let mut places = (places.map(|place| place.range.clone()))
+            .filter(|at| at.start < range.end && range.start < at.end)
+            .peekable();
+        if places.peek().is_some() && !places.any(|at| text.contains(&here[at])) {
             return;
         }
         if let Ok(done) = self.pii.open.let_out(&vault, &Way::ByHand, Some(range)) {

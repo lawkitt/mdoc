@@ -49,10 +49,15 @@ pub(super) type OpenMember = (Entity<DocumentView>, String);
 impl Workspace {
     /// Project `id`'s names, as the window shows them.
     pub(in crate::workspace) fn project_names(&self, id: &str) -> Option<Rc<Names>> {
+        self.read_names(id)?.ok()
+    }
+
+    /// Project `id`'s names, or why they can't be read.
+    fn read_names(&self, id: &str) -> Option<Result<Rc<Names>, String>> {
         self.projects.project(id)?;
         self.projects.names(id, || {
             let known = self.vault.vault()?.known(&Owner::Project(id.to_string()));
-            Some(Names::of(known.ok()?))
+            Some(known.map(Names::of).map_err(|error| error.to_string()))
         })
     }
 
@@ -156,10 +161,12 @@ impl Workspace {
         let Some(vault) = self.vault.vault() else {
             return;
         };
-        let Ok(known) = vault.known(&Owner::Project(id.to_string())) else {
-            return;
+        let known = vault.known(&Owner::Project(id.to_string()));
+        let same = match (self.projects.names(id, || None), &known) {
+            (Some(Ok(names)), Ok(known)) => names.is(known),
+            (Some(Err(why)), Err(error)) => why == error.to_string(),
+            _ => false,
         };
-        let same = (self.projects.names(id, || None)).is_some_and(|names| names.is(&known));
         if !same {
             self.project_names_changed(id, cx);
         }
@@ -658,17 +665,20 @@ impl Workspace {
             .clone()
     }
 
-    /// Nothing at all in the list, or nothing matching.
-    pub(super) fn no_names(&self, filter: &str) -> gpui::Div {
-        let p = self.window.theme.get().pdf_style();
-        empty_line(
-            crate::i18n::t(if filter.is_empty() {
-                text::NO_NAMES
-            } else {
-                text::NO_NAMES_MATCH
-            }),
-            p,
-        )
+    /// Nothing at all in the list, or nothing matching, or none that can be
+    /// read.
+    pub(super) fn no_names(&self, project: &str, filter: &str) -> gpui::Div {
+        let theme = self.window.theme.get();
+        if let Some(Err(error)) = self.read_names(project) {
+            let caution = style::markdown_style(theme).alert_caution;
+            let why = text::names_not_read(crate::i18n::message(error));
+            return empty_line(why, theme.pdf_style()).text_color(caution);
+        }
+        let line = match filter.is_empty() {
+            true => text::NO_NAMES,
+            false => text::NO_NAMES_MATCH,
+        };
+        empty_line(crate::i18n::t(line), theme.pdf_style())
     }
 }
 

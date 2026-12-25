@@ -6,7 +6,7 @@ use super::text;
 use crate::{
     document::{DocumentView, Inspector},
     review::refusal::{Readiness, Refusal, Step},
-    review::{CopyForAi, PiiApplyAll, shown::Kind},
+    review::{CopyForAi, shown::Kind},
     workspace::{PasteAiResponse, PseudonymizeClipboard, RestoreClipboard},
 };
 use gpui::{App, Context, Window};
@@ -137,10 +137,8 @@ impl DocumentView {
             }
             Step::ReplaceAndCopy(_) => {
                 self.pii.reviewing = true;
-                let before = self.editor.read(cx).history_id();
-                self.apply_all_pii(&PiiApplyAll, window, cx);
-                // Where nothing was replaced, the panel says why.
-                if self.pii.error.is_none() || self.editor.read(cx).history_id() != before {
+                // Where that was not done, the panel says why.
+                if self.replace_all(window, cx) {
                     self.copy_for_ai(&CopyForAi, window, cx);
                 }
                 true
@@ -189,13 +187,6 @@ impl DocumentView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.knows_a_name() {
-            self.show_clipboard_notice(text::NO_NAMES_TO_REPLACE.into(), cx);
-            cx.emit(crate::workspace::TabEvent::Project(
-                crate::workspace::ProjectEvent::MappingMissing,
-            ));
-            return;
-        }
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
@@ -203,6 +194,12 @@ impl DocumentView {
         let replaced = self.replaced_names(&text);
         let source = self.names_source();
         let notice = match replaced {
+            Ok((_, 0)) if !self.knows_a_name() => {
+                cx.emit(crate::workspace::TabEvent::Project(
+                    crate::workspace::ProjectEvent::MappingMissing,
+                ));
+                text::NO_NAMES_TO_REPLACE.into()
+            }
             Ok((replaced, count)) => {
                 if count > 0 {
                     crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(replaced));

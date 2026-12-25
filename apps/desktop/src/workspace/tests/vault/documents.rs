@@ -588,7 +588,6 @@ fn an_older_tab_never_writes_over_a_newer_save(cx: &mut TestAppContext) {
     });
     let root = vault(&tabs, cx).root().to_path_buf();
     let other = Vault::open(&root, &[3; 32]).unwrap();
-    let opened = other.document(&id).unwrap();
     let newer = other
         .update_document(&id, |d| {
             d.markdown = "Their newer text.".into();
@@ -638,14 +637,8 @@ fn a_reopen_never_writes_its_render_over_a_newer_save(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(text_of(&tabs, cx), "CLIENT_1 met ORG_2.");
-    let opened = other.document(id.as_str()).unwrap();
     let newer = other
-        .update_document_at(
-            id.as_str(),
-            opened.project.as_deref(),
-            opened.revision,
-            |d| d.markdown = "Their newer text.".into(),
-        )
+        .update_document(id.as_str(), |d| d.markdown = "Their newer text.".into())
         .unwrap();
     settle(cx);
 

@@ -48,6 +48,10 @@ struct Ids {
 fn base(root: &Path) -> Ids {
     let vault = Vault::open(root, &KEY).unwrap();
     let (lease, sale) = (new_project(&vault, "Lease"), new_project(&vault, "Sale"));
+    let always = |project: &mut mdoc_vault::Project| {
+        project.lists.add_always("Boris Lane", Category::Person);
+    };
+    vault.update_project(&lease, always).unwrap();
     let brief = add(&vault, Some(&lease), "Brief", "Anna Fox met Boris Lane.");
     let annex = add(&vault, Some(&lease), "Annex", "Boris Lane paid.");
     let loose = add(&vault, None, "Loose", "Carl Reed called.");
@@ -105,6 +109,8 @@ fn seen(vault: &Vault) -> Vec<String> {
             Owner::Project(id) => {
                 let events = vault.ai_activity(id).unwrap().len();
                 all.push(format!("{name}: {events} events"));
+                let lists = vault.project(id).unwrap().lists;
+                all.push(format!("{name}: {lists:?}"));
                 vault.project_replies(id)
             }
             Owner::Document(id) => vault.document_replies(id),

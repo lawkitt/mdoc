@@ -365,9 +365,6 @@ pub(super) fn all_mentions_of(mentions: usize, alias: impl Display) -> String {
 
 // ---- The popup's and the panel's refusals -----------------------------------------------------
 
-pub(super) const CHOOSE_EXISTING_ENTITY: &str =
-    "Choose the existing entity below to use its alias.";
-
 // ---- The Inspector's tabs and Replies ------------------------------------------------------------
 
 /// The Review tab's label: how many names still wait for a decision, none

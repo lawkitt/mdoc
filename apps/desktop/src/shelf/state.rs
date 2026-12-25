@@ -66,6 +66,8 @@ pub(crate) struct About<'a> {
     pub title: &'a str,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
+    /// Something is still looked for in it.
+    pub checking: bool,
     /// What the row is called where its title can't show.
     pub neutral: &'a dyn Fn() -> String,
 }
@@ -77,13 +79,16 @@ impl ShelfDocument {
         if mentions == 0 {
             return None;
         }
+        let readiness = match about.checking {
+            true => Readiness::Checking,
+            false => shown.readiness.clone(),
+        };
         // Unfiled, with words the user left: the title and the preview may say
-        // them too.
+        // them too. Nobody knows yet what one that isn't Ready says.
         let kept = about.project.is_none() && shown.count(Kind::Kept) > 0;
-        let title = (!kept).then(|| open.masked(about.title)).flatten();
-        let preview = (shown.readiness.is_ready() && !kept)
-            .then(|| preview_lines(open, shown))
-            .flatten();
+        let clean = readiness.is_ready() && !kept;
+        let title = clean.then(|| open.masked(about.title)).flatten();
+        let preview = clean.then(|| preview_lines(open, shown)).flatten();
         let replaced = Category::ALL.into_iter().filter_map(|category| {
             let names = shown.names.iter();
             let names = names.filter(|name| name.category == category && name.replaced > 0);
@@ -94,7 +99,7 @@ impl ShelfDocument {
             title: title.unwrap_or_else(about.neutral),
             project_label: (about.project.as_ref()).and_then(|project| open.masked(&project.name)),
             project: about.project,
-            readiness: shown.readiness.clone(),
+            readiness,
             edited: about.edited,
             words: (open.text().split_whitespace())
                 .filter(|word| word.chars().any(char::is_alphanumeric))

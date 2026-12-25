@@ -546,10 +546,11 @@ impl Workspace {
             self.tabs.closing_after_write.insert(id);
             return;
         }
-        // Notes whose write just failed keep the tab, as its text would.
-        if (self.tabs.get(id).and_then(|tab| tab.view()))
-            .is_some_and(|view| view.read(cx).notes.unsaved())
-        {
+        // Text or notes that could not be written keep the tab.
+        if (self.tabs.get(id).and_then(|tab| tab.view())).is_some_and(|view| {
+            let view = view.read(cx);
+            view.unsaved(cx) || view.new_document(cx).is_some() || view.notes.unsaved()
+        }) {
             return;
         }
         self.remove(id, window, cx);

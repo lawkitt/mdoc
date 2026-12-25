@@ -5,14 +5,12 @@ use crate::workspace;
 use gpui::Context;
 
 impl DocumentView {
-    /// The mapping changed: the document saves its review, and a member
-    /// asks the workspace to take the change into its Project now.
+    /// The mapping changed: the document saves its review, and whatever else
+    /// shows its names reads them again.
     pub(crate) fn mapping_changed(&mut self, cx: &mut Context<Self>) {
         self.schedule_autosave(cx);
-        if self.project.link().is_some() {
-            cx.emit(workspace::TabEvent::Project(
-                workspace::ProjectEvent::Changed,
-            ));
-        }
+        cx.emit(workspace::TabEvent::Project(
+            workspace::ProjectEvent::Changed,
+        ));
     }
 }

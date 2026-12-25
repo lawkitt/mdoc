@@ -385,6 +385,29 @@ impl Project<'_> {
             .or_else(|| who.iter().find_map(|one| Some((*one, had(*one)?))))
             .or_else(|| who.iter().find_map(|one| Some((*one, known(*one)?))))
     }
+
+    /// The words of `numbers` that a list shows, those of a reply first.
+    pub fn words_of(&self, numbers: &[Number]) -> Vec<String> {
+        let mut words: Vec<String> = Vec::new();
+        let mut add = |new: String| {
+            if !words.contains(&new) {
+                words.push(new);
+            }
+        };
+        let spoken = (numbers.first())
+            .and_then(|number| self.speaker(*number, None))
+            .filter(|(number, _)| numbers.contains(number));
+        spoken.into_iter().for_each(|(_, words)| add(words));
+        let places = self.documents.iter().flat_map(|one| &one.places);
+        (places.filter(|used| numbers.contains(&used.number)))
+            .filter_map(|used| used.words.clone())
+            .for_each(&mut add);
+        for name in (numbers.iter()).filter_map(|number| self.names.get(*number)) {
+            let known = name.words.iter().filter(|held| held.from != Source::Copies);
+            known.for_each(|held| add(held.words.clone()));
+        }
+        words
+    }
 }
 
 /// The first of `words` with the most words in it; a title or a bare alias

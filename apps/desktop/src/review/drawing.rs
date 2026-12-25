@@ -9,12 +9,14 @@ use gpui::{App, Context, Window, div, prelude::*, px};
 use mdoc_editor::NameSpan;
 
 /// What For AI's line leads with ([`DocumentView::for_ai_state`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ForAiState {
     /// Names still to decide: a way back to the first.
     Pending(usize),
     /// Copy for AI needs this step first, such as finding names.
     Step(crate::review::refusal::Step),
+    /// Copy for AI refuses, for this reason, and no step here helps.
+    Refused(String),
     /// Names are being looked for; Copy for AI waits.
     Checking,
     Ready,
@@ -217,6 +219,8 @@ impl DocumentView {
             ForAiState::Pending(pending)
         } else if let Some(step) = self.copy_step(cx) {
             ForAiState::Step(step)
+        } else if let crate::review::refusal::Readiness::Not(why) = &self.pii.shown().readiness {
+            ForAiState::Refused(self.refusal_of(why.clone()).reason())
         } else if self.pii.shown().count(Kind::Replaced) == 0 {
             ForAiState::NothingReplaced
         } else {
@@ -304,6 +308,11 @@ impl DocumentView {
                 this.run_copy_step(step, window, cx);
             }))
             .into_any_element(),
+            ForAiState::Refused(why) => div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(caution)
+                .child(why)
+                .into_any_element(),
             ForAiState::Checking => div()
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(p.header_fg)

@@ -10,7 +10,7 @@ pub(crate) use clipboard::{ClipboardNames, ClipboardSource};
 use super::Workspace;
 use crate::{
     document::DocumentView,
-    review::refusal::{Readiness, Refusal, Step},
+    review::refusal::{Refusal, Step},
     review::shown::Shown,
     shelf::{self, About, ShelfDocument, ShelfKey},
 };
@@ -100,14 +100,10 @@ impl Workspace {
             title: &view.display_name(),
             project: view.project.link().cloned(),
             edited: (view.lifecycle.edited_at()).unwrap_or_else(|| at(written)),
+            checking: view.pii.finding_names(),
             neutral: &|| self.neutral(open.id()),
         };
-        let mut row = ShelfDocument::of(open, view.pii.shown(), about)?;
-        if view.pii.finding_names() {
-            row.readiness = Readiness::Checking;
-            row.preview = None;
-        }
-        Some(row)
+        ShelfDocument::of(open, view.pii.shown(), about)
     }
 
     /// A stored document's row; `None` when it can't be read or holds no
@@ -125,6 +121,7 @@ impl Workspace {
             title: &record.title,
             project: (record.project.as_deref()).and_then(|id| self.projects.link(id)),
             edited: at(record.updated),
+            checking: false,
             neutral: &|| self.neutral(Some(&summary.id)),
         };
         ShelfDocument::of(&open, &shown, about)

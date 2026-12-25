@@ -451,8 +451,17 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.replace_all(window, cx);
+    }
+    /// Replace all, and what shows after it. Whether it was done.
+    pub(in crate::review) fn replace_all(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut done = false;
         if self.pii.reviewing && self.pii.shown.asked() > 0 {
-            self.apply_replacements(cx);
+            done = self.apply_replacements(cx);
             // The inspector moves to Replies.
             if self.pii.shown.asked() == 0 && self.has_applied_aliases() {
                 // Replies unmounts Review's fields. Neither current focus nor a
@@ -480,6 +489,7 @@ impl DocumentView {
         {
             self.close_pii_popup(&PiiClosePopup, window, cx);
         }
+        done
     }
     /// The review is settled for the companion's Replace all (Milestone 2
     /// item 16): loaded, no scan or name finding running that may still
