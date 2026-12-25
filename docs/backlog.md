@@ -23,7 +23,7 @@ an `item` issue and deletes it ([Roadmap upkeep](development.md#roadmap-upkeep))
 - **Comments:** opt-in comments in Copy for AI, pseudonymized with the same mapping ([#927](https://github.com/lawkitt/mdoc/issues/927)).
 - **Vault:** a move keeps a document Ready when it was Ready before the move and the move proposed nothing new ([#1292](https://github.com/lawkitt/mdoc/issues/1292)).
 - **Vault:** pin a Project; its record's field and the pinned-first order exist on every platform.
-- **Desktop:** Fix the words, which replaces a found name's wording everywhere and keeps its identity.
+- **Desktop:** Fix the words, which corrects a replaced name's words in its document and keeps the alias.
 - **Desktop:** the phone's reveal rule, in which only the span under the caret shows its Markdown markers.
 - **Desktop:** system-wide hotkeys for Replace Known Names in Clipboard, Restore Clipboard and the shelf, and Open at login.
 - **Desktop:** a localized UI, Russian first; decide first who words the strings that cross FFI.
@@ -52,8 +52,6 @@ an `item` issue and deletes it ([Roadmap upkeep](development.md#roadmap-upkeep))
 - **Tooling:** GUI checks by agents: shared helpers, a throwaway keychain, covered windows that keep rendering.
 - **iOS:** the Original's selection menu offers one marked Copy, without Share, Look Up or Translate ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
 - **Android:** select and copy in the Original, which needs a text layer `PdfRenderer` lacks ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
-- **Restore:** a copy for AI never gives someone else an alias an earlier copy of a moved document carried, so later replies to it stay resolvable ([#1809](https://github.com/lawkitt/mdoc/issues/1809)).
-- **Restore:** a Who is naming an alias no name holds reserves it for that name, as an earlier alias, so no one else takes it later ([#1826](https://github.com/lawkitt/mdoc/issues/1826)).
 
 ## Deferred
 

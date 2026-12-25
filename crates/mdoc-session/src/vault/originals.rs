@@ -14,7 +14,7 @@ pub struct OriginalFile {
     pub file_name: String,
     /// Its length in bytes.
     pub length: u64,
-    /// Kept locked, as imported (Decision 23): viewing it asks for the
+    /// Kept locked, as imported: viewing it asks for the
     /// password again.
     pub password_protected: bool,
     /// The import's warning, as shown when it was imported.
@@ -24,13 +24,13 @@ pub struct OriginalFile {
 }
 
 /// The largest original `original_bytes` hands over in memory; a larger
-/// one is viewed from `copy_original` (Decision 24).
+/// one is viewed from `copy_original`.
 const IN_MEMORY: u64 = 16 * 1024 * 1024;
 
 impl Vault {
     /// The documents already made from the file at `path`, most recently
-    /// updated first: a repeated import offers to open one instead
-    /// (Decision 7). They are found by the bytes an import keeps (a photo's
+    /// updated first: a repeated import offers to open one instead.
+    /// They are found by the bytes an import keeps (a photo's
     /// without its metadata), whatever the file is called now.
     pub fn documents_from_source(&self, path: String) -> Result<Vec<DocumentInfo>, CoreError> {
         let Some(source) = Source::of(Path::new(&path), false)? else {

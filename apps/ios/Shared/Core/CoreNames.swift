@@ -1,9 +1,8 @@
 import Foundation
 import MdocFFI
 
-/// A Project's names on the Vault's table (#1642), through the core's
-/// names exports: each read and action goes to the door every window of
-/// the Vault handle shares, and a refusal comes back as `NameRefusal`.
+/// A Project's names in the Vault (#1642), through the core's names
+/// exports: a refusal comes back as `NameRefusal`.
 final class CoreNames: ProjectNames {
     private let vault: MdocFFI.Vault
     private let project: String
@@ -25,7 +24,7 @@ final class CoreNames: ProjectNames {
     }
 
     /// The names the Project's documents refer to, as their last saves
-    /// recorded them (Decision 34).
+    /// recorded them.
     func namesInUse() throws -> Set<String> {
         var used: [String] = []
         try refused { used = try vault.namesInUse(projectId: project) }

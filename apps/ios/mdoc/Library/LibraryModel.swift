@@ -171,7 +171,7 @@ final class LibraryModel {
     /// After each name action here: the open documents follow it (#1696).
     @ObservationIgnored var namesChangedHere: (@MainActor () -> Void)?
 
-    /// A Project's names, through the door.
+    /// A Project's names.
     func names(of project: ProjectID) -> any ProjectNames {
         _ = snapshot
         _ = namesChanged
@@ -187,8 +187,7 @@ final class LibraryModel {
     private var unreadNames: [ProjectID: NameRefusal] = [:]
 
     /// A Project's names read again as stored, for the list as it shows:
-    /// the Restore extension or another window may have changed them
-    /// (Decision 35).
+    /// the Restore extension or another window may have changed them.
     func reloadNames(of project: ProjectID) {
         namesShown = project
         reread(names(of: project), of: project)
@@ -228,7 +227,7 @@ final class LibraryModel {
 
     /// One name action on a Project's names: its refusal, else nil.
     /// The names read again as stored first: a refusal for a change made
-    /// elsewhere then shows the names it refused against (Decision 35).
+    /// elsewhere then shows the names it refused against.
     func changeNames(of project: ProjectID, _ action: (any ProjectNames) throws -> Void) -> NameRefusal? {
         let names = names(of: project)
         defer {

@@ -295,11 +295,11 @@ pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
     // After forgetting a merged group each name shows its own alias again.
     let detail = if count > 1 {
         t(
-            "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document that came from Unfiled or another Project can show the originals again once it is back there.",
+            "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document outside this Project keeps them and brings them back when you move it here.",
         )
     } else {
         t(
-            "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document that came from Unfiled or another Project can show the originals again once it is back there.",
+            "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document outside this Project keeps them and brings them back when you move it here.",
         )
     };
     if changed {
@@ -329,10 +329,10 @@ pub(crate) fn forget_identity_gone(alias: &str) -> String {
 pub(crate) const NO_NAMES: &str =
     "No names yet. Names replaced in this Project's documents appear here.";
 pub(crate) const NO_NAMES_MATCH: &str = "No names match.";
-/// A name no document of the Project refers to (Decision 34).
+/// A name no document of the Project refers to.
 pub(crate) const UNUSED: &str = "Unused";
-/// Another name that shows apart and holds a wording of this one
-/// (Decision 25), with its category when that differs (Decision 75).
+/// Another name that shows apart and holds a wording of this one, with its
+/// category when that differs.
 pub(crate) fn same_name_as(alias: &str, category: Option<&str>) -> String {
     match category {
         Some(category) => phrase(
@@ -354,7 +354,7 @@ pub(crate) const SEPARATE: &str = "Separate";
 pub(crate) const RENAME_NAME: &str = "Rename";
 pub(crate) const NEW_ALIAS: &str = "New alias";
 pub(crate) const SAVE_ALIAS: &str = "Save";
-/// Merge refused across categories (Decision 48): the user changes one first.
+/// Merge refused across categories: the user changes one first.
 pub(crate) fn other_category(theirs: &str) -> String {
     phrase(
         "That name's category is {theirs}. Give this one the same category first, then merge.",

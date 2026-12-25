@@ -8,9 +8,10 @@ import MdocFFI
 ///   Share writes. It is also the old library's folder: its `documents/`,
 ///   `cases/`, `imports/` and `originals/` stay untouched (#1091 Decision 2):
 ///   nothing reads or writes them.
-/// - `vault` (`vault/`, `vault-dev/` for UI tests) is the core's encrypted
-///   Vault, a sibling of the old folder, never inside it.
-/// - `intake` (`vault-intake/`, `vault-dev-intake/`) holds what an import
+/// - `vault` (`vault-2/`, `vault-dev/` for UI tests) is the core's encrypted
+///   Vault, a sibling of the old folder, never inside it. `vault/` holds the
+///   records of earlier builds: nothing reads or writes it.
+/// - `intake` (`vault-2-intake/`, `vault-dev-intake/`) holds what an import
 ///   reads until its first save keeps it in the Vault: the received files,
 ///   the record of imports not yet read, and OCR's finished pages.
 /// - `viewing` is the app's own cache (not the App Group's) for viewing a
@@ -73,7 +74,7 @@ struct MdocStorage: Sendable {
     /// the group is unavailable, with the Vault `vaultFolder` beside it,
     /// never inside `folder`, the old library's.
     static func shared(
-        folder: String = "mdoc", vaultFolder: String = "vault", fileManager: FileManager = .default
+        folder: String = "mdoc", vaultFolder: String = "vault-2", fileManager: FileManager = .default
     ) throws -> MdocStorage {
         let base: URL
         if let group = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {

@@ -61,7 +61,7 @@ fn a_reply_is_kept_as_received_and_sealed() {
     assert_eq!(ids(&vault.project_replies(&project)), [reply.id]);
 }
 
-/// The Restore extension's path (Decision 20): a [`ReplyHandle`] opened on
+/// The Restore extension's path: a [`ReplyHandle`] opened on
 /// a stale manifest reads the Projects and Documents as the files hold
 /// them, saves replies for a Project and for an Unfiled document, and
 /// never writes the manifest: not at open, not on save, not on drop. The

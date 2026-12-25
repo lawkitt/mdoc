@@ -1,4 +1,3 @@
-- **Same as needs one category.** Making two names of different
-  categories one name is refused with "Give both the same category first,
-  then merge them.", as the names list already refused it; Same as for one
-  mention still moves it to any name.
+- **Combining needs one category.** Two names of different categories can't
+  be made one, as the names list already refused; Same as for one mention
+  still moves it to any name.

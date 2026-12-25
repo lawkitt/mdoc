@@ -15,6 +15,7 @@
 //! nothing is ever overwritten.
 use super::Vault;
 use crate::{VaultError, original};
+use mdoc_pii::rules::Way;
 use std::{
     collections::HashSet,
     fs::{File, OpenOptions},
@@ -76,8 +77,12 @@ impl Vault {
                 // conversion that never finished has no Markdown; a text its
                 // user cleared, or an empty text file, is written empty.
                 let mut texts: Vec<(&str, &str)> = Vec::new();
+                // As it was stored where it can't be brought up to date: the
+                // user's own copy is never refused.
+                let left = (self.let_out(&document.id, Way::ByHand, |_| None).ok())
+                    .unwrap_or_else(|| document.markdown.clone());
                 if !document.pending_conversion() || text_source(&document) {
-                    texts.push((".md", &document.markdown));
+                    texts.push((".md", &left));
                 }
                 if !document.notes.trim().is_empty() {
                     texts.push((NOTES, &document.notes));

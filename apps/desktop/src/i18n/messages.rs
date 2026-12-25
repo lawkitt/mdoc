@@ -15459,30 +15459,30 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "पुष्टि माँगे जाने के बाद से वे पहचानें बदल गई हैं जिन्हें भूलना था।",
             "확인을 요청한 뒤 기록을 삭제할 대상이 변경되었습니다.",
         ],
-        "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document that came from Unfiled or another Project can show the originals again once it is back there." => {
+        "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document outside this Project keeps them and brings them back when you move it here." => {
             &[
-                "mdoc безвозвратно забудет исходные значения этой сущности в этом проекте. Текст документов не изменится. Документ, перемещённый сюда из раздела «Без проекта» или другого проекта, сможет снова показывать исходные значения, когда вернётся обратно.",
-                "mdoc olvidará de forma permanente los valores originales de esta entidad en este proyecto. El texto de los documentos no cambiará. Un documento que vino de «Sin proyecto» o de otro proyecto podrá volver a mostrar los valores originales cuando regrese allí.",
-                "O mdoc esquecerá permanentemente os valores originais dessa identidade neste projeto. O texto dos documentos não será alterado. Um documento que veio de “Sem projeto” ou de outro projeto poderá voltar a mostrar os valores originais quando retornar para lá.",
-                "mdoc oubliera définitivement les valeurs d’origine de cette entité dans ce projet. Le texte des documents restera inchangé. Un document venu de « Sans projet » ou d’un autre projet pourra afficher de nouveau les valeurs d’origine une fois revenu à cet emplacement.",
-                "mdoc vergisst die Originalwerte dieser Identität in diesem Projekt endgültig. Der Dokumenttext bleibt unverändert. Ein Dokument, das aus „Ohne Projekt“ oder einem anderen Projekt stammt, kann die Originalwerte wieder anzeigen, sobald es dorthin zurückkehrt.",
-                "将从此项目中永久删除为该对象保存的原始值。文档文本保持不变。来自“未归类”或其他项目的文档移回原处后，可能会再次显示原始值。",
-                "このプロジェクトから、この対象に登録された元の値を完全に削除します。文書のテキストは変更されません。「未分類」または別のプロジェクトから移動してきた文書は、元の場所に戻すと元の値を再び表示できる場合があります。",
-                "mdoc इस प्रोजेक्ट में इस पहचान से जुड़े मूल मान हमेशा के लिए भूल जाएगा। दस्तावेज़ों का टेक्स्ट नहीं बदलेगा। “बिना प्रोजेक्ट के” या किसी दूसरे प्रोजेक्ट से आया दस्तावेज़ वहाँ वापस जाने पर मूल मान फिर से दिखा सकता है।",
-                "이 프로젝트에서 해당 대상의 원래 값에 대한 기록이 영구 삭제됩니다. 문서 텍스트는 변경되지 않습니다. 미분류나 다른 프로젝트에서 온 문서는 원래 위치로 돌아가면 원래 값을 다시 표시할 수 있습니다.",
+                "mdoc безвозвратно забудет исходные значения этой сущности в этом проекте. Текст документов не изменится. Документ вне этого проекта сохранит их и вернёт сюда, если переместить его в проект.",
+                "mdoc olvidará de forma permanente los valores originales de esta entidad en este proyecto. El texto de los documentos no cambiará. Un documento que está fuera de este proyecto los conserva y los traerá de vuelta si lo mueves aquí.",
+                "O mdoc esquecerá permanentemente os valores originais dessa identidade neste projeto. O texto dos documentos não será alterado. Um documento fora deste projeto os mantém e os trará de volta se você o mover para cá.",
+                "mdoc oubliera définitivement les valeurs d’origine de cette entité dans ce projet. Le texte des documents restera inchangé. Un document situé hors de ce projet les conserve et les ramènera si vous le déplacez ici.",
+                "mdoc vergisst die Originalwerte dieser Identität in diesem Projekt endgültig. Der Dokumenttext bleibt unverändert. Ein Dokument außerhalb dieses Projekts behält sie und bringt sie zurück, wenn Sie es hierher verschieben.",
+                "将从此项目中永久删除为该对象保存的原始值。文档文本保持不变。此项目之外的文档仍保留这些值，移入此项目后会将其带回。",
+                "このプロジェクトから、この対象に登録された元の値を完全に削除します。文書のテキストは変更されません。このプロジェクトの外にある文書には元の値が残り、ここに移動すると再び登録されます。",
+                "mdoc इस प्रोजेक्ट में इस पहचान से जुड़े मूल मान हमेशा के लिए भूल जाएगा। दस्तावेज़ों का टेक्स्ट नहीं बदलेगा। इस प्रोजेक्ट से बाहर का दस्तावेज़ उन्हें रखता है और यहाँ लाए जाने पर उन्हें वापस ले आएगा।",
+                "이 프로젝트에서 해당 대상의 원래 값에 대한 기록이 영구 삭제됩니다. 문서 텍스트는 변경되지 않습니다. 이 프로젝트 밖에 있는 문서에는 원래 값이 남아 있으며, 여기로 옮기면 다시 등록됩니다.",
             ]
         }
-        "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document that came from Unfiled or another Project can show the originals again once it is back there." => {
+        "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document outside this Project keeps them and brings them back when you move it here." => {
             &[
-                "mdoc безвозвратно забудет исходные значения этих сущностей в этом проекте. В тексте документов у каждого из объединённых имён снова будет свой псевдоним. Документ, перемещённый сюда из раздела «Без проекта» или другого проекта, сможет снова показывать исходные значения, когда вернётся обратно.",
-                "mdoc olvidará de forma permanente los valores originales de estas entidades en este proyecto. En el texto de los documentos, cada nombre combinado volverá a mostrarse con su propio alias. Un documento que vino de «Sin proyecto» o de otro proyecto podrá volver a mostrar los valores originales cuando regrese allí.",
-                "O mdoc esquecerá permanentemente os valores originais dessas identidades neste projeto. No texto dos documentos, cada nome mesclado voltará a aparecer com seu próprio pseudônimo. Um documento que veio de “Sem projeto” ou de outro projeto poderá voltar a mostrar os valores originais quando retornar para lá.",
-                "mdoc oubliera définitivement les valeurs d’origine de ces entités dans ce projet. Dans le texte des documents, chaque nom fusionné apparaîtra de nouveau sous son propre alias. Un document venu de « Sans projet » ou d’un autre projet pourra afficher de nouveau les valeurs d’origine une fois revenu à cet emplacement.",
-                "mdoc vergisst die Originalwerte dieser Identitäten in diesem Projekt endgültig. Im Dokumenttext erscheint jeder zusammengeführte Name wieder mit seinem eigenen Pseudonym. Ein Dokument, das aus „Ohne Projekt“ oder einem anderen Projekt stammt, kann die Originalwerte wieder anzeigen, sobald es dorthin zurückkehrt.",
-                "将从此项目中永久删除为这些对象保存的原始值。文档文本中合并过的敏感信息将重新显示各自的别名。来自“未归类”或其他项目的文档移回原处后，可能会再次显示原始值。",
-                "このプロジェクトから、対象ごとに登録された元の値を完全に削除します。文書のテキストでは、統合した名前にそれぞれの別名が再び表示されます。「未分類」または別のプロジェクトから移動してきた文書は、元の場所に戻すと元の値を再び表示できる場合があります。",
-                "mdoc इस प्रोजेक्ट में इन पहचानों से जुड़े मूल मान हमेशा के लिए भूल जाएगा। दस्तावेज़ों के टेक्स्ट में मिलाए गए हर नाम का अपना छद्मनाम फिर से दिखेगा। “बिना प्रोजेक्ट के” या किसी दूसरे प्रोजेक्ट से आया दस्तावेज़ वहाँ वापस जाने पर मूल मान फिर से दिखा सकता है।",
-                "이 프로젝트에서 각 대상의 원래 값에 대한 기록이 영구 삭제됩니다. 문서 텍스트에서는 병합된 이름마다 각자의 별칭이 다시 표시됩니다. 미분류나 다른 프로젝트에서 온 문서는 원래 위치로 돌아가면 원래 값을 다시 표시할 수 있습니다.",
+                "mdoc безвозвратно забудет исходные значения этих сущностей в этом проекте. В тексте документов у каждого из объединённых имён снова будет свой псевдоним. Документ вне этого проекта сохранит их и вернёт сюда, если переместить его в проект.",
+                "mdoc olvidará de forma permanente los valores originales de estas entidades en este proyecto. En el texto de los documentos, cada nombre combinado volverá a mostrarse con su propio alias. Un documento que está fuera de este proyecto los conserva y los traerá de vuelta si lo mueves aquí.",
+                "O mdoc esquecerá permanentemente os valores originais dessas identidades neste projeto. No texto dos documentos, cada nome mesclado voltará a aparecer com seu próprio pseudônimo. Um documento fora deste projeto os mantém e os trará de volta se você o mover para cá.",
+                "mdoc oubliera définitivement les valeurs d’origine de ces entités dans ce projet. Dans le texte des documents, chaque nom fusionné apparaîtra de nouveau sous son propre alias. Un document situé hors de ce projet les conserve et les ramènera si vous le déplacez ici.",
+                "mdoc vergisst die Originalwerte dieser Identitäten in diesem Projekt endgültig. Im Dokumenttext erscheint jeder zusammengeführte Name wieder mit seinem eigenen Pseudonym. Ein Dokument außerhalb dieses Projekts behält sie und bringt sie zurück, wenn Sie es hierher verschieben.",
+                "将从此项目中永久删除为这些对象保存的原始值。文档文本中合并过的敏感信息将重新显示各自的别名。此项目之外的文档仍保留这些值，移入此项目后会将其带回。",
+                "このプロジェクトから、対象ごとに登録された元の値を完全に削除します。文書のテキストでは、統合した名前にそれぞれの別名が再び表示されます。このプロジェクトの外にある文書には元の値が残り、ここに移動すると再び登録されます。",
+                "mdoc इस प्रोजेक्ट में इन पहचानों से जुड़े मूल मान हमेशा के लिए भूल जाएगा। दस्तावेज़ों के टेक्स्ट में मिलाए गए हर नाम का अपना छद्मनाम फिर से दिखेगा। इस प्रोजेक्ट से बाहर का दस्तावेज़ उन्हें रखता है और यहाँ लाए जाने पर उन्हें वापस ले आएगा।",
+                "이 프로젝트에서 각 대상의 원래 값에 대한 기록이 영구 삭제됩니다. 문서 텍스트에서는 병합된 이름마다 각자의 별칭이 다시 표시됩니다. 이 프로젝트 밖에 있는 문서에는 원래 값이 남아 있으며, 여기로 옮기면 다시 등록됩니다.",
             ]
         }
         "Forget Identities" => &[

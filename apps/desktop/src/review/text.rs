@@ -477,7 +477,7 @@ pub(super) fn in_project_not_here(chevron: &str, project: impl Display, absent: 
     )
 }
 pub(super) const ADD_A_NAME_TO_THE_PROJECT: &str = "Add a name to the Project…";
-/// A Project's name no document of it refers to (Decision 34).
+/// A Project's name no document of it refers to.
 pub(super) const UNUSED: &str = "Unused";
 
 // ---- Refusals ---------------------------------------------------------------------------------

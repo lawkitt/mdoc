@@ -31,11 +31,8 @@ app reads it through the [AI connector](#ai-connector-preview), and that tool's
 own data terms then apply. When a document's text leaves, mdoc keeps a record
 in the Vault of the aliases it carried and whom each stood for, never the text,
 a title or a time. A reply restores those names and no others: an alias no
-record carried names no one. These leave no record, so a reply to them alone
-restores no name: **Replace names** in the menu bar shelf with a Project's
-names, Export Project, the document's label in a link **Ask** opens, the list
-of documents a connected AI app reads, and a copy by hand whose record could
-not be saved.
+record carried names no one. A reply to a copy you made by hand whose record
+could not be saved restores no name.
 
 Deleting a document deletes its records. A Project keeps its own copy of those
 made in it until you delete the Project; the copies for documents that are in
@@ -134,7 +131,8 @@ Not Collected", and this section is its privacy policy.
   [qualification results](../tests/fixtures/pseudonymization/README.md).
 - A name that mdoc knows, written right beside Japanese, Chinese, Korean,
   Thai or Arabic letters with no space or punctuation between, can go
-  unnoticed and leave with the text; check such documents by eye.
+  unnoticed and leave with the text; check such documents by eye. Beside
+  Latin or Cyrillic letters it is found.
 - Recognition can misread characters and does not read handwriting; check names
   and figures against the original. See the
   [recognition notes](../tests/fixtures/ocr-qualification/README.md).

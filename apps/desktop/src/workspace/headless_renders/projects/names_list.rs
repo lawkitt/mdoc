@@ -23,15 +23,15 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
     let org = alias_of("ORG_")?.clone();
     let wording = org.words.first().ok_or("the firm's words")?;
 
-    // Decision 34: a name no document uses.
+    // A name no document uses.
     let harbor = add(d, id, Category::Organization, "Harbor Logistics GmbH")?;
     d.capture_with("project-names-unused", page())?;
 
-    // Decisions 25 and 75: the firm's words again, as a Person.
+    // The firm's words again, as a Person.
     let twin = add(d, id, Category::Person, wording)?;
     d.capture_with("project-names-duplicate", page())?;
 
-    // Decision 48: Merge asks for one category first.
+    // Merge asks for one category first.
     d.change(|w, _, cx| w.merge_project_name(id, twin, org.number, cx))?;
     d.capture_with("project-names-merge-category", page())?;
     // #607: once merged, the name shows under the firm with Separate.

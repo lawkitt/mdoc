@@ -701,6 +701,25 @@ fn a_text_without_an_alias_leaves_no_copy() {
 }
 
 #[test]
+fn an_exported_project_has_the_names_as_they_are_and_answers_to_it_read() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    let owner = Owner::Project(lease.clone());
+    let dora = number_of(&vault, &owner, "Dora Hill");
+    (vault.act_on_names(&owner, None, |project| project.rename(dora, "Tenant"))).unwrap();
+    let into = tempfile::tempdir().unwrap();
+    let exported = vault.export_project(&lease, into.path()).unwrap();
+    let text = std::fs::read_to_string(exported.folder.join("Letter.md")).unwrap();
+    assert_eq!(text, format!("TENANT_{dora} paid."));
+    let from = SharedFrom::Document(letter);
+    let (reply, _) = (vault.receive_reply(&from, "A".into(), None, &text)).unwrap();
+    assert_eq!(reply.names.len(), 1);
+}
+
+#[test]
 fn the_clipboard_takes_no_title_for_a_name() {
     let folder = Folder::new();
     let ids = base(&folder.root);

@@ -4,11 +4,11 @@
 //!
 //! Whose a reply is: one to text shared from a document in a Project is
 //! the Project's, and one to text shared from an Unfiled document is that
-//! document's, which it follows into a Project later (Decision 4).
+//! document's, which it follows into a Project later.
 //!
 //! [`ReplyVault`] is the Restore extension's handle: it reads the manifest,
 //! Projects and documents and writes only new reply files, never the
-//! manifest (Decision 20). The app picks a reply it saved up through
+//! manifest. The app picks a reply it saved up through
 //! `Vault::refresh`.
 use super::{
     DocumentInfo, ProjectInfo, Vault, document_infos, names::number, project_infos, vault_key,

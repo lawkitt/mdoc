@@ -822,7 +822,7 @@ final class DocumentViewModel {
 
     /// After a change here that may have changed the Project's names (a
     /// review action, its Undo or Redo): the other open documents follow
-    /// it (#1696, ADR 0134).
+    /// it (#1696).
     @ObservationIgnored var namesMayHaveChanged: (@MainActor (DocumentViewModel) -> Void)?
 
     /// The one change runner: runs a core change, shows the new snapshot

@@ -244,7 +244,7 @@ else
   # A computer whose key is lost, with the first profile's Vault copied to it.
   within 30 security delete-generic-password -s "$service" -a case-key >/dev/null || die "the key could not be removed"
   rm -rf "$vault" "$profile/session.json"
-  cp -R "$earlier/vault" "$vault"
+  cp -R "$earlier/vault-2" "$vault"
   start
   see '^Recovery key$' 30 AXTextField || die "no recovery key field"
   save_evidence recovery

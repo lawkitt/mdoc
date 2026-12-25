@@ -4,10 +4,8 @@
 //! `save_into_vault`).
 //!
 //! The app passes the Vault's folder and key in; the core never picks a
-//! path nor asks the OS for a key (Decision 21). The apps keep it in a
-//! sibling `vault` / `vault-dev` folder beside their old storage, chosen
-//! by the same release-or-dev check, never inside the old cases or library
-//! folder.
+//! path nor asks the OS for a key. The apps keep it in a
+//! folder of its own beside their old storage, never inside it.
 //!
 //! AI Replies are saved, listed, restored and deleted here too
 //! ([`replies`]); `ReplyVault` is the Restore extension's handle, which
