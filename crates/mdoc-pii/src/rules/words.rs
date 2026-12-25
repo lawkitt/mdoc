@@ -5,6 +5,7 @@
 use super::open::overlap;
 use crate::{
     Category,
+    discovery::amount,
     identities::{TITLES, cyrillic},
     propagation::{
         common_word, given_forms, nicknames, own_surname_forms, patronymic_forms,
@@ -789,13 +790,17 @@ impl<'s> Text<'s> {
         touched.into_iter().map(|i| &self.words[i])
     }
 
-    /// Whether the lone word at `range` may be no name: an ordinary word
-    /// whose capital only starts the sentence.
+    /// Whether what stands at `range` may be nothing known: an ordinary word
+    /// whose capital only starts the sentence ("Grant of a room"), or a
+    /// number that is an amount ("7316 рублей").
     pub fn ordinary(&self, range: &Range<usize>) -> bool {
         let mut words = self.touched(range).map(|w| &w.word.lower);
-        words.next().is_some_and(|word| common_word(word))
-            && words.next().is_none()
-            && sentence_start_near(self.source, range.start)
+        let lone = words.next().filter(|_| words.next().is_none());
+        let digits = |word: &String| word.chars().all(char::is_numeric);
+        lone.is_some_and(|word| match digits(word) {
+            true => amount(self.source, range),
+            false => common_word(word) && sentence_start_near(self.source, range.start),
+        })
     }
 
     /// Whether each word in `range` is under one of `over`, titles aside.

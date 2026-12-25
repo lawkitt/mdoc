@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-93 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+94 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -674,3 +674,5 @@ A: refused / A: not-one Grant / A: = PERSON_1 sat. Grant of a room. The landlord
 ## the same words are one category in a document
 A: doc UTR 5550123 is his. Case 5550123 is on. / A: scan 5550123=org|5550123#1 / A: all / A: = UTR ORG_1 is his. Case ORG_1 is on.
 A: doc Edda Ostley wrote. Ostley paid. Ostley left. / A: scan Ostley#1=org|Edda Ostley / A: all / A: = PERSON_2 wrote. ORG_3 paid. ORG_3 left.
+## Replace all leaves a known number that is an amount
+A: doc Дело 7316. Остаток 7316 рублей. Дело 7316 закрыто. / A: scan 7316=org / A: all / A: stands Дело ORG_1. Остаток 7316 рублей. Дело ORG_1 закрыто. / A: refused

@@ -407,8 +407,8 @@ impl<'a> Seen<'a> {
             && !self.open.marks.iter().any(|mark| beside(&mark.range))
     }
 
-    /// Whether only what is known asks about the ordinary word `asked`, and
-    /// no scan found it.
+    /// Whether only what is known asks about `asked`, which may be nothing
+    /// known, and no scan found it.
     pub fn ordinary(&self, asked: &Span) -> bool {
         self.text.ordinary(&asked.range)
             && !(self.open.finds.iter()).any(|find| find.range == asked.range)
