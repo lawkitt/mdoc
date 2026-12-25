@@ -2,7 +2,7 @@
 use super::{
     Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
     open::{Mark, Open, Span, What, kept, overlap, real},
-    records::{At, Find, Held, Left, Once, Place, PlaceId, Source, State, Used},
+    records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used},
     whose::{Asked, Seen},
     words::{self, Text, Words},
 };
@@ -473,25 +473,42 @@ impl Project<'_> {
         range: Range<usize>,
         new: &str,
     ) -> Result<(), Refused> {
-        self.commit(d, |_, d, open| {
-            let (mut start, mut end) = (range.start, range.end);
-            let cut = |p: &Range<usize>, start: usize, end: usize| match start < end {
-                true => p.start < end && start < p.end,
-                false => p.start < start && start < p.end,
-            };
-            for place in &d.state.places {
-                if cut(&place.range, start, end) {
-                    (start, end) = (start.min(place.range.start), end.max(place.range.end));
+        self.edit_all(d, &[(range, new)], &[])
+    }
+
+    /// [`Self::edit`] at several ranges, in order and apart, as one change.
+    /// `copied`: text that was in the document before, and where it is again
+    /// now, such as a moved paragraph. What stood there stands here too.
+    pub fn edit_all(
+        &mut self,
+        d: &mut Document,
+        edits: &[(Range<usize>, &str)],
+        copied: &[(Range<usize>, usize)],
+    ) -> Result<(), Refused> {
+        let was = d.state.clone();
+        let mut whole: Vec<(Range<usize>, String)> = Vec::new();
+        for (range, new) in edits {
+            let range = d.state.touched(range.clone());
+            match whole.last_mut().filter(|last| range.start < last.0.end) {
+                Some((last, text)) => {
+                    last.end = last.end.max(range.end);
+                    text.push_str(new);
                 }
+                None => whole.push((range, (*new).to_owned())),
             }
-            open.needs_scan |= d.state.text.get(start..end) != Some(new);
-            write(
-                open,
-                real(&d.state, start.into())..real(&d.state, end.into()),
-                new,
-            );
+        }
+        self.commit(d, |_, d, open| {
+            for (Range { start, end }, new) in whole.iter().rev() {
+                open.needs_scan |= d.state.text.get(*start..*end) != Some(new);
+                let start = real(&d.state, (*start).into());
+                write(open, start..real(&d.state, (*end).into()), new);
+            }
             Ok(Vec::new())
-        })
+        })?;
+        for (from, to) in copied {
+            carry(d, &was, from, *to);
+        }
+        Ok(())
     }
 
     /// False when there is nothing to undo.
@@ -705,6 +722,64 @@ fn decided(open: &mut Open) {
     open.finds = left;
 }
 
+/// What `was` had at `from` is at `to` in `d` too, where the same text is.
+fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
+    let state = &mut d.state;
+    let there = to..to + from.len();
+    if state.text.get(there.clone()) != was.text.get(from.clone())
+        || (state.places.iter()).any(|place| overlap(&place.range, &there))
+    {
+        return;
+    }
+    let inside = |at: &Range<usize>| from.start <= at.start && at.end <= from.end;
+    let moved = |at: usize| at - from.start + to;
+    let moved_range = |at: &Range<usize>| moved(at.start)..moved(at.end);
+    for place in was.places.iter().filter(|place| inside(&place.range)) {
+        let mut id = place.id;
+        if state.places.iter().any(|other| other.id == id) {
+            d.given += 1;
+            id = d.given;
+        }
+        let same =
+            |once: &Once| once.number == place.number && Some(&once.words) == place.words.as_ref();
+        if !was.once.iter().any(same) {
+            state.once.retain(|once| !same(once));
+        }
+        state.places.push(Place {
+            range: moved_range(&place.range),
+            id,
+            ..place.clone()
+        });
+    }
+    state.places.sort_by_key(|place| place.range.start);
+    for left in was.left.iter().filter(|left| inside(&left.range)) {
+        let range = moved_range(&left.range);
+        (state.left).retain(|other| !overlap(&other.range, &range));
+        state.left.push(LeftAsIs {
+            range,
+            how: left.how,
+        });
+    }
+    state.left.sort_by_key(|left| left.range.start);
+    let at = |at: At| At {
+        offset: moved(at.offset),
+        ..at
+    };
+    for find in &was.finds {
+        if inside(&was.shown(&find.range)) {
+            let range = at(find.range.start)..at(find.range.end);
+            (state.finds).retain(|other| other.range != range);
+            state.finds.push(Find {
+                range,
+                ..find.clone()
+            });
+        }
+    }
+    state
+        .finds
+        .sort_by_key(|find| (find.range.start, find.range.end));
+}
+
 /// `new` over `range` of the real words. No place is cut by it.
 fn write(open: &mut Open, range: Range<usize>, new: &str) {
     let (start, end) = (range.start, range.end);
@@ -771,10 +846,30 @@ impl State {
         range
     }
 
+    /// `range` of the text as an edit of it takes it: what it cuts, or is
+    /// inside, whole.
+    fn touched(&self, Range { mut start, mut end }: Range<usize>) -> Range<usize> {
+        for Place { range: at, .. } in &self.places {
+            let cut = match start < end {
+                true => at.start < end && start < at.end,
+                false => at.start < start && start < at.end,
+            };
+            if cut {
+                (start, end) = (start.min(at.start), end.max(at.end));
+            }
+        }
+        start..end
+    }
+
     /// Where `at` is in the document's text with the real words, which no
     /// decision changes.
     pub fn real(&self, at: At) -> usize {
         real(self, at)
+    }
+
+    /// Where `range` of the real words is.
+    pub fn of_real(&self, range: &Range<usize>) -> Range<At> {
+        kept(self, range)
     }
 
     /// `range` in the text, an alias it touches inside whole.

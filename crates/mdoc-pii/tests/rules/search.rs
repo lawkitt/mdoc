@@ -103,9 +103,9 @@ const VERBS: [&str; 39] = [
 /// Own words in a frame that read like an alias.
 const SAYS_ITSELF: [&str; 2] = ["FORM_2", "Case 1"];
 
-struct Dice(u64);
+pub struct Dice(pub u64);
 impl Dice {
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -117,7 +117,7 @@ impl Dice {
     }
 }
 
-fn letter(dice: &mut Dice) -> String {
+pub fn letter(dice: &mut Dice) -> String {
     let mut text = (*dice.of(&FRAMES)).to_owned();
     // A few people in all, so that they meet.
     let n = NAMES.len();
@@ -179,7 +179,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     }
 }
 
-fn step(world: &mut World, dice: &mut Dice) -> String {
+pub fn step(world: &mut World, dice: &mut Dice) -> String {
     let letters: Vec<String> = world.letters.keys().cloned().collect();
     let letter = dice.of(&letters).clone();
     let seen = world.mentions(&letter);

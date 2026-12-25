@@ -84,3 +84,33 @@ fn a_text_with_an_old_alias_is_read_as_it_is() {
         .expect("all decided");
     assert_eq!(text, format!("MANAGING_DIRECTOR_1 met PERSON_2. {chain}"));
 }
+
+/// A paragraph moved, and one duplicated: whoever stood there stands there.
+#[test]
+fn a_moved_paragraph_keeps_its_names() {
+    let (mut names, mut numbers) = (Names::default(), Numbers::default());
+    let mut project = Project {
+        names: &mut names,
+        numbers: &mut numbers,
+        id: Some("1"),
+        documents: &[],
+        copies: &[],
+    };
+    let mut d = Document::new("a", "Ann Lee paid.\n\nThe end.");
+    project.scanned(&mut d, &[Find::new(0.into()..7.into(), Category::Person)]);
+    let asked = project.proposals(&d);
+    project.accept(&mut d, &asked).expect("Ann Lee");
+    // Down past "The end.", then a second time below itself.
+    let down = [(0..16, ""), (24..24, "\n\nPERSON_1 paid.")];
+    project
+        .edit_all(&mut d, &down, &[(0..14, 10)])
+        .expect("moved");
+    let again = [(24..24, "\n\nPERSON_1 paid.")];
+    project
+        .edit_all(&mut d, &again, &[(10..24, 26)])
+        .expect("again");
+    assert_eq!(d.state.text, "The end.\n\nPERSON_1 paid.\n\nPERSON_1 paid.");
+    assert_eq!(d.real_text(), "The end.\n\nAnn Lee paid.\n\nAnn Lee paid.");
+    let ids: Vec<_> = d.state.places.iter().map(|place| place.id).collect();
+    assert!(ids[0] != ids[1] && d.state.once.is_empty(), "{:?}", d.state);
+}

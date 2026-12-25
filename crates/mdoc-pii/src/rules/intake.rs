@@ -9,7 +9,10 @@ use crate::{
     Category, Detection, detected_span, discovery::whole_value, exact_boundary, generated_alias,
     interval_conflict, person_forms_in, placed_initials, structure::Structure, syntax, view,
 };
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, HashSet},
+    ops::Range,
+};
 
 impl Project<'_> {
     /// The names in the text of `d` by what a scan of it `detected`, for
@@ -25,7 +28,9 @@ impl Project<'_> {
         let found = (finds.iter())
             .filter(|find| find.category == Category::Person)
             .map(|find| &d.state.text[find.range.start.offset..find.range.end.offset]);
-        let people: Vec<&str> = placed.chain(found).collect();
+        let mut people: Vec<&str> = placed.chain(found).collect();
+        let mut met = HashSet::new();
+        people.retain(|words| met.insert(*words));
         let mut forms = person_forms_in(&d.state.text, &people);
         forms.extend(placed_initials(&d.state.text, &people));
         forms.retain(|form| {

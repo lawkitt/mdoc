@@ -1,0 +1,284 @@
+//! What the user decides at a mention, for it alone or for all of its name.
+use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who};
+use mdoc_pii::{
+    Category,
+    rules::{Document, Left, Number, Project, Proposal, Refused, State},
+};
+use mdoc_vault::Vault;
+use std::ops::Range;
+
+/// Which mentions an action is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// The one alone.
+    This,
+    /// All of its name.
+    All,
+}
+
+/// Where the user acts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub at: Spot,
+    pub reach: Reach,
+}
+
+/// Mentions as an action finds them again: by their real words, which no
+/// step of it changes.
+struct Chosen {
+    first: Mention,
+    real: Vec<Range<usize>>,
+    /// The proposals among them.
+    asked: Vec<Proposal>,
+}
+
+impl Chosen {
+    fn of(document: &OpenDocument, choice: Choice) -> Result<Self, Refused> {
+        let mentions = document.mentions();
+        let first = mentions.iter().find(|one| one.at == choice.at);
+        let first = first.cloned().ok_or(Refused::Missing)?;
+        let all = match choice.reach {
+            Reach::This => vec![first.clone()],
+            Reach::All => (mentions.into_iter().filter(|one| one.who == first.who)).collect(),
+        };
+        let real = |one: &Mention| one.at.start..one.at.end;
+        let asked = all.iter().filter_map(|one| match &one.is {
+            Is::Asked(proposal) => Some(proposal.clone()),
+            _ => None,
+        });
+        Ok(Self {
+            real: all.iter().map(real).collect(),
+            asked: asked.collect(),
+            first,
+        })
+    }
+
+    /// Their name; somebody new gets a number, with the first of them.
+    fn number(&self, p: &mut Project<'_>, d: &mut Document) -> Result<Number, Refused> {
+        match self.first.who {
+            Who::Known(number) => Ok(number),
+            Who::New(_) => {
+                p.accept(d, &self.asked)?;
+                let there = |at: &Range<usize>| shown(&d.state, &self.real[0]).start == at.start;
+                (d.state.places.iter())
+                    .find(|place| there(&place.range))
+                    .map(|place| place.number)
+                    .ok_or(Refused::Missing)
+            }
+            Who::Words(_) => Err(Refused::Missing),
+        }
+    }
+
+    /// Gives all of them to `number`.
+    fn give(&self, p: &mut Project<'_>, d: &mut Document, number: Number) -> Result<(), Refused> {
+        for real in &self.real {
+            p.assign(d, shown(&d.state, real), number)?;
+        }
+        Ok(())
+    }
+
+    fn ranges(&self, state: &State) -> Vec<Range<usize>> {
+        self.real.iter().map(|real| shown(state, real)).collect()
+    }
+}
+
+fn shown(state: &State, real: &Range<usize>) -> Range<usize> {
+    state.shown(&state.of_real(real))
+}
+
+impl OpenDocument {
+    fn chosen(&mut self, choice: Choice) -> Result<Chosen, Undone> {
+        self.asks();
+        Ok(Chosen::of(self, choice)?)
+    }
+
+    pub fn replace(&mut self, vault: Option<&Vault>, choice: Choice) -> Result<Done, Undone> {
+        let chosen = self.chosen(choice)?;
+        self.act(vault, |p, d| p.accept(d, &chosen.asked))
+    }
+
+    /// Replace all, in `part` of the text where one is given. How many it
+    /// replaced.
+    pub fn replace_all(
+        &mut self,
+        vault: Option<&Vault>,
+        part: Option<Range<usize>>,
+    ) -> Result<Done<usize>, Undone> {
+        let mut asked = Proposal::for_all(self.asks().to_vec());
+        if let Some(part) = part {
+            asked.retain(|one| one.range.start < part.end && part.start < one.range.end);
+        }
+        self.act(vault, |p, d| {
+            let before = d.state.places.len();
+            p.accept(d, &asked)?;
+            Ok(d.state.places.len().saturating_sub(before))
+        })
+    }
+
+    /// Keep, or Not a name.
+    pub fn leave(
+        &mut self,
+        vault: Option<&Vault>,
+        choice: Choice,
+        not_a_name: bool,
+    ) -> Result<Done, Undone> {
+        let chosen = self.chosen(choice)?;
+        let how = match not_a_name {
+            true => Left::NotAName,
+            false => Left::Keep(chosen.first.category),
+        };
+        self.act(vault, |p, d| p.leave(d, &chosen.ranges(&d.state), how))
+    }
+
+    /// New alias: somebody of their own, called `label` where one is given.
+    pub fn new_alias(
+        &mut self,
+        vault: Option<&Vault>,
+        choice: Choice,
+        label: Option<&str>,
+    ) -> Result<Done<Number>, Undone> {
+        let chosen = self.chosen(choice)?;
+        self.act(vault, |p, d| {
+            let number = p.new_name(chosen.first.category, label)?;
+            chosen.give(p, d, number)?;
+            Ok(number)
+        })
+    }
+
+    /// Same as: whoever is at `other`. Two known names are combined, where
+    /// all of the one is meant; Separate takes that back.
+    pub fn same_as(
+        &mut self,
+        vault: Option<&Vault>,
+        choice: Choice,
+        other: Spot,
+    ) -> Result<Done<Number>, Undone> {
+        let chosen = self.chosen(choice)?;
+        let other = self.chosen(Choice {
+            at: other,
+            reach: Reach::All,
+        })?;
+        self.act(vault, |p, d| {
+            let into = other.number(p, d)?;
+            one_with(&chosen, choice.reach, p, d, into)?;
+            Ok(into)
+        })
+    }
+
+    /// Same as a name of the Project that may not stand here.
+    pub fn same_as_name(
+        &mut self,
+        vault: Option<&Vault>,
+        choice: Choice,
+        number: Number,
+    ) -> Result<Done, Undone> {
+        let chosen = self.chosen(choice)?;
+        self.act(vault, |p, d| one_with(&chosen, choice.reach, p, d, number))
+    }
+
+    /// Rename: the name's label everywhere, or somebody new at this mention
+    /// alone.
+    pub fn rename(
+        &mut self,
+        vault: Option<&Vault>,
+        choice: Choice,
+        label: &str,
+    ) -> Result<Done<Number>, Undone> {
+        if choice.reach == Reach::This {
+            return self.new_alias(vault, choice, Some(label));
+        }
+        let chosen = self.chosen(choice)?;
+        self.act(vault, |p, d| {
+            let number = chosen.number(p, d)?;
+            p.rename(number, label)?;
+            Ok(number)
+        })
+    }
+
+    pub fn set_category(
+        &mut self,
+        vault: Option<&Vault>,
+        choice: Choice,
+        category: Category,
+    ) -> Result<Done, Undone> {
+        let chosen = self.chosen(choice)?;
+        self.act(vault, |p, d| {
+            match (&chosen.first.who, choice.reach) {
+                (Who::Known(number), Reach::All) => p.set_category(*number, category)?,
+                (Who::Known(_), Reach::This) => {
+                    let number = p.new_name(category, None)?;
+                    chosen.give(p, d, number)?;
+                }
+                _ => {
+                    for real in &chosen.real {
+                        let at = d.state.of_real(real);
+                        p.point(d, at, category);
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Fix the words: the name's are those at `real`, of the real words.
+    pub fn fix_words(
+        &mut self,
+        vault: Option<&Vault>,
+        at: Spot,
+        real: Range<usize>,
+    ) -> Result<Done, Undone> {
+        let chosen = self.chosen(Choice {
+            at,
+            reach: Reach::This,
+        })?;
+        self.act(vault, |p, d| {
+            let range = d.state.of_real(&real);
+            match &chosen.first.is {
+                Is::Asked(proposal) => p.correct_proposal(d, proposal, range),
+                Is::Placed { id, .. } => p.correct(d, *id, range),
+                Is::Kept => Err(Refused::Missing),
+            }
+        })
+    }
+
+    /// The user points at words of the text: they are asked about.
+    pub fn point(
+        &mut self,
+        vault: Option<&Vault>,
+        range: Range<usize>,
+        category: Category,
+    ) -> Result<Done, Undone> {
+        self.act(vault, |p, d| {
+            let range = shown(&d.state, &real(&d.state, &range));
+            p.point(d, range.start.into()..range.end.into(), category);
+            Ok(())
+        })
+    }
+
+    /// Belongs to: `contact` is `person`'s here, or nobody's.
+    pub fn set_belongs(
+        &mut self,
+        vault: Option<&Vault>,
+        contact: Number,
+        person: Option<Number>,
+    ) -> Result<Done, Undone> {
+        self.act(vault, |p, d| p.set_belongs(d, contact, person))
+    }
+}
+
+fn one_with(
+    chosen: &Chosen,
+    reach: Reach,
+    p: &mut Project<'_>,
+    d: &mut Document,
+    into: Number,
+) -> Result<(), Refused> {
+    match (&chosen.first.who, reach) {
+        (Who::Known(number), Reach::All) => p.combine(*number, into),
+        _ => chosen.give(p, d, into),
+    }
+}
+
+fn real(state: &State, range: &Range<usize>) -> Range<usize> {
+    state.real(range.start.into())..state.real(range.end.into())
+}

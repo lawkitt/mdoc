@@ -1,0 +1,690 @@
+//! The random steps of the rules' own tests, played in the app's documents
+//! over a Vault beside them: after each step both have the same text, places,
+//! names, answers and refusals, the editor shows that text, and the document
+//! opens again as it was. `MDOC_WALK_COUNT` sequences (60) from
+//! `MDOC_WALK_SEED` (0); a broken one is printed as its steps.
+#[path = "../../mdoc-pii/tests/rules/search.rs"]
+#[allow(dead_code)]
+mod search;
+#[path = "../../mdoc-pii/tests/rules/world.rs"]
+#[allow(dead_code)]
+mod world;
+
+use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
+use mdoc_pii::{
+    Category, Detection, Recognizer,
+    rules::{Refused, State, Way},
+};
+use mdoc_session::open::{
+    Choice, Done, Edit, Looked, OpenDocument, OpenReply, Reach, Spot, Undone,
+};
+use mdoc_store::lists::Lists;
+use mdoc_vault::{
+    DocumentOrigin, NewDocument, NewProject, Owner, SharedFrom, SourceKind, Vault, VaultError,
+};
+use std::{
+    collections::{BTreeMap, HashSet},
+    ops::Range,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+use world::{Is, Mention, Stop, World};
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("mdoc-walk-{}-{next}", std::process::id());
+        Self(std::env::temp_dir().join(name))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An editor's text and its history, as the apps' editors keep them.
+#[derive(Default)]
+struct Editor {
+    text: String,
+    at: u64,
+    last: u64,
+    undo: Vec<(u64, String)>,
+    redo: Vec<(u64, String)>,
+}
+
+impl Editor {
+    fn next(&mut self) -> u64 {
+        self.last += 1;
+        self.last
+    }
+
+    fn retained(&self) -> Vec<u64> {
+        let other = self.undo.iter().chain(&self.redo).map(|(at, _)| *at);
+        other.chain([self.at]).collect()
+    }
+
+    fn apply(&mut self, edits: &[Edit]) {
+        for edit in edits.iter().rev() {
+            self.text.replace_range(edit.range.clone(), &edit.new);
+        }
+    }
+
+    /// An action's edits: a step where it changed the document.
+    fn act(&mut self, open: &mut OpenDocument, edits: &[Edit], step: bool) {
+        if step {
+            self.undo.push((self.at, self.text.clone()));
+            self.redo.clear();
+        }
+        self.apply(edits);
+        if step || !edits.is_empty() {
+            self.at = self.next();
+            open.landed(self.at, &self.retained());
+        }
+    }
+
+    fn typed(&mut self, open: &mut OpenDocument, range: Range<usize>, new: &str) {
+        self.undo.push((self.at, self.text.clone()));
+        self.redo.clear();
+        self.text.replace_range(range.clone(), new);
+        let (before, new_len) = (self.at, new.len());
+        self.at = self.next();
+        let edits = vec![SourceEdit { range, new_len }];
+        self.follow(open, before, edits);
+    }
+
+    /// False when there is nothing to undo.
+    fn travel(&mut self, open: &mut OpenDocument, undo: bool) -> bool {
+        let (from, to) = match undo {
+            true => (&mut self.undo, &mut self.redo),
+            false => (&mut self.redo, &mut self.undo),
+        };
+        let Some((at, text)) = from.pop() else {
+            return false;
+        };
+        let before = self.at;
+        to.push((before, std::mem::replace(&mut self.text, text)));
+        self.at = at;
+        self.follow(open, before, Vec::new());
+        true
+    }
+
+    fn follow(&mut self, open: &mut OpenDocument, before: u64, edits: Vec<SourceEdit>) {
+        let change = HistoryChange {
+            before,
+            after: self.at,
+            edits,
+            copies: Vec::new(),
+        };
+        let transaction = EditorTransaction {
+            revision: 0,
+            changes: vec![change],
+            retained: self.retained(),
+        };
+        let edits = open.typed(&transaction, &self.text).expect("typed");
+        self.act(open, &edits, false);
+    }
+}
+
+struct Letter {
+    id: String,
+    open: OpenDocument,
+    editor: Editor,
+}
+
+/// The app, with letters by the names that the steps give them.
+struct App {
+    vault: Vault,
+    projects: BTreeMap<u32, String>,
+    letters: BTreeMap<String, Letter>,
+    replies: Vec<OpenReply>,
+    /// All words that a scan finds, as it finds them again.
+    finder: Vec<(String, Category)>,
+    /// How many of them there were when a letter was last scanned with some
+    /// real words.
+    scanned: BTreeMap<(String, String), usize>,
+    _folder: Folder,
+}
+
+type Played = Result<(), Undone>;
+
+impl App {
+    fn new() -> Self {
+        let folder = Folder::new();
+        let vault = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+        let project = |name: &str| {
+            let new = NewProject {
+                name: name.into(),
+                ..NewProject::default()
+            };
+            vault.create_project(new).expect("a Project").id
+        };
+        Self {
+            projects: BTreeMap::from([(1, project("Lease")), (2, project("Sale"))]),
+            vault,
+            letters: BTreeMap::new(),
+            replies: Vec::new(),
+            finder: Vec::new(),
+            scanned: BTreeMap::new(),
+            _folder: folder,
+        }
+    }
+
+    fn write(&mut self, letter: &str, text: &str, project: Option<u32>) {
+        let new = NewDocument {
+            project: project.map(|project| self.projects[&project].clone()),
+            title: letter.into(),
+            source_kind: SourceKind::Markdown,
+            origin: DocumentOrigin::Ordinary,
+            markdown: text.into(),
+        };
+        let id = self.vault.create_document(new).expect("a document").id;
+        let open = OpenDocument::open(&self.vault, &id).expect("it opens");
+        let editor = Editor {
+            text: open.text().into(),
+            ..Editor::default()
+        };
+        self.letters
+            .insert(letter.into(), Letter { id, open, editor });
+        self.scan(letter, true);
+    }
+
+    fn detect(&self, text: &str) -> Vec<Detection> {
+        let detections = self.finder.iter().flat_map(|(words, category)| {
+            text.match_indices(words).map(|(at, words)| Detection {
+                range: at..at + words.len(),
+                category: *category,
+                score: 1.,
+                recognizer: Recognizer::Model,
+            })
+        });
+        detections.collect()
+    }
+
+    /// Scans all of a letter, or what still needs it.
+    fn scan(&mut self, letter: &str, whole: bool) {
+        let open = &self.letters[letter].open;
+        let mut next = whole.then(|| open.whole());
+        loop {
+            let scan = match next.take() {
+                Some(scan) => scan,
+                None => match self.open(letter).to_scan() {
+                    Some(scan) => scan,
+                    None => return,
+                },
+            };
+            let found = self.detect(&scan.text);
+            let (lists, skip) = (Lists::default(), HashSet::new());
+            let open = self.open(letter);
+            let read = (open.look()).read(&scan, found, Looked::Through, &lists, &skip);
+            assert!(open.take_scan(read.expect("the text it scanned")));
+            let now = (letter.to_owned(), open.real_text());
+            self.scanned.insert(now, self.finder.len());
+        }
+    }
+
+    fn open(&mut self, letter: &str) -> &mut OpenDocument {
+        &mut self.letters.get_mut(letter).expect("a letter").open
+    }
+
+    fn act<T>(
+        &mut self,
+        letter: &str,
+        action: impl FnOnce(&mut OpenDocument, &Vault) -> Result<Done<T>, Undone>,
+    ) -> Played {
+        let Letter { open, editor, .. } = self.letters.get_mut(letter).expect("a letter");
+        let done = action(open, &self.vault)?;
+        editor.act(open, &done.edits, done.step);
+        Ok(())
+    }
+
+    /// Every open letter and answer takes what the last step did elsewhere.
+    /// The letters that start anew.
+    fn follow(&mut self) -> Result<Vec<String>, VaultError> {
+        let mut afresh = Vec::new();
+        for Letter { open, editor, .. } in self.letters.values_mut() {
+            let edits = open.save(&self.vault).map_err(vault_error)?;
+            editor.act(open, &edits, false);
+        }
+        for (name, Letter { open, editor, .. }) in &mut self.letters {
+            let followed = open.follow(&self.vault)?;
+            editor.act(open, &followed.edits, false);
+            if followed.afresh {
+                editor.undo.clear();
+                editor.redo.clear();
+                open.starts_at(editor.at);
+                afresh.push(name.clone());
+            }
+        }
+        for reply in &mut self.replies {
+            reply.follow(&self.vault)?;
+        }
+        Ok(afresh)
+    }
+
+    fn owner(&self, world: &World, letter: &str) -> Owner {
+        match world.letters[letter].project {
+            Some(project) => Owner::Project(self.projects[&project].clone()),
+            None => Owner::Document(self.letters[letter].id.clone()),
+        }
+    }
+}
+
+fn vault_error(undone: Undone) -> VaultError {
+    match undone {
+        Undone::Vault(error) => error,
+        undone => panic!("{undone:?}"),
+    }
+}
+
+/// What both did, or that the step is none that the app has.
+enum Both {
+    Did(Result<(), Refused>, Played),
+    Skipped,
+}
+
+/// A step in the rules' own world, and the same one in the app.
+fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
+    let (letter, act) = step.split_once(": ").expect("a step");
+    let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
+    let (one, other) = rest.split_once('|').unwrap_or((rest, ""));
+    if !world.letters.contains_key(letter) {
+        return Ok(Both::Skipped);
+    }
+    let model = |done: world::Played| match done {
+        Ok(()) => Ok(Some(Ok(()))),
+        Err(Stop::Refused(why)) => Ok(Some(Err(why))),
+        Err(Stop::Missing(_)) => Ok(None),
+        Err(Stop::Broken(why)) => Err(why),
+    };
+    // Steps in the text: the rules' world takes what the app's scan found.
+    let was = world.letters[letter].d.clone();
+    match verb {
+        // The app asks anew before it accepts.
+        "look" | "late" => return Ok(Both::Skipped),
+        "scan" => {
+            let (words, _) = one.split_once('#').unwrap_or((one, ""));
+            let words = words.replace("\\n", "\n");
+            let real = was.real_text();
+            if words.is_empty() || !real.contains(&words) {
+                return Ok(Both::Skipped);
+            }
+            let find = (words.clone(), world::category(&words));
+            if !app.finder.contains(&find) {
+                app.finder.push(find);
+            }
+            app.scan(letter, true);
+            adopt(world, app, letter)?;
+            let held = world.letters.get_mut(letter).expect("a letter");
+            held.found.push(words);
+            return Ok(Both::Did(Ok(()), Ok(())));
+        }
+        "over" | "after" | "type" | "undo" | "redo" => {
+            let mut now = was.clone();
+            let played = if matches!(verb, "undo" | "redo") {
+                let owner = world.owner(letter);
+                let did = world.within(&owner, |project, _| match verb {
+                    "undo" => project.undo(&mut now),
+                    _ => project.redo(&mut now),
+                });
+                let Letter { open, editor, .. } = app.letters.get_mut(letter).expect("a letter");
+                if editor.travel(open, verb == "undo") != did {
+                    return Err(format!("only one has something to {verb}"));
+                }
+                did
+            } else {
+                let text = &was.state.text;
+                let range = match verb {
+                    "type" => text.len()..text.len(),
+                    _ => match text.find(one) {
+                        Some(at) if verb == "over" => at..at + one.len(),
+                        Some(at) => at + one.len()..at + one.len(),
+                        None => return Ok(Both::Skipped),
+                    },
+                };
+                let new = match verb {
+                    "type" => format!(" {rest}"),
+                    _ => other.to_owned(),
+                };
+                now.step();
+                let owner = world.owner(letter);
+                (world.within(&owner, |p, _| p.edit(&mut now, range.clone(), &new)))
+                    .map_err(|why| format!("{why:?}"))?;
+                let Letter { open, editor, .. } = app.letters.get_mut(letter).expect("a letter");
+                editor.typed(open, range, &new);
+                true
+            };
+            if !played {
+                return Ok(Both::Skipped);
+            }
+            world.letters.get_mut(letter).expect("a letter").d = now;
+            app.scan(letter, false);
+            adopt(world, app, letter)?;
+            // Words that no scan of this text knew are in none of its finds.
+            let now = (letter.to_owned(), app.open(letter).real_text());
+            if app.scanned.get(&now) != Some(&app.finder.len()) {
+                (world.letters.get_mut(letter).expect("a letter").found).clear();
+            }
+            if let Some(words) = world.bare(letter) {
+                return Err(format!("nobody asks about {words:?} after {verb}"));
+            }
+            return Ok(Both::Did(Ok(()), Ok(())));
+        }
+        _ => {}
+    }
+    // Whom the step names, before it.
+    let find = |world: &mut World, named: &str| world.mention(letter, named).ok();
+    let first = find(world, one);
+    let second = find(world, other);
+    let placed = |m: &Option<Mention>| matches!(m, Some(m) if matches!(m.is, Is::Replaced(..)));
+    let open = |m: &Option<Mention>| matches!(m, Some(m) if matches!(m.is, Is::Replaced(..) | Is::Asked(_)));
+    let new = |m: &Option<Mention>| match m {
+        Some(Mention {
+            is: Is::Asked(asked),
+            ..
+        }) => matches!(asked.whose, mdoc_pii::rules::Whose::New(_)),
+        _ => false,
+    };
+    let at = |m: &Option<Mention>| {
+        let real = m.as_ref().map_or(0..0, |m| m.real.clone());
+        Spot {
+            start: real.start,
+            end: real.end,
+        }
+    };
+    let choice = |reach| Choice {
+        at: at(&first),
+        reach,
+    };
+    // The app has one step where the rules' world has two, or none at all.
+    let fits = match verb {
+        "replace" | "replace-one" | "keep" | "keep-one" | "not" | "not-one" | "new" | "give" => {
+            open(&first)
+        }
+        "same" => open(&first) && (placed(&second) || new(&second)),
+        "merge" => placed(&first) && (placed(&second) || new(&second)),
+        "rename" | "org" => placed(&first),
+        "fix" => open(&first),
+        "mark" => true,
+        _ => true,
+    };
+    if !fits {
+        return Ok(Both::Skipped);
+    }
+    let marked = match verb {
+        "mark" => {
+            let (words, nth) = one.split_once('#').unwrap_or((one, "0"));
+            let words = words.replace("\\n", "\n");
+            let text = was.real_text();
+            let mut found = text.match_indices(&words);
+            let nth = nth.parse().unwrap_or(0);
+            let Some((at, _)) = found.nth(nth).filter(|_| !words.is_empty()) else {
+                return Ok(Both::Skipped);
+            };
+            let range = world::span(&was, at..at + words.len());
+            // Only a rule can point into an alias.
+            if range.start.inside + range.end.inside > 0 {
+                return Ok(Both::Skipped);
+            }
+            Some((
+                range.start.offset..range.end.offset,
+                world::category(&words),
+            ))
+        }
+        _ => None,
+    };
+    let fixed = match (verb, &first) {
+        ("fix", Some(first)) => {
+            let text = was.real_text();
+            let other = other.replace("\\n", "\n");
+            (text
+                .match_indices(&other)
+                .map(|(at, _)| at..at + other.len()))
+            .find(|to| to.start < first.real.end && first.real.start < to.end)
+        }
+        _ => None,
+    };
+    let number = |world: &mut World, words: &str| world.listed(letter, words).ok();
+    let (a, b) = (number(world, one), number(world, other));
+    let to = one.parse::<u32>().ok().filter(|project| *project > 0);
+    let owner = app.owner(world, letter);
+    // An answer to a Project's document stays there.
+    if verb == "move" && world.letters[letter].project.is_some() {
+        let mut stays = (world.replies.iter())
+            .map(|(_, reply)| reply.answers.as_deref() == Some(letter))
+            .collect::<Vec<_>>()
+            .into_iter();
+        app.replies.retain(|_| !stays.next().unwrap_or_default());
+        (world.replies).retain(|(_, reply)| reply.answers.as_deref() != Some(letter));
+    }
+    let Some(rules) = model(world.step(step))? else {
+        return Ok(Both::Skipped);
+    };
+    // Where nothing changed the app has no step of Undo.
+    if let Some(held) = world.letters.get_mut(letter)
+        && held.d.state == was.state
+    {
+        (held.d.undo, held.d.redo) = (was.undo.clone(), was.redo.clone());
+    }
+    let ways = |verb: &str| match verb {
+        "copy" => Way::CopyForAi,
+        _ => Way::ByHand,
+    };
+    let all = Choice {
+        at: at(&first),
+        reach: Reach::All,
+    };
+    let this = choice(Reach::This);
+    let played = match verb {
+        "all" => app.act(letter, |open, vault| open.replace_all(Some(vault), None)),
+        "replace" => app.act(letter, |open, vault| open.replace(Some(vault), all)),
+        "replace-one" => app.act(letter, |open, vault| open.replace(Some(vault), this)),
+        "keep" => app.act(letter, |open, vault| open.leave(Some(vault), all, false)),
+        "keep-one" => app.act(letter, |open, vault| open.leave(Some(vault), this, false)),
+        "not" => app.act(letter, |open, vault| open.leave(Some(vault), all, true)),
+        "not-one" => app.act(letter, |open, vault| open.leave(Some(vault), this, true)),
+        "new" => app.act(letter, |open, vault| {
+            open.new_alias(Some(vault), this, None)
+        }),
+        "same" => app.act(letter, |open, vault| {
+            open.same_as(Some(vault), this, at(&second))
+        }),
+        "merge" => app.act(letter, |open, vault| {
+            open.same_as(Some(vault), all, at(&second))
+        }),
+        "give" => app.act(letter, |open, vault| {
+            open.same_as_name(Some(vault), this, b.unwrap_or_default())
+        }),
+        "rename" => app.act(letter, |open, vault| open.rename(Some(vault), all, other)),
+        "org" => app.act(letter, |open, vault| {
+            open.set_category(Some(vault), all, Category::Organization)
+        }),
+        "fix" => app.act(letter, |open, vault| {
+            open.fix_words(Some(vault), at(&first), fixed.unwrap_or_default())
+        }),
+        "mark" => app.act(letter, |open, vault| {
+            let (range, category) = marked.unwrap_or((0..0, Category::Other));
+            open.point(Some(vault), range, category)
+        }),
+        "add" => app.act(letter, |open, vault| {
+            open.act_on_names(vault, |p| p.add_name(world::category(one), one))
+        }),
+        "list-merge" => app.act(letter, |open, vault| {
+            let (a, b) = (a.unwrap_or_default(), b.unwrap_or_default());
+            open.act_on_names(vault, |p| p.combine(a, b))
+        }),
+        "unmerge" => app.act(letter, |open, vault| {
+            open.act_on_names(vault, |p| p.separate(a.unwrap_or_default()))
+        }),
+        "forget" => {
+            app.follow().map_err(|e| format!("{e:?}"))?;
+            (app.vault.forget(&owner, a.unwrap_or_default()))
+                .map(drop)
+                .map_err(Into::into)
+        }
+        "move" => {
+            app.follow().map_err(|e| format!("{e:?}"))?;
+            let to = to.map(|project| app.projects[&project].clone());
+            let Letter { open, editor, .. } = app.letters.get_mut(letter).expect("a letter");
+            let filed = open.file(&app.vault, to.as_deref());
+            filed.map(|(_, edits)| editor.act(open, &edits, false))
+        }
+        "copy" | "hand" => {
+            let left = app.open(letter).ready().is_ok() || verb == "hand";
+            let Letter { id, open, editor } = app.letters.get_mut(letter).expect("a letter");
+            let out = open.let_out(&app.vault, &ways(verb), None);
+            if out.is_ok() != left {
+                return Err(format!("ready is {left}, and it left: {out:?}"));
+            }
+            match out {
+                Ok((text, edits)) => {
+                    editor.act(open, &edits, false);
+                    let from = SharedFrom::Document(id.clone());
+                    let reply = app.vault.receive_reply(&from, "R".into(), None, &text);
+                    let (reply, known) = reply.map_err(|e| format!("{e:?}"))?;
+                    app.replies.push(OpenReply::opened(&reply, known));
+                    let reply = world.receive(letter, &text, |_| true);
+                    world.save(letter, reply);
+                    Ok(())
+                }
+                Err(undone) => Err(undone),
+            }
+        }
+        _ => return Err(format!("{verb} is no step of the app")),
+    };
+    Ok(Both::Did(rules, played))
+}
+
+/// The rules' world takes the finds of the app, where all else is the same.
+fn adopt(world: &mut World, app: &mut App, letter: &str) -> Result<(), String> {
+    let there = app.open(letter).state().clone();
+    let here = &mut world.letters.get_mut(letter).expect("a letter").d.state;
+    let bare = |state: &State| State {
+        finds: Vec::new(),
+        needs_scan: false,
+        roles: Vec::new(),
+        ..state.clone()
+    };
+    if bare(here) != bare(&there) {
+        return Err(format!("{here:?}\n    is not the app's\n    {there:?}"));
+    }
+    *here = there;
+    Ok(())
+}
+
+/// One step in both, and what must be the same after it.
+fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
+    let before = world.clone();
+    match both(world, app, step)? {
+        Both::Skipped => {
+            *world = before;
+            return Ok(());
+        }
+        Both::Did(Err(why), Err(Undone::Refused(other))) if why == other => *world = before,
+        Both::Did(Ok(()), Ok(())) => {}
+        Both::Did(rules, app) => return Err(format!("the rules: {rules:?}, the app: {app:?}")),
+    }
+    for letter in app
+        .follow()
+        .map_err(|e| format!("it can't follow: {e:?}"))?
+    {
+        let d = &mut world.letters.get_mut(&letter).expect("a letter").d;
+        d.undo.clear();
+        d.redo.clear();
+    }
+    world.refresh();
+    let ids: Vec<_> = (app.letters.iter())
+        .map(|(name, letter)| (name.clone(), letter.id.clone()))
+        .collect();
+    for letter in app.letters.keys().cloned().collect::<Vec<_>>() {
+        let asks = world.proposals(&letter);
+        let state = world.letters[&letter].d.state.clone();
+        let names = world.names.get(&world.owner(&letter)).cloned();
+        let names = names.unwrap_or_default();
+        let Letter { id, open, editor } = app.letters.get_mut(&letter).expect("a letter");
+        if *open.state() != state {
+            let there = open.state();
+            return Err(format!("{letter} has {state:?}\n    the app {there:?}"));
+        }
+        if editor.text != state.text {
+            return Err(format!("the editor shows {:?}", editor.text));
+        }
+        let (names, there) = (format!("{names:?}"), format!("{:?}", open.names()));
+        // They say which letter went away, by its id.
+        let there = (ids.iter()).fold(there, |there, (name, id)| there.replace(id, name));
+        if names != there {
+            return Err(format!("{letter} knows {names}\n    the app {there}"));
+        }
+        if open.asks() != asks {
+            return Err(format!("{asks:?}\n    the app asks {:?}", open.asks()));
+        }
+        let mut again = OpenDocument::open(&app.vault, id).map_err(|e| format!("{e:?}"))?;
+        if again.state() != open.state() || again.asks() != open.asks() {
+            return Err(format!("{letter} opens again as {:?}", again.state()));
+        }
+        let places: Vec<_> = open.mentions().iter().map(|one| one.at).collect();
+        if !places.is_sorted() {
+            return Err(format!("{letter} has its mentions at {places:?}"));
+        }
+    }
+    for at in 0..app.replies.len() {
+        let (here, there) = (world.shown(at), app.replies[at].shown());
+        if here != there {
+            return Err(format!("an answer reads {here:?}, in the app {there:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn walk(seed: u64) -> Result<(), String> {
+    let mut dice = search::Dice(seed);
+    let (mut world, mut app) = (World::default(), App::new());
+    let mut steps = Vec::new();
+    for name in ["A", "B", "C"].iter().take(1 + dice.below(3)) {
+        let (project, text) = (dice.below(3), search::letter(&mut dice));
+        steps.push(format!("{name}@{project}: doc {text}"));
+        let project = u32::try_from(project).ok().filter(|project| *project > 0);
+        let text = text.replace("\\n", "\n");
+        world.doc(name, &text, project);
+        app.write(name, &text, project);
+        adopt(&mut world, &mut app, name)?;
+    }
+    for _ in 0..6 + dice.below(18) {
+        let step = search::step(&mut world, &mut dice);
+        steps.push(step.clone());
+        let played = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            play(&mut world, &mut app, &step)
+        }));
+        played
+            .unwrap_or_else(|_| Err("it panicked".into()))
+            .map_err(|why| format!("{seed}: {why}\n    {}", steps.join(" / ")))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_app_does_what_the_rules_say() {
+    let number = |name: &str, or: u64| {
+        let set = std::env::var(name).ok();
+        set.and_then(|set| set.parse().ok()).unwrap_or(or)
+    };
+    let from = number("MDOC_WALK_SEED", 0);
+    let next = AtomicU64::new(from);
+    let to = from + number("MDOC_WALK_COUNT", 60);
+    let play = || {
+        let seeds = std::iter::from_fn(|| Some(next.fetch_add(1, Ordering::Relaxed)));
+        let seeds = seeds.take_while(|seed| *seed < to);
+        let broken = seeds.filter_map(|seed| walk(seed).err());
+        broken.take(3).collect::<Vec<_>>()
+    };
+    let broken: Vec<String> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = (0..4).map(|_| scope.spawn(play)).collect();
+        let ended = jobs.into_iter().map(|job| job.join().expect("a walk"));
+        ended.flatten().collect()
+    });
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}

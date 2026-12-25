@@ -657,7 +657,7 @@ impl World {
     }
 
     /// Words that a scan found in a letter and that nothing is said of.
-    fn bare(&mut self, letter: &str) -> Option<String> {
+    pub fn bare(&mut self, letter: &str) -> Option<String> {
         if self.letters.get(letter)?.found.is_empty() {
             return None;
         }

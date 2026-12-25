@@ -64,6 +64,18 @@ impl Known {
         }
     }
 
+    /// Nothing: what a document that the Vault doesn't have knows.
+    pub fn nobody() -> Self {
+        Self {
+            owner: Owner::Document(String::new()),
+            file: NamesFile::default(),
+            numbers: Numbers::default(),
+            documents: Vec::new(),
+            copies: Vec::new(),
+            copies_lost: false,
+        }
+    }
+
     pub fn owner(&self) -> &Owner {
         &self.owner
     }

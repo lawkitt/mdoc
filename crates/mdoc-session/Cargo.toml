@@ -33,6 +33,8 @@ thiserror = "2"
 
 [dev-dependencies]
 mdoc-vault = { path = "../mdoc-vault", features = ["test-support"] }
+# For the steps of mdoc-pii's tests, which tests/walk.rs plays too.
+unicode-normalization = "=0.1.26"
 
 [lints]
 workspace = true
