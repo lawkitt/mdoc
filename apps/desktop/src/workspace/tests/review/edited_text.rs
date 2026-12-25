@@ -77,7 +77,7 @@ fn a_typed_name_in_a_document_with_no_alias_does_not_leave(cx: &mut TestAppConte
         &[],
     );
     let view = active(&tabs, cx);
-    view.update(cx, |view, cx| view.scan_finding(Vec::new(), cx));
+    view.update(cx, |view, cx| view.scan_names(&[], cx));
     written(cx);
     type_at_end(&tabs, cx, id, " Clara Moss agreed.");
     let (copied, why) = copy(&view, cx);
@@ -103,8 +103,8 @@ fn reopen_mid_edit(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: u64
     tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
     written(cx);
     let stored = vault(tabs, cx).document(document.as_str()).unwrap();
-    assert!(!stored.scanned, "saved mid-edit: not all of it scanned");
-    assert!(stored.ready_fingerprint.is_none());
+    let owes = stored.open().state.needs_scan;
+    assert!(owes, "saved mid-edit: not all of it scanned");
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_vault_document(document, window, cx)
     });
@@ -133,7 +133,7 @@ fn a_document_left_mid_edit_reopens_owing_a_scan(cx: &mut TestAppContext) {
     wait(cx, 1000);
     let id = reopen_mid_edit(&tabs, cx, id);
     let view = active(&tabs, cx);
-    assert!(view.read_with(cx, |view, _| view.pii.review().edits_unscanned()));
+    assert!(view.read_with(cx, |view, _| view.pii.open().state().needs_scan));
     let (copied, why) = copy(&view, cx);
     assert_eq!(copied, "before");
     assert!(why.is_some());
@@ -143,12 +143,8 @@ fn a_document_left_mid_edit_reopens_owing_a_scan(cx: &mut TestAppContext) {
     cx.run_until_parked();
     written(cx);
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
-    assert!(
-        vault(&tabs, cx)
-            .document(document.as_str())
-            .unwrap()
-            .scanned
-    );
+    let stored = vault(&tabs, cx).document(document.as_str()).unwrap();
+    assert!(!stored.open().state.needs_scan);
     let (copied, why) = copy(&view, cx);
     assert_eq!(why, None);
     assert!(!copied.contains("Clara"), "{copied}");
@@ -178,9 +174,7 @@ fn a_document_moved_after_a_save_mid_edit_owes_a_scan(cx: &mut TestAppContext) {
     tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
     written(cx);
     vault(&tabs, cx)
-        .move_document(document.as_str(), None, &[])
-        .unwrap()
-        .done()
+        .file_document(document.as_str(), None, None)
         .unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_vault_document(document, window, cx)
@@ -213,7 +207,7 @@ fn an_owed_scan_without_a_model_offers_find_names(cx: &mut TestAppContext) {
     written(cx);
     let view = active(&tabs, cx);
     let step = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |view, _| view.copy_refusal.as_ref().unwrap().step)
+        view.read_with(cx, |view, _| view.copy_refusal.as_ref().unwrap().step())
     };
     DocumentView::edit_scans_need_a_model();
     type_at_end(&tabs, cx, id, " Clara Moss agreed.");

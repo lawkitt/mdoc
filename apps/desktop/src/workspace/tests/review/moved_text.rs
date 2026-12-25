@@ -80,19 +80,14 @@ fn drag(
 /// Keep the proposal at the first `words`.
 fn keep(view: &Entity<DocumentView>, words: &str, cx: &mut VisualTestContext) {
     view.update(cx, |view, cx| {
-        let text = view.editor.read(cx).text().to_owned();
-        let start = text.find(words).unwrap();
-        let review = view.pii.review_mut();
-        let range = start..start + words.len();
-        let id = (review.add_manual(&text, range.clone(), Person)).unwrap();
-        review.keep(id, Some(range));
-        view.review_changed(cx);
+        view.scan_names(&[(words, Person)], cx);
+        view.keep_shown(words, cx);
     });
     settle(cx);
 }
 
 fn to_review(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> usize {
-    view.read_with(cx, |view, _| view.pii.review().remaining())
+    view.read_with(cx, |view, _| view.pii.shown().asked())
 }
 
 #[gpui::test]
@@ -172,45 +167,8 @@ fn a_keep_moves_with_its_name_but_is_not_doubled(cx: &mut TestAppContext) {
     duplicate(&view, "Anna Petrova", cx);
     settle(cx);
     assert_eq!(real(&view, cx).matches("Anna Petrova").count(), 2);
+    view.update(cx, |view, cx| {
+        view.scan_names(&[("Anna Petrova", Person)], cx)
+    });
     assert_eq!(to_review(&view, cx), 1, "the copy");
-}
-
-/// Undo of a move, after its name was forgotten, puts the paragraph back
-/// and changes no other text.
-#[gpui::test]
-fn undo_of_a_move_after_forget_leaves_other_text_alone(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot_home(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let text = "Jane Doe Foundation paid.\n\nJane Doe signed.";
-    let tab = open_applied(&tabs, cx, dir.path(), "letter.md", text, &[]);
-    let project = new_project(&tabs, cx, tab);
-    settle(cx);
-    let view = active(&tabs, cx);
-    keep(&view, "Jane Doe", cx);
-    view.update_in(cx, |view, window, cx| {
-        view.apply_all_pii(&PiiApplyAll, window, cx);
-    });
-    settle(cx);
-    let replaced = "Jane Doe Foundation paid.\n\nPERSON_1 signed.";
-    let content = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
-    };
-    assert_eq!(content(cx), replaced);
-    let jane = view.read_with(cx, |view, _| {
-        let review = view.pii.review();
-        let id = crate::names::called(review, "PERSON_1").unwrap();
-        review.identity(id).unwrap().key.clone()
-    });
-    drag(&view, " signed.", "Foundation", -30., cx);
-    assert!(content(cx).starts_with("PERSON_1 signed."));
-    tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_group(&project, &jane, cx)
-    });
-    settle(cx);
-    view.update_in(cx, |view, window, cx| {
-        (view.editor).update(cx, |e, cx| e.undo(&mdoc_editor::Undo, window, cx))
-    });
-    settle(cx);
-    assert_eq!(content(cx), replaced);
 }

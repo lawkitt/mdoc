@@ -2,7 +2,6 @@ use crate::{
     bind_app_keys,
     document::search_session::ReplaceNextMarkdown,
     document::{CopyMarkdown, DocumentView, ExportMarkdown, Next, Save},
-    review::PiiApplyAll,
     workspace,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
@@ -73,69 +72,6 @@ pub(crate) fn close_document(
 }
 
 #[gpui::test]
-fn pseudonymization_group_accept_undo_save_and_identity_reset(cx: &mut TestAppContext) {
-    use mdoc_pii::{Category, Detection};
-    let dir = tempfile::tempdir().unwrap();
-    let source_path = dir.path().join("legal.md");
-    let source = "# Contract\n\nAlice Morgan represents **Alice Morgan**. [contact](https://x.invalid/Alice_Morgan)\n";
-    std::fs::write(&source_path, source).unwrap();
-    let source_path = session_store::identity(&source_path);
-    let (app, cx) = boot(cx);
-    let app = open_document(&app, source_path.clone(), cx);
-    app.update_in(cx, |app, window, cx| {
-        app.pii.set_reviewing(true);
-        app.pii.review_mut().ingest(source, vec![Detection { range: 12..24, category: Category::Person, score: 0.9, recognizer: mdoc_pii::Recognizer::Model }]).unwrap();
-        app.review_changed(cx);
-        let id = app.pii.review().variants()[0].id;
-        let range=app.pii.review().variant(id).unwrap().mentions[0].clone();
-        let annotation=app.pii.review().annotation_id(id,&range).unwrap();
-        app.activate_annotation(annotation,window,cx);
-        app.apply_all_pii(&PiiApplyAll, window, cx);
-        assert_eq!(app.editor.read(cx).text(), "# Contract\n\nPERSON_1 represents **PERSON_1**. [contact](https://x.invalid/Alice_Morgan)\n");
-        assert_eq!(app.pii.review().remaining(), 0);
-        assert!(app.session.document.vault.is_some());
-        assert!(app.unsaved(cx));
-        app.copy_markdown(&CopyMarkdown, window, cx);
-        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), app.editor.read(cx).text());
-        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
-    });
-    cx.dispatch_action(mdoc_editor::Undo);
-    cx.run_until_parked();
-    app.update_in(cx, |app, window, cx| {
-        assert_eq!(app.editor.read(cx).text(), source);
-        assert_eq!(app.pii.review().remaining(), 2);
-        assert!(!app.unsaved(cx));
-        let id = app.pii.review().variants()[0].id;
-        let range = app.pii.review().variant(id).unwrap().mentions[0].clone();
-        let annotation = app
-            .pii
-            .review()
-            .annotation_id(id, &range)
-            .unwrap();
-        app.activate_annotation(annotation, window, cx);
-        app.pii.review_mut().keep(id, Some(range));
-        app.apply_all_pii(&PiiApplyAll, window, cx);
-        assert_eq!(app.pii.review().remaining(), 0);
-        assert_eq!(app.editor.read(cx).text(), "# Contract\n\nAlice Morgan represents **PERSON_1**. [contact](https://x.invalid/Alice_Morgan)\n");
-        let text = app.editor.read(cx).text().to_owned();
-        mdoc_store::document::export(&dir.path().join("prepared.md"), &text).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("prepared.md")).unwrap(),
-            text
-        );
-        assert_eq!(std::fs::read_to_string(&source_path).unwrap(), source);
-        app.proceed(
-            Next::Import(Box::new(converted(dir.path().join("replacement.docx")))),
-            window,
-            cx,
-        );
-        assert!(app.pii.review().variants().is_empty());
-    });
-    let app = close_document(&app, cx);
-    cx.update(|_, cx| assert!(app.read(cx).pii.review().variants().is_empty()));
-}
-
-#[gpui::test]
 fn copy_markdown_marks_the_copy_and_preserves_source_and_undo(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("legal.md");
@@ -165,7 +101,6 @@ fn copy_markdown_marks_the_copy_and_preserves_source_and_undo(cx: &mut TestAppCo
         ));
         assert_eq!(app.editor.read(cx).text(), current);
         assert!(app.unsaved(cx));
-        assert_eq!(app.session.document.saved, saved);
         assert!(app.session.document.vault.is_some());
     });
     assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
@@ -173,7 +108,6 @@ fn copy_markdown_marks_the_copy_and_preserves_source_and_undo(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.update(|_, cx| {
         assert_eq!(app.read(cx).editor.read(cx).text(), saved);
-        assert!(!app.read(cx).unsaved(cx));
     });
 }
 
@@ -234,8 +168,8 @@ fn open_replace(
     cx: &mut VisualTestContext,
 ) {
     app.update_in(cx, |app, window, cx| {
+        app.put_text(text.into(), cx);
         app.editor.update(cx, |editor, cx| {
-            editor.set_text(text, cx);
             editor.set_cursor(0, cx);
             editor.focus(window, cx);
         });

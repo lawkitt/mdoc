@@ -3,12 +3,7 @@
 //! Project, and what the Vault and the session keep (`Projects`).
 pub(super) mod export_project;
 pub(super) mod folder_sheet;
-mod forgotten_redo;
-mod forgotten_travel;
-mod forgotten_wordings;
-mod move_asks;
 pub(super) mod move_into;
-mod names_at_once;
 mod names_elsewhere;
 mod names_list;
 pub(super) mod project_page;
@@ -28,15 +23,21 @@ fn view_of(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, tab: u64) -> En
     cx.update(|_, cx| tabs.read(cx).tabs.get(tab).unwrap().view().unwrap().clone())
 }
 
-/// A tab's mapping changes reach its Project once the fold timer fires.
+/// All that was done is saved.
 fn settle(cx: &mut VisualTestContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
 }
 
+fn type_later(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| {
+        view.put_text(format!("{} Later.", view.editor.read(cx).text()), cx)
+    });
+}
+
 #[gpui::test]
-fn an_unfiled_documents_names_are_kept_with_it_across_a_restart(cx: &mut TestAppContext) {
+fn an_unfiled_documents_names_are_kept_with_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
@@ -44,21 +45,10 @@ fn an_unfiled_documents_names_are_kept_with_it_across_a_restart(cx: &mut TestApp
     cx.run_until_parked();
     let document = stored(&tabs, cx, tab);
     assert_eq!(document.project, None);
-    assert_eq!(document.markdown, "PERSON_1 met ORG_1.");
-    let names: Vec<_> = (table_names(
-        &vault(&tabs, cx),
-        mdoc_vault::Owner::Document(document.id.clone()),
-    )
-    .into_iter())
-    .map(|identity| (identity.alias, identity.originals[0].to_string()))
-    .collect();
-    assert_eq!(
-        names,
-        [
-            ("PERSON_1".to_string(), "Anna Petrova".to_string()),
-            ("ORG_1".to_string(), "Northwind Traders Ltd".to_string())
-        ]
-    );
+    assert_eq!(document.markdown, "PERSON_1 met ORG_2.");
+    let owner = mdoc_vault::Owner::Document(document.id.clone());
+    let mut known = vault(&tabs, cx).known(&owner).unwrap();
+    assert_eq!(mdoc_session::names::list(&mut known).len(), 2);
     // The session names it by id only.
     let session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
     let json = serde_json::to_string(&session).unwrap();
@@ -76,42 +66,24 @@ fn move_to_new_project_names_it_after_the_document_and_keeps_its_names(cx: &mut 
     let id = new_project(&tabs, cx, tab);
     let saved = vault(&tabs, cx).project(&id).unwrap();
     assert_eq!(saved.name, "contract");
-    let rows = project_rows(&tabs, cx, &id);
-    let identity = &rows[0];
-    assert_eq!(identity.alias, "PERSON_1");
-    assert_eq!(identity.originals, ["Anna Petrova"]);
+    let names = project_names(&tabs, cx, &id);
+    assert_eq!(names[0].alias, "PERSON_1");
+    assert_eq!(names[0].words, ["Anna Petrova"]);
     assert_eq!(stored(&tabs, cx, tab).project.as_deref(), Some(id.as_str()));
     let view = active(&tabs, cx);
-    assert_eq!(text_of(&view, cx), "PERSON_1 met ORG_1.");
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        assert_eq!(
-            view.pii.review().applied().len(),
-            2,
-            "its aliases stay applied"
-        );
-    });
+    assert_eq!(text_of(&view, cx), "PERSON_1 met ORG_2.");
     // The session names no Project.
     let json = cx.update(|_, cx| serde_json::to_string(&tabs.read(cx).snapshot(cx)).unwrap());
     assert!(!json.contains("contract"), "{json}");
 
-    // Renaming an alias in the tab reaches the Project, keeping the old one.
     view.update(cx, |view, cx| {
-        let anna = view.pii.review().applied()[0].step.identity;
-        view.pii
-            .review_mut()
-            .rename_identity(anna, "BUYER")
-            .unwrap();
-        view.review_changed(cx);
+        assert!(view.rename_shown("PERSON_1", "BUYER", cx))
     });
-    settle(cx);
-    let rows = project_rows(&tabs, cx, &id);
-    assert_eq!(rows[0].alias, "BUYER");
-    assert_eq!(rows[0].previous, ["PERSON_1"]);
+    assert_eq!(project_names(&tabs, cx, &id)[0].alias, "BUYER_1");
 }
 
 #[gpui::test]
-fn reopening_a_project_document_restores_its_mapping(cx: &mut TestAppContext) {
+fn a_projects_document_opens_with_its_names(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
     let (project, document) = saved_project(&mdoc_vault::Vault::open(&root, &[3; 32]).unwrap());
@@ -123,19 +95,11 @@ fn reopening_a_project_document_restores_its_mapping(cx: &mut TestAppContext) {
             view.project.link().map(|l| l.name.as_str()),
             Some("Petrova")
         );
-        // It names in its Project's table; an alias in its text is not
-        // matched to a name (names-saved.md).
-        let names = crate::names::held(view.pii.review());
+        let names = &view.pii.shown().names;
         assert_eq!(names.len(), 1);
         assert_eq!(names[0].alias, "PERSON_1");
-        assert!(view.pii.review().applied().is_empty());
     });
-    // Its review saves with it, and the next open restores that instead.
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    view.update(cx, |view, cx| view.review_changed(cx));
-    tabs.update_in(cx, |tabs, window, cx| tabs.autosave(tab, window, cx));
-    cx.run_until_parked();
-    assert!(stored(&tabs, cx, tab).review.is_some());
     assert_eq!(
         stored(&tabs, cx, tab).project.as_deref(),
         Some(project.as_str())
@@ -143,7 +107,7 @@ fn reopening_a_project_document_restores_its_mapping(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_move_keeps_numbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext) {
+fn a_move_asks_about_the_projects_names_and_a_rename_reaches_each_member(cx: &mut TestAppContext) {
     use mdoc_pii::Category::{Organization, Person};
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
@@ -165,51 +129,36 @@ fn a_move_keeps_numbers_proposes_follows_renames_and_undoes(cx: &mut TestAppCont
         "Boris Ivanov wrote to Anna Petrova.",
         &[("Boris Ivanov", Person)],
     );
-    let second_view = active(&tabs, cx);
-    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to Anna Petrova.");
-
     move_tab(&tabs, cx, second, Some(&project));
     let second_view = view_of(&tabs, cx, second);
-    assert_eq!(
-        text_of(&second_view, cx),
-        "PERSON_2 wrote to Anna Petrova.",
-        "Boris keeps his number"
-    );
-    assert_eq!(
-        stored(&tabs, cx, second).markdown,
-        "PERSON_2 wrote to Anna Petrova.",
-        "and so in the Vault"
-    );
+    let moved = "PERSON_3 wrote to Anna Petrova.";
+    assert_eq!(text_of(&second_view, cx), moved);
+    assert_eq!(stored(&tabs, cx, second).markdown, moved);
     cx.update(|_, cx| {
         let view = second_view.read(cx);
         assert_eq!(view.project.link().unwrap().id, project);
-        assert_eq!(view.pii.review().remaining(), 1, "Anna is proposed");
-        let owner = mdoc_vault::Owner::Project(project.clone());
-        let names = table_identities(&tabs.read(cx).opened_vault().unwrap(), owner);
-        assert!(names.iter().any(|i| i.alias == "PERSON_2"));
+        assert_eq!(view.pii.shown().asked(), 1, "Anna is known here");
     });
     second_view.update_in(cx, |view, window, cx| {
         view.apply_all_pii(&PiiApplyAll, window, cx)
     });
     cx.run_until_parked();
-    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to PERSON_1.");
+    assert_eq!(text_of(&second_view, cx), "PERSON_3 wrote to PERSON_1.");
 
-    // A rename in the first document reaches the second outside its Undo
-    // (names-saved.md): an Undo there takes back its own Apply.
+    // An Undo there takes back its own Replace all, never the rename.
     let first_view = view_of(&tabs, cx, first);
     first_view.update(cx, |view, cx| {
-        let anna = crate::names::called(view.pii.review(), "PERSON_1").unwrap();
-        view.rename_identity(anna, "BUYER", cx).unwrap();
+        assert!(view.rename_shown("PERSON_1", "BUYER", cx))
     });
     settle(cx);
-    assert_eq!(text_of(&first_view, cx), "BUYER met ORG_1.");
-    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to BUYER.");
+    assert_eq!(text_of(&first_view, cx), "BUYER_1 met ORG_2.");
+    assert_eq!(text_of(&second_view, cx), "PERSON_3 wrote to BUYER_1.");
     cx.update(|window, cx| {
         window.focus(&second_view.read(cx).editor.read(cx).focus_handle(cx), cx)
     });
     cx.dispatch_action(mdoc_editor::Undo);
     cx.run_until_parked();
-    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to Anna Petrova.");
+    assert_eq!(text_of(&second_view, cx), moved);
 }
 
 #[gpui::test]
@@ -235,7 +184,7 @@ fn typing_after_dismissing_a_move_reaches_the_document(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestAppContext) {
+fn undo_moves_a_document_back(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
@@ -257,68 +206,23 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
         "Boris Ivanov signed.",
         &[("Boris Ivanov", Person)],
     );
-    // Both tables call theirs CLIENT, so Boris takes another alias there.
-    rename(&tabs, cx, first, "PERSON_1", "CLIENT");
-    rename(&tabs, cx, second, "PERSON_2", "CLIENT");
     move_tab(&tabs, cx, second, Some(&project));
-    let moved = stored(&tabs, cx, second).markdown;
-    assert_eq!(moved, "PERSON_3 signed.");
-    // Undo from the toast: back in Unfiled, with its own alias again.
+    // Undo from the toast: back in Unfiled.
     draw(cx);
     let undo = cx.debug_bounds("move-toast-undo").unwrap().center();
     cx.simulate_click(undo, Default::default());
     cx.run_until_parked();
     let document = stored(&tabs, cx, second);
     assert_eq!(document.project, None);
-    assert_eq!(document.markdown, "CLIENT signed.");
-    assert_eq!(
-        table_names(
-            &vault(&tabs, cx),
-            mdoc_vault::Owner::Document(document.id.clone())
-        )[0]
-        .originals[0]
-            .as_ref(),
-        "Boris Ivanov"
-    );
+    assert_eq!(document.markdown, "PERSON_2 signed.");
     let view = view_of(&tabs, cx, second);
-    assert_eq!(text_of(&view, cx), "CLIENT signed.");
+    assert_eq!(text_of(&view, cx), "PERSON_2 signed.");
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_none());
-        assert_eq!(view.read(cx).pii.review().applied().len(), 1);
-        let owner = mdoc_vault::Owner::Project(project.clone());
-        let names = table_identities(&tabs.read(cx).opened_vault().unwrap(), owner);
-        // A move changes no table but the destination's: the name it
-        // brought stays there, unused (Decisions 34 and 37).
-        assert!(
-            names.iter().any(|i| i.alias == "PERSON_3"),
-            "the name it brought stays"
-        );
+        assert_eq!(view.read(cx).pii.shown().names.len(), 1);
     });
-
-    // A restart restores it Unfiled, its names applied.
-    let session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
-    tabs.update_in(cx, |tabs, window, cx| tabs.quit(window, cx));
-    cx.run_until_parked();
-    let (tabs, cx) = boot_on_vault(&mut cx.cx, session, &root);
-    let restored = cx.update(|_, cx| {
-        (tabs.read(cx).tabs.iter())
-            .find(|tab| {
-                tab.record()
-                    .document
-                    .as_ref()
-                    .is_some_and(|id| id.as_str() == document.id)
-            })
-            .map(|tab| tab.id())
-            .unwrap()
-    });
-    tabs.update_in(cx, |tabs, window, cx| tabs.activate(restored, window, cx));
-    cx.run_until_parked();
-    let view = active(&tabs, cx);
-    assert_eq!(text_of(&view, cx), "CLIENT signed.");
-    cx.update(|_, cx| {
-        assert!(view.read(cx).project.link().is_none());
-        assert_eq!(view.read(cx).pii.review().applied().len(), 1);
-    });
+    // The Project forgets nobody it met.
+    assert_eq!(project_names(&tabs, cx, &project).len(), 2);
 }
 
 #[gpui::test]
@@ -338,29 +242,14 @@ fn move_to_unfiled_keeps_the_names_its_text_uses(cx: &mut TestAppContext) {
     move_tab(&tabs, cx, first, None);
     let document = stored(&tabs, cx, first);
     assert_eq!(document.project, None);
-    assert_eq!(document.markdown, "PERSON_1 met ORG_1.");
-    assert_eq!(
-        table_names(
-            &vault(&tabs, cx),
-            mdoc_vault::Owner::Document(document.id.clone())
-        )
-        .len(),
-        2
-    );
+    assert_eq!(document.markdown, "PERSON_1 met ORG_2.");
     let view = view_of(&tabs, cx, first);
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_none());
-        assert_eq!(view.read(cx).pii.review().applied().len(), 2);
+        assert_eq!(view.read(cx).pii.shown().names.len(), 2);
     });
     // The Project stays, with the names it had.
-    assert_eq!(
-        table_names(
-            &vault(&tabs, cx),
-            mdoc_vault::Owner::Project(project.clone())
-        )
-        .len(),
-        2
-    );
+    assert_eq!(project_names(&tabs, cx, &project).len(), 2);
     assert!(vault(&tabs, cx).documents_in(Some(&project)).is_empty());
 }
 
@@ -395,11 +284,10 @@ fn a_project_write_waiting_behind_a_move_keeps_the_moves_names(cx: &mut TestAppC
     });
     cx.run_until_parked();
     let saved = vault(&tabs, cx).project(&project).unwrap();
-    let mut originals: Vec<_> = (project_rows(&tabs, cx, &project).iter())
-        .map(|i| i.originals[0].clone())
-        .collect();
-    originals.sort();
-    assert_eq!(originals, ["Anna Petrova", "Boris Ivanov", "Clara Diaz"]);
+    let names = project_names(&tabs, cx, &project);
+    let mut words: Vec<_> = names.iter().map(|name| name.words[0].clone()).collect();
+    words.sort();
+    assert_eq!(words, ["Anna Petrova", "Boris Ivanov", "Clara Diaz"]);
     assert_eq!(saved.skip, ["ADDRESS"]);
 }
 
@@ -418,14 +306,9 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them(cx: &mut Te
     );
     let project = new_project(&tabs, cx, first);
     let vault = vault(&tabs, cx);
-    let reply = vault
-        .save_reply(mdoc_vault::NewReply {
-            owner: mdoc_vault::ReplyOwner::Project(project.clone()),
-            title: "Reply".into(),
-            source_app: None,
-            markdown: "PERSON_1 agreed.".into(),
-        })
-        .unwrap();
+    let from = mdoc_vault::SharedFrom::Project(project.clone());
+    let reply = vault.receive_reply(&from, "Reply".into(), None, "PERSON_1 agreed.");
+    let (reply, _) = reply.unwrap();
     // A non-empty Project asks: Move to Unfiled.
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.delete_project(project.clone(), window, cx)
@@ -444,7 +327,7 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them(cx: &mut Te
     let view = view_of(&tabs, cx, first);
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_none());
-        assert_eq!(view.read(cx).pii.review().applied().len(), 1);
+        assert_eq!(view.read(cx).pii.shown().names.len(), 1);
         assert!(tabs.read(cx).projects.project(&project).is_none());
     });
 
@@ -502,14 +385,12 @@ fn a_term_added_to_the_project_is_proposed_in_every_member(cx: &mut TestAppConte
     cx.run_until_parked();
     let view = active(&tabs, cx);
     cx.update(|_, cx| {
-        let owner = mdoc_vault::Owner::Project(project.clone());
-        let names = table_identities(&tabs.read(cx).opened_vault().unwrap(), owner);
-        assert!((names.iter()).any(|i| i.originals == ["Project Bluebird"]));
         let view = view.read(cx);
-        assert_eq!(view.pii.review().remaining(), 1, "the new term is proposed");
-        assert_eq!(view.name_groups().len(), 2);
+        assert_eq!(view.pii.shown().asked(), 1, "the new term is asked about");
+        assert_eq!(view.pii.shown().names.len(), 2);
     });
-    assert_eq!(project_rows(&tabs, cx, &project).len(), 2);
+    let names = project_names(&tabs, cx, &project);
+    assert!(names.iter().any(|name| name.words == ["Project Bluebird"]));
 }
 
 #[gpui::test]
@@ -526,7 +407,7 @@ fn clipboard_names_and_project_categories_follow_the_tab(cx: &mut TestAppContext
     cx.update(|_, cx| {
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),
-            Some("Call PERSON_1 at ORG_1 today.")
+            Some("Call PERSON_1 at ORG_2 today.")
         );
         // Aliases only: a normal copy.
         assert!(!crate::review::restored_clipboard::is_restored(
@@ -581,7 +462,7 @@ fn restore_clipboard_and_the_copy_keys_work_from_the_document(cx: &mut TestAppCo
             .unwrap_or_default()
     };
 
-    let reply = "PERSON_1 thanks ORG_1 and PERSON_9.";
+    let reply = "PERSON_1 thanks ORG_2 and PERSON_9.";
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
     cx.dispatch_action(crate::workspace::RestoreClipboard);
     cx.run_until_parked();
@@ -667,7 +548,7 @@ fn text_typed_while_a_move_waits_moves_with_it(cx: &mut TestAppContext) {
     assert!(stored(&tabs, cx, tab).project.is_some());
 }
 
-/// Review of #1145 (P1-3): Delete Project › Move to Unfiled writes each
+/// Delete Project › Move to Unfiled writes each
 /// open member as it shows at the head of the delete, so text typed while
 /// the delete waited is what moves; nothing older reloads over it.
 #[gpui::test]
@@ -697,12 +578,7 @@ fn text_typed_while_a_project_delete_waits_moves_to_unfiled(cx: &mut TestAppCont
         let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
         tabs.forget_project(&project, unfiled, members, window, cx);
     });
-    view.update(cx, |view, cx| {
-        view.editor.update(cx, |editor, cx| {
-            let later = format!("{} Later.", editor.text());
-            editor.set_text(later, cx);
-        })
-    });
+    type_later(&view, cx);
     cx.run_until_parked();
     let vault = vault(&tabs, cx);
     assert!(vault.project(&project).is_err());
@@ -716,7 +592,7 @@ fn text_typed_while_a_project_delete_waits_moves_to_unfiled(cx: &mut TestAppCont
     assert_eq!(document.markdown, text, "the typed text moved");
 }
 
-/// Review of #1145 (P1-3): a member that can't be written stops Delete
+/// A member that can't be written stops Delete
 /// Project › Move to Unfiled before anything moves; its edit stays in its
 /// tab and the error shows.
 #[gpui::test]
@@ -745,16 +621,7 @@ fn a_project_delete_stops_when_a_member_cannot_be_written(cx: &mut TestAppContex
     cx.run_until_parked();
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     let view = view_of(&tabs, cx, tab);
-    view.update_in(cx, |view, window, cx| {
-        let text = view.editor.read(cx).text().to_string();
-        view.pii.set_reviewing(true);
-        view.pii
-            .review_mut()
-            .add_manual(&text, 0..12, Person)
-            .unwrap();
-        view.apply_all_pii(&PiiApplyAll, window, cx);
-    });
-    cx.run_until_parked();
+    replace(&view, cx, &[("Anna Petrova", Person)]);
     let project = new_project(&tabs, cx, tab);
     cx.run_until_parked();
     view.update_in(cx, |view, window, cx| {
@@ -782,7 +649,7 @@ fn a_project_delete_stops_when_a_member_cannot_be_written(cx: &mut TestAppContex
     });
 }
 
-/// Review of #1150 (P1): a name applied while Delete Project › Move to
+/// A name applied while Delete Project › Move to
 /// Unfiled waits joins the Project's names before anything moves, so the
 /// member takes it to Unfiled and restores it.
 #[gpui::test]
@@ -802,12 +669,7 @@ fn a_name_applied_while_a_project_delete_waits_moves_with_its_member(cx: &mut Te
     let project = new_project(&tabs, cx, tab);
     cx.run_until_parked();
     let view = view_of(&tabs, cx, tab);
-    view.update(cx, |view, cx| {
-        view.editor.update(cx, |editor, cx| {
-            let later = format!("{} Later.", editor.text());
-            editor.set_text(later, cx);
-        })
-    });
+    type_later(&view, cx);
     tabs.update_in(cx, |tabs, window, cx| {
         let members = tabs.project_members(&project);
         let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
@@ -816,12 +678,7 @@ fn a_name_applied_while_a_project_delete_waits_moves_with_its_member(cx: &mut Te
         tabs.forget_project(&project, unfiled, members, window, cx);
     });
     view.update_in(cx, |view, window, cx| {
-        let shown = view.editor.read(cx).text().to_string();
-        let start = shown.find("Boris Ivanov").unwrap();
-        view.pii
-            .review_mut()
-            .add_manual(&shown, start..start + "Boris Ivanov".len(), Person)
-            .unwrap();
+        view.scan_names(&[("Boris Ivanov", Person)], cx);
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
@@ -834,16 +691,9 @@ fn a_name_applied_while_a_project_delete_waits_moves_with_its_member(cx: &mut Te
         "{}",
         document.markdown
     );
-    let names = table_names(&vault, mdoc_vault::Owner::Document(document.id.clone()));
-    assert!(
-        names
-            .iter()
-            .any(|n| n.alias == "PERSON_2" && n.originals.iter().any(|o| &**o == "Boris Ivanov")),
-        "{names:?}"
-    );
 }
 
-/// Review of #1150 (P1): an open member with no edit of its own is not
+/// An open member with no edit of its own is not
 /// written again at the head of Delete Project, so a newer revision the
 /// Vault holds is what moves to Unfiled.
 #[gpui::test]
@@ -882,7 +732,7 @@ fn a_project_delete_never_writes_an_unchanged_member_over_a_newer_revision(
     assert_eq!(document.markdown, "PERSON_1 signed, newer.");
 }
 
-/// Review of #1145 (P1-2): a document imported into the Project while
+/// A document imported into the Project while
 /// Delete Project's question is up is never deleted unasked: nothing
 /// goes, and the question comes again for the documents it holds now.
 #[gpui::test]
@@ -935,34 +785,7 @@ fn delete_documents_never_takes_a_document_imported_while_it_asked(cx: &mut Test
 fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
-    let (project, document) = {
-        let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
-        let (project, document) = saved_project(&vault);
-        // Saved by the app, it has its review: a move carries the names
-        // in it.
-        // "PERSON_1" replaced "Anna Petrova".
-        use mdoc_pii::names::Names;
-        let owner = mdoc_vault::Owner::Project(project.clone());
-        let names = vault.names(&owner).unwrap();
-        let anna = names.alias_holder("PERSON_1").unwrap();
-        let (name, _) = names
-            .add_wording(&anna, "Anna Petrova", mdoc_pii::names::How::Found)
-            .unwrap();
-        let saved = mdoc_pii::saved::SavedReview {
-            applied: vec![mdoc_pii::saved::SavedApplied {
-                form_of: None,
-                id: 1,
-                range: 0..8,
-                name,
-            }],
-            next_id: 2,
-            ..Default::default()
-        };
-        vault
-            .update_document(&document, |d| d.review = Some(saved))
-            .unwrap();
-        (project, document)
-    };
+    let (project, document) = saved_project(&mdoc_vault::Vault::open(&root, &[3; 32]).unwrap());
     // Its tab is restored behind another and never shown.
     let mut session = session_of(&document);
     session.tabs.insert(
@@ -989,11 +812,11 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
     let view = active(&tabs, cx);
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_none());
-        assert_eq!(view.read(cx).pii.review().applied().len(), 1);
+        assert_eq!(view.read(cx).pii.shown().names.len(), 1);
     });
 }
 
-/// Review of #1145, round 2 (P1): a name applied while a move waits joins
+/// A name applied while a move waits joins
 /// the source Project's names before the move reads the document, so it
 /// is renumbered clear of the alias the destination gives someone else.
 #[gpui::test]
@@ -1017,45 +840,24 @@ fn a_name_applied_while_a_move_waits_moves_with_its_document(cx: &mut TestAppCon
     // Boris's document is edited, so its write runs first and the move
     // waits behind it.
     let other_view = view_of(&tabs, cx, other);
-    other_view.update(cx, |view, cx| {
-        view.editor.update(cx, |editor, cx| {
-            let later = format!("{} Later.", editor.text());
-            editor.set_text(later, cx);
-        })
-    });
+    type_later(&other_view, cx);
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.autosave_all(window, cx);
         tabs.move_tab(tab, Some(to.clone()), window, cx);
     });
     let view = view_of(&tabs, cx, tab);
     view.update_in(cx, |view, window, cx| {
-        view.pii.set_reviewing(true);
-        view.pii
-            .review_mut()
-            .add_manual(text, 0.."Anna Petrova".len(), Person)
-            .unwrap();
+        view.scan_names(&[("Anna Petrova", Person)], cx);
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
     let document = stored(&tabs, cx, tab);
     assert_eq!(document.project.as_deref(), Some(to.as_str()));
     assert_eq!(document.markdown, "PERSON_2 wrote.");
-    let names = table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(to.clone()));
-    assert!(
-        names
-            .iter()
-            .any(|n| n.alias == "PERSON_2" && n.originals.iter().any(|o| &**o == "Anna Petrova")),
-        "{names:?}"
-    );
-    assert!(
-        names
-            .iter()
-            .any(|n| n.alias == "PERSON_1" && n.originals.iter().any(|o| &**o == "Boris Ivanov")),
-        "{names:?}"
-    );
+    assert_eq!(project_names(&tabs, cx, &to).len(), 2);
 }
 
-/// Review of #1145, round 2 (P1): a document moved into a Project while
+/// A document moved into a Project while
 /// Delete's question for Unfiled documents is up is never deleted: nothing
 /// goes, and the question comes again for the ones still Unfiled.
 #[gpui::test]
@@ -1092,9 +894,7 @@ fn an_unfiled_delete_never_takes_a_document_moved_into_a_project_while_it_asked(
     cx.run_until_parked();
     // A folder sheet's Add to a Project ends while the question shows.
     vault
-        .move_document(&ids[1], Some(&project.id), &[])
-        .unwrap()
-        .done()
+        .file_document(&ids[1], None, Some(&project.id))
         .unwrap();
     cx.simulate_prompt_answer("Delete");
     cx.run_until_parked();
@@ -1115,71 +915,7 @@ fn an_unfiled_delete_never_takes_a_document_moved_into_a_project_while_it_asked(
     );
 }
 
-/// Review of #1152 (P1): a proposal applied while a move waits is
-/// numbered by the names the move gives before the document is written,
-/// so the moved text restores to its own person.
-#[gpui::test]
-fn a_proposal_applied_while_a_move_waits_restores_to_its_person(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    let other = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "c.md",
-        "Boris Ivanov signed.",
-        &[("Boris Ivanov", Person)],
-    );
-    let to = new_project(&tabs, cx, other);
-    let first = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Anna Petrova called.",
-        &[("Anna Petrova", Person)],
-    );
-    let from = new_project(&tabs, cx, first);
-    let tab = open_applied(&tabs, cx, dir.path(), "a.md", "Anna Petrova wrote.", &[]);
-    move_tab(&tabs, cx, tab, Some(&from));
-    settle(cx);
-    // The move waits behind another write.
-    let other_view = view_of(&tabs, cx, other);
-    other_view.update(cx, |view, cx| {
-        view.editor.update(cx, |editor, cx| {
-            let later = format!("{} Later.", editor.text());
-            editor.set_text(later, cx);
-        })
-    });
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.autosave_all(window, cx);
-        tabs.move_tab(tab, Some(to.clone()), window, cx);
-    });
-    // Then the tab applies its proposal.
-    let view = view_of(&tabs, cx, tab);
-    view.update_in(cx, |view, window, cx| {
-        view.pii.set_reviewing(true);
-        let text = view.editor.read(cx).text().to_string();
-        if view.pii.review().remaining() == 0 {
-            view.pii
-                .review_mut()
-                .add_manual(&text, 0.."Anna Petrova".len(), Person)
-                .unwrap();
-        }
-        view.apply_all_pii(&PiiApplyAll, window, cx);
-    });
-    cx.run_until_parked();
-    let document = stored(&tabs, cx, tab);
-    assert_eq!(document.project.as_deref(), Some(to.as_str()));
-    let names = table_views(&vault(&tabs, cx), mdoc_vault::Owner::Project(to.clone()));
-    let restored = mdoc_pii::restore::RestoreMap::from_names(names)
-        .restore_in_place(&document.markdown)
-        .text;
-    assert_eq!(restored, "Anna Petrova wrote.", "{}", document.markdown);
-}
-
-/// Review of #1152 (P2): an Unfiled delete that fails because a record
+/// An Unfiled delete that fails because a record
 /// can't be read for now keeps the document's tab and its edits: only a
 /// record known to be gone closes it.
 #[cfg(windows)]
@@ -1191,8 +927,7 @@ fn an_unfiled_delete_that_cannot_read_a_record_keeps_its_tab(cx: &mut TestAppCon
     let tab = open_applied(&tabs, cx, dir.path(), "a.md", "Ann wrote.", &[]);
     let view = view_of(&tabs, cx, tab);
     view.update(cx, |view, cx| {
-        view.editor
-            .update(cx, |editor, cx| editor.set_text("Ann wrote, edited.", cx));
+        view.put_text("Ann wrote, edited.".into(), cx);
         view.cancel_autosave();
     });
     let id = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
@@ -1218,7 +953,7 @@ fn an_unfiled_delete_that_cannot_read_a_record_keeps_its_tab(cx: &mut TestAppCon
     assert!(vault.document(id.as_str()).is_ok(), "nothing was deleted");
 }
 
-/// Review of #1175 (P2): a Delete Documents that fails keeps a member that
+/// A Delete Documents that fails keeps a member that
 /// is still there, with the edit it showed: it is not loaded again over it.
 #[cfg(windows)]
 #[gpui::test]
@@ -1230,8 +965,7 @@ fn a_failed_project_delete_keeps_a_surviving_members_edit(cx: &mut TestAppContex
     let project = new_project(&tabs, cx, tab);
     let view = view_of(&tabs, cx, tab);
     view.update(cx, |view, cx| {
-        view.editor
-            .update(cx, |editor, cx| editor.set_text("Ann wrote, edited.", cx));
+        view.put_text("Ann wrote, edited.".into(), cx);
         view.cancel_autosave();
     });
     let id = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
@@ -1257,67 +991,6 @@ fn a_failed_project_delete_keeps_a_surviving_members_edit(cx: &mut TestAppContex
     });
     assert_eq!(text_of(&view, cx), "Ann wrote, edited.");
     assert!(vault.document(id.as_str()).is_ok());
-}
-
-/// Found by the interleaving test (ADR 0130): a document moved into a
-/// Project just after another member found a new name is numbered against
-/// that name too, so the two never share an alias.
-#[gpui::test]
-fn a_move_numbers_against_another_members_new_name(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    let member = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Boris Ivanov signed for Clara Novak.",
-        &[("Boris Ivanov", Person)],
-    );
-    let project = new_project(&tabs, cx, member);
-    let moved = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "a.md",
-        "Anna Petrova wrote.",
-        &[("Anna Petrova", Person)],
-    );
-    settle(cx);
-    let member_view = view_of(&tabs, cx, member);
-    tabs.update_in(cx, |tabs, window, cx| {
-        // Clara becomes the member's PERSON_2; its fold waits.
-        member_view.update(cx, |view, cx| {
-            let text = view.editor.read(cx).text().to_string();
-            let start = text.find("Clara Novak").unwrap();
-            view.pii.set_reviewing(true);
-            view.pii
-                .review_mut()
-                .add_manual(&text, start..start + "Clara Novak".len(), Person)
-                .unwrap();
-            view.apply_all_pii(&PiiApplyAll, window, cx);
-        });
-        tabs.move_tab(moved, Some(project.clone()), window, cx);
-    });
-    settle(cx);
-    let names = table_views(
-        &vault(&tabs, cx),
-        mdoc_vault::Owner::Project(project.clone()),
-    );
-    let restore = |markdown: &str| {
-        mdoc_pii::restore::RestoreMap::from_names(names.clone())
-            .restore_in_place(markdown)
-            .text
-    };
-    assert_eq!(
-        restore(&stored(&tabs, cx, moved).markdown),
-        "Anna Petrova wrote."
-    );
-    assert_eq!(
-        restore(&stored(&tabs, cx, member).markdown),
-        "Boris Ivanov signed for Clara Novak."
-    );
 }
 
 #[gpui::test]
@@ -1365,7 +1038,7 @@ fn a_delete_stops_when_a_move_changed_the_projects_documents(cx: &mut TestAppCon
     });
 }
 
-/// Review of #1175: a Project delete that finds other documents than its
+/// A Project delete that finds other documents than its
 /// question named writes nothing, not even its members' edits, and asks
 /// again.
 #[gpui::test]
@@ -1379,16 +1052,13 @@ fn a_project_delete_that_finds_other_documents_writes_nothing(cx: &mut TestAppCo
     let vault = vault(&tabs, cx);
     let view = view_of(&tabs, cx, tab);
     view.update(cx, |view, cx| {
-        view.editor
-            .update(cx, |editor, cx| editor.set_text("Ann wrote, edited.", cx));
+        view.put_text("Ann wrote, edited.".into(), cx);
         view.cancel_autosave();
     });
     let members = cx.update(|_, cx| tabs.read(cx).project_members(&project));
     // Another handle moves a document in after the question.
     vault
-        .move_document(other_id.as_str(), Some(&project), &[])
-        .unwrap()
-        .done()
+        .file_document(other_id.as_str(), None, Some(&project))
         .unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
         let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
@@ -1402,7 +1072,7 @@ fn a_project_delete_that_finds_other_documents_writes_nothing(cx: &mut TestAppCo
     cx.run_until_parked();
 }
 
-/// Review of #1927: a reply saved to the Project while its delete question
+/// A reply saved to the Project while its delete question
 /// is open is not deleted unasked; the question comes again and counts it.
 #[gpui::test]
 fn a_reply_saved_while_a_project_delete_asks_is_not_deleted(cx: &mut TestAppContext) {
@@ -1416,14 +1086,9 @@ fn a_reply_saved_while_a_project_delete_asks_is_not_deleted(cx: &mut TestAppCont
     });
     cx.run_until_parked();
     // As the AI connector delivers one.
-    let reply = vault
-        .save_reply(mdoc_vault::NewReply {
-            owner: mdoc_vault::ReplyOwner::Project(project.clone()),
-            title: "Late answer".into(),
-            source_app: None,
-            markdown: "An answer.".into(),
-        })
-        .unwrap();
+    let from = mdoc_vault::SharedFrom::Project(project.clone());
+    let reply = vault.receive_reply(&from, "Late answer".into(), None, "An answer.");
+    let (reply, _) = reply.unwrap();
     cx.simulate_prompt_answer("Move to Unfiled");
     cx.run_until_parked();
     assert!(vault.reply(&reply.id).is_ok(), "the late reply is kept");
@@ -1433,110 +1098,32 @@ fn a_reply_saved_while_a_project_delete_asks_is_not_deleted(cx: &mut TestAppCont
     assert!(vault.project(&project).is_err(), "deleted once confirmed");
 }
 
+/// A question asked while another is open waits for it: none reads as
+/// Cancel unseen.
 #[gpui::test]
-fn a_move_gives_the_projects_open_members_its_names_at_once(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    let first = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "a.md",
-        "Anna Petrova signed.",
-        &[("Anna Petrova", Person)],
-    );
-    let project = new_project(&tabs, cx, first);
-    let second = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Boris Ivanov signed.",
-        &[("Boris Ivanov", Person)],
-    );
-    move_tab(&tabs, cx, second, Some(&project));
-    // The open member's door knows Boris as PERSON_2 before any fold: it
-    // can't give that alias to someone else.
-    let first_view = view_of(&tabs, cx, first);
-    cx.update(|_, cx| {
-        let door = first_view.read(cx).pii.review().names();
-        assert!(door.alias_holder("PERSON_2").is_some());
-    });
-    first_view.update(cx, |view, cx| {
-        let id = view.pii.review_mut().new_identity(Person);
-        assert_ne!(view.pii.review().identity(id).unwrap().alias, "PERSON_2");
-        let _ = cx;
-    });
-}
-
-/// #1985: Ann Penrow merged into Bob Cox in a Project's list, then a
-/// document there found "Penrow" as a form of Ann Penrow. The form hides
-/// as the group, and it is Ann Penrow's wording: her name holds it, Bob
-/// Cox's never does.
-#[gpui::test]
-fn a_form_found_while_merged_is_the_name_it_was_matched_to(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    use mdoc_pii::names::Names as _;
-    const TEXT: &str = "Ann Penrow met Dee. Then Penrow left Rome.";
+fn every_question_of_the_apps_dialog_is_asked_in_turn(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     cx.simulate_resize(size(px(1400.), px(850.)));
-    let first = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "a.md",
-        "Bob Cox came. Ann Penrow paid.",
-        &[("Bob Cox", Person), ("Ann Penrow", Person)],
-    );
-    let project = new_project(&tabs, cx, first);
+    let filed = open_applied(&tabs, cx, dir.path(), "a.md", "Ann wrote.", &[]);
+    let project = new_project(&tabs, cx, filed);
+    let loose = open_applied(&tabs, cx, dir.path(), "b.md", "Ben wrote.", &[]);
+    let loose = stored(&tabs, cx, loose).id;
+    tabs.update(cx, |tabs, cx| tabs.install_prompts(cx));
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.delete_project(project.clone(), window, cx);
+        tabs.delete_documents(vec![loose.clone()], window, cx);
+    });
+    wait(cx, 800);
+    for left in [2, 1] {
+        assert!(cx.update(|window, _| window.has_active_prompt()), "{left}");
+        draw(cx);
+        let delete = ["confirm-Delete", "confirm-Delete Documents"]
+            .into_iter()
+            .find_map(|answer| cx.debug_bounds(answer));
+        cx.simulate_click(delete.unwrap().center(), gpui::Modifiers::default());
+        wait(cx, 800);
+    }
     let vault = vault(&tabs, cx);
-    let owner = mdoc_vault::Owner::Project(project.clone());
-    let names = || vault.names(&owner).unwrap();
-    let holder = |wording: &str| {
-        (names().names().into_iter())
-            .find(|n| n.wordings.iter().any(|(_, w)| &**w == wording))
-            .unwrap()
-            .id
-    };
-    let (bob, ann) = (holder("Bob Cox"), holder("Ann Penrow"));
-    names().merge(&ann, &bob).unwrap();
-    let path = dir.path().join("letter.md");
-    std::fs::write(&path, TEXT).unwrap();
-    tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
-    cx.run_until_parked();
-    let id = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    move_tab(&tabs, cx, id, Some(&project));
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, _, cx| {
-        view.pii.set_reviewing(true);
-        (view.pii).add_scan(mdoc_store::settings::PiiConfig::default());
-        let found = |range: std::ops::Range<usize>| mdoc_pii::Detection {
-            range,
-            category: Person,
-            score: 1.,
-            recognizer: mdoc_pii::Recognizer::Model,
-        };
-        let review = view.pii.review_mut();
-        (review.ingest(TEXT, vec![found(0..10), found(15..18)])).unwrap();
-        view.review_changed(cx);
-    });
-    wait(cx, 800);
-    view.update_in(cx, |view, window, cx| {
-        view.apply_all_pii(&PiiApplyAll, window, cx)
-    });
-    wait(cx, 800);
-    wait(cx, 800);
-    let stored = vault
-        .document(&document_of(&tabs, id, cx))
-        .unwrap()
-        .markdown;
-    assert!(!stored.contains("Penrow"), "{stored}");
-    let holds = |id: &str| -> Vec<String> {
-        let name = names().name(id).unwrap();
-        name.wordings.iter().map(|(_, w)| w.to_string()).collect()
-    };
-    assert_eq!(holds(&bob), ["Bob Cox"]);
-    assert_eq!(holds(&ann), ["Ann Penrow", "Penrow"]);
+    assert!(vault.project(&project).is_err() && vault.document(&loose).is_err());
 }

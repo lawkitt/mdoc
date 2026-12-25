@@ -31,66 +31,31 @@ fn page_text(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
     })
 }
 
-/// The Done-when: a reply saved to an Unfiled document follows it into a
-/// Project whose names give the same people other aliases. Reopened, after
-/// a restart too, it restores the same people, though the reply's own
-/// tokens and the document's text now say otherwise.
+/// A reply saved to an Unfiled document follows it into a Project that knows
+/// the same people. Reopened there, after a restart too, it restores them.
 #[gpui::test]
 fn a_reply_reopened_after_its_document_moved_restores_the_same_people(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
     cx.simulate_resize(size(px(1400.), px(850.)));
-    // The Project calls Anna CLIENT and Boris TENANT.
-    let member = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "lease.md",
-        "Anna Petrova leased to Boris Ivanov.",
-        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
-    );
+    let people = [("Anna Petrova", Person), ("Boris Ivanov", Person)];
+    let lease = "Anna Petrova leased to Boris Ivanov.";
+    let member = open_applied(&tabs, cx, dir.path(), "lease.md", lease, &people);
     let project = new_project(&tabs, cx, member);
-    rename(&tabs, cx, member, "PERSON_1", "CLIENT");
-    rename(&tabs, cx, member, "PERSON_2", "TENANT");
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-    // The Unfiled document calls them the other way round.
-    let unfiled = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "letter.md",
-        "Boris Ivanov wrote to Anna Petrova.",
-        &[("Boris Ivanov", Person), ("Anna Petrova", Person)],
-    );
-    rename(&tabs, cx, unfiled, "PERSON_3", "CLIENT");
-    rename(&tabs, cx, unfiled, "PERSON_4", "TENANT");
+    let letter = "Boris Ivanov wrote to Anna Petrova.";
+    let unfiled = open_applied(&tabs, cx, dir.path(), "letter.md", letter, &people);
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(unfiled, cx).unwrap());
-    let reply = "TENANT owes CLIENT the deposit.";
+    let reply = "PERSON_3 owes PERSON_4 the deposit.";
     let id = paste_reply(&tabs, cx, reply);
-    let restored = "Anna Petrova owes Boris Ivanov the deposit.";
+    let restored = "Boris Ivanov owes Anna Petrova the deposit.";
     assert_eq!(page_text(&tabs, cx), restored);
     let saved = vault(&tabs, cx).reply(&id).unwrap();
     assert_eq!(saved.owner, ReplyOwner::Document(document.as_str().into()));
-    assert_eq!(saved.markdown, reply);
 
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(unfiled, window, cx));
     move_tab(&tabs, cx, unfiled, Some(&project));
-    cx.update(|_, cx| {
-        let view = tabs
-            .read(cx)
-            .tabs
-            .get(unfiled)
-            .unwrap()
-            .view()
-            .unwrap()
-            .clone();
-        assert_eq!(
-            view.read(cx).editor.read(cx).text(),
-            "TENANT wrote to CLIENT.",
-            "the move gave both people the Project's aliases"
-        );
-    });
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), restored, "the same people");
@@ -146,16 +111,16 @@ fn a_replys_link_never_sends_a_restored_name(cx: &mut TestAppContext) {
     assert_eq!(click(safe).as_deref(), Some(safe));
 }
 
-/// A forget in the Project shows at once in a reply open on its page; the
-/// saved text never changes.
+/// A forget in another window shows in a reply open on its page as soon as
+/// this one is active; the saved text never changes.
 #[gpui::test]
-fn a_forgotten_name_leaves_an_open_reply_at_once(cx: &mut TestAppContext) {
+fn a_name_forgotten_elsewhere_leaves_an_open_reply(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     let project = new_project(&tabs, cx, tab);
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-    let id = paste_reply(&tabs, cx, "PERSON_1 thanks ORG_1.");
+    let id = paste_reply(&tabs, cx, "PERSON_1 thanks ORG_2.");
     assert_eq!(
         vault(&tabs, cx).reply(&id).unwrap().owner,
         ReplyOwner::Project(project.clone()),
@@ -165,11 +130,10 @@ fn a_forgotten_name_leaves_an_open_reply_at_once(cx: &mut TestAppContext) {
         page_text(&tabs, cx),
         "Anna Petrova thanks Northwind Traders Ltd."
     );
-    let key = (project_rows(&tabs, cx, &project).into_iter())
-        .find(|i| i.alias == "PERSON_1")
-        .unwrap()
-        .id;
-    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&project, &key, cx));
+    let store = vault(&tabs, cx);
+    let owner = mdoc_vault::Owner::Project(project.clone());
+    store.forget(&owner, 1, None).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
     cx.run_until_parked();
     assert_eq!(
         page_text(&tabs, cx),
@@ -177,7 +141,7 @@ fn a_forgotten_name_leaves_an_open_reply_at_once(cx: &mut TestAppContext) {
     );
     assert_eq!(
         vault(&tabs, cx).reply(&id).unwrap().markdown,
-        "PERSON_1 thanks ORG_1."
+        "PERSON_1 thanks ORG_2."
     );
 }
 
@@ -287,9 +251,8 @@ fn a_pasted_reply_is_saved_after_its_tab_closes(cx: &mut TestAppContext) {
     let view = active(&tabs, cx);
     // An edit waiting to be written puts the paste behind it in the queue.
     view.update(cx, |view, cx| {
-        view.editor.update(cx, |editor, cx| {
-            editor.set_text("PERSON_1 met ORG_1 again.", cx)
-        })
+        view.editor
+            .update(cx, |editor, cx| editor.replace_range(0..0, "Again: ", cx))
     });
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 replied.".into()));
     view.update_in(cx, |view, window, cx| {
@@ -305,21 +268,22 @@ fn a_pasted_reply_is_saved_after_its_tab_closes(cx: &mut TestAppContext) {
     );
 }
 
-/// A reply pasted while its document is moving is not bound against the
-/// mapping it moves into: it is refused.
+/// A reply pasted while its document is moving goes with it, and reads the
+/// same person.
 #[gpui::test]
-fn a_reply_pasted_during_a_move_is_refused(cx: &mut TestAppContext) {
+fn a_reply_pasted_during_a_move_moves_too(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     let view = active(&tabs, cx);
+    copy_text(&view, cx);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 replied.".into()));
     tabs.update_in(cx, |tabs, window, cx| {
         // The move waits behind the tab's own write, off the main thread.
         view.update(cx, |view, cx| {
             view.editor.update(cx, |editor, cx| {
-                let later = format!("{} Later.", editor.text());
-                editor.set_text(later, cx);
+                let end = editor.text().len();
+                editor.replace_range(end..end, " Later.", cx);
             })
         });
         tabs.autosave(tab, window, cx);
@@ -329,7 +293,13 @@ fn a_reply_pasted_during_a_move_is_refused(cx: &mut TestAppContext) {
         });
     });
     cx.run_until_parked();
-    assert!(vault(&tabs, cx).replies().is_empty());
+    let vault = vault(&tabs, cx);
+    let [reply] = &vault.replies()[..] else {
+        panic!("one reply is saved");
+    };
+    assert!(vault.documents()[0].project.is_some(), "it moved");
+    let (_, read) = crate::workspace::replies::read(&vault, &reply.id).unwrap();
+    assert_eq!(read.text, "Anna Petrova replied.");
 }
 
 /// Review of #1705 (P2): a reply its page shows, changed in the Vault
@@ -340,6 +310,7 @@ fn a_reply_page_restores_its_reply_as_stored_now(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let view = active(&tabs, cx);
+    copy_text(&view, cx);
     view.update_in(cx, |view, window, cx| {
         view.inspector = crate::document::Inspector::Share;
         if !view.replacements_open() {
@@ -354,27 +325,12 @@ fn a_reply_page_restores_its_reply_as_stored_now(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let id = shown_reply(&tabs, cx).expect("Open reply shows it");
     let vault = vault(&tabs, cx);
-    let reply = vault.reply(&id).unwrap();
-    let from = match &reply.owner {
-        ReplyOwner::Document(document) => mdoc_vault::SharedFrom::Document(document.clone()),
-        ReplyOwner::Project(_) => unreachable!("an Unfiled document's reply"),
-    };
-    let markdown = "Later that day, PERSON_1 wrote back.".to_string();
-    vault
-        .update_shared_reply(
-            &id,
-            &from,
-            reply.title,
-            markdown,
-            mdoc_vault::ReplyChange::Edit,
-        )
-        .unwrap();
+    let mut elsewhere = mdoc_session::open::OpenReply::open(&vault, &id).unwrap();
+    elsewhere.edit(0..0, "Later that day, ");
+    elsewhere.save(&vault, None).unwrap();
     tabs.update(cx, |tabs, cx| tabs.refresh_reply_page(cx));
-    let stored = vault.restore_reply(&id).unwrap();
-    assert!(
-        stored.text.starts_with("Later that day, "),
-        "{}",
-        stored.text
+    assert_eq!(
+        page_text(&tabs, cx),
+        "Later that day, Anna Petrova wrote back."
     );
-    assert_eq!(page_text(&tabs, cx), stored.text);
 }

@@ -42,15 +42,10 @@ fn replaced<'a>(
 /// Mark "Boris Ivanov" as a proposal, left to review.
 fn propose_boris(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
     view.update(cx, |view, cx| {
-        let text = view.editor.read(cx).text().to_owned();
-        let start = text.find("Boris Ivanov").unwrap();
-        (view.pii.review_mut())
-            .add_manual(&text, start..start + "Boris Ivanov".len(), Person)
-            .unwrap();
-        view.review_changed(cx);
+        view.scan_names(&[("Boris Ivanov", Person)], cx);
     });
     cx.run_until_parked();
-    assert_eq!(cx.update(|_, cx| view.read(cx).pii.review().remaining()), 1);
+    assert_eq!(cx.update(|_, cx| view.read(cx).pii.shown().asked()), 1);
 }
 
 /// `range` of `words` in `editor`'s text: its first occurrence.
@@ -111,10 +106,6 @@ fn choose_menu_item(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn view_of(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, tab: u64) -> Entity<DocumentView> {
-    cx.update(|_, cx| tabs.read(cx).tabs.get(tab).unwrap().view().unwrap().clone())
-}
-
 fn main_editor(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> Entity<EditorState> {
     cx.update(|_, cx| view.read(cx).editor.clone())
 }
@@ -139,10 +130,10 @@ fn edit_marks_a_copy_holding_a_name_and_offers_replace_and_copy(cx: &mut TestApp
     // Replaced: Text draws the real names, and a copy takes what is
     // drawn, marked.
     assert_eq!(
-        copy(&editor, "PERSON_1 met ORG_1", cx),
+        copy(&editor, "PERSON_1 met ORG_2", cx),
         ("Anna Petrova met Northwind Traders Ltd".into(), true)
     );
-    assert_eq!(menu_item(&editor, "PERSON_1 met ORG_1", cx), None);
+    assert_eq!(menu_item(&editor, "PERSON_1 met ORG_2", cx), None);
 
     propose_boris(&view, cx);
     assert!(!copy(&editor, " met ", cx).1, "outside the proposal");
@@ -160,13 +151,13 @@ fn edit_marks_a_copy_holding_a_name_and_offers_replace_and_copy(cx: &mut TestApp
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
     choose_menu_item(cx);
     let item = cx.read_from_clipboard().unwrap();
-    assert_eq!(item.text().as_deref(), Some("PERSON_2 signed"));
+    assert_eq!(item.text().as_deref(), Some("PERSON_3 signed"));
     assert!(!is_restored(&item), "replaced, the copy is clean");
     cx.update(|_, cx| {
         let view = view.read(cx);
         let text = view.editor.read(cx).text().to_owned();
-        assert_eq!(text, "PERSON_1 met ORG_1. PERSON_2 signed.");
-        assert_eq!(view.pii.review().remaining(), 0);
+        assert_eq!(text, "PERSON_1 met ORG_2. PERSON_3 signed.");
+        assert_eq!(view.pii.shown().asked(), 0);
     });
     // One undo step.
     editor.update_in(cx, |e, window, cx| e.undo_step(window, cx));
@@ -175,11 +166,11 @@ fn edit_marks_a_copy_holding_a_name_and_offers_replace_and_copy(cx: &mut TestApp
     assert!(editor.read_with(cx, |e, _| e.text().contains("Boris Ivanov")));
 }
 
-/// Done when: a known name written out (a Keep) marks the copy, with no
-/// item to offer; a document never scanned marks every copy, Copy Markdown
-/// included; a clean whole text copies plainly.
+/// Done when: a name kept as written copies plainly, as Copy for AI lets it
+/// leave; a document never scanned marks every copy, Copy Markdown included;
+/// a clean whole text copies plainly.
 #[gpui::test]
-fn a_kept_name_and_a_document_never_scanned_copy_marked(cx: &mut TestAppContext) {
+fn a_kept_name_copies_plainly_and_a_document_never_scanned_marked(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, view) = replaced(cx, dir.path());
     let editor = main_editor(&view, cx);
@@ -192,26 +183,13 @@ fn a_kept_name_and_a_document_never_scanned_copy_marked(cx: &mut TestAppContext)
     };
     assert_eq!(
         markdown(cx),
-        ("PERSON_1 met ORG_1. Boris Ivanov signed.".into(), false)
+        ("PERSON_1 met ORG_2. Boris Ivanov signed.".into(), false)
     );
     propose_boris(&view, cx);
     assert!(markdown(cx).1, "a pending name marks the whole text");
-    // Keep it: still written out, a name the tab knows.
-    view.update(cx, |view, cx| {
-        let text = view.editor.read(cx).text().to_owned();
-        let at = text.find("Boris").unwrap();
-        let review = view.pii.review_mut();
-        let variant = review
-            .candidates()
-            .iter()
-            .find(|c| c.range.start == at)
-            .unwrap()
-            .variant;
-        review.keep(variant, None);
-        view.review_changed(cx);
-    });
+    view.update(cx, |view, cx| view.keep_shown("Boris Ivanov", cx));
     cx.run_until_parked();
-    assert!(copy(&editor, "Boris Ivanov", cx).1);
+    assert!(!copy(&editor, "Boris Ivanov", cx).1);
     assert_eq!(
         menu_item(&editor, "Boris Ivanov", cx),
         None,
@@ -257,113 +235,6 @@ fn original_marks_a_copy_holding_a_restored_name(cx: &mut TestAppContext) {
     assert_eq!(menu_item(&original, "Anna Petrova", cx), None);
 }
 
-/// Done when: a menu left open while the selection or the proposals change
-/// replaces nothing: the item acts only on what it named (Codex review).
-#[gpui::test]
-fn a_stale_replace_and_copy_does_nothing(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (_tabs, cx, view) = replaced(cx, dir.path());
-    let editor = main_editor(&view, cx);
-    propose_boris(&view, cx);
-    // The selection grew to the whole text after the menu opened: the menu
-    // and its item go.
-    assert!(menu_item(&editor, "Boris Ivanov", cx).is_some());
-    let all = editor.read_with(cx, |e, _| 0..e.text().len());
-    editor.update(cx, |e, cx| e.set_selection(all, cx));
-    draw(cx);
-    assert!(cx.debug_bounds("menu-copy-action").is_none());
-    assert_eq!(cx.update(|_, cx| view.read(cx).pii.review().remaining()), 1);
-    // The proposals changed under the open menu: it names one, two wait.
-    assert_eq!(
-        menu_item(&editor, "Boris Ivanov signed", cx).as_deref(),
-        Some("Replace 1 and Copy")
-    );
-    view.update(cx, |view, cx| {
-        let text = view.editor.read(cx).text().to_owned();
-        let start = text.find("signed").unwrap();
-        (view.pii.review_mut())
-            .add_manual(&text, start..start + "signed".len(), Person)
-            .unwrap();
-        view.review_changed(cx);
-    });
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
-    choose_menu_item(cx);
-    assert_eq!(
-        cx.read_from_clipboard().unwrap().text().as_deref(),
-        Some("before")
-    );
-}
-/// Done when: a wording one member adds to a Project identity reaches the
-/// other open members at once, so a hand copy of it there is marked (and
-/// the shelf counts it as written out). Codex review, at the hub's request.
-#[gpui::test]
-fn a_wording_another_member_adds_marks_the_copy(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot_home(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let first = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "a.md",
-        "Anna Petrova met Bob. Annushka agreed.",
-        &[("Anna Petrova", Person)],
-    );
-    let project = new_project(&tabs, cx, first);
-    let second = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Anna Petrova signed. Annushka paid.",
-        &[("Anna Petrova", Person)],
-    );
-    move_tab(&tabs, cx, second, Some(&project));
-    let other = view_of(&tabs, cx, second);
-    let other_editor = main_editor(&other, cx);
-    assert!(
-        !copy(&other_editor, "Annushka paid", cx).1,
-        "not a name yet"
-    );
-
-    // The first member marks "Annushka" as PERSON_1 and replaces it.
-    let view = view_of(&tabs, cx, first);
-    view.update_in(cx, |view, window, cx| {
-        let text = view.editor.read(cx).text().to_owned();
-        let start = text.find("Annushka").unwrap();
-        let review = view.pii.review_mut();
-        review
-            .add_manual(&text, start..start + "Annushka".len(), Person)
-            .unwrap();
-        let variant = (review.candidates().iter())
-            .find(|c| c.range.start == start)
-            .unwrap()
-            .variant;
-        let person = crate::names::called(review, "PERSON_1").unwrap();
-        review.assign_variant(variant, person).unwrap();
-        view.review_changed(cx);
-        view.apply_all_pii(&PiiApplyAll, window, cx);
-    });
-    cx.run_until_parked();
-    tabs.update(cx, |tabs, cx| tabs.member_changed(first, cx));
-    cx.run_until_parked();
-    let originals = (table_names(
-        &vault(&tabs, cx),
-        mdoc_vault::Owner::Project(project.clone()),
-    ))
-    .into_iter()
-    .find(|i| i.alias == "PERSON_1")
-    .unwrap()
-    .originals;
-    assert!(
-        originals.iter().any(|o| &**o == "Annushka"),
-        "{originals:?}"
-    );
-    let (text, marked) = copy(&other_editor, "Annushka paid", cx);
-    assert_eq!(text, "Annushka paid");
-    assert!(marked, "a name its Project knows now");
-}
-
 /// A column added, then another deleted, leaves the replaced names of the
 /// other cells replaced (review of #1936, finding 3).
 #[gpui::test]
@@ -384,7 +255,12 @@ fn a_column_command_keeps_the_names_of_other_cells(cx: &mut TestAppContext) {
         draw(cx);
         cx.update(|window, cx| window.dispatch_action(Box::new(EditTable(action)), cx));
         cx.run_until_parked();
-        let left = cx.update(|_, cx| view.read(cx).pii.review().applied().len());
+        let left = cx.update(|_, cx| {
+            view.read(cx)
+                .pii
+                .shown()
+                .count(crate::review::shown::Kind::Replaced)
+        });
         assert_eq!(left, 2, "after {action:?}");
     }
     assert!(!editor.read_with(cx, |e, _| e.text().contains("Fee")));

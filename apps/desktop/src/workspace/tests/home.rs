@@ -77,6 +77,9 @@ fn pseudonymize_clipboard_writes_only_its_exit_records(cx: &mut TestAppContext) 
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     new_project(&tabs, cx, tab);
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    // The first copy from a Project is written into its names too.
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("Anna Petrova.".into()));
+    cx.dispatch_action(PseudonymizeClipboard);
     settle(cx);
     let live = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
         cx.update(|_, cx| tabs.read(cx).tabs.iter().count())
@@ -95,12 +98,12 @@ fn pseudonymize_clipboard_writes_only_its_exit_records(cx: &mut TestAppContext) 
     cx.update(|_, cx| {
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),
-            Some("Call PERSON_1 at ORG_1.")
+            Some("Call PERSON_1 at ORG_2.")
         );
     });
     assert_eq!(vault_state(&tabs, cx), before);
-    // What left is recorded, in the document's file and its Project's.
-    assert_eq!(records_files(&tabs, cx), 2);
+    // What left is recorded, in the Project's file.
+    assert_eq!(records_files(&tabs, cx), 1);
     assert_eq!(live(&tabs, cx), views);
 
     // From the document, with names to replace and with none.
@@ -143,7 +146,7 @@ fn home_clipboard_actions_use_the_active_documents_mapping(cx: &mut TestAppConte
     copy_text(&source, cx);
     click_toolbar(cx, "sidebar-home");
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-        "PERSON_1 owes ORG_1.".into(),
+        "PERSON_1 owes ORG_2.".into(),
     ));
     click_toolbar(cx, "home-add");
     click_toolbar(cx, "home-restore");
@@ -185,12 +188,7 @@ fn a_pending_proposal_needs_review_after_a_restart(cx: &mut TestAppContext) {
     // A new proposal, left as it is, and saved.
     let view = active(&tabs, cx);
     view.update(cx, |view, cx| {
-        let shown = view.editor.read(cx).text().to_string();
-        let start = shown.find("Boris Ivanov").unwrap();
-        view.pii
-            .review_mut()
-            .add_manual(&shown, start..start + "Boris Ivanov".len(), Person)
-            .unwrap();
+        view.scan_names(&[("Boris Ivanov", Person)], cx);
         view.save_now(cx);
     });
     settle(cx);

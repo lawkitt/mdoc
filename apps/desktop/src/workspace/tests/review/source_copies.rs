@@ -95,21 +95,10 @@ pub(super) fn find_names(
     cx: &mut VisualTestContext,
     names: &[(mdoc_pii::Category, &str)],
 ) {
-    view.update(cx, |view, cx| {
-        let text = view.editor.read(cx).text().to_owned();
-        let found = (names.iter())
-            .flat_map(|(category, name)| {
-                text.match_indices(name)
-                    .map(|(start, _)| mdoc_pii::Detection {
-                        range: start..start + name.len(),
-                        category: *category,
-                        score: 1.,
-                        recognizer: mdoc_pii::Recognizer::Model,
-                    })
-            })
-            .collect();
-        view.scan_finding(found, cx);
-    });
+    let names: Vec<_> = (names.iter())
+        .map(|(category, name)| (*name, *category))
+        .collect();
+    view.update(cx, |view, cx| view.scan_names(&names, cx));
     cx.run_until_parked();
 }
 
@@ -146,7 +135,7 @@ fn a_copy_from_the_original_is_marked_unless_the_markdown_holds_it_clean(cx: &mu
         ],
     );
     assert!(
-        cx.update(|_, cx| contract.read(cx).pii.review().remaining()) > 0,
+        cx.update(|_, cx| contract.read(cx).pii.shown().asked()) > 0,
         "names found"
     );
     assert_eq!(

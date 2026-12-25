@@ -20,38 +20,13 @@ fn projects(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<mdoc_va
     })
 }
 
-fn originals(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> Vec<String> {
-    cx.update(|_, cx| {
-        view.read(cx)
-            .pii
-            .review()
-            .variants()
-            .iter()
-            .map(|v| v.original.to_string())
-            .collect()
+/// The words `view` asks about.
+fn asked(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |view, _| {
+        let places = view.pii.shown().places.iter();
+        let asked = places.filter(|place| place.kind == crate::review::shown::Kind::Asked);
+        asked.map(|place| place.label().to_string()).collect()
     })
-}
-
-/// Scan proposals for `names` in the active tab, as a finished scan adds them.
-fn detect(view: &Entity<DocumentView>, cx: &mut VisualTestContext, names: &[(&str, Category)]) {
-    view.update(cx, |view, cx| {
-        let text = view.editor.read(cx).text().to_owned();
-        let detections = names
-            .iter()
-            .map(|(name, category)| {
-                let start = text.find(name).unwrap();
-                mdoc_pii::Detection {
-                    range: start..start + name.len(),
-                    category: *category,
-                    score: 0.9,
-                    recognizer: mdoc_pii::Recognizer::Model,
-                }
-            })
-            .collect();
-        view.pii.review_mut().ingest(&text, detections).unwrap();
-        view.review_changed(cx);
-    });
-    cx.run_until_parked();
 }
 
 #[gpui::test]
@@ -84,69 +59,39 @@ fn a_saved_mapping_project_starts_from_the_default_and_keeps_its_list(cx: &mut T
 }
 
 #[gpui::test]
-fn unticking_withdraws_unapplied_proposals_only_in_tabs_without_a_project(cx: &mut TestAppContext) {
+fn unticking_withdraws_questions_only_outside_a_project(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::{Address, Person};
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
-    let text = "Anna Petrova met Bob Day and Cara Lin at 1 Main St.";
-    // A Project's document: its Project decides, whatever Settings says.
-    let member = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "member.md",
-        text,
-        &[("Anna Petrova", Category::Person)],
-    );
+    let text = "Anna Petrova met Bob Day at 1 Main St.";
+    let anna = [("Anna Petrova", Person)];
+    let more = [("Bob Day", Person), ("1 Main St", Address)];
+    let member = open_applied(&tabs, cx, dir.path(), "member.md", text, &anna);
     new_project(&tabs, cx, member);
-    let member_view = active(&tabs, cx);
-    detect(&member_view, cx, &[("Bob Day", Category::Person)]);
-    // A document without a Project: an applied name, a manual one and scan proposals.
+    let member = active(&tabs, cx);
     open_applied(
         &tabs,
         cx,
         dir.path(),
         "loose.md",
         &format!("{text} "),
-        &[("Anna Petrova", Category::Person)],
+        &anna,
     );
     let loose = active(&tabs, cx);
-    detect(
-        &loose,
-        cx,
-        &[
-            ("Bob Day", Category::Person),
-            ("1 Main St", Category::Address),
-        ],
-    );
-    loose.update(cx, |view, cx| {
-        let source = view.editor.read(cx).text().to_owned();
-        let start = source.find("Cara Lin").unwrap();
-        view.pii
-            .review_mut()
-            .add_manual(&source, start..start + 8, Category::Person)
-            .unwrap();
-    });
-    let before = originals(&loose, cx);
-    assert!(before.contains(&"Bob Day".to_string()), "{before:?}");
+    for view in [&member, &loose] {
+        view.update(cx, |view, cx| view.scan_names(&more, cx));
+        assert_eq!(asked(view, cx), ["Bob Day", "1 Main St"]);
+    }
 
-    set_default(&tabs, cx, Category::Person, false);
-    let after = originals(&loose, cx);
-    assert!(!after.contains(&"Bob Day".to_string()), "{after:?}");
-    assert!(
-        after.contains(&"Cara Lin".to_string()),
-        "manual additions stay"
-    );
-    assert!(
-        after.contains(&"1 Main St".to_string()),
-        "other categories stay"
-    );
-    cx.update(|_, cx| {
-        let view = loose.read(cx);
-        assert!(!view.editor.read(cx).text().contains("Anna Petrova"));
-        assert_eq!(view.pii.review().applied().len(), 1, "applied stays");
+    set_default(&tabs, cx, Person, false);
+    assert_eq!(asked(&loose, cx), ["1 Main St"]);
+    loose.read_with(cx, |view, cx| {
+        let text = view.editor.read(cx).text();
+        assert!(!text.contains("Anna Petrova"), "replaced stays: {text}");
     });
-    assert!(
-        originals(&member_view, cx).contains(&"Bob Day".to_string()),
+    assert_eq!(
+        asked(&member, cx),
+        ["Bob Day", "1 Main St"],
         "the document follows its Project"
     );
 }

@@ -6,7 +6,8 @@ use crate::workspace::tests::*;
 use mdoc_mcp::wire::{self, Answer, Call, Done, Kind, Refusal, Request};
 
 /// Two Projects in a Vault in `dir`, "Lease" (pinned) and "Estate", each
-/// with one Ready document: their ids and the documents'.
+/// with one document whose name is replaced: Anna Petrova is PERSON_1 in
+/// Lease. Their ids and the documents'.
 pub(in crate::workspace::tests) struct Fixture {
     pub(in crate::workspace::tests) dir: tempfile::TempDir,
     pub(in crate::workspace::tests) lease: String,
@@ -19,10 +20,9 @@ pub(in crate::workspace::tests) fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let vault = mdoc_vault::Vault::open(dir.path().join("vault"), &[3; 32]).unwrap();
     let mut made = Vec::new();
-    // "Lease" is pinned, so it lists first.
-    for (name, text, pinned) in [
-        ("Estate", "PERSON_1 inherits.", false),
-        ("Lease", "PERSON_1 rents.", true),
+    for (name, who, does, pinned) in [
+        ("Lease", "Anna Petrova", "rents", true),
+        ("Estate", "Boris Ivanov", "inherits", false),
     ] {
         let project = vault
             .create_project(mdoc_vault::NewProject {
@@ -37,19 +37,14 @@ pub(in crate::workspace::tests) fn fixture() -> Fixture {
                 title: format!("{name} memo"),
                 source_kind: mdoc_vault::SourceKind::Markdown,
                 origin: mdoc_vault::DocumentOrigin::Ordinary,
-                markdown: text.into(),
+                markdown: format!("{who} {does}."),
             })
             .unwrap();
-        vault
-            .update_document(&document.id, |d| {
-                d.scanned = true;
-                d.set_ready(true);
-            })
-            .unwrap();
+        mdoc_vault::test_support::replace_all(&vault, &document.id, &[who]).unwrap();
         made.push((project.id, document.id));
     }
     vault.flush().unwrap();
-    let [(estate, estate_doc), (lease, lease_doc)] = <[_; 2]>::try_from(made).unwrap();
+    let [(lease, lease_doc), (estate, estate_doc)] = <[_; 2]>::try_from(made).unwrap();
     Fixture {
         dir,
         lease,
@@ -110,6 +105,36 @@ pub(in crate::workspace::tests) fn call(
     });
     wait(cx, 300);
     answer
+}
+
+/// A document in Lease that reads `text`, where a scan found `people`: its
+/// id.
+pub(in crate::workspace::tests) fn lease_document(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    fixture: &Fixture,
+    text: &str,
+    people: &[&str],
+) -> String {
+    let vault = vault(tabs, cx);
+    let new = mdoc_vault::NewDocument {
+        project: Some(fixture.lease.clone()),
+        title: "Memo".into(),
+        source_kind: mdoc_vault::SourceKind::Markdown,
+        origin: mdoc_vault::DocumentOrigin::Ordinary,
+        markdown: text.into(),
+    };
+    let id = vault.create_document(new).unwrap().id;
+    if !people.is_empty() {
+        let people: Vec<_> = people
+            .iter()
+            .map(|name| (*name, mdoc_pii::Category::Person))
+            .collect();
+        let mut open = mdoc_session::open::OpenDocument::open(&vault, &id).unwrap();
+        crate::review::scan::scanned(&mut open, &people);
+        open.save(&vault).unwrap();
+    }
+    id
 }
 
 fn list(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Answer {
@@ -359,7 +384,7 @@ pub(in crate::workspace::tests) fn deliver(
 fn assert_private(notes: &[Note]) {
     for note in notes {
         let all = format!("{} {} {}", note.tag, note.title, note.body);
-        for secret in ["Lease", "Rent", "PERSON", "pays", "memo"] {
+        for secret in ["Lease", "Rent", "PERSON", "pays", "emo", "Clara"] {
             assert!(!all.contains(secret), "{secret} in {note:?}");
         }
     }
@@ -389,16 +414,8 @@ fn a_review_request_is_refused_and_notifies_by_its_ai_label(cx: &mut TestAppCont
     crate::document::DocumentView::hold_scans(true);
     let fixture = fixture();
     let (tabs, cx, notes) = shared_lease(cx, &fixture);
-    cx.update(|_, cx| {
-        let vault = tabs.read(cx).opened_vault().unwrap();
-        vault
-            .update_document(&fixture.lease_doc, |d| d.set_ready(false))
-            .unwrap();
-    });
-    let read = Call::GetDocument {
-        doc_id: fixture.lease_doc.clone(),
-        part: None,
-    };
+    let doc_id = lease_document(&tabs, cx, &fixture, "Clara Moss rents.", &["Clara Moss"]);
+    let read = Call::GetDocument { doc_id, part: None };
     let Answer::Ok(Done::NeedsReview { label, .. }) = call(&tabs, cx, read) else {
         panic!("needs review");
     };

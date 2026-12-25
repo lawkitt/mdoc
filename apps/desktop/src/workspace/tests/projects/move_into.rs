@@ -47,7 +47,10 @@ fn a_move_into_the_shared_project_never_undoes_a_newer_share(cx: &mut TestAppCon
     let (tabs, cx, project) = document_with_shared_project(cx, dir.path());
     let other = add_project(&tabs, cx, "Estate");
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let view = active(&tabs, cx);
     tabs.update_in(cx, |tabs, window, cx| {
+        // It is saved first, which the move waits for.
+        view.update(cx, |view, cx| view.put_text("Ann wrote.".into(), cx));
         tabs.ask_from_tab(
             tab,
             AskWith::Claude,

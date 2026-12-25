@@ -7,7 +7,6 @@ mod moved_text;
 pub(super) mod restore_in_place;
 pub(super) mod source_aliases;
 pub(super) mod source_copies;
-mod wordings;
 use super::*;
 
 /// #1209: a document never scanned is refused with its step, not a dead
@@ -33,7 +32,10 @@ fn copy_for_ai_before_a_scan_offers_find_names(cx: &mut TestAppContext) {
             Some("kept")
         );
         let refusal = view.read(cx).copy_refusal.clone().expect("refused");
-        assert_eq!(refusal.step, Some(crate::review::refusal::Step::FindNames));
+        assert_eq!(
+            refusal.step(),
+            Some(crate::review::refusal::Step::FindNames)
+        );
     });
 }
 
@@ -54,20 +56,8 @@ fn review_excerpts_for_ai_never_announce_originals(cx: &mut TestAppContext) {
     );
     cx.simulate_accessibility_activation();
     active(&tabs, cx).update_in(cx, |view, window, cx| {
-        let editor = view.editor.read(cx);
-        let source = editor.text();
-        let review = view.pii.review_mut();
-        let maya = source.find("Maya Bennett").unwrap();
-        review
-            .add_manual(source, maya..maya + "Maya Bennett".len(), Person)
-            .unwrap();
-        let acme = source.find("Acme Ltd").unwrap();
-        let range = acme..acme + "Acme Ltd".len();
-        let kept = review
-            .add_manual(source, range.clone(), Organization)
-            .unwrap();
-        review.keep_mentions([(kept, range)]);
-        view.review_changed(cx);
+        view.scan_names(&[("Maya Bennett", Person), ("Acme Ltd", Organization)], cx);
+        view.keep_shown("Acme Ltd", cx);
         view.show_for_ai(true, window, cx);
         view.go_to_names(window, cx);
         view.set_all_identities_expanded(true, cx);

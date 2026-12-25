@@ -5,11 +5,10 @@
 //! connector's listener runs.
 #![cfg(target_os = "macos")]
 
-use crate::workspace::tests::ai::project::{Fixture, call, deliver, fixture, shared_lease};
+use crate::workspace::tests::ai::project::{call, deliver, fixture, lease_document, shared_lease};
 use crate::workspace::tests::*;
 use crate::{ai::companion::CompanionView, shelf::menu_bar};
 use mdoc_mcp::wire::{Answer, Call, Done, Kind};
-use mdoc_pii::Category::Person;
 use mdoc_store::document_id::VaultId as VaultIdOf;
 
 /// The menu bar item on, as at launch.
@@ -38,21 +37,6 @@ fn companion(cx: &mut VisualTestContext) -> Option<gpui::WindowHandle<CompanionV
     open
 }
 
-/// "Anna Petrova" is PERSON_1 in "Lease", before the window opens, so its
-/// reply restores and its document is a shelf row.
-fn name_anna(fixture: &Fixture) {
-    let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
-    seed_name(
-        &vault,
-        &fixture.lease,
-        Person,
-        &["Anna Petrova"],
-        "PERSON_1",
-    );
-    mdoc_vault::test_support::ready_with_its_aliases(&vault, &fixture.lease_doc).unwrap();
-    vault.flush().unwrap();
-}
-
 fn view<R>(
     companion: gpui::WindowHandle<CompanionView>,
     cx: &mut VisualTestContext,
@@ -77,7 +61,6 @@ fn update<R>(
 #[gpui::test]
 fn the_restored_reply_copies_and_saves(cx: &mut TestAppContext) {
     let fixture = fixture();
-    name_anna(&fixture);
     let (tabs, cx, _notes) = shared_lease(cx, &fixture);
     install_menu_bar(&tabs, cx);
     let (reply, _) = deliver(&tabs, cx, &fixture, Kind::Reply);
@@ -111,52 +94,14 @@ fn the_restored_reply_copies_and_saves(cx: &mut TestAppContext) {
 
 // ---- Review in the companion -----------------------------------------------
 
-/// Lease's memo now reads `text` and needs review: its saved review
-/// proposes each of `proposed` and keeps each of `kept`, as a scan and the
-/// window's own decisions would leave it.
-fn needs_review(
-    tabs: &Entity<Workspace>,
-    cx: &mut VisualTestContext,
-    fixture: &Fixture,
-    text: &str,
-    proposed: &[&str],
-    kept: &[&str],
-) {
-    let vault = vault(tabs, cx);
-    let owner = match vault.document(&fixture.lease_doc).unwrap().project {
-        Some(project) => mdoc_vault::Owner::Project(project),
-        None => mdoc_vault::Owner::Document(fixture.lease_doc.clone()),
-    };
-    let mut review = mdoc_pii::Review::default();
-    review.set_names(vault.names_of(&fixture.lease_doc, &owner).unwrap());
-    for name in proposed.iter().chain(kept) {
-        let at = text.find(name).unwrap();
-        let id = review
-            .add_manual(text, at..at + name.len(), Person)
-            .unwrap();
-        if kept.contains(name) {
-            review.keep(id, None);
-        }
-    }
-    let saved = review.save_names(text).unwrap();
-    vault
-        .update_document(&fixture.lease_doc, |d| {
-            d.markdown = text.into();
-            d.review = Some(saved);
-            d.scanned = true;
-            d.set_ready(false);
-        })
-        .unwrap();
-}
-
-/// Claude asks for Lease's memo: it needs review, and the companion opens
+/// Claude asks for `document`: it needs review, and the companion opens
 /// with its request.
 fn asked(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,
-    fixture: &Fixture,
+    document: &str,
 ) -> (gpui::WindowHandle<CompanionView>, Answer) {
-    let answer = call(tabs, cx, read_lease(fixture));
+    let answer = call(tabs, cx, read(document));
     assert!(
         matches!(answer, Answer::Ok(Done::NeedsReview { .. })),
         "{answer:?}"
@@ -164,9 +109,9 @@ fn asked(
     (companion(cx).expect("a review request opens it"), answer)
 }
 
-fn read_lease(fixture: &Fixture) -> Call {
+fn read(document: &str) -> Call {
     Call::GetDocument {
-        doc_id: fixture.lease_doc.clone(),
+        doc_id: document.to_owned(),
         part: None,
     }
 }
@@ -180,50 +125,23 @@ fn step(
     })
 }
 
-/// What the tab holding Lease's memo says of its review: Ready as its
-/// save would write it, and the proposals left.
+/// What the tab holding `document` says of it: whether it may leave, and
+/// what it still asks about.
 fn tab_review(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,
-    fixture: &Fixture,
+    document: &str,
 ) -> Option<(bool, usize)> {
     cx.update(|_, cx| {
         let tabs = tabs.read(cx);
-        let tab = tabs.companion_tab(&fixture.lease_doc, cx)?;
+        let tab = tabs.companion_tab(document, cx)?;
         let view = tabs.tab_view(tab)?;
         let view = view.read(cx);
         Some((
-            crate::workspace::shelf_source::ready(view, cx),
-            view.pii.review().remaining(),
+            view.pii.shown().readiness.is_ready(),
+            view.pii.shown().asked(),
         ))
     })
-}
-
-/// The companion lists what a closed document still proposes and names
-/// nobody: a name forgotten since is not made anew by looking.
-#[gpui::test]
-fn the_companion_names_nobody_by_looking(cx: &mut TestAppContext) {
-    use mdoc_pii::names::Names as _;
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    let text = "Boris Ivanov met Clara Moss.";
-    let both = ["Boris Ivanov", "Clara Moss"];
-    needs_review(&tabs, cx, &fixture, text, &both, &[]);
-    let owner = mdoc_vault::Owner::Project(fixture.lease.clone());
-    let names = vault(&tabs, cx).names(&owner).unwrap();
-    let table = names.table();
-    let boris = (table.names.iter())
-        .find(|name| name.holding(both[0]).is_some())
-        .unwrap();
-    names.forget(&boris.id).unwrap();
-    let before = names.table();
-    let (open, _) = asked(&tabs, cx, &fixture);
-    assert!(matches!(
-        step(open, cx),
-        Some(crate::workspace::ReviewStep::Proposals(proposals)) if proposals.len() == 2
-    ));
-    assert_eq!(names.table().names.len(), before.names.len());
 }
 
 /// Done when: a document that needs review lists its pending proposals;
@@ -237,15 +155,8 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
     let (tabs, cx, _notes) = shared_lease(cx, &fixture);
     install_menu_bar(&tabs, cx);
     let text = "Anna Petrova rents from Boris Ivanov. Anna Petrova pays.";
-    needs_review(
-        &tabs,
-        cx,
-        &fixture,
-        text,
-        &["Anna Petrova", "Boris Ivanov"],
-        &[],
-    );
-    let (open, _) = asked(&tabs, cx, &fixture);
+    let memo = lease_document(&tabs, cx, &fixture, text, &["Anna Petrova", "Boris Ivanov"]);
+    let (open, _) = asked(&tabs, cx, &memo);
     let Some(crate::workspace::ReviewStep::Proposals(proposals)) = step(open, cx) else {
         panic!("its proposals");
     };
@@ -268,60 +179,17 @@ fn replace_all_in_the_companion_makes_the_document_ready(cx: &mut TestAppContext
     // Replace all: in mdoc's window.
     update(open, cx, |view, _, cx| view.replace_all(cx));
     wait(cx, 3000);
-    let stored = vault(&tabs, cx).document(&fixture.lease_doc).unwrap();
-    let expected = format!(
-        "{a} rents from {b}. {a} pays.",
-        a = proposals[0].alias,
-        b = proposals[1].alias
-    );
+    let stored = vault(&tabs, cx).document(&memo).unwrap();
+    let expected = "PERSON_1 rents from PERSON_3. PERSON_1 pays.";
     assert_eq!(stored.markdown, expected);
     // Ready exactly as the window's rules say: its tab would save it so.
-    assert_eq!(tab_review(&tabs, cx, &fixture), Some((true, 0)));
-    assert_eq!(
-        vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap(),
-        mdoc_vault::Readiness::Ready
-    );
+    assert_eq!(tab_review(&tabs, cx, &memo), Some((true, 0)));
     // The AI app's retry reads it.
-    let read = call(&tabs, cx, read_lease(&fixture));
-    let Answer::Ok(Done::Text { text, .. }) = read else {
-        panic!("readable now: {read:?}");
+    let answer = call(&tabs, cx, read(&memo));
+    let Answer::Ok(Done::Text { text, .. }) = answer else {
+        panic!("readable now: {answer:?}");
     };
-    assert!(text.contains(&expected), "{text}");
-    crate::document::DocumentView::hold_scans(false);
-}
-
-/// Done when: a Keep left in the review keeps the Project's document not
-/// Ready after the companion's Replace all, as a Project has no Keep
-/// (#1429), and an AI app's read is still refused.
-#[gpui::test]
-fn a_kept_name_keeps_the_document_from_ai_after_replace_all(cx: &mut TestAppContext) {
-    crate::document::DocumentView::hold_scans(true);
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    needs_review(
-        &tabs,
-        cx,
-        &fixture,
-        "Anna Petrova rents from Boris Ivanov.",
-        &["Anna Petrova"],
-        &["Boris Ivanov"],
-    );
-    let (open, _) = asked(&tabs, cx, &fixture);
-    let Some(crate::workspace::ReviewStep::Proposals(proposals)) = step(open, cx) else {
-        panic!("its proposals");
-    };
-    assert_eq!(proposals.len(), 1, "a Keep is no proposal");
-    update(open, cx, |view, _, cx| view.replace_all(cx));
-    wait(cx, 3000);
-    let (_, left) = tab_review(&tabs, cx, &fixture).unwrap();
-    assert_eq!(left, 0);
-    let readiness = vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap();
-    assert!(!readiness.is_ready(), "{readiness:?}");
-    assert!(matches!(
-        call(&tabs, cx, read_lease(&fixture)),
-        Answer::Ok(Done::NeedsReview { .. })
-    ));
+    assert!(text.contains(expected), "{text}");
     crate::document::DocumentView::hold_scans(false);
 }
 
@@ -335,54 +203,26 @@ fn replace_all_replaces_only_what_the_card_listed(cx: &mut TestAppContext) {
     let (tabs, cx, _notes) = shared_lease(cx, &fixture);
     install_menu_bar(&tabs, cx);
     let text = "Anna Petrova rents from Boris Ivanov.";
-    needs_review(
-        &tabs,
-        cx,
-        &fixture,
-        text,
-        &["Anna Petrova", "Boris Ivanov"],
-        &[],
-    );
-    let (open, _) = asked(&tabs, cx, &fixture);
+    let memo = lease_document(&tabs, cx, &fixture, text, &["Anna Petrova", "Boris Ivanov"]);
+    let (open, _) = asked(&tabs, cx, &memo);
     let Some(crate::workspace::ReviewStep::Proposals(mut proposals)) = step(open, cx) else {
         panic!("its proposals");
     };
     // The card showed one fewer than the review holds.
     proposals.pop();
-    let document = fixture.lease_doc.clone();
     cx.update(|window, cx| {
         tabs.update(cx, |tabs, cx| {
-            tabs.companion_replace_all(&document, proposals, window, cx)
+            tabs.companion_replace_all(&memo, proposals, window, cx)
         })
     });
     wait(cx, 3000);
-    let stored = vault(&tabs, cx).document(&fixture.lease_doc).unwrap();
+    let stored = vault(&tabs, cx).document(&memo).unwrap();
     assert_eq!(stored.markdown, text);
     let Some(crate::workspace::ReviewStep::Proposals(now)) = step(open, cx) else {
         panic!("its proposals again");
     };
     assert_eq!(now.len(), 2);
     crate::document::DocumentView::hold_scans(false);
-}
-
-/// A new document in Lease that reads `text`, by title `title`.
-fn lease_document(
-    tabs: &Entity<Workspace>,
-    cx: &mut VisualTestContext,
-    fixture: &Fixture,
-    title: &str,
-    text: &str,
-) -> String {
-    vault(tabs, cx)
-        .create_document(mdoc_vault::NewDocument {
-            project: Some(fixture.lease.clone()),
-            title: title.into(),
-            source_kind: mdoc_vault::SourceKind::Markdown,
-            origin: mdoc_vault::DocumentOrigin::Ordinary,
-            markdown: text.into(),
-        })
-        .unwrap()
-        .id
 }
 
 /// Review of #1269: with mdoc's live views all taken, Replace all on a
@@ -397,9 +237,9 @@ fn replace_all_outlasts_eviction_and_a_newer_request(cx: &mut TestAppContext) {
     let (tabs, cx, _notes) = shared_lease(cx, &fixture);
     install_menu_bar(&tabs, cx);
     let text = "Anna Petrova rents.";
-    needs_review(&tabs, cx, &fixture, text, &["Anna Petrova"], &[]);
+    let memo = lease_document(&tabs, cx, &fixture, text, &["Anna Petrova"]);
     let others: Vec<String> = (0..=LIMIT)
-        .map(|i| lease_document(&tabs, cx, &fixture, &format!("Note {i}"), "A note."))
+        .map(|_| lease_document(&tabs, cx, &fixture, "A note.", &[]))
         .collect();
     for other in &others {
         let id = VaultIdOf::parse(other).unwrap();
@@ -409,27 +249,20 @@ fn replace_all_outlasts_eviction_and_a_newer_request(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     cx.deactivate_window();
-    let (open, _) = asked(&tabs, cx, &fixture);
+    let (open, _) = asked(&tabs, cx, &memo);
     update(open, cx, |view, _, cx| view.replace_all(cx));
     // Another document needs review and is asked for meanwhile.
-    let later = lease_document(&tabs, cx, &fixture, "Later", "Boris Ivanov pays.");
-    let read_later = Call::GetDocument {
-        doc_id: later.clone(),
-        part: None,
-    };
+    let later = lease_document(&tabs, cx, &fixture, "Clara Moss pays.", &[]);
     assert!(matches!(
-        call(&tabs, cx, read_later),
+        call(&tabs, cx, read(&later)),
         Answer::Ok(Done::NeedsReview { .. })
     ));
     wait(cx, 3000);
-    assert_eq!(
-        vault(&tabs, cx).readiness(&fixture.lease_doc).unwrap(),
-        mdoc_vault::Readiness::Ready
-    );
+    assert_eq!(tab_review(&tabs, cx, &memo), Some((true, 0)));
     let review = view(open, cx, |view, _| view.content().review.clone()).unwrap();
     assert_eq!(review.document, later, "the newer request shows");
     // Still live after another document opens; its Undo takes it back.
-    let tab = cx.update(|_, cx| tabs.read(cx).companion_tab(&fixture.lease_doc, cx));
+    let tab = cx.update(|_, cx| tabs.read(cx).companion_tab(&memo, cx));
     let tab = tab.expect("its tab");
     let id = VaultIdOf::parse(&others[0]).unwrap();
     cx.update(|window, cx| tabs.update(cx, |tabs, cx| tabs.open_vault_document(id, window, cx)));

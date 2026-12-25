@@ -172,8 +172,7 @@ fn export_project_exports_notes_typed_while_it_waited(cx: &mut TestAppContext) {
     let (tabs, cx, project, view) = open_letter(cx);
     // A save runs off the main thread; the export waits behind it.
     view.update(cx, |view, cx| {
-        view.editor
-            .update(cx, |editor, cx| editor.set_text("Dear landlord, again", cx));
+        view.put_text("Dear landlord, again".into(), cx);
         view.cancel_autosave();
     });
     let picked = tempfile::tempdir().unwrap();
@@ -186,9 +185,7 @@ fn export_project_exports_notes_typed_while_it_waited(cx: &mut TestAppContext) {
     cx.simulate_path_prompt_response(move |_| Some(vec![into]));
     // Typed while it waits, still in their pause.
     view.update_in(cx, |view, window, cx| {
-        view.editor.update(cx, |editor, cx| {
-            editor.set_text("Dear landlord, at last", cx)
-        });
+        view.put_text("Dear landlord, at last".into(), cx);
         view.cancel_autosave();
         view.type_notes("New notes.", window, cx)
     });
