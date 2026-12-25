@@ -30,6 +30,9 @@ const NOTES: &str = ".notes.md";
 /// extension under the 255-byte limit of common file systems.
 const MAX_STEM: usize = 120;
 
+/// How many Documents are let out as one commit: other windows wait for it.
+const AT_ONCE: usize = 50;
+
 /// What an export wrote.
 #[derive(Debug)]
 pub struct Exported {
@@ -67,51 +70,56 @@ impl Vault {
         summaries.extend(self.unopened_in(id));
         // Oldest first, so a repeated title's " 2" goes to the later one.
         summaries.sort_by(|a, b| (a.created, &a.title, &a.id).cmp(&(b.created, &b.title, &b.id)));
-        for summary in summaries {
-            let written = self.to_export(&summary.id, id).and_then(|there| {
-                // Moved out of the Project since the list was read.
-                let Some((document, left)) = there else {
-                    return Ok(false);
-                };
-                // Its Markdown and its notes take one stem together, " 2"
-                // and all, so neither pairs with another document's. Only a
-                // conversion that never finished has no Markdown; a text its
-                // user cleared, or an empty text file, is written empty.
-                let mut texts: Vec<(&str, &str)> = Vec::new();
-                if !document.pending_conversion() || text_source(&document) {
-                    texts.push((".md", &left));
-                }
-                if !document.notes.trim().is_empty() {
-                    texts.push((NOTES, &document.notes));
-                }
-                let extensions: Vec<&str> = texts.iter().map(|(extension, _)| *extension).collect();
-                let files =
-                    names.create_together(&folder, &safe_stem(&document.title), &extensions)?;
-                for ((_, mut file), (_, text)) in files.into_iter().zip(&texts) {
-                    file.write_all(text.as_bytes())?;
-                    crate::disk::sync(&file)?;
-                }
-                if let Some(kept) = &document.original {
-                    let (stem, extension) = split_name(&kept.info.file_name);
-                    let dir = folder.join(ORIGINALS);
-                    std::fs::create_dir_all(&dir)?;
-                    let mut reader = self.open_original(&document.id)?;
-                    let (path, mut file) = originals.create(&dir, &safe_stem(stem), &extension)?;
-                    let copied = io::copy(&mut reader, &mut file)
-                        .map_err(original::read_error)
-                        .and_then(|_| crate::disk::sync(&file).map_err(VaultError::from));
-                    if let Err(error) = copied {
-                        drop(file);
-                        let _ = std::fs::remove_file(&path);
-                        return Err(error);
+        for some in summaries.chunks(AT_ONCE) {
+            let ids: Vec<&str> = some.iter().map(|summary| summary.id.as_str()).collect();
+            for (summary, there) in some.iter().zip(self.to_export(&ids, id)?) {
+                let written = there.and_then(|there| {
+                    // Moved out of the Project since the list was read.
+                    let Some((document, left)) = there else {
+                        return Ok(false);
+                    };
+                    // Its Markdown and its notes take one stem together, " 2"
+                    // and all, so neither pairs with another document's. Only a
+                    // conversion that never finished has no Markdown; a text its
+                    // user cleared, or an empty text file, is written empty.
+                    let mut texts: Vec<(&str, &str)> = Vec::new();
+                    if !document.pending_conversion() || text_source(&document) {
+                        texts.push((".md", &left));
                     }
+                    if !document.notes.trim().is_empty() {
+                        texts.push((NOTES, &document.notes));
+                    }
+                    let extensions: Vec<&str> =
+                        texts.iter().map(|(extension, _)| *extension).collect();
+                    let files =
+                        names.create_together(&folder, &safe_stem(&document.title), &extensions)?;
+                    for ((_, mut file), (_, text)) in files.into_iter().zip(&texts) {
+                        file.write_all(text.as_bytes())?;
+                        crate::disk::sync(&file)?;
+                    }
+                    if let Some(kept) = &document.original {
+                        let (stem, extension) = split_name(&kept.info.file_name);
+                        let dir = folder.join(ORIGINALS);
+                        std::fs::create_dir_all(&dir)?;
+                        let mut reader = self.open_original(&document.id)?;
+                        let (path, mut file) =
+                            originals.create(&dir, &safe_stem(stem), &extension)?;
+                        let copied = io::copy(&mut reader, &mut file)
+                            .map_err(original::read_error)
+                            .and_then(|_| crate::disk::sync(&file).map_err(VaultError::from));
+                        if let Err(error) = copied {
+                            drop(file);
+                            let _ = std::fs::remove_file(&path);
+                            return Err(error);
+                        }
+                    }
+                    Ok(true)
+                });
+                match written {
+                    Ok(true) => exported.documents += 1,
+                    Ok(false) => {}
+                    Err(error) => exported.failed.push((summary.title.clone(), error)),
                 }
-                Ok(true)
-            });
-            match written {
-                Ok(true) => exported.documents += 1,
-                Ok(false) => {}
-                Err(error) => exported.failed.push((summary.title.clone(), error)),
             }
         }
         Ok(exported)

@@ -8,7 +8,7 @@ mod search;
 mod world;
 
 use mdoc_pii::Category;
-use mdoc_pii::rules::{Document, Find, Names, Numbers, Project, Way};
+use mdoc_pii::rules::{Document, Documents, Find, Names, Numbers, Project, Way};
 use world::World;
 
 const CASES: &str = include_str!("rules/cases.txt");
@@ -66,7 +66,7 @@ fn a_text_with_an_old_alias_is_read_as_it_is() {
         names: &mut names,
         numbers: &mut numbers,
         id: Some("1"),
-        documents: &[],
+        documents: Documents::of(&[]),
         copies: &[],
     };
     let chain = ["Ивана"; 40].join("-");
@@ -93,7 +93,7 @@ fn a_moved_paragraph_keeps_its_names() {
         names: &mut names,
         numbers: &mut numbers,
         id: Some("1"),
-        documents: &[],
+        documents: Documents::of(&[]),
         copies: &[],
     };
     let mut d = Document::new("a", "Ann Lee paid.\n\nThe end.");

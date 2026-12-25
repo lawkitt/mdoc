@@ -288,6 +288,7 @@ impl Vault {
         let lock = self.write_lock()?;
         let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
         known.has_names()?;
+        let rules = known.project();
         let (mut listed, mut copies) = (Vec::new(), Vec::new());
         for (at, id) in self.for_apps(project).into_iter().enumerate() {
             let stored: Document = match self.load_record(&id) {
@@ -295,7 +296,6 @@ impl Vault {
                 stored => stored?,
             };
             let mut document = stored.open();
-            let rules = known.project();
             rules.refresh(&mut document);
             let parts = pick(&document.state.text);
             let way = leaves(&id);

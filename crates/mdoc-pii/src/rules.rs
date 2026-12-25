@@ -23,6 +23,7 @@ pub use records::{
     Numbers, Once, Place, PlaceId, Reply, ReplyState, Sent, Source, State, Summary, Used, Way,
 };
 
+pub use whose::Documents;
 pub use words::no_name;
 
 use crate::{Category, wordings::InTextCause};
@@ -65,7 +66,7 @@ pub struct Project<'a> {
     pub id: Option<&'a str>,
     /// Of each document in it. An action on one document never reads that
     /// one's own.
-    pub documents: &'a [Summary],
+    pub documents: Documents<'a>,
     /// What was sent of the documents that are in it, and what was sent from
     /// it. An answer that a connected app delivers gets only what that app
     /// was sent.

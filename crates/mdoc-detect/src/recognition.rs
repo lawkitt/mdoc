@@ -7,7 +7,7 @@
 use crate::{RawEntity, correct};
 use mdoc_pii::{
     Detection,
-    rules::{Document, Names, Numbers, Project, Whose},
+    rules::{Document, Documents, Names, Numbers, Project, Whose},
 };
 use std::{
     collections::BTreeMap,
@@ -445,7 +445,7 @@ pub fn asked(source: &str, finds: Vec<Detection>) -> Result<Vec<(Span, String)>,
         names: &mut Names::default(),
         numbers: &mut Numbers::default(),
         id: None,
-        documents: &[],
+        documents: Documents::of(&[]),
         copies: &[],
     };
     d.saw_roles(crate::role_words(source), true);

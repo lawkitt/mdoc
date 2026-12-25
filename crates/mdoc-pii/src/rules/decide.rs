@@ -3,7 +3,7 @@ use super::{
     Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used},
-    whose::{Asked, Seen},
+    whose::{Asked, Documents, Seen},
     words::{self, Text, Words},
 };
 use crate::Category;
@@ -87,7 +87,7 @@ impl Open {
 
 impl Project<'_> {
     pub(super) fn seen<'s>(&'s self, id: &str, open: &'s Open) -> Seen<'s> {
-        Seen::of(self.names, self.documents, id, open)
+        Seen::of(self.names, &self.documents, id, open)
     }
 
     /// One commit in a document. `change` returns what the user rejects.
@@ -600,9 +600,10 @@ impl Project<'_> {
     /// What the Project's other documents read of `d`.
     pub fn summary(&self, d: &Document) -> Summary {
         let open = Open::of(&d.state);
+        let nobody = Documents::of(&[]);
         let mut places: Vec<Used> = Vec::new();
         {
-            let seen = Seen::of(self.names, &[], &d.id, &open);
+            let seen = Seen::of(self.names, &nobody, &d.id, &open);
             for (at, mark) in open.marks.iter().enumerate() {
                 let (number, words, id) = match mark.what {
                     What::Name { number, id, .. } => {

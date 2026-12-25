@@ -9,24 +9,134 @@ use super::{
 use crate::Category;
 use std::{
     cell::{OnceCell, RefCell},
-    collections::{BTreeMap, HashMap, HashSet},
-    ops::Range,
+    collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
+    ops::{Deref, Range},
     rc::Rc,
 };
 
 /// The name of a place or a proposal, or who a new one would be.
 type Who = Result<Number, String>;
 
+/// What is known of each document of a Project, or of an Unfiled one alone:
+/// what they say is read once for all of them.
+pub struct Documents<'a> {
+    all: &'a [Summary],
+    said: OnceCell<Said>,
+}
+
+/// What documents say, each only once however many of them do.
+struct Said {
+    places: Vec<There>,
+    /// By category, in the order of all of them.
+    finds: Vec<(Rc<Words>, Category, Only)>,
+    words: RefCell<HashMap<String, Rc<Words>>>,
+}
+
+/// The only document that says it, by its place among them; none: several do.
+type Only = Option<usize>;
+
+struct There {
+    number: Number,
+    words: Rc<Words>,
+    by_hand: bool,
+    teaches: bool,
+    /// Not only once.
+    stands: bool,
+    only: Only,
+}
+
+impl<'a> Documents<'a> {
+    pub fn of(all: &'a [Summary]) -> Self {
+        Self {
+            all,
+            said: OnceCell::new(),
+        }
+    }
+
+    fn said(&self) -> &Said {
+        self.said.get_or_init(|| Said::of(self.all))
+    }
+}
+
+impl Deref for Documents<'_> {
+    type Target = [Summary];
+
+    fn deref(&self) -> &[Summary] {
+        self.all
+    }
+}
+
+impl Said {
+    fn of(all: &[Summary]) -> Self {
+        let mut said = Self {
+            places: Vec::new(),
+            finds: Vec::new(),
+            words: RefCell::default(),
+        };
+        let also = |only: &mut Only, at: usize| *only = only.filter(|one| *one == at);
+        let mut places: HashMap<_, usize> = HashMap::new();
+        let mut finds: HashMap<_, usize> = HashMap::new();
+        for (at, document) in all.iter().enumerate() {
+            for used in &document.places {
+                let Some(words) = &used.words else { continue };
+                let (by_hand, teaches) = (used.by_hand, used.teaches);
+                let stands = !used.ids.is_empty();
+                match places.entry((used.number, words, by_hand, teaches, stands)) {
+                    Entry::Occupied(same) => also(&mut said.places[*same.get()].only, at),
+                    Entry::Vacant(new) => {
+                        new.insert(said.places.len());
+                        said.places.push(There {
+                            number: used.number,
+                            words: said.words(words),
+                            by_hand,
+                            teaches,
+                            stands,
+                            only: Some(at),
+                        });
+                    }
+                }
+            }
+            for (words, category) in &document.finds {
+                match finds.entry((words, *category)) {
+                    Entry::Occupied(same) => also(&mut said.finds[*same.get()].2, at),
+                    Entry::Vacant(new) => {
+                        new.insert(said.finds.len());
+                        said.finds.push((said.words(words), *category, Some(at)));
+                    }
+                }
+            }
+        }
+        // The first says the category, whatever order the documents have.
+        (said.finds)
+            .sort_by_key(|(_, category, _)| Category::ALL.iter().position(|one| one == category));
+        said
+    }
+
+    fn words(&self, words: &str) -> Rc<Words> {
+        let mut read = self.words.borrow_mut();
+        if let Some(words) = read.get(words) {
+            return words.clone();
+        }
+        let new = Rc::new(Words::of(words));
+        read.insert(words.to_owned(), new.clone());
+        new
+    }
+}
+
 /// A document and all that is known around it, read once.
 pub(super) struct Seen<'a> {
     pub names: &'a Names,
     open: &'a Open,
-    others: Vec<&'a Summary>,
+    documents: &'a [Summary],
+    said: &'a Said,
+    /// This document's place among them.
+    own: Option<usize>,
     pub text: Text<'a>,
     /// The words at each of the document's marks.
     pub words: Vec<Rc<Words>>,
     /// Whether a mark says anything of other places.
     pub teaches: Vec<bool>,
+    /// The words that stand at no place.
     known: HashMap<&'a str, Rc<Words>>,
     /// Each name's full words here: the fullest, and each form of two words
     /// or more ("Ann Lee" of "Ann Maria Lee").
@@ -43,7 +153,7 @@ struct Longer {
 }
 
 impl<'a> Seen<'a> {
-    pub fn of(names: &'a Names, documents: &'a [Summary], id: &str, open: &'a Open) -> Self {
+    pub fn of(names: &'a Names, documents: &'a Documents<'_>, id: &str, open: &'a Open) -> Self {
         let mut text = Text::of(&open.text, &open.cuts());
         let at = |which: fn(&Mark) -> bool| {
             let marks = open.marks.iter().filter(|mark| which(mark));
@@ -71,14 +181,12 @@ impl<'a> Seen<'a> {
                     && (words.len() != 1 || text.half_of(&mark.range).is_none())
             })
             .collect();
-        let others: Vec<_> = documents
-            .iter()
-            .filter(|other| other.document != id)
-            .collect();
         let mut seen = Self {
             names,
             open,
-            others,
+            documents: documents.all,
+            said: documents.said(),
+            own: (documents.iter()).position(|one| one.document == id),
             text,
             words,
             teaches,
@@ -91,17 +199,21 @@ impl<'a> Seen<'a> {
     }
 
     fn read(&mut self) {
-        let used = self.others.iter().flat_map(|other| {
-            let places = other.places.iter().filter_map(|used| used.words.as_deref());
-            places.chain(other.finds.iter().map(|(words, _)| words.as_str()))
-        });
         let held = self.names.0.values().flat_map(|name| &name.words);
         let once = self.open.once.iter().map(|once| once.words.as_str());
-        for words in (used.chain(once)).chain(held.map(|held| held.words.as_str())) {
-            self.known
-                .entry(words)
-                .or_insert_with(|| Rc::new(Words::of(words)));
+        for words in once.chain(held.map(|held| held.words.as_str())) {
+            (self.known.entry(words)).or_insert_with(|| self.said.words(words));
         }
+    }
+
+    /// Whether another document says it, too.
+    fn others(&self, only: Only) -> bool {
+        only.is_none() || only != self.own
+    }
+
+    /// What the other documents say of names.
+    fn there(&self) -> impl Iterator<Item = &There> {
+        self.said.places.iter().filter(|one| self.others(one.only))
     }
 
     /// The names in this document, with their words.
@@ -113,10 +225,8 @@ impl<'a> Seen<'a> {
     /// The names in the other documents, or there once: number, words, whether
     /// the user chose it by hand, and whether it teaches.
     fn elsewhere(&self) -> impl Iterator<Item = (Number, &Rc<Words>, bool, bool)> {
-        (self.others.iter().flat_map(|other| &other.places)).filter_map(|used| {
-            let words = self.known.get(used.words.as_deref()?)?;
-            Some((used.number, words, used.by_hand, used.teaches))
-        })
+        self.there()
+            .map(|one| (one.number, &one.words, one.by_hand, one.teaches))
     }
 
     /// The words that stood in this document once.
@@ -190,12 +300,9 @@ impl<'a> Seen<'a> {
                 find.category,
             )
         });
-        // The first says the category, whatever order the documents have.
-        let mut others: Vec<_> = (self.others.iter().flat_map(|other| &other.finds)).collect();
-        others.sort_by_key(|(_, category)| Category::ALL.iter().position(|one| one == category));
-        let others = others.into_iter().filter_map(|(words, category)| {
-            Some((self.known.get(words.as_str())?.clone(), *category))
-        });
+        let others = (self.said.finds.iter())
+            .filter(|(.., only)| self.others(*only))
+            .map(|(words, category, _)| (words.clone(), *category));
         let mut elsewhere: Vec<_> = self.elsewhere().map(|(n, words, ..)| (n, words)).collect();
         elsewhere.sort_by_key(|(number, _)| *number);
         let named = (self.named().map(|(_, n, words)| (n, words)))
@@ -916,9 +1023,9 @@ impl Seen<'_> {
         let here = self
             .named()
             .filter(|(at, ..)| self.open.marks[*at].by_hand());
-        let there = (self.others.iter().flat_map(|other| &other.places))
-            .filter(|used| used.by_hand && !used.ids.is_empty() && words.len() > 1)
-            .filter_map(|used| Some((used.number, self.known.get(used.words.as_deref()?)?)));
+        let there = (self.there())
+            .filter(|one| one.by_hand && one.stands && words.len() > 1)
+            .map(|one| (one.number, &one.words));
         (here.map(|(_, n, w)| (n, w)).chain(there))
             .filter(|(_, w)| wordings.one(w, words))
             .map(|(n, _)| n)
@@ -960,12 +1067,13 @@ impl Seen<'_> {
             .collect();
         self.fits(number, words)
             && fit(&held, words, self.names.is_person(number))
-            && self.others.iter().all(|other| {
+            && self.documents.iter().enumerate().all(|(at, other)| {
                 let there: Vec<_> = (other.places.iter())
                     .filter(|used| used.number == number && !used.by_hand)
-                    .filter_map(|used| self.known.get(used.words.as_deref()?))
+                    .filter_map(|used| Some(self.said.words(used.words.as_deref()?)))
                     .collect();
-                fit(&there, words, self.names.is_person(number))
+                let there: Vec<_> = there.iter().collect();
+                Some(at) == self.own || fit(&there, words, self.names.is_person(number))
             })
     }
 }

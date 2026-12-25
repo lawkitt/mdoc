@@ -148,7 +148,7 @@ impl Known {
                 Owner::Project(id) => Some(id),
                 Owner::Document(_) => None,
             },
-            documents: &self.documents,
+            documents: rules::Documents::of(&self.documents),
             copies: &self.copies,
         }
     }
@@ -203,6 +203,23 @@ fn lost<'a>(states: impl IntoIterator<Item = &'a rules::State>, names: &Names) -
         })
         .filter(|number| names.get(*number).is_none())
         .collect()
+}
+
+/// A Document and its text for an export; none where it is elsewhere by now.
+type ToExport = Result<Option<(Document, String)>, VaultError>;
+
+/// The parts of `stored` that `pick` picks, as `project` lets them leave.
+fn leaving<E: From<VaultError>>(
+    project: &rules::Project<'_>,
+    stored: &Document,
+    way: Way,
+    pick: impl FnOnce(&str) -> Result<Vec<Range<usize>>, E>,
+) -> Result<(Vec<String>, Copy), E> {
+    let mut document = stored.open();
+    project.refresh(&mut document);
+    let parts = pick(&document.state.text)?;
+    let left = project.let_out_parts(&mut document, checked(way), &parts);
+    Ok(left.map_err(refused)?)
 }
 
 fn owner_of(document: &Document) -> Owner {
@@ -578,31 +595,49 @@ impl Vault {
         Ok(texts.concat())
     }
 
-    /// Document `id` and its text for an export of Project `project`, let out
-    /// as a copy made by hand; none where it is elsewhere by now. The user's
-    /// own copy is never refused: where it can't be brought up to date, it is
-    /// as it was stored.
+    /// Each Document of `ids` and its text for an export of Project `project`,
+    /// let out as a copy made by hand. The user's own copy is never refused:
+    /// where it can't be brought up to date, it is as it was stored.
     pub(super) fn to_export(
         &self,
-        id: &str,
+        ids: &[&str],
         project: &str,
-    ) -> Result<Option<(Document, String)>, VaultError> {
+    ) -> Result<Vec<ToExport>, VaultError> {
         let lock = self.held_lock()?;
-        let stored: Document = self.load_record(id)?;
-        if stored.project.as_deref() != Some(project) {
-            return Ok(None);
-        }
+        let load = |id: &&str| match self.load_record::<Document>(id) {
+            Ok(one) if one.project.as_deref() == Some(project) => {
+                let text = one.markdown.clone();
+                Ok(Some((one, text)))
+            }
+            one => one.map(|_| None),
+        };
+        let mut documents: Vec<_> = ids.iter().map(load).collect();
+        let mut there: Vec<_> = documents.iter_mut().flatten().flatten().collect();
+        let Some((first, _)) = there.first() else {
+            return Ok(documents);
+        };
         let whole = |text: &str| {
             let all = 0..text.len();
             Ok::<_, VaultError>(vec![all])
         };
-        let left = self.letting_out(&stored, Way::ByHand, whole);
-        let left = left.and_then(|(texts, _, entries)| {
+        let left = self.known_by_hand(first).and_then(|(mut known, named)| {
+            let rules = known.project();
+            let left = there.iter().map(|(stored, _)| {
+                let (texts, copy) = leaving(&rules, stored, Way::ByHand, whole).ok()?;
+                Some((texts.concat(), copy))
+            });
+            let (texts, copies): (Vec<_>, Vec<_>) = left.map(Option::unzip).unzip();
+            let copies = copies.into_iter().flatten().collect();
+            let entries = self.copying(known, named, copies)?;
             self.commit_some(&lock, entries)?;
-            Ok(texts.concat())
+            Ok(texts)
         });
-        let text = left.unwrap_or_else(|_| stored.markdown.clone());
-        Ok(Some((stored, text)))
+        for ((_, text), left) in there.iter_mut().zip(left.unwrap_or_default()) {
+            if let Some(left) = left {
+                *text = left;
+            }
+        }
+        Ok(documents)
     }
 
     /// The parts of `stored` that `pick` picks, as they leave, what they
@@ -623,12 +658,7 @@ impl Vault {
         if way != Way::ByHand {
             known.has_names()?;
         }
-        let project = known.project();
-        let mut document = stored.open();
-        project.refresh(&mut document);
-        let parts = pick(&document.state.text)?;
-        let left = project.let_out_parts(&mut document, checked(way), &parts);
-        let (texts, copy) = left.map_err(refused)?;
+        let (texts, copy) = leaving(&known.project(), stored, way, pick)?;
         let entries = self.copying(known, named, vec![copy.clone()])?;
         Ok((texts, copy, entries))
     }

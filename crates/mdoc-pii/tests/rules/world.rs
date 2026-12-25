@@ -3,8 +3,8 @@
 use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{
-        At, Copy, Document, Find, Grant, Left, Name, Names, Number, Numbers, Project, Proposal,
-        Refused, Reply, Way, Whose,
+        At, Copy, Document, Documents, Find, Grant, Left, Name, Names, Number, Numbers, Project,
+        Proposal, Refused, Reply, Way, Whose,
     },
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -188,7 +188,7 @@ impl World {
             names: &mut names,
             numbers: &mut numbers,
             id: id.as_deref(),
-            documents: &[],
+            documents: Documents::of(&[]),
             copies: &copies,
         };
         let documents: Vec<_> = letters
@@ -196,7 +196,7 @@ impl World {
             .map(|letter| empty.summary(&self.letters[letter].d))
             .collect();
         let mut project = Project {
-            documents: &documents,
+            documents: Documents::of(&documents),
             ..empty
         };
         let done = act(&mut project, self);

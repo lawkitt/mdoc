@@ -299,7 +299,7 @@ impl Project<'_> {
             let mut words = name.words.clone();
             if from.id.is_some() {
                 if !here.contains(number) && !kept.contains(number) {
-                    words.extend(stood(from.documents, *number));
+                    words.extend(stood(&from.documents, *number));
                 } else {
                     words.retain(|held| held.from == Source::Copies);
                 }
@@ -402,9 +402,9 @@ fn meeting(
     open: &Open,
     groups: &BTreeMap<Number, Vec<Number>>,
 ) -> BTreeMap<Number, Number> {
-    let here = Seen::of(from.names, from.documents, &d.id, open);
+    let here = Seen::of(from.names, &from.documents, &d.id, open);
     let nothing = Open::default();
-    let there = Seen::of(to.names, to.documents, &d.id, &nothing);
+    let there = Seen::of(to.names, &to.documents, &d.id, &nothing);
     let been: BTreeSet<Number> = (groups.values().flatten().copied())
         .filter(|number| to.names.get(*number).is_some())
         .collect();
