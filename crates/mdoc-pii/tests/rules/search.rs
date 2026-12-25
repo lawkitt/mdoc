@@ -895,7 +895,12 @@ impl Judge {
             Ok(text) => text,
             Err(Stop::Refused(Refused::Undecided)) if !asked.is_empty() => return Ok(()),
             Err(Stop::Refused(Refused::Kept)) if kept => return Ok(()),
-            Err(Stop::Refused(Refused::LabelSaysName(_))) if says_one => return Ok(()),
+            // What a mark glues to a word is no name that anybody has.
+            Err(Stop::Refused(Refused::LabelSaysName(_)))
+                if says_one || all.iter().any(|(w, _)| w.contains('\u{200e}')) =>
+            {
+                return Ok(());
+            }
             Err(why) => return Err(format!("refused without a reason: {why:?}")),
         };
         if !asked.is_empty() || kept {
@@ -1464,11 +1469,16 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         let places = || states.iter().flat_map(|state| &state.places);
         let said = || places().filter(|q| q.words.as_deref().is_some_and(of));
         let form = |w: &str| bag(w) == bag(&p.words);
-        // Nor where another one has it in other letters: "ZOË ANDRÉ".
-        let alike = places().filter(|q| q.words.as_deref().is_some_and(form));
-        let alike: BTreeSet<Number> = alike.map(|q| names.root(q.number)).collect();
+        // Whoever has it in any form, or had: of two, it is either's.
+        let once = || states.iter().flat_map(|state| &state.once);
+        let placed = places().filter_map(|q| Some((q.words.as_deref()?, q.number)));
+        let had = once().map(|o| (o.words.as_str(), o.number));
+        let held = (names.iter())
+            .flat_map(|(number, name)| name.known().map(move |held| (&*held.words, number)));
+        let alike = placed.chain(had).chain(held).filter(|(w, _)| form(w));
+        let alike: BTreeSet<Number> = alike.map(|(_, number)| names.root(number)).collect();
         // "Ann Lee Ltd", which the user said is she, may be short for "Ann Lee".
-        let longer = |q: &Place, w: &str| q.by_hand && fuller(w, &p.words);
+        let longer = |q: &Place, w: &str| (q.by_hand || q.corrected) && fuller(w, &p.words);
         let other = forgotten || glued || p.category != Category::Person || long < 2;
         if other || alike.len() > 1 {
             continue;
@@ -1476,24 +1486,12 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         let chosen = places().any(|q| {
             (q.words.as_deref())
                 .is_some_and(|w| (q.by_hand || q.corrected) && form(w) || longer(q, w))
-        }) || states
-            .iter()
-            .flat_map(|state| &state.once)
-            .any(|o| o.by_hand);
-        // Added for somebody else, the words are either's.
-        let held = (names.iter())
-            .filter(|(_, name)| name.known().any(|held| form(&held.words)))
-            .map(|(number, _)| number);
+        }) || once().any(|o| o.by_hand)
+            || here.finds.iter().any(|find| find.corrected);
         let who: BTreeSet<Number> = said().map(|q| names.root(q.number)).collect();
         let (Some(one), 1, false) = (who.first(), who.len(), chosen) else {
             continue;
         };
-        // Or were typed over where they were somebody else's.
-        let once = states.iter().flat_map(|state| &state.once);
-        let once = once.filter(|o| of(&o.words)).map(|o| o.number);
-        if (held.chain(once)).any(|number| names.root(number) != *one) {
-            continue;
-        }
         let also = places().filter(|q| names.root(q.number) == *one && !q.by_hand);
         let once = here.once.iter();
         let once = once.filter(|o| names.root(o.number) == *one);
@@ -1556,10 +1554,7 @@ fn sound(world: &mut World, id: &str) -> Result<(), String> {
     let over = |at: Range<usize>| {
         (d.state.places.iter()).any(|p| p.range.start <= at.start && at.end <= p.range.end)
     };
-    // One that is part of a longer name waits under it.
-    let inside = |find: &&Find| find.range.start.inside > 0 || find.range.end.inside > 0;
-    let mut finds = d.state.finds.iter().filter(|find| !inside(find));
-    if let Some(find) = finds.find(|find| over(at(find))) {
+    if let Some(find) = d.state.finds.iter().find(|find| over(at(find))) {
         return Err(format!("{id}: {find:?} was decided in {:?}", d.state));
     }
     // Forget leaves her words in no Undo.

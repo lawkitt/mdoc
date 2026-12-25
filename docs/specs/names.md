@@ -68,8 +68,8 @@ It is decided once, when a find is accepted. Only the user changes it.
   of somebody else's name: "Daniel Bennett" is asked about whole. At a
   sentence start only the known word is taken. Words that recognition cuts
   off a name ("Judge", "Ltd") are no half of one.
-- **Initials beside a known surname** belong to it: a letter with a full
-  stop, up to two, on either side.
+- **Initials beside a known surname**, up to two letters with full stops on
+  either side, belong to it.
 - **A choice by hand** counts for its place. If it is somebody else than mdoc
   would say, new finds of a full name in the Project, or of a single word in
   that document, get an alias of their own.
@@ -82,15 +82,17 @@ Everything else gets its own alias; the user combines it once per Project. "Poss
 
 - **Fix the words** changes only its document, as if mdoc had found them
   right. Whose the place is, is decided again, with the document's other
-  places that mdoc had put under that number; a choice by hand stays. The
-  words are then whole: no longer name reaches over them.
+  places that mdoc had put under that number; a choice by hand stays. No
+  longer name reaches over the corrected words. What a correction cuts off is
+  asked about: capitalized words, and any where the place was corrected
+  before.
 - **Typing into an alias** drops the place; its words stay known.
   **Not a name** on a replaced place takes it back, and nothing asks because
   of it.
 - **Rename**, **category**, **Combine** and **Separate** write only the
   names; a document brings its aliases up to date when it is read. Combine
-  (*Merge* in the apps) links two names of one category and moves no number. Separate, offered at
-  the joined name, removes the link. None is in a document's Undo.
+  (*Merge* in the apps) links two names of one category and moves no number.
+  Separate, at the joined name, unlinks them. None is in a document's Undo.
 - **Forget** removes the person's words from every document, name, list and
   Undo of the Project, in one commit. Places stay as bare aliases, and saved
   replies read nobody there. A document outside the Project then still has
@@ -104,8 +106,7 @@ Everything else gets its own alias; the user combines it once per Project. "Poss
 
 The words of its documents' places and finds, words once replaced there, and
 those its names hold; of a person also each single word of three letters or
-more. Not known from a document: words the user corrected away or called no
-name.
+more. Not known from it: words the user corrected away or called no name.
 
 ## What leaves
 
@@ -113,8 +114,8 @@ One function (`let_out`) lets a text out and writes its copy.
 
 - Copy for AI, Share, the shelf, the connector and Ask's label are refused
   while a known name stands undecided, a Keep stands in a Project's document,
-  or a scan is due. It asks the function that makes the proposals, so there
-  is always one to press.
+  or a scan is due. The proposals come from the same function, so there is
+  always one to press.
 - A known name counts in its case forms, across formatting, and where Latin
   and Cyrillic letters meet. Other scripts are not covered
   ([#2082](https://github.com/lawkitt/mdoc/issues/2082)).
@@ -128,8 +129,8 @@ One function (`let_out`) lets a text out and writes its copy.
 - An answer is matched when it arrives, by number: with the copies of the
   document it answers, then with its Project's. What a connected app delivers
   reads only what that app got of the documents it names.
-- It shows the words of the document it answers, of the person's places the
-  first with the most words; only without any, the Project's.
+- It shows the words of the document it answers, the person's first
+  place with the most words; only without any, the Project's.
 - An alias that stood for two people who are apart now reads nobody, and mdoc
   asks who is meant. The user's answer counts for that reply.
 - `Person 1` and `person-1` are read as `PERSON_1`. A digit
@@ -143,8 +144,8 @@ One function (`let_out`) lets a text out and writes its copy.
   `commit/`, then published by the rename of `commit.enc`. Whoever takes
   `.lock` next finishes one that a crash left; without `commit.enc`, what is
   staged never happened.
-- What is put together is read under one lock. An action on a version that is
-  no longer the stored one writes nothing.
+- What is put together is read under one lock. An action on an outdated version
+  writes nothing.
 
 ## Damaged files
 

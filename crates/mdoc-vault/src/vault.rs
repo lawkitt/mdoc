@@ -351,6 +351,16 @@ impl Vault {
         documents
     }
 
+    /// The documents that were in Project `project` when they last opened, and
+    /// don't now.
+    fn unread_in(&self, project: &str) -> Vec<DocumentSummary> {
+        let state = self.state();
+        let last = state.manifest.documents.damaged.values();
+        last.filter_map(|unopened| unopened.last.clone())
+            .filter(|last| last.project.as_deref() == Some(project))
+            .collect()
+    }
+
     /// Object files that did not open: damaged, or sealed for another id,
     /// kind or key.
     pub fn damaged(&self) -> Vec<(ObjectKind, String)> {

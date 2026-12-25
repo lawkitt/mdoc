@@ -228,6 +228,13 @@ fn bases(word: &str) -> Vec<String> {
         let Some(stem) = (word.strip_suffix(ending)).filter(|s| s.chars().count() >= 2) else {
             continue;
         };
+        // The two given names that lose a vowel, which the tables don't have.
+        let whole = match stem {
+            "павл" => Some("павел"),
+            "льв" => Some("лев"),
+            _ => None,
+        };
+        found.extend(whole.map(str::to_owned));
         for nominative in NOMINATIVE {
             let base = format!("{stem}{nominative}");
             let has = |forms: Vec<String>| forms.iter().any(|form| form == word);
@@ -628,7 +635,10 @@ impl Words {
         let woman = full.woman();
         self.words.iter().all(|word| {
             (full.words.iter()).any(|w| {
-                word.bases.contains(&w.lower) || w.basic(woman).any(|base| *base == word.lower)
+                // "Smith" has no cases, also in "Анне Smith".
+                w.bases.is_empty() && w.lower == word.lower
+                    || word.bases.contains(&w.lower)
+                    || w.basic(woman).any(|base| *base == word.lower)
             })
         })
     }
@@ -915,7 +925,12 @@ impl<'s> Text<'s> {
             .enumerate()
             .take_while(|(k, word)| parted(word) || *k == 0 && comma)
             .count();
-        let next = near(at + 1 + initials).filter(|word| word.long && parted(word));
+        let opens = |word: &Word| {
+            let marks = |mark: &str| mark.trim_start_matches(['.', ' ']).chars().all(opens_words);
+            matches!(&word.gap, Gap::Mark(mark) if marks(mark))
+        };
+        let next =
+            near(at + 1 + initials).filter(|word| word.long && (parted(word) || opens(word)));
         next.is_some() && (initials == 1 || comma && initials > 0)
     }
 
@@ -1239,6 +1254,11 @@ fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usi
 pub(super) struct Over {
     pub range: Range<usize>,
     pub replaced: bool,
+}
+
+/// A quote or a bracket before a word: `V. "Carter"`.
+fn opens_words(c: char) -> bool {
+    "\"'“„«‘([".contains(c)
 }
 
 /// Whether words parted by `here` can be a name written with `wanted`

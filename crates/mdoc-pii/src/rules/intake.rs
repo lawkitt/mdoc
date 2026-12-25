@@ -4,6 +4,7 @@
 use super::{
     Document, Find, Project,
     open::{Open, overlap},
+    words::Text,
 };
 use crate::{
     Category, Detection, detected_span, exact_boundary, generated_alias, interval_conflict,
@@ -33,6 +34,10 @@ impl Project<'_> {
         people.retain(|words| met.insert(*words));
         let mut forms = person_forms_in(&d.state.text, &people);
         forms.extend(placed_initials(&d.state.text, &people));
+        let text = Text::of(&d.state.text, &[]);
+        for form in &mut forms {
+            *form = text.without_next(form.clone());
+        }
         forms.retain(|form| {
             let inside = |at: &Range<usize>| at.start <= form.start && form.end <= at.end;
             let found = |find: &Find| inside(&(find.range.start.offset..find.range.end.offset));

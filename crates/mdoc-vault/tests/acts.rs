@@ -720,6 +720,29 @@ fn an_exported_project_has_the_names_as_they_are_and_answers_to_it_read() {
 }
 
 #[test]
+fn an_export_names_the_document_that_it_could_not_read() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (lease, sale) = (new_project(&vault, "Lease"), new_project(&vault, "Sale"));
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    add(&vault, Some(&lease), "Memo", "Paid.");
+    let other = add(&vault, Some(&sale), "Offer", "Sold.");
+    drop(vault);
+    for id in [letter, other] {
+        spoil(
+            &folder.root,
+            &format!("docs/{id}/doc.enc"),
+            Some(b"spoiled"),
+        );
+    }
+    let into = tempfile::tempdir().unwrap();
+    let exported = (folder.open().export_project(&lease, into.path())).unwrap();
+    assert_eq!(exported.documents, 1);
+    let failed: Vec<_> = exported.failed.iter().map(|(title, _)| title).collect();
+    assert_eq!(failed, ["Letter"]);
+}
+
+#[test]
 fn the_clipboard_takes_no_title_for_a_name() {
     let folder = Folder::new();
     let ids = base(&folder.root);

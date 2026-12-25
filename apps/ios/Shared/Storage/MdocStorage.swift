@@ -84,11 +84,14 @@ struct MdocStorage: Sendable {
                 for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         }
         let caches = try fileManager.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        // The names that earlier builds used: what those left in the clear there
+        // is emptied too.
+        let files = vaultFolder == "vault-2" ? "vault" : vaultFolder
         return MdocStorage(
             root: base.appendingPathComponent(folder, isDirectory: true),
             vault: base.appendingPathComponent(vaultFolder, isDirectory: true),
-            intake: base.appendingPathComponent("\(vaultFolder)-intake", isDirectory: true),
-            viewing: caches.appendingPathComponent("\(vaultFolder)-original-view", isDirectory: true))
+            intake: base.appendingPathComponent("\(files)-intake", isDirectory: true),
+            viewing: caches.appendingPathComponent("\(files)-original-view", isDirectory: true))
     }
 
     func url(_ area: Area) -> URL {

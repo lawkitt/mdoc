@@ -1,8 +1,8 @@
 //! Export Project… (#1091 Decision 22): a Project's documents written out
 //! as plain files, so the Vault is never a trap. Each Document's Markdown
-//! (its own text, names and all) and its Source Original, decrypted, go
-//! into a new folder named after the Project, inside a folder the user
-//! picks outside the Vault:
+//! (its text as a copy made by hand has it, with the aliases of now) and its
+//! Source Original, decrypted, go into a new folder named after the Project,
+//! inside a folder the user picks outside the Vault:
 //!
 //! ```text
 //! <picked>/<Project name>/
@@ -15,7 +15,6 @@
 //! nothing is ever overwritten.
 use super::Vault;
 use crate::{VaultError, original};
-use mdoc_pii::rules::Way;
 use std::{
     collections::HashSet,
     fs::{File, OpenOptions},
@@ -64,23 +63,21 @@ impl Vault {
             failed: Vec::new(),
         };
         let mut summaries = self.documents_in(Some(id));
+        // One that can't be read now is named among those that failed.
+        summaries.extend(self.unread_in(id));
         // Oldest first, so a repeated title's " 2" goes to the later one.
         summaries.sort_by(|a, b| (a.created, &a.title, &a.id).cmp(&(b.created, &b.title, &b.id)));
         for summary in summaries {
-            let written = self.document(&summary.id).and_then(|document| {
+            let written = self.to_export(&summary.id, id).and_then(|there| {
                 // Moved out of the Project since the list was read.
-                if document.project.as_deref() != Some(id) {
+                let Some((document, left)) = there else {
                     return Ok(false);
-                }
+                };
                 // Its Markdown and its notes take one stem together, " 2"
                 // and all, so neither pairs with another document's. Only a
                 // conversion that never finished has no Markdown; a text its
                 // user cleared, or an empty text file, is written empty.
                 let mut texts: Vec<(&str, &str)> = Vec::new();
-                // As it was stored where it can't be brought up to date: the
-                // user's own copy is never refused.
-                let left = (self.let_out(&document.id, Way::ByHand, |_| None).ok())
-                    .unwrap_or_else(|| document.markdown.clone());
                 if !document.pending_conversion() || text_source(&document) {
                     texts.push((".md", &left));
                 }

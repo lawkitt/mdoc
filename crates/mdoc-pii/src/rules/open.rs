@@ -240,11 +240,10 @@ impl Open {
         }
     }
 
-    /// Whether what is at `at` is part of a longer replaced name.
-    pub fn is_part(&self, at: &Range<usize>) -> bool {
-        let mut names = self.marks.iter().filter(|mark| mark.name().is_some());
-        names
-            .any(|Mark { range, .. }| range.start <= at.start && at.end <= range.end && range != at)
+    /// Whether the user said that the words at `at` are the name's.
+    pub fn corrected(&self, at: &Range<usize>) -> bool {
+        (self.marks.iter()).any(|mark| mark.corrected() && mark.range == *at)
+            || (self.finds.iter()).any(|find| find.corrected && find.range == *at)
     }
 
     /// Every edge a decision or a find has.

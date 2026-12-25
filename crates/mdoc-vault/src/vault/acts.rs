@@ -578,6 +578,33 @@ impl Vault {
         Ok(texts.concat())
     }
 
+    /// Document `id` and its text for an export of Project `project`, let out
+    /// as a copy made by hand; none where it is elsewhere by now. The user's
+    /// own copy is never refused: where it can't be brought up to date, it is
+    /// as it was stored.
+    pub(super) fn to_export(
+        &self,
+        id: &str,
+        project: &str,
+    ) -> Result<Option<(Document, String)>, VaultError> {
+        let lock = self.held_lock()?;
+        let stored: Document = self.load_record(id)?;
+        if stored.project.as_deref() != Some(project) {
+            return Ok(None);
+        }
+        let whole = |text: &str| {
+            let all = 0..text.len();
+            Ok::<_, VaultError>(vec![all])
+        };
+        let left = self.letting_out(&stored, Way::ByHand, whole);
+        let left = left.and_then(|(texts, _, entries)| {
+            self.commit_some(&lock, entries)?;
+            Ok(texts.concat())
+        });
+        let text = left.unwrap_or_else(|_| stored.markdown.clone());
+        Ok(Some((stored, text)))
+    }
+
     /// The parts of `stored` that `pick` picks, as they leave, what they
     /// carry, and the writes that note it.
     fn letting_out<E: From<VaultError>>(

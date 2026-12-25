@@ -928,9 +928,38 @@ A: doc Выдать Александру Орлову и Александре Б
 A: doc Дело ведёт Марина Павлова против Дмитрия Павлова. Павлова вызвали. / A: scan Марина Павлова|Дмитрия Павлова / A: all / A: = Дело ведёт PERSON_1 против PERSON_2. PERSON_3 вызвали.
 ## a basic form goes to the one written so
 A: doc Тут Артём Орлов и Ирина Орлова. Орлов вышел. / A: scan Артём Орлов|Ирина Орлова / A: all / A: = Тут PERSON_1 и PERSON_2. PERSON_1 вышел.
-## what a scan found is asked about when Fix the words lets go of it
-A: doc Anna Fox adidas paid. / A: scan Anna Fox|adidas=org / A: fix Anna Fox|Anna Fox adidas / A: all / A: reopen / A: fix Anna Fox adidas|Anna Fox / A: asks adidas / A: refused
-B: doc Vera Fox puma paid. / B: scan Vera Fox|puma=org / B: all / B: fix Vera Fox|Vera Fox puma / B: reopen / B: fix Vera Fox puma|Vera Fox / B: asks puma / B: refused
 ## only a person's name is written turned round
 O: doc Plan B sat. / O: scan Plan B=org / O: all / A: doc The B Plan sat. / A: asks / A: scan B Plan=org / A: all / A: = The ORG_2 sat.
 O: doc Красный Октябрь платит. / O: scan Красный Октябрь=org / O: all / B: doc Вот Октябрь Красный настал. / B: asks
+## the same where a scan found the full names only
+A: doc Vera Bennett and Maya Bennett sue. BENNETT V. CARTER is the case. / A: detect Vera Bennett|Maya Bennett / A: all / A: = PERSON_1 and PERSON_2 sue. PERSON_3 V. CARTER is the case.
+## and in Russian
+A: doc Павлова Марина Сергеевна тут. Сдал Павловой М. Сидоров взял. / A: detect Павлова Марина Сергеевна / A: all / A: stands PERSON_1 тут. Сдал PERSON_1 М. Сидоров взял.
+## and after a comma
+A: doc J. Smith sat. Present were Smith, J. Bennett and Lee. / A: detect J. Smith / A: all / A: stands PERSON_1 sat. Present were PERSON_1, J. Bennett and Lee.
+## in Russian too
+A: doc И. Иванов показал. Были: Иванов, И. Сидоров. / A: detect И. Иванов / A: all / A: stands PERSON_1 показал. Были: PERSON_1, И. Сидоров.
+## and where the next name is known
+A: doc Maya Bennett met John Smith. For Bennett J. Smith signed. / A: detect Maya Bennett|John Smith / A: all / A: = PERSON_1 met PERSON_2. For PERSON_1 PERSON_2 signed.
+## nor before a word in quotes
+A: doc Vera Bennett and Maya Bennett sue. BENNETT V. "Carter" is the case. / A: detect Vera Bennett|Maya Bennett / A: all / A: = PERSON_1 and PERSON_2 sue. PERSON_3 V. "Carter" is the case.
+## nor in brackets
+A: doc Vera Bennett and Maya Bennett sue. BENNETT V. (Carter) is the case. Bennett M. [Smith] too. / A: detect Vera Bennett|Maya Bennett / A: all / A: = PERSON_1 and PERSON_2 sue. PERSON_3 V. (Carter) is the case. PERSON_3 M. [Smith] too.
+## a name corrected twice: all that goes is asked about, also after a reopen
+A: doc Vera Fox puma paid. / A: scan Vera Fox / A: all / A: fix Vera Fox|Vera Fox puma / A: reopen / A: fix Vera Fox puma|Vera Fox / A: asks puma / A: refused
+## the same of a proposal
+A: doc Anna Fox adidas paid. / A: scan Anna Fox / A: fix Anna Fox|Anna Fox adidas / A: fix Anna Fox adidas|Anna Fox / A: asks Anna Fox|adidas
+## and after Review again
+A: doc Vera Fox puma paid. / A: scan Vera Fox / A: all / A: fix Vera Fox|Vera Fox puma / A: ask Vera Fox puma / A: fix Vera Fox puma|Vera Fox / A: asks Vera Fox|puma
+## Keep
+A: doc Vera Fox puma paid. / A: scan Vera Fox / A: all / A: fix Vera Fox|Vera Fox puma / A: keep Vera Fox puma / A: ask Vera Fox puma / A: all / A: fix Vera Fox puma|Vera Fox / A: asks puma
+## Not a name
+A: doc Vera Fox puma paid. / A: scan Vera Fox / A: all / A: fix Vera Fox|Vera Fox puma / A: not Vera Fox puma / A: mark Vera Fox puma / A: all / A: fix Vera Fox puma|Vera Fox / A: asks puma
+## New alias and Same as
+A: doc Vera Fox puma paid Bob. / A: scan Vera Fox|Bob / A: all / A: fix Vera Fox|Vera Fox puma / A: new Vera Fox puma / A: same Vera Fox puma|Bob / A: fix Vera Fox puma|Vera Fox / A: asks puma
+## what a correction took in is asked about nowhere else
+A: doc Vera Fox puma paid. / A: scan Vera Fox|puma=org / A: fix Vera Fox|Vera Fox puma / A: all / A: = PERSON_1 paid. / B: doc The puma sat. / B: asks
+## Павел and Лев lose a vowel in their cases
+A: doc Тут Павел Орлов. Договор с Павлом Игоревичем Орловым. Льву Белову отказали, Лев Белов ушёл. / A: scan Павел Орлов|Павлом Игоревичем Орловым|Лев Белов / A: all / A: = Тут PERSON_1. Договор с PERSON_1. PERSON_2 отказали, PERSON_2 ушёл.
+## a Latin surname two people share is nobody's, also after a Russian first name in a case
+A: doc Отдать Анне Smith. Иван Smith ушёл. Дело Smith закрыто. / A: scan Анне Smith|Иван Smith / A: all / A: = Отдать PERSON_1. PERSON_2 ушёл. Дело PERSON_3 закрыто.
