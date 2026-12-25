@@ -12,7 +12,7 @@ use crate::{
     },
     reading::{self, Part, Reading},
     restore::{self, InTextCause},
-    view::mojibake_space,
+    view::{mojibake_space, note_marker},
 };
 use std::{collections::HashMap, ops::Range, rc::Rc};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -221,7 +221,7 @@ fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
     while let Some((at, c)) = chars.next() {
         // Also where what follows it is no word of the same.
         let space = mojibake_space(&text[at..]) || c == 'Â' && cut(at + c.len_utf8());
-        let part = (c.is_alphanumeric() || is_combining_mark(c)) && !space;
+        let part = (c.is_alphanumeric() || is_combining_mark(c)) && !space && !note_marker(c);
         let script = c.is_alphabetic().then(|| match c {
             c if is_cyrillic(c) => Some(false),
             c if c.is_ascii() || matches!(c, '\u{00C0}'..='\u{024F}') => Some(true),
@@ -874,7 +874,7 @@ impl<'s> Text<'s> {
                             || self.named.iter().any(|at| overlap(at, &w.at))
                             || self.corrected.iter().any(|at| overlap(at, range))
                     }
-                    (Gap::Mark(mark), false) => mark == ".",
+                    (Gap::Mark(mark), false) => mark == "." && one.word.long,
                     (Gap::Blank, false) => true,
                     _ => false,
                 });
@@ -943,6 +943,8 @@ fn occurrences(
                 && here[n - 1].part == here[0].part
                 && read(&want, turn != 0, |k| &here[k].word)
                 && (name.any_case() || capitals(&want, |k| &here[k].word))
+                // "и" is no initial of "И. Иванов".
+                && (want.iter().zip(here)).all(|(w, h)| w.long || !w.capital || h.word.capital)
             {
                 found.push(here[0].at.start..here[n - 1].at.end);
             }
@@ -1005,9 +1007,10 @@ fn joins(wanted: &Gap, here: &Gap, initial: bool) -> bool {
         || initial && mark(here, &["."]) && (*wanted == Gap::Blank || mark(wanted, &["."]))
 }
 
-/// `range` of `source` widened to whole words, then without what is no word
-/// at its ends. `cuts` as in [`Text::of`].
-pub(super) fn whole(source: &str, range: Range<usize>, cuts: &[usize]) -> Range<usize> {
+/// `range` of `source` widened to whole words, without blanks at its ends.
+/// Any other mark there is the scan's to say: "ООО «Кедр»", "(202) 555-0164".
+/// `cuts` as in [`Text::of`].
+pub(super) fn widened(source: &str, range: Range<usize>, cuts: &[usize]) -> Range<usize> {
     if crate::mrz::surname_at(source, &range) || crate::mrz::number_at(source, &range) {
         return range;
     }
@@ -1047,6 +1050,18 @@ pub(super) fn whole(source: &str, range: Range<usize>, cuts: &[usize]) -> Range<
             last.end.max(range.end)
         },
     );
+    let text = &source[start..end];
+    end -= text.len() - text.trim_end().len();
+    start += text.trim_end().len() - text.trim().len();
+    start..end
+}
+
+/// [`widened`], then without what is no word at its ends.
+pub(super) fn whole(source: &str, range: Range<usize>, cuts: &[usize]) -> Range<usize> {
+    if crate::mrz::surname_at(source, &range) || crate::mrz::number_at(source, &range) {
+        return range;
+    }
+    let Range { mut start, mut end } = widened(source, range, cuts);
     let word = |c: char| c.is_alphanumeric();
     start += source[start..end]
         .find(|c| word(c) || "*_[+".contains(c))

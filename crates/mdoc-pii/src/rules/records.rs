@@ -216,6 +216,8 @@ pub struct Document {
     pub redo: Vec<State>,
     /// The last place id given. Undo doesn't take it back.
     pub given: PlaceId,
+    /// Belongs to: whose an address, a phone or another contact is.
+    pub belongs: BTreeMap<Number, Number>,
 }
 
 impl Document {
@@ -236,6 +238,15 @@ impl Document {
     pub fn step(&mut self) {
         self.undo.push(self.state.clone());
         self.redo.clear();
+    }
+
+    /// Finds of `categories` are not asked about, also after an Undo: the
+    /// user turned them off.
+    pub fn drop_finds(&mut self, categories: &[Category]) {
+        let states = (self.undo.iter_mut().chain(&mut self.redo)).chain([&mut self.state]);
+        for state in states {
+            (state.finds).retain(|find| !categories.contains(&find.category));
+        }
     }
 
     /// Its text with the real words.

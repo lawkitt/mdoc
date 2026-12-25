@@ -1,0 +1,102 @@
+//! What a scan found, made ready for the rules: conflicts between its
+//! recognizers are settled, what no name can be is left out, and the short
+//! forms of the people in the text are added.
+use super::{
+    Document, Find, Project,
+    open::{Open, overlap},
+};
+use crate::{
+    Category, Detection, detected_span, generated_alias, interval_conflict, person_forms_in,
+    placed_initials, structure::Structure, syntax, view,
+};
+use std::{collections::BTreeMap, ops::Range};
+
+impl Project<'_> {
+    /// The names in the text of `d` by what a scan of it `detected`, for
+    /// [`Self::found`] or [`Self::scanned`]. None where a detection is of
+    /// another text.
+    pub fn finds(&self, d: &Document, detected: Vec<Detection>) -> Option<Vec<Find>> {
+        let mut finds = settled(d, detected)?;
+        let open = Open::of(&d.state);
+        let placed = open.marks.iter().filter_map(|mark| {
+            let person = self.names.is_person(mark.name()?);
+            person.then(|| &open.text[mark.range.clone()])
+        });
+        let found = (finds.iter())
+            .filter(|find| find.category == Category::Person)
+            .map(|find| &d.state.text[find.range.start.offset..find.range.end.offset]);
+        let people: Vec<&str> = placed.chain(found).collect();
+        let mut forms = person_forms_in(&d.state.text, &people);
+        forms.extend(placed_initials(&d.state.text, &people));
+        forms.retain(|form| {
+            let inside = |at: &Range<usize>| at.start <= form.start && form.end <= at.end;
+            let found = |find: &Find| inside(&(find.range.start.offset..find.range.end.offset));
+            !finds.iter().any(found)
+                && !(d.state.places.iter()).any(|place| overlap(&place.range, form))
+        });
+        finds.extend(forms.into_iter().map(|form| Find {
+            range: form.start.into()..form.end.into(),
+            category: Category::Person,
+        }));
+        finds.sort_by_key(|find| find.range.start);
+        Some(finds)
+    }
+}
+
+fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
+    let source = &d.state.text;
+    let fits = |d: &Detection| {
+        d.range.start < d.range.end && source.get(d.range.clone()).is_some() && d.score.is_finite()
+    };
+    if !detected.iter().all(fits) {
+        return None;
+    }
+    // "- Ann Lee" as the model may read it: the item's marker is syntax.
+    let markers = syntax::list_markers(source);
+    for Detection { range, .. } in &mut detected {
+        let next = markers.partition_point(|m| m.end <= range.start);
+        if let Some(marker) = markers.get(next).filter(|m| m.start <= range.start) {
+            let value = &source[marker.end.min(range.end)..range.end];
+            range.start = range.end - value.trim_start_matches([' ', '\t']).len();
+        }
+    }
+    detected.retain(|d| !d.range.is_empty());
+    // What a rule found whole wins, then what the model is surest of.
+    detected.sort_by(|a, b| {
+        (b.recognizer.rule().cmp(&a.recognizer.rule()))
+            .then_with(|| b.score.total_cmp(&a.score))
+            .then(b.range.len().cmp(&a.range.len()))
+            .then(a.range.start.cmp(&b.range.start))
+    });
+    let protected = syntax::protected_syntax(source);
+    let markup = view::inline_markup(source);
+    let structure = Structure::new(source);
+    let mut accepted = BTreeMap::new();
+    let mut finds = Vec::new();
+    for mut one in detected {
+        let text = &source[one.range.clone()];
+        if Category::ALL.iter().any(|c| c.token() == text)
+            || generated_alias(text)
+            || (d.state.places.iter()).any(|place| overlap(&place.range, &one.range))
+        {
+            continue;
+        }
+        // The `_` that opens emphasis around an address isn't its own.
+        if one.category == Category::Email && text.starts_with('_') {
+            let outer = structure.emphasis_at(one.range.start, one.range.end);
+            one.range.start += outer.min(text.len());
+        }
+        if !detected_span(&structure, &markup, &one)
+            || syntax::crosses_syntax(&protected, &markup, source, &one.range)
+            || interval_conflict(&accepted, &one.range)
+        {
+            continue;
+        }
+        accepted.insert(one.range.start, one.range.end);
+        finds.push(Find {
+            range: one.range.start.into()..one.range.end.into(),
+            category: one.category,
+        });
+    }
+    Some(finds)
+}

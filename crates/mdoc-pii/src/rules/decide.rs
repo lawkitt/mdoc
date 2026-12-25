@@ -131,11 +131,8 @@ impl Project<'_> {
             }
         }
         for Find { range, category } in finds {
-            find(
-                &mut open,
-                real(&d.state, range.start)..real(&d.state, range.end),
-                *category,
-            );
+            let at = real(&d.state, range.start)..real(&d.state, range.end);
+            find(&mut open, at, *category, words::widened);
         }
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names);
@@ -166,7 +163,7 @@ impl Project<'_> {
             }
         }
         decide_anew(&mut open, &at);
-        find(&mut open, at, category);
+        find(&mut open, at, category, words::whole);
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names);
     }
@@ -315,6 +312,40 @@ impl Project<'_> {
             decided(open);
             Ok(was)
         })
+    }
+
+    /// The user says which words of `proposal` are the name's: it is replaced
+    /// there, and nowhere else.
+    pub fn correct_proposal(
+        &mut self,
+        d: &mut Document,
+        proposal: &Proposal,
+        range: Range<At>,
+    ) -> Result<(), Refused> {
+        let real = real(&d.state, range.start)..real(&d.state, range.end);
+        self.accept(d, std::slice::from_ref(proposal))?;
+        let start = proposal.range.start;
+        let place = (d.state.places.iter()).find(|place| place.range.contains(&start));
+        let id = place.ok_or(Refused::Missing)?.id;
+        self.correct(d, id, kept(&d.state, &real))
+    }
+
+    /// Belongs to: `contact` is `person`'s in `d`, or nobody's.
+    pub fn set_belongs(
+        &self,
+        d: &mut Document,
+        contact: Number,
+        person: Option<Number>,
+    ) -> Result<(), Refused> {
+        let numbers = person.iter().chain([&contact]);
+        if numbers.into_iter().any(|n| self.names.get(*n).is_none()) {
+            return Err(Refused::Missing);
+        }
+        match person {
+            Some(person) => d.belongs.insert(contact, person),
+            None => d.belongs.remove(&contact),
+        };
+        Ok(())
     }
 
     /// Whose each of `places` is now, the corrected one first. It keeps the
@@ -511,9 +542,14 @@ impl Project<'_> {
 }
 
 /// A find, widened to whole words.
-fn find(open: &mut Open, range: Range<usize>, category: Category) {
+fn find(
+    open: &mut Open,
+    range: Range<usize>,
+    category: Category,
+    whole: fn(&str, Range<usize>, &[usize]) -> Range<usize>,
+) {
     let edges = (open.marks.iter()).flat_map(|mark| [mark.range.start, mark.range.end]);
-    let whole = words::whole(&open.text, range, &edges.collect::<Vec<_>>());
+    let whole = whole(&open.text, range, &edges.collect::<Vec<_>>());
     if !Words::of(&open.text[whole.clone()]).is_empty() {
         open.add_find(whole, category);
     }
@@ -667,7 +703,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         let Some(range) = moved(&find.range).filter(|range| !range.is_empty()) else {
             continue;
         };
-        let whole = words::whole(&open.text, range, &edges);
+        let whole = words::widened(&open.text, range, &edges);
         if open.text[whole.clone()].contains(char::is_alphanumeric) {
             open.add_find(whole, find.category);
         }

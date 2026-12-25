@@ -252,6 +252,7 @@ impl<'a> Seen<'a> {
                     && lone
                     && let Some(near) = self.text.half_of(&range)
                     && !covered(&near)
+                    && !self.found_alone(&range, &near, &wordings)
                 {
                     // "Hart" of a "Daniel Hart" that nobody found.
                     let near = Span {
@@ -344,6 +345,27 @@ impl<'a> Seen<'a> {
         }
         taken.sort_by_key(|(find, _)| find.range.start);
         taken
+    }
+
+    /// Whether a scan found the lone word at `range` as all of a name
+    /// ("Hart" of "Defendant Hart"): nobody known has it in theirs, and no
+    /// name was found in the rest of `near`.
+    fn found_alone(
+        &self,
+        range: &Range<usize>,
+        near: &Range<usize>,
+        wordings: &[(Rc<Words>, Category)],
+    ) -> bool {
+        let words = Words::of(&self.open.text[range.clone()]);
+        let known = |(full, category): &(Rc<Words>, Category)| {
+            *category == Category::Person && words.within(full, true)
+        };
+        let beside = |at: &Range<usize>| overlap(at, near) && !overlap(at, range);
+        self.open.finds.iter().any(|find| find.range == *range)
+            && !wordings.iter().any(known)
+            && !self.decided().iter().any(|(known, _)| known.same(&words))
+            && !self.open.finds.iter().any(|find| beside(&find.range))
+            && !self.open.marks.iter().any(|mark| beside(&mark.range))
     }
 
     /// `find` without what is under `over`, titles left alone aside.

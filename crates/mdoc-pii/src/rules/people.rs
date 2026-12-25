@@ -189,6 +189,7 @@ impl Project<'_> {
                 d.redo.clear();
             }
             open.once.retain(|once| !hers(once.number));
+            (d.belongs).retain(|contact, person| !hers(*contact) && !hers(*person));
             for at in 0..open.marks.len() {
                 let What::Name { number, id, .. } = open.marks[at].what else {
                     continue;

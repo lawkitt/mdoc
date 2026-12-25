@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-86 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+90 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -554,7 +554,7 @@ A: doc Ann Lee Bob Hart signed. / A: add Ann Lee / A: replace Ann Lee / A: fix A
 ## a combined person moves by the full name, not by a lone surname
 B: doc Moss paid. / B: scan Moss / B: all / C@2: doc Bob Hart met Moss. / C: scan Bob Hart|Moss / C: all / C: list-merge Moss|Bob Hart / C: move 1 / C: = PERSON_2 met PERSON_2.
 ## a half of a name ends at what nobody sees
-A: doc Paid by *Maya* Hart_‎and. / A: scan Maya / A: asks *Maya* Hart
+A: doc Maya Lee left. Paid by *Maya* Hart_‎and. / A: scan Maya Lee|Maya / A: asks Maya Lee|*Maya* Hart
 ## an answer to an earlier copy still reads a name that a correction cut
 A: doc Ann Lee Bob Hart signed. / A: scan Ann Lee|Bob Hart / A: all / A: = PERSON_1 PERSON_2 signed. / A: fix Ann Lee|Ann Lee Bob / A: reads PERSON_2 agreed. => Bob Hart agreed.
 A: all / A: = PERSON_1 PERSON_3 signed. / A: reads PERSON_2 agreed. => Bob Hart agreed.
@@ -656,3 +656,12 @@ A: doc Eve sat. / A: scan Eve / A: all / B: doc 12 Elm Road, Studio 54 Corp, 3M 
 A: no rename Eve|Elm Road / A: no rename Eve|Studio Corp / A: no rename Eve|M Corp / A: no rename Eve|Ji Ho / A: no rename Eve|Al Li / A: no rename Eve|New Mc Donald / A: rename Eve|Studio manager / A: = STUDIO_MANAGER_1 sat.
 ## Forget leaves the answers' words of somebody with the same surname
 C: doc Ann Lee sat. Lee left. / C: scan Ann Lee / C: all / A: doc Bob Lee agreed. / A: scan Bob Lee / A: all / A: copy / A: not Bob Lee / A: forget 1 / A: reads PERSON_2 agreed. => Bob Lee agreed.
+## a scan's mark at the end of a find is the name's, a footnote's is not
+A: doc ООО «Кедр» платит Марку Вельту¹. / A: scan ООО «Кедр»=org|Марку Вельту / A: all / A: = ORG_1 платит PERSON_2¹.
+## a word before a name that nobody known has is no half of it
+A: doc Then Defendant Holloway struck him. Holloway left. / A: scan Holloway / A: all / A: = Then Defendant PERSON_1 struck him. PERSON_1 left.
+## a conjunction is no initial
+A: doc Авторы: Иванов И. И. и Иванов П. С. / A: scan Иванов И. И|Иванов П. С / A: asks Иванов И. И|Иванов П. С
+## the words of a proposal corrected: it is replaced there, the others wait
+A: doc Judge Ann Lee sat. Then Judge Ann Lee left. / A: scan Judge Ann Lee / A: fix Judge Ann Lee|Ann Lee / A: stands Judge PERSON_1 sat. Then Judge Ann Lee left.
+A: asks Judge|Judge Ann Lee / A: undo / A: asks Judge Ann Lee|Judge Ann Lee

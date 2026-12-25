@@ -793,7 +793,6 @@ impl World {
             }),
             "fix" => {
                 let m = self.mention(letter, one)?;
-                self.named(letter, &m)?;
                 let text = self.letters[letter].d.real_text();
                 let other = other.replace("\\n", "\n");
                 let to = (text
@@ -803,6 +802,12 @@ impl World {
                 let Some(to) = to.filter(|to| *to != m.real) else {
                     return missing(&other);
                 };
+                if let Is::Asked(asked) = &m.is {
+                    return self.on(letter, |project, d| {
+                        project.correct_proposal(d, asked, span(d, to))
+                    });
+                }
+                self.named(letter, &m)?;
                 let id = self.mentions(letter).into_iter().find_map(|x| match x.is {
                     Is::Replaced(_, id, _)
                         if x.real.start <= m.real.start && m.real.end <= x.real.end =>
