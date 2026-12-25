@@ -414,7 +414,7 @@ impl<'a> Seen<'a> {
     }
 
     /// `find` without what is under `over`, titles left alone aside.
-    fn rest(&self, find: &Span, over: &[Range<usize>]) -> Vec<Span> {
+    pub fn rest(&self, find: &Span, over: &[Range<usize>]) -> Vec<Span> {
         (self.text.runs(&find.range, over).into_iter())
             .filter(|run| !Words::of(&self.open.text[run.clone()]).nobody())
             .map(|range| Span::new(range, find.category))

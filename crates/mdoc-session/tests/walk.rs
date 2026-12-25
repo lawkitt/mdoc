@@ -23,7 +23,7 @@ use mdoc_vault::{
     DocumentOrigin, NewDocument, NewProject, Owner, SharedFrom, SourceKind, Vault, VaultError,
 };
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     sync::atomic::{AtomicU64, Ordering},
 };
 use world::{Is, Mention, Stop, World};
@@ -42,9 +42,11 @@ struct App {
     replies: Vec<OpenReply>,
     /// All words that a scan finds, as it finds them again.
     finder: Vec<(String, Category)>,
-    /// How many of them there were when a letter was last scanned with some
-    /// real words.
+    /// How many of them there were when a paragraph of a letter was last
+    /// scanned, by its real words.
     scanned: BTreeMap<(String, String), usize>,
+    /// The words of each letter that the app took as finds.
+    taken: BTreeMap<String, Vec<String>>,
     _folder: Folder,
 }
 
@@ -68,6 +70,7 @@ impl App {
             replies: Vec::new(),
             finder: Vec::new(),
             scanned: BTreeMap::new(),
+            taken: BTreeMap::new(),
             _folder: folder,
         }
     }
@@ -117,9 +120,29 @@ impl App {
             let open = self.open(letter);
             let read = (open.look()).read(&scan, found, Looked::Through, &lists, &skip);
             assert!(open.take_scan(read.expect("the text it scanned")));
-            let now = (letter.to_owned(), open.real_text());
-            self.scanned.insert(now, self.finder.len());
+            for part in open.real_text().split("\n\n") {
+                let part = (letter.to_owned(), part.to_owned());
+                self.scanned.insert(part, self.finder.len());
+            }
         }
+    }
+
+    /// Those of its words that a scan saw wherever they are in a letter now,
+    /// and that are not said to be no name.
+    fn found(&self, letter: &str) -> Vec<String> {
+        let open = &self.letters[letter].open;
+        let text = open.real_text();
+        let seen = |words: &&String| {
+            let since = self.finder.iter().position(|(one, _)| one == *words);
+            let mut parts = text.split("\n\n").filter(|part| part.contains(*words));
+            parts.all(|part| {
+                let scanned = (self.scanned).get(&(letter.to_owned(), part.to_owned()));
+                scanned.copied() > since
+            })
+        };
+        let taken = self.taken.get(letter).into_iter().flatten();
+        let taken = taken.filter(|words| !open.state().no_names.contains(*words));
+        taken.filter(seen).cloned().collect()
     }
 
     fn open(&mut self, letter: &str) -> &mut OpenDocument {
@@ -217,6 +240,9 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             if world.bare(letter).is_some() {
                 let held = world.letters.get_mut(letter).expect("a letter");
                 held.found.pop();
+            } else {
+                let taken = app.taken.entry(letter.to_owned()).or_default();
+                taken.extend(world.letters[letter].found.last().cloned());
             }
             return Ok(Both::Did(Ok(()), Ok(())));
         }
@@ -266,7 +292,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                         };
                         let asks = |m: &Mention| {
                             let there = part.start <= m.real.start && m.real.end <= part.end;
-                            let none = matches!(m.is, Is::Left(Left::NotAName) | Is::Gone(..));
+                            let none = matches!(m.is, Is::Left(Left::NotAName(_)) | Is::Gone(..));
                             (there && !none).then(|| {
                                 let at = |at| at - part.start + from;
                                 (at(m.real.start)..at(m.real.end), m.words.clone())
@@ -294,11 +320,8 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             world.letters.get_mut(letter).expect("a letter").d = now;
             app.scan(letter, false);
             adopt(world, app, letter)?;
-            // Words that no scan of this text knew are in none of its finds.
-            let now = (letter.to_owned(), app.open(letter).real_text());
-            if app.scanned.get(&now) != Some(&app.finder.len()) {
-                (world.letters.get_mut(letter).expect("a letter").found).clear();
-            }
+            // Words that no scan of it knew are in none of its finds.
+            world.letters.get_mut(letter).expect("a letter").found = app.found(letter);
             if let Some(words) = world.bare(letter) {
                 return Err(format!("nobody asks about {words:?} after {verb}"));
             }
@@ -509,6 +532,8 @@ fn adopt(world: &mut World, app: &mut App, letter: &str) -> Result<(), String> {
     let bare = |state: &State| State {
         finds: Vec::new(),
         needs_scan: false,
+        // A find of its words ends it.
+        no_names: BTreeSet::new(),
         roles: Vec::new(),
         ..state.clone()
     };
@@ -599,16 +624,34 @@ fn walk(seed: u64) -> Result<(), String> {
         app.write(name, &text, project);
         adopt(&mut world, &mut app, name)?;
     }
+    // Steps that follow each other: after an answer for all, the user may go
+    // back several steps, also over what they typed before the scan.
+    let mut next: VecDeque<String> = VecDeque::new();
     for _ in 0..6 + dice.below(18) {
-        let step = match dice.below(12) {
-            0 => {
+        let random = dice.below(12);
+        let step = match next.pop_front() {
+            Some(step) => step,
+            None if random == 0 => {
                 let letters: Vec<_> = world.letters.keys().collect();
                 let letter = letters[dice.below(letters.len())];
                 let to = ["above", "below"][dice.below(2)];
                 format!("{letter}: twice {}|{to}", dice.below(3))
             }
-            _ => search::step(&mut world, &mut dice),
+            None => search::step(&mut world, &mut dice),
         };
+        let (letter, act) = step.split_once(": ").expect("a step");
+        let (verb, one) = act.split_once(' ').unwrap_or((act, ""));
+        let undo = std::iter::repeat_n(format!("{letter}: undo"), dice.below(5));
+        match verb {
+            "not" | "keep" | "all" if next.is_empty() => next.extend(undo),
+            "scan" if next.is_empty() && dice.below(3) == 0 => {
+                let answer = ["not", "keep", "replace"][dice.below(3)];
+                let typed = format!("{letter}: type so.");
+                next.extend([typed, step.clone(), format!("{letter}: {answer} {one}")]);
+                next.extend(undo);
+            }
+            _ => {}
+        }
         steps.push(step.clone());
         let played = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             play(&mut world, &mut app, &step)

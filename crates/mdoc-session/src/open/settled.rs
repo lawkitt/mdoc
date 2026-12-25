@@ -33,7 +33,7 @@ struct Seen {
     /// A scan, or the user, looked for every kind of name in it.
     through: bool,
     /// What scans found in it, and the names that stood in it as aliases
-    /// then, which no scan can read.
+    /// then, which no scan can read. No answer of the user changes it.
     found: HashSet<Found>,
     /// What stood in it at a decision, or when it was typed into: words that
     /// the user pointed at or left as they are, too.
@@ -104,25 +104,6 @@ impl Settled {
         self.settle(project, &now, &[]);
         self.stands(project.names, &now);
         answer
-    }
-
-    /// Not a name, said of all that a name is at, `ranges` of the real words:
-    /// it counts where their paragraphs are pasted, too.
-    pub fn no_name(&mut self, project: &Project<'_>, ranges: &[Range<usize>]) {
-        let now = paragraphs(&self.document);
-        let seen = Arc::make_mut(&mut self.seen);
-        for one in &now {
-            let here = |at: &&Range<usize>| one.real.start <= at.start && at.end <= one.real.end;
-            let here: Vec<_> = (ranges.iter().filter(here))
-                .map(|at| at.start - one.real.start..at.end - one.real.start)
-                .collect();
-            if let Some(seen) = seen.get_mut(&one.hash).filter(|_| !here.is_empty()) {
-                let asks = |(at, _): &Found| !here.contains(at);
-                seen.found.retain(asks);
-                seen.stood.retain(asks);
-            }
-        }
-        self.stands(project.names, &now);
     }
 
     /// Undo and Redo: scans may have found more since.
@@ -246,7 +227,9 @@ impl Settled {
         let state = &mut self.document.state;
         for place in &mut state.places {
             if gone.contains(&place.number) {
-                place.words = None;
+                if let Some(words) = place.words.take() {
+                    state.no_names.remove(&words);
+                }
                 let there = place.range.clone();
                 (state.finds).retain(|find| {
                     find.range.end.offset <= there.start || there.end <= find.range.start.offset
@@ -304,7 +287,9 @@ impl Settled {
         if !found.is_empty() {
             let state = &self.document.state;
             let (standing, words) = (Standing::of(state, project.names), self.real_text());
-            let open = found.iter().filter(|one| !standing.answers(&words, &one.0));
+            let no_name = |at: &Range<usize>| state.no_names.contains(&words[at.clone()]);
+            let open =
+                (found.iter()).filter(|(at, _)| !standing.answers(&words, at) && !no_name(at));
             let mut finds: Vec<Find> = open
                 .map(|(at, category)| Find::new(state.of_real(at), *category))
                 .collect();
@@ -332,7 +317,7 @@ fn placed(state: &State, names: &Names) -> Vec<Found> {
 
 /// What stands in a document, in its real words.
 struct Standing {
-    /// Places, kept words and finds, in order.
+    /// Places, words left as they are and finds, in order.
     names: Vec<Found>,
     /// Everywhere that something is decided or asked about.
     over: Vec<Range<usize>>,
@@ -353,9 +338,8 @@ impl Standing {
             .map(|at| place(at.start)..place(at.end))
             .collect();
         for left in &state.left {
-            if let Left::Keep(category) = left.how {
-                standing.push((place(left.range.start)..place(left.range.end), category));
-            }
+            let (Left::Keep(category) | Left::NotAName(category)) = left.how;
+            standing.push((place(left.range.start)..place(left.range.end), category));
             if left.corrected {
                 corrected.push(place(left.range.start)..place(left.range.end));
             }

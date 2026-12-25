@@ -69,6 +69,22 @@ impl Open {
     }
 }
 
+impl Open {
+    /// Where an alias can take the place of each of `ranges`, which may be one
+    /// already, or why none can.
+    fn take_alias(&self, ranges: Vec<Range<usize>>) -> Vec<Result<Range<usize>, Refused>> {
+        let text = Text::of(&self.text, &self.cuts());
+        let taken = ranges.into_iter().map(|range| {
+            let there = |mark: &Mark| mark.name().is_some() && mark.range == range;
+            match self.marks.iter().any(there) {
+                true => Ok(range),
+                false => text.takes_alias(&range).map_err(Refused::InText),
+            }
+        });
+        taken.collect()
+    }
+}
+
 impl Project<'_> {
     pub(super) fn seen<'s>(&'s self, id: &str, open: &'s Open) -> Seen<'s> {
         Seen::of(self.names, self.documents, id, open)
@@ -230,31 +246,42 @@ impl Project<'_> {
         })
     }
 
-    /// The user says whose the words at `range` are, for this place only: an
-    /// alias or a proposal. A new alias is [`Self::new_name`]'s first.
+    /// The user says whose the words at `ranges` are, for these places only:
+    /// aliases or proposals. A new alias is [`Self::new_name`]'s first. As in
+    /// [`Self::accept`], one that no alias can replace stays; where that is
+    /// all of them, it is refused.
     pub fn assign(
         &mut self,
         d: &mut Document,
-        range: Range<usize>,
+        ranges: &[Range<usize>],
         number: Number,
     ) -> Result<(), Refused> {
         self.names.get(number).ok_or(Refused::Missing)?;
         self.commit(d, |project, d, open| {
-            let range = d.state.whole(range);
-            let range = real(&d.state, range.start.into())..real(&d.state, range.end.into());
-            put(d, open, project.names, range, number, (true, false));
+            let ranges = (ranges.iter())
+                .map(|range| d.state.whole(range.clone()))
+                .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()));
+            let taken: Vec<_> = open.take_alias(ranges.collect());
+            if let Some(Err(why)) = taken.iter().min_by_key(|one| one.is_err()) {
+                return Err(*why);
+            }
+            for range in taken.into_iter().flatten() {
+                put(d, open, project.names, range, number, (true, false));
+            }
             decided(open);
             Ok(Vec::new())
         })
     }
 
     /// Words left as they are: proposals, or replaced places. What the user
-    /// says is no name was none, and is known nowhere because of this document.
+    /// says is no name was none, and is known nowhere because of this
+    /// document; `everywhere`: nor is it one where the document has it again.
     pub fn leave(
         &mut self,
         d: &mut Document,
         ranges: &[Range<usize>],
         how: Left,
+        everywhere: bool,
     ) -> Result<(), Refused> {
         self.commit(d, |_, d, open| {
             let ranges: Vec<Range<usize>> = (ranges
@@ -270,8 +297,12 @@ impl Project<'_> {
                 let corrected = (open.marks.iter()).any(|m| m.corrected() && m.range == at)
                     || open.finds.iter().any(|f| f.corrected && f.range == at);
                 open.marks.retain(|mark| mark.range != at);
-                if how == Left::NotAName {
-                    rejected.push(Rejected::NoName(Words::of(&open.text[at.clone()])));
+                if matches!(how, Left::NotAName(_)) {
+                    let words = &open.text[at.clone()];
+                    rejected.push(Rejected::NoName(Words::of(words)));
+                    if everywhere {
+                        open.no_names.insert(words.to_owned());
+                    }
                 }
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
                 let runs = text.runs(&at, &over);
@@ -315,6 +346,7 @@ impl Project<'_> {
             let was = vec![Rejected::Of(number, was)];
             open.finds
                 .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
+            range = (open.take_alias(vec![range]).pop()).ok_or(Refused::Missing)??;
             meet(open, project.names, &mut range);
             let words = Words::of(&open.text[range.clone()]);
             let what = What::Name {
@@ -364,7 +396,16 @@ impl Project<'_> {
         }
         decide_anew(&mut open, &range);
         (open.finds).retain(|f| !(was.start <= f.range.start && f.range.end <= was.end));
-        (open.finds).retain(|f| !f.corrected || !overlap(&f.range, &range));
+        // Of other corrected words what is left is asked about.
+        let (cut, kept): (Vec<_>, Vec<_>) =
+            (open.finds.drain(..)).partition(|f| f.corrected && overlap(&f.range, &range));
+        open.finds = kept;
+        let over = std::slice::from_ref(&range);
+        let rest: Vec<Span> = {
+            let seen = self.seen(&d.id, &open);
+            cut.iter().flat_map(|find| seen.rest(find, over)).collect()
+        };
+        open.finds.extend(rest);
         open.finds.push(Span {
             range,
             category: proposal.category,

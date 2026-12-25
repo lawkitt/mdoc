@@ -48,6 +48,8 @@ pub enum Refused {
     NoNumber,
     /// The name, place or words asked for are not there.
     Missing,
+    /// No alias can stand there.
+    InText(InTextCause),
     /// A place has a number that no name has: a file with it is lost.
     NameLost,
 }

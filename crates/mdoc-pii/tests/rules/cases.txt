@@ -701,6 +701,13 @@ C: doc Paid to **40702810500000012345**. / C: detect **40702810500000012345**=ba
 D: doc ***Maya Hart*** and **_Bob_** left. / D: detect ***Maya Hart***|**_Bob_** / D: asks Maya Hart|Bob
 ## 2170 an alias right before a number would be another one
 A: doc Elm *Row LLP*1 and *Bob*, 2. / A: scan Elm *Row LLP*|Bob / A: all / A: stands Elm *Row LLP*1 and *PERSON_1*, 2. / A: refused
+A: no new Elm *Row LLP* / A: no give Elm *Row LLP*|Bob / A: stands Elm *Row LLP*1 and *PERSON_1*, 2. / A: refused
+B@0: doc Elm *Row LLP*1 sat. / B: scan Elm=org / B: all / B: no fix Elm|Elm *Row LLP* / B: = ORG_2 *Row LLP*1 sat.
+## what a correction leaves of other corrected words is asked about
+A@0: doc *Maya* Hart Maya signed. Петрову too. / A: scan *Maya* Hart#0 / A: fix *Maya* Hart|Hart Maya signed / A: scan Петрову
+A: fix Петрову|signed. Петрову / A: asks Maya|Hart Maya|signed. Петрову
+## Not a name goes with its Undo, and with a Forget
+A: doc Maya Hart sat. / A: scan Maya Hart / A: not Maya Hart / A: undo / A: asks Maya Hart
 ## words that were fixed and then left are not asked about again
 A: doc Maya Hart Ltd paid. / A: scan Maya Hart Ltd / A: fix Maya Hart Ltd|Maya Hart / A: keep-one Maya Hart / A: scan Maya Hart Ltd / A: asks Ltd / A: not Ltd / A: scan Maya Hart Ltd / A: asks
 B: doc Maya Hart Ltd paid. / B: scan Maya Hart Ltd / B: fix Maya Hart Ltd|Maya Hart / B: not-one Maya Hart / B: scan Maya Hart Ltd / B: asks Ltd

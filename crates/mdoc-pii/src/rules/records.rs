@@ -2,7 +2,10 @@
 use super::{Refused, open::Open};
 use crate::Category;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 /// What is after the label of an alias, given once in the whole Vault and one
 /// person's for good.
@@ -148,6 +151,9 @@ pub struct State {
     /// Not all of its text was looked through for names yet: what the user
     /// points at says nothing of the rest.
     pub needs_scan: bool,
+    /// Words that the user said are no name anywhere in it: what was found
+    /// before is not asked about again where they are pasted. A new scan asks.
+    pub no_names: BTreeSet<String>,
     /// Its words that a scan takes for a role or a title ("Judge", "Decl"),
     /// in lower case: beside a name they are no half of it.
     pub roles: Vec<String>,
@@ -188,7 +194,8 @@ pub struct LeftAsIs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Left {
     Keep(Category),
-    NotAName,
+    /// It was asked about as one of these.
+    NotAName(Category),
 }
 
 /// Words still to decide.

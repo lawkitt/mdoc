@@ -797,13 +797,15 @@ impl World {
                 };
                 let how = match verb.starts_with("keep") {
                     true => Left::Keep(self.category_of(letter, &m)),
-                    false => Left::NotAName,
+                    false => Left::NotAName(self.category_of(letter, &m)),
                 };
                 let ranges: Vec<_> = (which.iter())
                     .filter(|m| matches!(m.is, Is::Replaced(..) | Is::Asked(_)))
                     .map(|m| m.range.clone())
                     .collect();
-                self.on(letter, |project, d| project.leave(d, &ranges, how))
+                self.on(letter, |project, d| {
+                    project.leave(d, &ranges, how, verb == "not")
+                })
             }
             "new" => {
                 let m = self.mention(letter, one)?;
@@ -813,7 +815,7 @@ impl World {
                 let kind = self.category_of(letter, &m);
                 self.on(letter, |project, d| {
                     let number = project.new_name(kind, None)?;
-                    project.assign(d, m.range, number)
+                    project.assign(d, &[m.range], number)
                 })
             }
             "same" => {
@@ -826,7 +828,7 @@ impl World {
                     .d
                     .state
                     .shown(&span(&self.letters[letter].d, m.real));
-                self.on(letter, |project, d| project.assign(d, range, number))
+                self.on(letter, |project, d| project.assign(d, &[range], number))
             }
             "merge" => {
                 let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
@@ -977,14 +979,14 @@ impl World {
             // Whose a place is, by the list of names.
             "give" => {
                 let (m, number) = (self.mention(letter, one)?, self.listed(letter, other)?);
-                self.on(letter, |project, d| project.assign(d, m.range, number))
+                self.on(letter, |project, d| project.assign(d, &[m.range], number))
             }
             // Words left as they are, whatever is in them.
             "leave" => {
                 let real = self.where_is(letter, rest)?;
                 self.on(letter, |project, d| {
                     let range = d.state.shown(&span(d, real));
-                    project.leave(d, &[range], Left::NotAName)
+                    project.leave(d, &[range], Left::NotAName(Category::Other), false)
                 })
             }
             "tell" | "answer-over" | "answer-undo" => {

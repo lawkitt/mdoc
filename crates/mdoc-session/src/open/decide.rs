@@ -72,7 +72,10 @@ impl Chosen {
                 (d.state.places.iter())
                     .find(|place| there(&place.range))
                     .map(|place| place.number)
-                    .ok_or(Refused::Missing)
+                    .ok_or_else(|| match self.asked.iter().find_map(|one| one.blocked) {
+                        Some(cause) => Refused::InText(cause),
+                        None => Refused::Missing,
+                    })
             }
             _ => Err(Refused::Missing),
         }
@@ -80,10 +83,7 @@ impl Chosen {
 
     /// Gives all of them to `number`.
     fn give(&self, p: &mut Project<'_>, d: &mut Document, number: Number) -> Result<(), Refused> {
-        for real in &self.real {
-            p.assign(d, shown(&d.state, real), number)?;
-        }
-        Ok(())
+        p.assign(d, &self.ranges(&d.state), number)
     }
 
     fn ranges(&self, state: &State) -> Vec<Range<usize>> {
@@ -180,14 +180,11 @@ impl OpenDocument {
     ) -> Result<Done, Undone> {
         let chosen = self.chosen(choice)?;
         let how = match not_a_name {
-            true => Left::NotAName,
+            true => Left::NotAName(chosen.first.category),
             false => Left::Keep(chosen.first.category),
         };
-        let done = self.act(vault, |p, d| p.leave(d, &chosen.ranges(&d.state), how))?;
-        if not_a_name && choice.reach == Reach::All {
-            (self.document).no_name(&self.known.project(), &chosen.real);
-        }
-        Ok(done)
+        let all = choice.reach == Reach::All;
+        self.act(vault, |p, d| p.leave(d, &chosen.ranges(&d.state), how, all))
     }
 
     /// New alias: somebody of their own, called `label` where one is given.
@@ -309,7 +306,7 @@ impl OpenDocument {
                     let range = d.state.of_real(&real);
                     p.correct_proposal(d, &asked.ok_or(Refused::Missing)?, range)?;
                     let words = shown(&d.state, &real);
-                    p.leave(d, &[words], Left::Keep(category))
+                    p.leave(d, &[words], Left::Keep(category), false)
                 }
             }
         })

@@ -10,7 +10,7 @@ use common::{Editor, Folder};
 use mdoc_history::{Copied, EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{Left, Number, Refused, State, Way},
+    rules::{Number, Refused, State, Way},
 };
 use mdoc_session::open::{
     Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, Spot, ToScan,
@@ -70,7 +70,9 @@ struct Letter {
     /// What the user wrote, with no alias in it, now and at each state that
     /// the editor left.
     wrote: String,
-    then: HashMap<u64, String>,
+    /// What the user said to be no name anywhere in it.
+    none: HashSet<String>,
+    then: HashMap<u64, (String, HashSet<String>)>,
     /// A save that ended, and nobody told the document yet.
     late: Option<Acted<()>>,
     /// What the user saw when they last did something.
@@ -79,15 +81,6 @@ struct Letter {
     scan: Option<(ToScan, Vec<Detection>)>,
     /// What the user cut, and where it stood.
     cut: Option<(usize, String)>,
-    /// Said to be no name before it was read: nobody knows any more whether
-    /// that was said of one place alone.
-    none: HashSet<String>,
-}
-
-fn no_names(state: &State) -> HashSet<String> {
-    let left = state.left.iter().filter(|left| left.how == Left::NotAName);
-    left.map(|left| state.text[left.range.clone()].to_owned())
-        .collect()
 }
 
 /// An action was refused for others, and the user sees no change.
@@ -128,7 +121,7 @@ impl Letter {
         Self {
             id: id.into(),
             wrote: words(open.state(), open.text().len()),
-            none: no_names(open.state()),
+            none: open.state().no_names.iter().cloned().collect(),
             then: HashMap::new(),
             open,
             editor,
@@ -141,7 +134,8 @@ impl Letter {
 
     /// Before the editor may leave the state it is in.
     fn leave(&mut self) {
-        self.then.insert(self.editor.at, self.wrote.clone());
+        let now = (self.wrote.clone(), self.none.clone());
+        self.then.insert(self.editor.at, now);
     }
 
     fn typed(&mut self, range: Range<usize>, new: &str) {
@@ -163,7 +157,7 @@ impl Letter {
             false => self.editor.redo.last(),
         };
         if let Some((at, _)) = to {
-            self.wrote.clone_from(&self.then[at]);
+            (self.wrote, self.none) = self.then[at].clone();
         }
         self.editor.travel(&mut self.open, undo);
     }
@@ -173,7 +167,7 @@ impl Letter {
         self.editor.took(&mut self.open, followed);
         if followed.afresh {
             self.wrote = words(self.open.state(), self.open.text().len());
-            self.none.extend(no_names(self.open.state()));
+            self.none = self.open.state().no_names.iter().cloned().collect();
             self.then.clear();
         }
     }
@@ -320,17 +314,12 @@ impl Window {
     }
 
     /// A name at `there`, which left, that nobody said to be none.
-    fn leaks(
-        &self,
-        letter: usize,
-        there: &Range<usize>,
-        no_name: &HashSet<(usize, String)>,
-    ) -> Option<String> {
+    fn leaks(&self, letter: usize, there: &Range<usize>) -> Option<String> {
         let mut names = self.names_in(letter).into_iter();
         let left = names.find(|(at, words)| {
             // Of a number no "+" is left as it is.
-            let mut told = no_name.iter().filter(|(at, _)| *at == letter);
-            let told = told.any(|(_, none)| words.ends_with(none));
+            let mut told = self.letters[letter].none.iter();
+            let told = told.any(|none| words.ends_with(none));
             there.start < at.end && at.start < there.end && !told
         });
         left.map(|(_, words)| words)
@@ -402,8 +391,6 @@ struct World {
     /// The window and the letter that the user is in.
     at: (usize, usize),
     steps: Vec<String>,
-    /// What the user said to be no name, and in which letter.
-    no_name: HashSet<(usize, String)>,
     _folder: Folder,
 }
 
@@ -460,7 +447,6 @@ impl World {
             projects,
             at: (0, 0),
             steps,
-            no_name: HashSet::new(),
             _folder: folder,
         }
     }
@@ -472,7 +458,7 @@ impl World {
             self.at = (dice.below(2), dice.below(2));
         }
         let (at, one) = self.at;
-        let verb = dice.below(36);
+        let verb = dice.below(37);
         self.steps.push(format!("{at}{one}:{verb}"));
         let other = &self.windows[1 - at].vault;
         let known = match verb {
@@ -490,6 +476,18 @@ impl World {
         } = window;
         let looked = *looked;
         let letter = &mut letters[one];
+        // A scan finds after some typing what the user then answers for all.
+        if verb == 36 {
+            let end = letter.editor.text.len();
+            letter.typed(end..end, " So.");
+            while let Some(scan) = letter.open.to_scan() {
+                let found = Window::detect(looked, &scan.text);
+                assert!(letter.scanned(&scan, found, looked));
+                if looked == Looked::ForPatterns {
+                    break;
+                }
+            }
+        }
         letter.open.asks();
         let mentions = letter.open.mentions();
         letter.seen = Some(mentions.clone());
@@ -541,18 +539,30 @@ impl World {
                     }
                 }
             }
-            3 | 35 => {
+            3 | 35 | 36 => {
                 if let Some(mention) = dice.of(&asked) {
-                    let (choice, no) = (choice(mention.at, dice), dice.below(2) == 0);
+                    let (mut choice, no) = (choice(mention.at, dice), dice.below(2) == 0);
+                    let undone = match verb {
+                        36 => 1 + dice.below(4),
+                        _ => 0,
+                    };
+                    if undone > 0 {
+                        choice.reach = Reach::All;
+                    }
                     let how = ["keep", "not a name"][usize::from(no)];
-                    say(format!("{name}: {how} {:?} {choice:?}", mention.words));
+                    let words = &mention.words;
+                    say(format!("{name}: {how} {words:?} {choice:?}, undo {undone}"));
                     let done = letter.open.leave(Some(vault), choice, no);
+                    let done = letter.took(done);
                     if no && done.is_ok() && choice.reach == Reach::All {
                         let all = mentions.iter().filter(|other| other.who == mention.who);
                         let words = all.filter_map(|other| other.words.clone());
-                        self.no_name.extend(words.map(|words| (one, words)));
+                        letter.none.extend(words);
                     }
-                    unless_spurious(letter.took(done))?;
+                    unless_spurious(done)?;
+                    for _ in 0..undone {
+                        letter.travel(true);
+                    }
                 }
             }
             4 => {
@@ -693,7 +703,7 @@ impl World {
                         return Err(format!("{text:?} left"));
                     }
                     Ok(text) => {
-                        if let Some(words) = window.leaks(one, &there, &self.no_name) {
+                        if let Some(words) = window.leaks(one, &there) {
                             return Err(format!("{words:?} left in {text:?}"));
                         }
                         let Window { vault, letters, .. } = window;
@@ -833,8 +843,6 @@ impl World {
     fn holds(&mut self) -> Result<(), String> {
         for (at, window) in self.windows.iter().enumerate() {
             for (one, letter) in window.letters.iter().enumerate() {
-                let none = letter.none.iter().map(|words| (one, words.clone()));
-                self.no_name.extend(none);
                 let (editor, open) = (&letter.editor.text, letter.open.text());
                 if editor != open {
                     return Err(format!("{at}{one} shows {editor:?}, and has {open:?}"));
@@ -859,7 +867,7 @@ impl World {
                 let done = letters[one].open.replace_all(Some(vault), None);
                 let _ = letters[one].took(done);
                 if let Ok(text) = letters[one].let_out(vault, &Way::CopyForAi, None)
-                    && let Some(words) = window.leaks(one, &(0..text.len()), &self.no_name)
+                    && let Some(words) = window.leaks(one, &(0..text.len()))
                 {
                     return Err(format!("{at}{one}: {words:?} left in {text:?}"));
                 }
@@ -1225,6 +1233,30 @@ fn not_a_name_for_all_counts_where_a_paragraph_is_pasted() {
     letter.typed(0..0, &format!("{there}\n\n"));
     window.scan(0);
     assert!(asked(&mut window).is_empty());
+}
+
+/// The user typed before the scan that found it.
+#[test]
+fn not_a_name_that_was_undone_is_asked_about_again() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "The Maya Hart agreed.\n\nBye.");
+    window.letters = vec![Letter::of(&window.vault, &id)];
+    let end = window.letters[0].editor.text.len();
+    window.letters[0].typed(end..end, " x");
+    window.scan(0);
+    let Window { vault, letters, .. } = &mut window;
+    letters[0].open.asks();
+    let all = Choice {
+        reach: Reach::All,
+        ..choice(&letters[0], "Maya Hart")
+    };
+    let done = letters[0].open.leave(Some(vault), all, true);
+    letters[0].took(done).expect("an answer");
+    for _ in 0..2 {
+        window.letters[0].travel(true);
+        window.scan(0);
+        assert_eq!(asked(&mut window), ["Maya Hart"]);
+    }
 }
 
 /// Copies what is at `from`, and pastes it at the end, which is returned.
