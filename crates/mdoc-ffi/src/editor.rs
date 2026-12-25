@@ -544,7 +544,7 @@ pub fn editor_visible_markers(text: String, selection: TextRange) -> Vec<TextRan
 mod tests {
     use super::*;
     use crate::document_session::{
-        Category, DocumentSession, MentionState, ReviewAction, ReviewSnapshot,
+        Category, DocumentOrigin, DocumentSession, MentionState, ReviewAction, ReviewSnapshot,
     };
 
     fn at(text: &str, needle: &str) -> TextRange {
@@ -573,17 +573,18 @@ mod tests {
                 .collect()
         };
         let pair = |alias: &str, name: &str| (alias.to_owned(), name.to_owned());
-        let (ann, org) = (pair("PERSON_1", "Ann Lee"), pair("ORG_1", "Northwind Ltd"));
+        let (ann, org) = (pair("PERSON_1", "Ann Lee"), pair("ORG_2", "Northwind Ltd"));
         let all = [ann.clone(), org, ann.clone()];
+        let folder = std::env::temp_dir().join(format!("mdoc-ffi-table-{}", std::process::id()));
         for (command, row, left) in [
             (
                 EditorTableCommand::InsertColumnLeft,
-                "| PERSON_1 |  | ORG_1 | May |",
+                "| PERSON_1 |  | ORG_2 | May |",
                 &all[..],
             ),
             (
                 EditorTableCommand::InsertColumnRight,
-                "| PERSON_1 | ORG_1 |  | May |",
+                "| PERSON_1 | ORG_2 |  | May |",
                 &all[..],
             ),
             (
@@ -592,19 +593,21 @@ mod tests {
                 &[ann.clone(), ann.clone()][..],
             ),
         ] {
-            let session = DocumentSession::new();
-            session.import_text(text.into(), "Deal".into()).unwrap();
+            let root = folder.join(format!("{command:?}")).display().to_string();
+            let vault = crate::vault::Vault::open(root, vec![3; 32]).unwrap();
+            let session = DocumentSession::new(vault);
+            let origin = DocumentOrigin::Ordinary;
+            (session.import_text_as(text.into(), "Deal".into(), origin)).unwrap();
             for (name, category) in [
                 ("Ann Lee", Category::Person),
                 ("Northwind Ltd", Category::Organization),
             ] {
-                session
-                    .add_selection(at(text, name), Some(category))
-                    .unwrap();
+                let (range, category) = (at(text, name), Some(category));
+                (session.review(ReviewAction::Mark { range, category })).unwrap();
             }
-            let replaced = session.replace_all().unwrap();
+            let replaced = session.review(ReviewAction::ReplaceAll).unwrap();
             assert_eq!(names(&replaced), all);
-            let caret = at(&replaced.text, "ORG_1");
+            let caret = at(&replaced.text, "ORG_2");
             let change = editor_table_command(replaced.text.clone(), caret, command).unwrap();
             session.format_text(change.edits).unwrap();
             let edited = session.discover().unwrap();
@@ -617,6 +620,7 @@ mod tests {
             assert_eq!(redone.text, edited.text);
             assert_eq!(names(&redone), left, "{command:?} redone");
         }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     fn caret(offset: u64) -> TextRange {

@@ -1,7 +1,7 @@
 //! AI Replies: saved as received, each alias token with the name it
 //! reads, and restored from their owner's names table as it is now
 //! (docs/specs/names-replies.md).
-use super::{FaultHook, ManifestCheck, Vault, WriteLock, commit::Entry as CommitEntry};
+use super::{FaultHook, Known, ManifestCheck, Vault, WriteLock, commit::Entry as CommitEntry};
 use crate::{
     ObjectKind, VaultError,
     clock::now,
@@ -19,6 +19,7 @@ use mdoc_pii::{
     Category,
     names::NameId,
     restore::{RestoredText, alias_key, parse_alias},
+    rules,
 };
 use std::path::PathBuf;
 
@@ -135,6 +136,36 @@ impl ReplyHandle {
         markdown: &str,
     ) -> Result<(RestoredText, NamesTable), VaultError> {
         self.vault.restore_text(from, markdown)
+    }
+
+    /// [`Vault::receive_reply`]: only the reply's file is written.
+    pub fn receive_reply(
+        &self,
+        from: &SharedFrom,
+        title: String,
+        source_app: Option<String>,
+        markdown: &str,
+    ) -> Result<(Reply, Known), VaultError> {
+        (self.vault).receive_reply(from, title, source_app, markdown)
+    }
+
+    /// [`Vault::read_answer`].
+    pub fn read_answer(
+        &self,
+        from: &SharedFrom,
+        markdown: &str,
+    ) -> Result<(rules::Reply, Known), VaultError> {
+        self.vault.read_answer(from, markdown)
+    }
+
+    /// [`Vault::open_reply`].
+    pub fn open_reply(&self, id: &str) -> Result<(Reply, Known), VaultError> {
+        self.vault.open_reply(id)
+    }
+
+    /// [`Vault::answered`].
+    pub fn answered(&self, markdown: &str) -> Result<Vec<SharedFrom>, VaultError> {
+        self.vault.answered(markdown)
     }
 
     /// [`Vault::project_replies`].

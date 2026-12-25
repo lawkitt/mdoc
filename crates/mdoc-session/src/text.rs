@@ -1,13 +1,7 @@
 //! Shared records: a byte range in a document's text, and a reply restored
 //! in place, which the session and the Vault's replies both give.
-#[cfg(test)]
-use std::collections::HashMap;
-
-#[cfg(test)]
-use mdoc_pii::names::NameView;
-#[cfg(test)]
-use mdoc_pii::restore::RestoreMap;
-use mdoc_pii::restore::RestoredText;
+use mdoc_pii::rules::{Project, Reply};
+use std::{collections::BTreeSet, ops::Range};
 
 /// A byte range in UTF-8 text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,51 +37,43 @@ pub struct RestoredReply {
 }
 
 impl RestoredReply {
-    /// `reply` restored from a table's names. An alias as written names
-    /// the name whose alias it is, even where it also reads as another's
-    /// generated alias (`PERSON-2` custom for one, `PERSON_2` for another),
-    /// and stays as written when that name is forgotten; any other token
-    /// reads as the map reads it.
-    #[cfg(test)]
-    pub(crate) fn of_names(names: Vec<NameView>, reply: &str) -> Self {
-        let mut spelled: HashMap<String, String> = HashMap::new();
-        for name in &names {
-            (spelled.entry(name.alias.clone())).or_insert_with(|| name.id.clone());
+    pub(crate) fn of(project: &Project<'_>, reply: &Reply, restorable: bool) -> Self {
+        let given = &reply.state.text;
+        let voices = project.voices(reply);
+        let values: BTreeSet<_> = (voices.iter())
+            .map(|voice| project.names.root(voice.number))
+            .collect();
+        let mut parts: Vec<(Range<usize>, Option<String>)> = (voices.into_iter())
+            .map(|voice| (voice.range, Some(voice.words)))
+            .collect();
+        parts.extend(project.unread(reply).into_iter().map(|range| (range, None)));
+        parts.sort_by_key(|(range, _)| range.start);
+        let unread: BTreeSet<&str> = (parts.iter())
+            .filter(|(_, words)| words.is_none())
+            .map(|(range, _)| &given[range.clone()])
+            .collect();
+        let (values, unrecognised) = (values.len() as u64, unread.len() as u64);
+        let (mut text, mut last) = (String::new(), 0);
+        let (mut restored, mut unresolved) = (Vec::new(), Vec::new());
+        for (range, words) in parts {
+            text.push_str(&given[last..range.start]);
+            let start = text.len();
+            text.push_str(words.as_deref().unwrap_or(&given[range.clone()]));
+            let ranges = match words {
+                Some(_) => &mut restored,
+                None => &mut unresolved,
+            };
+            ranges.push(TextRange::of(&(start..text.len())));
+            last = range.end;
         }
-        let map = RestoreMap::from_names(names);
-        let at: HashMap<&str, usize> = (map.names().iter().enumerate())
-            .map(|(index, identity)| (identity.id.as_str(), index))
-            .collect();
-        let read: Vec<_> = (map.tokens(reply).into_iter())
-            .map(|token| {
-                let index = match reply.get(token.range.clone()).and_then(|t| spelled.get(t)) {
-                    Some(id) => at.get(id.as_str()).copied(),
-                    None => token.identity,
-                };
-                (token.range, index)
-            })
-            .collect();
-        Self::from_restored(map.restore_read(reply, &read), !map.is_empty())
-    }
-
-    /// A restoration already made; `restorable` as for [`Self::of`].
-    pub(crate) fn from_restored(restored: RestoredText, restorable: bool) -> Self {
+        text.push_str(&given[last..]);
         Self {
-            restored: restored
-                .restored
-                .iter()
-                .map(|(r, _)| TextRange::of(r))
-                .collect(),
-            unresolved: restored.unresolved.iter().map(TextRange::of).collect(),
-            values: restored.values as u64,
-            unrecognised: restored
-                .unresolved
-                .iter()
-                .filter_map(|range| restored.text.get(range.clone()))
-                .collect::<std::collections::HashSet<_>>()
-                .len() as u64,
+            text,
+            restored,
+            unresolved,
+            values,
+            unrecognised,
             restorable,
-            text: restored.text,
         }
     }
 }

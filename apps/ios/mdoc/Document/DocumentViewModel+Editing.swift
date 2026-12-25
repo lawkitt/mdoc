@@ -145,7 +145,7 @@ extension DocumentViewModel {
         if typed.newStep { registerSystemUndo(label: label) }
         if typed.brokeAlias && !typing.hintedAlias {
             typing.hintedAlias = true
-            say(String(localized: "You edited an alias: that mention no longer restores."), symbol: "info.circle")
+            say(String(localized: "You edited an alias, so all of it was removed."), symbol: "info.circle")
         }
         scheduleDiscovery()
         return typed

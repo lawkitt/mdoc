@@ -8,7 +8,7 @@ import XCTest
 @MainActor
 final class HandOffRefusalTests: XCTestCase {
     /// The core's words for its refusals, which never show.
-    private static let coreWords = ["not ready for AI", "NamesNotReplaced", "ChangedSinceReview", "NotReviewed", "Vault"]
+    private static let coreWords = ["not ready for AI", "NotReady", "Vault"]
 
     private func assertPlain(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
         for word in Self.coreWords {
@@ -40,10 +40,7 @@ final class HandOffRefusalTests: XCTestCase {
         let (model, _) = try keptKnownName()
 
         XCTAssertThrowsError(try model.session.copyForAI()) { error in
-            guard case CoreError.handOffRefused(.namesWrittenOut(let count)) = error else {
-                return XCTFail("\(error)")
-            }
-            XCTAssertGreaterThan(count, 0)
+            XCTAssertEqual(error as? CoreError, .handOffRefused(.kept(wording: "Maya Ellison")))
             assertPlain(error.localizedDescription)
         }
         model.copyForAI { _ in XCTFail("copied") }
@@ -122,8 +119,7 @@ final class HandOffRefusalTests: XCTestCase {
     }
 
     /// A name another document of the Project replaced after this review
-    /// began: the open review lacks it, so Review opens the document again
-    /// from the Vault, which proposes it, and the bar opens on it.
+    /// began: the open review asks about it, and the bar opens on it.
     func testReviewProposesANameAnotherDocumentAddedSince() async throws {
         let (core, storage) = try Fixture.core()
         let ellison = try Fixture.createProject(Letters.ellisonProject, in: core)
@@ -144,39 +140,12 @@ final class HandOffRefusalTests: XCTestCase {
         _ = try other.replaceAllPending()
         try other.saveChanges()
 
+        model.followNames()
         await model.checkSaved().value
-        XCTAssertEqual(model.handOffRefusal, .namesWrittenOut(1))
-        XCTAssertTrue(model.snapshot.candidates.isEmpty, "the open review lacks it")
+        XCTAssertEqual(model.handOffRefusal, .namesToDecide(names: 1, proposals: 1))
         model.take(.review)
         XCTAssertEqual(model.snapshot.pendingCount, 1)
         XCTAssertEqual(model.review.reviewedCandidate?.original, "Zara Quinn")
-    }
-
-    /// A known address the text hides only in part, the review showing
-    /// nothing: the refusal names it and Fix the words of the alias inside
-    /// it, the one step that hides all of it (#1961).
-    func testANameHiddenInPartNamesFixTheWords() async throws {
-        let (core, storage) = try Fixture.core()
-        let ellison = try Fixture.createProject(Letters.ellisonProject, in: core)
-        let note = try core.library.importDocument(.text("Dee paid 12 Harbour Street, Leeds today."), title: "Note", into: ellison)
-        _ = try note.recognize(observer: TestObserver())
-        _ = try note.propose([.init(wording: "Leeds", category: .address)])
-        _ = try note.replaceAllPending()
-        try note.saveChanges()
-        let jobs = LongJobRunner(background: NoBackgroundContinuation())
-        let model = DocumentViewModel(session: note, jobs: jobs, storage: storage, findsNames: true)
-
-        let other = try core.library.importDocument(.text("Dee met 12 Harbour Street, Leeds."), title: "Other", into: ellison)
-        _ = try other.recognize(observer: TestObserver())
-        _ = try other.propose([.init(wording: "12 Harbour Street, Leeds", category: .address)])
-        _ = try other.replaceAllPending()
-        try other.saveChanges()
-
-        await model.checkSaved().value
-        let refusal = try XCTUnwrap(model.handOffRefusal)
-        XCTAssertEqual(refusal, .partlyHidden(wording: "12 Harbour Street, Leeds", alias: "ADDRESS_1"))
-        XCTAssertEqual(refusal.detail, "“12 Harbour Street, Leeds” is only partly hidden. Fix the words of ADDRESS_1 to cover all of it.")
-        assertPlain(refusal.reason)
     }
 
     /// #1914 (review of #2014, finding 10): in a Project no Keep is offered,

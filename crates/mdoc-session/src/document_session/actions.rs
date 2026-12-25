@@ -1,20 +1,34 @@
-//! What a tap on the review screen does, in one core call (refactor
-//! grill Q12): `DocumentSession::review` takes the action by mention id
-//! and returns the snapshot after it (`save_pending_into_vault` saves it),
-//! so the app neither looks the mention up in a snapshot first nor
-//! takes a second one. Its refusals are typed (`ReviewError`). Beside it:
-//! Copy for AI's hand-off, which refuses while proposals are pending, and
-//! what the session holds, read without a snapshot.
-use super::{Document, DocumentSession, no_document, review::Scope, span};
+//! What a tap on the review screen does, in one core call:
+//! `DocumentSession::review` takes the action by mention id, stores what it
+//! did in one commit of the Vault and returns the snapshot after it, so the
+//! app neither looks the mention up in a snapshot first nor takes a second
+//! one. Beside it, what the session holds, read without a snapshot.
+use super::{
+    Category, CategoryChoice, ChangeInText, CoreError, Document, DocumentPhase, DocumentSession,
+    NotReady, ReviewError, ReviewSnapshot, StepKind, declined,
+    line::Step,
+    no_document,
+    snapshot::{mention_id, spot_of, who_of},
+    span,
+};
 use crate::{
-    CoreError, ReviewError,
-    document_session::{Category, DocumentPhase, ReviewSnapshot},
-    review::{ONLY_ASKED, only_asked},
+    open::{Choice, Done, Is, Mention, OpenDocument, Reach, Undone, Who},
     text::TextRange,
 };
+use mdoc_pii::rules::Number;
+use mdoc_vault::Vault as Store;
+
+/// Which mentions an action applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// This one.
+    This,
+    /// All of its name.
+    All,
+}
 
 /// One review action. Mentions are named by `Mention::id`, identities by
-/// `IdentityRow::id`, their name's id.
+/// `IdentityRow::id`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReviewAction {
     Replace {
@@ -25,41 +39,33 @@ pub enum ReviewAction {
         mention: u64,
         scope: Scope,
     },
-    /// Not a name: the mark, or every mark of its identity,
-    /// comes off with no trace; replaced text returns first.
+    /// Not a name: the mark, or every mark of its identity, comes off with no
+    /// trace; replaced text returns first.
     NotAName {
         mention: u64,
         scope: Scope,
     },
-    /// Every proposal, and applied aliases corrected.
+    /// Every proposal, but for a known name that may be an ordinary word or
+    /// an amount where it stands, and one that no alias can replace.
     ReplaceAll,
-    /// Selected text as a proposal of every exact repeat, in `category`
-    /// unless the wording is proposed already; none: the core's guess.
+    /// Selected text as a proposal, wherever else it stands too; no
+    /// `category`: the core's guess.
     Mark {
         range: TextRange,
         category: Option<Category>,
     },
-    /// Fix the words: the mention takes `words`, a range of its
-    /// draft (`DocumentSession::fix_words_draft`, where a replaced mention
-    /// shows its original); the new wording replaces the old one
-    /// everywhere it fits, each mention keeping its own name; one whose name
-    /// only mdoc told apart goes where a new find of the new wording goes.
-    /// One undo step.
+    /// Fix the words: the mention takes `words`, a range of its draft
+    /// (`DocumentSession::fix_words_draft`, where a replaced mention shows its
+    /// original).
     FixWords {
         mention: u64,
         words: TextRange,
     },
-    /// Selected text marked, then every mention of it replaced.
-    ReplaceSelection {
-        range: TextRange,
-        category: Category,
-    },
-    /// An alias another identity has fails with `ReviewError::AliasTaken`;
-    /// one another name of its door holds or held, with `AliasHeld`.
+    /// The label before the name's number.
     Rename {
         mention: u64,
         scope: Scope,
-        alias: String,
+        label: String,
     },
     SetCategory {
         mention: u64,
@@ -74,12 +80,8 @@ pub enum ReviewAction {
     NewAlias {
         mention: u64,
     },
-    /// The answer to `Mention::doubt`: its full name is the known person's
-    /// (`same`), or a person's of its own.
-    AnswerDoubt {
-        mention: u64,
-        same: bool,
-    },
+    /// Belongs to…: `owner`, a person or organization, owns contact or
+    /// identifier `identity`; `None` clears it.
     SetOwner {
         identity: String,
         owner: Option<String>,
@@ -89,6 +91,7 @@ pub enum ReviewAction {
         from: String,
         into: String,
     },
+    /// × on a merge hint: hidden from now on, in the document's Project too.
     DismissHint {
         from: String,
         into: String,
@@ -110,19 +113,6 @@ pub struct ProposedName {
     pub category: Category,
 }
 
-/// What Copy for AI and Share need from the session: its refusal while
-/// proposals are pending, and the shared file's name. The text the apps
-/// send is the Vault's checked text (`Vault::text_for_ai`), never `text`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct HandOff {
-    /// The alias-only note, then the session's text (`copy_for_ai`),
-    /// unchecked against the Project's names: not what leaves.
-    pub text: String,
-    /// The shared `.md` file's name (`Vault::share_file_name`): a neutral
-    /// "Document 3 – 2026-11-25.md", nothing of the title.
-    pub file_name: String,
-}
-
 /// What the session holds, without a snapshot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionInfo {
@@ -139,31 +129,6 @@ pub struct SessionInfo {
     pub origin: super::DocumentOrigin,
 }
 
-/// What Hide name's callout or Fix the words' Hide «…» would hide: the
-/// selection snapped to whole words and trimmed.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WordsTarget {
-    pub range: TextRange,
-    pub wording: String,
-    /// Hide as ›: a proposed wording's own category alone, else the core's
-    /// guess first, then the others in picker order. Empty for Fix the
-    /// words, which keeps the name's identity.
-    pub categories: Vec<Category>,
-}
-
-/// What Fix the words shows while a name's words are fixed.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FixWordsDraft {
-    /// The review as it shows meanwhile: a replaced name has its original
-    /// back in place of its alias, as a proposal; ranges index its text.
-    pub snapshot: ReviewSnapshot,
-    /// The name's words in `snapshot.text`: the handles start here.
-    pub wording: TextRange,
-    /// How far the handles reach: the paragraph or cell, up to Markdown
-    /// formatting or another name's alias.
-    pub bounds: TextRange,
-}
-
 /// Every occurrence of `wording` in `text` as UTF-8 byte ranges, left to
 /// right without overlaps; NFC and NFD spellings match each other
 /// (`mdoc_pii::view::occurrences`).
@@ -175,601 +140,383 @@ pub fn occurrences(text: String, wording: String) -> Vec<TextRange> {
 }
 
 impl DocumentSession {
-    /// Apply `action`; the snapshot after. The change waits for
-    /// `save_pending_into_vault`, which saves every action since the last
-    /// save at once (the save follows the tap).
+    /// Apply `action`; the snapshot after. It is stored when this returns. A
+    /// document that has no record yet gets one first.
     pub fn review(&self, action: ReviewAction) -> Result<ReviewSnapshot, ReviewError> {
+        if let ReviewAction::ProposeNames { names } = action {
+            return Ok(self.propose(names)?);
+        }
+        self.make_record()?;
         let mut guard = self.lock_document();
         let document = guard.as_mut().ok_or_else(no_document)?;
-        document.apply(action)?;
+        let words = document.words_of(&action);
+        let done = document.apply(self.vault.store(), action);
+        done.map_err(|error| match (error, words) {
+            (
+                ReviewError::NotReady {
+                    why: NotReady::ChangeInText { cause, .. },
+                },
+                Some(wording),
+            ) => ReviewError::NotReady {
+                why: NotReady::ChangeInText { wording, cause },
+            },
+            (error, _) => error,
+        })?;
         Ok(document.snapshot())
     }
 
-    /// Hide name's callout for a selection outside any name: what it
-    /// hides and the categories Hide as offers. Refused with the reason
-    /// (nothing to hide, a cut through a name, Markdown formatting).
-    pub fn hide_target(&self, range: TextRange) -> Result<WordsTarget, ReviewError> {
-        let guard = self.lock_document();
-        let document = guard.as_ref().ok_or_else(no_document)?;
-        let (range, categories) = document.review.hide_target(span(range))?;
-        Ok(WordsTarget {
-            wording: document.review.text[range.clone()].to_owned(),
-            range: TextRange::of(&range),
-            categories: categories.into_iter().map(Into::into).collect(),
-        })
+    /// `ReviewAction::ProposeNames`: longest wording first, so "Maya
+    /// Bennett" wins over a shorter wording inside it.
+    fn propose(&self, mut names: Vec<ProposedName>) -> Result<ReviewSnapshot, CoreError> {
+        names.sort_by_key(|name| std::cmp::Reverse(name.wording.len()));
+        let mut found: Vec<mdoc_pii::Detection> = Vec::new();
+        let text = self.read_document(|document| document.open.text().to_owned())?;
+        for name in &names {
+            for range in mdoc_pii::view::occurrences(&text, &name.wording) {
+                let meets = |one: &mdoc_pii::Detection| {
+                    one.range.start < range.end && range.start < one.range.end
+                };
+                if !found.iter().any(meets) {
+                    found.push(super::detection(range, name.category, 1.));
+                }
+            }
+        }
+        found.sort_by_key(|one| one.range.start);
+        self.take_all(found)
     }
 
-    /// Fix the words begins on `mention`: the review as it shows while its
-    /// words are fixed, where the handles start and how far they reach.
-    pub fn fix_words_draft(&self, mention: u64) -> Result<FixWordsDraft, ReviewError> {
-        let mut guard = self.lock_document();
-        let document = guard.as_mut().ok_or_else(no_document)?;
-        let range = document.mention(mention)?;
-        let draft = document.review.draft(&range)?;
-        let bounds = super::review::ReviewText::words_bounds(&draft);
-        let snapshot = super::snapshot::draft(document.snapshot(), &range, &draft);
-        Ok(FixWordsDraft {
-            snapshot,
-            wording: TextRange::of(&draft.wording),
-            bounds: TextRange::of(&bounds),
-        })
-    }
-
-    /// Fix the words' Hide «…» for `words` of `mention`'s draft: the words
-    /// it would take, or why it can't.
-    pub fn fix_words_target(
+    /// The category menu for `mention` in `scope`: every category with the
+    /// alias choosing it gives.
+    pub fn category_choices(
         &self,
         mention: u64,
-        words: TextRange,
-    ) -> Result<WordsTarget, ReviewError> {
+        scope: Scope,
+    ) -> Result<Vec<CategoryChoice>, ReviewError> {
         let mut guard = self.lock_document();
         let document = guard.as_mut().ok_or_else(no_document)?;
-        let range = document.mention(mention)?;
-        let (draft, target) = document.review.words_target(&range, span(words))?;
-        Ok(WordsTarget {
-            wording: draft.text[target.clone()].to_owned(),
-            range: TextRange::of(&target),
-            categories: Vec::new(),
-        })
+        let one = document.mention(mention)?;
+        let known = match (&one.who, scope) {
+            (Who::Known(number), Scope::All) => {
+                let names = document.open.names();
+                names.get(names.root(*number)).map(|name| (*number, name))
+            }
+            _ => None,
+        };
+        let alias = |category: mdoc_pii::Category| match known {
+            // A label the user chose stays.
+            Some((_, name)) if name.label != name.category.token() => None,
+            Some((number, _)) => Some(format!("{}_{number}", category.token())),
+            None => Some(category.token().to_owned()),
+        };
+        let choice = |category: mdoc_pii::Category| CategoryChoice {
+            category: category.into(),
+            current: category == one.category,
+            alias: alias(category).filter(|_| category != one.category),
+        };
+        Ok(mdoc_pii::Category::ALL.into_iter().map(choice).collect())
     }
 
     /// The title, Project and phase; `None` before a document is read.
     pub fn info(&self) -> Option<SessionInfo> {
-        let guard = self.lock_document();
-        let document = guard.as_ref()?;
-        let proposed = document.proposed();
+        let mut guard = self.lock_document();
+        let document = guard.as_mut()?;
+        let proposed = document.open.asks().len() as u64;
+        let scanned = document.open.is_looked_through();
         Some(SessionInfo {
             title: document.title.clone(),
-            vault_id: (document.vault.as_ref()).and_then(|place| place.id.clone()),
+            vault_id: document.open.id().map(str::to_owned),
             project_id: document.project().map(str::to_owned),
-            scanned: document.scanned,
-            phase: DocumentPhase::of(document.scanned, proposed),
+            scanned,
+            phase: DocumentPhase::of(scanned, proposed),
             proposed,
             origin: document.origin,
         })
     }
 }
 
-/// Its text is unchecked, so only the bindings have it: `Vault::text_for_ai`
-/// is what leaves.
-#[cfg(any(test, feature = "bindings"))]
-impl DocumentSession {
-    /// Copy for AI and Share: refused while proposals are pending, and
-    /// until the document is saved into `vault`, which names the file
-    /// (`Vault::share_file_name`). The apps then send `Vault::text_for_ai`,
-    /// not `HandOff::text`.
-    pub fn hand_off(
-        &self,
-        vault: std::sync::Arc<crate::vault::Vault>,
-    ) -> Result<HandOff, ReviewError> {
-        let (text, id) = {
-            let guard = self.lock_document();
-            let document = guard.as_ref().ok_or_else(no_document)?;
-            let count = document.proposed();
-            #[cfg(test)]
-            let count = if crate::exits::taken_out(crate::exits::Gate::HandOff) {
-                0
-            } else {
-                count
-            };
-            if count > 0 {
-                return Err(ReviewError::PendingProposals { count });
-            }
-            let id = (document.vault.as_ref()).and_then(|place| place.id.clone());
-            (document.review.copy_for_ai(), id)
-        };
-        let id = id.ok_or_else(|| ReviewError::Refused {
-            message: "Save the document into the Vault first.".into(),
-        })?;
-        Ok(HandOff {
-            text,
-            file_name: vault.share_file_name(id)?,
-        })
-    }
-}
-
 impl Document {
-    /// Pending proposals, as the snapshot counts them.
-    fn proposed(&self) -> u64 {
-        self.review.counts().proposed
-    }
-
-    /// Whether a rename of the mention at `range` to `alias` is refused, as
-    /// the names stand.
-    fn rename_refused(
-        &self,
-        range: &std::ops::Range<usize>,
-        scope: Scope,
-        alias: &str,
-    ) -> Result<(), ReviewError> {
-        let own = (self.review.at(range)).and_then(|at| self.review.entity(&at));
-        if let Some(identity) =
-            (self.review.identity_with_alias(alias)).filter(|other| Some(*other) != own)
-        {
-            // Same as is no way to a name only a question is left of.
-            if only_asked(&self.review.review, &self.review.text).contains(&identity) {
-                return Err(CoreError::review(ONLY_ASKED).into());
-            }
-            let alias = alias.to_owned();
-            let identity = self.review.name_ids().id(identity);
-            return Err(ReviewError::AliasTaken { alias, identity });
-        }
-        if let Some(by) = self.review.alias_held_by(alias, own) {
-            let alias = alias.to_owned();
-            return Err(ReviewError::AliasHeld { alias, by });
-        }
-        match own.and_then(|id| self.review.rename_refusal(range, scope, id, alias)) {
-            Some(why) => Err(CoreError::review(why).into()),
-            None => Ok(()),
-        }
-    }
-
     /// The mention with id `id` now.
-    fn mention(&mut self, id: u64) -> Result<std::ops::Range<usize>, ReviewError> {
-        self.review.mention_range(id).ok_or(ReviewError::NotFound)
+    pub(super) fn mention(&mut self, id: u64) -> Result<Mention, ReviewError> {
+        self.open.asks();
+        let mentions = self.open.mentions().into_iter();
+        (mentions.into_iter())
+            .find(|one| mention_id(one.at) == id)
+            .ok_or(ReviewError::NotFound)
     }
 
-    fn identity(&self, id: &str) -> Result<u64, ReviewError> {
-        (self.review.identity_named(id)).ok_or(ReviewError::NotFound)
-    }
-
-    fn apply(&mut self, action: ReviewAction) -> Result<(), ReviewError> {
+    /// The words that `action` gives an alias.
+    fn words_of(&mut self, action: &ReviewAction) -> Option<String> {
         use ReviewAction as A;
-        // As the names are stored now: another handle may have forgotten,
-        // merged or renamed one since this document last read them. Its text
-        // follows later: the action's places are in the text as shown.
-        let changed = self.review.read_names()?;
-        // Refused before anything waiting is named: it changes no name.
-        if let A::Rename {
-            mention,
-            scope,
-            alias,
-        } = &action
-        {
-            let range = self.mention(*mention)?;
-            self.rename_refused(&range, *scope, alias.trim())?;
-        }
-        // What is still to decide is as the table has it before an action on
-        // it; Undo and Redo reach a state already there. Followed only when
-        // another handle changed it: an action refused changes nothing.
-        if changed && !matches!(action, A::Undo | A::Redo) {
-            self.review.follow_table();
-        }
-        let review = &mut self.review.review;
         match action {
-            A::Undo | A::Redo => Ok(false),
-            A::FixWords { .. } => review.bring_up_to_fix(),
-            _ => review.bring_up(),
+            A::FixWords { words, .. } => Some(self.open.text().get(span(*words))?.to_owned()),
+            A::NewAlias { mention }
+            | A::Rename { mention, .. }
+            | A::SetCategory { mention, .. }
+            | A::SameAs { mention, .. } => self.mention(*mention).ok()?.words,
+            _ => None,
         }
-        .map_err(CoreError::review)?;
+    }
+
+    /// One thing the user does: `action`, and the step that Undo has of it.
+    pub(super) fn act<T>(
+        &mut self,
+        store: &Store,
+        action: impl FnOnce(&mut OpenDocument, Option<&Store>) -> Result<Done<T>, Undone>,
+        step: impl FnOnce(&T, &OpenDocument) -> Step,
+    ) -> Result<T, ReviewError> {
+        let before = self.open.text().to_owned();
+        let done = action(&mut self.open, Some(store));
+        let done = self.did(done)?;
+        if done.step {
+            let step = step(&done.answer, &self.open);
+            self.stepped(before, step);
+        }
+        Ok(done.answer)
+    }
+
+    /// What an action did, or why it wasn't done; what the document took over
+    /// from others is in the snapshots from now on.
+    pub(super) fn did<T>(&mut self, did: Result<Done<T>, Undone>) -> Result<Done<T>, ReviewError> {
+        match did {
+            Ok(done) => {
+                self.refused = None;
+                if !done.step && !done.edits.is_empty() {
+                    self.landed();
+                }
+                Ok(done)
+            }
+            Err(undone) => {
+                self.took(&undone.followed);
+                Err(declined(undone.why))
+            }
+        }
+    }
+
+    fn apply(&mut self, store: &Store, action: ReviewAction) -> Result<(), ReviewError> {
+        use ReviewAction as A;
+        let choice = |mention: u64, scope: Scope| Choice {
+            at: spot_of(mention),
+            reach: match scope {
+                Scope::This => Reach::This,
+                Scope::All => Reach::All,
+            },
+        };
         match action {
             A::Replace { mention, scope } => {
-                let range = self.mention(mention)?;
-                self.review.replace(range, scope)?;
+                let one = self.mention(mention)?;
+                let step = by_words(StepKind::Replace, &one);
+                let choice = choice(mention, scope);
+                self.act(
+                    store,
+                    |open, vault| open.replace(vault, choice),
+                    |(), _| step,
+                )?;
+                self.open.asks();
+                let left = self.open.mentions().into_iter();
+                let mut left = left.filter(|left| left.at == one.at || left.who == one.who);
+                self.refused = left.find_map(|left| left_in_text(&left));
             }
             A::Keep { mention, scope } => {
-                let range = self.mention(mention)?;
-                self.review.keep(range, scope)?;
+                let step = by_words(StepKind::Keep, &self.mention(mention)?);
+                let choice = choice(mention, scope);
+                self.act(
+                    store,
+                    |open, vault| open.leave(vault, choice, false),
+                    |(), _| step,
+                )?;
             }
             A::NotAName { mention, scope } => {
-                let range = self.mention(mention)?;
-                self.review.not_a_name(range, scope)?;
+                let step = by_words(StepKind::NotAName, &self.mention(mention)?);
+                let choice = choice(mention, scope);
+                self.act(
+                    store,
+                    |open, vault| open.leave(vault, choice, true),
+                    |(), _| step,
+                )?;
             }
-            A::ReplaceAll => self.review.replace_all()?,
+            A::ReplaceAll => {
+                self.act(
+                    store,
+                    |open, vault| open.replace_all(vault, None),
+                    |count, _| Step::new(StepKind::ReplaceAll, count.to_string(), None),
+                )?;
+                self.open.asks();
+                self.refused = self.open.mentions().iter().find_map(left_in_text);
+            }
             A::Mark { range, category } => {
-                self.review
-                    .add_selection(span(range), category.map(Into::into))?;
+                let text = self.open.text();
+                let places = self.open.state().places.iter();
+                let aliases: Vec<_> = places.map(|place| place.range.clone()).collect();
+                let range = mdoc_pii::fix_words::words_target(text, span(range), &aliases)
+                    .map_err(|message| ReviewError::Refused { message })?;
+                let category = category.map_or_else(
+                    || mdoc_detect::guess_category(text, range.clone()),
+                    Into::into,
+                );
+                let step = Step::new(
+                    StepKind::Mark,
+                    &text[range.clone()],
+                    Some(self.open.real(&range)),
+                );
+                self.act(
+                    store,
+                    |open, vault| open.point(vault, range, category),
+                    |(), _| step,
+                )?;
             }
             A::FixWords { mention, words } => {
-                let range = self.mention(mention)?;
-                self.review.fix_words(range, span(words))?;
-            }
-            A::ReplaceSelection { range, category } => {
-                let selection = self
-                    .review
-                    .add_selection(span(range), Some(category.into()))?;
-                let covering = self
-                    .review
-                    .mention_ranges()
-                    .into_iter()
-                    .find(|r| r.start <= selection.start && selection.end <= r.end);
-                if let Some(mention) = covering {
-                    self.review.replace(mention, Scope::All)?;
-                }
+                let one = self.mention(mention)?;
+                let Some((words, real)) = self.fixed_words(&one, span(words))? else {
+                    return Ok(());
+                };
+                let step = Step::new(StepKind::FixWords, words, Some(real.clone()));
+                self.act(
+                    store,
+                    |open, vault| open.fix_words(vault, one.at, real),
+                    |(), _| step,
+                )?;
             }
             A::Rename {
                 mention,
                 scope,
-                alias,
+                label,
             } => {
-                let range = self.mention(mention)?;
-                let alias = alias.trim();
-                let own = self
-                    .review
-                    .at(&range)
-                    .and_then(|at| self.review.entity(&at));
-                if let Err(error) = self.review.rename(range, scope, alias) {
-                    // The refused write read the table as stored: a name
-                    // another handle gave the alias since holds it now
-                    // (Decision 27).
-                    return Err(match self.review.alias_held_by(alias, own) {
-                        Some(by) => ReviewError::AliasHeld {
-                            alias: alias.to_owned(),
-                            by,
-                        },
-                        None => error.into(),
-                    });
-                }
+                let one = self.mention(mention)?;
+                let choice = choice(mention, scope);
+                self.act(
+                    store,
+                    |open, vault| open.rename(vault, choice, label.trim()),
+                    |number, open| by_alias(StepKind::Rename, &one, *number, open),
+                )?;
             }
             A::SetCategory {
                 mention,
                 scope,
                 category,
             } => {
-                let range = self.mention(mention)?;
-                self.review.set_category(range, scope, category.into())?;
+                let one = self.mention(mention)?;
+                let choice = choice(mention, scope);
+                let category = mdoc_pii::Category::from(category);
+                let step = Step::new(StepKind::Category, category.label(), Some(place(&one)));
+                self.act(
+                    store,
+                    |open, vault| open.set_category(vault, choice, category),
+                    |(), _| step,
+                )?;
             }
             A::SameAs {
                 mention,
                 scope,
                 target,
             } => {
-                let range = self.mention(mention)?;
-                let target = self.identity(&target)?;
-                self.review.same_as(range, scope, target)?;
+                let one = self.mention(mention)?;
+                self.same_as(store, &one, choice(mention, scope), &target)?;
             }
             A::NewAlias { mention } => {
-                let range = self.mention(mention)?;
-                self.review.new_alias(range)?;
-            }
-            A::AnswerDoubt { mention, same } => {
-                let range = self.mention(mention)?;
-                self.review.answer_doubt(range, same)?;
+                let one = self.mention(mention)?;
+                let choice = choice(mention, Scope::This);
+                self.act(
+                    store,
+                    |open, vault| open.new_alias(vault, choice, None),
+                    |number, open| by_alias(StepKind::NewAlias, &one, *number, open),
+                )?;
             }
             A::SetOwner { identity, owner } => {
-                let identity = self.identity(&identity)?;
-                let owner = owner.map(|id| self.identity(&id)).transpose()?;
-                self.review.set_owner(identity, owner)?;
+                let contact = number(&identity)?;
+                let owner = owner.as_deref().map(number).transpose()?;
+                let done = self.open.set_belongs(Some(store), contact, owner);
+                self.did(done)?;
             }
             A::Link { from, into } => {
-                let (from, into) = (self.identity(&from)?, self.identity(&into)?);
-                self.review.link(from, into)?;
+                let one = self.first_of(&from)?;
+                let choice = Choice {
+                    at: one.at,
+                    reach: Reach::All,
+                };
+                self.same_as(store, &one, choice, &into)?;
             }
-            A::DismissHint { from, into } => self.review.dismiss_hint(&from, &into)?,
-            A::ProposeNames { names } => self.propose(names)?,
-            A::Undo => {
-                self.review.undo();
+            A::DismissHint { from, into } => {
+                let (from, into) = (number(&from)?, number(&into)?);
+                self.dismiss(store, from, into)?;
             }
-            A::Redo => {
-                self.review.redo();
-            }
+            A::ProposeNames { .. } => {}
+            A::Undo => self.travel(true)?,
+            A::Redo => self.travel(false)?,
         }
         Ok(())
     }
 
-    /// `ReviewAction::ProposeNames`: longest wording first, so "Maya
-    /// Bennett" wins over a shorter wording inside it.
-    fn propose(&mut self, mut names: Vec<ProposedName>) -> Result<(), CoreError> {
-        names.sort_by_key(|name| std::cmp::Reverse(name.wording.len()));
-        let mut taken: Vec<std::ops::Range<usize>> = Vec::new();
-        let mut detections = Vec::new();
-        for name in &names {
-            for range in mdoc_pii::view::occurrences(&self.review.text, &name.wording) {
-                if taken
-                    .iter()
-                    .any(|t| t.start < range.end && range.start < t.end)
-                {
-                    continue;
-                }
-                taken.push(range.clone());
-                detections.push(mdoc_pii::Detection {
-                    range,
-                    category: name.category.into(),
-                    score: 1.,
-                    recognizer: mdoc_pii::Recognizer::Model,
-                });
+    fn first_of(&mut self, identity: &str) -> Result<Mention, ReviewError> {
+        let who = who_of(identity).ok_or(ReviewError::NotFound)?;
+        self.open.asks();
+        let mut mentions = self.open.mentions().into_iter();
+        mentions
+            .find(|one| one.who == who)
+            .ok_or(ReviewError::NotFound)
+    }
+
+    fn same_as(
+        &mut self,
+        store: &Store,
+        one: &Mention,
+        choice: Choice,
+        target: &str,
+    ) -> Result<(), ReviewError> {
+        let there = self.first_of(target);
+        let subject = there.as_ref().ok().and_then(|there| there.words.clone());
+        let step = |open: &OpenDocument, number: Number| {
+            let subject = subject.or_else(|| open.names().alias(number));
+            let subject = subject.unwrap_or_default();
+            Step::new(StepKind::SameAs, subject, Some(place(one)))
+        };
+        match who_of(target) {
+            // It may stand in another document of the Project only.
+            Some(Who::Known(number)) => self.act(
+                store,
+                |open, vault| open.same_as_name(vault, choice, number),
+                |(), open| step(open, number),
+            ),
+            _ => {
+                let there = there?.at;
+                self.act(
+                    store,
+                    |open, vault| open.same_as(vault, choice, there),
+                    |number, open| step(open, *number),
+                )
+                .map(drop)
             }
         }
-        detections.sort_by_key(|d| d.range.start);
-        self.ingest(detections)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::vault::Vault;
-    use crate::{document_session::MentionState, test_support::Scratch};
-    use std::sync::Arc;
-
-    fn names(names: &[(&str, Category)]) -> ReviewAction {
-        ReviewAction::ProposeNames {
-            names: names
-                .iter()
-                .map(|(wording, category)| ProposedName {
-                    wording: (*wording).into(),
-                    category: *category,
-                })
-                .collect(),
-        }
+fn number(identity: &str) -> Result<Number, ReviewError> {
+    match who_of(identity) {
+        Some(Who::Known(number)) => Ok(number),
+        _ => Err(ReviewError::NotFound),
     }
+}
 
-    fn session(text: &str, proposed: &[&str]) -> (Arc<DocumentSession>, ReviewSnapshot) {
-        let session = DocumentSession::new();
-        session.import_text(text.into(), "Letter".into()).unwrap();
-        let people: Vec<_> = proposed.iter().map(|w| (*w, Category::Person)).collect();
-        let snapshot = session.review(names(&people)).unwrap();
-        (session, snapshot)
-    }
+fn place(one: &Mention) -> std::ops::Range<usize> {
+    one.at.start..one.at.end
+}
 
-    /// The id of the `nth` mention whose original is `wording`.
-    fn id(snapshot: &ReviewSnapshot, wording: &str, nth: usize) -> u64 {
-        snapshot
-            .mentions
-            .iter()
-            .filter(|m| m.original == wording)
-            .nth(nth)
-            .unwrap()
-            .id
-    }
+fn by_words(kind: StepKind, one: &Mention) -> Step {
+    let words = one.words.clone().unwrap_or_default();
+    Step::new(kind, words, Some(place(one)))
+}
 
-    fn ids(snapshot: &ReviewSnapshot) -> Vec<(u64, MentionState)> {
-        snapshot.mentions.iter().map(|m| (m.id, m.state)).collect()
-    }
+fn by_alias(kind: StepKind, one: &Mention, number: Number, open: &OpenDocument) -> Step {
+    let alias = open.names().alias(number).unwrap_or_default();
+    Step::new(kind, alias, Some(place(one)))
+}
 
-    /// A mention keeps its id through Replace, Keep, edits elsewhere, Undo
-    /// and Redo.
-    #[test]
-    fn mention_ids_survive_changes() {
-        let (session, start) = session(
-            "Ann Lee met Bob Hart. Ann Lee left.",
-            &["Ann Lee", "Bob Hart"],
-        );
-        let (ann, bob, again) = (
-            id(&start, "Ann Lee", 0),
-            id(&start, "Bob Hart", 0),
-            id(&start, "Ann Lee", 1),
-        );
-        let replaced = session
-            .review(ReviewAction::Replace {
-                mention: ann,
-                scope: Scope::This,
-            })
-            .unwrap();
-        assert_eq!(replaced.text, "PERSON_1 met Bob Hart. Ann Lee left.");
-        assert_eq!(
-            ids(&replaced),
-            [
-                (ann, MentionState::Replaced),
-                (bob, MentionState::Proposed),
-                (again, MentionState::Proposed)
-            ]
-        );
-        let kept = session
-            .review(ReviewAction::Keep {
-                mention: bob,
-                scope: Scope::All,
-            })
-            .unwrap();
-        assert_eq!(id(&kept, "Bob Hart", 0), bob);
-        let all = session.review(ReviewAction::ReplaceAll).unwrap();
-        assert_eq!(all.text, "PERSON_1 met Bob Hart. PERSON_1 left.");
-        assert_eq!(id(&all, "Ann Lee", 1), again);
-        let undone = session.review(ReviewAction::Undo).unwrap();
-        assert_eq!(ids(&undone), ids(&kept));
-        let undone = session.review(ReviewAction::Undo).unwrap();
-        assert_eq!(ids(&undone), ids(&replaced));
-        session.review(ReviewAction::Redo).unwrap();
-        assert_eq!(ids(&session.review(ReviewAction::Redo).unwrap()), ids(&all));
-        assert!(matches!(
-            session.review(ReviewAction::Keep {
-                mention: 999,
-                scope: Scope::This
-            }),
-            Err(ReviewError::NotFound)
-        ));
-    }
-
-    /// Sample names: longest first, NFC and NFD spellings alike.
-    #[test]
-    fn proposed_names_are_found_in_either_normal_form() {
-        let text = "Zoe\u{308} Lane met Maya Bennett.";
-        let (_, snapshot) = session(text, &["Zo\u{eb} Lane", "Bennett", "Maya Bennett"]);
-        let originals: Vec<_> = snapshot
-            .mentions
-            .iter()
-            .map(|m| m.original.as_str())
-            .collect();
-        assert_eq!(originals, ["Zoe\u{308} Lane", "Maya Bennett"]);
-        assert_eq!(
-            occurrences(text.into(), "Zo\u{eb}".into()),
-            [TextRange { start: 0, end: 5 }]
-        );
-    }
-
-    #[test]
-    fn rename_to_a_taken_alias_names_its_identity() {
-        let (session, start) = session("Ann Lee met Bob Hart.", &["Ann Lee", "Bob Hart"]);
-        let bob = start
-            .identities
-            .iter()
-            .find(|i| i.alias == "PERSON_2")
-            .unwrap()
-            .id
-            .clone();
-        let rename = |alias: &str| ReviewAction::Rename {
-            mention: id(&start, "Ann Lee", 0),
-            scope: Scope::All,
-            alias: alias.into(),
-        };
-        match session.review(rename(" PERSON_2 ")) {
-            Err(ReviewError::AliasTaken { alias, identity }) => {
-                assert_eq!((alias.as_str(), identity), ("PERSON_2", bob));
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(matches!(
-            session.review(rename("not an alias")),
-            Err(ReviewError::Refused { .. })
-        ));
-        let renamed = session.review(rename("CLIENT")).unwrap();
-        assert!(renamed.identities.iter().any(|i| i.alias == "CLIENT"));
-        // Its own alias again is no refusal.
-        session.review(rename("CLIENT")).unwrap();
-        // One another name held before is refused and names it (Decision
-        // 27); its own earlier alias is not.
-        session.review(rename("WITNESS")).unwrap();
-        let rename_bob = |alias: &str| ReviewAction::Rename {
-            mention: id(&start, "Bob Hart", 0),
-            scope: Scope::All,
-            alias: alias.into(),
-        };
-        match session.review(rename_bob("CLIENT")) {
-            Err(ReviewError::AliasHeld { alias, by }) => {
-                assert_eq!(alias, "CLIENT");
-                assert!(!by.is_empty(), "the name that held it");
-            }
-            other => panic!("{other:?}"),
-        }
-        session.review(rename("CLIENT")).unwrap();
-    }
-
-    /// #2028, #2030: a step that changes the text and lifts a Keep or a Not
-    /// a name puts it back over its own words on Undo.
-    #[test]
-    fn undo_puts_a_lifted_mark_back_where_it_was() {
-        let keep = |mention| ReviewAction::Keep {
-            mention,
-            scope: Scope::This,
-        };
-        let text = "Anna Petrova met Ray. Petrova sat.";
-        let (session, start) = session(text, &["Anna Petrova", "Petrova"]);
-        session.review(keep(id(&start, "Petrova", 0))).unwrap();
-        let before = session.review(ReviewAction::ReplaceAll).unwrap();
-        assert_eq!(before.text, "PERSON_1 met Ray. Petrova sat.");
-        let not = ReviewAction::NotAName {
-            mention: id(&before, "Petrova", 0),
-            scope: Scope::All,
-        };
-        assert_ne!(session.review(not).unwrap().text, before.text);
-        let undone = session.review(ReviewAction::Undo).unwrap();
-        assert_eq!(undone.text, before.text);
-        let marks = |s: &ReviewSnapshot| -> Vec<_> {
-            s.mentions.iter().map(|m| (m.range, m.state)).collect()
-        };
-        assert_eq!(marks(&undone), marks(&before));
-    }
-
-    /// Fix the words on a replaced name: the draft shows its original as a
-    /// proposal, the handles' reach stops at the line's end, and the action
-    /// keeps it replaced under its alias, as one step the toast names.
-    #[test]
-    fn fix_the_words_runs_from_the_draft() {
-        let text = "Mr Ann Lee signed.\nMr Ann Lee paid.";
-        let (session, start) = session(text, &["Mr Ann Lee"]);
-        let replaced = session.review(ReviewAction::ReplaceAll).unwrap();
-        assert_eq!(replaced.text, "PERSON_1 signed.\nPERSON_1 paid.");
-        let mention = id(&replaced, "Mr Ann Lee", 0);
-        assert_eq!(mention, id(&start, "Mr Ann Lee", 0));
-        let draft = session.fix_words_draft(mention).unwrap();
-        assert_eq!(draft.snapshot.text, "Mr Ann Lee signed.\nPERSON_1 paid.");
-        assert_ne!(draft.snapshot.text_revision, replaced.text_revision);
-        let shown = &draft.snapshot.mentions;
-        assert_eq!(
-            (shown[0].range, shown[0].state),
-            (draft.wording, MentionState::Proposed)
-        );
-        assert_eq!(shown[1].range, TextRange { start: 19, end: 27 });
-        assert_eq!(draft.bounds, TextRange { start: 0, end: 18 });
-        // Hide «…» names the words the handles hold, trimmed.
-        let words = TextRange { start: 2, end: 17 };
-        let target = session.fix_words_target(mention, words).unwrap();
-        assert_eq!(target.wording, "Ann Lee signed");
-        let words = TextRange { start: 3, end: 10 };
-        let fixed = session
-            .review(ReviewAction::FixWords { mention, words })
-            .unwrap();
-        assert_eq!(fixed.text, "Mr PERSON_1 signed.\nMr PERSON_1 paid.");
-        let step = fixed.undo_step.unwrap();
-        assert_eq!(step.label, "Fix the words · Ann Lee");
-        assert_eq!(step.range, Some(TextRange { start: 3, end: 11 }));
-        assert_eq!(fixed.identities.len(), 1);
-        // The narrowing corrected the name's old wording (#1717):
-        // restore puts back the new words, and the row lists them alone.
-        assert_eq!(fixed.identities[0].originals, ["Ann Lee"]);
-        let restore = |reply: &str| session.table_reads(reply.into()).unwrap().text;
-        assert_eq!(restore("Mr PERSON_1 paid."), "Mr Ann Lee paid.");
-        // Undo brings the old wording back.
-        let undone = session.review(ReviewAction::Undo).unwrap();
-        assert_eq!(undone.text, replaced.text);
-        assert_eq!(undone.identities[0].originals, ["Mr Ann Lee"]);
-        assert_eq!(restore("PERSON_1 paid."), "Mr Ann Lee paid.");
-        let redone = session.review(ReviewAction::Redo).unwrap();
-        assert_eq!(redone.identities[0].originals, ["Ann Lee"]);
-        assert_eq!(restore("Mr PERSON_1 paid."), "Mr Ann Lee paid.");
-    }
-
-    /// Scanned is kept with the document: a scan that found nothing reopens
-    /// as scanned, and a document never scanned as unscanned whatever its
-    /// mentions; a rename keeps it.
-    #[test]
-    fn scanned_is_kept_with_the_document() {
-        let scratch = Scratch::new();
-        let vault = Vault::open(scratch.path().display().to_string(), vec![3; 32]).unwrap();
-        let reopened = |id: &str| {
-            DocumentSession::new()
-                .open_from_vault(vault.clone(), id.into())
-                .unwrap()
-        };
-        let empty = DocumentSession::new();
-        empty
-            .import_text("Nothing here.".into(), "Empty".into())
-            .unwrap();
-        empty
-            .review(names(&[("Ann Lee", Category::Person)]))
-            .unwrap();
-        let empty = empty.save_into_vault(vault.clone()).unwrap().id;
-        let again = reopened(&empty);
-        assert!(again.scanned);
-        assert_eq!(again.phase, DocumentPhase::Ready);
-        let marked = DocumentSession::new();
-        let text = marked
-            .import_text("Ann Lee wrote.".into(), "Marked".into())
-            .unwrap();
-        let range = TextRange { start: 0, end: 7 };
-        assert_eq!(&text.text[..7], "Ann Lee");
-        marked
-            .review(ReviewAction::ReplaceSelection {
-                range,
-                category: Category::Person,
-            })
-            .unwrap();
-        let marked = marked.save_into_vault(vault.clone()).unwrap().id;
-        let again = reopened(&marked);
-        assert!(!again.scanned && !again.mentions.is_empty());
-        vault
-            .rename_document(empty.clone(), "Renamed".into())
-            .unwrap();
-        assert!(reopened(&empty).scanned);
+/// Why `one`, which is still asked about, can't be replaced.
+fn left_in_text(one: &Mention) -> Option<ChangeInText> {
+    match &one.is {
+        Is::Asked(proposal) => proposal.blocked.map(|cause| ChangeInText {
+            wording: proposal.words.clone(),
+            cause,
+        }),
+        _ => None,
     }
 }

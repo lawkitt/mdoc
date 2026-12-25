@@ -33,16 +33,16 @@ enum CandidateMenu {
     }
 
     /// The header's words: the name, an arrow and the alias, monospaced on
-    /// its category's tint as a replaced name is in the document.
-    /// A name in doubt has no alias yet: the header asks whose it is.
+    /// its category's tint as a replaced name is in the document. A kept
+    /// name has no alias.
     static func header(for candidate: Candidate) -> NSAttributedString {
         let body = UIFont.preferredFont(forTextStyle: .subheadline)
-        if let doubt = candidate.doubt {
-            return NSAttributedString(string: doubt.question, attributes: [.font: body, .foregroundColor: UIColor.label])
+        guard !candidate.alias.isEmpty else {
+            return NSAttributedString(string: candidate.original, attributes: [.font: body, .foregroundColor: UIColor.label])
         }
         let alias = UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .medium)
         let text = NSMutableAttributedString(
-            string: "\(candidate.shownName) → ", attributes: [.font: body, .foregroundColor: UIColor.label])
+            string: "\(candidate.original) → ", attributes: [.font: body, .foregroundColor: UIColor.label])
         text.append(NSAttributedString(string: candidate.alias, attributes: [
             .font: alias, .foregroundColor: UIColor.label, .backgroundColor: candidate.category.aliasFill,
         ]))
@@ -65,8 +65,7 @@ enum CandidateMenu {
                         model.setCategory(category, fromMenuOn: id)
                     }
                 })
-        case .replace, .keep, .replaceThisOne, .keepInstead, .replaceInstead, .next, .fixWords, .notAName, .samePerson,
-             .differentPerson:
+        case .replace, .keep, .replaceThisOne, .keepInstead, .replaceInstead, .next, .fixWords, .notAName:
             let (title, image) = label(of: action)
             return item(title, image) { model.perform(action, fromMenuOn: id) }
         }
@@ -114,8 +113,6 @@ enum CandidateMenu {
         case .changeCategory: (String(localized: "Change category"), "tag")
         case .fixWords: (String(localized: "Adjust Words"), "character.cursor.ibeam")
         case .notAName: (String(localized: "Not a name"), "tag.slash")
-        case .samePerson: (String(localized: "Same person"), "person")
-        case .differentPerson: (String(localized: "Different person"), "person.2")
         }
     }
 
@@ -153,7 +150,7 @@ private final class MenuHeader: UIView {
         let fitted = label.sizeThatFits(CGSize(width: Self.maxWidth - 2 * Space.s, height: .greatestFiniteMagnitude))
         frame.size = CGSize(width: ceil(fitted.width) + 2 * Space.s, height: ceil(fitted.height) + 2 * Space.xs)
         isAccessibilityElement = true
-        accessibilityLabel = candidate.doubt?.question ?? "\(candidate.shownName) → \(candidate.alias)"
+        accessibilityLabel = candidate.alias.isEmpty ? candidate.original : "\(candidate.original) → \(candidate.alias)"
     }
 
     @available(*, unavailable)

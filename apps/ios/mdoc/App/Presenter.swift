@@ -147,7 +147,6 @@ private struct Dialogs: ViewModifier {
                 Text("Your edits to it will be lost.")
             }
             .modifier(RefusalDialog(app: app))
-            .modifier(MoveForgottenDialog(app: app))
             .alert(
                 "Something went wrong",
                 isPresented: navigator.isPresenting { if case .error = $0 { true } else { false } },
@@ -183,30 +182,6 @@ private struct RefusalDialog: ViewModifier {
             Button(refused.refusal.dismissTitle, role: .cancel) { navigator.dismiss() }
         } message: { refused in
             Text(refused.refusal.detail)
-        }
-    }
-}
-
-/// A move to a Project that forgot names the document restores.
-private struct MoveForgottenDialog: ViewModifier {
-    let app: AppModel
-
-    private var navigator: Navigator { app.navigator }
-
-    private var question: MoveQuestion? {
-        if case .moveForgotten(let question) = navigator.presentation { question } else { nil }
-    }
-
-    func body(content: Content) -> some View {
-        content.alert(
-            Text(question?.title ?? ""),
-            isPresented: navigator.isPresenting { if case .moveForgotten = $0 { true } else { false } },
-            presenting: question
-        ) { question in
-            Button("Cancel", role: .cancel) {}
-            Button("Move") { app.agree(to: question) }
-        } message: { question in
-            Text(question.detail)
         }
     }
 }
@@ -261,6 +236,8 @@ private struct ProjectQuestion {
     let round: Int
 
     var count: Int { asked.documents.count }
+    /// Those that open: they can move to Unfiled.
+    var movable: Int { count - asked.unreadable.count }
 
     /// What comes before the question's words when it asks again.
     var lead: String {
@@ -268,6 +245,24 @@ private struct ProjectQuestion {
         return String(
             localized: "The Project's documents or AI replies changed before it was deleted, so nothing was deleted. Choose again for them as they are now.")
             + "\n\n"
+    }
+
+    var documents: String {
+        switch movable {
+        case 0: ""
+        case 1: String(localized: "Its document can move to Unfiled, or be deleted with it.")
+        default: String(localized: "Its \(movable) documents can move to Unfiled, or be deleted with it.")
+        }
+    }
+
+    /// " “Lease” can't be opened, so it can't move…": what goes with the
+    /// Project whatever is chosen.
+    var unreadable: String {
+        guard !asked.unreadable.isEmpty else { return "" }
+        let titles = asked.unreadable.map { "“\($0)”" }.formatted(.list(type: .and))
+        return " " + (asked.unreadable.count == 1
+            ? String(localized: "\(titles) can't be opened, so it can't move: it will be permanently deleted with the Project.")
+            : String(localized: "\(titles) can't be opened, so they can't move: they will be permanently deleted with the Project."))
     }
 
     /// " 2 saved AI replies will be permanently deleted…", as desktop says.
@@ -306,14 +301,13 @@ private struct DeleteQuestion: ViewModifier {
                 isPresented: question.map { $0.count > 0 } == true ? isPresented : .constant(false),
                 presenting: question
             ) { question in
-                Button("Move its documents to Unfiled") { answer(question, .moveToUnfiled) }
+                if question.movable > 0 {
+                    Button("Move its documents to Unfiled") { answer(question, .moveToUnfiled) }
+                }
                 Button("Delete them", role: .destructive) { answer(question, .deleteDocuments) }
                 Button("Cancel", role: .cancel) {}
             } message: { question in
-                Text(verbatim: question.lead + (question.count == 1
-                    ? String(localized: "Its document can move to Unfiled, or be deleted with it.")
-                    : String(localized: "Its \(question.count) documents can move to Unfiled, or be deleted with it."))
-                    + question.replies)
+                Text(verbatim: question.lead + question.documents + question.unreadable + question.replies)
             }
             // An empty Project asks plainly, as desktop does.
             .alert(

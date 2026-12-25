@@ -1,37 +1,5 @@
 import Foundation
-
-/// Whether a saved document may leave for an AI now, as the Vault checks it
-/// against its Project's names (#1091 Decision 19), in the app's terms.
-enum SavedReadiness: Equatable, Sendable {
-    case ready
-    /// Never saved while Ready: not scanned, proposals left, or an edit's
-    /// names not looked for yet.
-    case notReviewed
-    /// Its text is not the text it saved while Ready.
-    case changedSinceReview
-    /// Its text still holds this many names its Project knows, written out.
-    case namesNotReplaced(Int)
-    /// Its review shows nothing to act on, and `wording`, a name its
-    /// Project knows, leaves with only `alias` replaced inside it (#1961).
-    case partlyHidden(wording: String, alias: String)
-    /// `alias` spells a name mdoc knows.
-    case aliasIsAName(alias: String)
-    /// `wording`, a known name, stands where no alias can (#2024).
-    case changeInText(wording: String, cause: InTextReason)
-    /// Marked "exclude from AI" (on a computer): mdoc's own exits refuse it.
-    case excludedFromAI
-}
-
-/// Why no alias can take a known name's place in the text (#2024).
-enum InTextReason: Equatable, Sendable {
-    /// Formatting, or a link, starts or ends inside it.
-    case formatting, link
-    /// It is a word in a footnote label.
-    case footnoteLabel
-    /// A letter or digit comes right after it.
-    case runsOn
-    case other
-}
+import MdocFFI
 
 /// Why Copy for AI and Share refuse, in plain words, with the one step that
 /// resolves it (#1209 decisions 13 and 14). Nothing of the core's own
@@ -43,27 +11,26 @@ enum HandOffRefusal: Equatable, Sendable {
     case notScanned
     /// The text is not read yet: recognition or the import comes first.
     case notRead
-    /// The Vault has not seen this text Ready: names in an edit are still
-    /// to look for.
+    /// Names in an edit are still to look for.
     case notChecked
-    /// The text changed after its review: Find names again.
-    case changedSinceReview
     /// Below the floor, on a tap only: nobody said this text's names were
     /// checked, which a phone that finds no names asks before the text
     /// leaves, and again after any change to it (item 48).
     case namesNotChecked
-    /// Names the Project knows are written out in the text: Review.
-    case namesWrittenOut(Int)
-    /// `wording`, a known name, hidden only in part by `alias`, and the
-    /// review shows nothing: Fix the words of `alias` (#1961).
-    case partlyHidden(wording: String, alias: String)
+    /// `wording` was kept, which a document in a Project may not: Review.
+    case kept(wording: String)
     /// `alias` spells a name mdoc knows: rename it (#2016).
     case aliasIsAName(alias: String)
     /// `wording`, a known name, stands where no alias can take its place:
     /// change the text, as `cause` says (#2024).
-    case changeInText(wording: String, cause: InTextReason)
+    case changeInText(wording: String, cause: InTextCause)
     /// Excluded from AI, which only a computer changes.
     case excludedFromAI
+    /// A document of its Project can't be read, so nobody knows the names in
+    /// it: its title, where that is known.
+    case unreadable(title: String?)
+    /// One of its own names can't be read.
+    case nameLost
     /// Anything else: the text could not be prepared.
     case failed
 
@@ -98,18 +65,18 @@ enum HandOffRefusal: Equatable, Sendable {
         }
     }
 
-    /// The refusal of a saved document the session has no objection to,
-    /// from what the Vault says of it; nil when it is Ready.
-    init?(_ readiness: SavedReadiness) {
-        switch readiness {
-        case .ready: return nil
-        case .notReviewed: self = .notChecked
-        case .changedSinceReview: self = .changedSinceReview
-        case .namesNotReplaced(let count): self = .namesWrittenOut(count)
-        case .partlyHidden(let wording, let alias): self = .partlyHidden(wording: wording, alias: alias)
-        case .aliasIsAName(let alias): self = .aliasIsAName(alias: alias)
-        case .changeInText(let wording, let cause): self = .changeInText(wording: wording, cause: cause)
-        case .excludedFromAI: self = .excludedFromAI
+    /// The core's refusal; `scanned`: names were looked for once, and only an
+    /// edit is left. `title` gives the title of a document by its id.
+    init(_ why: NotReady, scanned: Bool, title: (String) -> String?) {
+        self = switch why {
+        case .notScanned: scanned ? .notChecked : .notScanned
+        case .undecided(let names, let proposals): .namesToDecide(names: Int(names), proposals: Int(proposals))
+        case .changeInText(let wording, let cause): .changeInText(wording: wording, cause: cause)
+        case .kept(let wording): .kept(wording: wording)
+        case .aliasIsAName(let alias): .aliasIsAName(alias: alias)
+        case .nameLost: .nameLost
+        case .excludedFromAi: .excludedFromAI
+        case .unreadable(let id): .unreadable(title: title(id))
         }
     }
 
@@ -126,16 +93,13 @@ enum HandOffRefusal: Equatable, Sendable {
         case .notScanned: String(localized: "Names not looked for yet")
         case .notRead: String(localized: "The document isn't ready yet")
         case .notChecked: String(localized: "The new text isn't checked yet")
-        case .changedSinceReview: String(localized: "Changed since its review")
         case .namesNotChecked: String(localized: "Check the names yourself")
-        case .namesWrittenOut(let count):
-            count == 1
-                ? String(localized: "1 known name is written out")
-                : String(localized: "\(count) known names are written out")
-        case .partlyHidden: String(localized: "A known name is only partly hidden")
+        case .kept: String(localized: "A kept name is written out")
         case .aliasIsAName: String(localized: "An alias is also a known name")
         case .changeInText: String(localized: "A known name needs a change in the text")
         case .excludedFromAI: String(localized: "Excluded from AI")
+        case .unreadable: String(localized: "A document of its Project can't be read")
+        case .nameLost: String(localized: "A name can't be read")
         case .failed: String(localized: "The text couldn't be prepared")
         }
     }
@@ -151,14 +115,10 @@ enum HandOffRefusal: Equatable, Sendable {
             String(localized: "Its text is read first.")
         case .notChecked:
             String(localized: "Names in the edited text are looked for first.")
-        case .changedSinceReview:
-            String(localized: "The text changed after its review, so names are looked for again first.")
         case .namesNotChecked:
             String(localized: "This phone can't find names. Read the text and mark any name still in it before it goes to an AI.")
-        case .namesWrittenOut:
-            String(localized: "A name this document's Project knows is still written out. Replace it first.")
-        case .partlyHidden(let wording, let alias):
-            String(localized: "“\(wording)” is only partly hidden. Fix the words of \(alias) to cover all of it.")
+        case .kept(let wording):
+            String(localized: "“\(wording)” was kept. A document in a Project leaves only with its names replaced.")
         case .aliasIsAName(let alias):
             String(localized: "The alias “\(alias)” is also a name mdoc knows. Choose another alias for it.")
         case .changeInText(let wording, .formatting):
@@ -173,6 +133,12 @@ enum HandOffRefusal: Equatable, Sendable {
             String(localized: "“\(wording)” is a name mdoc knows. Mark it by hand, or change it in the text.")
         case .excludedFromAI:
             String(localized: "This document is set to stay out of AI apps. Only mdoc on a computer changes that.")
+        case .unreadable(let title?):
+            String(localized: "mdoc can't open “\(title)”, so nobody knows which names are in it. Nothing leaves this Project until that document opens again.")
+        case .unreadable(nil):
+            String(localized: "mdoc can't open a document of this Project, so nobody knows which names are in it. Nothing leaves this Project until that document opens again.")
+        case .nameLost:
+            String(localized: "One of this document's names can't be read, so its text can't be checked.")
         case .failed:
             String(localized: "Try again.")
         }
@@ -185,10 +151,10 @@ enum HandOffRefusal: Equatable, Sendable {
     func step(findsNames: Bool) -> Step? {
         switch self {
         case .namesToDecide(_, let proposals): proposals > 0 ? .replaceAndCopy(proposals) : .review
-        case .notScanned, .notChecked, .changedSinceReview: findsNames ? .findNames : nil
-        case .namesWrittenOut: .review
+        case .notScanned, .notChecked: findsNames ? .findNames : nil
+        case .kept: .review
         case .namesNotChecked: .namesChecked
-        case .notRead, .excludedFromAI, .failed, .partlyHidden, .aliasIsAName, .changeInText: nil
+        case .notRead, .excludedFromAI, .failed, .aliasIsAName, .changeInText, .unreadable, .nameLost: nil
         }
     }
 

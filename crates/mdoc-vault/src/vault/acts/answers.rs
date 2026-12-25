@@ -31,6 +31,28 @@ impl Vault {
         markdown: &str,
     ) -> Result<(Reply, Known), VaultError> {
         let lock = self.write_lock()?;
+        let (owner, answer, known) = self.answer_locked(from, markdown)?;
+        let mut reply = new_reply(owner, title, source_app, answer)?;
+        self.write_reply(&lock, &mut reply)?;
+        Ok((reply, known))
+    }
+
+    /// An answer as [`Self::receive_reply`] would save it, not saved.
+    pub fn read_answer(
+        &self,
+        from: &SharedFrom,
+        markdown: &str,
+    ) -> Result<(rules::Reply, Known), VaultError> {
+        let _lock = self.held_lock()?;
+        let (_, answer, known) = self.answer_locked(from, markdown)?;
+        Ok((answer, known))
+    }
+
+    fn answer_locked(
+        &self,
+        from: &SharedFrom,
+        markdown: &str,
+    ) -> Result<(ReplyOwner, rules::Reply, Known), VaultError> {
         let (owner, answers) = match from {
             SharedFrom::Project(id) => (ReplyOwner::Project(id.clone()), None),
             SharedFrom::Document(id) => {
@@ -45,9 +67,38 @@ impl Vault {
         let mut known = self.known_locked(&self.reads(&owner)?)?;
         known.has_copies()?;
         let answer = known.project().receive(markdown, answers);
-        let mut reply = new_reply(owner, title, source_app, answer)?;
-        self.write_reply(&lock, &mut reply)?;
-        Ok((reply, known))
+        Ok((owner, answer, known))
+    }
+
+    /// The Projects and Unfiled Documents that can say the most of the names in
+    /// `markdown`: more than one is for the user to choose from. None where no
+    /// text that left can say any.
+    pub fn answered(&self, markdown: &str) -> Result<Vec<SharedFrom>, VaultError> {
+        let _lock = self.held_lock()?;
+        self.rescan()?;
+        let projects = self.projects().into_iter();
+        let unfiled = self.documents_in(None).into_iter();
+        let places = (projects.map(|project| SharedFrom::Project(project.id)))
+            .chain(unfiled.map(|document| SharedFrom::Document(document.id)));
+        let (mut most, mut best) = (1, Vec::new());
+        for place in places {
+            let (answer, mut known) = match self.answer_locked(&place, markdown) {
+                Ok((_, answer, known)) => (answer, known),
+                Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
+                Err(_) => continue,
+            };
+            let names = known.project();
+            let said: BTreeSet<Number> = (names.voices(&answer).iter())
+                .map(|voice| names.names.root(voice.number))
+                .collect();
+            if said.len() > most {
+                (most, best) = (said.len(), Vec::new());
+            }
+            if said.len() == most {
+                best.push(place);
+            }
+        }
+        Ok(best)
     }
 
     /// Whose names a reply of `owner` reads now.

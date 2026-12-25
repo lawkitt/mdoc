@@ -2,12 +2,12 @@
 //! its mentions with their source byte ranges, identities by category, merge
 //! hints and the undo history's ends. Swift and Kotlin keep only view state
 //! beside it.
-use super::review::{Focus, ReviewText, Step, StepKind};
+use super::{Document, StepKind, line::Step};
 use crate::{
-    review::{asked_name, only_asked_of},
+    open::{self, Is, Spot, Who},
     text::TextRange,
 };
-use std::collections::HashMap;
+use mdoc_pii::{restore::InTextCause, rules::Proposal};
 
 /// `mdoc_pii::Category`, as the platforms see it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,50 +75,32 @@ pub enum MentionState {
     Kept,
 }
 
-/// A mention that may be a known person or someone else ("Bennett" in
-/// "Daniel Bennett" beside Maya Bennett): the question the user answers
-/// (`ReviewAction::AnswerDoubt`). Until then no action on all of the known
-/// person's mentions decides it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Doubt {
-    /// The other full name it stands in: "Daniel Bennett".
-    pub name: String,
-    /// The known person's name: "Maya Bennett".
-    pub known: String,
-    /// Whether Same person gives the whole name the known one's alias. With
-    /// no one left to join, it gets an alias of its own, as Different
-    /// person does.
-    pub joins: bool,
-}
-
 /// One mention in the text, in source order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mention {
     /// Byte range in `ReviewSnapshot::text`; transitions name mentions by it.
     pub range: TextRange,
     pub state: MentionState,
-    /// The original wording; for a replaced mention, what the alias stands for.
+    /// The original wording; for a replaced mention, what the alias stands
+    /// for, or the alias itself once its name was forgotten.
     pub original: String,
-    /// The alias it has or would get; none for a kept mention without an identity.
+    /// The alias it has or gets; only its label for somebody new, and none for
+    /// a kept mention.
     pub alias: Option<String>,
     pub category: Category,
-    /// Its identity's `IdentityRow::id`.
-    pub identity: Option<String>,
-    /// Stays the same while the mention does, across Replace, Keep, edits
-    /// elsewhere, Undo and Redo; transitions by id take it.
+    /// Its `IdentityRow::id`.
+    pub identity: String,
+    /// Stays the same across Replace, Keep, Undo and Redo; transitions by id
+    /// take it. Typing before the mention changes it.
     pub id: u64,
-    /// Its question, while it is proposed and in doubt.
-    pub doubt: Option<Doubt>,
 }
 
 /// Where a document's review stands, as lists and the review bar show it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocumentPhase {
-    /// Never scanned, nor proposed names some other way.
+    /// No scan, nor the user, looked through all of it.
     Unscanned,
-    /// Scanned, with proposals waiting. In a list with none proposed: moved
-    /// since its last save, so not Ready until its next save, which Copy for
-    /// AI and Share make (#1292); "Moved · open it to share".
+    /// Scanned, with proposals waiting.
     Reviewing,
     /// Scanned, nothing waiting: ready for Copy for AI.
     Ready,
@@ -134,15 +116,16 @@ impl DocumentPhase {
     }
 }
 
-/// One identity: an alias and the wordings it stands for.
+/// One name in the document, and its wordings there.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IdentityRow {
-    /// Its name's id. An identity whose name could not be written has a key
-    /// of this session instead, which the Vault takes for no name.
+    /// Its number in the Vault. Somebody new, and words that were kept, have
+    /// a key of this document instead.
     pub id: String,
+    /// Empty for words that were kept.
     pub alias: String,
     pub category: Category,
-    /// The primary wording first, the one restore puts back.
+    /// As they stand in the document, the fullest first.
     pub originals: Vec<String>,
     /// Proposed and replaced mentions.
     pub mentions: u64,
@@ -153,14 +136,8 @@ pub struct IdentityRow {
     /// Proposed while any mention is; kept when every mention is kept;
     /// replaced otherwise.
     pub state: MentionState,
-    /// What the identity list counts, and All reaches: every mention of it
-    /// in the text (kept ones included) but those in doubt.
+    /// What the identity list counts, and All reaches: every mention of it.
     pub mention_count: u64,
-    /// Its proposed mentions in doubt (`Mention::doubt`).
-    pub doubts: u64,
-    /// Whether another name may be joined to it: not while only questions
-    /// are left of it. Same as and a merge into it are refused then.
-    pub joinable: bool,
 }
 
 /// One row of the category menu: choosing `category` gives `alias`, or
@@ -169,7 +146,7 @@ pub struct IdentityRow {
 pub struct CategoryChoice {
     pub category: Category,
     pub alias: Option<String>,
-    /// The mention's identity is in this category already.
+    /// The mention's name is in this category already.
     pub current: bool,
 }
 
@@ -177,16 +154,17 @@ pub struct CategoryChoice {
 /// the bar moves to where it acted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HistoryStep {
+    /// Another one means that the action made a step.
+    pub id: u64,
     pub kind: StepKind,
     /// "Replace · Riverside Holdings", "Same as · Maya Bennett".
     pub label: String,
     /// What the label names after the kind: a wording, an alias, a
     /// category, a count; empty for none.
     pub subject: String,
-    /// The mention it acted on, in this snapshot's text: for the step Undo
-    /// reverts, where it is now; for the one Redo makes, where it is before.
+    /// The mention it acted on, in this snapshot's text.
     pub range: Option<TextRange>,
-    /// The identity it acted on, in this snapshot.
+    /// The identity there now.
     pub identity: Option<String>,
 }
 
@@ -198,6 +176,14 @@ pub struct LinkHint {
     pub into: String,
     /// The fuller identity's primary wording: "Looks like …".
     pub wording: String,
+}
+
+/// `wording`, a name that no alias can replace where it stands: the user
+/// changes the text there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChangeInText {
+    pub wording: String,
+    pub cause: InTextCause,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -220,6 +206,9 @@ pub struct ReviewSnapshot {
     /// Merge hints, without the ones dismissed here or in the Project.
     pub link_hints: Vec<LinkHint>,
     pub proposed: u64,
+    /// Of `proposed`, what Replace all takes: the others are decided one by
+    /// one.
+    pub replaceable: u64,
     pub replaced: u64,
     pub kept: u64,
     pub project_id: Option<String>,
@@ -229,339 +218,154 @@ pub struct ReviewSnapshot {
     pub undo_step: Option<HistoryStep>,
     /// The step Redo makes again; after an undo, the step it undid.
     pub redo_step: Option<HistoryStep>,
-    /// Scanned, or names proposed some other way, even if none were found;
-    /// kept with the document.
+    /// A scan, or the user, looked through all of it, even if nothing was
+    /// found; kept with the document.
     pub scanned: bool,
     /// An edit changed paragraphs not scanned since: the document is not
     /// Ready, even with nothing proposed, until `DocumentSession::scan_edits`.
     pub edits_unscanned: bool,
     pub phase: DocumentPhase,
-    /// Names kept everywhere: no identity in `identities` any more, but
-    /// their kept mentions still name them, so the list shows them as kept.
-    /// In order of first mention.
+    /// Words that were kept, which no identity in `identities` has. In order
+    /// of first mention.
     pub kept_identities: Vec<IdentityRow>,
     /// Changes when `text` does, and only then: an app keeps what it built
     /// from the text (its Markdown styling) while this stays.
     pub text_revision: u64,
-    /// What the last step refused, for the app to say: words Replace left,
-    /// because an alias there would run on into the text after them; or an
-    /// Undo or Redo of a name another document changed since, where the
-    /// text shows the names as they are now (#1645). Cleared by the next
-    /// step.
-    pub refused: Option<String>,
+    /// What the last Replace left, for the app to say why. Cleared by the
+    /// next step.
+    pub refused: Option<ChangeInText>,
 }
 
-/// The snapshot of `document`, whose ids are synced (`ReviewText::sync_ids`).
-pub(super) fn of(
-    title: &str,
-    note: &super::intake::ImportNote,
-    document: &ReviewText,
-    project_id: Option<&str>,
-    scanned: bool,
-) -> ReviewSnapshot {
-    let id = |range: &std::ops::Range<usize>| {
-        let id = document.ids.id(range);
-        debug_assert!(id.is_some(), "mention ids are synced");
-        id.unwrap_or_default()
-    };
-    let review = &document.review;
-    let ids = document.name_ids();
-    let alias = |identity: Option<u64>| {
-        identity
-            .and_then(|id| review.identity(id))
-            .map(|i| i.alias.clone())
-    };
-    let asked = review.uncertain_mentions();
-    let only_asked = only_asked_of(&asked, review, &document.text);
-    let doubts: HashMap<_, _> = (asked.into_iter())
-        .map(|m| {
-            let doubt = Doubt {
-                joins: !only_asked.contains(&m.identity),
-                name: m.words,
-                known: asked_name(review, m.identity),
-            };
-            ((m.range.start, m.range.end), doubt)
-        })
-        .collect();
-    let mut mentions = Vec::new();
-    for candidate in review.candidates() {
-        let Some(variant) = review.variant(candidate.variant) else {
-            continue;
-        };
-        let identity = review.occurrence_identity(candidate.variant, &candidate.range);
-        mentions.push(Mention {
-            range: TextRange::of(&candidate.range),
-            state: MentionState::Proposed,
-            original: variant.original.to_string(),
-            alias: alias(identity),
-            category: identity
-                .and_then(|id| review.identity(id))
-                .map_or(variant.category, |i| i.category)
-                .into(),
-            identity: identity.map(|id| ids.id(id)),
-            id: id(&candidate.range),
-            doubt: (doubts.get(&(candidate.range.start, candidate.range.end))).cloned(),
-        });
-    }
-    for applied in review.applied() {
-        mentions.push(Mention {
-            range: TextRange::of(&applied.range),
-            state: MentionState::Replaced,
-            original: review.applied_wording(applied).to_string(),
-            alias: Some(applied.step.after.to_string()),
-            category: applied.step.category.into(),
-            identity: Some(applied.step.identity)
-                .filter(|id| *id != 0)
-                .map(|id| ids.id(id)),
-            id: id(&applied.range),
-            doubt: None,
-        });
-    }
-    let kept = review.kept_mentions();
-    for (range, original, identity) in &kept {
-        mentions.push(Mention {
-            range: TextRange::of(range),
-            state: MentionState::Kept,
-            original: original.to_string(),
-            alias: alias(*identity),
-            category: (review.kept_category(range))
-                .unwrap_or(mdoc_pii::Category::Other)
-                .into(),
-            identity: identity.map(|id| ids.id(id)),
-            id: id(range),
-            doubt: None,
-        });
-    }
-    mentions.sort_by_key(|m| (m.range.start, m.range.end));
-    // Each identity's mentions: how many, and in which states.
-    #[derive(Default)]
-    struct Tally {
-        count: u64,
-        proposed: u64,
-        kept: u64,
-        doubts: u64,
-    }
-    let mut tallies: HashMap<&str, Tally> = HashMap::new();
-    for m in &mentions {
-        if let Some(identity) = m.identity.as_deref() {
-            let tally = tallies.entry(identity).or_default();
-            tally.count += 1;
-            tally.proposed += u64::from(m.state == MentionState::Proposed);
-            tally.kept += u64::from(m.state == MentionState::Kept);
-            tally.doubts += u64::from(m.doubt.is_some());
-        }
-    }
-    let state = |tally: Option<&Tally>| match tally {
-        Some(t) if t.proposed > 0 => MentionState::Proposed,
-        Some(t) if t.kept == t.count => MentionState::Kept,
-        _ => MentionState::Replaced,
-    };
+pub(super) fn text_revision(text: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
 
-    // A row's first wording is what restore puts back for its alias; its
-    // other wordings are this document's own, not kept, longest first.
-    let door = review.names();
-    let names = door.names();
-    let forgotten = |key: &str| (names.iter()).any(|name| name.id == key && name.forgotten);
-    let restore = mdoc_pii::restore::RestoreMap::from_names(names.clone());
-    // What restore puts back for a name's own alias: its group's primary
-    // wording, read under the name itself, never another name the alias
-    // also reads as.
-    let restored = |key: &str, alias: &str| {
-        let index = (restore.names().iter()).position(|identity| identity.id == key)?;
-        let restored = restore.restore_read(alias, &[(0..alias.len(), Some(index))]);
-        (restored.restored.len() == 1).then_some(restored.text)
-    };
-    let first: HashMap<&str, u64> = mentions.iter().rev().fold(HashMap::new(), |mut first, m| {
-        if let Some(id) = m.identity.as_deref() {
-            first.insert(id, m.range.start);
-        }
-        first
-    });
-    let mut identities: Vec<_> = review
-        .active_identities()
-        .into_iter()
-        .filter_map(|id| {
-            let identity = review.identity(id)?;
-            let row = ids.id(id);
-            // A name its table forgot has no row (Decision 16).
-            if !identity.key.is_empty() && forgotten(&identity.key) {
-                return None;
-            }
-            let mut originals: Vec<String> = restored(&identity.key, &identity.alias)
-                .into_iter()
-                .collect();
-            let mut own: Vec<&str> = (mentions.iter())
-                .filter(|m| m.identity.as_ref() == Some(&row) && m.state != MentionState::Kept)
-                .map(|m| m.original.as_str())
-                .collect();
-            own.sort_by_key(|wording| std::cmp::Reverse(wording.chars().count()));
-            for wording in own {
-                if !originals.iter().any(|o| o == wording) {
-                    originals.push(wording.to_owned());
-                }
-            }
-            if originals.is_empty() {
-                originals.extend(review.identity_wording(id).map(|w| w.to_string()));
-            }
-            let tally = tallies.get(row.as_str());
-            // `Review::identity_count`, from the mentions already found: it
-            // walks every mention for each identity.
-            let mentions = tally.map_or(0, |t| t.count - t.kept);
-            Some(IdentityRow {
-                id: row,
-                alias: identity.alias.clone(),
-                category: identity.category.into(),
-                originals,
-                mentions,
-                proposed: tally.map_or(0, |t| t.proposed),
-                owner: identity.owner.map(|id| ids.id(id)),
-                state: state(tally),
-                mention_count: tally.map_or(0, |t| t.count - t.doubts),
-                doubts: tally.map_or(0, |t| t.doubts),
-                joinable: !only_asked.contains(&id),
-            })
-        })
-        .collect();
-    let order = |category: Category| {
-        mdoc_pii::Category::ALL
-            .iter()
-            .position(|c| Category::from(*c) == category)
-            .unwrap_or(usize::MAX)
-    };
-    identities.sort_by_key(|row| {
-        (
-            order(row.category),
-            first.get(row.id.as_str()).copied().unwrap_or(u64::MAX),
-        )
-    });
-    // Names kept everywhere, which no active identity lists.
-    let listed: std::collections::HashSet<&str> =
-        identities.iter().map(|row| row.id.as_str()).collect();
-    let mut kept_identities: Vec<IdentityRow> = Vec::new();
-    for m in &mentions {
-        let Some(id) = (m.identity.as_ref()).filter(|id| !listed.contains(id.as_str())) else {
-            continue;
-        };
-        if m.state != MentionState::Kept || m.alias.is_none() {
-            continue;
-        }
-        // The same rules as an active row: no row for a forgotten name,
-        // and what restore puts back first, then the kept wordings.
-        let key = (ids.identity(id))
-            .and_then(|id| review.identity(id))
-            .map(|identity| identity.key.as_str());
-        if key.is_some_and(|key| !key.is_empty() && forgotten(key)) {
-            continue;
-        }
-        match kept_identities.iter_mut().find(|row| row.id == *id) {
-            Some(row) => {
-                if !row.originals.contains(&m.original) {
-                    row.originals.push(m.original.clone());
-                }
-                row.mentions += 1;
-                row.mention_count += 1;
-            }
-            None => kept_identities.push(IdentityRow {
-                id: id.clone(),
-                alias: m.alias.clone().unwrap_or_default(),
-                category: m.category,
-                originals: {
-                    let alias = m.alias.as_deref().unwrap_or_default();
-                    let mut originals: Vec<String> = key
-                        .and_then(|key| restored(key, alias))
-                        .into_iter()
-                        .collect();
-                    if !originals.contains(&m.original) {
-                        originals.push(m.original.clone());
-                    }
-                    originals
-                },
-                mentions: 1,
-                proposed: 0,
-                owner: None,
-                state: MentionState::Kept,
-                mention_count: 1,
-                doubts: 0,
-                joinable: true,
-            }),
-        }
-    }
-    let counts = document.counts();
-    let proposed = counts.proposed;
-    let step = |(step, focus): (&Step, &Focus)| {
-        let mention = focus
-            .range
-            .as_ref()
-            .and_then(|r| mentions.iter().find(|m| m.range == TextRange::of(r)));
-        HistoryStep {
-            kind: step.kind,
-            label: step.label(),
-            subject: step.subject.clone(),
-            range: focus.range.as_ref().map(TextRange::of),
-            identity: (mention.and_then(|m| m.identity.clone()))
-                .or_else(|| focus.identity.map(|id| ids.id(id))),
-        }
-    };
-    let undo_step = document.undo_step().map(step);
-    let redo_step = document.redo_step().map(step);
-    ReviewSnapshot {
-        can_undo: document.can_undo(),
-        can_redo: document.can_redo(),
-        undo_step,
-        redo_step,
-        title: title.to_owned(),
-        warning: note.warning.clone(),
-        notice: note.notice.clone(),
-        left_out: note.left_out.clone(),
-        text: document.text.clone(),
-        link_hints: document
-            .merge_hints()
-            .into_iter()
-            .filter(|hint| !only_asked.contains(&hint.from) && !only_asked.contains(&hint.into))
-            .map(|hint| LinkHint {
-                from: ids.id(hint.from),
-                into: ids.id(hint.into),
-                wording: hint.wording.to_string(),
-            })
-            .collect(),
-        proposed,
-        replaced: counts.replaced,
-        kept: counts.kept,
-        identities,
-        mentions,
-        project_id: project_id.map(str::to_owned),
-        scanned,
-        edits_unscanned: review.edits_unscanned(),
-        phase: DocumentPhase::of(scanned, proposed),
-        kept_identities,
-        text_revision: document.text_revision,
-        refused: document.refused.clone(),
+/// `Mention::id` of the mention at `at`.
+pub(super) fn mention_id(at: Spot) -> u64 {
+    (at.start as u64) << 32 | at.end as u64 & u64::from(u32::MAX)
+}
+
+pub(super) fn spot_of(mention: u64) -> Spot {
+    Spot {
+        start: (mention >> 32) as usize,
+        end: (mention & u64::from(u32::MAX)) as usize,
     }
 }
 
-/// `snapshot` as Fix the words shows it for the mention at `range`
-/// (`review::Draft`): a replaced mention's original in place of its alias,
-/// as a proposal, and the mentions after it moved along.
-pub(super) fn draft(
-    mut snapshot: ReviewSnapshot,
-    range: &std::ops::Range<usize>,
-    draft: &super::review::words::Draft,
-) -> ReviewSnapshot {
-    let Some(alias) = draft.replaced.as_ref() else {
-        return snapshot;
-    };
-    let shift = draft.wording.len() as i64 - alias.len() as i64;
-    let at = TextRange::of(range);
-    for mention in &mut snapshot.mentions {
-        if mention.range == at {
-            mention.range = TextRange::of(&draft.wording);
-            mention.state = MentionState::Proposed;
-        } else if mention.range.start >= at.end {
-            mention.range.start = mention.range.start.saturating_add_signed(shift);
-            mention.range.end = mention.range.end.saturating_add_signed(shift);
+/// `IdentityRow::id` of `who`.
+pub(super) fn identity_id(who: &Who) -> String {
+    match who {
+        Who::Known(number) => number.to_string(),
+        Who::New(key) => format!("new:{key}"),
+        Who::Words(words) => format!("kept:{words}"),
+    }
+}
+
+pub(super) fn who_of(identity: &str) -> Option<Who> {
+    if let Some(key) = identity.strip_prefix("new:") {
+        return Some(Who::New(key.to_owned()));
+    }
+    match identity.strip_prefix("kept:") {
+        Some(words) => Some(Who::Words(words.to_owned())),
+        None => identity.parse().ok().map(Who::Known),
+    }
+}
+
+fn mention(one: &open::Mention) -> Mention {
+    let kept = one.is == Is::Kept;
+    Mention {
+        range: TextRange::of(&one.range),
+        state: match one.is {
+            Is::Asked(_) => MentionState::Proposed,
+            Is::Placed { .. } => MentionState::Replaced,
+            Is::Kept => MentionState::Kept,
+        },
+        original: one.words.clone().unwrap_or_else(|| one.alias.clone()),
+        alias: (!kept).then(|| one.alias.clone()),
+        category: one.category.into(),
+        identity: identity_id(&one.who),
+        id: mention_id(one.at),
+    }
+}
+
+fn row(row: open::Row) -> IdentityRow {
+    let active = row.asked + row.placed;
+    IdentityRow {
+        id: identity_id(&row.who),
+        alias: row.alias,
+        category: row.category.into(),
+        originals: row.words,
+        mentions: active as u64,
+        proposed: row.asked as u64,
+        owner: row.belongs.map(|number| identity_id(&Who::Known(number))),
+        state: match (row.asked, active) {
+            (0, 0) => MentionState::Kept,
+            (0, _) => MentionState::Replaced,
+            _ => MentionState::Proposed,
+        },
+        mention_count: (active + row.kept) as u64,
+    }
+}
+
+impl Document {
+    pub(super) fn snapshot(&mut self) -> ReviewSnapshot {
+        let asks = self.open.asks().to_vec();
+        let replaceable = Proposal::for_all(asks).len() as u64;
+        let shown = self.open.mentions();
+        let rows = self.open.rows(&shown);
+        let hints = self.open.hints(&rows, |a, b| self.is_dismissed(a, b));
+        let mentions: Vec<Mention> = shown.iter().map(mention).collect();
+        let count = |state| mentions.iter().filter(|one| one.state == state).count() as u64;
+        let step = |step: &Step| {
+            let here = step.at.as_ref().and_then(|at| {
+                (shown.iter()).find(|one| one.at.start < at.end && at.start < one.at.end)
+            });
+            HistoryStep {
+                id: step.id,
+                kind: step.kind,
+                label: step.label(),
+                subject: step.subject.clone(),
+                range: (step.at.as_ref()).map(|at| TextRange::of(&self.open.shown(at))),
+                identity: here.map(|one| identity_id(&one.who)),
+            }
+        };
+        let (kept_identities, identities) = (rows.into_iter().map(row))
+            .partition(|row: &IdentityRow| row.state == MentionState::Kept);
+        let text = self.open.text().to_owned();
+        let (scanned, proposed) = (self.open.is_looked_through(), count(MentionState::Proposed));
+        ReviewSnapshot {
+            can_undo: self.line.undo_step().is_some(),
+            can_redo: self.line.redo_step().is_some(),
+            undo_step: self.line.undo_step().map(step),
+            redo_step: self.line.redo_step().map(step),
+            title: self.title.clone(),
+            warning: self.note.warning.clone(),
+            notice: self.note.notice.clone(),
+            left_out: self.note.left_out.clone(),
+            text_revision: text_revision(&text),
+            text,
+            link_hints: (hints.into_iter())
+                .map(|hint| LinkHint {
+                    from: identity_id(&Who::Known(hint.from)),
+                    into: identity_id(&Who::Known(hint.into)),
+                    wording: hint.words,
+                })
+                .collect(),
+            proposed,
+            replaceable,
+            replaced: count(MentionState::Replaced),
+            kept: count(MentionState::Kept),
+            identities,
+            kept_identities,
+            mentions,
+            project_id: self.project().map(str::to_owned),
+            scanned,
+            edits_unscanned: scanned && self.open.needs_scan(),
+            phase: DocumentPhase::of(scanned, proposed),
+            refused: self.refused.clone(),
         }
     }
-    snapshot.text = draft.text.clone();
-    snapshot.text_revision = super::review::text_revision(&draft.text);
-    snapshot
 }

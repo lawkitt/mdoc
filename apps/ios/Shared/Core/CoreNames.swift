@@ -20,7 +20,7 @@ final class CoreNames: ProjectNames {
         try refused { read = try vault.projectNames(projectId: project) }
         return read.map { name in
             NameView(id: name.id, alias: name.alias, category: name.category, wordings: name.wordings,
-                     mergedInto: name.mergedInto, forgotten: name.forgotten)
+                     mergedInto: name.mergedInto)
         }
     }
 
@@ -32,8 +32,8 @@ final class CoreNames: ProjectNames {
         return Set(used)
     }
 
-    func rename(_ name: String, to alias: String) throws {
-        try refused { try vault.renameName(projectId: project, name: name, alias: alias) }
+    func rename(_ name: String, to label: String) throws {
+        try refused { try vault.renameName(projectId: project, name: name, label: label) }
     }
 
     func setCategory(_ name: String, to category: Category) throws {
@@ -52,15 +52,6 @@ final class CoreNames: ProjectNames {
         try refused { try vault.forgetName(projectId: project, name: name, seen: seen) }
     }
 
-    /// Reads the table as stored (Decision 35): true when another handle,
-    /// such as the Restore extension, changed it since. A failed read
-    /// throws, so the list shows the error, not the names read before.
-    func reload() throws -> Bool {
-        var changed = false
-        try refused { changed = try vault.reloadNames(projectId: project) }
-        return changed
-    }
-
     private func refused(_ action: () throws -> Void) throws {
         do {
             try action()
@@ -75,9 +66,8 @@ extension NameRefusal {
     /// list reads as a change: the page closes with it.
     init(_ refusal: TableRefusal) {
         switch refusal {
-        case .AliasHeld(let alias, let by): self = .aliasHeld(alias: alias, by: by)
-        case .InvalidAlias: self = .invalidAlias
-        case .GeneratedAlias: self = .generatedAlias
+        case .NoLabel: self = .noLabel
+        case .KnownWord: self = .knownWord
         case .OtherCategory(let category): self = .otherCategory(category)
         case .Changed, .Gone: self = .changed
         case .Store(let message): self = .storage(message)

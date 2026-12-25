@@ -62,9 +62,7 @@ final class SlowJobs: mdoc.DocumentSession, @unchecked Sendable {
     func restoreReply(_ reply: String) throws -> DocumentSnapshot { try base.restoreReply(reply) }
     func showReply(_ id: ReplyID) -> DocumentSnapshot { base.showReply(id) }
     func clearReply() throws -> DocumentSnapshot { try base.clearReply() }
-    func replyChoices(_ reply: ReplyID, alias: String) throws -> [AliasChoice] {
-        try base.replyChoices(reply, alias: alias)
-    }
+    func replyChoices(_ reply: ReplyID) throws -> [AliasChoice] { try base.replyChoices(reply) }
     func assignReplyAlias(_ reply: ReplyID, alias: String, name: String) throws -> DocumentSnapshot {
         try base.assignReplyAlias(reply, alias: alias, name: name)
     }
@@ -84,7 +82,7 @@ final class SlowJobs: mdoc.DocumentSession, @unchecked Sendable {
     func redo() throws -> DocumentSnapshot { try base.redo() }
     func hideTarget(_ range: SourceRange) throws -> WordsTarget { try base.hideTarget(range) }
     func checkSelection(_ range: SourceRange) throws -> SelectionCheck { try base.checkSelection(range) }
-    func readCopy(_ text: String) -> (@Sendable () -> Void)? { base.readCopy(text) }
+    func copyByHand(_ range: SourceRange, _ text: String) -> HandCopy? { base.copyByHand(range, text) }
     func replaceSelection(_ range: SourceRange) throws -> SelectionReplacement { try base.replaceSelection(range) }
     func markSelection(_ range: SourceRange, as category: mdoc.Category?) throws -> DocumentSnapshot {
         try base.markSelection(range, as: category)
@@ -98,8 +96,8 @@ final class SlowJobs: mdoc.DocumentSession, @unchecked Sendable {
     }
     func propose(_ names: [SampleDocument.Name]) throws -> DocumentSnapshot { try base.propose(names) }
     func proposeRules() throws -> DocumentSnapshot { try base.proposeRules() }
-    func rename(_ candidate: CandidateID, scope: Scope, to alias: String) throws -> DocumentSnapshot {
-        try base.rename(candidate, scope: scope, to: alias)
+    func rename(_ candidate: CandidateID, scope: Scope, to label: String) throws -> DocumentSnapshot {
+        try base.rename(candidate, scope: scope, to: label)
     }
     func categoryChoices(for candidate: mdoc.Candidate, scope: Scope) throws -> [CategoryChoice] {
         try base.categoryChoices(for: candidate, scope: scope)
@@ -114,9 +112,6 @@ final class SlowJobs: mdoc.DocumentSession, @unchecked Sendable {
         try base.link(identity, into: target)
     }
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot { try base.newAlias(candidate) }
-    func answerDoubt(_ candidate: CandidateID, same: Bool) throws -> DocumentSnapshot {
-        try base.answerDoubt(candidate, same: same)
-    }
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot {
         try base.setOwner(identity, to: owner)
     }

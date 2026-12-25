@@ -37,7 +37,9 @@ impl Vault {
             return Ok(Vec::new());
         };
         let sha256 = mdoc_vault::source_sha256(source.reader()?)?;
-        Ok(self.infos(self.store().documents_with_source(&sha256)))
+        Ok(super::document_infos(
+            self.store().documents_with_source(&sha256),
+        ))
     }
 
     /// What document `id` keeps of its original; `None` for one pasted,

@@ -65,15 +65,6 @@
     "Unfiled · changed %@ · Word" : {
 
     },
-    "You forgot %@ in “%@”." : {
-
-    },
-    "If you move this document there, mdoc can't restore the name in it or in its replies. You can move the document back to restore it." : {
-
-    },
-    "If you move this document there, mdoc can't restore these names in it or in its replies. You can move the document back to restore them." : {
-
-    },
     "Only this reply changes. The names stay as they are." : {
 
     },
@@ -121,16 +112,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ %2$lld"
-          }
-        }
-      }
-    },
-    "%@ is %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ is %2$@"
           }
         }
       }
@@ -496,9 +477,6 @@
 
     },
     "There is no text to pseudonymize." : {
-
-    },
-    "Names merged where “%@” came from are apart here. You can merge them again." : {
 
     },
     "Turn on AI connector (preview) in Settings" : {
@@ -1591,28 +1569,6 @@
     "Review" : {
 
     },
-    "Review %lld proposals before sharing." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Review %lld proposal before sharing."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Review %lld proposals before sharing."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Review next proposal" : {
 
     },
@@ -1934,9 +1890,6 @@
     "working" : {
 
     },
-    "You edited an alias: that mention no longer restores." : {
-
-    },
     "Your carrier may charge for the data." : {
 
     },
@@ -1946,34 +1899,13 @@
     "“%@” is already in mdoc" : {
 
     },
-    "1 possible match" : {
-
-    },
-    "Different person" : {
-
-    },
-    "Opens its question." : {
-
-    },
     "Review 1 name" : {
 
     },
     "Review %lld names" : {
 
     },
-    "Review possible match" : {
-
-    },
-    "Same person" : {
-
-    },
-    "%lld possible matches" : {
-
-    },
     "The Project's documents or AI replies changed before it was deleted, so nothing was deleted. Choose again for them as they are now." : {
-
-    },
-    "“%@” gets an alias of its own." : {
 
     },
     "1 saved AI reply will be permanently deleted." : {
@@ -1996,26 +1928,6 @@
     },
     "“%@” has no documents. Its names are deleted with it." : {
 
-    },
-    "Is %@ the same person as %@?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Is %1$@ the same person as %2$@?"
-          }
-        }
-      }
-    },
-    "“%@” becomes %@ too." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” becomes %2$@ too."
-          }
-        }
-      }
     },
     "1 saved AI reply will be permanently deleted, even if you move the document to Unfiled." : {
 

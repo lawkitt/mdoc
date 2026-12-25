@@ -42,9 +42,6 @@ enum Presentation: Identifiable {
     case moveToNewProject(DocumentID)
     /// Move to Project › All Projects…: every other Project, to move the document to.
     case chooseProject(DocumentID)
-    /// A move to a Project that forgot names the document restores: Move or
-    /// Cancel.
-    case moveForgotten(MoveQuestion)
     /// Share from a document's menu: the reviewed text.
     case share(ShareItems)
     case settings
@@ -69,7 +66,6 @@ enum Presentation: Identifiable {
         case .repeatedImport(let repeated): "repeated-import-\(repeated.id)"
         case .moveToNewProject(let id): "new-project-\(id.rawValue)"
         case .chooseProject(let id): "choose-project-\(id.rawValue)"
-        case .moveForgotten(let question): "move-forgotten-\(question.id)"
         case .share(let items): "share-\(items.id)"
         case .settings: "settings"
         case .intake(let intake): "intake-\(intake.rawValue)"
@@ -78,36 +74,6 @@ enum Presentation: Identifiable {
         case .refusal(let id, _): "refusal-\(id.rawValue)"
         case .error(let message): "error-\(message)"
         }
-    }
-}
-
-/// Names the user forgot in Project `place`, asked about before a document
-/// that restores them goes there.
-struct MoveQuestion {
-    enum Next {
-        case move(DocumentID, ProjectChoice)
-        case undo(ProjectMove)
-    }
-
-    let id = UUID()
-    var names: [ForgottenName]
-    var place: String
-    var next: Next
-
-    /// Their words, each once: two people may have the same ones.
-    private var words: [String] {
-        names.map(\.text).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
-    }
-
-    var title: String {
-        let names = words.formatted(.list(type: .and))
-        return String(localized: "You forgot \(names) in “\(place)”.")
-    }
-
-    var detail: String {
-        words.count == 1
-            ? String(localized: "If you move this document there, mdoc can't restore the name in it or in its replies. You can move the document back to restore it.")
-            : String(localized: "If you move this document there, mdoc can't restore these names in it or in its replies. You can move the document back to restore them.")
     }
 }
 
@@ -126,9 +92,6 @@ final class Navigator {
     /// (`DocumentLayout`). The root says when that changes.
     private(set) var sidebarStands = false
     private(set) var presentation: Presentation?
-    /// What came while a move's question was up, a file opened in mdoc: each
-    /// shows once the question is answered.
-    private var waiting: [Presentation] = []
     /// ⌘K's request until the sidebar takes it, focusing its search (#675).
     private(set) var searchPending = false
 
@@ -176,21 +139,15 @@ final class Navigator {
         return searchPending
     }
 
-    /// Shows `presentation` in place of what is presented; a move's question
-    /// stays until it is answered, and `presentation` waits for it.
+    /// Shows `presentation` in place of what is presented.
     func present(_ presentation: Presentation) {
-        if case .moveForgotten = self.presentation {
-            waiting.append(presentation)
-        } else {
-            self.presentation = presentation
-        }
+        self.presentation = presentation
     }
 
     /// Dismisses what is presented, if it is still `id` (a newer
-    /// presentation stays); a move's question only by its own id.
+    /// presentation stays).
     func dismiss(_ id: Presentation.ID? = nil) {
         guard let current = presentation, id == nil || current.id == id else { return }
-        if case .moveForgotten = current, id == nil { return }
-        presentation = waiting.isEmpty ? nil : waiting.removeFirst()
+        presentation = nil
     }
 }

@@ -26,8 +26,8 @@ final class DocumentViewModel {
         /// Another document's job holds the one slot.
         case waiting
         case replaceAll(Int)
-        /// Only names in doubt are left, so many: their questions come
-        /// before anything is replaced or leaves.
+        /// Replace all takes none of the names left, so many: each is
+        /// decided on its own.
         case review(Int)
         case handOff
     }
@@ -154,7 +154,7 @@ final class DocumentViewModel {
     /// What the Vault says of the document as last saved, checked after
     /// each save (`checkSaved`); nil until then, and again once the text or
     /// its review changes, until the next save.
-    var savedReadiness: SavedReadiness?
+    var savedRefusal: HandOffRefusal?
     /// The latest `checkSaved`, so an older one never overwrites it.
     @ObservationIgnored var savedCheck: Task<Void, Never>?
     /// A short confirmation such as "Copied for AI".
@@ -272,7 +272,7 @@ final class DocumentViewModel {
 
     private var decideAll: PrimaryAction {
         let left = snapshot.replaceableCount
-        return left == 0 && snapshot.doubts > 0 ? .review(snapshot.doubts) : .replaceAll(left)
+        return left == 0 && snapshot.pendingCount > 0 ? .review(identityCounts.toReview) : .replaceAll(left)
     }
 
     // MARK: Jobs
@@ -528,11 +528,14 @@ final class DocumentViewModel {
         // One tap changed them all: says so, with Undo (ADR 0098).
         let done = snapshot.replacedCount - before
         if replaced && done > 0 {
-            // A name it could not replace keeps the review open on it.
-            if wasReviewing && snapshot.replaceableCount == 0 { endReview() }
+            if wasReviewing && snapshot.pendingCount == 0 { endReview() }
             toast = ToastMessage(
-                text: snapshot.refused ?? String(localized: "\(done) replaced") + doubtsLeft(),
+                text: snapshot.refused ?? String(localized: "\(done) replaced") + leftToReview(),
                 actionTitle: String(localized: "Undo"), action: { [weak self] in self?.undoTapped() })
+        } else if replaced, let refused = snapshot.refused {
+            toast = ToastMessage(text: refused)
+        } else if replaced && snapshot.pendingCount > 0 {
+            beginReview()
         }
     }
 
@@ -638,8 +641,8 @@ final class DocumentViewModel {
 
     /// The names an unrecognized alias of saved reply `reply` may be given
     /// there; none when they can't be read.
-    func replyChoices(_ reply: ReplyID, _ alias: String) -> [AliasChoice] {
-        (try? session.replyChoices(reply, alias: alias)) ?? []
+    func replyChoices(_ reply: ReplyID) -> [AliasChoice] {
+        (try? session.replyChoices(reply)) ?? []
     }
 
     /// `alias` reads `name` in saved reply `reply` alone (#1785).
@@ -818,17 +821,18 @@ final class DocumentViewModel {
     /// (the review bar follows it) and, when the change made an undo step,
     /// mirrors it on the window's undo stack. A failure shows its message
     /// and returns false; with `rethrowing` it is handed back instead, to a
-    /// caller that shows it its own way (Rename: an alias taken offers Same
-    /// as). `undoable` is false for changes that make no step of their own
+    /// caller that shows it its own way (Rename). `undoable` is false for changes that make no step of their own
     /// (undo and redo, a dismissed hint, stored proposals).
     @discardableResult
     func change(
         undoable: Bool = true, rethrowing: Bool = false, _ body: () throws -> DocumentSnapshot
     ) throws -> Bool {
-        let before = snapshot.undoStep
+        let before = snapshot.undoStep?.id
         do {
             applyReview(try body())
         } catch {
+            // It may show what another window did, all the same.
+            applyReview(session.snapshot())
             if rethrowing { throw error }
             errorMessage = error.localizedDescription
             return false
@@ -836,7 +840,7 @@ final class DocumentViewModel {
         namesMayHaveChanged?(self)
         // Words this Replace left as they are, and why.
         if undoable, let refused = snapshot.refused { toast = ToastMessage(text: refused) }
-        if undoable && snapshot.canUndo && snapshot.undoStep != before {
+        if undoable && snapshot.canUndo && snapshot.undoStep?.id != before {
             registerSystemUndo()
             if isReviewing { updateReview { $0.changed() } }
         }
@@ -873,7 +877,12 @@ final class DocumentViewModel {
         // The record is of the text before this change until it saves.
         if new.textRevision != snapshot.textRevision || new.undoStep != snapshot.undoStep
             || new.phase != snapshot.phase {
-            savedReadiness = nil
+            savedRefusal = nil
+        }
+        // Undo starts anew where another window changed the document.
+        if !new.canUndo && !new.canRedo && systemUndoSteps > 0 {
+            systemUndo?.removeAllActions(withTarget: self)
+            systemUndoSteps = 0
         }
         snapshot = new
         // The snapshot is the core's latest: typing's own answers are older.

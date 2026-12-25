@@ -22,10 +22,7 @@ impl DocumentSession {
     pub fn set_notes(&self, notes: String) -> Result<(), CoreError> {
         let mut guard = self.lock_document();
         let document = guard.as_mut().ok_or_else(no_document)?;
-        if document.notes != notes {
-            document.notes = notes;
-            document.notes_edits += 1;
-        }
+        document.notes = notes;
         Ok(())
     }
 
@@ -36,6 +33,3 @@ impl DocumentSession {
         self.lock_document().as_ref()?.from_reply.clone()
     }
 }
-
-#[cfg(test)]
-mod tests;

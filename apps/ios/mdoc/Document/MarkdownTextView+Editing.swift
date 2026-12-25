@@ -258,11 +258,11 @@ extension MarkdownTextView.Coordinator {
     }
 
     /// The view's text drifted from the core's: the one edit between them
-    /// goes to the core, or, refused, the view shows the core's text.
+    /// goes to the core, or the view shows the text the core has then.
     func resync(_ view: CandidateTextView, core: String) {
         if !bridge.resync(core: core, view: view.textStorage.string) {
             let restored = NSMutableAttributedString(attributedString: view.textStorage)
-            restored.replaceCharacters(in: NSRange(location: 0, length: restored.length), with: core)
+            restored.replaceCharacters(in: NSRange(location: 0, length: restored.length), with: parent.edit?.coreText() ?? core)
             showEditing(restored, in: view)
         }
         // Where the text changed is not known: all of it restyles.

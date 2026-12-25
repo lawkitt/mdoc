@@ -38,12 +38,8 @@ final class ReadyChecksTests: XCTestCase {
         XCTAssertEqual(session.snapshot().pendingCount, 1, "memory \(memory)")
         _ = try session.replaceAllPending()
         try session.saveChanges()
-        XCTAssertEqual(try readiness(session, in: library), .ready, "memory \(memory)")
+        XCTAssertNil(try Fixture.savedRefusal(session, in: library), "memory \(memory)")
         return (session, library)
-    }
-
-    private func readiness(_ session: RealSession, in library: RealLibrary) throws -> Readiness {
-        try library.vault.readiness(id: try XCTUnwrap(session.vaultID))
     }
 
     /// Typed at the end of the text, as edit mode types it, and Done; with
@@ -72,7 +68,7 @@ final class ReadyChecksTests: XCTestCase {
                 try typeAtEnd("\n\nCopy \(Self.email) in.", in: session, discovering: discovering)
 
                 XCTAssertThrowsError(try session.copyForAI(), "memory \(memory), discovering \(discovering)")
-                XCTAssertNotEqual(try readiness(session, in: library), .ready, "memory \(memory)")
+                XCTAssertNotNil(try Fixture.savedRefusal(session, in: library), "memory \(memory)")
             }
         }
     }

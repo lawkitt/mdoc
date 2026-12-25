@@ -131,6 +131,8 @@ struct ProjectDetails: Equatable, Sendable {
 struct ProjectContents: Hashable, Sendable {
     var documents: Set<DocumentID> = []
     var replies: Set<ReplyID> = []
+    /// The titles of those of them that don't open, which can't move.
+    var unreadable: [String] = []
 }
 
 /// What deleting a Project that has documents does with them (#1091
@@ -164,20 +166,6 @@ enum ProjectChoice: Hashable, Sendable {
     case existing(ProjectID)
 }
 
-/// What a move answers: where it took the document, or, with nothing moved,
-/// the names the document restores that the Project it goes to forgot.
-enum MoveOutcome: Hashable, Sendable {
-    case moved(ProjectMove)
-    case asks([ForgottenName])
-}
-
-/// A name the user forgot where a document goes.
-struct ForgottenName: Hashable, Sendable {
-    var id: String
-    /// Its fullest wording, else its alias.
-    var text: String
-}
-
 /// Where Move to Project took a document, for "Moved to <Project> · Undo".
 struct ProjectMove: Hashable, Sendable {
     var document: DocumentID
@@ -185,13 +173,8 @@ struct ProjectMove: Hashable, Sendable {
     var to: ProjectSummary?
     /// The Project it left, which keeps its names; nil: it was Unfiled.
     var from: ProjectID?
-    /// The Vault's handle for Undo, good while the app runs.
-    var undo: UInt64
-    /// The document's title, as the notice of names taken apart names it.
-    var title: String = ""
-    /// It took apart names merged where it came from: the place it joined
-    /// holds them apart, and they can be merged again there.
-    var apart = false
+    /// The Project the move made, which goes with its Undo while it is empty.
+    var made: ProjectID?
 
     /// Where it is now, as the toast names it.
     var placeName: String {
@@ -347,32 +330,13 @@ struct Candidate: Identifiable, Hashable, Sendable {
     var alias: String
     var category: Category
     var state: MentionState
-    /// Set while it is open whose name this is; nil once answered.
-    var doubt: Doubt? = nil
 
     /// A replaced occurrence of a name forgotten since: the core shows its
     /// alias as its wording, none of the name's coming back (#1732).
     var isForgotten: Bool { state == .replaced && original == alias }
 
-    /// The name its card and menu show: the whole one it stands in while in
-    /// doubt.
-    var shownName: String { doubt?.name ?? original }
-}
-
-/// A known person's lone surname or first name inside another full name
-/// ("Bennett" in "Daniel Bennett"): it waits for its own answer, and no
-/// action on all of the known name takes it (#2043).
-struct Doubt: Hashable, Sendable {
-    /// The whole name it stands in: "Daniel Bennett".
-    var name: String
-    /// The known person: "Maya Bennett".
-    var known: String
-    /// Whether Same person gives the whole name the known one's alias; with
-    /// no one left to join, it gets an alias of its own.
-    var joins = true
-
-    /// "Is Daniel Bennett the same person as Maya Bennett?"
-    var question: String { String(localized: "Is \(name) the same person as \(known)?") }
+    /// The alias without its number, which Rename changes.
+    var label: String { alias.aliasLabel }
 }
 
 struct Identity: Identifiable, Hashable, Sendable {
@@ -382,18 +346,16 @@ struct Identity: Identifiable, Hashable, Sendable {
     /// The wording a restored reply uses.
     var primaryWording: String
     var variants: [String]
-    /// Its mentions, less the ones in doubt.
     var mentionCount: Int
     /// Proposed while any mention is; replaced or kept once all agree.
     var state: MentionState
     /// Belongs to…: the person or organization a contact or identifier
     /// belongs to.
     var owner: IdentityID? = nil
-    /// Its mentions that may be another person's (`Doubt`).
-    var doubts = 0
-    /// Whether another name may join it: the core refuses while only
-    /// questions are left of it.
-    var joinable = true
+
+    /// It has a number of its own: somebody new gets one with the first
+    /// Replace, and a kept name none.
+    var isKnown: Bool { UInt64(id.rawValue) != nil }
 }
 
 /// The candidate sheet's choice. Aliases come from the core and are not
@@ -507,6 +469,8 @@ enum RestorePlace: Hashable, Sendable {
 /// Mentions by state, as the core counts them.
 struct MentionCounts: Hashable, Sendable {
     var proposed: Int
+    /// Of those, what Replace all takes; the rest are decided one by one.
+    var replaceable: Int
     var replaced: Int
     var kept: Int
 }
@@ -553,10 +517,7 @@ struct DocumentSnapshot: Equatable, Sendable {
     var undoStep: HistoryStep? = nil
     /// What Redo would make again; after an undo, what it undid.
     var redoStep: HistoryStep? = nil
-    /// What the last step refused, in the core's words: words Replace left
-    /// as they are, or an Undo or Redo of a name another document changed
-    /// since, where the text shows the names as they are now (#1645). Gone
-    /// with the next step.
+    /// Why the last Replace left words as they are. Gone with the next step.
     var refused: String? = nil
 
     /// The core's count of mentions in each state; nil for a snapshot the
@@ -573,11 +534,9 @@ struct DocumentSnapshot: Equatable, Sendable {
         counts?.proposed ?? candidates.filter { $0.state == .proposed }.count
     }
 
-    /// The mentions that wait for whose name they are.
-    var doubts: Int { identities.reduce(0) { $0 + $1.doubts } }
-
-    /// What Replace all replaces: every proposal but those.
-    var replaceableCount: Int { pendingCount - doubts }
+    /// What Replace all replaces: every proposal but those that the user
+    /// decides one by one.
+    var replaceableCount: Int { counts?.replaceable ?? pendingCount }
 
     var replacedCount: Int {
         counts?.replaced ?? candidates.filter { $0.state == .replaced }.count
@@ -595,12 +554,6 @@ struct DocumentSnapshot: Equatable, Sendable {
 
     func mentions(of identity: IdentityID) -> [Candidate] {
         candidates.filter { $0.identityID == identity }
-    }
-
-    /// Only a question is left to answer on `identity`: every mention of
-    /// it not in doubt is decided.
-    func onlyDoubtful(_ identity: Identity) -> Bool {
-        identity.doubts > 0 && !mentions(of: identity.id).contains { $0.state == .proposed && $0.doubt == nil }
     }
 }
 
@@ -709,8 +662,6 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
     case cancelled
     /// The document is no longer in the library.
     case notFound
-    /// Copy for AI and Share wait until every proposal is replaced or kept.
-    case pendingReview(Int)
     /// Copy for AI or Share refused, in the app's own words (#1209).
     case handOffRefused(HandOffRefusal)
     case emptySelection
@@ -737,13 +688,15 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
     case invalid(String)
     /// Reading or writing a file failed.
     case fileFailed(String)
-    /// Rename: another identity has this alias. Same as is the way to it.
-    case aliasTaken(alias: String, by: IdentityID)
-    /// Rename: a name of the Project holds the alias, or held it, and no
-    /// identity of this document has it (Decision 27). The name's id.
-    case aliasHeld(alias: String, by: String)
+    /// Rename: an alias is made of Latin letters.
+    case noLabel
+    /// Rename: an alias may not be a word of a known name.
+    case knownWord
     /// The mention or identity is no longer in the review.
     case nameNotFound
+    /// Another window or app changed the document, so nothing was done; the
+    /// document shows it as it is now.
+    case changedElsewhere
     /// Names proposed while the phone is locked: the Vault can't take them
     /// yet, and they are proposed again once it unlocks.
     case unlockToName
@@ -760,8 +713,6 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
             String(localized: "Stopped.")
         case .notFound:
             String(localized: "This document is no longer in mdoc.")
-        case .pendingReview(let count):
-            String(localized: "Review \(count) proposals before sharing.")
         case .handOffRefused(let refusal):
             "\(refusal.reason). \(refusal.detail)"
         case .emptySelection:
@@ -786,10 +737,12 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
             String(localized: "mdoc could not read or write a file: \(reason)")
         case .saveFailed(let reason):
             String(localized: "mdoc could not save this change: \(reason)")
-        case .aliasTaken(let alias, let by):
-            NameRefusal.aliasHeld(alias: alias, by: by.rawValue).message
-        case .aliasHeld(let alias, let by):
-            NameRefusal.aliasHeld(alias: alias, by: by).message
+        case .noLabel:
+            NameRefusal.noLabel.message
+        case .knownWord:
+            NameRefusal.knownWord.message
+        case .changedElsewhere:
+            String(localized: "The document changed in another window, so nothing was done. Check it and try again.")
         case .nameNotFound:
             String(localized: "That name is no longer in the document.")
         case .unlockToName:
@@ -800,5 +753,12 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
              .other(let reason):
             reason
         }
+    }
+}
+
+extension String {
+    /// An alias without its number.
+    var aliasLabel: String {
+        range(of: #"_\d+$"#, options: .regularExpression).map { String(self[..<$0.lowerBound]) } ?? self
     }
 }

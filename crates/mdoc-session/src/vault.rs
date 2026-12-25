@@ -1,6 +1,5 @@
 //! `Vault`: the mobile apps' handle on the encrypted Vault (`mdoc_vault`,
-//! ADR 0125, #1091): Projects and Documents by id, Unfiled, moves with
-//! undo, renames, deletes, and lists from the manifest's summaries.
+//! ADR 0125, #1091): Projects and Documents by id, Unfiled, moves, renames, deletes, and lists from the manifest's summaries.
 //! `DocumentSession` opens and saves its documents (`open_from_vault`,
 //! `save_into_vault`).
 //!
@@ -23,60 +22,16 @@ pub use names::{TableName, TableRefusal};
 pub use originals::OriginalFile;
 pub use replies::{ReplyChoice, ReplyInfo, ReplyOwner, ReplyVault, SavedReply, SharedFrom};
 
-use crate::document_session::ReviewDoor;
-use crate::{App, jobs, projects::ProjectChange};
 use crate::{
     CoreError,
     document_session::{Category, DocumentOrigin, DocumentPhase},
+    projects::ProjectChange,
 };
-use mdoc_pii::names::NameId;
-use mdoc_vault::{
-    Colour, DocumentSummary, MoveUndo, Moved, NewProject, Owner, Project, VaultError,
-};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard},
-};
+use mdoc_vault::{Colour, DocumentSummary, Filed, Known, NewProject, Owner, Project};
+use std::sync::Arc;
 
 pub struct Vault {
     store: mdoc_vault::Vault,
-    /// One check and write at a time through this handle: a document's
-    /// save reads its record and Project and writes them while no move,
-    /// rename or delete runs in between.
-    writes: Mutex<()>,
-    /// Moves Undo can still take back, and where text was shared from.
-    undo: Mutex<Undo>,
-    /// Run once by a document's save once it holds the write lock, before
-    /// it writes.
-    #[cfg(test)]
-    #[allow(clippy::type_complexity)]
-    pub(crate) during_save: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-}
-
-#[cfg(test)]
-impl Vault {
-    /// A Vault whose writes `hook` may stop as a crash would.
-    pub(crate) fn open_with_hook(
-        root: String,
-        key: &[u8; 32],
-        hook: mdoc_vault::FaultHook,
-    ) -> Arc<Self> {
-        let store = mdoc_vault::Vault::open_with_hook(root, key, hook).unwrap();
-        Arc::new(Self {
-            store,
-            writes: Mutex::new(()),
-            undo: Mutex::default(),
-            during_save: Mutex::default(),
-        })
-    }
-}
-
-/// Moves to undo, by the handle `DocumentMove::undo` gives.
-#[derive(Default)]
-struct Undo {
-    count: u64,
-    /// How to move back, and the Project the move created.
-    moves: HashMap<u64, (MoveUndo, Option<String>)>,
 }
 
 /// The file family a Document was made from (#1091, source kind); named
@@ -196,63 +151,6 @@ pub struct DocumentMove {
     pub project: Option<ProjectInfo>,
     /// The Project it left, which keeps its names; `None`: it was Unfiled.
     pub left: Option<ProjectInfo>,
-    /// For `undo_move`, while this handle lives.
-    pub undo: u64,
-    /// It took apart names merged where it came from: the place it joined
-    /// holds them apart, and they can be merged again there (#1527
-    /// Decision 21).
-    pub apart: bool,
-}
-
-/// What a move answers.
-#[derive(Clone, Debug, PartialEq)]
-#[allow(
-    clippy::large_enum_variant,
-    reason = "one answer at a time crosses to the app"
-)]
-pub enum MoveAnswer {
-    Done {
-        moved: DocumentMove,
-    },
-    /// Nothing moved: the Project it goes to forgot these names, which
-    /// restore nothing there. The user's Move calls again with their ids.
-    Asks {
-        names: Vec<ForgottenThere>,
-    },
-}
-
-#[cfg(test)]
-impl MoveAnswer {
-    /// What it did, when it asked nothing.
-    pub(crate) fn done(self) -> Option<DocumentMove> {
-        match self {
-            Self::Done { moved } => Some(moved),
-            Self::Asks { .. } => None,
-        }
-    }
-}
-
-/// A name the document restores, forgotten where it goes.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ForgottenThere {
-    pub id: String,
-    /// Its fullest wording, else its alias.
-    pub text: String,
-}
-
-/// Whether a document may leave for an AI now (#1091 Decision 19).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Readiness {
-    Ready,
-    /// Never saved while Ready: not scanned, or proposals were left.
-    NotReviewed,
-    /// Its text is not the text it saved while Ready.
-    ChangedSinceReview,
-    /// Its text still holds this many names its Project knows (its own
-    /// names while Unfiled) by an original wording.
-    NamesNotReplaced {
-        count: u64,
-    },
 }
 
 impl Vault {
@@ -263,10 +161,6 @@ impl Vault {
         let key = vault_key(&key)?;
         Ok(Arc::new(Self {
             store: mdoc_vault::Vault::open(root, &key)?,
-            writes: Mutex::new(()),
-            undo: Mutex::default(),
-            #[cfg(test)]
-            during_save: Mutex::default(),
         }))
     }
 
@@ -293,8 +187,7 @@ impl Vault {
     /// A Project page: the Project, its documents and its names.
     pub fn project_page(&self, id: String) -> Result<ProjectPage, CoreError> {
         let project = self.store.project(&id)?;
-        let table = self.store.names(&Owner::Project(id.clone()))?;
-        let names = project_names(&mdoc_pii::names::Names::names(table.as_ref()));
+        let names = project_names(&mut self.store.known(&Owner::Project(id.clone()))?);
         let always = (project.lists.always.iter())
             .map(|entry| ListedWording {
                 wording: entry.wording.clone(),
@@ -302,7 +195,7 @@ impl Vault {
             })
             .collect();
         Ok(ProjectPage {
-            documents: self.infos(self.store.documents_in(Some(&id))),
+            documents: document_infos(self.store.documents_in(Some(&id))),
             project: self.project_info(&project),
             names,
             always,
@@ -320,7 +213,6 @@ impl Vault {
         wording: String,
         always: bool,
     ) -> Result<ProjectInfo, CoreError> {
-        let _writes = self.lock_writes();
         let project = self.store.project(&project_id)?;
         let listed = if always {
             project.lists.always_for(&wording).is_some()
@@ -339,7 +231,6 @@ impl Vault {
 
     pub fn create_project(&self, name: String) -> Result<ProjectInfo, CoreError> {
         let name = project_name(&name)?;
-        let _writes = self.lock_writes();
         let project = self.store.create_project(NewProject {
             name,
             ..NewProject::default()
@@ -350,26 +241,16 @@ impl Vault {
     /// Rename Project `id`; its documents keep their titles.
     pub fn rename_project(&self, id: String, name: String) -> Result<ProjectInfo, CoreError> {
         let name = project_name(&name)?;
-        let _writes = self.lock_writes();
         let project = self.store.update_project(&id, |project| {
             ProjectChange::Name(name).apply(project);
         })?;
         Ok(self.project_info(&project))
     }
 
-    /// Delete Project `id`, first moving its documents to Unfiled, which
-    /// deletes the Project's own AI Replies, or deleting them with theirs.
-    /// A delete stopped part way is finished by deleting again.
-    pub fn delete_project(&self, id: String, documents: ProjectDocuments) -> Result<(), CoreError> {
-        let _writes = self.lock_writes();
-        // The ones that moved keep no counts until their next save, so lists
-        // read them from their record (`document_info`).
-        Ok(self.store.delete_project(&id, documents.into())?)
-    }
-
-    /// `delete_project` as it was asked about: `members` its documents and
-    /// `replies` its own AI Replies (`replies_of_project`). False, with
-    /// nothing deleted, when it holds others by now.
+    /// Deletes Project `id` with its own AI Replies, and its documents, or
+    /// moves them to Unfiled, as it was asked about: `members` its documents,
+    /// `unreadable_documents` too, and `replies` its own (`replies_of_project`). False, with nothing
+    /// deleted, when it holds others by now.
     pub fn delete_project_with(
         &self,
         id: String,
@@ -377,8 +258,8 @@ impl Vault {
         members: Vec<String>,
         replies: Vec<String>,
     ) -> Result<bool, CoreError> {
-        let _writes = self.lock_writes();
-        Ok((self.store).delete_project_with(&id, documents.into(), &members, &replies)?)
+        let asked = Some((&members[..], &replies[..]));
+        Ok((self.store).discard_project(&id, documents.into(), asked)?)
     }
 
     /// The ids of Project `id`'s own AI Replies, deleted with it whatever
@@ -389,17 +270,23 @@ impl Vault {
 
     /// Every document, most recently updated first.
     pub fn documents(&self) -> Vec<DocumentInfo> {
-        self.infos(self.store.documents())
+        document_infos(self.store.documents())
+    }
+
+    /// The documents of Project `id` that don't open, as they were last read:
+    /// they are deleted with it, and keep its other documents from leaving.
+    pub fn unreadable_documents(&self, id: String) -> Vec<DocumentInfo> {
+        document_infos(self.store.unopened_in(&id))
     }
 
     /// Unfiled documents, most recently updated first.
     pub fn unfiled(&self) -> Vec<DocumentInfo> {
-        self.infos(self.store.documents_in(None))
+        document_infos(self.store.documents_in(None))
     }
 
     pub fn document(&self, id: String) -> Result<DocumentInfo, CoreError> {
         let document = self.store.document(&id)?;
-        Ok(self.info(mdoc_vault::DocumentSummary::of(&document)))
+        Ok(document_info(DocumentSummary::of(&document)))
     }
 
     /// Rename…: document `id`'s title, trimmed. A new document becomes an
@@ -409,163 +296,52 @@ impl Vault {
     /// elsewhere.
     pub fn rename_document(&self, id: String, title: String) -> Result<DocumentInfo, CoreError> {
         let title = document_title(&title)?;
-        let _writes = self.lock_writes();
         let document = self.store.update_document(&id, |document| {
             document.title = title;
             if document.origin == mdoc_vault::DocumentOrigin::New {
                 document.origin = mdoc_vault::DocumentOrigin::Ordinary;
             }
         })?;
-        Ok(self.info(mdoc_vault::DocumentSummary::of(&document)))
+        Ok(document_info(DocumentSummary::of(&document)))
     }
 
     /// Delete document `id`, with its original and its AI Replies.
     pub fn delete_document(&self, id: String) -> Result<(), CoreError> {
-        let _writes = self.lock_writes();
-        Ok(self.store.delete_document(&id)?)
+        self.delete_documents(vec![id])
     }
 
-    /// Unfiled's multi-select delete: each of `ids`, in order; the first
-    /// that fails stops it, and the ones before it stay deleted.
+    /// Unfiled's multi-select delete: all of `ids`, or none.
     pub fn delete_documents(&self, ids: Vec<String>) -> Result<(), CoreError> {
-        let _writes = self.lock_writes();
-        for id in ids {
-            self.store.delete_document(&id)?;
-        }
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        self.store.discard_documents(&ids, |_| true)?;
         Ok(())
     }
 
-    /// Move document `id` into Project `project_id`, or Unfiled for
-    /// `None`: its names line up with the ones there (a name known there
-    /// takes its alias, a clashing alias the next unused number, the others
-    /// there are proposed), its text and its review are rewritten with
-    /// them. The Project it left keeps its names. Refused for a document
-    /// already there. A document open in a `DocumentSession` is opened
-    /// again afterwards.
-    ///
-    /// Asks, and moves nothing, while the Project it goes to forgot a name
-    /// it restores that is not in `agreed`: the user's Move calls again
-    /// with the ids it asked about.
+    /// Move document `id` into Project `project_id`, or Unfiled for `None`:
+    /// its names go with it, under the numbers they have, and the Project it
+    /// left keeps what it knows. A move back is one more move. A document open
+    /// in a `DocumentSession` is moved there (`move_in_vault`).
     pub fn move_document(
         &self,
         id: String,
         project_id: Option<String>,
-        agreed: Vec<String>,
-    ) -> Result<MoveAnswer, CoreError> {
-        names::name_ids(&agreed)?;
-        let _writes = self.lock_writes();
-        // The names its open sessions gave are in the table already.
-        let answer = (self.store).move_document(&id, project_id.as_deref(), &agreed)?;
-        self.answer(answer)
-    }
-
-    /// `move_document` into a new Project named `name`. Android's path
-    /// until it moves to the session method
-    /// (`DocumentSession::move_to_new_project_in_vault`); carries no
-    /// dismissals.
-    pub fn move_document_to_new_project(
-        &self,
-        id: String,
-        name: String,
     ) -> Result<DocumentMove, CoreError> {
-        self.move_to_new_project(&id, &name, Vec::new())
+        let filed = (self.store).file_document(&id, None, project_id.as_deref())?;
+        self.moved(filed)
     }
 
-    /// Undo of a move (`DocumentMove::undo`): the document moves back and
-    /// its names take their old aliases there. The names the move added
-    /// where it went stay in that table. Asks as `move_document` does, and
-    /// can then still be undone.
-    pub fn undo_move(&self, undo: u64, agreed: Vec<String>) -> Result<MoveAnswer, CoreError> {
-        names::name_ids(&agreed)?;
-        let _writes = self.lock_writes();
-        let back = (self.lock_undo().moves.remove(&undo))
-            .ok_or_else(|| CoreError::invalid("That move can no longer be undone."))?;
-        let (undo_of, made) = &back;
-        let (answer, _) =
-            jobs::undo_move(App::Phone, &self.store, undo_of, made.as_deref(), &agreed)?;
-        if matches!(answer, mdoc_vault::Move::Asks(_)) {
-            self.lock_undo().moves.insert(undo, back);
-        }
-        self.answer(answer)
-    }
-
-    /// Whether document `id` may leave for an AI now, checked against its
-    /// Project's names as they are now.
-    pub fn readiness(&self, id: String) -> Result<Readiness, CoreError> {
-        Ok(match self.store.readiness(&id)? {
-            mdoc_vault::Readiness::Ready => Readiness::Ready,
-            mdoc_vault::Readiness::NotReviewed => Readiness::NotReviewed,
-            mdoc_vault::Readiness::ChangedSinceReview => Readiness::ChangedSinceReview,
-            mdoc_vault::Readiness::NamesNotReplaced(count) => Readiness::NamesNotReplaced {
-                count: count as u64,
-            },
-        })
-    }
-
-    /// Copy for AI's text of document `id` as saved, refused unless it is
-    /// Ready now and not excluded from AI: what the apps' Copy for AI and
-    /// Share send, as text and as a file. Called at the exit only: the
-    /// aliases it carries are recorded (`Vault::exit`, #1955 decision 7),
-    /// never the text.
-    pub fn text_for_ai(&self, id: String) -> Result<String, CoreError> {
-        #[cfg(test)]
-        let text = if crate::exits::taken_out(crate::exits::Gate::TextForAi) {
-            // A test of the exits suite took the check out: the saved text.
-            let document = self.store.document(&id)?;
-            mdoc_pii::handoff::for_ai(&document.markdown, std::iter::empty())
-        } else {
-            self.copy_for_ai(&id)?
-        };
-        #[cfg(not(test))]
-        let text = self.copy_for_ai(&id)?;
-        Ok(text)
-    }
-
-    /// The name of the `.md` file Share sends for document `id`, and so of
-    /// the share sheet's subject and preview title: a neutral name,
-    /// "Document 3 – 2026-11-25.md" (`mdoc_vault::Vault::share_name`), with
-    /// nothing of its stored title, which may hold a name nobody reviewed
-    /// (#1205). It goes with [`Self::text_for_ai`]'s text, which decides
-    /// whether anything leaves.
-    pub fn share_file_name(&self, id: String) -> Result<String, CoreError> {
-        #[cfg(test)]
-        if crate::exits::taken_out(crate::exits::Gate::ShareFileName) {
-            // A test of the exits suite took the neutral name out: the
-            // title as saved.
-            return Ok(md_file_name(&self.store.document(&id)?.title));
-        }
-        Ok(md_file_name(&self.store.share_name(&id)?))
-    }
-}
-
-/// A shared `.md` file's name for `title`: the characters a path splits on
-/// become `-`.
-fn md_file_name(title: &str) -> String {
-    let title: String = title
-        .chars()
-        .map(|c| if "/\\:".contains(c) { '-' } else { c })
-        .collect();
-    format!("{}.md", title.trim())
-}
-
-impl Vault {
     pub(crate) fn store(&self) -> &mdoc_vault::Vault {
         &self.store
     }
 
-    /// Copy for AI's exit of document `id` (`Vault::exit`).
-    fn copy_for_ai(&self, id: &str) -> Result<String, CoreError> {
-        Ok(crate::leaving::copy_for_ai(&self.store, id)?)
-    }
-
-    /// Held across a check and the writes it decides; never across a
-    /// suspension, nor while waiting for a session's document lock.
-    pub(crate) fn lock_writes(&self) -> MutexGuard<'_, ()> {
-        self.writes.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn lock_undo(&self) -> MutexGuard<'_, Undo> {
-        self.undo.lock().unwrap_or_else(|e| e.into_inner())
+    /// What a move tells the app.
+    pub(crate) fn moved(&self, filed: Filed) -> Result<DocumentMove, CoreError> {
+        let left = filed.from.map(|id| self.store.project(&id)).transpose()?;
+        Ok(DocumentMove {
+            document: document_info(DocumentSummary::of(&filed.document)),
+            project: filed.project.as_ref().map(|p| self.project_info(p)),
+            left: left.as_ref().map(|p| self.project_info(p)),
+        })
     }
 
     pub(crate) fn project_info(&self, project: &Project) -> ProjectInfo {
@@ -574,70 +350,6 @@ impl Vault {
             ..summary_info(&mdoc_vault::ProjectSummary::of(project))
         }
     }
-
-    pub(crate) fn infos(&self, summaries: Vec<DocumentSummary>) -> Vec<DocumentInfo> {
-        document_infos(&self.store, summaries)
-    }
-
-    fn info(&self, summary: DocumentSummary) -> DocumentInfo {
-        document_info(&self.store, summary)
-    }
-
-    /// What a move tells the app; the caller holds `writes`. The move
-    /// cleared the document's counts, and they stay cleared until its next
-    /// save: lists read it from its record meanwhile, so they see it is not
-    /// Ready until then (#1292).
-    /// Document `id` into a new Project named `name`, which keeps those
-    /// of the merge hints `dismissed` whose two names come with it.
-    pub(crate) fn move_to_new_project(
-        &self,
-        id: &str,
-        name: &str,
-        dismissed: Vec<(NameId, NameId)>,
-    ) -> Result<DocumentMove, CoreError> {
-        let name = project_name(name)?;
-        let _writes = self.lock_writes();
-        let new = NewProject {
-            name,
-            ..NewProject::default()
-        };
-        // No category is off in it: the phones have no such setting.
-        let moved = jobs::move_to_new_project(&self.store, id, new, Vec::new(), dismissed)?;
-        let made = moved.project.as_ref().map(|project| project.id.clone());
-        self.moved(moved, made)
-    }
-
-    fn answer(&self, answer: mdoc_vault::Move) -> Result<MoveAnswer, CoreError> {
-        Ok(match answer {
-            mdoc_vault::Move::Done(moved) => MoveAnswer::Done {
-                moved: self.moved(*moved, None)?,
-            },
-            mdoc_vault::Move::Asks(names) => MoveAnswer::Asks {
-                names: (names.into_iter())
-                    .map(|name| ForgottenThere {
-                        id: name.id,
-                        text: name.text,
-                    })
-                    .collect(),
-            },
-        })
-    }
-
-    fn moved(&self, moved: Moved, made: Option<String>) -> Result<DocumentMove, CoreError> {
-        let document = moved.document;
-        let mut undo = self.lock_undo();
-        undo.count += 1;
-        let handle = undo.count;
-        undo.moves.insert(handle, (moved.undo, made));
-        drop(undo);
-        Ok(DocumentMove {
-            document: self.info(mdoc_vault::DocumentSummary::of(&document)),
-            project: moved.project.as_ref().map(|p| self.project_info(p)),
-            left: moved.left.as_ref().map(|p| self.project_info(p)),
-            undo: handle,
-            apart: moved.apart,
-        })
-    }
 }
 
 /// What lists read of a Vault handle: the app's (`mdoc_vault::Vault`) or
@@ -645,11 +357,6 @@ impl Vault {
 pub(crate) trait Reads {
     fn projects(&self) -> Vec<mdoc_vault::ProjectSummary>;
     fn documents(&self) -> Vec<DocumentSummary>;
-    fn document(&self, id: &str) -> Result<mdoc_vault::Document, VaultError>;
-    fn names_table(
-        &self,
-        owner: &mdoc_vault::ReplyOwner,
-    ) -> Result<mdoc_vault::NamesTable, VaultError>;
 }
 
 macro_rules! reads {
@@ -660,15 +367,6 @@ macro_rules! reads {
             }
             fn documents(&self) -> Vec<DocumentSummary> {
                 <$handle>::documents(self)
-            }
-            fn document(&self, id: &str) -> Result<mdoc_vault::Document, VaultError> {
-                <$handle>::document(self, id)
-            }
-            fn names_table(
-                &self,
-                owner: &mdoc_vault::ReplyOwner,
-            ) -> Result<mdoc_vault::NamesTable, VaultError> {
-                <$handle>::names_table(self, owner)
             }
         }
     };
@@ -696,29 +394,15 @@ fn project_infos(store: &impl Reads) -> Vec<ProjectInfo> {
         .collect()
 }
 
-fn document_infos(store: &impl Reads, summaries: Vec<DocumentSummary>) -> Vec<DocumentInfo> {
-    summaries
-        .into_iter()
-        .map(|s| document_info(store, s))
-        .collect()
+fn document_infos(summaries: Vec<DocumentSummary>) -> Vec<DocumentInfo> {
+    summaries.into_iter().map(document_info).collect()
 }
 
-/// As lists show it: the counts its last save recorded, or, when none
-/// did (a move clears them), as opening it would count them. Such a
-/// record scanned with nothing proposed but no Ready fingerprint (moved
-/// since its last save) is `Reviewing` with nothing proposed, not Ready:
-/// its next save makes it Ready again (#1292).
-fn document_info(store: &impl Reads, summary: DocumentSummary) -> DocumentInfo {
-    let (counts, saved_ready): (crate::document_session::Counts, bool) = match summary.counts {
-        Some(counts) => (counts.into(), true),
-        None => count(store, &summary.id).unwrap_or_default(),
-    };
-    let phase = match DocumentPhase::of(summary.scanned, counts.proposed) {
-        DocumentPhase::Ready if !saved_ready => DocumentPhase::Reviewing,
-        phase => phase,
-    };
+/// As lists show it: the counts its last save recorded.
+fn document_info(summary: DocumentSummary) -> DocumentInfo {
+    let counts = summary.counts.unwrap_or_default();
     DocumentInfo {
-        phase,
+        phase: DocumentPhase::of(summary.scanned, counts.proposed),
         id: summary.id,
         title: summary.title,
         project_id: summary.project,
@@ -735,64 +419,18 @@ fn document_info(store: &impl Reads, summary: DocumentSummary) -> DocumentInfo {
     }
 }
 
-/// Each name of a table's `names` that shows as itself, with the wordings
-/// of every name linked into it, each once, in the table's order: one read
-/// of the table, each link followed once (#1653, item 10).
-fn project_names(names: &[mdoc_pii::names::NameView]) -> Vec<ProjectName> {
-    let at: HashMap<&str, usize> = (names.iter().enumerate())
-        .map(|(index, name)| (name.id.as_str(), index))
-        .collect();
-    // The name each shows as: the end of its links.
-    let mut root: Vec<Option<usize>> = vec![None; names.len()];
-    for start in 0..names.len() {
-        let mut path = Vec::new();
-        let mut here = start;
-        let found = loop {
-            if let Some(found) = root[here] {
-                break found;
-            }
-            path.push(here);
-            match (names[here].merged_into.as_deref()).and_then(|into| at.get(into)) {
-                Some(&into) if path.len() <= names.len() => here = into,
-                _ => break here,
-            }
-        };
-        for index in path {
-            root[index] = Some(found);
-        }
-    }
-    let mut wordings: Vec<Vec<String>> = vec![Vec::new(); names.len()];
-    for (index, name) in names.iter().enumerate() {
-        let group = &mut wordings[root[index].unwrap_or(index)];
-        for (_, wording) in &name.wordings {
-            if !group.iter().any(|w| w == wording.as_ref()) {
-                group.push(wording.to_string());
-            }
-        }
-    }
-    (names.iter().zip(wordings))
-        .filter(|(name, originals)| name.merged_into.is_none() && !originals.is_empty())
-        .map(|(name, originals)| ProjectName {
-            alias: name.alias.clone(),
-            category: name.category.into(),
-            originals,
-        })
-        .collect()
-}
-
-/// Document `id` as opening it counts it, and whether its record was
-/// saved Ready (has a Ready fingerprint).
-fn count(
-    store: &impl Reads,
-    id: &str,
-) -> Result<(crate::document_session::Counts, bool), CoreError> {
-    let document = store.document(id)?;
-    let table = store.names_table(&mdoc_vault::ReplyOwner::Document(document.id.clone()))?;
-    let names = crate::document_session::ReviewDoor::Table(mdoc_vault::MemoryNames::of(table));
-    Ok((
-        crate::document_session::vault_counts(&document, names)?,
-        document.ready_fingerprint.is_some(),
-    ))
+/// The names that show as themselves, each with the words of all it is one
+/// with.
+fn project_names(known: &mut Known) -> Vec<ProjectName> {
+    let project = known.project();
+    let roots = (project.names.iter()).filter(|(_, name)| name.into.is_none());
+    let row = |(number, name): (_, &mdoc_pii::rules::Name)| ProjectName {
+        alias: format!("{}_{number}", name.label),
+        category: name.category.into(),
+        originals: names::words(&project, &project.names.group(number)),
+    };
+    let named = |row: &ProjectName| !row.originals.is_empty();
+    roots.map(row).filter(named).collect()
 }
 
 fn summary_info(project: &mdoc_vault::ProjectSummary) -> ProjectInfo {
@@ -811,7 +449,7 @@ fn summary_info(project: &mdoc_vault::ProjectSummary) -> ProjectInfo {
 }
 
 /// A Project name as typed, trimmed; a blank one is refused.
-fn project_name(name: &str) -> Result<String, CoreError> {
+pub(crate) fn project_name(name: &str) -> Result<String, CoreError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(CoreError::invalid("A Project needs a name."));
@@ -858,21 +496,5 @@ impl From<DocumentSourceKind> for mdoc_vault::SourceKind {
             DocumentSourceKind::Markdown => Self::Markdown,
             DocumentSourceKind::Text => Self::Text,
         }
-    }
-}
-
-impl Vault {
-    /// Where a review of `document` (`None`: not saved yet) in `owner`
-    /// finds its names: `owner`'s table in the Vault, each action checking
-    /// that `document` is still `owner`'s (#1642).
-    pub(crate) fn door_for(
-        &self,
-        document: Option<&str>,
-        owner: &Owner,
-    ) -> Result<ReviewDoor, CoreError> {
-        Ok(ReviewDoor::Table(match document {
-            Some(document) => self.store.names_of(document, owner)?,
-            None => self.store.names(owner)?,
-        }))
     }
 }

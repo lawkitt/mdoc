@@ -198,11 +198,12 @@ final class LibraryModel {
     /// changed, and shows the error when they couldn't be read.
     private func reread(_ names: any ProjectNames, of project: ProjectID) {
         do {
-            let changed = try names.reload()
-            if unreadNames.removeValue(forKey: project) != nil || changed { namesChanged += 1 }
+            _ = try names.names()
+            unreadNames[project] = nil
         } catch {
             unreadNames[project] = error as? NameRefusal ?? .storage(error.localizedDescription)
         }
+        namesChanged += 1
     }
 
     /// The names list shown last, read again as stored when mdoc comes
@@ -232,7 +233,6 @@ final class LibraryModel {
         let names = names(of: project)
         defer {
             reread(names, of: project)
-            namesChanged += 1
             namesChangedHere?()
         }
         do {
@@ -300,8 +300,10 @@ final class LibraryModel {
 
     /// What the lists show Project `id` holds now.
     func contents(of id: ProjectID) -> ProjectContents {
-        ProjectContents(
-            documents: Set(documents(in: id).map(\.id)), replies: library.ownReplies(of: id))
+        let unreadable = library.unreadableDocuments(in: id)
+        return ProjectContents(
+            documents: Set((documents(in: id) + unreadable).map(\.id)), replies: library.ownReplies(of: id),
+            unreadable: unreadable.map(\.title))
     }
 
     /// Takes a wording off the Project's Always or Never list.
@@ -348,7 +350,7 @@ final class LibraryModel {
     /// Move to Project. A new Project is named as every new Project is (#677):
     /// trimmed, never blank (nil, nothing moves), and numbered when a Project
     /// has the name already.
-    func move(_ id: DocumentID, to target: ProjectChoice, agreed: [String] = []) throws -> MoveOutcome? {
+    func move(_ id: DocumentID, to target: ProjectChoice) throws -> ProjectMove? {
         var target = target
         if case .newProject(let name) = target {
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -356,12 +358,12 @@ final class LibraryModel {
             target = .newProject(name: Self.unusedName(name, among: projects.map(\.name)))
         }
         defer { refresh() }
-        return try library.moveDocument(id, to: target, agreed: agreed)
+        return try library.moveDocument(id, to: target)
     }
 
-    func undoMove(_ move: ProjectMove, agreed: [String] = []) throws -> MoveOutcome {
+    func undoMove(_ move: ProjectMove) throws -> ProjectMove {
         defer { refresh() }
-        return try library.undoMove(move, agreed: agreed)
+        return try library.undoMove(move)
     }
 
     /// A new document left empty goes, with the Project made for it

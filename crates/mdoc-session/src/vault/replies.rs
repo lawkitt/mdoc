@@ -1,7 +1,6 @@
-//! AI Replies through the Vault (#1091 Decisions 4, 18, 20 and 37): saved
-//! as received with the identity each alias meant, listed for a Project or
-//! a document, restored from those identities as they are now, and
-//! deleted.
+//! AI Replies through the Vault (#1091): saved as received with whom each
+//! alias meant, listed for a Project or a document, read with those names as
+//! they are now, and deleted.
 //!
 //! Whose a reply is: one to text shared from a document in a Project is
 //! the Project's, and one to text shared from an Unfiled document is that
@@ -11,10 +10,12 @@
 //! Projects and documents and writes only new reply files, never the
 //! manifest (Decision 20). The app picks a reply it saved up through
 //! `Vault::refresh`.
-use super::{DocumentInfo, ProjectInfo, Vault, document_infos, project_infos, vault_key};
+use super::{
+    DocumentInfo, ProjectInfo, Vault, document_infos, names::number, project_infos, vault_key,
+};
 use crate::{CoreError, text::RestoredReply};
-use mdoc_pii::restore::RestoredText;
-use mdoc_vault::{NamesTable, Reply, ReplySummary, TableReplies, VaultError};
+use mdoc_pii::rules;
+use mdoc_vault::{DocumentSummary, Known, Reply, ReplySummary, VaultError};
 use std::sync::Arc;
 
 /// Where the text a reply answers was shared from.
@@ -55,8 +56,8 @@ pub struct SavedReply {
     pub markdown: String,
 }
 
-/// A name an alias may be given in one saved reply (#1785): a live group of
-/// the reply's table, under the wording it restores as.
+/// A name an alias may be given in one saved reply (#1785), and the words it
+/// reads as there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplyChoice {
     pub name: String,
@@ -83,7 +84,6 @@ impl Vault {
         source_app: Option<String>,
         markdown: String,
     ) -> Result<ReplyInfo, CoreError> {
-        let _writes = self.lock_writes();
         save(&self.store, &shared_from, &title, source_app, markdown)
     }
 
@@ -119,36 +119,54 @@ impl Vault {
         restore(&self.store, &id)
     }
 
-    /// `Vault::reply_choices`: the names `alias`, as written in saved reply
-    /// `id`, may be given there; none forgotten, merged away or another
-    /// Project's.
-    pub fn reply_choices(&self, id: String, alias: String) -> Result<Vec<ReplyChoice>, CoreError> {
-        Ok((self.store.reply_choices(&id, &alias)?.into_iter())
-            .map(|choice| ReplyChoice {
-                name: choice.name,
-                wording: choice.wording,
+    /// Whom an alias of saved reply `id` that reads nobody may mean.
+    pub fn reply_choices(&self, id: String) -> Result<Vec<ReplyChoice>, CoreError> {
+        let (reply, mut known) = self.store.open_reply(&id)?;
+        let project = known.project();
+        let answers = reply.open().answers;
+        let roots = (project.names.iter()).filter(|(_, name)| name.into.is_none());
+        let mut choices: Vec<ReplyChoice> = roots
+            .filter_map(|(number, _)| {
+                let (_, wording) = project.speaker(number, answers.as_deref())?;
+                Some(ReplyChoice {
+                    name: number.to_string(),
+                    wording,
+                })
             })
-            .collect())
+            .collect();
+        choices.sort_by_key(|choice| choice.wording.to_lowercase());
+        Ok(choices)
     }
 
-    /// `Vault::assign_reply_alias`: `alias` reads `name` in saved reply
-    /// `id` alone wherever it restored no one there; the reply restored
-    /// so. Refused for a name `reply_choices` does not offer, or an alias
-    /// that restores someone already; nothing is written then.
+    /// `alias` means `name` in saved reply `id` alone, wherever it reads
+    /// nobody there; the reply read so. Refused for a name that is gone.
     pub fn assign_reply_alias(
         &self,
         id: String,
         alias: String,
         name: String,
     ) -> Result<RestoredReply, CoreError> {
-        super::names::name_ids([&name])?;
-        let _writes = self.lock_writes();
-        self.store.assign_reply_alias(&id, &alias, &name)?;
-        restore(&self.store, &id)
+        let number = number(&name)?;
+        let mut told = false;
+        let (reply, mut known) = self.store.act_on_reply(&id, None, |project, reply| {
+            if project.names.get(number).is_none() {
+                return Ok(());
+            }
+            for range in project.unread(reply) {
+                if reply.state.text[range.clone()] == *alias {
+                    project.tell(reply, range, number);
+                    told = true;
+                }
+            }
+            Ok(())
+        })?;
+        match told {
+            true => Ok(restored(&mut known, &reply.open())),
+            false => Err(CoreError::project("That name changed meanwhile.")),
+        }
     }
 
     pub fn delete_reply(&self, id: String) -> Result<(), CoreError> {
-        let _writes = self.lock_writes();
         Ok(self.store.delete_reply(&id)?)
     }
 
@@ -167,11 +185,8 @@ impl Vault {
     /// names the reply (`DocumentSession::from_reply`); the reply stays.
     /// Nothing is written when the reply or its place is gone.
     pub fn promote_reply(&self, id: String) -> Result<DocumentInfo, CoreError> {
-        let _writes = self.lock_writes();
-        let document = self.store.promote_reply(&id)?;
-        Ok(self
-            .infos(vec![mdoc_vault::DocumentSummary::of(&document)])
-            .remove(0))
+        let document = self.store.promote_answer(&id)?;
+        Ok(super::document_info(DocumentSummary::of(&document)))
     }
 }
 
@@ -198,12 +213,12 @@ impl ReplyVault {
 
     /// A Project's documents, most recently updated first.
     pub fn documents_in(&self, project_id: String) -> Vec<DocumentInfo> {
-        document_infos(&self.store, self.store.documents_in(Some(&project_id)))
+        document_infos(self.store.documents_in(Some(&project_id)))
     }
 
     /// Unfiled documents, most recently updated first.
     pub fn unfiled(&self) -> Vec<DocumentInfo> {
-        document_infos(&self.store, self.store.documents_in(None))
+        document_infos(self.store.documents_in(None))
     }
 
     /// `Vault::save_reply`: only the reply's file is written.
@@ -226,10 +241,10 @@ impl ReplyVault {
         restore_text(&self.store, &shared_from, &markdown)
     }
 
-    /// `Vault::reply_places`: where `markdown` was most likely shared
-    /// from, by the exit records; more than one is a tie for the user to pick.
+    /// Where `markdown` was most likely shared from: the places that can say
+    /// most of the names in it. More than one is a tie for the user to pick.
     pub fn reply_places(&self, markdown: String) -> Result<Vec<SharedFrom>, CoreError> {
-        Ok((self.store.reply_places(&markdown)?.into_iter())
+        Ok((self.store.answered(&markdown)?.into_iter())
             .map(SharedFrom::from)
             .collect())
     }
@@ -254,44 +269,44 @@ impl ReplyVault {
     }
 }
 
-/// What saving and restoring replies needs of a Vault handle.
+/// What saving and reading replies needs of a Vault handle.
 trait Replies {
-    fn save_shared_reply(
+    fn receive_reply(
         &self,
         from: &mdoc_vault::SharedFrom,
         title: String,
         source_app: Option<String>,
-        markdown: String,
-    ) -> Result<Reply, VaultError>;
-    fn restore_text(
+        markdown: &str,
+    ) -> Result<(Reply, Known), VaultError>;
+    fn read_answer(
         &self,
         from: &mdoc_vault::SharedFrom,
         markdown: &str,
-    ) -> Result<(RestoredText, NamesTable), VaultError>;
-    fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError>;
+    ) -> Result<(rules::Reply, Known), VaultError>;
+    fn open_reply(&self, id: &str) -> Result<(Reply, Known), VaultError>;
 }
 
 macro_rules! replies {
     ($handle:ty) => {
         impl Replies for $handle {
-            fn save_shared_reply(
+            fn receive_reply(
                 &self,
                 from: &mdoc_vault::SharedFrom,
                 title: String,
                 source_app: Option<String>,
-                markdown: String,
-            ) -> Result<Reply, VaultError> {
-                <$handle>::save_shared_reply(self, from, title, source_app, markdown)
+                markdown: &str,
+            ) -> Result<(Reply, Known), VaultError> {
+                <$handle>::receive_reply(self, from, title, source_app, markdown)
             }
-            fn restore_text(
+            fn read_answer(
                 &self,
                 from: &mdoc_vault::SharedFrom,
                 markdown: &str,
-            ) -> Result<(RestoredText, NamesTable), VaultError> {
-                <$handle>::restore_text(self, from, markdown)
+            ) -> Result<(rules::Reply, Known), VaultError> {
+                <$handle>::read_answer(self, from, markdown)
             }
-            fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError> {
-                <$handle>::reply_names(self, id)
+            fn open_reply(&self, id: &str) -> Result<(Reply, Known), VaultError> {
+                <$handle>::open_reply(self, id)
             }
         }
     };
@@ -317,8 +332,6 @@ impl From<mdoc_vault::SharedFrom> for SharedFrom {
     }
 }
 
-/// Saved with the owner Decision 4 gives, found under the Vault's write
-/// lock (`mdoc_vault::Vault::save_shared_reply`).
 fn save(
     store: &impl Replies,
     from: &SharedFrom,
@@ -336,7 +349,7 @@ fn save(
     let source_app = source_app
         .map(|app| app.trim().to_string())
         .filter(|app| !app.is_empty());
-    let reply = store.save_shared_reply(&from.into(), title.into(), source_app, markdown)?;
+    let (reply, _) = store.receive_reply(&from.into(), title.into(), source_app, &markdown)?;
     Ok(info(ReplySummary::of(&reply)))
 }
 
@@ -345,24 +358,21 @@ fn restore_text(
     from: &SharedFrom,
     markdown: &str,
 ) -> Result<RestoredReply, CoreError> {
-    // Read as a reply saved from there now would read, by where its
-    // aliases came from (#1781), under one lock with the records that say
-    // whose it is.
-    let (restored_text, table) = store.restore_text(&from.into(), markdown)?;
-    Ok(restored(restored_text, &table))
+    let (answer, mut known) = store.read_answer(&from.into(), markdown)?;
+    Ok(restored(&mut known, &answer))
 }
 
 fn restore(store: &impl Replies, id: &str) -> Result<RestoredReply, CoreError> {
-    let (reply, table) = store.reply_names(id)?;
-    Ok(restored(table.restore_reply(&reply), &table))
+    let (reply, mut known) = store.open_reply(id)?;
+    Ok(restored(&mut known, &reply.open()))
 }
 
-/// A reply restored with the names its tokens name. Copy and Share follow
-/// the owner's table, as the library's do: a reply that names none of
-/// them can still be copied.
-fn restored(restored: RestoredText, table: &NamesTable) -> RestoredReply {
-    let worded = (table.views().iter()).any(|name| !name.forgotten && !name.wordings.is_empty());
-    RestoredReply::from_restored(restored, worded)
+/// `reply` as the user reads it. Copy and Share follow the names, so a reply
+/// that says none of them can still be copied.
+fn restored(known: &mut Known, reply: &rules::Reply) -> RestoredReply {
+    let project = known.project();
+    let restorable = project.names.iter().next().is_some();
+    RestoredReply::of(&project, reply, restorable)
 }
 
 fn saved(reply: Reply) -> SavedReply {

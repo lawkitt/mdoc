@@ -9,7 +9,7 @@ import XCTest
 final class FollowNamesTests: XCTestCase {
     /// The names check's letter (`UITestSeed.reviewNames`), saved into its
     /// Project and open on the app: PERSON_1 Ann Lee, PERSON_2 Bob Roe and
-    /// B. Roe with PERSON_3 Dee merged into it, ORG_1 Acme, ORG_2 the
+    /// B. Roe with PERSON_3 Dee merged into it, ORG_4 Acme, ORG_5 the
     /// second Ann Lee.
     @MainActor
     private struct Open {
@@ -74,14 +74,14 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not followed yet")
         open.app.takeInChanges()
         let followed = open.model.snapshot
-        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
-        XCTAssertTrue(followed.markdown.hasPrefix("CLIENT met"), followed.markdown)
+        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT_1")
+        XCTAssertTrue(followed.markdown.hasPrefix("CLIENT_1 met"), followed.markdown)
         XCTAssertTrue(followed.markdown.hasSuffix(" Noted."), "the typing stays: \(followed.markdown)")
         XCTAssertEqual(followed.undoStep?.kind, typed.kind, "a follow is no step")
         XCTAssertEqual(followed.undoStep?.label, typed.label)
         let undone = try session.undo()
         XCTAssertFalse(undone.markdown.contains("Noted"), "Undo undid the typing: \(undone.markdown)")
-        XCTAssertTrue(undone.markdown.hasPrefix("CLIENT met"), "across the follow too: \(undone.markdown)")
+        XCTAssertTrue(undone.markdown.hasPrefix("CLIENT_1 met"), "across the follow too: \(undone.markdown)")
     }
 
     /// A Forget elsewhere of a group (its root, as the names list asks it)
@@ -105,7 +105,7 @@ final class FollowNamesTests: XCTestCase {
         for wording in ["Dee", "Bob Roe", "B. Roe"] {
             XCTAssertFalse(text.contains(wording), text)
         }
-        let acme = try open.id("ORG_1")
+        let acme = try open.id("ORG_4")
         try open.elsewhere().forget(acme, seen: [acme])
         open.app.takeInChanges()
         XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
@@ -121,14 +121,13 @@ final class FollowNamesTests: XCTestCase {
         open.model.beginFixWords(acme.id)
         XCTAssertNotNil(open.model.wordsFix)
         let text = open.model.snapshot.markdown
-        let org = try open.id("ORG_1")
+        let org = try open.id("ORG_4")
         try open.elsewhere().forget(org, seen: [org])
         open.app.takeInChanges()
         XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
         XCTAssertNil(open.model.wordsFix)
         XCTAssertFalse(open.model.shownSnapshot.markdown.contains("Acme"))
-        let forgotten = try XCTUnwrap(open.model.snapshot.candidate(acme.id))
-        XCTAssertEqual(forgotten.original, "ORG_1")
+        let forgotten = try XCTUnwrap(open.model.snapshot.candidates.first { $0.original == "ORG_4" })
         XCTAssertFalse(open.model.actions(for: forgotten).contains(.fixWords))
     }
 
@@ -142,6 +141,6 @@ final class FollowNamesTests: XCTestCase {
         open.app.takeInChanges()
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not while editing")
         open.model.doneEditing()
-        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
+        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT_1")
     }
 }

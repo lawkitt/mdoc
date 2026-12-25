@@ -39,9 +39,19 @@ pub struct Project {
     /// Forget leaves no wording of the name here.
     #[serde(default)]
     pub dismissed_hint_ids: Vec<(NameId, NameId)>,
+    /// Pairs of names that the user said to suggest no Combine for.
+    #[serde(default)]
+    pub dismissed: Vec<(rules::Number, rules::Number)>,
 }
 
 impl Project {
+    /// Suggests no Combine of `a` and `b` any more.
+    pub fn dismiss(&mut self, a: rules::Number, b: rules::Number) {
+        if !(self.dismissed.iter()).any(|pair| *pair == (a, b) || *pair == (b, a)) {
+            self.dismissed.push((a, b));
+        }
+    }
+
     /// Whether the hint to merge `a` and `b`, either way round, was
     /// dismissed.
     pub fn hint_dismissed(&self, a: &str, b: &str) -> bool {

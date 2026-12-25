@@ -14,10 +14,9 @@ struct IdentitiesView: View {
     @Bindable var model: DocumentViewModel
     /// The bar's full view on a name (and the drawer closed on iPhone).
     let onOpen: (IdentityID) -> Void
-    /// The bar on a name's possible match, or on the document's first.
-    var onOpenDoubt: (IdentityID?) -> Void = { _ in }
-    /// Review this identity or a category (focus), from a row's menu.
-    var onFocus: (ReviewFocus) -> Void = { _ in }
+    /// Review the document, or this identity or category (focus), from a
+    /// row's menu.
+    var onReview: (ReviewFocus?) -> Void = { _ in }
     /// Same as… for one identity: the shared picker, hints first.
     var onPickSameAs: (IdentityID) -> Void = { _ in }
 
@@ -332,18 +331,17 @@ struct IdentitiesView: View {
     /// Replace N, a glass capsule over the list's bottom.
     private var replaceAllButton: some View {
         let proposed = identities.filter { $0.state == .proposed }
-        let replaceable = proposed.filter { !model.snapshot.onlyDoubtful($0) }
-        // Only questions left: nothing to replace before their answers.
-        let asks = replaceable.isEmpty
-        let left = asks ? model.snapshot.doubts : replaceable.count
+        // The rest are decided one by one.
+        let asks = model.snapshot.replaceableCount == 0
+        let left = asks ? proposed.count : min(proposed.count, model.snapshot.replaceableCount)
         return Button {
             if asks {
-                onOpenDoubt(nil)
+                onReview(nil)
             } else {
-                deciding(replaceable.map(\.id)) { model.replaceAllPending() }
+                deciding(proposed.map(\.id)) { model.replaceAllPending() }
             }
         } label: {
-            Label(asks ? ActionBar.review(left) : String(localized: "Replace \(left)"), systemImage: asks ? "person.fill.questionmark" : "eye.slash")
+            Label(asks ? ActionBar.review(left) : String(localized: "Replace \(left)"), systemImage: asks ? "list.bullet.rectangle" : "eye.slash")
                 .padding(.horizontal, Space.xs)
         }
         // A bulk shortcut past looking at each name: clear glass, not the
@@ -506,8 +504,9 @@ struct IdentitiesView: View {
         let others = identity.variants.filter { $0 != identity.primaryWording }
         var parts = [identity.primaryWording]
         if !others.isEmpty { parts.append(String(localized: "also \(others.joined(separator: ", "))")) }
-        parts += [identity.category.label, identity.alias, String(localized: "\(identity.mentionCount) mentions"), state]
-        if identity.doubts > 0 { parts.append(possibleMatches(identity.doubts)) }
+        parts.append(identity.category.label)
+        if !identity.alias.isEmpty { parts.append(identity.alias) }
+        parts += [String(localized: "\(identity.mentionCount) mentions"), state]
         return parts.joined(separator: ", ")
     }
 }

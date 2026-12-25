@@ -72,11 +72,13 @@ final class TypingBridge {
     private(set) var sent = 0
     /// Applying a structural key's edit: its own change is plain.
     private var applying = false
+    /// Making the core's own edits (`follow`): it has them already.
+    private var following = false
     /// Making an editor command's edits: they reach the core together.
     private(set) var isCommanding = false
     /// Between `willChange` and `didChange`: a selection change now is the
     /// edit's own, not the reader's.
-    var isChanging: Bool { changing || applying }
+    var isChanging: Bool { changing || applying || following }
 
     /// The view shows `text`, which is the core's. A restyle that kept the
     /// text keeps where typing left the caret, so a move after it still
@@ -115,7 +117,7 @@ final class TypingBridge {
     /// Replace All), it is noted as that change's edit: the range it had
     /// before and the text it holds now.
     func storageEdited(_ storage: NSTextStorage, in view: UITextView) {
-        guard !changing else { return }
+        guard !changing, !following else { return }
         if view.markedTextRange != nil { composing = true }
         let edited = storage.editedRange
         let before = NSRange(location: edited.location, length: edited.length - storage.changeInLength)
@@ -177,7 +179,7 @@ final class TypingBridge {
             mirror.replaceCharacters(in: change.range, with: change.text)
         }
         var last: Typed?
-        for edit in edits {
+        for (at, edit) in edits.enumerated() {
             guard let typed = send(edit.source, edit.text) else {
                 onResync()
                 return
@@ -185,13 +187,54 @@ final class TypingBridge {
             sent += 1
             last = typed
             onTyped(typed)
+            // The edits after one that the core went on from are of another
+            // text.
+            guard typed.edits.isEmpty || at == edits.count - 1 else {
+                onResync()
+                return
+            }
         }
+        let followed = last.map { follow($0.edits, in: view) } ?? []
         caretAfterEdit = view.selectedRange
-        if let last, Int(last.utf16Len) != mirror.length || mirror.length != current.length {
+        if let last, Int(last.utf16Len) != mirror.length || mirror.length != view.textStorage.length {
             onResync()
             return
         }
-        if !edits.isEmpty { onApplied(edits) }
+        if !edits.isEmpty { onApplied(edits + followed) }
+    }
+
+    /// Makes `edits` in the view, outside its Undo: what the core did beyond
+    /// the edit it was sent. An alias that was typed into goes whole. Answers
+    /// with each in the text the one before it left.
+    private func follow(_ edits: [EditorEdit], in view: UITextView) -> [AppliedEdit] {
+        guard !edits.isEmpty, mirror.length == view.textStorage.length else { return [] }
+        following = true
+        defer { following = false }
+        let map = UTF8Map(mirror as String)
+        var caret = view.selectedRange.location
+        var moved = (utf16: 0, utf8: 0)
+        var made: [AppliedEdit] = []
+        view.textStorage.beginEditing()
+        for edit in edits {
+            let range = map.range(of: SourceRange(edit.range))
+            let one = AppliedEdit(
+                range: NSRange(location: range.location + moved.utf16, length: range.length),
+                source: SourceRange(start: Int(edit.range.start) + moved.utf8, end: Int(edit.range.end) + moved.utf8),
+                text: edit.text)
+            view.textStorage.replaceCharacters(in: one.range, with: one.text)
+            mirror.replaceCharacters(in: one.range, with: one.text)
+            if caret >= NSMaxRange(one.range) {
+                caret += one.length - one.range.length
+            } else if caret > one.range.location {
+                caret = one.range.location + one.length
+            }
+            moved.utf16 += one.length - one.range.length
+            moved.utf8 += one.sourceLength - one.source.length
+            made.append(one)
+        }
+        view.textStorage.endEditing()
+        view.selectedRange = NSRange(location: caret, length: 0).clamped(to: mirror.length)
+        return made
     }
 
     /// An editor command (a toolbar or formatting-keyboard button, a
@@ -252,11 +295,13 @@ final class TypingBridge {
         sent += 1
         mirror = NSMutableString(string: result)
         onTyped(typed)
+        if NSMaxRange(selection) <= mirror.length { view.selectedRange = selection }
+        let whole = mirror.copy() as? NSString ?? mirror
+        let followed = follow(typed.edits, in: view)
         guard Int(typed.utf16Len) == mirror.length else {
             onResync()
             return false
         }
-        if NSMaxRange(selection) <= mirror.length { view.selectedRange = selection }
         caretAfterEdit = view.selectedRange
         // The edits as one stretch, for live preview's restyle.
         let span = NSRange(location: first.range.location, length: NSMaxRange(last.range) - first.range.location)
@@ -275,15 +320,15 @@ final class TypingBridge {
         }
         onApplied([AppliedEdit(
             range: span, source: source0,
-            text: mirror.substring(with: NSRange(location: span.location, length: span.length + grown)),
-            pieces: pieces)])
+            text: whole.substring(with: NSRange(location: span.location, length: span.length + grown)),
+            pieces: pieces)] + followed)
         return true
     }
 
     /// `textViewDidChangeSelection`: a caret moved by the reader, not by an
     /// edit, ends the typing step.
     func selectionChanged(_ view: UITextView) {
-        guard !changing, let caret = caretAfterEdit else { return }
+        guard !changing, !following, let caret = caretAfterEdit else { return }
         if view.selectedRange != caret {
             caretAfterEdit = nil
             endTyping()
@@ -291,8 +336,8 @@ final class TypingBridge {
     }
 
     /// After `onResync`: the core has `core`, the view shows `view`. Sends
-    /// the one edit between them; false when the core refuses it too, and
-    /// the view should show the core's text.
+    /// the one edit between them; false when the core refuses it too, or
+    /// made more of it, and the view should show the core's text.
     func resync(core: String, view: String) -> Bool {
         mirror = NSMutableString(string: core)
         announced.removeAll()
@@ -302,7 +347,7 @@ final class TypingBridge {
         guard let typed = send(range, change.text) else { return false }
         onTyped(typed)
         mirror.replaceCharacters(in: change.range, with: change.text)
-        return Int(typed.utf16Len) == mirror.length
+        return typed.edits.isEmpty && Int(typed.utf16Len) == mirror.length
     }
 
     // MARK: Edits

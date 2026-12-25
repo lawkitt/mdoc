@@ -22,8 +22,6 @@ enum CandidateAction: Hashable {
     case fixWords
     /// Not a name (ADR 0122): the mark comes off with no trace.
     case notAName
-    /// A mention in doubt (#2043): the known person's, or someone else's.
-    case samePerson, differentPerson
 }
 
 /// A hardware key the review bar answers (ADR 0098).
@@ -52,7 +50,7 @@ extension CandidateAction {
         switch self {
         case .replace, .replaceThisOne, .replaceInstead: .replace
         case .keep, .keepInstead: .keep
-        case .next, .sameAs, .changeCategory, .fixWords, .notAName, .samePerson, .differentPerson: nil
+        case .next, .sameAs, .changeCategory, .fixWords, .notAName: nil
         }
     }
 }
@@ -72,10 +70,8 @@ extension DocumentViewModel {
     /// identity and the name is not kept, Change category, then Fix the
     /// words (ADR 0114), and last Not a name (ADR 0122). A replaced name's
     /// original wording is the menu's header (`CandidateMenu`); a forgotten
-    /// name's is its alias, and it has no words to fix (#1732). A mention
-    /// in doubt has its two answers first, then what can be done to it alone.
+    /// name's is its alias, and it has no words to fix (#1732).
     func actions(for candidate: Candidate) -> [CandidateAction] {
-        if candidate.doubt != nil { return [.samePerson, .differentPerson] + doubtActions }
         var actions = CandidateAction.decisions(for: candidate.state, keeps: offersKeep)
             .filter { $0 != .notAName }
         if candidate.state == .proposed { actions.append(.replaceThisOne) }
@@ -88,27 +84,16 @@ extension DocumentViewModel {
         return actions
     }
 
-    /// A mention in doubt, left unanswered: kept, or no name at all. Same
-    /// as… and Adjust Words would take the surname alone, not the full name
-    /// the card shows; they come with the answer.
-    var doubtActions: [CandidateAction] {
-        (offersKeep ? [.keep] : []) + [.notAName]
-    }
-
     /// The card's two buttons beside Undo: Keep and Replace (filled) while
-    /// proposed, else the other choice and Next (filled); a mention in
-    /// doubt's two answers, neither filled.
+    /// proposed, else the other choice and Next (filled).
     func cardActions(for candidate: Candidate) -> (other: CandidateAction, filled: CandidateAction) {
-        if candidate.doubt != nil { return (.differentPerson, .samePerson) }
         let decisions = CandidateAction.decisions(for: candidate.state, keeps: offersKeep)
         return decisions.count > 1 ? (decisions[1], decisions[0]) : (decisions[0], .next)
     }
 
     /// What a key does on the card: Return replaces, or goes Next once
-    /// replaced; K keeps, and does nothing on a kept name. Neither answers
-    /// whose name a mention is.
+    /// replaced; K keeps, and does nothing on a kept name.
     func keyAction(_ key: ReviewKey, for candidate: Candidate) -> CandidateAction? {
-        guard candidate.doubt == nil else { return nil }
         let decisions = CandidateAction.decisions(for: candidate.state, keeps: offersKeep)
         switch key {
         case .return: return decisions.first { $0.decision == .replace } ?? .next
@@ -130,8 +115,6 @@ extension DocumentViewModel {
             if let id = reviewing { beginFixWords(id) }
         case .notAName:
             notAName()
-        case .samePerson, .differentPerson:
-            answerDoubt(same: action == .samePerson)
         case .sameAs, .changeCategory:
             // Submenus: their choices run `sameAs` and `setCategory`.
             break

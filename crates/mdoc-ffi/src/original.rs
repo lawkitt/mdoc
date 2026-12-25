@@ -312,7 +312,12 @@ mod tests {
                         .is_none()
                 );
             };
-            let session = DocumentSession::new();
+            // Beside the temporary folder, where the test looks for copies.
+            let folder = std::env::temp_dir().with_extension("vault");
+            let vault = folder.display().to_string();
+            let vault = crate::vault::Vault::open(vault, vec![3; 32]).unwrap();
+            std::fs::remove_dir_all(folder).unwrap();
+            let session = DocumentSession::new(vault);
             session
                 .import_file(
                     fixture.clone(),

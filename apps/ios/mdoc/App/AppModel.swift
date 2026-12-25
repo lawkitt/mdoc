@@ -576,73 +576,32 @@ final class AppModel {
         }
     }
 
-    /// Move to Project: the names take the Project's aliases; the toast offers
-    /// Undo, which moves the document back. A Project that forgot one of its
-    /// names asks first.
-    func move(_ id: DocumentID, to target: ProjectChoice, agreed: [String] = []) {
+    /// Move to Project: the names go with the document, under the Project's
+    /// aliases; the toast offers Undo, which moves the document back.
+    func move(_ id: DocumentID, to target: ProjectChoice) {
         do {
-            let move: ProjectMove
-            switch try library.move(id, to: target, agreed: agreed) {
-            case .moved(let moved): move = moved
-            case .asks(let names):
-                guard case .existing(let project) = target else { return }
-                return ask(names, forgottenIn: project, then: .move(id, target))
-            case nil: return
-            }
+            guard let move = try library.move(id, to: target) else { return }
             // Every open document: a Project's replies follow its documents.
             refreshDocuments()
             Haptics.decision()
-            let moved = ToastMessage(
+            show(ToastMessage(
                 text: String(localized: "Moved to \(move.placeName)"),
                 actionTitle: String(localized: "Undo"),
-                action: { [weak self] in self?.undoMove(move) })
-            show(moved)
-            showApart(move, after: moved)
+                action: { [weak self] in self?.undoMove(move) }))
         } catch {
             present(error)
         }
     }
 
-    private func undoMove(_ move: ProjectMove, agreed: [String] = []) {
+    private func undoMove(_ move: ProjectMove) {
         do {
-            let back: ProjectMove
-            switch try library.undoMove(move, agreed: agreed) {
-            case .moved(let moved): back = moved
-            case .asks(let names):
-                guard let project = move.from else { return }
-                return ask(names, forgottenIn: project, then: .undo(move))
-            }
+            let back = try library.undoMove(move)
             refreshDocuments()
             Haptics.warning()
-            let moved = ToastMessage(text: String(localized: "Moved back to \(back.placeName)"))
-            show(moved)
-            showApart(back, after: moved)
+            show(ToastMessage(text: String(localized: "Moved back to \(back.placeName)")))
         } catch {
             present(error)
         }
-    }
-
-    private func ask(_ names: [ForgottenName], forgottenIn project: ProjectID, then next: MoveQuestion.Next) {
-        let place = library.project(project)?.name ?? ""
-        navigator.present(.moveForgotten(MoveQuestion(names: names, place: place, next: next)))
-    }
-
-    /// The question's Move: again, with the names it asked about agreed to.
-    func agree(to question: MoveQuestion) {
-        let agreed = question.names.map(\.id)
-        switch question.next {
-        case .move(let id, let target): move(id, to: target, agreed: agreed)
-        case .undo(let move): undoMove(move, agreed: agreed)
-        }
-    }
-
-    /// A move that took apart names merged where the document came from
-    /// says so once its own toast ends (#1527 Decision 21), as the desktop's
-    /// notice does. Its Undo drops it: the document left that place.
-    private func showApart(_ move: ProjectMove, after toast: ToastMessage) {
-        guard move.apart else { return }
-        let text = String(localized: "Names merged where “\(move.title)” came from are apart here. You can merge them again.")
-        showNext(text, after: toast)
     }
 
     // MARK: Promote to Document (#1091 Decision 3)

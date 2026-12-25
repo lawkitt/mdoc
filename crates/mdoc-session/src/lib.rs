@@ -7,8 +7,6 @@
 pub mod app;
 pub mod document_session;
 mod error;
-#[cfg(test)]
-mod exits;
 pub mod file_names;
 pub mod jobs;
 pub mod kept_exits;
@@ -26,24 +24,25 @@ pub mod writer;
 
 pub use app::App;
 pub use document_session::{
-    Candidate, Category, CategoryChoice, DocumentOrigin, DocumentPhase, DocumentSession, Doubt,
-    FixWordsDraft, HandCopy, HandOff, HistoryStep, IdentityRow, ImportOptions, JobProgress,
-    JobStage, LinkHint, Mention, MentionState, ProposedName, ReviewAction, ReviewSnapshot,
-    SavedVaultChange, SavedVaultDocument, Scope, SelectionCheck, SelectionReplaced, SessionInfo,
-    StepKind, Thermal, Typed, WordsTarget, WrittenOutRemedy, discard_kept_images,
-    discard_kept_import, first_line_title, image_without_metadata, occurrences,
+    Candidate, Category, CategoryChoice, ChangeInText, DocumentOrigin, DocumentPhase,
+    DocumentSession, FixWordsDraft, HandCopy, HandOff, HistoryStep, IdentityRow, ImportOptions,
+    JobProgress, JobStage, LinkHint, Mention, MentionState, NotReady, ProposedName, ReviewAction,
+    ReviewSnapshot, SavedDocument, Scope, SelectionCheck, SelectionReplaced, SessionInfo, StepKind,
+    Thermal, Typed, WordsTarget, discard_kept_images, discard_kept_import, first_line_title,
+    image_without_metadata, occurrences,
 };
 pub use error::{CoreError, ReviewError};
 pub use file_names::file_name_stem;
+pub use mdoc_pii::restore::InTextCause;
 pub use setup::{
     DetectorPaths, DetectorSpeed, FloorReason, ModelFile, ModelId, ModelInfo, OcrMeasurement,
     OcrPaths, Runtimes, Setup, linked_runtimes, measure_ocr,
 };
 pub use text::{EditorEdit, RestoredReply, TextRange};
 pub use vault::{
-    DocumentInfo, DocumentMove, DocumentSourceKind, ForgottenThere, ListedWording, MoveAnswer,
-    OriginalFile, ProjectDocuments, ProjectInfo, ProjectName, ProjectPage, Readiness, ReplyChoice,
-    ReplyInfo, ReplyOwner, ReplyVault, SavedReply, SharedFrom, TableName, TableRefusal, Vault,
+    DocumentInfo, DocumentMove, DocumentSourceKind, ListedWording, OriginalFile, ProjectDocuments,
+    ProjectInfo, ProjectName, ProjectPage, ReplyChoice, ReplyInfo, ReplyOwner, ReplyVault,
+    SavedReply, SharedFrom, TableName, TableRefusal, Vault,
 };
 
 #[cfg(test)]

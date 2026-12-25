@@ -1,100 +1,54 @@
-//! A Project's names list through the Vault's table (#1642): every name by
-//! id, and the list's actions, each one transaction of the table's door
-//! for no document (docs/specs/names.md, The door). A refused action
-//! changes nothing and says why.
+//! A Project's names list: every name by its number, and the list's actions,
+//! each stored in one commit. A refused action changes nothing and says why.
 use super::Vault;
-use crate::{
-    CoreError,
-    document_session::{Category, is_session_key},
-    projects::ProjectChange,
-};
-use mdoc_pii::names::{NameError, NameView, Names};
-use mdoc_vault::{Owner, VaultError, VaultNames};
-use std::sync::Arc;
+use crate::{CoreError, document_session::Category, projects::ProjectChange};
+use mdoc_pii::rules::{self, Number, Refused, Source};
+use mdoc_vault::{Owner, VaultError};
+use std::collections::BTreeSet;
 
-/// One name of a Project's table.
+/// One name of a Project.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableName {
+    /// Its number.
     pub id: String,
+    /// Its own, also while it shows as the one it was combined into.
     pub alias: String,
     pub category: Category,
-    /// The alias was chosen, not given.
-    pub custom: bool,
-    /// The wordings it stands for, not erased, the first one restore puts
-    /// back first; none once forgotten.
+    /// Its words in the Project's documents, the fullest first.
     pub wordings: Vec<String>,
-    /// The name it is linked into, which it shows as (Decision 15).
+    /// The name it was combined into, which it shows as.
     pub merged_into: Option<String>,
-    pub forgotten: bool,
-}
-
-impl From<NameView> for TableName {
-    fn from(name: NameView) -> Self {
-        // One an Undo handed back is nobody's (Q5 on #1961).
-        let wordings = (name.wordings.iter())
-            .filter(|(id, _)| name.held(id) != Some(mdoc_pii::names::Held::TakenBack))
-            .map(|(_, wording)| wording.to_string())
-            .collect();
-        Self {
-            id: name.id,
-            alias: name.alias,
-            category: name.category.into(),
-            custom: name.custom,
-            wordings,
-            merged_into: name.merged_into,
-            forgotten: name.forgotten,
-        }
-    }
 }
 
 /// Why the names refused an action: it changed nothing. Named apart from
 /// the app's own `NameRefusal`, which Swift's tests would find ambiguous.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TableRefusal {
-    /// Another name holds the alias, or held it (Decision 27).
-    #[error("{alias} is another name's alias, given to it or used before.")]
-    AliasHeld { alias: String, by: String },
-    #[error("An alias starts with a letter and holds only letters, digits, - and _.")]
-    InvalidAlias,
-    /// A custom alias that reads as a generated one, or holds one.
-    #[error("An alias may not look like one mdoc gives, such as PERSON_1 or NAME_P1.")]
-    GeneratedAlias,
-    /// Merge across categories: `category` is the other name's.
+    #[error("Write the alias in Latin letters.")]
+    NoLabel,
+    #[error("That is a word of a name mdoc knows. Choose another one.")]
+    KnownWord,
+    /// Combine across categories: `category` is the other name's.
     #[error("That name's category is another one.")]
     OtherCategory { category: Category },
-    /// The name changed under the action: merged, forgotten, gone or in
-    /// one group already.
+    /// The name changed under the action: combined, forgotten or gone.
     #[error("That name changed meanwhile.")]
     Changed,
     /// The Project is gone.
     #[error("This Project is no longer in the Vault.")]
     Gone,
-    /// Reading or writing the table failed.
+    /// Reading or writing the names failed.
     #[error("{message}")]
     Store { message: String },
-}
-
-impl From<NameError> for TableRefusal {
-    fn from(error: NameError) -> Self {
-        match error {
-            NameError::AliasHeld { alias, by } => Self::AliasHeld { alias, by },
-            NameError::InvalidAlias => Self::InvalidAlias,
-            NameError::GeneratedAlias => Self::GeneratedAlias,
-            NameError::Gone => Self::Gone,
-            NameError::Store(message) => Self::Store { message },
-            // Its category is filled in by `merge_name`, which knows it.
-            NameError::OtherCategory => Self::OtherCategory {
-                category: Category::Other,
-            },
-            _ => Self::Changed,
-        }
-    }
 }
 
 impl From<VaultError> for TableRefusal {
     fn from(error: VaultError) -> Self {
         match error {
             VaultError::NotFound { .. } => Self::Gone,
+            VaultError::Refused(Refused::NoLabel) => Self::NoLabel,
+            VaultError::Refused(Refused::KnownWord) => Self::KnownWord,
+            VaultError::Refused(_) => Self::Changed,
             error => Self::Store {
                 message: error.to_string(),
             },
@@ -102,62 +56,90 @@ impl From<VaultError> for TableRefusal {
     }
 }
 
-/// The name ids an app hands the Vault, every one through here: a review's
-/// key for an identity with no name is refused, never read as a name's id.
-pub(super) fn name_ids<'a>(ids: impl IntoIterator<Item = &'a String>) -> Result<(), CoreError> {
-    match ids.into_iter().any(|id| is_session_key(id)) {
-        true => Err(CoreError::invalid("That name isn't in the Vault yet.")),
-        false => Ok(()),
-    }
+/// The name an app means by `id`: one that a document only asks about has no
+/// number yet.
+pub(super) fn number(id: &str) -> Result<Number, CoreError> {
+    (id.parse()).map_err(|_| CoreError::invalid("That name isn't in the Vault yet."))
 }
 
-impl From<CoreError> for TableRefusal {
-    fn from(error: CoreError) -> Self {
-        Self::Store {
-            message: error.to_string(),
+fn listed(id: &str) -> Result<Number, TableRefusal> {
+    number(id).map_err(|_| TableRefusal::Changed)
+}
+
+/// The words of `numbers`, those that a reply shows first.
+pub(super) fn words(project: &rules::Project<'_>, numbers: &[Number]) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut add = |new: String| {
+        if !words.contains(&new) {
+            words.push(new);
         }
+    };
+    let spoken = (numbers.first())
+        .and_then(|number| project.speaker(*number, None))
+        .filter(|(number, _)| numbers.contains(number));
+    spoken.into_iter().for_each(|(_, words)| add(words));
+    let places = project.documents.iter().flat_map(|one| &one.places);
+    (places.filter(|used| numbers.contains(&used.number)))
+        .filter_map(|used| used.words.clone())
+        .for_each(&mut add);
+    for name in numbers
+        .iter()
+        .filter_map(|number| project.names.get(*number))
+    {
+        let known = name.words.iter().filter(|held| held.from != Source::Copies);
+        known.for_each(|held| add(held.words.clone()));
     }
+    words
 }
 
 impl Vault {
-    /// Project `project_id`'s names, forgotten ones too, in the order they
-    /// were made.
+    /// Project `project_id`'s names, in the order they were made.
     pub fn project_names(&self, project_id: String) -> Result<Vec<TableName>, TableRefusal> {
-        let names = self.project_door(&project_id)?;
-        Ok(names.names().into_iter().map(TableName::from).collect())
+        let mut known = self.store.known(&Owner::Project(project_id))?;
+        let project = known.project();
+        let name = |(number, name): (Number, &rules::Name)| TableName {
+            id: number.to_string(),
+            alias: format!("{}_{number}", name.label),
+            category: name.category.into(),
+            wordings: words(&project, &[number]),
+            merged_into: name.into.map(|into| into.to_string()),
+        };
+        Ok(project.names.iter().map(name).collect())
     }
 
-    /// The names Project `project_id`'s documents refer to, as their last
-    /// saves recorded them (#1527 Decision 34), sorted: the list shows a
-    /// group of none of them as Unused.
+    /// The names that stand in Project `project_id`'s documents, as they were
+    /// last saved: the list shows the others as Unused.
     pub fn names_in_use(&self, project_id: String) -> Result<Vec<String>, TableRefusal> {
-        let owner = Owner::Project(project_id);
-        let mut used: Vec<String> = self.store.names_in_use(&owner)?.into_iter().collect();
-        used.sort();
-        Ok(used)
+        let mut known = self.store.known(&Owner::Project(project_id))?;
+        let places = (known.project().documents.iter()).flat_map(|one| &one.places);
+        let used: BTreeSet<Number> = (places.filter(|used| !used.ids.is_empty()))
+            .map(|used| used.number)
+            .collect();
+        Ok(used.iter().map(Number::to_string).collect())
     }
 
+    /// `label`: what stands before the name's number.
     pub fn rename_name(
         &self,
         project_id: String,
         name: String,
-        alias: String,
+        label: String,
     ) -> Result<(), TableRefusal> {
-        name_ids([&name])?;
-        self.project_door(&project_id)?.rename(&name, &alias)?;
-        Ok(())
+        let name = listed(&name)?;
+        self.act(project_id, |project| project.rename(name, label.trim()))
     }
 
-    /// The name and every name whose links pass through it (Decision 47).
+    /// The name's, and that of all combined into it.
     pub fn set_name_category(
         &self,
         project_id: String,
         name: String,
         category: Category,
     ) -> Result<(), TableRefusal> {
-        name_ids([&name])?;
-        (self.project_door(&project_id)?).set_category(&name, category.into())?;
-        Ok(())
+        let name = listed(&name)?;
+        self.act(project_id, |project| {
+            project.set_category(name, category.into())
+        })
     }
 
     pub fn merge_name(
@@ -166,62 +148,62 @@ impl Vault {
         name: String,
         into: String,
     ) -> Result<(), TableRefusal> {
-        name_ids([&name, &into])?;
-        let names = self.project_door(&project_id)?;
-        match names.merge(&name, &into) {
-            Ok(_) => Ok(()),
-            Err(NameError::OtherCategory) => Err(TableRefusal::OtherCategory {
-                category: (names.shown(&into)).map_or(Category::Other, |n| n.category.into()),
+        let (name, into) = (listed(&name)?, listed(&into)?);
+        let mut other = None;
+        let done = self.act(project_id, |project| {
+            let shown = |number| project.names.get(project.names.root(number));
+            let category = |number| shown(number).map(|name| name.category);
+            other =
+                category(into).filter(|there| category(name).is_some_and(|here| here != *there));
+            project.combine(name, into)
+        });
+        match other {
+            Some(category) => Err(TableRefusal::OtherCategory {
+                category: category.into(),
             }),
-            Err(error) => Err(error.into()),
+            None => done,
         }
     }
 
     pub fn unmerge_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
-        name_ids([&name])?;
-        self.project_door(&project_id)?.unmerge(&name)?;
-        Ok(())
+        let name = listed(&name)?;
+        self.act(project_id, |project| project.separate(name))
     }
 
-    /// Erases the wordings of the name and of each name whose links pass
-    /// through it (Decision 16). `seen`: the ids of that group as the list
-    /// showed it when Forget was asked; `Changed` when it is not that now,
-    /// checked under the write lock (ADR 0130).
+    /// The words of the name, and of all it is one with, go for good. `seen`:
+    /// the ids of that group as the list showed it when Forget was asked;
+    /// `Changed` when it is not that now.
     pub fn forget_name(
         &self,
         project_id: String,
         name: String,
         seen: Vec<String>,
     ) -> Result<(), TableRefusal> {
-        name_ids(seen.iter().chain([&name]))?;
-        let door = self.project_door(&project_id)?;
-        let table = door.table();
-        let wordings: Vec<String> = (seen.iter().chain([&name]))
-            .filter_map(|id| table.name(id))
-            .flat_map(|name| name.texts().map(|(_, text)| text.to_string()))
-            .collect();
-        door.forget_seen(&name, &seen)?;
-        // Its originals leave the Project's lists, which keep wordings as
-        // they are (#1743 item 7).
-        let _writes = self.lock_writes();
+        let owner = Owner::Project(project_id.clone());
+        let seen: BTreeSet<Number> = (seen.iter().chain([&name]))
+            .map(|id| listed(id))
+            .collect::<Result<_, _>>()?;
+        let name = listed(&name)?;
+        let mut known = self.store.known(&owner)?;
+        let group = known.names().group(name);
+        if known.names().get(name).is_none() || !group.iter().copied().eq(seen) {
+            return Err(TableRefusal::Changed);
+        }
+        let wordings = words(&known.project(), &group);
+        self.store.forget(&owner, name)?;
+        // The Project's lists keep words as they are.
         self.store.update_project(&project_id, |project| {
             ProjectChange::Forget(wordings).apply(project);
         })?;
         Ok(())
     }
 
-    /// Reads the Project's table as stored: true when another handle (the
-    /// Restore extension, another window) changed it since, so the list
-    /// reads it again (Decision 35).
-    pub fn reload_names(&self, project_id: String) -> Result<bool, TableRefusal> {
-        Ok(self.project_door(&project_id)?.reload()?)
-    }
-}
-
-impl Vault {
-    /// The door to Project `project_id`'s table, shared by every window of
-    /// this handle.
-    fn project_door(&self, project_id: &str) -> Result<Arc<VaultNames>, TableRefusal> {
-        Ok(self.store.names(&Owner::Project(project_id.to_string()))?)
+    fn act(
+        &self,
+        project: String,
+        action: impl FnOnce(&mut rules::Project<'_>) -> Result<(), Refused>,
+    ) -> Result<(), TableRefusal> {
+        self.store.act_on_names(&Owner::Project(project), action)?;
+        Ok(())
     }
 }

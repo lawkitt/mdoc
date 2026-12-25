@@ -44,8 +44,8 @@ final class DocumentNotesTests: XCTestCase {
     /// Document `id`'s notes as its record in `vault` holds them now, read
     /// through a session of its own; nil while it can't be read.
     nonisolated private static func storedNotes(_ id: String, in vault: MdocFFI.Vault) -> String? {
-        let session = MdocFFI.DocumentSession()
-        guard (try? session.openFromVault(vault: vault, id: id)) != nil else { return nil }
+        let session = MdocFFI.DocumentSession(vault: vault)
+        guard (try? session.openFromVault(id: id)) != nil else { return nil }
         return session.notes()
     }
 

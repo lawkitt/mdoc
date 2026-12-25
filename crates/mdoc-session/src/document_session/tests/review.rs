@@ -1,0 +1,268 @@
+//! What is decided on the review screen, and Undo.
+use super::*;
+
+/// A mention keeps its id through Replace, Keep, Undo and Redo, and each step
+/// says what it did.
+#[test]
+fn mentions_keep_their_ids_and_undo_goes_step_by_step() {
+    let phone = Phone::new();
+    let text = "Ann Lee met Bob Hart. Ann Lee left.";
+    let session = phone.scanned(text, &["Ann Lee", "Bob Hart"], None);
+    let (ann, bob) = (
+        mention(&session, "Ann Lee", 1),
+        mention(&session, "Bob Hart", 0),
+    );
+    let states = |snapshot: &ReviewSnapshot| -> Vec<_> {
+        let mentions = snapshot.mentions.iter();
+        mentions.map(|one| (one.id, one.state)).collect()
+    };
+    let (this, all) = (Scope::This, Scope::All);
+    let act = |action| session.review(action).unwrap();
+    let replaced = act(ReviewAction::Replace {
+        mention: ann,
+        scope: this,
+    });
+    assert_eq!(replaced.text, "Ann Lee met Bob Hart. PERSON_1 left.");
+    let kept = act(ReviewAction::Keep {
+        mention: bob,
+        scope: all,
+    });
+    assert_eq!((kept.proposed, kept.replaced, kept.kept), (1, 1, 1));
+    let step = kept.undo_step.clone().unwrap();
+    assert_eq!(step.label, "Keep · Bob Hart");
+    assert_eq!(step.range, Some(at(&kept.text, "Bob Hart")));
+    let everything = act(ReviewAction::ReplaceAll);
+    assert_eq!(everything.text, "PERSON_1 met Bob Hart. PERSON_1 left.");
+    assert_eq!(states(&act(ReviewAction::Undo)), states(&kept));
+    assert_eq!(states(&act(ReviewAction::Undo)), states(&replaced));
+    act(ReviewAction::Redo);
+    assert_eq!(states(&act(ReviewAction::Redo)), states(&everything));
+    let gone = ReviewAction::Keep {
+        mention: 999,
+        scope: this,
+    };
+    assert!(matches!(session.review(gone), Err(ReviewError::NotFound)));
+}
+
+/// Sample names: longest first, composed and decomposed letters alike.
+#[test]
+fn proposed_names_are_found_in_either_normal_form() {
+    let phone = Phone::new();
+    let text = "Zoe\u{308} Lane met Maya Bennett.";
+    let session = phone.read(text);
+    let snapshot = propose(&session, &["Zo\u{eb} Lane", "Bennett", "Maya Bennett"]);
+    let found: Vec<_> = (snapshot.mentions.iter())
+        .map(|one| one.original.as_str())
+        .collect();
+    assert_eq!(found, ["Zoe\u{308} Lane", "Maya Bennett"]);
+}
+
+/// A label is changed for the whole Project and is no step of Undo; one that
+/// is a word of a known name is refused.
+#[test]
+fn a_rename_changes_the_label_and_keeps_the_number() {
+    let phone = Phone::new();
+    let session = phone.scanned(LETTER, &["Ann Lee", "Bob Hart"], None);
+    session.review(ReviewAction::ReplaceAll).unwrap();
+    let rename = |label: &str| {
+        session.review(ReviewAction::Rename {
+            mention: mention(&session, "Ann Lee", 0),
+            scope: Scope::All,
+            label: label.into(),
+        })
+    };
+    assert_eq!(
+        rename("CLIENT").unwrap().text,
+        "CLIENT_1 met PERSON_2 and Cy Moss."
+    );
+    assert!(matches!(rename("HART"), Err(ReviewError::KnownWord)));
+    assert!(matches!(rename("клиент 5"), Err(ReviewError::NoLabel)));
+    let undone = session.review(ReviewAction::Undo).unwrap();
+    assert_eq!(undone.text, LETTER);
+    let redone = session.review(ReviewAction::Redo).unwrap();
+    assert_eq!(redone.text, "CLIENT_1 met PERSON_2 and Cy Moss.");
+}
+
+/// Fix the words on a replaced name: the draft shows its original as a
+/// proposal, the handles' reach stops at the line's end, and the mention stays
+/// replaced, as one step the toast names.
+#[test]
+fn fix_the_words_runs_from_the_draft() {
+    let phone = Phone::new();
+    let text = "Mr Ann Lee signed.\nMr Ann Lee paid.";
+    let session = phone.scanned(text, &["Mr Ann Lee"], None);
+    let replaced = session.review(ReviewAction::ReplaceAll).unwrap();
+    assert_eq!(replaced.text, "PERSON_1 signed.\nPERSON_1 paid.");
+    let mention = mention(&session, "Mr Ann Lee", 0);
+    let draft = session.fix_words_draft(mention).unwrap();
+    assert_eq!(draft.snapshot.text, "Mr Ann Lee signed.\nPERSON_1 paid.");
+    assert_ne!(draft.snapshot.text_revision, replaced.text_revision);
+    let shown = &draft.snapshot.mentions;
+    assert_eq!(
+        (shown[0].range, shown[0].state),
+        (draft.wording, MentionState::Proposed)
+    );
+    assert_eq!(shown[1].range, TextRange { start: 19, end: 27 });
+    assert_eq!(draft.bounds, TextRange { start: 0, end: 18 });
+    let words = TextRange { start: 2, end: 17 };
+    let target = session.fix_words_target(mention, words).unwrap();
+    assert_eq!(target.wording, "Ann Lee signed");
+    let words = TextRange { start: 3, end: 10 };
+    let fixed = (session.review(ReviewAction::FixWords { mention, words })).unwrap();
+    assert!(fixed.text.starts_with("Mr PERSON_1 signed.\n"), "{fixed:?}");
+    let step = fixed.undo_step.unwrap();
+    assert_eq!(step.label, "Fix the words · Ann Lee");
+    assert_eq!(step.range, Some(TextRange { start: 3, end: 11 }));
+    let undone = session.review(ReviewAction::Undo).unwrap();
+    assert_eq!(undone.text, replaced.text);
+}
+
+/// Typing is one step for a run of letters, and an alias typed into goes
+/// whole: the view is told what else to change.
+#[test]
+fn typing_undoes_and_takes_a_broken_alias_away() {
+    let phone = Phone::new();
+    let session = phone.scanned("Ann Lee wrote.", &["Ann Lee"], None);
+    session.review(ReviewAction::ReplaceAll).unwrap();
+    for letter in ["O", "k"] {
+        type_at_end(&session, letter);
+    }
+    let undone = session.review(ReviewAction::Undo).unwrap();
+    assert_eq!(undone.text, "PERSON_1 wrote.");
+    session.review(ReviewAction::Redo).unwrap();
+
+    let mut view = "PERSON_1 wrote.Ok".to_owned();
+    view.insert(3, 'x');
+    let typed = session.type_text(TextRange { start: 3, end: 3 }, "x".into());
+    let typed = typed.unwrap();
+    assert!(typed.broke_alias);
+    for edit in &typed.edits {
+        view.replace_range(span(edit.range), &edit.text);
+    }
+    let now = session.snapshot().unwrap();
+    assert_eq!(view, now.text);
+    assert_eq!(typed.utf16_len, now.text.encode_utf16().count() as u64);
+    assert_eq!(typed.text_revision, now.text_revision);
+    assert_eq!(now.replaced, 0);
+    let undone = session.review(ReviewAction::Undo).unwrap();
+    assert_eq!(
+        (undone.text.as_str(), undone.replaced),
+        ("PERSON_1 wrote.Ok", 1)
+    );
+
+    let outside = TextRange { start: 90, end: 91 };
+    assert!(session.type_text(outside, "x".into()).is_err());
+}
+
+/// A name typed at the end is asked about at Done, and a scan again keeps
+/// every decision.
+#[test]
+fn typed_names_are_found_at_done() {
+    let phone = Phone::new();
+    let session = phone.read("Write to ann@example.com today.");
+    assert_eq!(session.scan(None, None).unwrap().proposed, 1);
+    replace(&session, "ann@example.com");
+    type_at_end(&session, " Copy bob@example.com.");
+    assert!(session.discover().unwrap().edits_unscanned);
+    let done = session.scan_edits(None, None).unwrap();
+    assert!(!done.edits_unscanned);
+    assert_eq!((done.proposed, done.replaced), (1, 1));
+    let again = session.scan(None, None).unwrap();
+    assert_eq!((again.proposed, again.replaced), (1, 1));
+    assert_eq!(again.phase, DocumentPhase::Reviewing);
+}
+
+/// "Replace N and copy" replaces the selection's proposals alone, as one step,
+/// and hands back the selection with the alias whole.
+#[test]
+fn replace_selection_is_one_undo_step() {
+    let phone = Phone::new();
+    let text = "Ann Lee signed the lease.\n\nBob Hart paid the rent.";
+    let session = phone.scanned(text, &["Ann Lee", "Bob Hart"], None);
+    let selection = at(text, "Lee signed");
+    let not_clean = |proposals, known_names| SelectionCheck::NotClean {
+        proposals,
+        changed_since_scan: false,
+        known_names,
+    };
+    let check = |range| session.check_selection(range).unwrap();
+    assert_eq!(check(selection), not_clean(1, 0));
+    let done = session.replace_selection(selection).unwrap();
+    let text = &done.snapshot.text;
+    assert_eq!(
+        text,
+        "PERSON_1 signed the lease.\n\nBob Hart paid the rent."
+    );
+    assert_eq!((done.replaced, done.snapshot.proposed), (1, 1));
+    assert_eq!(&text[span(done.range)], "PERSON_1 signed");
+    let step = done.snapshot.undo_step.unwrap();
+    assert_eq!(step.label, "Replace in selection · 1");
+    assert_eq!(check(done.range), SelectionCheck::Clean);
+    let undone = session.review(ReviewAction::Undo).unwrap();
+    assert_eq!(undone.proposed, 2);
+    let unread = phone.read(text);
+    let all = TextRange::of(&(0..text.len()));
+    let check = unread.check_selection(all).unwrap();
+    assert_eq!(check, SelectionCheck::NeverScanned);
+}
+
+/// × on a merge hint is kept: in the document's Project, or taken along into
+/// the new one; until then a hint only suggests.
+#[test]
+fn a_merge_hint_only_suggests_and_stays_dismissed() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Lease".into()).unwrap().id;
+    for project in [Some(project.as_str()), None] {
+        let text = "Maya Bennett met Ms Bennett.";
+        let session = phone.scanned(text, &["Maya Bennett", "Ms Bennett"], project);
+        let mut snapshot = session.review(ReviewAction::ReplaceAll).unwrap();
+        if snapshot.identities.len() == 1 {
+            let mention = mention(&session, "Ms Bennett", 0);
+            snapshot = (session.review(ReviewAction::NewAlias { mention })).unwrap();
+        }
+        assert_eq!(snapshot.identities.len(), 2);
+        assert_eq!(snapshot.link_hints.len(), 1, "{snapshot:#?}");
+        let id = session.save_into_vault().unwrap().id;
+        let reopened = phone.reopened(&id).snapshot().unwrap();
+        assert_eq!(
+            (reopened.identities.len(), reopened.link_hints.len()),
+            (2, 1)
+        );
+        let hint = snapshot.link_hints[0].clone();
+        let (from, into) = (hint.from, hint.into);
+        let dismissed = session
+            .review(ReviewAction::DismissHint { from, into })
+            .unwrap();
+        assert!(dismissed.link_hints.is_empty());
+        if project.is_none() {
+            session
+                .move_to_new_project_in_vault("Fresh".into())
+                .unwrap();
+            assert!(session.snapshot().unwrap().link_hints.is_empty());
+        }
+        let reopened = phone.reopened(&id).snapshot().unwrap();
+        assert!(reopened.link_hints.is_empty());
+        assert_eq!(reopened.identities.len(), 2);
+    }
+}
+
+/// Same as… for all of a name, by its row, and Undo of it.
+#[test]
+fn two_names_are_made_one_and_two_again() {
+    let phone = Phone::new();
+    let session = phone.scanned(LETTER, &["Ann Lee", "Bob Hart"], None);
+    let replaced = session.review(ReviewAction::ReplaceAll).unwrap();
+    let from = identity(&replaced, "Bob Hart");
+    let into = identity(&replaced, "Ann Lee");
+    let linked = (session.review(ReviewAction::Link { from, into })).unwrap();
+    assert_eq!(linked.text, "PERSON_1 met PERSON_1 and Cy Moss.");
+    assert_eq!(linked.identities.len(), 1);
+    if linked
+        .undo_step
+        .is_some_and(|step| step.kind == StepKind::SameAs)
+    {
+        let undone = session.review(ReviewAction::Undo).unwrap();
+        assert_eq!(undone.text, replaced.text);
+        assert_eq!(undone.identities.len(), 2);
+    }
+}

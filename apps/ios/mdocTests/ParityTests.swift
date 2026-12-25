@@ -80,7 +80,10 @@ final class ParityTests: XCTestCase {
             [FixtureIdentity].self, from: Data(read("tests/fixtures/restore/claude-en/identities.json").utf8))
         let goldens = "tests/fixtures/mobile-parity/settlement-docx/"
 
-        let session = DocumentSession()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("mdoc-parity-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = try Vault.open(root: root.path, key: Data(repeating: 42, count: 32))
+        let session = DocumentSession(vault: vault)
         let opened = try session.importFile(path: docx.path, options: ImportOptions(ocr: nil, nativeTextOnly: false), progress: nil)
         XCTAssertEqual(opened.title, "Settlement agreement")
         XCTAssertEqual(opened.text, try read(goldens + "markdown.md"), "conversion differs from desktop's")
@@ -91,22 +94,16 @@ final class ParityTests: XCTestCase {
         XCTAssertTrue(proposed.mentions.allSatisfy { $0.state == .proposed })
         XCTAssertEqual(Self.mentions(proposed), try read(goldens + "candidates.tsv"))
 
-        let replaced = try session.replaceAll()
+        let replaced = try session.review(action: .replaceAll)
         XCTAssertEqual(Self.mentions(replaced), try read(goldens + "replaced.tsv"))
-        let copied = try session.copyForAi()
+        let copied = try session.handOff().text
         XCTAssertEqual(copied, try read(goldens + "copy-for-ai.md"))
-        XCTAssertEqual(try session.shareText(), copied)
 
         // An AI that answers with the document itself gets every original
         // back, through the Vault by the copy it recorded.
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("mdoc-parity-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let vault = try Vault.open(root: root.path, key: Data(repeating: 42, count: 32))
-        let saved = try session.saveIntoVault(vault: vault)
-        try session.writeCopy(vault: vault, copy: XCTUnwrap(session.readCopy(vault: vault, text: copied)))
         let body = try XCTUnwrap(copied.range(of: "\n\n---\n\n")).upperBound
         let reply = "Summary of the agreement:\n\n" + copied[body...]
-        let restored = try vault.restoreText(sharedFrom: .document(id: saved.id), markdown: reply)
+        let restored = try vault.restoreText(sharedFrom: .document(id: try XCTUnwrap(session.info()?.vaultId)), markdown: reply)
         XCTAssertEqual(restored.text, try read(goldens + "restored.md"))
         XCTAssertEqual(restored.unrecognised, 0)
     }

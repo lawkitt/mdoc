@@ -3,9 +3,8 @@ import SwiftUI
 /// A Project page's names list (#1599): one row per group of names. A row
 /// shows Unused when no document refers to it (Decision 34), its merged
 /// names with Unmerge (Decision 48), the names apart from it that hold one
-/// of its wordings with Merge (Decisions 25 and 75), Rename, refused for an
-/// alias another name holds or held (Decision 27), and Forget, which asks
-/// first (Decision 39). The names are the Vault's table's (#1642).
+/// of its wordings with Merge (Decisions 25 and 75), Rename, and Forget,
+/// which asks first (Decision 39). The names are the Vault's table's (#1642).
 struct ProjectNamesList: View {
     let names: NamesListModel
     /// The rows matching the search, read once by the page.
@@ -28,7 +27,7 @@ struct ProjectNamesList: View {
     @ViewBuilder
     private func menu(_ row: NameRow) -> some View {
         Button("Rename…", systemImage: "pencil") {
-            names.newAlias = row.name.alias
+            names.newAlias = row.name.alias.aliasLabel
             names.renaming = row.name
         }
         // The group as it shows now: Forget erases it, or nothing when
@@ -84,7 +83,7 @@ final class NamesListModel {
         }
     }
 
-    /// Rename's Save: the alias typed, trimmed.
+    /// Rename's Save: what was typed stands before the name's number.
     func rename() {
         guard let name = renaming else { return }
         let alias = newAlias.trimmingCharacters(in: .whitespaces)
@@ -151,11 +150,11 @@ struct NamesListDialogs: ViewModifier {
     }
 
     /// Forget's detail: a merged name shows as itself once forgotten, so
-    /// the text of a group changes (names.md, forget).
+    /// the text of a group changes.
     static func forgetDetail(_ row: NameRow) -> String {
         row.members.isEmpty
-            ? String(localized: "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document that came from Unfiled or another Project can show the originals again once it is back there.")
-            : String(localized: "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document that came from Unfiled or another Project can show the originals again once it is back there.")
+            ? String(localized: "mdoc permanently forgets this identity's originals in this Project. In document text, its alias stays.")
+            : String(localized: "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again.")
     }
 
     private func present<Item>(_ item: Binding<Item?>) -> Binding<Bool> {

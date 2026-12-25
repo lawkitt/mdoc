@@ -25,7 +25,6 @@ struct ReviewCard: View {
     /// or focus, and carry no test identifiers.
     var isCurrent = true
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var renaming = false
     @State private var draft = ""
     @State private var renameProblem: DocumentViewModel.RenameOutcome?
@@ -47,21 +46,19 @@ struct ReviewCard: View {
             // Its own view per card (`.id` where it's placed), so a rename
             // begun on one card ends when another takes its place.
             VStack(alignment: .leading, spacing: Space.xs) {
-                if let doubt = candidate.doubt {
-                    question(doubt)
-                } else if renaming {
+                if renaming {
                     renameField
                 } else {
                     chips
                 }
-                if let hint = model.mergeHint(for: candidate), !renaming, candidate.doubt == nil {
+                if let hint = model.mergeHint(for: candidate), !renaming {
                     hintLine(hint)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: $showsSameAsList) {
                 SameAsPicker(
-                    source: candidate.shownName, targets: model.sameAsTargets(for: candidate),
+                    source: candidate.original, targets: model.sameAsTargets(for: candidate),
                     categoryLabel: candidate.category.label) { model.sameAs($0) }
             }
             .accessibilityElement(children: .contain)
@@ -111,10 +108,10 @@ struct ReviewCard: View {
             Button {
                 model.revealReviewed()
             } label: {
-                Self.title(candidate.shownName)
+                Self.title(candidate.original)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(verbatim: candidate.shownName))
+            .accessibilityLabel(Text(verbatim: candidate.original))
             .accessibilityHint(Text("Scrolls the text to it."))
             Spacer(minLength: 0)
             stateBadge
@@ -145,30 +142,6 @@ struct ReviewCard: View {
 
     // MARK: Line 2
 
-    /// Whose name a mention in doubt is, in the chips' place: the buttons
-    /// answer it, and the menu holds what else can be done to it alone.
-    private func question(_ doubt: Doubt) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs)) : AnyLayout(HStackLayout(spacing: Space.xs))
-        return layout {
-            Text(doubt.question)
-                .font(Typography.chip)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("review-question")
-            Menu {
-                ForEach(model.doubtActions, id: \.self) { action in
-                    let (title, image) = CandidateMenu.label(of: action)
-                    Button { model.perform(action) } label: { Label(title, systemImage: image) }
-                }
-            } label: {
-                Chip(Text("More"), opensMenu: true)
-            }
-            .accessibilityIdentifier("review-doubt-more")
-        }
-        .frame(minHeight: Size.chip)
-    }
-
     /// The category, alias and scope chips. A row too long for the bar
     /// scrolls under a short fade at its edges and is clipped there
     /// (ADR 0115).
@@ -176,7 +149,8 @@ struct ReviewCard: View {
         ScrollView(.horizontal) {
             HStack(spacing: Space.xs) {
                 categoryMenu
-                aliasMenu
+                // A kept name has no alias.
+                if !candidate.alias.isEmpty { aliasMenu }
                 // One mention leaves nothing to choose (#1036).
                 if (identity?.mentionCount ?? 1) > 1 {
                     scopeMenu
@@ -221,20 +195,22 @@ struct ReviewCard: View {
                 .accessibilityLabel(Text(verbatim: choice.alias.map { "\(choice.category.label) → \($0)" } ?? choice.category.label))
             }
             // Belongs to… for contacts and identifiers, or once an owner is
-            // set (ADR 0032).
-            if candidate.category.hasOwner || identity?.owner != nil {
-                let owners = model.snapshot.identities.filter { ($0.category == .person || $0.category == .organization) && $0.id != candidate.identityID }
+            // set (ADR 0032), between names that have their alias.
+            if let identity, identity.isKnown, candidate.category.hasOwner || identity.owner != nil {
+                let owners = model.snapshot.identities.filter {
+                    ($0.category == .person || $0.category == .organization) && $0.isKnown && $0.id != identity.id
+                }
                 Menu {
                     Button {
                         model.setOwner(nil)
                     } label: {
-                        if identity?.owner == nil { Label("Nobody", systemImage: "checkmark") } else { Text("Nobody") }
+                        if identity.owner == nil { Label("Nobody", systemImage: "checkmark") } else { Text("Nobody") }
                     }
                     ForEach(owners) { owner in
                         Button {
                             model.setOwner(owner.id)
                         } label: {
-                            if identity?.owner == owner.id {
+                            if identity.owner == owner.id {
                                 Label("\(owner.primaryWording) · \(owner.alias)", systemImage: "checkmark")
                             } else {
                                 Text(verbatim: "\(owner.primaryWording) · \(owner.alias)")
@@ -271,7 +247,7 @@ struct ReviewCard: View {
     private var aliasMenu: some View {
         Menu {
             Button {
-                draft = candidate.alias
+                draft = candidate.label
                 renameProblem = nil
                 renaming = true
                 aliasFocused = true
@@ -386,26 +362,10 @@ struct ReviewCard: View {
                     .frame(minHeight: Size.target)
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            switch renameProblem {
-            case .taken(let other):
-                HStack(spacing: Space.xs) {
-                    Text("\(other.alias) is \(other.primaryWording)")
-                        .font(Typography.caption)
-                        .foregroundStyle(.secondary)
-                    Button {
-                        renaming = false
-                        model.sameAs(other.id)
-                    } label: {
-                        Chip("Same as", systemImage: "link", tint: Palette.accent)
-                    }
-                    .buttonStyle(.plain)
-                }
-            case .invalid(let message):
+            if case .invalid(let message) = renameProblem {
                 Text(message)
                     .font(Typography.caption)
                     .foregroundStyle(.red)
-            case .done, nil:
-                EmptyView()
             }
         }
     }
@@ -535,7 +495,7 @@ struct ReviewDetails: View {
                 MentionRow(
                     snippet: model.snippet(of: mention), state: mention.state,
                     isCurrent: mention.id == candidate.id, tint: candidate.category.color,
-                    onOpen: { model.openMention(mention.id) }, asks: mention.doubt != nil, onToggle: toggle(mention))
+                    onOpen: { model.openMention(mention.id) }, onToggle: toggle(mention))
                 if offset < mentions.count - 1 {
                     Divider().padding(.leading, Space.s)
                 }
@@ -549,7 +509,6 @@ struct ReviewDetails: View {
     /// What a mention's pill does. A Project offers no Keep (#1914): its
     /// replaced mention's state shows, and does nothing.
     private func toggle(_ mention: Candidate) -> (() -> Void)? {
-        if mention.doubt != nil { return { model.openMention(mention.id) } }
         guard mention.state != .replaced || model.offersKeep else { return nil }
         return { model.decideMention(mention.id, mention.state == .replaced ? .keep : .replace) }
     }
@@ -579,8 +538,6 @@ struct MentionRow: View {
     let isCurrent: Bool
     let tint: Color
     let onOpen: () -> Void
-    /// It is open whose name this is: the pill opens the question.
-    var asks = false
     /// None where the flip is a Keep a Project does not offer.
     let onToggle: (() -> Void)?
 
@@ -612,8 +569,7 @@ struct MentionRow: View {
             .disabled(onToggle == nil)
             .accessibilityLabel(Text(ReviewDetails.stateName(state)))
             .accessibilityHint(
-                Text(asks ? "Opens its question." : onToggle == nil ? "" : state == .replaced
-                    ? "Keeps this one." : "Replaces this one."))
+                Text(onToggle == nil ? "" : state == .replaced ? "Keeps this one." : "Replaces this one."))
             .accessibilityIdentifier("mention-state")
         }
         .padding(.horizontal, Space.s)

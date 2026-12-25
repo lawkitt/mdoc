@@ -79,24 +79,23 @@ final class RestoreExtensionTests: XCTestCase {
     /// #2032: one place left may be the wrong one, so it is only shown.
     /// Until the user confirms it nothing restores, copies or saves.
     func testAGuessedPlaceRestoresNothingUntilConfirmed() throws {
-        for lease in try [WrongGuess.leaseDeleted(), WrongGuess.plainWord()] {
-            let sheet = RestoreViewModel(store: try lease.store(), reply: lease.reply)
-            XCTAssertEqual(sheet.suggested, .project(lease.guessed), lease.reply)
-            XCTAssertNil(sheet.selected, lease.reply)
-            XCTAssertNil(sheet.result, lease.reply)
-            XCTAssertNil(sheet.errorMessage, lease.reply)
-            let pasteboard = UIPasteboard.withUniqueName()
-            defer { UIPasteboard.remove(withName: pasteboard.name) }
-            sheet.copy(to: pasteboard)
-            sheet.save()
-            XCTAssertNil(pasteboard.string)
-            XCTAssertNil(sheet.saved)
+        let lease = try GuessedPlace.lease()
+        let sheet = RestoreViewModel(store: try lease.store(), reply: lease.reply)
+        XCTAssertEqual(sheet.suggested, .project(lease.project))
+        XCTAssertNil(sheet.selected)
+        XCTAssertNil(sheet.result)
+        XCTAssertNil(sheet.errorMessage)
+        let pasteboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        sheet.copy(to: pasteboard)
+        sheet.save()
+        XCTAssertNil(pasteboard.string)
+        XCTAssertNil(sheet.saved)
 
-            sheet.confirm()
-            XCTAssertNil(sheet.suggested)
-            XCTAssertEqual(sheet.selected, .project(lease.guessed))
-            XCTAssertEqual(sheet.result?.text, lease.wrong, "what an unasked restore read")
-        }
+        sheet.confirm()
+        XCTAssertNil(sheet.suggested)
+        XCTAssertEqual(sheet.selected, .project(lease.project))
+        XCTAssertEqual(sheet.result?.text, lease.restored)
     }
 
     /// Picking another place is the tap too: the guess never restores.
@@ -133,16 +132,16 @@ final class RestoreExtensionTests: XCTestCase {
     /// which the sheet never showed: refused.
     func testADocumentMovedIntoAProjectMeanwhileIsRefused() throws {
         let (core, storage) = try Fixture.core()
-        let letter = try WrongGuess.copied("Bob Hart wrote.", ["Bob Hart": "Client"], into: nil, core)
+        let letter = try GuessedPlace.copied("Bob Hart wrote.", ["Bob Hart": "Client"], into: nil, core)
         let harbour = try Fixture.createProject("Harbour", in: core)
         let store = { try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore()) }
-        let waiting = RestoreViewModel(store: try store(), reply: "Client agreed.")
+        let waiting = RestoreViewModel(store: try store(), reply: "Client_1 agreed.")
         guard case .document = waiting.suggested else { return XCTFail("\(String(describing: waiting.suggested))") }
-        let restored = RestoreViewModel(store: try store(), reply: "Client agreed.")
+        let restored = RestoreViewModel(store: try store(), reply: "Client_1 agreed.")
         restored.confirm()
         XCTAssertEqual(restored.result?.text, "Bob Hart agreed.")
 
-        _ = try core.library.moveDocument(letter, to: .existing(harbour), agreed: [])
+        _ = try core.library.moveDocument(letter, to: .existing(harbour))
         try core.library.saveChanges()
         waiting.confirm()
         XCTAssertNil(waiting.result)
@@ -153,17 +152,6 @@ final class RestoreExtensionTests: XCTestCase {
         XCTAssertNotNil(restored.errorMessage)
         XCTAssertFalse(restored.places.contains(.document(letter)), "no longer offered as Unfiled")
         XCTAssertNil(restored.selected, "to choose again")
-    }
-
-    /// The place shown is gone at the tap and another would be guessed now:
-    /// refused, as the user never saw that one.
-    func testTheTapNeverRestoresWithANewGuess() throws {
-        let (guess, changeBeforeTheTap) = try WrongGuess.anotherPlaceBeforeTheTap()
-        let sheet = RestoreViewModel(store: try guess.store(), reply: guess.reply)
-        XCTAssertEqual(sheet.suggested, .project(guess.guessed))
-        try changeBeforeTheTap()
-        sheet.confirm()
-        XCTAssertNil(sheet.result, "restored: \(sheet.result?.text ?? "")")
     }
 
     /// A restore that failed for a moment, as while the phone is locked,

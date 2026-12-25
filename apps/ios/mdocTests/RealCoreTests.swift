@@ -157,8 +157,7 @@ final class RealCoreTests: XCTestCase {
     /// names, even before the name finder is installed. Below the floor it
     /// is, with its names decided by hand, but only once the user said "I
     /// checked the names myself" of its text (item 48): saved, it is not
-    /// Ready yet. Both stay unscanned, so the lists keep their labels
-    /// (#1091 Q4).
+    /// Ready yet.
     func testAFreshImportIsReadyBeforeAScanOnlyBelowTheFloor() throws {
         for (memory, ready) in [(Fixture.detectorTier, false), (Fixture.belowFloor, true)] {
             let core = try RealCore.make(storage: try Fixture.temporaryStorage(), keys: FixedVaultKeyStore(), physicalMemory: memory)
@@ -166,8 +165,7 @@ final class RealCoreTests: XCTestCase {
             let session = try core.library.importDocument(.text("# Note\n\nNothing to hide."), title: "Note", into: nil)
             _ = try session.recognize(observer: TestObserver())
             let id = try XCTUnwrap((session as? RealSession)?.vaultID)
-            XCTAssertEqual(try library.vault.readiness(id: id), .notReviewed, "memory \(memory): saved, not checked")
-            XCTAssertThrowsError(try library.vault.textForAi(id: id), "memory \(memory)")
+            XCTAssertEqual(try Fixture.savedRefusal(session, in: library), .notScanned, "memory \(memory): saved, not checked")
 
             XCTAssertThrowsError(try session.copyForAI(), "memory \(memory)") { error in
                 let asked = memory == Fixture.belowFloor
@@ -175,9 +173,9 @@ final class RealCoreTests: XCTestCase {
                     error as? CoreError == .handOffRefused(.namesNotChecked), asked, "memory \(memory): \(error)")
             }
             XCTAssertEqual(try session.confirmNamesChecked(), memory == Fixture.belowFloor, "memory \(memory)")
-            XCTAssertEqual(try library.vault.readiness(id: id) == .ready, ready, "memory \(memory): checked")
-            XCTAssertEqual(try library.vault.document(id: id).phase, .unscanned, "memory \(memory)")
-            XCTAssertEqual(core.library.snapshot().documents.first?.phase, .unscanned)
+            XCTAssertEqual(try Fixture.savedRefusal(session, in: library) == nil, ready, "memory \(memory): checked")
+            XCTAssertEqual(try library.vault.document(id: id).phase, ready ? .ready : .unscanned, "memory \(memory)")
+            XCTAssertEqual(core.library.snapshot().documents.first?.phase, ready ? .ready : .unscanned)
         }
     }
 
