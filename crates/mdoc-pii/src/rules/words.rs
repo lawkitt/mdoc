@@ -125,17 +125,19 @@ impl Word {
     /// whether it is a `woman`: "Павловой" is none of "Павлову Дмитрию
     /// Андреевичу".
     fn fits_gender(&self, surname: &Self, woman: Option<bool>) -> bool {
-        let Some(woman) = woman.filter(|_| self.lower != surname.lower) else {
-            return true;
-        };
-        let bases = &surname.bases;
-        // Of "Павлов" and "Павлова", the one that the other gender has.
-        let other = |base: &String| match woman {
-            true => bases.iter().any(|her| surname_of_both(base, her)),
-            false => bases.iter().any(|his| surname_of_both(his, base)),
-        };
-        let mut shared = bases.iter().filter(|base| self.bases.contains(base));
-        shared.any(|base| !other(base))
+        self.lower == surname.lower
+            || woman.is_none()
+            || (surname.basic(woman)).any(|base| self.bases.contains(base))
+    }
+
+    /// The basic forms it may have, of "Павлов" and "Павлова" the one that a
+    /// `woman` has or has not.
+    fn basic(&self, woman: Option<bool>) -> impl Iterator<Item = &String> {
+        self.bases.iter().filter(move |base| match woman {
+            Some(true) => !self.bases.iter().any(|her| surname_of_both(base, her)),
+            Some(false) => !self.bases.iter().any(|his| surname_of_both(his, base)),
+            None => true,
+        })
     }
 }
 
@@ -584,10 +586,15 @@ impl Words {
         (self.words.iter()).all(|word| full.words.iter().any(|w| w.lower == word.lower))
     }
 
-    /// Whether it is a case of a word that `full` has in its basic form.
-    pub fn case_from(&self, full: &Self) -> bool {
-        let written = |base: &String| full.words.iter().any(|w| w.lower == *base);
-        self.words.iter().all(|word| word.bases.iter().any(written))
+    /// Whether it is a word of `full` in its basic form, or a case of one
+    /// that `full` has in its basic form.
+    pub fn basic_in(&self, full: &Self) -> bool {
+        let woman = full.woman();
+        self.words.iter().all(|word| {
+            (full.words.iter()).any(|w| {
+                word.bases.contains(&w.lower) || w.basic(woman).any(|base| *base == word.lower)
+            })
+        })
     }
 
     /// The words of a person's name that give them away alone.

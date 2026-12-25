@@ -832,7 +832,8 @@ impl<'a> Asked<'a> {
         out.retain(|_| !shorter.next().unwrap_or_default());
         if words.len() == 1 && out.len() > 1 {
             // "Павлова" is Марина Павлова before it is a case of the name in
-            // "Павлову Дмитрию", whose basic form nobody wrote here.
+            // "Павлову Дмитрию Андреевичу", whose basic form nobody wrote
+            // here; but Ирина's in "Павловой Ирине" it can be as well.
             let written = |one: &Longer, says: &dyn Fn(&Words) -> bool| {
                 let Some(full) = &one.words else { return true };
                 let mut all = seen.words.iter().chain(&self.words);
@@ -844,7 +845,7 @@ impl<'a> Asked<'a> {
             if exact.contains(&true) {
                 let mut exact = exact.into_iter();
                 out.retain(|one| {
-                    exact.next().unwrap_or_default() || written(one, &|full| words.case_from(full))
+                    exact.next().unwrap_or_default() || written(one, &|full| words.basic_in(full))
                 });
             }
         }
