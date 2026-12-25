@@ -941,10 +941,9 @@ A: doc J. Smith sat. Present were Smith, J. Bennett and Lee. / A: detect J. Smit
 A: doc И. Иванов показал. Были: Иванов, И. Сидоров. / A: detect И. Иванов / A: all / A: stands PERSON_1 показал. Были: PERSON_1, И. Сидоров.
 ## and where the next name is known
 A: doc Maya Bennett met John Smith. For Bennett J. Smith signed. / A: detect Maya Bennett|John Smith / A: all / A: = PERSON_1 met PERSON_2. For PERSON_1 PERSON_2 signed.
-## nor before a word in quotes
-A: doc Vera Bennett and Maya Bennett sue. BENNETT V. "Carter" is the case. / A: detect Vera Bennett|Maya Bennett / A: all / A: = PERSON_1 and PERSON_2 sue. PERSON_3 V. "Carter" is the case.
-## nor in brackets
-A: doc Vera Bennett and Maya Bennett sue. BENNETT V. (Carter) is the case. Bennett M. [Smith] too. / A: detect Vera Bennett|Maya Bennett / A: all / A: = PERSON_1 and PERSON_2 sue. PERSON_3 V. (Carter) is the case. PERSON_3 M. [Smith] too.
+## a role in brackets is nobody's name: the initials before it are the surname's
+A: doc J. Smith and A. Smith sat. For the sale: Smith, J. (Buyer) and Smith, A. (Seller). / A: detect J. Smith|A. Smith / A: all / A: = PERSON_1 and PERSON_2 sat. For the sale: PERSON_1 (Buyer) and PERSON_2 (Seller).
+O: doc Анна Павлова и Илья Павлов тут. Павлова А. (Исполнитель), Павлов И. (Заказчик). / O: detect Анна Павлова|Илья Павлов / O: all / O: = PERSON_3 и PERSON_4 тут. PERSON_3 (Исполнитель), PERSON_4 (Заказчик).
 ## a name corrected twice: all that goes is asked about, also after a reopen
 A: doc Vera Fox puma paid. / A: scan Vera Fox / A: all / A: fix Vera Fox|Vera Fox puma / A: reopen / A: fix Vera Fox puma|Vera Fox / A: asks puma / A: refused
 ## the same of a proposal
@@ -963,3 +962,10 @@ A: doc Vera Fox puma paid. / A: scan Vera Fox|puma=org / A: fix Vera Fox|Vera Fo
 A: doc Тут Павел Орлов. Договор с Павлом Игоревичем Орловым. Льву Белову отказали, Лев Белов ушёл. / A: scan Павел Орлов|Павлом Игоревичем Орловым|Лев Белов / A: all / A: = Тут PERSON_1. Договор с PERSON_1. PERSON_2 отказали, PERSON_2 ушёл.
 ## a Latin surname two people share is nobody's, also after a Russian first name in a case
 A: doc Отдать Анне Smith. Иван Smith ушёл. Дело Smith закрыто. / A: scan Анне Smith|Иван Smith / A: all / A: = Отдать PERSON_1. PERSON_2 ушёл. Дело PERSON_3 закрыто.
+## 2088 the same full name in two places, one of them replaced in part, is one person
+A@0: doc Mr Ann Lee came. / A: scan Lee / A: all / A: type So Mr Ann Lee ran. / A: scan Ann Lee#1 / A: all / A: = Mr PERSON_1 came. So Mr PERSON_1 ran.
+## a woman's Павла is no case of Павел
+A: doc Павел Орлов продал дом. Павла Орлова купила дом. / A: detect Павел Орлов|Павла Орлова / A: all / A: = PERSON_1 продал дом. PERSON_2 купила дом.
+## another name that a corrected proposal lets go of is still asked about
+A: doc Anna Fox adidas paid. / A: scan Anna Fox|adidas=org / A: fix Anna Fox|Anna Fox adidas / A: all / A: = PERSON_1 paid.
+B: doc Maya Fox puma paid. / B: scan Maya Fox puma|puma=org / B: fix Maya Fox puma|Maya Fox / B: asks Maya Fox|puma

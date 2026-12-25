@@ -171,6 +171,7 @@ fn surname_of_both(his: &str, her: &str) -> bool {
 /// Whether `her` is `his` with the ending that a woman's own name has too.
 fn own_of_woman(his: &str, her: &str) -> bool {
     match her.strip_suffix('а') {
+        Some("павл") => his == "павел",
         Some(stem) => stem == his && !his.ends_with("ич"),
         None => {
             (her.strip_suffix('я')).is_some_and(|stem| his.strip_suffix(['й', 'ь']) == Some(stem))
@@ -925,12 +926,7 @@ impl<'s> Text<'s> {
             .enumerate()
             .take_while(|(k, word)| parted(word) || *k == 0 && comma)
             .count();
-        let opens = |word: &Word| {
-            let marks = |mark: &str| mark.trim_start_matches(['.', ' ']).chars().all(opens_words);
-            matches!(&word.gap, Gap::Mark(mark) if marks(mark))
-        };
-        let next =
-            near(at + 1 + initials).filter(|word| word.long && (parted(word) || opens(word)));
+        let next = near(at + 1 + initials).filter(|word| word.long && parted(word));
         next.is_some() && (initials == 1 || comma && initials > 0)
     }
 
@@ -1254,11 +1250,6 @@ fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usi
 pub(super) struct Over {
     pub range: Range<usize>,
     pub replaced: bool,
-}
-
-/// A quote or a bracket before a word: `V. "Carter"`.
-fn opens_words(c: char) -> bool {
-    "\"'“„«‘([".contains(c)
 }
 
 /// Whether words parted by `here` can be a name written with `wanted`

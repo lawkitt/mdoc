@@ -8,7 +8,7 @@ use super::{
 };
 use crate::Category;
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
     rc::Rc,
@@ -490,6 +490,8 @@ pub(super) struct Asked<'a> {
     wordings: Wordings,
     /// What [`Self::whose`] said before: longer names ask for each other's.
     said: RefCell<HashMap<(usize, bool), Who>>,
+    /// [`Self::grown`], read once.
+    grown: OnceCell<Vec<(Rc<Words>, Number)>>,
 }
 
 /// Every full name in question, to say which form fits two that are apart:
@@ -566,6 +568,7 @@ impl<'a> Asked<'a> {
             words,
             wordings,
             said: RefCell::default(),
+            grown: OnceCell::new(),
         }
     }
 
@@ -660,9 +663,30 @@ impl<'a> Asked<'a> {
         let very = names.one_of(&very);
         match names.one_of(&exact) {
             Some(one) if sure(one) => Ok(very.unwrap_or(one)),
-            None if exact.is_empty() => Err(self.first(words)),
+            None if exact.is_empty() => {
+                // The same words over a place decided before are one name with
+                // these, whichever is accepted first.
+                let grown = (self.grown().iter()).filter(|(w, _)| self.wordings.one(w, words));
+                let grown: Vec<Number> = grown.map(|(_, number)| *number).collect();
+                let one = names.one_of(&grown).filter(|one| sure(*one));
+                one.ok_or_else(|| self.first(words))
+            }
             _ => Err(format!("which {}", self.first(words))),
         }
+    }
+
+    /// The full names asked about over places decided before, with those
+    /// places' numbers.
+    fn grown(&self) -> &[(Rc<Words>, Number)] {
+        self.grown.get_or_init(|| {
+            let spans = self.spans.iter().zip(&self.words);
+            let full = spans.filter(|(_, words)| words.len() > 1);
+            full.filter_map(|(find, words)| {
+                let number = self.decided_inside(&find.range, find.category)?;
+                Some((words.clone(), number))
+            })
+            .collect()
+        })
     }
 
     /// The names at the marks that `which` picks, each once.

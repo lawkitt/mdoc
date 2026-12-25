@@ -16,7 +16,8 @@ import MdocFFI
 ///   the record of imports not yet read, and OCR's finished pages.
 /// - `viewing` is the app's own cache (not the App Group's) for viewing a
 ///   Vault document's original: a decrypted copy, wiped when the document
-///   closes and at launch (#1091 Decision 24).
+///   closes and at launch (#1091 Decision 24). It is `vault-original-view/`,
+///   as in earlier builds, so that what those left is wiped too.
 ///
 /// All of it is excluded from iCloud and device backups, and everything but
 /// models and their downloads uses Data Protection Complete. Models keep the
@@ -84,14 +85,12 @@ struct MdocStorage: Sendable {
                 for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         }
         let caches = try fileManager.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        // The names that earlier builds used: what those left in the clear there
-        // is emptied too.
-        let files = vaultFolder == "vault-2" ? "vault" : vaultFolder
+        let viewing = vaultFolder == "vault-2" ? "vault" : vaultFolder
         return MdocStorage(
             root: base.appendingPathComponent(folder, isDirectory: true),
             vault: base.appendingPathComponent(vaultFolder, isDirectory: true),
-            intake: base.appendingPathComponent("\(files)-intake", isDirectory: true),
-            viewing: caches.appendingPathComponent("\(files)-original-view", isDirectory: true))
+            intake: base.appendingPathComponent("\(vaultFolder)-intake", isDirectory: true),
+            viewing: caches.appendingPathComponent("\(viewing)-original-view", isDirectory: true))
     }
 
     func url(_ area: Area) -> URL {

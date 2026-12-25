@@ -340,8 +340,6 @@ impl Project<'_> {
             };
             let was = open.text[mark.range.clone()].to_owned();
             let was = vec![Rejected::Of(number, was)];
-            open.finds
-                .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
             range = (open.take_alias(vec![range]).pop()).ok_or(Refused::Missing)??;
             meet(open, project.names, &mut range);
             if let Some(category) = project.names.category(number) {
@@ -395,7 +393,9 @@ impl Project<'_> {
         }
         let corrected = open.corrected(&was);
         decide_anew(&mut open, &range);
-        (open.finds).retain(|f| !(was.start <= f.range.start && f.range.end <= was.end));
+        // Another name in it that the user lets go of is still asked about.
+        let inside = |at: &Range<usize>| was.start <= at.start && at.end <= was.end;
+        (open.finds).retain(|f| !(inside(&f.range) && overlap(&f.range, &range)));
         cut_off(&mut open, &was, &range, proposal.category, corrected);
         // Other words that were corrected are cut, too.
         let (cut, kept): (Vec<_>, Vec<_>) =
@@ -750,7 +750,9 @@ fn cut_off(
         }
     };
     for name in names {
-        open.add_find(name, category);
+        if !open.finds.iter().any(|find| find.range == name) {
+            open.add_find(name, category);
+        }
     }
 }
 
