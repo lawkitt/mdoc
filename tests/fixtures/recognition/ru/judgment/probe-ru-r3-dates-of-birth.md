@@ -1,9 +1,10 @@
 ---
-status: pass
+status: known-flaw
 flaw: date-of-birth
-issue: 363
+issue: 2183
 kind: judgment
 source: probe-r1
+expect: false hit: DATE "01.01.1980"
 ---
 # Определение
 

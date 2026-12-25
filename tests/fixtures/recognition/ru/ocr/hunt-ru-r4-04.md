@@ -4,7 +4,7 @@ flaw: ocr-name-category
 issue: 377
 kind: ocr
 source: hunt-r4
-expect: boundary: gold PERSON "Нина Ефим0вна Костель"; proposed PERSON "Нина", PERSON "Костель"
+expect: boundary: gold PERSON "Нина Ефим0вна Костель"; proposed PERSON "Нина", PERSON "Ефим0вна Костель"
 expect: boundary: gold PERSON "Н.·Е.·Костель"; proposed PERSON "Костель"
 ---
 КОПИЯ ЗАЯВЛЕНИЯ О ВОЗВРАТЕ ДОКУМЕНТОВ

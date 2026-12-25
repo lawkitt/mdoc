@@ -16,7 +16,7 @@ case = [
   { text = "Defendant C1, Inc called C1.", model = [["organization", "C1"]], present = ["C1, Inc"] },
   # "C1, Inc" with its legal form (#502).
   { text = "Claimant C1 called C1.", model = [["organization", "C1"]], expect = [] },
-  { text = "Mrs Penrow (C1). D1 met R2; C100 and C1A attended with C1 Penrow. Staff ID: C123. C1's trustee Ivo Penrow replied.\nМ1. О1.", model = [["person", "D1"], ["organization", "R2"], ["organization", "C100"], ["organization", "C1A"], ["person", "C1 Penrow"], ["person", "C1's trustee Ivo Penrow"], ["person", "М1"], ["person", "О1"]], expect = [["D1", "PERSON"], ["R2", "ORG"], ["C100", "ORG"], ["C1A", "ORG"], ["C1 Penrow", "PERSON"], ["C123", "IDENTITY"], ["C1's trustee Ivo Penrow", "PERSON"], ["М1", "PERSON"], ["О1", "PERSON"]] },
+  { text = "Mrs Penrow (C1). D1 met R2; C100 and C1A attended with C1 Penrow. Staff ID: C123. C1's trustee Ivo Penrow replied.\nМ1. О1.", model = [["person", "D1"], ["organization", "R2"], ["organization", "C100"], ["organization", "C1A"], ["person", "C1 Penrow"], ["person", "C1's trustee Ivo Penrow"], ["person", "М1"], ["person", "О1"]], expect = [["Penrow", "PERSON"], ["D1", "PERSON"], ["R2", "ORG"], ["C100", "ORG"], ["C1A", "ORG"], ["C1 Penrow", "PERSON"], ["C123", "IDENTITY"], ["C1's trustee Ivo Penrow", "PERSON"], ["М1", "PERSON"], ["О1", "PERSON"]] },
   # A range with a series that was never established is uncertain.
   { text = "Claimant C1: C3 – R5.", model = [["organization", "C3 – R5"]], expect = [["C3 – R5", "ORG"]] },
 

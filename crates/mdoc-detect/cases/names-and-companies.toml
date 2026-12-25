@@ -388,10 +388,11 @@ case = [
   { text = "Подписал И. И. Иванов.\n\nИванову вручили, с Ивановым согласились.", model = [["person", "И. И. Иванов", 0, 0.8]], expect = [["И. И. Иванов", "PERSON"], ["Иванову", "PERSON"], ["Ивановым", "PERSON"]] },
   # Initials alone are no form of it (#387).
   { text = "Signed: J. L. Penrow\nJ. L. went home. Penrow left.", model = [["person", "J. L. Penrow", 0, 0.8]], expect = [["J. L. Penrow", "PERSON"], ["Penrow", "PERSON", 1]] },
-  # Two people with one surname: the bare one is still shown.
+  # Two people with one surname: the bare one is still shown. An ordinary
+  # surname is asked about at a sentence's start too.
   { text = "Авторы: Иванов И. И. и Иванов П. С.\n\nИванов показал.", model = [["person", "Иванов И. И.", 0, 0.8], ["person", "Иванов П. С.", 0, 0.8]], expect = [["Иванов И. И.", "PERSON"], ["Иванов П. С.", "PERSON"], ["Иванов", "PERSON", 2]] },
-  { text = "Smith, J. signed. Smith left. Then Smith agreed.", model = [["person", "Smith, J.", 0, 0.8]], expect = [["Smith, J.", "PERSON"], ["Smith", "PERSON", 2]] },
-  { text = "John Smith signed. Smith left. Then Smith agreed.", model = [["person", "John Smith", 0, 0.8]], expect = [["John Smith", "PERSON"], ["Smith", "PERSON", 2]] },
+  { text = "Smith, J. signed. Smith left. Then Smith agreed.", model = [["person", "Smith, J.", 0, 0.8]], expect = [["Smith, J.", "PERSON"], ["Smith", "PERSON"], ["Smith", "PERSON"]] },
+  { text = "John Smith signed. Smith left. Then Smith agreed.", model = [["person", "John Smith", 0, 0.8]], expect = [["John Smith", "PERSON"], ["Smith", "PERSON"], ["Smith", "PERSON"]] },
   { text = "R. Masters signed. Masters met them.", model = [["person", "R. Masters", 0, 0.8]], expect = [["R. Masters", "PERSON"], ["Masters", "PERSON", 1]] },
   # As after a whole name: an ordinary word starts no sentence as a name, a
   # role surname spreads, and a company keeps its span.

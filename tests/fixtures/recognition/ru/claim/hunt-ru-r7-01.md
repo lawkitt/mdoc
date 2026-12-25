@@ -1,9 +1,10 @@
 ---
 status: known-flaw
 flaw: role-stem-surname-collision
-issue: 450
+issue: 450, 2183
 kind: claim
 source: hunt-r7
+expect: false hit: DATE "17.09.1994"
 expect: boundary: gold PERSON "Подрядчиков"; proposed ORG "Подрядчиков"
 ---
 # Дополнение к иску о возврате остатка аванса

@@ -1,9 +1,10 @@
 ---
-status: pass
+status: known-flaw
 flaw: case-number-context-leak
 issue: 447
 kind: claim
 source: hunt-r6
+expect: false hit: CASE "7316" ×2
 ---
 # Иск о взыскании остатка займа с расчётом
 

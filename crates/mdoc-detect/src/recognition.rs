@@ -5,6 +5,7 @@
 //! repeats. Used by `just recognize`, the snapshot test and the detection
 //! gate; the app never reads fixtures.
 use crate::{RawEntity, correct};
+use mdoc_pii::rules::{Document, Names, Numbers, Project};
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
@@ -434,19 +435,23 @@ impl Snapshot {
 }
 
 /// What the user would be shown for these raw entities: [`correct`], then
-/// the review's conflict rules and each wording's other mentions.
+/// what the rules of names ask about in a new document.
 pub fn proposals(source: &str, raw: &[RawEntity]) -> Result<Vec<Span>, String> {
-    let mut review = mdoc_pii::Review::default();
-    review.ingest(source, correct(source, raw))?;
-    let mut spans: Vec<Span> = review
-        .candidates()
-        .iter()
-        .filter_map(|candidate| {
-            let variant = review.variant(candidate.variant)?;
-            Some(Span {
-                range: candidate.range.clone(),
-                category: variant.category.token().to_owned(),
-            })
+    let mut d = Document::new("scored", source);
+    let project = Project {
+        names: &mut Names::default(),
+        numbers: &mut Numbers::default(),
+        id: None,
+        documents: &[],
+        copies: &[],
+    };
+    d.saw_roles(crate::role_words(source), true);
+    let finds = (project.finds(&d, correct(source, raw))).ok_or("Invalid detector offsets.")?;
+    project.scanned(&mut d, &finds);
+    let mut spans: Vec<Span> = (project.proposals(&d).into_iter())
+        .map(|proposal| Span {
+            range: proposal.range,
+            category: proposal.category.token().to_owned(),
         })
         .collect();
     spans.sort();

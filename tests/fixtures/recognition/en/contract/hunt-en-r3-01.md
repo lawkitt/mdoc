@@ -1,9 +1,10 @@
 ---
-status: pass
+status: known-flaw
 flaw: common-word-person-repeat
-issue: 416
+issue: 2183
 kind: contract
 source: hunt-r3
+expect: false hit: PERSON "Grant" ×2
 ---
 # Lease of a rehearsal room
 

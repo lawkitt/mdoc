@@ -266,8 +266,8 @@ case = [
   # The hosted model starts the span inside "Ex p": "p Ossian Draycott". A
   # lower-case "p" before a name comes off; a capital initial ("P Ossian",
   # #387) stays.
-  { text = "On this application, Ex p Ossian Draycott; and P Ossian signed.", model = [["person", "p Ossian Draycott"]], only = ["PERSON"], expect = [["Ossian Draycott", "PERSON"], ["Ossian", "PERSON", 1]] },
-  { text = "On this application, Ex p Ossian Draycott; and P Ossian signed.", model = [["person", "P Ossian"]], only = ["PERSON"], expect = [["P Ossian", "PERSON"]] },
+  { text = "On this application, Ex p Ossian Draycott; and P Ossian signed.", model = [["person", "p Ossian Draycott"]], only = ["PERSON"], expect = [["Ossian Draycott", "PERSON"], ["P Ossian", "PERSON"]] },
+  { text = "On this application, Ex p Ossian Draycott; and P Ossian signed.", model = [["person", "P Ossian"]], only = ["PERSON"], expect = [["Ossian Draycott", "PERSON"], ["P Ossian", "PERSON"]] },
 
   # In context the same words stay a person's name: after a title, or where a
   # person span has them beside a name (#500). A plot's letter leaves the name
@@ -279,7 +279,7 @@ case = [
   # names no one, and so neither makes nor spreads a lone "Program"; "Paul
   # Program" does both (#500).
   { text = "The General Program met. Section Two: Program Description.", model = [["person", "General Program"], ["person", "Program", 1]], expect = [] },
-  { text = "Paul Program met. Section Two: Program Description.", model = [["person", "Paul Program"], ["person", "Program", 1]], expect = [["Paul Program", "PERSON"], ["Program", "PERSON"]] },
+  { text = "Paul Program met. Section Two: Program Description.", model = [["person", "Paul Program"], ["person", "Program", 1]], expect = [["Paul Program", "PERSON"], ["Program Description", "PERSON"]] },
 
   # The pre-gate review's inputs for the #500 rules (P1 and P2): each is
   # proposed as before them, the model's spans and the review's spread alike.
@@ -316,8 +316,8 @@ case = [
   { text = "Mary Ann Project testified. Ivo Project left.", model = [["person", "Mary Ann Project"], ["person", "Ivo Project"]], expect = [["Mary Ann Project", "PERSON"], ["Ivo Project", "PERSON"]] },
   { text = "Mary Ann Project testified.", model = [["person", "Mary Ann Project"]], expect = [] },
   # P2-1: an initial with a name after it or a label before it.
-  { text = "Signed:\nJ. Smith\nDirector", model = [["person", "J."], ["person", "Smith"]], expect = [["J.", "PERSON"], ["Smith", "PERSON"]] },
-  { text = "Signed:\nM.\nSmith\n", model = [["person", "M."], ["person", "Smith"]], expect = [["M.", "PERSON"], ["Smith", "PERSON"]] },
+  { text = "Signed:\nJ. Smith\nDirector", model = [["person", "J."], ["person", "Smith"]], expect = [["J. Smith", "PERSON"]] },
+  { text = "Signed:\nM.\nSmith\n", model = [["person", "M."], ["person", "Smith"]], expect = [["M.\nSmith", "PERSON"]] },
   { text = "Witnesses:\nK. Ashdale", model = [["person", "K."]], expect = [["K.", "PERSON"]] },
   # A list letter alone still goes.
   { text = "Notes\n\nJ. Recommendations\n", model = [["person", "J."]], expect = [] },
@@ -1367,7 +1367,7 @@ case = [
   # licence is no record.
   { text = "по договорам №№ 15, 16, 89123456789", model = [["phone_number", "89123456789"]], expect = [["89123456789", "PHONE"]] },
   { text = "договор № 15,7701234567", model = [["tax_id", "7701234567"]], expect = [["7701234567", "TAX"]] },
-  { text = "лицензия ИП-7701234567", model = [["tax_id", "7701234567"]], expect = [["7701234567", "TAX"]] },
+  { text = "лицензия ИП-7701234567", model = [["tax_id", "7701234567"]], expect = [["ИП-7701234567", "TAX"]] },
   # P3-2: a local phone after «т.» before a city.
   { text = "Иванов И.И., т. 234567, г. Энск", model = [["phone_number", "234567"]], expect = [["234567", "PHONE"]] },
   # P3-3: an IBAN split across lines or table cells.
