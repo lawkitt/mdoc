@@ -72,6 +72,8 @@ fn reply(markdown: &str, tokens: Vec<NameToken>) -> Reply {
         source_app: None,
         markdown: markdown.into(),
         version: Default::default(),
+        answers: None,
+        names: Vec::new(),
         created: 5,
         tokens,
     }

@@ -3,6 +3,7 @@
 //! through `.lock`, held only for the write (#1091 Decision 20). A handle
 //! never writes a revision older than the last it wrote.
 mod activity;
+mod acts;
 mod commit;
 mod deliveries;
 mod exits;
@@ -13,6 +14,7 @@ mod replies;
 mod staging;
 
 pub use activity::{ACTIVITY_KEPT, AiActivity, AiEvent};
+pub use acts::{Acted, Filed, Known, Unsaved};
 pub use deliveries::{Delivered, NewDelivery};
 pub use exits::{Exit, Exited};
 pub use export::{Exported, ORIGINALS};
@@ -1397,6 +1399,7 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         notes: String::new(),
         from_reply: None,
         version: Default::default(),
+        places: Default::default(),
     }
 }
 

@@ -113,6 +113,8 @@ impl Vault {
             markdown: delivery.markdown,
             created: now(),
             version: Default::default(),
+            answers: None,
+            names: Vec::new(),
         };
         let restored = table.restore_reply(&reply);
         let mut unresolved: Vec<String> = Vec::new();

@@ -109,6 +109,12 @@ impl Project<'_> {
         }
     }
 
+    /// `d` was stored as `was` and is stored again: words that went from it
+    /// meanwhile, by an Undo, stay with their name for the answers.
+    pub fn saved(&mut self, was: &Document, d: &Document) {
+        self.answers_keep(&Open::of(&was.state), &Open::of(&d.state));
+    }
+
     /// What `d` asks about: all that stands in the way of
     /// [`Self::let_out`], too.
     pub fn proposals(&self, d: &Document) -> Vec<Proposal> {

@@ -438,6 +438,8 @@ mod tests {
                 end: 8,
                 name: Some("b".into()),
             }],
+            answers: None,
+            names: Vec::new(),
         };
         let (_, revision) = reply.unsaved().unwrap();
         reply.mark_saved(&stored, revision);

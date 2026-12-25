@@ -66,7 +66,7 @@ pub enum AiEvent {
 /// The file: entries oldest first, each as stored, so one a later build
 /// wrote survives a rewrite by this one.
 #[derive(Default, Serialize, Deserialize)]
-struct ActivityFile {
+pub(super) struct ActivityFile {
     #[serde(default)]
     entries: Vec<serde_json::Value>,
 }
@@ -142,22 +142,33 @@ impl Vault {
     }
 
     /// Add `entry` to Project `project`'s activity, which the caller
-    /// checked is there, keeping the newest [`ACTIVITY_KEPT`].
+    /// checked is there.
     pub(super) fn record_locked(
         &self,
         _lock: &WriteLock<'_>,
         project: &str,
         entry: &AiActivity,
     ) -> Result<(), VaultError> {
+        let file = self.activity_with(project, entry)?;
+        let json = serde_json::to_vec(&file).map_err(io::Error::from)?;
+        let path = activity_path(&self.root, project);
+        self.write_object(ObjectKind::Activity, project, &path, &json)?;
+        Ok(())
+    }
+
+    /// The activity file of `project` with `entry` added, keeping the newest
+    /// [`ACTIVITY_KEPT`].
+    pub(super) fn activity_with(
+        &self,
+        project: &str,
+        entry: &AiActivity,
+    ) -> Result<ActivityFile, VaultError> {
         let mut file = self.activity_file(project)?;
         file.entries
             .push(serde_json::to_value(entry).map_err(io::Error::from)?);
         let over = file.entries.len().saturating_sub(ACTIVITY_KEPT);
         file.entries.drain(..over);
-        let json = serde_json::to_vec(&file).map_err(io::Error::from)?;
-        let path = activity_path(&self.root, project);
-        self.write_object(ObjectKind::Activity, project, &path, &json)?;
-        Ok(())
+        Ok(file)
     }
 
     /// The activity file of `project` as stored; an empty one when there

@@ -18,8 +18,8 @@ use std::{
 
 /// The manifest's format; another one is rebuilt. 2: Document summaries
 /// carry the source hash. 3: Document and Reply summaries list the names
-/// they refer to.
-const FORMAT: u32 = 3;
+/// they refer to. 4: a Document's holds the words its Project knows by it.
+const FORMAT: u32 = 4;
 
 /// A sealed file's header (magic, kind, nonce) and tag: the nonce is new on
 /// every write, so a stamp tells two writes apart even within one tick of
@@ -228,7 +228,9 @@ impl Record for Document {
         self.unconverted &= stored.pending_conversion() && self.markdown.is_empty();
         self.created = stored.created;
         self.revision = revision;
-        let content = self.markdown != stored.markdown || self.review != stored.review;
+        let content = self.markdown != stored.markdown
+            || self.review != stored.review
+            || self.places != stored.places;
         self.content_revision = if content {
             revision
         } else {

@@ -251,6 +251,8 @@ impl Vault {
             markdown,
             created: stored.created,
             version: stored.version,
+            answers: stored.answers,
+            names: stored.names,
         };
         self.write_reply(&lock, &mut reply)?;
         Ok(reply)
@@ -271,6 +273,8 @@ impl Vault {
             markdown: new.markdown,
             created: now(),
             version: Default::default(),
+            answers: None,
+            names: Vec::new(),
         };
         self.write_reply(lock, &mut reply)?;
         Ok(reply)

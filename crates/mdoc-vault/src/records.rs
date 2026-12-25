@@ -5,6 +5,7 @@ use crate::names::Owner;
 use mdoc_pii::{
     Category,
     names::{NameId, Version},
+    rules,
     saved::SavedReview,
 };
 use mdoc_store::lists::Lists;
@@ -133,6 +134,11 @@ pub struct Document {
     /// it joins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<SavedReview>,
+    /// What stands under each alias in `markdown`, and what is still to
+    /// decide there. Read and changed with the text only
+    /// ([`Document::open`], [`crate::Vault::act`]).
+    #[serde(default)]
+    pub(crate) places: Places,
     /// The Source Original kept in `original.enc`; `None` for a pasted or
     /// new document. Set only by [`crate::Vault::import_document`]: a save
     /// or update keeps it as stored.
@@ -158,7 +164,71 @@ pub struct Document {
     pub version: Version,
 }
 
+/// A Document's places and all else that the rules keep of it, but for its
+/// text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Places {
+    /// Its text is empty: the Document's Markdown is.
+    state: rules::State,
+    given: rules::PlaceId,
+    belongs: std::collections::BTreeMap<rules::Number, rules::Number>,
+    /// What the Project's other documents read of it.
+    known: rules::Summary,
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        Self {
+            state: rules::Document::new("", "").state,
+            given: 0,
+            belongs: Default::default(),
+            known: Default::default(),
+        }
+    }
+}
+
 impl Document {
+    /// Its text with the places in it, as the rules read it; no Undo.
+    pub fn open(&self) -> rules::Document {
+        rules::Document {
+            id: self.id.clone(),
+            state: rules::State {
+                text: self.markdown.clone(),
+                ..self.places.state.clone()
+            },
+            given: self.places.given,
+            belongs: self.places.belongs.clone(),
+            ..rules::Document::default()
+        }
+    }
+
+    pub(crate) fn known(&self) -> &rules::Summary {
+        &self.places.known
+    }
+
+    /// Takes the text and the places of `document`, as `project` reads them.
+    pub(crate) fn close(&mut self, document: &rules::Document, project: &rules::Project<'_>) {
+        let state = &document.state;
+        let count = |n: usize| n as u64;
+        let kept = |left: &&rules::LeftAsIs| matches!(left.how, rules::Left::Keep(_));
+        self.counts = Some(ReviewCounts {
+            proposed: count(project.proposals(document).len()),
+            replaced: count(state.places.len()),
+            kept: count(state.left.iter().filter(kept).count()),
+        });
+        self.scanned = !state.needs_scan;
+        self.markdown.clone_from(&state.text);
+        self.places = Places {
+            state: rules::State {
+                text: String::new(),
+                ..state.clone()
+            },
+            given: document.given,
+            belongs: document.belongs.clone(),
+            known: project.summary(document),
+        };
+    }
+
     /// Whether its Source Original still waits to be converted: no text,
     /// and imported so ([`Document::unconverted`]) or, for a Document
     /// imported before that flag, never written since (revision 1).
@@ -354,6 +424,9 @@ pub struct DocumentSummary {
     /// here, a Keep, a Not a name and an owner pair use no name.
     #[serde(default)]
     pub names: Vec<NameId>,
+    /// The words at its places and finds: with them its Project knows its
+    /// names without opening it.
+    pub(crate) known: rules::Summary,
 }
 
 impl DocumentSummary {
@@ -371,6 +444,7 @@ impl DocumentSummary {
             source_sha256: (document.original.as_ref()).map(|original| original.sha256.clone()),
             counts: document.counts,
             names: (document.review.as_ref()).map_or_else(Vec::new, names_used),
+            known: document.places.known.clone(),
         }
     }
 }
@@ -442,10 +516,37 @@ pub struct Reply {
     /// Seconds since the Unix epoch.
     pub created: u64,
     /// Each alias token in order, with what it reads.
+    #[serde(default)]
     pub tokens: Vec<NameToken>,
+    /// The Document it answers; none for a whole Project.
+    #[serde(default)]
+    pub answers: Option<String>,
+    /// Where an alias in it reads a name, and whose, in order.
+    #[serde(default)]
+    pub names: Vec<(std::ops::Range<usize>, rules::Number)>,
     /// Raised by each write of it, never by a caller.
     #[serde(default, skip_serializing_if = "Version::is_empty")]
     pub version: Version,
+}
+
+impl Reply {
+    /// As the rules read it; no Undo.
+    pub fn open(&self) -> rules::Reply {
+        rules::Reply {
+            answers: self.answers.clone(),
+            state: rules::ReplyState {
+                text: self.markdown.clone(),
+                names: self.names.clone(),
+            },
+            ..rules::Reply::default()
+        }
+    }
+
+    pub(crate) fn close(&mut self, reply: rules::Reply) {
+        self.answers = reply.answers;
+        self.markdown = reply.state.text;
+        self.names = reply.state.names;
+    }
 }
 
 /// One alias token of a saved reply (docs/specs/names-replies.md): its

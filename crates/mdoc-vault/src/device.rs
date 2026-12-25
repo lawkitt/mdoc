@@ -4,14 +4,17 @@
 //! one twice.
 use crate::{
     ObjectKind, VaultError,
+    manifest::{LoadError, Record, load},
     names::{store_error, stored_table},
     new_id,
+    records::{Document, Reply},
     seal::{Unseal, read_limited},
     vault::{Access, Vault, WriteLock},
 };
 use mdoc_pii::{
     Category,
     names::{Counter, Drawn, NameError, Numbers},
+    rules,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,6 +31,9 @@ const DEVICE_ID: &str = "device";
 pub(crate) struct Device {
     pub(crate) id: String,
     pub(crate) numbers: Numbers,
+    /// The numbers it gave to names, in one series.
+    #[serde(default)]
+    pub(crate) given: rules::Numbers,
 }
 
 /// The numbers a scan of this handle's kept ahead (`Names::expect`), so
@@ -121,6 +127,7 @@ fn made(access: &Access) -> Result<Device, VaultError> {
     Ok(Device {
         id: new_id()?,
         numbers,
+        given: access.unused_block()?,
     })
 }
 
@@ -178,6 +185,7 @@ impl Access {
         let device = Device {
             id: device.id.clone(),
             numbers: numbers.clone(),
+            given: device.given,
         };
         let plain = serde_json::to_vec(&device).map_err(io::Error::from)?;
         let path = device_path(&self.root);
@@ -204,6 +212,70 @@ impl Access {
             && let Ok(device) = device
         {
             let _ = self.write_device(&device, &device.numbers);
+        }
+    }
+
+    /// Under `.lock`: `given`, which [`Self::device`] had and a rule gave
+    /// more of, stored before what uses them.
+    pub(crate) fn keep_given(&self, given: rules::Numbers) -> Result<(), VaultError> {
+        let mut device = self.device()?;
+        if device.given == given {
+            return Ok(());
+        }
+        device.given = given;
+        self.write_device(&device, &device.numbers)
+    }
+
+    /// A new device's numbers: a block above every number that a record
+    /// shows. One that never opens shows none.
+    fn unused_block(&self) -> Result<rules::Numbers, VaultError> {
+        let mut last = None;
+        let mut note = |number: rules::Number| last = last.max(Some(number));
+        for id in ids_in(&self.root.join("names"))? {
+            match self.names_file(&id) {
+                Err(VaultError::Damaged { .. }) => {}
+                file => file?.names.iter().for_each(|(number, _)| note(number)),
+            }
+        }
+        for (kind, folder) in [
+            (ObjectKind::Records, "docs"),
+            (ObjectKind::ProjectRecords, "records"),
+        ] {
+            for id in ids_in(&self.root.join(folder))? {
+                for sent in (self.copies_file(kind, &id)?)
+                    .iter()
+                    .flat_map(|copy| &copy.aliases)
+                {
+                    for (number, _) in &sent.stood {
+                        note(sent.number.max(*number));
+                    }
+                }
+            }
+        }
+        for id in ids_in(&self.root.join("docs"))? {
+            if let Some(document) = self.opened::<Document>(&id)? {
+                let state = document.open().state;
+                state.places.iter().for_each(|place| note(place.number));
+                state.once.iter().for_each(|once| note(once.number));
+            }
+        }
+        for id in ids_in(&self.root.join("replies"))? {
+            if let Some(reply) = self.opened::<Reply>(&id)? {
+                reply.names.iter().for_each(|(_, number)| note(*number));
+            }
+        }
+        Ok(rules::Numbers {
+            block: last.map_or(0, |last| last / rules::BLOCK + 1),
+            given: 0,
+        })
+    }
+
+    /// Record `id`; none for one that never opens, or is gone.
+    fn opened<R: Record>(&self, id: &str) -> Result<Option<R>, VaultError> {
+        match load::<R>(&self.sealer, &R::path(&self.root, id), id) {
+            Ok((record, _)) => Ok(Some(record)),
+            Err(LoadError::Io(e)) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+            Err(_) => Ok(None),
         }
     }
 

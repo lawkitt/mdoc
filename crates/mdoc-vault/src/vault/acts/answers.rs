@@ -1,0 +1,293 @@
+//! Answers from an AI, saved, changed, read and made Documents.
+use super::{Known, NamesFile, put};
+use crate::{
+    ObjectKind, VaultError,
+    clock::now,
+    names::Owner,
+    new_id,
+    records::{
+        Document, DocumentOrigin, NewDocument, Project, Reply, ReplyOwner, SharedFrom, SourceKind,
+    },
+    vault::{
+        AiActivity, AiEvent, Delivered, NewDelivery, Vault, WriteLock, activity::app_name,
+        commit::Entry, new_document, not_found,
+    },
+};
+use mdoc_pii::rules::{self, Number, Way};
+use std::{collections::BTreeSet, ops::Range};
+
+/// The most characters of a delivery's title kept.
+const TITLE_CHARS: usize = 120;
+
+impl Vault {
+    /// Saves an answer to text shared from `from`. One to a Document in a
+    /// Project is the Project's; one to an Unfiled Document is that
+    /// Document's, and goes with it. Only the reply's file is written.
+    pub fn receive_reply(
+        &self,
+        from: &SharedFrom,
+        title: String,
+        source_app: Option<String>,
+        markdown: &str,
+    ) -> Result<(Reply, Known), VaultError> {
+        let lock = self.write_lock()?;
+        let (owner, answers) = match from {
+            SharedFrom::Project(id) => (ReplyOwner::Project(id.clone()), None),
+            SharedFrom::Document(id) => {
+                let project = self.load_record::<Document>(id)?.project;
+                let owner = match project {
+                    Some(project) => ReplyOwner::Project(project),
+                    None => ReplyOwner::Document(id.clone()),
+                };
+                (owner, Some(id.clone()))
+            }
+        };
+        let mut known = self.known_locked(&self.reads(&owner)?)?;
+        let answer = known.project().receive(markdown, answers);
+        let mut reply = new_reply(owner, title, source_app, answer)?;
+        self.write_reply(&lock, &mut reply)?;
+        Ok((reply, known))
+    }
+
+    /// Whose names a reply of `owner` reads now.
+    fn reads(&self, owner: &ReplyOwner) -> Result<Owner, VaultError> {
+        Ok(match owner {
+            ReplyOwner::Project(id) => Owner::Project(id.clone()),
+            ReplyOwner::Document(id) => match self.load_record::<Document>(id)?.project {
+                Some(project) => Owner::Project(project),
+                None => Owner::Document(id.clone()),
+            },
+        })
+    }
+
+    /// Reply `id` and the names it reads, as of one moment.
+    pub fn open_reply(&self, id: &str) -> Result<(Reply, Known), VaultError> {
+        let _lock = self.held_lock()?;
+        self.open_reply_locked(id)
+    }
+
+    fn open_reply_locked(&self, id: &str) -> Result<(Reply, Known), VaultError> {
+        let reply: Reply = self.load_record(id)?;
+        let known = self.known_locked(&self.reads(&reply.owner)?)?;
+        Ok((reply, known))
+    }
+
+    /// Changes the text or the names of reply `id` by `action`, and its title.
+    pub fn act_on_reply(
+        &self,
+        id: &str,
+        title: Option<String>,
+        action: impl FnOnce(&rules::Project<'_>, &mut rules::Reply),
+    ) -> Result<(Reply, Known), VaultError> {
+        let lock = self.write_lock()?;
+        let (mut reply, mut known) = self.open_reply_locked(id)?;
+        let mut answer = reply.open();
+        action(&known.project(), &mut answer);
+        reply.close(answer);
+        if let Some(title) = title {
+            reply.title = title;
+        }
+        self.write_reply(&lock, &mut reply)?;
+        Ok((reply, known))
+    }
+
+    /// Promote to Document: reply `id` with the real words, where the reply
+    /// is, for a scan to find its names again. The reply stays.
+    pub fn promote_answer(&self, id: &str) -> Result<Document, VaultError> {
+        let lock = self.write_lock()?;
+        let (reply, mut known) = self.open_reply_locked(id)?;
+        let (mut document, mut entries) = self.promoting(&reply, &mut known)?;
+        entries.push(self.document_entry(&mut document)?);
+        self.commit(&lock, entries)?;
+        Ok(document)
+    }
+
+    /// The new Document, not written, and the write of its own names.
+    fn promoting(
+        &self,
+        reply: &Reply,
+        known: &mut Known,
+    ) -> Result<(Document, Vec<Entry>), VaultError> {
+        let (markdown, names) = known.project().promoted(&reply.open());
+        let project = match &known.owner {
+            Owner::Project(id) => Some(id.clone()),
+            Owner::Document(_) => None,
+        };
+        let unfiled = project.is_none();
+        let new = NewDocument {
+            project,
+            title: reply.title.clone(),
+            source_kind: SourceKind::Markdown,
+            origin: DocumentOrigin::Ordinary,
+            markdown,
+        };
+        let mut document = new_document(new_id()?, new, None);
+        document.from_reply = Some(reply.id.clone());
+        let mut entries = Vec::new();
+        if unfiled {
+            let mut own = self.empty(Owner::Document(document.id.clone()))?;
+            own.file.names = names;
+            entries = self.names_entry(&mut own, &NamesFile::default())?;
+        }
+        Ok((document, entries))
+    }
+
+    /// The text of Document `document` of `project` for the connected app
+    /// `app`, whole or the part that `pick` picks of it (`part`: its number),
+    /// with its line in the Project's activity.
+    pub fn hand_to_app(
+        &self,
+        project: &str,
+        app: &str,
+        document: &str,
+        part: Option<usize>,
+        pick: impl FnOnce(&str) -> Option<Range<usize>>,
+    ) -> Result<(String, AiActivity), VaultError> {
+        let lock = self.write_lock()?;
+        let stored: Document = self.load_record(document)?;
+        if stored.project.as_deref() != Some(project) {
+            return Err(not_found::<Document>(document));
+        }
+        let app = app_name(app);
+        let way = Way::Connector(app.clone());
+        let (text, mut entries) = self.letting_out(&stored, way, pick)?;
+        let event = AiEvent::Read {
+            document: document.to_owned(),
+            part,
+        };
+        let line = AiActivity {
+            at: now(),
+            app,
+            event,
+        };
+        entries.push(self.activity_entry(project, &line)?);
+        self.commit(&lock, entries)?;
+        Ok((text, line))
+    }
+
+    fn activity_entry(&self, project: &str, line: &AiActivity) -> Result<Entry, VaultError> {
+        put(
+            ObjectKind::Activity,
+            project,
+            &self.activity_with(project, line)?,
+        )
+    }
+
+    /// Saves a connected app's `delivery` in `project`: a reply, a Document
+    /// made of it where the app asks for one, and a line in the activity, in
+    /// one commit. An alias in it reads only whom that app got under it in
+    /// the Documents that the delivery names.
+    pub fn deliver(&self, project: &str, delivery: NewDelivery) -> Result<Delivered, VaultError> {
+        let lock = self.write_lock()?;
+        self.deliver_locked(&lock, project, delivery)
+    }
+
+    fn deliver_locked(
+        &self,
+        lock: &WriteLock<'_>,
+        project: &str,
+        delivery: NewDelivery,
+    ) -> Result<Delivered, VaultError> {
+        self.load_record::<Project>(project)?;
+        let mut titles = Vec::with_capacity(delivery.read.len());
+        for id in &delivery.read {
+            let document: Document = self.load_record(id)?;
+            if document.project.as_deref() != Some(project) {
+                return Err(not_found::<Document>(id));
+            }
+            if document.exclude_from_ai {
+                return Err(VaultError::ExcludedFromAi);
+            }
+            titles.push(document.title);
+        }
+        let app = app_name(&delivery.app);
+        let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
+        known.copies.retain(|copy| {
+            copy.way == Way::Connector(app.clone())
+                && (copy.document.as_ref()).is_some_and(|id| delivery.read.contains(id))
+        });
+        let answers = match &delivery.read[..] {
+            [one] => Some(one.clone()),
+            _ => None,
+        };
+        let names = known.project();
+        let given = (delivery.title.as_deref())
+            .and_then(|title| title.lines().map(str::trim).find(|line| !line.is_empty()));
+        let title = match given {
+            Some(title) => names.shown(&names.receive(title, answers.clone())),
+            None => reply_to(&titles),
+        };
+        let answer = names.receive(&delivery.markdown, answers);
+        let read: BTreeSet<Number> = (names.voices(&answer).iter())
+            .map(|voice| names.names.root(voice.number))
+            .collect();
+        let mut unresolved: Vec<String> = Vec::new();
+        for range in names.unread(&answer) {
+            let alias = &answer.state.text[range];
+            if !unresolved.iter().any(|seen| seen == alias) {
+                unresolved.push(alias.to_owned());
+            }
+        }
+        let title = title.chars().take(TITLE_CHARS).collect();
+        let owner = ReplyOwner::Project(project.to_owned());
+        let source_app = (!app.is_empty()).then(|| app.clone());
+        let mut reply = new_reply(owner, title, source_app, answer)?;
+        let mut entries = vec![self.reply_entry(&mut reply)?];
+        let mut document = None;
+        if delivery.as_document {
+            let (mut made, own) = self.promoting(&reply, &mut known)?;
+            entries.extend(own);
+            entries.push(self.document_entry(&mut made)?);
+            document = Some(made.id);
+        }
+        let activity = AiActivity {
+            at: reply.created,
+            app,
+            event: AiEvent::Delivered {
+                reply: reply.id.clone(),
+                document: document.clone(),
+                read: delivery.read,
+            },
+        };
+        entries.push(self.activity_entry(project, &activity)?);
+        self.commit(lock, entries)?;
+        Ok(Delivered {
+            reply: reply.id,
+            document,
+            restored: read.len(),
+            unresolved,
+            activity,
+        })
+    }
+}
+
+fn new_reply(
+    owner: ReplyOwner,
+    title: String,
+    source_app: Option<String>,
+    answer: rules::Reply,
+) -> Result<Reply, VaultError> {
+    let mut reply = Reply {
+        id: new_id()?,
+        owner,
+        title,
+        source_app,
+        markdown: String::new(),
+        created: now(),
+        tokens: Vec::new(),
+        answers: None,
+        names: Vec::new(),
+        version: Default::default(),
+    };
+    reply.close(answer);
+    Ok(reply)
+}
+
+/// "Reply to Lease.pdf", or "Reply to Lease.pdf and 2 more".
+fn reply_to(titles: &[String]) -> String {
+    match titles {
+        [] => "Reply".to_owned(),
+        [one] => format!("Reply to {one}"),
+        [first, rest @ ..] => format!("Reply to {first} and {} more", rest.len()),
+    }
+}

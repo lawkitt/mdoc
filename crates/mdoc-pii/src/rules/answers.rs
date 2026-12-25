@@ -1,10 +1,10 @@
 //! Answers: each alias is matched when it
 //! arrives, by its number, with the copies that really left.
 use super::{
-    Copy, DocumentId, Number, Project, Reply,
+    Copy, DocumentId, Names, Number, Project, Reply,
     open::overlap,
     out::loose,
-    records::{ReplyState, Sent, Source, Summary},
+    records::{Held, Name, ReplyState, Sent, Source, Summary},
     words::Words,
 };
 use crate::reading;
@@ -184,6 +184,34 @@ impl Project<'_> {
         self.documents.iter().find(|summary| summary.document == id)
     }
 
+    /// The aliases of an answer that read nobody: the user may say who is
+    /// meant.
+    pub fn unread(&self, reply: &Reply) -> Vec<Range<usize>> {
+        let ReplyState { text, names } = &reply.state;
+        let mut found = Vec::new();
+        for said in NUMBER.captures_iter(text) {
+            let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
+                continue;
+            };
+            let own = crate::Category::ALL.map(|category| category.token().to_owned());
+            let labels = self.labels(number).into_iter().chain(own);
+            let start = labels.into_iter().find_map(|label| {
+                let start = at.start().checked_sub(label.len())?;
+                let before = text[..start].chars().next_back();
+                (text.get(start..at.start())? == label
+                    && !before.is_some_and(char::is_alphanumeric))
+                .then_some(start)
+            });
+            if let Some(start) = start.filter(|_| !digit(text, at.end())) {
+                let range = start..at.end();
+                if !names.iter().any(|(read, _)| overlap(read, &range)) {
+                    found.push(range);
+                }
+            }
+        }
+        found
+    }
+
     /// Each alias of an answer that reads a name, in the words of the document
     /// it answers.
     pub fn voices(&self, reply: &Reply) -> Vec<Voice> {
@@ -212,6 +240,30 @@ impl Project<'_> {
             last = voice.range.end;
         }
         out + &reply.state.text[last..]
+    }
+
+    /// An answer made a document outside every Project: its text as the user
+    /// reads it, and the names in it, under their numbers, for a scan of it to
+    /// find.
+    pub fn promoted(&self, reply: &Reply) -> (String, Names) {
+        let mut names = Names::default();
+        for voice in self.voices(reply) {
+            let root = self.names.root(voice.number);
+            let Some(name) = self.names.get(root) else {
+                continue;
+            };
+            let held = Held {
+                words: voice.words,
+                by_hand: false,
+                from: Source::Added,
+            };
+            let own = Name {
+                words: Vec::new(),
+                ..name.clone()
+            };
+            names.0.entry(root).or_insert(own).hold(held);
+        }
+        (self.shown(reply), names)
     }
 
     /// The name an alias speaks with, and its words: as `document` has them,

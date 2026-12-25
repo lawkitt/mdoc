@@ -57,9 +57,10 @@ pub use records::{
 };
 pub use replies::{ReplyChange, Votes};
 pub use vault::{
-    ACTIVITY_KEPT, AiActivity, AiEvent, AiRead, AiText, Delivered, Exit, Exited, Exported, Fault,
-    FaultHook, ManifestCheck, Move, MoveUndo, Moved, NewDelivery, ORIGINALS, ProjectDocuments,
-    ReadAt, Readiness, ReplyChoice, ReplyHandle, Stage, StagedImport, Vault, WriteStep, WrittenOut,
+    ACTIVITY_KEPT, Acted, AiActivity, AiEvent, AiRead, AiText, Delivered, Exit, Exited, Exported,
+    Fault, FaultHook, Filed, Known, ManifestCheck, Move, MoveUndo, Moved, NewDelivery, ORIGINALS,
+    ProjectDocuments, ReadAt, Readiness, ReplyChoice, ReplyHandle, Stage, StagedImport, Unsaved,
+    Vault, WriteStep, WrittenOut,
 };
 
 use std::io;
@@ -182,6 +183,9 @@ pub enum VaultError {
     /// was written.
     #[error("That name can't be given to this alias in this reply.")]
     NotAChoice,
+    /// The rules of names refuse it; nothing was written.
+    #[error("The rules of names refuse it: {0:?}.")]
+    Refused(mdoc_pii::rules::Refused),
     /// A fault hook stopped a write; the handle writes nothing more.
     #[error("The Vault handle stopped at an injected fault.")]
     Crashed,
