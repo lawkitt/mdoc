@@ -3,7 +3,7 @@
 use super::Vault;
 use crate::{CoreError, document_session::Category, projects::ProjectChange};
 use mdoc_pii::rules::{self, Number, Refused, Source};
-use mdoc_vault::{Owner, VaultError};
+use mdoc_vault::{Known, Owner, VaultError};
 use std::collections::BTreeSet;
 
 /// One name of a Project.
@@ -48,7 +48,7 @@ impl From<VaultError> for TableRefusal {
             VaultError::NotFound { .. } => Self::Gone,
             VaultError::Refused(Refused::NoLabel) => Self::NoLabel,
             VaultError::Refused(Refused::KnownWord) => Self::KnownWord,
-            VaultError::Refused(_) => Self::Changed,
+            VaultError::Refused(_) | VaultError::Changed => Self::Changed,
             error => Self::Store {
                 message: error.to_string(),
             },
@@ -118,15 +118,20 @@ impl Vault {
         Ok(used.iter().map(Number::to_string).collect())
     }
 
-    /// `label`: what stands before the name's number.
+    /// `label`: what stands before the name's number. `seen`, here and below:
+    /// the names it is about, as the list showed them; `Changed` once one is
+    /// another.
     pub fn rename_name(
         &self,
         project_id: String,
         name: String,
         label: String,
+        seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
         let name = listed(&name)?;
-        self.act(project_id, |project| project.rename(name, label.trim()))
+        self.act(project_id, &seen, |project| {
+            project.rename(name, label.trim())
+        })
     }
 
     /// The name's, and that of all combined into it.
@@ -135,9 +140,10 @@ impl Vault {
         project_id: String,
         name: String,
         category: Category,
+        seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
         let name = listed(&name)?;
-        self.act(project_id, |project| {
+        self.act(project_id, &seen, |project| {
             project.set_category(name, category.into())
         })
     }
@@ -147,10 +153,11 @@ impl Vault {
         project_id: String,
         name: String,
         into: String,
+        seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
         let (name, into) = (listed(&name)?, listed(&into)?);
         let mut other = None;
-        let done = self.act(project_id, |project| {
+        let done = self.act(project_id, &seen, |project| {
             let shown = |number| project.names.get(project.names.root(number));
             let category = |number| shown(number).map(|name| name.category);
             other =
@@ -165,32 +172,34 @@ impl Vault {
         }
     }
 
-    pub fn separate_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
+    pub fn separate_name(
+        &self,
+        project_id: String,
+        name: String,
+        seen: Vec<TableName>,
+    ) -> Result<(), TableRefusal> {
         let name = listed(&name)?;
-        self.act(project_id, |project| project.separate(name))
+        self.act(project_id, &seen, |project| project.separate(name))
     }
 
     /// The words of the name, and of all it is one with, go for good. `seen`:
-    /// the ids of that group as the list showed it when Forget was asked;
-    /// `Changed` when it is not that now.
+    /// all of them, as the list showed them when Forget was asked.
     pub fn forget_name(
         &self,
         project_id: String,
         name: String,
-        seen: Vec<String>,
+        seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
         let owner = Owner::Project(project_id.clone());
-        let seen: BTreeSet<Number> = (seen.iter().chain([&name]))
-            .map(|id| listed(id))
-            .collect::<Result<_, _>>()?;
         let name = listed(&name)?;
-        let mut known = self.store.known(&owner)?;
+        let mut known = self.as_seen(&owner, &seen)?;
         let group = known.names().group(name);
-        if known.names().get(name).is_none() || !group.iter().copied().eq(seen) {
+        let shown: BTreeSet<_> = seen.iter().map(|one| one.id.clone()).collect();
+        if !shown.contains(&name.to_string()) || shown.len() != group.len() {
             return Err(TableRefusal::Changed);
         }
         let wordings = words(&known.project(), &group);
-        self.store.forget(&owner, name)?;
+        self.store.forget(&owner, name, Some(&known))?;
         // The Project's lists keep words as they are.
         self.store.update_project(&project_id, |project| {
             ProjectChange::Forget(wordings).apply(project);
@@ -201,9 +210,30 @@ impl Vault {
     fn act(
         &self,
         project: String,
+        seen: &[TableName],
         action: impl FnOnce(&mut rules::Project<'_>) -> Result<(), Refused>,
     ) -> Result<(), TableRefusal> {
-        (self.store).act_on_names(&Owner::Project(project), None, action)?;
+        let owner = Owner::Project(project);
+        let known = self.as_seen(&owner, seen)?;
+        (self.store).act_on_names(&owner, Some(&known), action)?;
         Ok(())
+    }
+
+    /// What `owner` knows now, where each of `seen` is still as it was shown.
+    fn as_seen(&self, owner: &Owner, seen: &[TableName]) -> Result<Known, TableRefusal> {
+        let known = self.store.known(owner)?;
+        let names = known.names();
+        for shown in seen {
+            let number = listed(&shown.id)?;
+            let same = names.get(number).is_some_and(|name| {
+                format!("{}_{number}", name.label) == shown.alias
+                    && Category::from(name.category) == shown.category
+                    && name.into.map(|into| into.to_string()) == shown.merged_into
+            });
+            if !same {
+                return Err(TableRefusal::Changed);
+            }
+        }
+        Ok(known)
     }
 }

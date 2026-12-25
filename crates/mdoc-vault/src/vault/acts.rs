@@ -481,16 +481,21 @@ impl Vault {
         action: impl FnOnce(&mut rules::Project<'_>) -> Result<T, Refused>,
     ) -> Result<(T, Known), VaultError> {
         let lock = self.write_lock()?;
-        let mut known = self.known_locked(owner)?;
-        if seen.is_some_and(|seen| seen.names() != known.names()) {
-            return Err(VaultError::Changed);
-        }
+        let mut known = self.known_as_seen(owner, seen)?;
         let before = known.file.clone();
         let answer = action(&mut known.project()).map_err(refused)?;
         self.access.keep_given(known.numbers)?;
         let entries = self.names_entry(&mut known, &before)?;
         self.commit_some(&lock, entries)?;
         Ok((answer, known))
+    }
+
+    fn known_as_seen(&self, owner: &Owner, seen: Option<&Known>) -> Result<Known, VaultError> {
+        let known = self.known_locked(owner)?;
+        match seen.is_some_and(|seen| seen.names() != known.names()) {
+            true => Err(VaultError::Changed),
+            false => Ok(known),
+        }
     }
 
     /// `stored` with the text and places of `document`, as its next

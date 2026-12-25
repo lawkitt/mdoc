@@ -28,12 +28,17 @@ impl Vault {
     /// Forget: the words of `number`, and of all that are one with it, go
     /// from each Document of `owner`, its replies and its names, in one
     /// commit. An open Document's Undo is its app's to clear.
-    pub fn forget(&self, owner: &Owner, number: Number) -> Result<Known, VaultError> {
+    pub fn forget(
+        &self,
+        owner: &Owner,
+        number: Number,
+        seen: Option<&Known>,
+    ) -> Result<Known, VaultError> {
         let lock = self.write_lock()?;
         // One that can't be read only now would keep the words.
         self.retry_unopened::<Document>()?;
         self.retry_unopened::<Reply>()?;
-        let mut known = self.known_locked(owner)?;
+        let mut known = self.known_as_seen(owner, seen)?;
         let before = known.file.clone();
         let stored = self.members(owner)?;
         let replies = self.replies_of(owner)?;

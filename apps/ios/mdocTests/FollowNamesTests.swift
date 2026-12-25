@@ -23,6 +23,8 @@ final class FollowNamesTests: XCTestCase {
             try XCTUnwrap(names.names().first { $0.alias == alias }?.id, alias)
         }
 
+        func views(_ ids: [String]) throws -> [NameView] { try names.names().filter { ids.contains($0.id) } }
+
         /// Another handle of the Vault, as the Restore extension's.
         func elsewhere() throws -> CoreNames {
             let other = try RealCore.make(storage: storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
@@ -70,7 +72,7 @@ final class FollowNamesTests: XCTestCase {
         session.endTyping()
         open.model.refresh()
         let typed = try XCTUnwrap(open.model.snapshot.undoStep)
-        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT")
+        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT", seen: [])
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not followed yet")
         open.app.takeInChanges()
         let followed = open.model.snapshot
@@ -93,7 +95,7 @@ final class FollowNamesTests: XCTestCase {
         let open = try open()
         XCTAssertEqual(open.alias(of: "Dee"), "PERSON_2")
         let (bob, dee) = (try open.id("PERSON_2"), try open.id("PERSON_3"))
-        try open.elsewhere().forget(bob, seen: [bob, dee])
+        try open.elsewhere().forget(bob, seen: open.views([bob, dee]))
         open.app.takeInChanges()
         XCTAssertEqual(open.alias(of: "PERSON_3"), "PERSON_3")
         XCTAssertEqual(open.alias(of: "PERSON_2"), "PERSON_2")
@@ -106,7 +108,7 @@ final class FollowNamesTests: XCTestCase {
             XCTAssertFalse(text.contains(wording), text)
         }
         let acme = try open.id("ORG_4")
-        try open.elsewhere().forget(acme, seen: [acme])
+        try open.elsewhere().forget(acme, seen: open.views([acme]))
         open.app.takeInChanges()
         XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
     }
@@ -122,7 +124,7 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertNotNil(open.model.wordsFix)
         let text = open.model.snapshot.markdown
         let org = try open.id("ORG_4")
-        try open.elsewhere().forget(org, seen: [org])
+        try open.elsewhere().forget(org, seen: open.views([org]))
         open.app.takeInChanges()
         XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
         XCTAssertNil(open.model.wordsFix)
@@ -139,7 +141,7 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertTrue(open.model.perform { try open.model.session.restoreReply("ORG_4 agreed.") })
         XCTAssertEqual(open.model.snapshot.reply?.restored.text, "Acme agreed.")
         let acme = try open.id("ORG_4")
-        XCTAssertNil(open.app.library.changeNames(of: open.project) { try $0.forget(acme, seen: [acme]) })
+        XCTAssertNil(open.app.library.changeNames(of: open.project) { try $0.forget(acme, seen: open.views([acme])) })
         XCTAssertEqual(open.model.snapshot.reply?.restored.text, "ORG_4 agreed.")
     }
 
@@ -176,7 +178,7 @@ final class FollowNamesTests: XCTestCase {
         let open = try open()
         open.model.enterEditMode()
         XCTAssertTrue(open.model.isEditing)
-        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT")
+        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT", seen: [])
         open.app.takeInChanges()
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not while editing")
         open.model.doneEditing()

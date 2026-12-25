@@ -61,7 +61,9 @@ fn a_save_moves_no_text_under_the_keyboard() {
     let id = session.save_into_vault().unwrap().id;
     type_at_end(&session, " Ok");
     let name = identity(&session.snapshot().unwrap(), "Ann Lee");
-    let renamed = phone.vault.rename_name(project, name, "CUSTOMER".into());
+    let renamed = phone
+        .vault
+        .rename_name(project, name, "CUSTOMER".into(), vec![]);
     renamed.unwrap();
     let shown = "PERSON_1 met Bob Hart and Cy Moss. Ok";
     session.save_pending_into_vault().unwrap();
@@ -155,10 +157,14 @@ fn an_open_document_follows_the_others() {
     replace(&session, "Ann Lee");
     let id = session.save_into_vault().unwrap().id;
     assert!(session.follow_names().unwrap().is_none());
-    let name = phone.vault.project_names(project.clone()).unwrap()[0]
-        .id
-        .clone();
-    (phone.vault.rename_name(project, name, "CLIENT".into())).unwrap();
+    let shown = phone.vault.project_names(project.clone()).unwrap();
+    let name = shown[0].id.clone();
+    let rename = |label: &str, seen| {
+        let (project, name) = (project.clone(), name.clone());
+        phone.vault.rename_name(project, name, label.into(), seen)
+    };
+    rename("CLIENT", shown.clone()).unwrap();
+    assert!(rename("BUYER", shown).is_err(), "the list shows PERSON_1");
     phone.reopened(&id).rename_in_vault("Named".into()).unwrap();
     let followed = session.follow_names().unwrap().unwrap();
     assert_eq!(followed.text, "CLIENT_1 met Bob Hart and Cy Moss.");
@@ -175,12 +181,9 @@ fn a_forgotten_name_is_gone_from_an_open_document() {
     let project = phone.vault.create_project("Lease".into()).unwrap().id;
     let session = phone.scanned(LETTER, &["Ann Lee"], Some(&project));
     replace(&session, "Ann Lee");
-    let name = phone.vault.project_names(project.clone()).unwrap()[0]
-        .id
-        .clone();
-    let seen = vec![name.clone()];
-    let other = vec!["7".to_owned()];
-    let changed = (phone.vault).forget_name(project.clone(), name.clone(), other);
+    let seen = phone.vault.project_names(project.clone()).unwrap();
+    let name = seen[0].id.clone();
+    let changed = (phone.vault).forget_name(project.clone(), name.clone(), vec![]);
     assert!(changed.is_err(), "not the group that was shown");
     phone.vault.forget_name(project, name, seen).unwrap();
     session.follow_names().unwrap();

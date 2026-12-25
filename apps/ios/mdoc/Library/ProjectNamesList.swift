@@ -28,7 +28,7 @@ struct ProjectNamesList: View {
     private func menu(_ row: NameRow) -> some View {
         Button("Rename…", systemImage: "pencil") {
             names.newAlias = row.name.alias.aliasLabel
-            names.renaming = row.name
+            names.renaming = row
         }
         // The group as it shows now: Forget erases it, or nothing when
         // another window changed it before the answer (ADR 0130).
@@ -51,7 +51,7 @@ final class NamesListModel {
     /// page: the row it was for may be merged, forgotten or gone since
     /// (ADR 0130).
     var changedMeanwhile = false
-    var renaming: NameView?
+    var renaming: NameRow?
     var newAlias = ""
     /// The group Forget asks about, as it showed when asked.
     var forgetting: NameRow?
@@ -75,24 +75,24 @@ final class NamesListModel {
     func act(on row: NameRow, _ action: ProjectNameRowView.Action) {
         switch action {
         case .merge(let other):
-            act(on: row.id) { try $0.merge(row.name.id, into: other.id) }
+            act(on: row.id) { try $0.merge(row.name.id, into: other.id, seen: row.names + [other]) }
         case .separate(let member):
-            act(on: row.id) { try $0.separate(member.id) }
+            act(on: row.id) { try $0.separate(member.id, seen: row.names) }
         case .changeCategory(let category):
-            act(on: row.id) { try $0.setCategory(row.name.id, to: category) }
+            act(on: row.id) { try $0.setCategory(row.name.id, to: category, seen: row.names) }
         }
     }
 
     /// Rename's Save: what was typed stands before the name's number.
     func rename() {
-        guard let name = renaming else { return }
+        guard let row = renaming else { return }
         let alias = newAlias.trimmingCharacters(in: .whitespaces)
-        act(on: name.id) { try $0.rename(name.id, to: alias) }
+        act(on: row.id) { try $0.rename(row.name.id, to: alias, seen: row.names) }
     }
 
     func forget() {
         guard let row = forgetting else { return }
-        act(on: row.id) { try $0.forget(row.name.id, seen: [row.name.id] + row.members.map(\.id)) }
+        act(on: row.id) { try $0.forget(row.name.id, seen: row.names) }
     }
 
     /// A refusal stays under its row until an action is done: then every
@@ -141,7 +141,7 @@ struct NamesListDialogs: ViewModifier {
     /// Forget's question, naming the group's alias and each merged
     /// name's, as the desktop's does.
     static func forgetQuestion(_ row: NameRow) -> String {
-        let quoted = ([row.name] + row.members).map { "“\($0.alias)”" }
+        let quoted = row.names.map { "“\($0.alias)”" }
         guard let last = quoted.last, quoted.count > 1 else {
             return String(localized: "Forget identity \(quoted.first ?? "")?")
         }

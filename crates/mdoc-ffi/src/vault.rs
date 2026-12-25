@@ -370,14 +370,17 @@ impl Vault {
     pub fn names_in_use(&self, project_id: String) -> Result<Vec<String>, TableRefusal> {
         self.0.names_in_use(project_id)
     }
-    /// `label`: what stands before the name's number.
+    /// `label`: what stands before the name's number. `seen`, here and below:
+    /// the names it is about, as the list showed them; `Changed` once one is
+    /// another.
     pub fn rename_name(
         &self,
         project_id: String,
         name: String,
         label: String,
+        seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
-        self.0.rename_name(project_id, name, label)
+        self.0.rename_name(project_id, name, label, seen)
     }
 
     /// The name's, and that of all combined into it.
@@ -386,8 +389,9 @@ impl Vault {
         project_id: String,
         name: String,
         category: Category,
+        seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
-        self.0.set_name_category(project_id, name, category)
+        self.0.set_name_category(project_id, name, category, seen)
     }
 
     pub fn merge_name(
@@ -395,22 +399,27 @@ impl Vault {
         project_id: String,
         name: String,
         into: String,
+        seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
-        self.0.merge_name(project_id, name, into)
+        self.0.merge_name(project_id, name, into, seen)
     }
 
-    pub fn separate_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
-        self.0.separate_name(project_id, name)
+    pub fn separate_name(
+        &self,
+        project_id: String,
+        name: String,
+        seen: Vec<TableName>,
+    ) -> Result<(), TableRefusal> {
+        self.0.separate_name(project_id, name, seen)
     }
 
     /// The words of the name, and of all it is one with, go for good. `seen`:
-    /// the ids of that group as the list showed it when Forget was asked;
-    /// `Changed` when it is not that now.
+    /// all of them, as the list showed them when Forget was asked.
     pub fn forget_name(
         &self,
         project_id: String,
         name: String,
-        seen: Vec<String>,
+        seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
         self.0.forget_name(project_id, name, seen)
     }

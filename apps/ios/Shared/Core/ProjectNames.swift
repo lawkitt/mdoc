@@ -55,6 +55,8 @@ enum NameRefusal: Error, Equatable, Sendable {
 
 /// A Project's names, through the door. Every action takes the name
 /// given, and a refused one throws `NameRefusal` and changes nothing.
+/// `seen`: the names it is about, as the list showed them; one that another
+/// window changed since refuses it with `changed` (ADR 0130).
 protocol ProjectNames: AnyObject {
     /// Every name as stored, in the order they were made; a read that failed
     /// throws `NameRefusal.storage`, and the list says so.
@@ -62,16 +64,14 @@ protocol ProjectNames: AnyObject {
     /// The names a document of the Project refers to (Decision 34).
     func namesInUse() throws -> Set<String>
     /// `label`: what stands before the name's number.
-    func rename(_ name: String, to label: String) throws
+    func rename(_ name: String, to label: String, seen: [NameView]) throws
     /// The name and every name whose links pass through it (Decision 47).
-    func setCategory(_ name: String, to category: Category) throws
-    func merge(_ name: String, into: String) throws
-    func separate(_ name: String) throws
+    func setCategory(_ name: String, to category: Category, seen: [NameView]) throws
+    func merge(_ name: String, into: String, seen: [NameView]) throws
+    func separate(_ name: String, seen: [NameView]) throws
     /// Erases the wordings of the name and of each name whose links pass
-    /// through it (Decision 16): `seen`, their ids as the list showed them
-    /// when Forget was asked. Another window's change to the group since
-    /// refuses it with `changed` (ADR 0130).
-    func forget(_ name: String, seen: [String]) throws
+    /// through it (Decision 16): `seen`, all of them.
+    func forget(_ name: String, seen: [NameView]) throws
 }
 
 /// One row of the names list: a group that shows as one name.
@@ -88,8 +88,11 @@ struct NameRow: Identifiable, Hashable, Sendable {
 
     var id: String { name.id }
 
+    /// The name it shows as, then those linked into it.
+    var names: [NameView] { [name] + members }
+
     /// The group's wordings, the shown name's first.
-    var wordings: [String] { ([name] + members).flatMap(\.wordings) }
+    var wordings: [String] { names.flatMap(\.wordings) }
 
     struct Duplicate: Hashable, Sendable {
         var other: NameView
@@ -152,7 +155,7 @@ struct NameRow: Identifiable, Hashable, Sendable {
     static func grouped(_ rows: [NameRow], matching query: String) -> [(Category, [NameRow])] {
         let needle = query.trimmingCharacters(in: .whitespaces)
         let found = rows.filter { row in
-            needle.isEmpty || ([row.name] + row.members).contains { $0.alias.localizedStandardContains(needle) }
+            needle.isEmpty || row.names.contains { $0.alias.localizedStandardContains(needle) }
                 || row.wordings.contains { $0.localizedStandardContains(needle) }
         }
         return Category.allCases.compactMap { category in
@@ -170,9 +173,9 @@ final class NoNames: ProjectNames {
 
     func names() throws -> [NameView] { throw unread }
     func namesInUse() throws -> Set<String> { throw unread }
-    func rename(_ name: String, to label: String) throws { throw unread }
-    func setCategory(_ name: String, to category: Category) throws { throw unread }
-    func merge(_ name: String, into: String) throws { throw unread }
-    func separate(_ name: String) throws { throw unread }
-    func forget(_ name: String, seen: [String]) throws { throw unread }
+    func rename(_ name: String, to label: String, seen: [NameView]) throws { throw unread }
+    func setCategory(_ name: String, to category: Category, seen: [NameView]) throws { throw unread }
+    func merge(_ name: String, into: String, seen: [NameView]) throws { throw unread }
+    func separate(_ name: String, seen: [NameView]) throws { throw unread }
+    func forget(_ name: String, seen: [NameView]) throws { throw unread }
 }

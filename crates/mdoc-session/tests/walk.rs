@@ -519,7 +519,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
         }),
         "forget" => {
             app.follow().map_err(|e| format!("{e:?}"))?;
-            (app.vault.forget(&owner, a.unwrap_or_default()))
+            (app.vault.forget(&owner, a.unwrap_or_default(), None))
                 .map(drop)
                 .map_err(|error| Why::from(error).into())
         }

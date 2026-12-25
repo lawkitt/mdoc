@@ -184,7 +184,7 @@ const ACTS: [(&str, Act); 12] = [
     ("Forget", |vault, ids| {
         let owner = Owner::Project(ids.lease.clone());
         let number = number_of(vault, &owner, "Boris Lane");
-        vault.forget(&owner, number).map(drop)
+        vault.forget(&owner, number, None).map(drop)
     }),
     ("a move", |vault, ids| {
         vault
@@ -315,7 +315,7 @@ fn a_new_device_file_gives_no_number_a_second_time() {
         let vault = folder.open();
         let owner = Owner::Project(ids.lease.clone());
         let number = number_of(&vault, &owner, "Boris Lane");
-        vault.forget(&owner, number).unwrap();
+        vault.forget(&owner, number, None).unwrap();
         number
     };
     fs::remove_file(folder.root.join("device.enc")).unwrap();
@@ -334,7 +334,7 @@ fn a_forgotten_name_is_in_no_record_and_a_stale_window_cannot_bring_it_back() {
     let (stored, known) = vault.open_document(&ids.brief).unwrap();
     let window = stored.open();
     let number = number_of(&vault, known.owner(), "Boris Lane");
-    vault.forget(known.owner(), number).unwrap();
+    vault.forget(known.owner(), number, None).unwrap();
     let left = seen(&vault).join("\n");
     assert!(!left.contains("Boris") && !left.contains("Lane"), "{left}");
     let unsaved = Unsaved {
@@ -448,7 +448,7 @@ fn a_proposal_of_someone_forgotten_since_is_refused() {
     let asked = vault.act(&new, None, act).unwrap().answer;
     let owner = Owner::Project(ids.lease.clone());
     let boris = number_of(&vault, &owner, "Boris Lane");
-    vault.forget(&owner, boris).unwrap();
+    vault.forget(&owner, boris, None).unwrap();
     let late = vault.act(&new, None, |project, d| project.accept(d, &asked));
     let missing = Refused::Missing;
     assert!(matches!(&late, Err(VaultError::Refused(why)) if *why == missing));
@@ -493,7 +493,7 @@ fn a_document_that_missed_a_forget_keeps_its_alias_and_stays() {
     let owner = Owner::Project(ids.lease.clone());
     let boris = number_of(&vault, &owner, "Boris Lane");
     spoil(&folder.root, &file, Some(b"spoiled"));
-    vault.forget(&owner, boris).unwrap();
+    vault.forget(&owner, boris, None).unwrap();
     fs::write(folder.root.join(&file), backup).unwrap();
     let (record, mut known) = vault.open_document(&ids.brief).unwrap();
     let mut open = record.open();
@@ -650,7 +650,7 @@ fn a_delivery_reads_its_title_and_its_edits_by_what_the_app_got() {
     let shown = read(&stored, &mut known);
     let text = format!("Paid. PERSON_{anna} and Boris Lane.");
     assert_eq!(shown, ("On Boris Lane".into(), text));
-    vault.forget(&owner, boris).unwrap();
+    vault.forget(&owner, boris, None).unwrap();
     let (stored, mut known) = vault.open_reply(&reply).unwrap();
     assert_eq!(read(&stored, &mut known).0, format!("On PERSON_{boris}"));
 }
@@ -674,7 +674,7 @@ fn a_forgotten_name_leaves_the_manifest_at_once() {
         assert_ne!(before, now, "{what}");
         before = now;
     };
-    vault.forget(&owner, boris).unwrap();
+    vault.forget(&owner, boris, None).unwrap();
     written("Forget");
     vault.discard_documents(&[&ids.annex], |_| true).unwrap();
     written("a delete");
@@ -694,7 +694,7 @@ fn a_forgotten_name_leaves_a_document_that_does_not_open() {
     assert!(last(&vault).contains("Boris Lane"));
     let owner = Owner::Project(ids.lease.clone());
     let boris = number_of(&vault, &owner, "Boris Lane");
-    vault.forget(&owner, boris).unwrap();
+    vault.forget(&owner, boris, None).unwrap();
     assert!(!last(&folder.open()).contains("Boris Lane"));
 }
 
@@ -850,7 +850,7 @@ fn nothing_that_cannot_be_read_only_now_is_lost() {
     // Forget and both ways to delete the Project wait for it.
     let boris = number_of(&vault, &owner, "Boris Lane");
     assert!(matches!(
-        vault.forget(&owner, boris),
+        vault.forget(&owner, boris, None),
         Err(VaultError::Io(_))
     ));
     for documents in [ProjectDocuments::Delete, ProjectDocuments::MoveToUnfiled] {
@@ -868,7 +868,7 @@ fn nothing_that_cannot_be_read_only_now_is_lost() {
     let undecided = Refused::Undecided;
     assert!(matches!(&out, Err(VaultError::Refused(why)) if *why == undecided));
     allow(&annex, 0o600);
-    vault.forget(&owner, boris).unwrap();
+    vault.forget(&owner, boris, None).unwrap();
 }
 
 #[test]
@@ -883,7 +883,7 @@ fn a_document_that_missed_a_forget_harms_no_project_it_moves_to() {
     let owner = Owner::Project(ids.lease.clone());
     let dora = number_of(&vault, &owner, "Dora Hill");
     spoil(&folder.root, &file, Some(b"spoiled"));
-    vault.forget(&owner, dora).unwrap();
+    vault.forget(&owner, dora, None).unwrap();
     fs::write(folder.root.join(&file), backup).unwrap();
     let empty = new_project(&vault, "Empty");
     for to in [Some(empty.as_str()), None] {

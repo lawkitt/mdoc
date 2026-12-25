@@ -21,10 +21,7 @@ final class CoreNames: ProjectNames {
     func names() throws -> [NameView] {
         var read: [TableName] = []
         try refused { read = try vault.projectNames(projectId: project) }
-        return read.map { name in
-            NameView(id: name.id, alias: name.alias, category: name.category, wordings: name.wordings,
-                     mergedInto: name.mergedInto)
-        }
+        return read.map(NameView.init)
     }
 
     /// The names the Project's documents refer to, as their last saves
@@ -35,24 +32,26 @@ final class CoreNames: ProjectNames {
         return Set(used)
     }
 
-    func rename(_ name: String, to label: String) throws {
-        try act { try vault.renameName(projectId: project, name: name, label: label) }
+    func rename(_ name: String, to label: String, seen: [NameView]) throws {
+        try act { try vault.renameName(projectId: project, name: name, label: label, seen: seen.map(\.shown)) }
     }
 
-    func setCategory(_ name: String, to category: Category) throws {
-        try act { try vault.setNameCategory(projectId: project, name: name, category: category) }
+    func setCategory(_ name: String, to category: Category, seen: [NameView]) throws {
+        try act {
+            try vault.setNameCategory(projectId: project, name: name, category: category, seen: seen.map(\.shown))
+        }
     }
 
-    func merge(_ name: String, into: String) throws {
-        try act { try vault.mergeName(projectId: project, name: name, into: into) }
+    func merge(_ name: String, into: String, seen: [NameView]) throws {
+        try act { try vault.mergeName(projectId: project, name: name, into: into, seen: seen.map(\.shown)) }
     }
 
-    func separate(_ name: String) throws {
-        try act { try vault.separateName(projectId: project, name: name) }
+    func separate(_ name: String, seen: [NameView]) throws {
+        try act { try vault.separateName(projectId: project, name: name, seen: seen.map(\.shown)) }
     }
 
-    func forget(_ name: String, seen: [String]) throws {
-        try act { try vault.forgetName(projectId: project, name: name, seen: seen) }
+    func forget(_ name: String, seen: [NameView]) throws {
+        try act { try vault.forgetName(projectId: project, name: name, seen: seen.map(\.shown)) }
     }
 
     private func act(_ action: () throws -> Void) throws {
@@ -66,6 +65,17 @@ final class CoreNames: ProjectNames {
         } catch let refusal as TableRefusal {
             throw NameRefusal(refusal)
         }
+    }
+}
+
+private extension NameView {
+    init(_ name: TableName) {
+        self.init(id: name.id, alias: name.alias, category: name.category, wordings: name.wordings,
+                  mergedInto: name.mergedInto)
+    }
+
+    var shown: TableName {
+        TableName(id: id, alias: alias, category: category, wordings: wordings, mergedInto: mergedInto)
     }
 }
 

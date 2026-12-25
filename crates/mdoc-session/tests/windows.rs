@@ -666,7 +666,7 @@ impl World {
                 let numbers: Vec<Number> = numbers.into_iter().collect();
                 if let Some(number) = dice.of(&numbers) {
                     say(format!("{name}: forget {number}"));
-                    let gone = vault.forget(&owner_of(letter), *number);
+                    let gone = vault.forget(&owner_of(letter), *number, None);
                     gone.map_err(|e| format!("{e:?}"))?;
                 }
             }
@@ -1270,7 +1270,7 @@ fn a_name_forgotten_in_another_window_costs_no_typing() {
     letter.took(done).expect("a name");
     letter.typed(0..0, "So. ");
     let owner = Owner::Document(id.clone());
-    other.forget(&owner, 1).expect("a Forget");
+    other.forget(&owner, 1, None).expect("a Forget");
     letter.save(vault).expect("a save");
     assert_eq!(letter.editor.text, "So. PERSON_1 met Maya Hart.");
     let stored = other.document(&id).expect("the document");
@@ -1343,7 +1343,7 @@ fn a_question_that_a_forget_stored_is_asked_beside_typing() {
     });
     let number = done.expect("a name").answer;
     let owner = Owner::Document(id.clone());
-    other.forget(&owner, number).expect("a Forget");
+    other.forget(&owner, number, None).expect("a Forget");
     letters[0].save(vault).expect("a save");
     window.scan(0);
     assert_eq!(asked(&mut window), ["Riverside"]);
@@ -1364,7 +1364,7 @@ fn a_name_forgotten_in_another_window_is_still_asked_about() {
     let number = letter.took(done).expect("a name");
     letter.typed(0..0, "So. ");
     let owner = Owner::Document(id.clone());
-    other.forget(&owner, number).expect("a Forget");
+    other.forget(&owner, number, None).expect("a Forget");
     letter.save(vault).expect("a save");
     letter.travel(true);
     window.scan(0);
@@ -1529,7 +1529,7 @@ fn a_redo_of_somebody_forgotten_elsewhere_brings_no_words_back() {
     let owner = Owner::Document(id.clone());
     let numbers = other.known(&owner).expect("the names");
     let number = numbers.names().iter().next().expect("Ann Lee").0;
-    other.forget(&owner, number).expect("a Forget");
+    other.forget(&owner, number, None).expect("a Forget");
     letter.travel(false);
     assert_eq!(letter.editor.text, "PERSON_1 paid.");
     letter.follow(vault).expect("nothing is lost");
@@ -1649,7 +1649,7 @@ fn each_combined_person_forgotten_in_another_window_keeps_their_own_alias() {
     assert_eq!(letter.editor.text, "So. PERSON_1 met PERSON_1.");
     let other = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
     let owner = Owner::Document(id.clone());
-    other.forget(&owner, 1).expect("a Forget");
+    other.forget(&owner, 1, None).expect("a Forget");
     letter.save(vault).expect("a save");
     assert_eq!(letter.editor.text, "So. PERSON_1 met PERSON_2.");
     let stored = other.document(&id).expect("the document");
@@ -1729,7 +1729,7 @@ fn an_open_answer_reads_nobody_who_was_forgotten_and_is_back() {
     open.edit(0..0, "So. ");
     open.save(vault, None).expect("a save");
     let owner = Owner::Document(id);
-    vault.forget(&owner, 1).expect("a Forget");
+    vault.forget(&owner, 1, None).expect("a Forget");
     open.save(vault, None).expect("a save");
     assert_eq!(open.shown(), "So. PERSON_1 agrees.");
     assert!(!open.undo(), "an Undo from before");
