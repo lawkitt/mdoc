@@ -418,7 +418,7 @@ fn what_an_app_got_is_noted() {
     let noted = |app: &str| -> Vec<u64> {
         let mut known = f.vault.known(&owner).unwrap();
         let copies = known.project().copies.iter();
-        let own = copies.filter(|copy| copy.way == Way::Connector(app.into()));
+        let own = copies.filter(|copy| matches!(&copy.way, Way::Connector(to) if to.app == app));
         let aliases = own.flat_map(|copy| copy.aliases.iter().map(|sent| sent.number));
         aliases.collect()
     };

@@ -386,6 +386,28 @@ fn an_apps_delivery_names_only_what_that_app_read() {
     assert_eq!(f.vault.replies().len(), 1);
 }
 
+/// An alias reads whom the app got under this share: not under one that
+/// ended, and not by a name that starts as another app's.
+#[test]
+fn an_answer_reads_only_what_its_app_got_under_this_share() {
+    let f = fixture();
+    let project = f.project("Case");
+    let filler = "No one is named here.\n\n".repeat(3_000);
+    let text = format!("Anna Petrova wrote.\n\n{filler}\n\nTom Reed paid.");
+    let lease = f.ready(Some(&project), "Lease", &text);
+    f.connector.share(&project).unwrap();
+    let answer = |app: &str, part: usize| {
+        (f.connector.get_document(app, &lease, Some(part))).unwrap();
+        let answer = reply(&[&lease], "PERSON_1 agrees with PERSON_2.");
+        f.shown(&f.connector.deliver(app, answer).unwrap().reply)
+    };
+    assert_eq!(answer(CLAUDE, 1), "Anna Petrova agrees with PERSON_2.");
+    assert_eq!(answer("Other", 2), "PERSON_1 agrees with Tom Reed.");
+    f.connector.stop_sharing();
+    f.connector.share(&project).unwrap();
+    assert_eq!(answer(CLAUDE, 2), "PERSON_1 agrees with Tom Reed.");
+}
+
 /// Review 3: deleting a Project whose activity can't be removed fails
 /// before any of its Documents or replies change.
 #[test]

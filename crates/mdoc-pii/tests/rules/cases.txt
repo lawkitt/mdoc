@@ -724,3 +724,14 @@ B@0: doc Maya Hart Boris Lane paid. / B: scan Maya Hart Boris Lane / B: all / B:
 ## words that were fixed and then left are not asked about again
 A: doc Maya Hart Ltd paid. / A: scan Maya Hart Ltd / A: fix Maya Hart Ltd|Maya Hart / A: keep-one Maya Hart / A: scan Maya Hart Ltd / A: asks Ltd / A: not Ltd / A: scan Maya Hart Ltd / A: asks
 B: doc Maya Hart Ltd paid. / B: scan Maya Hart Ltd / B: fix Maya Hart Ltd|Maya Hart / B: not-one Maya Hart / B: scan Maya Hart Ltd / B: asks Ltd
+## a forgotten person's label that says a name known since holds the text back
+A: doc Ann Lee came. / A: scan Ann Lee / A: all / A: rename Ann Lee|HART / A: forget Ann Lee / A: = HART_1 came. / A: add Maya Hart / A: refused
+A: over HART_1|He / A: = He came.
+## an answer in any script is read
+A: doc Ann Lee came. / A: scan Ann Lee / A: all / A: = PERSON_1 came. / A: reads éABCDE_999 日PERSON_1 \_7 => éABCDE_999 日Ann Lee \_7
+B: doc HART_1 came. / B: add Maya Hart / B: asks HART / B: refused
+## an alias of two people who are apart now is asked about, also in a loose spelling
+A: doc Ann Lee met Bob. See Case 1. / A: scan Ann Lee|Bob / A: all / A: list-merge Bob|Ann Lee / A: copy / A: unmerge Bob
+A: unread PERSON_1 and Person 1 and Case 1 and Person 7 left. => PERSON_1|Person 1
+## a label says no part of a name that starts with a small letter
+A: doc Omar al-Khoury sat. Bob left. / A: scan Omar al-Khoury|Bob / A: all / A: no rename Bob|KHOURY / A: rename Bob|OWNER

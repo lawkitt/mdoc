@@ -93,19 +93,25 @@ impl Project<'_> {
         }
     }
 
-    /// Which name in `d` shows a label that says a known name. A
-    /// category's own, such as `BANK`, says nobody.
+    /// Which name in `d` shows a label that says a known name, also one that
+    /// was forgotten. A category's own, such as `BANK`, says nobody.
     pub(super) fn label_says(&self, d: &Document) -> Option<Number> {
-        let shown: BTreeSet<Number> = (d.state.places.iter())
-            .map(|place| self.names.root(place.number))
+        let own = |label: &str| Category::ALL.iter().any(|c| c.token() == label);
+        let shown: BTreeSet<(Number, &str)> = (d.state.places.iter())
+            .filter_map(|place| {
+                let (label, _) = d.state.text[place.range.clone()].rsplit_once('_')?;
+                Some((self.names.root(place.number), label))
+            })
+            .filter(|(_, label)| !own(label))
             .collect();
-        let mut typed = (shown.into_iter())
-            .filter_map(|number| Some((number, self.names.get(number)?)))
-            .filter(|(_, name)| name.label != name.category.token())
-            .peekable();
-        typed.peek()?;
+        if shown.is_empty() {
+            return None;
+        }
         let known = self.seen(&d.id, &Open::of(&d.state)).decided();
-        (typed.find(|(_, name)| says_name(&name.label, &known))).map(|(number, _)| number)
+        (shown
+            .into_iter()
+            .find(|(_, label)| says_name(label, &known)))
+        .map(|(number, _)| number)
     }
 
     /// The number stays the person's.

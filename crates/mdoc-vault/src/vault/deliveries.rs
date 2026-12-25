@@ -13,6 +13,7 @@ use crate::{
     new_id,
     records::{Document, Reply, ReplyOwner},
 };
+use mdoc_pii::rules::Grant;
 
 /// The most characters of a delivery's title kept.
 const TITLE_CHARS: usize = 120;
@@ -27,8 +28,7 @@ pub struct NewDelivery {
     /// As the app gave it, aliases and all; `None` or blank: "Reply to"
     /// the first document read.
     pub title: Option<String>,
-    /// The AI app, as it named itself.
-    pub app: String,
+    pub grant: Grant,
     /// As received: aliases, never restored text.
     pub markdown: String,
     /// Land as a new Document too, promoted from the reply.
@@ -103,7 +103,7 @@ impl Vault {
             Some(title) => table.restore_preview(title, &votes).text,
             None => reply_to(&titles),
         };
-        let app = app_name(&delivery.app);
+        let app = app_name(&delivery.grant.app);
         let mut reply = Reply {
             id: new_id()?,
             owner: ReplyOwner::Project(project.to_string()),

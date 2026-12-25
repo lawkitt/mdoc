@@ -6,7 +6,7 @@ mod common;
 use common::{Folder, KEY, new_document, tree};
 use mdoc_pii::{
     Category,
-    rules::{Document as Open, Find, Number, Project as Rules, Proposal, Refused, Way},
+    rules::{Document as Open, Find, Grant, Number, Project as Rules, Proposal, Refused, Way},
 };
 use mdoc_vault::{
     AiEvent, Document, Fault, FaultHook, NewDelivery, NewProject, ObjectKind, Owner,
@@ -89,7 +89,7 @@ fn base(root: &Path) -> Ids {
     };
     let reply = answer(&brief);
     answer(&loose);
-    let clerk = Way::Connector("Clerk".into());
+    let clerk = Way::Connector(Grant::new("1", "Clerk"));
     vault.let_out(&annex, clerk, |_| None).unwrap();
     Ids {
         lease,
@@ -169,10 +169,16 @@ const ACTS: [(&str, Act); 12] = [
         (vault.let_out(&ids.brief, Way::Share, |_| None)).map(drop)
     }),
     ("a text to an app", |vault, ids| {
-        (vault.hand_to_app(&ids.lease, "Clerk", &ids.brief, None, |text| {
-            let whole = 0..text.len();
-            Ok::<_, VaultError>(vec![whole])
-        }))
+        (vault.hand_to_app(
+            &ids.lease,
+            &Grant::new("1", "Clerk"),
+            &ids.brief,
+            None,
+            |text| {
+                let whole = 0..text.len();
+                Ok::<_, VaultError>(vec![whole])
+            },
+        ))
         .map(drop)
     }),
     ("Forget", |vault, ids| {
@@ -204,7 +210,7 @@ const ACTS: [(&str, Act); 12] = [
     }),
     ("a delivery", |vault, ids| {
         let delivery = NewDelivery {
-            app: "Clerk".into(),
+            grant: Grant::new("1", "Clerk"),
             title: Some("Note".into()),
             markdown: "PERSON_2 paid.".into(),
             read: vec![ids.annex.clone()],
@@ -380,7 +386,7 @@ fn an_app_reads_back_only_what_it_was_given() {
     let boris = number_of(&vault, &owner, "Boris Lane");
     let deliver = |app: &str| {
         let delivery = NewDelivery {
-            app: app.into(),
+            grant: Grant::new("1", app),
             title: None,
             markdown: format!("PERSON_{boris} paid."),
             read: vec![ids.annex.clone()],
@@ -619,7 +625,7 @@ fn a_delivery_reads_its_title_and_its_edits_by_what_the_app_got() {
         number_of(&vault, &owner, "Boris Lane"),
     );
     let delivery = NewDelivery {
-        app: "Clerk".into(),
+        grant: Grant::new("1", "Clerk"),
         title: Some(format!("On PERSON_{boris}")),
         markdown: "Paid.".into(),
         read: vec![ids.annex.clone()],

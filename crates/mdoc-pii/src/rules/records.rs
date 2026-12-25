@@ -372,14 +372,36 @@ pub enum Way {
     CopyForAi,
     Share,
     Shelf,
-    /// A connected app, by its grant.
-    Connector(String),
+    Connector(Grant),
     /// The label in a link Ask opens.
     Label,
     /// Replace Known Names in Clipboard.
     Clipboard,
     /// The user's own: Copy text, Export text and Export Project.
     ByHand,
+}
+
+/// What lets a connected app read: one share of a Project, which ends when the
+/// user stops it, and the app.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Grant {
+    pub share: String,
+    /// As it names itself, in one line of at most 64 characters: two that say
+    /// the same are one app.
+    pub app: String,
+}
+
+impl Grant {
+    pub fn new(share: &str, app: &str) -> Self {
+        let line: String = (app.chars())
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let short: String = line.trim().chars().take(64).collect();
+        Self {
+            share: share.to_owned(),
+            app: short.trim_end().to_owned(),
+        }
+    }
 }
 
 /// What a Project's other documents read of one.

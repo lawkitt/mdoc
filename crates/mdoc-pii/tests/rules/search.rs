@@ -1022,6 +1022,17 @@ impl Judge {
     /// An answer to what was sent reads whoever is at its places now, and
     /// nobody where two are or somebody was forgotten.
     fn answers(&self, world: &mut World) -> Result<(), String> {
+        if let Some(sent) = self.sent.last() {
+            let mut dice = Dice(self.turn as u64);
+            let text = any_answer(&mut dice, &sent.text);
+            let ends: Vec<_> = (text.char_indices().map(|(at, _)| at))
+                .chain([text.len()])
+                .collect();
+            let (a, b) = (*dice.of(&ends), *dice.of(&ends));
+            let new = any_answer(&mut dice, &sent.text);
+            let (typed, _) = world.receive_typed(&sent.letter, &text, a.min(b)..a.max(b), &new);
+            world.show(&sent.letter, &typed);
+        }
         for sent in self.sent.iter().rev().take(3) {
             let names = world
                 .names
@@ -1143,6 +1154,27 @@ impl Judge {
         }
         Ok(())
     }
+}
+
+/// What an answer may be: any text, with bits of aliases in it.
+fn any_answer(dice: &mut Dice, sent: &str) -> String {
+    const BITS: [&str; 12] = [
+        "PERSON_1", "person_2", "PERSON", "_1", "\\_2", "_999", "Person 1", "Case-1", "_", "1",
+        " ", "\n",
+    ];
+    let mut text = String::new();
+    for _ in 0..1 + dice.below(12) {
+        match dice.below(3) {
+            0 => text.push_str(dice.of(&BITS)),
+            1 => text.extend(sent.chars().skip(dice.below(40)).take(dice.below(9))),
+            // Letters of one to four bytes, marks and signs among them.
+            _ => {
+                let top = *dice.of(&[0x80, 0x800, 0x1_0000, 0x11_0000]);
+                text.extend(char::from_u32(dice.below(top) as u32));
+            }
+        }
+    }
+    text
 }
 
 /// A letter with old aliases is the same letter.
@@ -1280,8 +1312,12 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
                     && (text[..at].ends_with(part) && !now.iter().any(|n| n.real.end == at)
                         || text[end..].starts_with(part)
                             && !now.iter().any(|n| n.real.start == end));
+            // "met" beside an address is no part of one.
+            let blank = |c: char| c.is_whitespace();
+            let address = (text[..at].rsplit(blank).next()).is_some_and(|w| w.contains('@'))
+                || (text[at..].split(blank).next()).is_some_and(|w| w.contains('@'));
             let bared = bare.chars().count() > 1
-                && (bare.starts_with(char::is_uppercase) || m.words.contains('@'))
+                && (bare.starts_with(char::is_uppercase) || address)
                 && !glued
                 && !title
                 && !now.iter().any(covered);

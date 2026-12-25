@@ -552,14 +552,20 @@ pub struct Reply {
     /// The same of its title.
     #[serde(default)]
     pub title_names: Vec<(std::ops::Range<usize>, rules::Number)>,
-    /// The Documents that the connected app which delivered it says it read:
-    /// an alias reads only whom that app got under it there. None for an
-    /// answer that came another way.
+    /// None for an answer that no connected app delivered.
     #[serde(default)]
-    pub read: Option<Vec<String>>,
+    pub read: Option<Given>,
     /// Raised by each write of it, never by a caller.
     #[serde(default, skip_serializing_if = "Version::is_empty")]
     pub version: Version,
+}
+
+/// What a connected app says it read for an answer: an alias reads only whom
+/// it got under it there, under that grant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Given {
+    pub grant: rules::Grant,
+    pub documents: Vec<String>,
 }
 
 impl Reply {

@@ -3,8 +3,8 @@
 use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{
-        At, Copy, Document, Find, Left, Name, Names, Number, Numbers, Project, Proposal, Refused,
-        Reply, Way, Whose,
+        At, Copy, Document, Find, Grant, Left, Name, Names, Number, Numbers, Project, Proposal,
+        Refused, Reply, Way, Whose,
     },
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -378,7 +378,12 @@ impl World {
 
     pub fn receive(&mut self, to: &str, text: &str, reads: impl Fn(&Copy) -> bool) -> Reply {
         let (owner, answers) = self.answered(to);
-        self.reading(&owner, reads, |project, _| project.receive(text, answers))
+        self.reading(&owner, reads, |project, _| {
+            let reply = project.receive(text, answers);
+            let read = |at: &Range<usize>| reply.state.names.iter().any(|(is, _)| is == at);
+            assert!(!project.unread(&reply).iter().any(read));
+            reply
+        })
     }
 
     /// An answer in which `new` was typed over `range`, and back and again,
@@ -993,7 +998,8 @@ impl World {
                 let to = other
                     .split_once('-')
                     .and_then(|(a, b)| Some(a.parse().ok()?..b.parse().ok()?));
-                self.out(letter, Way::Connector(one.into()), to).map(drop)
+                self.out(letter, Way::Connector(Grant::new("", one)), to)
+                    .map(drop)
             }
             "save" => {
                 let reply = self.receive(letter, rest, |_| true);
@@ -1096,6 +1102,15 @@ impl World {
                     rest,
                 )
             }
+            // What an answer asks about.
+            "unread" => {
+                let (text, want) = rest.split_once(" => ").unwrap_or((rest, ""));
+                let reply = self.receive(letter, text, |_| true);
+                let owner = self.answered(letter).0;
+                let asked = self.within(&owner, |project, _| project.unread(&reply));
+                let asked: Vec<_> = asked.into_iter().map(|at| &text[at]).collect();
+                same(asked.join("|"), want)
+            }
             // An answer, and how it reads.
             "reads" | "app-reads" => {
                 let (app, rest) = match verb {
@@ -1103,7 +1118,7 @@ impl World {
                     _ => ("", rest),
                 };
                 let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
-                let only = Way::Connector(app.into());
+                let only = Way::Connector(Grant::new("", app));
                 let reply = self.receive(letter, text, |copy| app.is_empty() || copy.way == only);
                 same(self.show(letter, &reply), want)
             }

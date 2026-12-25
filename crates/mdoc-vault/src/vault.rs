@@ -441,6 +441,11 @@ impl Vault {
         self.create_project_locked(&lock, new, |_| {})
     }
 
+    /// The id of a new share of a Project, for its [`rules::Grant`]s.
+    pub fn new_share() -> Result<String, VaultError> {
+        Ok(new_id()?)
+    }
+
     /// [`Self::create_project`], set up by `setup` (its categories, say)
     /// before its first write: one write, so nothing can fail after it.
     pub fn create_project_with(

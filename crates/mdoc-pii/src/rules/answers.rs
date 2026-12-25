@@ -8,7 +8,12 @@ use super::{
     words::Words,
 };
 use crate::{generated_alias, reading};
-use std::{collections::BTreeSet, ops::Range, sync::LazyLock};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    ops::Range,
+    sync::LazyLock,
+};
 
 /// What is before it says whether it is an alias.
 static NUMBER: LazyLock<regex::Regex> =
@@ -26,6 +31,12 @@ pub struct Voice {
 
 /// Who stood under an alias: a name, or nobody the Project can say.
 type Stood = BTreeSet<Option<Number>>;
+
+/// The labels that each number was sent under or has now, the longest first.
+type Labels = HashMap<Number, Vec<String>>;
+
+/// The most bytes read of what stands beside an alias.
+const BESIDE: usize = 200;
 
 impl Project<'_> {
     /// An answer that arrived. `answers`: the document it is for; none for a
@@ -53,10 +64,11 @@ impl Project<'_> {
             .find(blank)
             .unwrap_or(text.len() - range.end);
         let beside = |text: &str, at: &Range<usize>| {
-            let before = text[..at.start].rsplit(blank).next().map(str::to_owned);
+            let before = text[..at.start].chars().rev();
+            let after = text[at.end..].chars();
             (
-                before,
-                text[at.end..].split(blank).next().map(str::to_owned),
+                (before.take(BESIDE).take_while(|c| !blank(*c))).collect::<String>(),
+                (after.take(BESIDE).take_while(|c| !blank(*c))).collect::<String>(),
             )
         };
         let was: Vec<_> = names.iter().map(|(at, _)| beside(text, at)).collect();
@@ -64,6 +76,7 @@ impl Project<'_> {
         let end = range.start + new.len();
         let near = |at: &Range<usize>| at.start <= end + to && from <= at.end;
         let read = self.read(text, reply.answers.as_deref());
+        let now: HashSet<_> = read.iter().map(|(at, _)| at.clone()).collect();
         let mut was = was.into_iter();
         names.retain_mut(|(at, _)| {
             let cut = match range.is_empty() {
@@ -74,15 +87,20 @@ impl Project<'_> {
                 *at = at.start + end - range.end..at.end + end - range.end;
             }
             let was = was.next();
-            !cut && (was == Some(beside(text, at)) || read.iter().any(|(now, _)| now == at))
+            !cut && (was == Some(beside(text, at)) || now.contains(at))
         });
+        let mut all: BTreeMap<usize, (Range<usize>, Number)> =
+            (names.drain(..).map(|one| (one.0.start, one))).collect();
         for (at, number) in read {
-            let there = |(old, _): &(Range<usize>, Number)| overlap(old, &at);
-            if let Some(number) = number.filter(|_| near(&at) && !names.iter().any(there)) {
-                names.push((at, number));
+            // No two of them overlap, so only the last before its end may be
+            // at it.
+            let last = all.range(..at.end).next_back();
+            let there = last.is_some_and(|(_, (old, _))| overlap(old, &at));
+            if let Some(number) = number.filter(|_| near(&at) && !there) {
+                all.insert(at.start, (at, number));
             }
         }
-        names.sort_by_key(|(at, _)| at.start);
+        names.extend(all.into_values());
     }
 
     /// The user says whom the alias at `range` of an answer means.
@@ -116,6 +134,18 @@ impl Project<'_> {
             let one = self.names.one_of(&names?)?;
             Some(self.speaker(one, answers).map_or(one, |(number, _)| number))
         };
+        // An answer may say one alias many times.
+        let said = RefCell::new(HashMap::new());
+        let one = |label: &str, number: Number, is_loose: bool| {
+            let key = (label.to_owned(), number, is_loose);
+            let known = said.borrow().get(&key).copied();
+            known.unwrap_or_else(|| {
+                let one = one(label, number, is_loose);
+                said.borrow_mut().insert(key, one);
+                one
+            })
+        };
+        let labels = self.labels();
         let mut found = Vec::new();
         for said in NUMBER.captures_iter(text) {
             let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
@@ -124,12 +154,12 @@ impl Project<'_> {
             if digit(text, at.end()) {
                 continue;
             }
-            let label = (self.labels(number).into_iter()).find_map(|label| {
+            let label = (labels.get(&number).into_iter().flatten()).find_map(|label| {
                 let start = at.start().checked_sub(label.len())?;
-                (text.get(start..at.start())?.to_uppercase() == label).then_some((start, label))
+                (text.get(start..at.start())?.to_uppercase() == *label).then_some((start, label))
             });
             if let Some((start, label)) = label {
-                found.push((start..at.end(), one(&label, number, false)));
+                found.push((start..at.end(), one(label, number, false)));
             }
         }
         for (at, category, number) in loose(text) {
@@ -140,17 +170,20 @@ impl Project<'_> {
         found
     }
 
-    /// The labels a number was sent under or has now, the longest first.
-    fn labels(&self, number: Number) -> Vec<String> {
+    fn labels(&self) -> Labels {
+        let mut all = Labels::new();
         let sent = self.copies.iter().flat_map(|copy| &copy.aliases);
-        let mut labels: Vec<String> = sent
-            .filter(|sent| sent.number == number && !sent.stood.is_empty())
-            .map(|sent| sent.label.clone())
-            .collect();
-        labels.extend(self.names.get(number).map(|name| name.label.clone()));
-        labels.sort_by_key(|label| (std::cmp::Reverse(label.len()), label.clone()));
-        labels.dedup();
-        labels
+        for sent in sent.filter(|sent| !sent.stood.is_empty()) {
+            all.entry(sent.number).or_default().push(sent.label.clone());
+        }
+        for (number, name) in self.names.iter() {
+            all.entry(number).or_default().push(name.label.clone());
+        }
+        for labels in all.values_mut() {
+            labels.sort_by_key(|label| (std::cmp::Reverse(label.len()), label.clone()));
+            labels.dedup();
+        }
+        all
     }
 
     /// Who stood under an alias in `copies`: whoever is at each of its places
@@ -188,36 +221,57 @@ impl Project<'_> {
     /// meant.
     pub fn unread(&self, reply: &Reply) -> Vec<Range<usize>> {
         let ReplyState { text, names } = &reply.state;
+        let sent = self.labels();
+        let own = crate::Category::ALL.map(|category| category.token().to_owned());
+        // They are in order, and no two overlap.
+        let is_read = |range: &Range<usize>| {
+            let last = names.partition_point(|(read, _)| read.start < range.end);
+            let last = last.checked_sub(1).map(|last| &names[last].0);
+            last.is_some_and(|read| overlap(read, range))
+        };
         let mut found = Vec::new();
         for said in NUMBER.captures_iter(text) {
             let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
                 continue;
             };
-            let own = crate::Category::ALL.map(|category| category.token().to_owned());
-            let labels = self.labels(number).into_iter().chain(own);
-            let start = labels.into_iter().find_map(|label| {
-                let start = at.start().checked_sub(label.len())?;
-                let before = text[..start].chars().next_back();
-                (text.get(start..at.start())? == label
-                    && !before.is_some_and(char::is_alphanumeric))
-                .then_some(start)
+            let mut labels = sent.get(&number).into_iter().flatten().chain(&own);
+            let start = labels.find_map(|label| {
+                let before = text[..at.start()].strip_suffix(&label[..])?;
+                (!before.ends_with(char::is_alphanumeric)).then_some(before.len())
             });
             if let Some(start) = start.filter(|_| !digit(text, at.end())) {
-                let range = start..at.end();
-                if !names.iter().any(|(read, _)| overlap(read, &range)) {
-                    found.push(range);
-                }
+                found.push(start..at.end());
             }
         }
+        // A loose one that was sent, and that no sent text says itself.
+        let sent = || self.copies.iter().flat_map(|copy| &copy.aliases);
+        let stood: HashSet<_> = (sent().filter(|sent| !sent.stood.is_empty()))
+            .map(|sent| (&sent.label[..], sent.number))
+            .collect();
+        let own: HashSet<_> = (sent().filter(|sent| sent.own_loose))
+            .map(|sent| (&sent.label[..], sent.number))
+            .collect();
+        for (range, category, number) in loose(text) {
+            let said = (category.token(), number);
+            if stood.contains(&said) && !own.contains(&said) && !digit(text, range.end) {
+                found.push(range);
+            }
+        }
+        found.retain(|range| !is_read(range));
+        found.sort_by_key(|range| range.start);
         found
     }
 
     /// Each alias of an answer that reads a name, in the words of the document
     /// it answers.
     pub fn voices(&self, reply: &Reply) -> Vec<Voice> {
+        let mut speakers = HashMap::new();
         (reply.state.names.iter())
             .filter_map(|(range, number)| {
-                let (number, mut words) = self.speaker(*number, reply.answers.as_deref())?;
+                let speaker = speakers.entry(*number);
+                let speaker =
+                    speaker.or_insert_with(|| self.speaker(*number, reply.answers.as_deref()));
+                let (number, mut words) = speaker.clone()?;
                 // "Ltd." doubles no full stop that the answer has already.
                 if words.ends_with('.') && reply.state.text[range.end..].starts_with('.') {
                     words.pop();

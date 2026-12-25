@@ -493,6 +493,12 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                 };
                 taken.retain(|words| !first.words.contains(words.as_str()) || !none(words));
             }
+            // What a scan found beside it on its own is asked about: only the
+            // app keeps that.
+            let (here, there) = (&world.letters[letter].d.state, app.open(letter).state());
+            if done.is_ok() && here.finds.iter().all(|find| there.finds.contains(find)) {
+                adopt(world, app, letter)?;
+            }
             done
         }
         "mark" => app.act(letter, |open, vault| {

@@ -51,7 +51,7 @@ pub use disk::skip_disk_sync;
 pub use names::{MemoryNames, NamesTable, Owner, TableReplies, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{
-    Colour, Document, DocumentOrigin, DocumentSummary, ExitRecord, HandedAlias, NameToken,
+    Colour, Document, DocumentOrigin, DocumentSummary, ExitRecord, Given, HandedAlias, NameToken,
     NewDocument, NewProject, NewReply, Original, OriginalInfo, Project, ProjectSummary, Reply,
     ReplyOwner, ReplySummary, ReviewCounts, SharedFrom, SourceKind, UserLists,
 };

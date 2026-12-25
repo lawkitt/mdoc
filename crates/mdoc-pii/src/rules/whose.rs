@@ -180,12 +180,16 @@ impl<'a> Seen<'a> {
                 find.category,
             )
         });
-        let others =
-            (self.others.iter().flat_map(|other| &other.finds)).filter_map(|(words, category)| {
-                Some((self.known.get(words.as_str())?.clone(), *category))
-            });
+        // The first says the category, whatever order the documents have.
+        let mut others: Vec<_> = (self.others.iter().flat_map(|other| &other.finds)).collect();
+        others.sort_by_key(|(_, category)| Category::ALL.iter().position(|one| one == category));
+        let others = others.into_iter().filter_map(|(words, category)| {
+            Some((self.known.get(words.as_str())?.clone(), *category))
+        });
+        let mut elsewhere: Vec<_> = self.elsewhere().map(|(n, words, ..)| (n, words)).collect();
+        elsewhere.sort_by_key(|(number, _)| *number);
         let named = (self.named().map(|(_, n, words)| (n, words)))
-            .chain(self.elsewhere().map(|(n, words, ..)| (n, words)))
+            .chain(elsewhere)
             .chain(self.remembered().map(|(n, words, _)| (n, words)))
             .filter_map(|(n, words)| Some((words.clone(), self.names.category(n)?)));
         let mut all: Vec<(Rc<Words>, Category)> = Vec::new();

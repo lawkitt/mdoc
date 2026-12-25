@@ -279,7 +279,7 @@ fn a_crash_in_a_delete_leaves_all_of_it_done_or_none() {
             vault.save_reply(reply).unwrap();
         }
         let delivery = NewDelivery {
-            app: "Claude".into(),
+            grant: mdoc_pii::rules::Grant::new("1", "Claude"),
             title: None,
             markdown: "PERSON_1 paid.".into(),
             read: vec![letter.clone()],

@@ -291,7 +291,7 @@ impl OpenDocument {
             at,
             reach: Reach::This,
         })?;
-        self.act(vault, |p, d| {
+        let done = self.act(vault, |p, d| {
             let range = d.state.of_real(&real);
             match &chosen.first.is {
                 Is::Asked(proposal) => p.correct_proposal(d, proposal, range),
@@ -312,7 +312,11 @@ impl OpenDocument {
                     p.leave(d, &[words], Left::Keep(category))
                 }
             }
-        })
+        })?;
+        if self.document.recall(&self.known.project()) {
+            self.changed();
+        }
+        Ok(done)
     }
 
     /// The user points at words of the text: they are asked about.

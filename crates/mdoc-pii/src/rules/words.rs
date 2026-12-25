@@ -414,10 +414,12 @@ impl Words {
             })
         };
         let all: String = self.words.iter().map(|word| bare(&word.lower)).collect();
-        let alone = |word: &&Word| word.capital && !word.is_title();
+        let alone = |word: &&Word| !word.is_title();
+        // Also "Khoury" of "al-Khoury".
         let mut single = (self.words.iter().filter(alone)).flat_map(|word| {
-            let parts = word.lower.split(HYPHENS).map(bare);
-            parts.chain([bare(&word.lower)])
+            let parts = word.parts.iter().chain([word]);
+            let capital = parts.filter(|part| part.capital || word.capital);
+            capital.map(|part| bare(&part.lower))
         });
         all.len() > 1 && says(&all) || person && single.any(|word| word.len() > 2 && says(&word))
     }

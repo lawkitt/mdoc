@@ -19,7 +19,7 @@ mod words;
 
 pub use answers::Voice;
 pub use records::{
-    At, BLOCK, Copy, Document, DocumentId, Find, Held, Left, LeftAsIs, Name, Names, Number,
+    At, BLOCK, Copy, Document, DocumentId, Find, Grant, Held, Left, LeftAsIs, Name, Names, Number,
     Numbers, Once, Place, PlaceId, Reply, ReplyState, Sent, Source, State, Summary, Used, Way,
 };
 
@@ -42,7 +42,8 @@ pub enum Refused {
     /// A label may not be a word of a known name.
     KnownWord,
     /// The label that this name shows in the document is a word of a name that
-    /// became known since: the user gives it another.
+    /// became known since: the user gives it another. Where the name was
+    /// forgotten, the user changes the text.
     LabelSaysName(Number),
     /// Two names are combined already, or are of two categories.
     NotTwoAlike,

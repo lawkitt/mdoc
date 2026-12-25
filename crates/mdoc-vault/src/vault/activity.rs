@@ -20,21 +20,19 @@ use crate::{
     records::{Document, Project},
     seal::{Unseal, read_limited},
 };
+use mdoc_pii::rules::Grant;
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io};
 
 /// The newest entries a Project's activity keeps.
 pub const ACTIVITY_KEPT: usize = 1000;
 
-/// The most characters of an app's name kept.
-const APP_CHARS: usize = 64;
-
 /// One line of a Project's AI activity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiActivity {
     /// Seconds since the Unix epoch.
     pub at: u64,
-    /// The AI app, as it named itself ([`app_name`]); empty: it did not.
+    /// The AI app, as it named itself ([`Grant`]); empty: it did not.
     #[serde(default)]
     pub app: String,
     #[serde(flatten)]
@@ -71,18 +69,9 @@ pub(super) struct ActivityFile {
     entries: Vec<serde_json::Value>,
 }
 
-/// `app` as the activity and a delivered reply keep it: one line, no
-/// control characters, at most [`APP_CHARS`] characters, trimmed.
+/// `app` as the activity and a delivered reply keep it.
 pub(super) fn app_name(app: &str) -> String {
-    let line: String = (app.chars())
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    line.trim()
-        .chars()
-        .take(APP_CHARS)
-        .collect::<String>()
-        .trim_end()
-        .to_string()
+    Grant::new("", app).app
 }
 
 impl Vault {

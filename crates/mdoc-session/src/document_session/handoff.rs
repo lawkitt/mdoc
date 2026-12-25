@@ -145,8 +145,18 @@ impl Document {
                 let wording = kept.and_then(|one| one.words).unwrap_or_default();
                 NotReady::Kept { wording }
             }
-            Refused::LabelSaysName(number) => NotReady::AliasIsAName {
-                alias: self.open.names().alias(number).unwrap_or_default(),
+            Refused::LabelSaysName(number) => match self.open.names().alias(number) {
+                Some(alias) => NotReady::AliasIsAName { alias },
+                None => {
+                    let state = self.open.state();
+                    let place = state.places.iter().find(|place| place.number == number);
+                    NotReady::ChangeInText {
+                        wording: place.map_or_else(String::new, |place| {
+                            state.text[place.range.clone()].to_owned()
+                        }),
+                        cause: InTextCause::Other,
+                    }
+                }
             },
             Refused::NameLost => NotReady::NameLost,
             _ => return None,

@@ -6,14 +6,15 @@ use crate::{
     names::Owner,
     new_id,
     records::{
-        Document, DocumentOrigin, NewDocument, Project, Reply, ReplyOwner, SharedFrom, SourceKind,
+        Document, DocumentOrigin, Given, NewDocument, Project, Reply, ReplyOwner, SharedFrom,
+        SourceKind,
     },
     vault::{
-        AiActivity, AiEvent, Delivered, NewDelivery, Vault, WriteLock, activity::app_name,
-        commit::Entry, new_document, not_found,
+        AiActivity, AiEvent, Delivered, NewDelivery, Vault, WriteLock, commit::Entry, new_document,
+        not_found,
     },
 };
-use mdoc_pii::rules::{self, Number, Refused, Way};
+use mdoc_pii::rules::{self, Grant, Number, Refused, Way};
 use std::{collections::BTreeSet, ops::Range};
 
 /// The most characters of a delivery's title kept.
@@ -143,7 +144,7 @@ impl Vault {
         let reply: Reply = self.load_record(id)?;
         let mut known = self.known_locked(&self.reads(&reply.owner)?)?;
         if let Some(read) = &reply.read {
-            only_given(&mut known, reply.source_app.as_deref().unwrap_or(""), read);
+            only_given(&mut known, read);
         }
         Ok((reply, known))
     }
@@ -271,12 +272,12 @@ impl Vault {
     }
 
     /// Of Document `document` of `project`, the parts that `pick` picks, for
-    /// the connected app `app`, with a line in the Project's activity.
+    /// the connected app of `grant`, with a line in the Project's activity.
     /// `part`: the number that the app gave of the part it reads.
     pub fn hand_to_app<E: From<VaultError>>(
         &self,
         project: &str,
-        app: &str,
+        grant: &Grant,
         document: &str,
         part: Option<usize>,
         pick: impl FnOnce(&str) -> Result<Vec<Range<usize>>, E>,
@@ -286,8 +287,7 @@ impl Vault {
         if stored.project.as_deref() != Some(project) {
             return Err(not_found::<Document>(document).into());
         }
-        let app = app_name(app);
-        let way = Way::Connector(app.clone());
+        let way = Way::Connector(grant.clone());
         let (texts, copy, mut entries) = self.letting_out(&stored, way, pick)?;
         let event = AiEvent::Read {
             document: document.to_owned(),
@@ -295,7 +295,7 @@ impl Vault {
         };
         let line = AiActivity {
             at: now(),
-            app,
+            app: grant.app.clone(),
             event,
         };
         entries.push(self.activity_entry(project, &line)?);
@@ -320,7 +320,7 @@ impl Vault {
     /// Saves a connected app's `delivery` in `project`: a reply, a Document
     /// made of it where the app asks for one, and a line in the activity, in
     /// one commit. An alias in it reads only whom that app got under it in
-    /// the Documents that the delivery names.
+    /// the Documents that the delivery names, under the same grant.
     pub fn deliver(&self, project: &str, delivery: NewDelivery) -> Result<Delivered, VaultError> {
         let lock = self.write_lock()?;
         self.deliver_locked(&lock, project, delivery)
@@ -344,11 +344,15 @@ impl Vault {
             }
             titles.push(document.title);
         }
-        let app = app_name(&delivery.app);
+        let app = delivery.grant.app.clone();
+        let read = Given {
+            grant: delivery.grant,
+            documents: delivery.read,
+        };
         let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
         known.has_copies()?;
-        only_given(&mut known, &app, &delivery.read);
-        let answers = match &delivery.read[..] {
+        only_given(&mut known, &read);
+        let answers = match &read.documents[..] {
             [one] => Some(one.clone()),
             _ => None,
         };
@@ -361,21 +365,20 @@ impl Vault {
             title.state.text = reply_to(&titles);
         }
         let answer = names.receive(&delivery.markdown, answers);
-        let read: BTreeSet<Number> = (names.voices(&answer).iter())
+        let restored: BTreeSet<Number> = (names.voices(&answer).iter())
             .map(|voice| names.names.root(voice.number))
             .collect();
-        let mut unresolved: Vec<String> = Vec::new();
-        for range in names.unread(&answer) {
-            let alias = &answer.state.text[range];
-            if !unresolved.iter().any(|seen| seen == alias) {
-                unresolved.push(alias.to_owned());
-            }
-        }
+        let mut seen = BTreeSet::new();
+        let unresolved: Vec<String> = (names.unread(&answer).into_iter())
+            .map(|range| &answer.state.text[range])
+            .filter(|alias| seen.insert(*alias))
+            .map(str::to_owned)
+            .collect();
         let owner = ReplyOwner::Project(project.to_owned());
         let source_app = (!app.is_empty()).then(|| app.clone());
         let mut reply = new_reply(owner, title.state.text, source_app, answer)?;
         reply.title_names = title.state.names;
-        reply.read = Some(delivery.read.clone());
+        reply.read = Some(read.clone());
         let mut entries = vec![self.reply_entry(&mut reply)?];
         let mut document = None;
         if delivery.as_document {
@@ -390,7 +393,7 @@ impl Vault {
             event: AiEvent::Delivered {
                 reply: reply.id.clone(),
                 document: document.clone(),
-                read: delivery.read,
+                read: read.documents,
             },
         };
         entries.push(self.activity_entry(project, &activity)?);
@@ -398,19 +401,18 @@ impl Vault {
         Ok(Delivered {
             reply: reply.id,
             document,
-            restored: read.len(),
+            restored: restored.len(),
             unresolved,
             activity,
         })
     }
 }
 
-/// Of the copies, those that the connected app `app` got of the Documents
-/// `read`.
-fn only_given(known: &mut Known, app: &str, read: &[String]) {
+/// Of the copies, those that the connected app got of the Documents it names.
+fn only_given(known: &mut Known, read: &Given) {
     known.copies.retain(|copy| {
-        matches!(&copy.way, Way::Connector(to) if to == app)
-            && (copy.document.as_ref()).is_some_and(|id| read.contains(id))
+        matches!(&copy.way, Way::Connector(to) if *to == read.grant)
+            && (copy.document.as_ref()).is_some_and(|id| read.documents.contains(id))
     });
 }
 

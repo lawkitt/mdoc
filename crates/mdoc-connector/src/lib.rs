@@ -35,7 +35,10 @@ pub use mdoc_pii::rules::Refused;
 pub use mdoc_vault::{AiActivity, AiEvent, Delivered};
 pub use parts::{Heading, LONG, MAX_OUTLINE_HEADINGS, PART_MAX, PartInfo};
 
-use mdoc_pii::{handoff::note_for, rules::Way};
+use mdoc_pii::{
+    handoff::note_for,
+    rules::{Grant, Way},
+};
 use mdoc_store::settings::AiConnectorConfig;
 use mdoc_vault::{Handed, NewDelivery, ObjectKind, Vault, VaultError};
 use std::{
@@ -176,24 +179,27 @@ pub enum ConnectorError {
     Vault(#[from] VaultError),
 }
 
-/// The AI project, a count of every change to it, and what was read
-/// from it since.
+/// The AI project, and what was read from it since it was shared.
 #[derive(Default)]
 struct Share {
-    project: Option<String>,
-    /// Bumped by every share and stop, so nothing read is handed out once the
-    /// user stopped sharing.
-    generation: u64,
-    /// The documents whose text was handed out under this generation, with
+    now: Option<Shared>,
+    /// The documents whose text was handed out under this share, with
     /// the app each was handed to: an app's delivery names only its own.
-    served: HashSet<(String, String)>,
+    served: HashSet<(Grant, String)>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Shared {
+    project: String,
+    /// Another one each time the user shares, so nothing read is handed out
+    /// once they stopped.
+    id: String,
 }
 
 impl Share {
-    /// Share `project`, or nothing: a new generation, nothing served yet.
-    fn set(&mut self, project: Option<String>) {
-        self.project = project;
-        self.generation += 1;
+    /// Nothing is served yet.
+    fn set(&mut self, now: Option<Shared>) {
+        self.now = now;
         self.served.clear();
     }
 }
@@ -217,14 +223,20 @@ impl Connector {
 
     /// The AI project's id; `None`: nothing is shared.
     pub fn ai_project(&self) -> Option<String> {
-        self.share_slot().project.clone()
+        self.share_slot()
+            .now
+            .as_ref()
+            .map(|now| now.project.clone())
     }
 
     /// Share Project `project` with AI apps, in place of any other. It must
     /// open in the Vault.
     pub fn share(&self, project: &str) -> Result<(), ConnectorError> {
-        let project = self.vault.project(project)?;
-        self.share_slot().set(Some(project.id));
+        let shared = Shared {
+            project: self.vault.project(project)?.id,
+            id: Vault::new_share()?,
+        };
+        self.share_slot().set(Some(shared));
         Ok(())
     }
 
@@ -236,27 +248,31 @@ impl Connector {
     /// `list_documents` for AI app `app`: the AI project's documents not
     /// excluded from AI, oldest first, each checked now.
     pub fn list_documents(&self, app: &str) -> Result<Vec<Listed>, ConnectorError> {
-        self.list(|_| Some(Way::Connector(app.to_owned())))
+        self.list(|shared, _| Some(Way::Connector(Grant::new(&shared.id, app))))
     }
 
     /// The same list, for the user to see: nothing leaves.
     pub fn listed(&self) -> Result<Vec<Listed>, ConnectorError> {
-        self.list(|_| None)
+        self.list(|_, _| None)
     }
 
     /// The label of document `doc_id`, for a link that opens an AI app; none
     /// where it is not listed.
     pub fn label(&self, doc_id: &str) -> Result<Option<String>, ConnectorError> {
-        let listed = self.list(|id| (id == doc_id).then_some(Way::Label))?;
+        let listed = self.list(|_, id| (id == doc_id).then_some(Way::Label))?;
         let own = listed.into_iter().find(|row| row.doc_id == doc_id);
         Ok(own.map(|row| row.label))
     }
 
-    fn list(&self, leaves: impl Fn(&str) -> Option<Way>) -> Result<Vec<Listed>, ConnectorError> {
-        let (project, generation) = self.shared()?;
+    fn list(
+        &self,
+        leaves: impl Fn(&Shared, &str) -> Option<Way>,
+    ) -> Result<Vec<Listed>, ConnectorError> {
+        let shared = self.shared()?;
+        let leaves = |id: &str| leaves(&shared, id);
         let heading = |text: &str| label::heading(text).into_iter().collect();
-        let offered = self.vault.list_for_apps(&project, leaves, heading);
-        self.still(generation)?;
+        let offered = self.vault.list_for_apps(&shared.project, leaves, heading);
+        self.still(&shared, None)?;
         let mut labels = label::Labels::default();
         let listed = offered?.into_iter().map(|one| {
             let heading = (one.left.as_ref().ok()).and_then(|texts| texts.first().cloned());
@@ -286,22 +302,21 @@ impl Connector {
         doc_id: &str,
         part: Option<usize>,
     ) -> Result<Read, ConnectorError> {
-        let (project, generation) = self.shared()?;
+        let shared = self.shared()?;
+        let grant = Grant::new(&shared.id, app);
+        let project = &shared.project;
         let mut shape = Shape::Text;
-        let handed = (self.vault).hand_to_app(&project, app, doc_id, part, |text| {
+        let handed = (self.vault).hand_to_app(project, &grant, doc_id, part, |text| {
             let (picked, ranges) = pick(text, part)?;
             shape = picked;
             Ok(ranges)
         });
-        self.still(generation)?;
+        let served = handed.is_ok().then(|| (grant, doc_id.to_owned()));
+        self.still(&shared, served)?;
         match handed {
-            Ok(handed) => {
-                let served = (app.to_owned(), doc_id.to_owned());
-                self.share_slot().served.insert(served);
-                Ok(read(doc_id.to_owned(), part, shape, handed))
-            }
+            Ok(handed) => Ok(read(doc_id.to_owned(), part, shape, handed)),
             Err(ConnectorError::Vault(VaultError::Refused(why))) => {
-                let at = (self.vault.for_apps(&project).iter()).position(|id| id == doc_id);
+                let at = (self.vault.for_apps(project).iter()).position(|id| id == doc_id);
                 Ok(Read::NeedsReview {
                     doc_id: doc_id.to_owned(),
                     label: label::numbered(at.map_or(0, |at| at + 1)),
@@ -339,29 +354,26 @@ impl Connector {
         if kind == DeliveryKind::Document && blank {
             return Err(ConnectorError::TitleNeeded);
         }
-        let mut named: Vec<String> = Vec::with_capacity(read.len());
-        for id in read {
-            if !named.contains(&id) {
-                named.push(id);
-            }
-        }
+        let (mut named, mut seen) = (read, HashSet::new());
+        named.retain(|id| seen.insert(id.clone()));
         // Held to the end: the share can't change while the reply is saved.
         let mut share = self.share_slot();
-        let Some(project) = share.project.clone() else {
+        let Some(Shared { project, id }) = share.now.clone() else {
             return Err(ConnectorError::NothingShared);
         };
         if let Err(VaultError::NotFound { .. }) = self.vault.project(&project) {
             share.set(None);
             return Err(ConnectorError::NothingShared);
         }
-        let read_by_app = |id: &String| share.served.contains(&(app.to_string(), id.clone()));
+        let grant = Grant::new(&id, app);
+        let read_by_app = |id: &String| share.served.contains(&(grant.clone(), id.clone()));
         if named.is_empty() || !named.iter().all(read_by_app) {
             return Err(ConnectorError::NotRead);
         }
         let new = NewDelivery {
             read: named,
             title,
-            app: app.to_string(),
+            grant,
             markdown,
             as_document: kind == DeliveryKind::Document,
         };
@@ -390,19 +402,15 @@ impl Connector {
         self.share.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The AI project, if it still opens, and the generation of its share. A
-    /// deleted Project is shared no more.
-    fn shared(&self) -> Result<(String, u64), ConnectorError> {
-        let (project, generation) = {
-            let share = self.share_slot();
-            (share.project.clone(), share.generation)
-        };
-        let project = project.ok_or(ConnectorError::NothingShared)?;
-        match self.vault.project(&project) {
-            Ok(_) => Ok((project, generation)),
+    /// The AI project, if it still opens. A deleted Project is shared no more.
+    fn shared(&self) -> Result<Shared, ConnectorError> {
+        let now = self.share_slot().now.clone();
+        let shared = now.ok_or(ConnectorError::NothingShared)?;
+        match self.vault.project(&shared.project) {
+            Ok(_) => Ok(shared),
             Err(VaultError::NotFound { .. }) => {
                 let mut share = self.share_slot();
-                if share.generation == generation {
+                if share.now == Some(shared) {
                     share.set(None);
                 }
                 Err(ConnectorError::NothingShared)
@@ -411,15 +419,23 @@ impl Connector {
         }
     }
 
-    /// Whether what was read under `generation` may still be handed out.
-    fn still(&self, generation: u64) -> Result<(), ConnectorError> {
+    /// Whether what was read under `shared` may still be handed out; `served`
+    /// is noted in the same moment.
+    fn still(
+        &self,
+        shared: &Shared,
+        served: Option<(Grant, String)>,
+    ) -> Result<(), ConnectorError> {
         #[cfg(test)]
         tests::after_read(self);
-        let share = self.share_slot();
-        match share.generation == generation {
-            true => Ok(()),
-            false if share.project.is_none() => Err(ConnectorError::NothingShared),
-            false => Err(ConnectorError::ShareChanged),
+        let mut share = self.share_slot();
+        match &share.now {
+            Some(now) if now == shared => {
+                share.served.extend(served);
+                Ok(())
+            }
+            Some(_) => Err(ConnectorError::ShareChanged),
+            None => Err(ConnectorError::NothingShared),
         }
     }
 }
@@ -569,6 +585,9 @@ mod tests {
             Err(ConnectorError::ShareChanged)
         ));
         assert!(connector.share_slot().served.is_empty());
+        // Nor is the same Project shared again the share it was read under.
+        let shared = connector.ai_project().unwrap();
+        connector.share(&shared).unwrap();
         meanwhile(Connector::stop_sharing);
         assert!(matches!(
             connector.list_documents(CLAUDE),
