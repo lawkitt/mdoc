@@ -331,6 +331,7 @@ fn a_forgotten_name_is_in_no_record_and_a_stale_window_cannot_bring_it_back() {
         project: Some(&ids.lease),
         revision: stored.content_revision,
         document: &window,
+        known: None,
     };
     let saved = vault.act(&ids.brief, Some(unsaved), |_, _| Ok(()));
     assert!(matches!(saved, Err(VaultError::Changed)), "{saved:?}");
@@ -587,6 +588,7 @@ fn a_step_can_be_redone_after_a_move() {
         project: None,
         revision: replaced.content_revision,
         document: &open,
+        known: None,
     };
     let moved = vault.file_document(&new, Some(unsaved), Some(&ids.sale));
     let mut moved = moved.unwrap();
@@ -596,6 +598,7 @@ fn a_step_can_be_redone_after_a_move() {
         project: Some(&ids.sale),
         revision: moved.document.content_revision,
         document: &moved.open,
+        known: None,
     };
     let saved = vault.act(&new, Some(unsaved), |_, _| Ok(())).unwrap();
     assert_eq!(saved.record.open().state.text, after.text);
@@ -624,6 +627,7 @@ fn a_delivery_reads_its_title_and_its_edits_by_what_the_app_got() {
     let edit = |project: &Rules<'_>, reply: &mut mdoc_pii::rules::Reply| {
         let end = reply.state.text.len();
         project.edit_reply(reply, end..end, &more);
+        Ok(())
     };
     let (stored, mut known) = vault.act_on_reply(&reply, None, edit).unwrap();
     let read = |stored: &mdoc_vault::Reply, known: &mut mdoc_vault::Known| {
@@ -705,6 +709,23 @@ fn a_document_nobody_can_say_the_names_of_stops_its_project() {
     vault.let_out(&ids.loose, Way::CopyForAi, |_| None).unwrap();
     assert!(vault.discard_documents(&[&ids.annex], |_| true).unwrap());
     vault.let_out(&ids.brief, Way::CopyForAi, |_| None).unwrap();
+}
+
+#[test]
+fn a_document_that_does_not_open_goes_with_its_project_and_cannot_be_moved() {
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let file = format!("docs/{}/doc.enc", ids.annex);
+    spoil(&folder.root, &file, Some(b"spoiled"));
+    let vault = folder.open();
+    let moved = vault.discard_project(&ids.lease, ProjectDocuments::MoveToUnfiled, None);
+    assert!(
+        matches!(&moved, Err(VaultError::Damaged { id, .. }) if *id == ids.annex),
+        "{moved:?}"
+    );
+    assert!(vault.project(&ids.lease).is_ok());
+    assert!((vault.discard_project(&ids.lease, ProjectDocuments::Delete, None)).unwrap());
+    assert!(!folder.root.join(file).exists());
 }
 
 /// A Document that says "Dora Hill", whom the Annex alone knows.

@@ -137,8 +137,12 @@ impl Vault {
         {
             return Err(VaultError::Crashed);
         }
-        finish(&self.access, lock, &listed, false)?;
-        self.write_manifest_debounced(&mut self.state())
+        match finish(&self.access, lock, &listed, false) {
+            // It has happened: whoever takes `.lock` next publishes the rest,
+            // before anything is read.
+            Err(error) if !matches!(error, VaultError::Crashed) => Ok(()),
+            done => done.and_then(|()| self.write_manifest_debounced(&mut self.state())),
+        }
     }
 }
 

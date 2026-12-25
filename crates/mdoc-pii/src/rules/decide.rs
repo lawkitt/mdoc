@@ -839,7 +839,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
 
 impl State {
     /// `range` of the text, with each alias it touches whole.
-    pub(super) fn whole(&self, mut range: Range<usize>) -> Range<usize> {
+    pub fn whole(&self, mut range: Range<usize>) -> Range<usize> {
         for Place { range: at, .. } in &self.places {
             if overlap(at, &range) {
                 range = range.start.min(at.start)..range.end.max(at.end);

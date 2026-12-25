@@ -3,6 +3,8 @@
 //! names, answers and refusals, the editor shows that text, and the document
 //! opens again as it was. `MDOC_WALK_COUNT` sequences (60) from
 //! `MDOC_WALK_SEED` (0); a broken one is printed as its steps.
+#[allow(dead_code)]
+mod common;
 #[path = "../../mdoc-pii/tests/rules/search.rs"]
 #[allow(dead_code)]
 mod search;
@@ -10,125 +12,21 @@ mod search;
 #[allow(dead_code)]
 mod world;
 
-use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
+use common::{Editor, Folder};
 use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{Refused, State, Way},
 };
-use mdoc_session::open::{
-    Choice, Done, Edit, Looked, OpenDocument, OpenReply, Reach, Spot, Undone,
-};
+use mdoc_session::open::{Choice, Done, Looked, OpenDocument, OpenReply, Reach, Spot, Undone, Why};
 use mdoc_store::lists::Lists;
 use mdoc_vault::{
     DocumentOrigin, NewDocument, NewProject, Owner, SharedFrom, SourceKind, Vault, VaultError,
 };
 use std::{
     collections::{BTreeMap, HashSet},
-    ops::Range,
-    path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
 use world::{Is, Mention, Stop, World};
-
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let next = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("mdoc-walk-{}-{next}", std::process::id());
-        Self(std::env::temp_dir().join(name))
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// An editor's text and its history, as the apps' editors keep them.
-#[derive(Default)]
-struct Editor {
-    text: String,
-    at: u64,
-    last: u64,
-    undo: Vec<(u64, String)>,
-    redo: Vec<(u64, String)>,
-}
-
-impl Editor {
-    fn next(&mut self) -> u64 {
-        self.last += 1;
-        self.last
-    }
-
-    fn retained(&self) -> Vec<u64> {
-        let other = self.undo.iter().chain(&self.redo).map(|(at, _)| *at);
-        other.chain([self.at]).collect()
-    }
-
-    fn apply(&mut self, edits: &[Edit]) {
-        for edit in edits.iter().rev() {
-            self.text.replace_range(edit.range.clone(), &edit.new);
-        }
-    }
-
-    /// An action's edits: a step where it changed the document.
-    fn act(&mut self, open: &mut OpenDocument, edits: &[Edit], step: bool) {
-        if step {
-            self.undo.push((self.at, self.text.clone()));
-            self.redo.clear();
-        }
-        self.apply(edits);
-        if step || !edits.is_empty() {
-            self.at = self.next();
-            open.landed(self.at, &self.retained());
-        }
-    }
-
-    fn typed(&mut self, open: &mut OpenDocument, range: Range<usize>, new: &str) {
-        self.undo.push((self.at, self.text.clone()));
-        self.redo.clear();
-        self.text.replace_range(range.clone(), new);
-        let (before, new_len) = (self.at, new.len());
-        self.at = self.next();
-        let edits = vec![SourceEdit { range, new_len }];
-        self.follow(open, before, edits);
-    }
-
-    /// False when there is nothing to undo.
-    fn travel(&mut self, open: &mut OpenDocument, undo: bool) -> bool {
-        let (from, to) = match undo {
-            true => (&mut self.undo, &mut self.redo),
-            false => (&mut self.redo, &mut self.undo),
-        };
-        let Some((at, text)) = from.pop() else {
-            return false;
-        };
-        let before = self.at;
-        to.push((before, std::mem::replace(&mut self.text, text)));
-        self.at = at;
-        self.follow(open, before, Vec::new());
-        true
-    }
-
-    fn follow(&mut self, open: &mut OpenDocument, before: u64, edits: Vec<SourceEdit>) {
-        let change = HistoryChange {
-            before,
-            after: self.at,
-            edits,
-            copies: Vec::new(),
-        };
-        let transaction = EditorTransaction {
-            revision: 0,
-            changes: vec![change],
-            retained: self.retained(),
-        };
-        let edits = open.typed(&transaction, &self.text).expect("typed");
-        self.act(open, &edits, false);
-    }
-}
 
 struct Letter {
     id: String,
@@ -184,10 +82,7 @@ impl App {
         };
         let id = self.vault.create_document(new).expect("a document").id;
         let open = OpenDocument::open(&self.vault, &id).expect("it opens");
-        let editor = Editor {
-            text: open.text().into(),
-            ..Editor::default()
-        };
+        let editor = Editor::of(&open);
         self.letters
             .insert(letter.into(), Letter { id, open, editor });
         self.scan(letter, true);
@@ -247,16 +142,13 @@ impl App {
     fn follow(&mut self) -> Result<Vec<String>, VaultError> {
         let mut afresh = Vec::new();
         for Letter { open, editor, .. } in self.letters.values_mut() {
-            let edits = open.save(&self.vault).map_err(vault_error)?;
-            editor.act(open, &edits, false);
+            let saved = open.save(&self.vault).map_err(vault_error)?;
+            editor.took(open, &saved);
         }
         for (name, Letter { open, editor, .. }) in &mut self.letters {
-            let followed = open.follow(&self.vault)?;
-            editor.act(open, &followed.edits, false);
+            let followed = open.follow(&self.vault).map_err(vault_error)?;
+            editor.took(open, &followed);
             if followed.afresh {
-                editor.undo.clear();
-                editor.redo.clear();
-                open.starts_at(editor.at);
                 afresh.push(name.clone());
             }
         }
@@ -275,9 +167,9 @@ impl App {
 }
 
 fn vault_error(undone: Undone) -> VaultError {
-    match undone {
-        Undone::Vault(error) => error,
-        undone => panic!("{undone:?}"),
+    match undone.why {
+        Why::Vault(error) => error,
+        why => panic!("{why:?}"),
     }
 }
 
@@ -470,9 +362,11 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
         app.replies.retain(|_| !stays.next().unwrap_or_default());
         (world.replies).retain(|(_, reply)| reply.answers.as_deref() != Some(letter));
     }
-    // Where nothing changed the app has no step of Undo.
+    // Where nothing changed, or only names were combined, the app has no step
+    // of Undo.
+    let combined = verb == "merge" && placed(&first) && placed(&second);
     if let Some(held) = world.letters.get_mut(letter)
-        && held.d.state == was.state
+        && (combined || held.d.state == was.state)
     {
         (held.d.undo, held.d.redo) = (was.undo.clone(), was.redo.clone());
     }
@@ -530,14 +424,14 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             app.follow().map_err(|e| format!("{e:?}"))?;
             (app.vault.forget(&owner, a.unwrap_or_default()))
                 .map(drop)
-                .map_err(Into::into)
+                .map_err(|error| Why::from(error).into())
         }
         "move" => {
             app.follow().map_err(|e| format!("{e:?}"))?;
             let to = to.map(|project| app.projects[&project].clone());
             let Letter { open, editor, .. } = app.letters.get_mut(letter).expect("a letter");
             let filed = open.file(&app.vault, to.as_deref());
-            filed.map(|(_, edits)| editor.act(open, &edits, false))
+            filed.map(|filed| editor.act(open, &filed.edits, false))
         }
         "copy" | "hand" => {
             let left = app.open(letter).ready().is_ok() || verb == "hand";
@@ -547,8 +441,9 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                 return Err(format!("ready is {left}, and it left: {out:?}"));
             }
             match out {
-                Ok((text, edits)) => {
-                    editor.act(open, &edits, false);
+                Ok(left) => {
+                    editor.act(open, &left.edits, false);
+                    let text = left.answer;
                     let from = SharedFrom::Document(id.clone());
                     let reply = app.vault.receive_reply(&from, "R".into(), None, &text);
                     let (reply, known) = reply.map_err(|e| format!("{e:?}"))?;
@@ -590,7 +485,10 @@ fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
             *world = before;
             return Ok(());
         }
-        Both::Did(Err(why), Err(Undone::Refused(other))) if why == other => *world = before,
+        Both::Did(Err(why), Err(undone)) if matches!(&undone.why, Why::Refused(other) if *other == why) =>
+        {
+            *world = before;
+        }
         Both::Did(Ok(()), Ok(())) => {}
         Both::Did(rules, app) => return Err(format!("the rules: {rules:?}, the app: {app:?}")),
     }

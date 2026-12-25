@@ -1,5 +1,5 @@
 //! Forgetting a name, and Documents that move or go, with their names.
-use super::{Known, NamesFile, Unsaved, lost, owner_of, with_copies};
+use super::{Known, NamesFile, Unsaved, damaged, lost, owner_of, with_copies};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::Record,
@@ -168,6 +168,7 @@ impl Vault {
             copies: Vec::new(),
             copies_lost: false,
             unread: None,
+            read: super::Read::now(),
         })
     }
 
@@ -316,7 +317,8 @@ impl Vault {
     /// Deletes Project `id` with its names, its own replies, its activity and
     /// its copies, and deletes its Documents or moves them to Unfiled, in one
     /// commit. `asked`: only while its Documents and its own replies are the
-    /// ones the user was asked about; false when they differ.
+    /// ones the user was asked about; false when they differ. A Document of it
+    /// that doesn't open goes with it, and can't be moved.
     pub fn discard_project(
         &self,
         id: &str,
@@ -341,14 +343,25 @@ impl Vault {
                 return Ok(false);
             }
         }
+        let unopened: Vec<String> = {
+            let table = &self.state().manifest.documents;
+            let of_it = |last: &DocumentSummary| last.project.as_deref() == Some(id);
+            (table.damaged.iter())
+                .filter(|(_, one)| one.last.as_ref().is_some_and(of_it))
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
         let mut entries = Vec::new();
         match known.filter(|_| documents == ProjectDocuments::MoveToUnfiled) {
             None => {
-                for member in &members {
+                for member in members.iter().chain(&unopened) {
                     entries.extend(document_removals(member, &replies));
                 }
             }
             Some(mut known) => {
+                if let Some(id) = unopened.first() {
+                    return Err(damaged(ObjectKind::Document, id));
+                }
                 for stored in self.members(&owner)? {
                     let (mut to, mut open) = (
                         self.empty(Owner::Document(stored.id.clone()))?,

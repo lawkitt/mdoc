@@ -18,7 +18,13 @@ use mdoc_pii::{
     rules::{self, Copy, Names, Number, Numbers, Refused, Summary, Way},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{collections::BTreeSet, fs::File, io, ops::Range};
+use std::{
+    collections::BTreeSet,
+    fs::File,
+    io,
+    ops::Range,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 mod answers;
 mod filing;
@@ -57,9 +63,32 @@ pub struct Known {
     /// A Document that doesn't open and may be of this Project, with names
     /// that nobody can say.
     unread: Option<String>,
+    read: Read,
+}
+
+/// When it was read, under `.lock`; no part of what is known.
+#[derive(Clone, Copy, Debug, Eq)]
+struct Read(u64);
+
+impl Read {
+    fn now() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+impl PartialEq for Read {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl Known {
+    /// Whether it says what `other` said, or later.
+    pub fn follows(&self, other: &Known) -> bool {
+        self.owner == other.owner && self.read.0 >= other.read.0
+    }
+
     /// Before an answer is read by the copies.
     fn has_copies(&self) -> Result<(), VaultError> {
         let (kind, id) = copies_of(&self.owner);
@@ -93,6 +122,7 @@ impl Known {
             copies: Vec::new(),
             copies_lost: false,
             unread: None,
+            read: Read(0),
         }
     }
 
@@ -133,6 +163,9 @@ pub struct Unsaved<'a> {
     pub project: Option<&'a str>,
     pub revision: u64,
     pub document: &'a rules::Document,
+    /// What the writer knows of the names, where the action is made for them:
+    /// it is refused as [`VaultError::Changed`] once they are others.
+    pub known: Option<&'a Known>,
 }
 
 /// What an action in a Document did.
@@ -325,6 +358,7 @@ impl Vault {
                 Owner::Project(_) => self.state().manifest.documents.unread(),
                 Owner::Document(_) => None,
             },
+            read: Read::now(),
         })
     }
 
@@ -396,6 +430,10 @@ impl Vault {
         let lock = self.write_lock()?;
         let stored: Document = self.load_record(id)?;
         let mut known = self.known_locked(&owner_of(&stored))?;
+        let expected = unsaved.and_then(|unsaved| unsaved.known);
+        if expected.is_some_and(|expected| expected.names() != known.names()) {
+            return Err(VaultError::Changed);
+        }
         let mut document = self.current(&stored, unsaved, known.names())?;
         let before = known.file.clone();
         let was = stored.open();
@@ -521,35 +559,57 @@ impl Vault {
         if way != Way::ByHand && stored.exclude_from_ai {
             return Err(VaultError::ExcludedFromAi);
         }
+        let (mut known, named) = match way {
+            Way::ByHand => self.known_by_hand(stored)?,
+            _ => (self.known_locked(&owner_of(stored))?, true),
+        };
+        if way != Way::ByHand {
+            known.has_names()?;
+        }
+        let project = known.project();
+        let mut document = stored.open();
+        project.refresh(&mut document);
+        let part = part(&document.state.text);
+        let (text, copy) = (project.let_out(&mut document, way, part)).map_err(refused)?;
+        Ok((text, self.copying(known, named, copy)?))
+    }
+
+    /// What the owner of `stored` knows, and whether its names are there: the
+    /// user's own copy goes without them, as the text says it.
+    fn known_by_hand(&self, stored: &Document) -> Result<(Known, bool), VaultError> {
         let owner = owner_of(stored);
-        let by_hand = way == Way::ByHand;
-        let (mut known, named) = match self.known_locked(&owner) {
-            // The user's own copy goes as it is stored.
-            Err(VaultError::Damaged { .. }) if by_hand => {
+        match self.known_locked(&owner) {
+            Err(VaultError::Damaged { .. }) => {
                 let mut known = self.empty(owner.clone())?;
                 let (kind, id) = copies_of(&owner);
                 match self.access.copies_file(kind, id) {
                     Err(VaultError::Damaged { .. }) => known.copies_lost = true,
                     copies => known.copies = copies?.unwrap_or_default(),
                 }
-                (known, false)
+                Ok((known, false))
             }
-            known => (known?, true),
-        };
-        if !by_hand {
-            known.has_names()?;
+            known => Ok((known?, true)),
         }
+    }
+
+    /// The writes of `copy`; `named`: the names of `known` are the stored ones.
+    fn copying(&self, mut known: Known, named: bool, copy: Copy) -> Result<Vec<Entry>, VaultError> {
         let before = known.file.clone();
-        let project = known.project();
-        let mut document = stored.open();
-        project.refresh(&mut document);
-        let part = part(&document.state.text);
-        let (text, copy) = (project.let_out(&mut document, way, part)).map_err(refused)?;
         let mut entries = self.copy_entries(&mut known, copy)?;
         if named {
             entries.extend(self.names_entry(&mut known, &before)?);
         }
-        Ok((text, entries))
+        Ok(entries)
+    }
+
+    /// Stores a `copy` that the user made by hand of Document `id` as a window
+    /// shows it, saved or not.
+    pub fn copied_by_hand(&self, id: &str, copy: Copy) -> Result<(), VaultError> {
+        let lock = self.write_lock()?;
+        let stored: Document = self.load_record(id)?;
+        let (known, named) = self.known_by_hand(&stored)?;
+        let entries = self.copying(known, named, copy)?;
+        self.commit_some(&lock, entries)
     }
 
     /// Replace Known Names in Clipboard: `text` as it leaves, with what

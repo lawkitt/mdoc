@@ -378,7 +378,7 @@ fn stems(words: &str) -> Vec<String> {
 fn may_be(a: &str, b: &str) -> bool {
     // An address in a longer name is words of it.
     let split = |w: &str| match a.contains(' ') || b.contains(' ') {
-        true => stems(&w.replace(['@', '+'], " ")),
+        true => stems(&w.replace(['@', '+', '/'], " ")),
         false => stems(w),
     };
     let (a, b) = (split(a), split(b));
@@ -1123,7 +1123,7 @@ impl Judge {
                         |w: &&&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
                     inside.iter().filter(title).count()
                 };
-                let len = |w: &&str| stems(&w.replace(['@', '+'], " ")).len() + inner(w);
+                let len = |w: &&str| stems(&w.replace(['@', '+', '/'], " ")).len() + inner(w);
                 let most = words.clone().map(|w| len(&w)).max().unwrap_or_default();
                 let full: Vec<_> = (words)
                     .filter(|w| len(w) == most || w.contains('\u{200e}') || w.contains(".'"))

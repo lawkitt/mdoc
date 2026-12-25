@@ -1144,8 +1144,10 @@ impl Access {
         if self.fault(kind, id, Stage::AfterRename) {
             return Err(VaultError::Crashed);
         }
-        let metadata = std::fs::metadata(path)?;
-        Ok(Stamp::of(&metadata, bytes).unwrap_or_default())
+        // It is written; without a stamp the next check reads it again.
+        let metadata = std::fs::metadata(path).ok();
+        let stamp = metadata.and_then(|metadata| Stamp::of(&metadata, bytes));
+        Ok(stamp.unwrap_or_default())
     }
 
     /// `true` when the hook makes this step a crash.

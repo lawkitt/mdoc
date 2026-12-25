@@ -1,6 +1,6 @@
 //! An answer from an AI, open: its aliases stay in it, and the names are
 //! worked out each time it is shown.
-use mdoc_pii::rules::{Number, Reply, Voice};
+use mdoc_pii::rules::{Names, Number, Reply, ReplyState, Voice};
 use mdoc_vault::{Known, Reply as Record, Vault, VaultError};
 use std::ops::Range;
 
@@ -9,6 +9,8 @@ pub struct OpenReply {
     title: String,
     reply: Reply,
     known: Known,
+    /// As this window last read or wrote it.
+    stored: ReplyState,
 }
 
 impl OpenReply {
@@ -21,6 +23,7 @@ impl OpenReply {
         Self {
             id: record.id.clone(),
             title: record.title.clone(),
+            stored: record.open().state,
             reply: record.open(),
             known,
         }
@@ -68,35 +71,69 @@ impl OpenReply {
         self.reply.redo()
     }
 
-    /// Who is: the alias at `range` means `number`. Stored at once.
+    /// Who is: the alias at `range` means `number`. Stored at once. Refused as
+    /// [`VaultError::Changed`] where another window wrote the answer since,
+    /// which this one shows now.
     pub fn tell(
         &mut self,
         vault: &Vault,
         range: Range<usize>,
         number: Number,
     ) -> Result<(), VaultError> {
+        if self.follow(vault)? {
+            return Err(VaultError::Changed);
+        }
         self.reply.step();
         (self.known.project()).tell(&mut self.reply, range, number);
         self.save(vault, None)
     }
 
     /// Stores it, under `title` where one is given. Somebody forgotten
-    /// meanwhile is read no more.
+    /// meanwhile is read no more. Refused as [`VaultError::Changed`] where
+    /// another window wrote it since.
     pub fn save(&mut self, vault: &Vault, title: Option<String>) -> Result<(), VaultError> {
-        let state = self.reply.state.clone();
+        let (state, was) = (&self.reply.state, &self.stored);
         let (record, known) = vault.act_on_reply(&self.id, title, |project, reply| {
-            reply.state = state;
-            let known = |number: &Number| project.names.get(*number).is_some();
-            reply.state.names.retain(|(_, number)| known(number));
+            if !same(&reply.state, was, project.names) {
+                return Err(VaultError::Changed);
+            }
+            reply.state = read_by(state, project.names);
+            Ok(())
         })?;
+        self.stored = record.open().state;
+        self.reply.state.clone_from(&self.stored);
         self.title = record.title;
         self.known = known;
         Ok(())
     }
 
-    /// The names as they are now.
-    pub fn follow(&mut self, vault: &Vault) -> Result<(), VaultError> {
-        self.known = vault.open_reply(&self.id)?.1;
-        Ok(())
+    /// The names as they are now, and the answer where another window wrote
+    /// it: whether it did. [`VaultError::Changed`] where that would lose what
+    /// the user typed here.
+    pub fn follow(&mut self, vault: &Vault) -> Result<bool, VaultError> {
+        let (record, known) = vault.open_reply(&self.id)?;
+        let other = !same(&record.open().state, &self.stored, known.names());
+        if other && !same(&self.reply.state, &self.stored, known.names()) {
+            return Err(VaultError::Changed);
+        }
+        if other {
+            *self = Self::opened(&record, known);
+        } else {
+            self.title = record.title;
+            self.known = known;
+        }
+        Ok(other)
     }
+}
+
+/// `state` without those who were forgotten.
+fn read_by(state: &ReplyState, names: &Names) -> ReplyState {
+    let mut state = state.clone();
+    (state.names).retain(|(_, number)| names.get(*number).is_some());
+    state
+}
+
+/// Whether two are the same but for those who were forgotten.
+fn same(a: &ReplyState, b: &ReplyState, names: &Names) -> bool {
+    read_by(a, names) == read_by(b, names)
 }

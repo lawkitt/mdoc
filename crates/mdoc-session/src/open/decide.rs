@@ -1,8 +1,8 @@
 //! What the user decides at a mention, for it alone or for all of its name.
-use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who};
+use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why};
 use mdoc_pii::{
     Category,
-    rules::{Document, Left, Number, Project, Proposal, Refused, State},
+    rules::{Document, Left, Number, Project, Proposal, Refused, State, Whose},
 };
 use mdoc_vault::Vault;
 use std::ops::Range;
@@ -53,11 +53,20 @@ impl Chosen {
         })
     }
 
-    /// Their name; somebody new gets a number, with the first of them.
+    /// The first one's own name, which may be combined into another; somebody
+    /// new gets a number, with the first of them.
     fn number(&self, p: &mut Project<'_>, d: &mut Document) -> Result<Number, Refused> {
-        match self.first.who {
-            Who::Known(number) => Ok(number),
-            Who::New(_) => {
+        match (&self.first.who, &self.first.is) {
+            (Who::Known(_), Is::Placed { id, .. }) => {
+                let mut places = d.state.places.iter();
+                let place = places.find(|place| place.id == *id);
+                place.map(|place| place.number).ok_or(Refused::Missing)
+            }
+            (Who::Known(shown), Is::Asked(proposal)) => Ok(match proposal.whose {
+                Whose::Known(number) => number,
+                Whose::New(_) => *shown,
+            }),
+            (Who::New(_), _) => {
                 p.accept(d, &self.asked)?;
                 let there = |at: &Range<usize>| shown(&d.state, &self.real[0]).start == at.start;
                 (d.state.places.iter())
@@ -65,7 +74,7 @@ impl Chosen {
                     .map(|place| place.number)
                     .ok_or(Refused::Missing)
             }
-            Who::Words(_) => Err(Refused::Missing),
+            _ => Err(Refused::Missing),
         }
     }
 
@@ -89,12 +98,59 @@ fn shown(state: &State, real: &Range<usize>) -> Range<usize> {
 impl OpenDocument {
     fn chosen(&mut self, choice: Choice) -> Result<Chosen, Undone> {
         self.asks();
-        Ok(Chosen::of(self, choice)?)
+        Chosen::of(self, choice).map_err(|refused| Why::from(refused).into())
     }
 
+    /// Where `range` of the text, with each alias it touches whole, is in the
+    /// real words.
+    pub fn real(&self, range: &Range<usize>) -> Range<usize> {
+        real(self.state(), &self.state().whole(range.clone()))
+    }
+
+    /// Where `real`, a range of the real words, is in the text.
+    pub fn shown(&self, real: &Range<usize>) -> Range<usize> {
+        shown(self.state(), real)
+    }
+
+    /// Replace; what was kept is asked about first.
     pub fn replace(&mut self, vault: Option<&Vault>, choice: Choice) -> Result<Done, Undone> {
         let chosen = self.chosen(choice)?;
-        self.act(vault, |p, d| p.accept(d, &chosen.asked))
+        self.act(vault, |p, d| {
+            if chosen.first.is != Is::Kept {
+                return p.accept(d, &chosen.asked);
+            }
+            for at in &chosen.real {
+                p.point(d, d.state.of_real(at), chosen.first.category);
+            }
+            let mut asked = p.proposals(d);
+            asked.retain(|one| {
+                let one = d.state.real(one.at.start)..d.state.real(one.at.end);
+                chosen.real.iter().any(|at| meet(at, &one))
+            });
+            p.accept(d, &asked)
+        })
+    }
+
+    /// Hide: the words at `range` are a name, replaced here and wherever else
+    /// the document asks about it.
+    pub fn hide(
+        &mut self,
+        vault: Option<&Vault>,
+        range: Range<usize>,
+        category: Category,
+    ) -> Result<Done, Undone> {
+        self.act(vault, |p, d| {
+            let at = real(&d.state, &d.state.whole(range));
+            p.point(d, d.state.of_real(&at), category);
+            let mut asked = p.proposals(d);
+            let here = |one: &&Proposal| {
+                meet(&at, &(d.state.real(one.at.start)..d.state.real(one.at.end)))
+            };
+            let whose = asked.iter().find(here).map(|one| one.whose.clone());
+            let whose = whose.ok_or(Refused::Missing)?;
+            asked.retain(|one| one.whose == whose);
+            p.accept(d, &asked)
+        })
     }
 
     /// Replace all, in `part` of the text where one is given. How many it
@@ -236,7 +292,12 @@ impl OpenDocument {
             match &chosen.first.is {
                 Is::Asked(proposal) => p.correct_proposal(d, proposal, range),
                 Is::Placed { id, .. } => p.correct(d, *id, range),
-                Is::Kept => Err(Refused::Missing),
+                Is::Kept => {
+                    let category = chosen.first.category;
+                    p.point(d, range, category);
+                    let words = shown(&d.state, &real);
+                    p.leave(d, &[words], Left::Keep(category))
+                }
             }
         })
     }
@@ -249,7 +310,7 @@ impl OpenDocument {
         category: Category,
     ) -> Result<Done, Undone> {
         self.act(vault, |p, d| {
-            let range = shown(&d.state, &real(&d.state, &range));
+            let range = d.state.whole(range);
             p.point(d, range.start.into()..range.end.into(), category);
             Ok(())
         })
@@ -277,6 +338,10 @@ fn one_with(
         (Who::Known(number), Reach::All) => p.combine(*number, into),
         _ => chosen.give(p, d, into),
     }
+}
+
+fn meet(a: &Range<usize>, b: &Range<usize>) -> bool {
+    a.start < b.end && b.start < a.end
 }
 
 fn real(state: &State, range: &Range<usize>) -> Range<usize> {

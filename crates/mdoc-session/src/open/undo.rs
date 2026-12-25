@@ -3,8 +3,8 @@
 use super::{OpenDocument, edits};
 use crate::open::Edit;
 use mdoc_history::{EditorTransaction, HistoryChange};
-use mdoc_pii::rules::{Names, Refused, State};
-use std::collections::HashMap;
+use mdoc_pii::rules::{Names, Number, Refused, State};
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(Default)]
 pub(super) struct Past {
@@ -36,12 +36,7 @@ impl Past {
 
     /// Whether it had somebody whom `names` don't have, and so is gone.
     pub fn forget(&mut self, names: &Names) -> bool {
-        let gone = self.states().any(|state| {
-            let places = state.places.iter().filter(|place| place.words.is_some());
-            let once = state.once.iter().map(|once| once.number);
-            let mut numbers = places.map(|place| place.number).chain(once);
-            numbers.any(|number| names.get(number).is_none())
-        });
+        let gone = (self.states()).any(|state| there(state).any(|n| names.get(n).is_none()));
         if gone {
             self.states.clear();
         }
@@ -49,7 +44,45 @@ impl Past {
     }
 }
 
+/// Whom `state` has, by number.
+fn there(state: &State) -> impl Iterator<Item = Number> {
+    let places = state.places.iter().filter(|place| place.words.is_some());
+    let once = state.once.iter().map(|once| once.number);
+    places.map(|place| place.number).chain(once)
+}
+
 impl OpenDocument {
+    /// Whether somebody in it was forgotten elsewhere, such as before a Redo
+    /// brought them back: their words go here too. One that the document as
+    /// `stored` has as well is missing from `names` by some damage.
+    pub(super) fn forget_gone(&mut self, stored: &State, names: &Names) -> bool {
+        let state = &mut self.document.state;
+        let mut gone: BTreeSet<Number> = there(state).collect();
+        gone.retain(|number| names.get(*number).is_none());
+        if !gone.is_empty() {
+            for number in there(stored) {
+                gone.remove(&number);
+            }
+        }
+        if gone.is_empty() {
+            return false;
+        }
+        for place in &mut state.places {
+            if gone.contains(&place.number) {
+                place.words = None;
+                let there = place.range.clone();
+                (state.finds).retain(|find| {
+                    find.range.end.offset <= there.start || there.end <= find.range.start.offset
+                });
+            }
+        }
+        state.once.retain(|once| !gone.contains(&once.number));
+        (self.document.belongs)
+            .retain(|contact, person| !gone.contains(contact) && !gone.contains(person));
+        self.changed();
+        true
+    }
+
     /// The state that the history starts from.
     pub fn starts_at(&mut self, history: u64) {
         self.past.at = history;

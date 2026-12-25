@@ -26,20 +26,24 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-/// Why an action was not done. The document is as it was.
+/// Why an action was not done.
 #[derive(Debug, thiserror::Error)]
-pub enum Undone {
+pub enum Why {
     #[error("{0:?}")]
     Refused(Refused),
     /// It gives a name a number, which only a document in the Vault can: save
     /// it there first.
     #[error("The document is not in the Vault yet.")]
     NotStored,
+    /// Another window changed what the user acted on: they see it now, and
+    /// may do it again.
+    #[error("Another window or app changed this meanwhile.")]
+    Elsewhere,
     #[error(transparent)]
     Vault(VaultError),
 }
 
-impl From<VaultError> for Undone {
+impl From<VaultError> for Why {
     fn from(error: VaultError) -> Self {
         match error {
             VaultError::Refused(refused) => Self::Refused(refused),
@@ -48,10 +52,28 @@ impl From<VaultError> for Undone {
     }
 }
 
-impl From<Refused> for Undone {
+impl From<Why> for Undone {
+    fn from(why: Why) -> Self {
+        Self {
+            why,
+            followed: Followed::default(),
+        }
+    }
+}
+
+impl From<Refused> for Why {
     fn from(refused: Refused) -> Self {
         Self::Refused(refused)
     }
+}
+
+/// An action that was not done, and what the document took over from others
+/// all the same.
+#[derive(Debug, thiserror::Error)]
+#[error("{why}")]
+pub struct Undone {
+    pub why: Why,
+    pub followed: Followed,
 }
 
 /// What an action did.
@@ -64,12 +86,13 @@ pub struct Done<T = ()> {
     pub step: bool,
 }
 
-/// What a document took over from others.
+/// What a document took over from others, for the editor to show before
+/// anything else happens in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Followed {
     pub edits: Vec<Edit>,
-    /// It was read anew, or somebody in its Undo was forgotten: that starts
-    /// here.
+    /// It was read anew, or somebody in it or in its Undo was forgotten: that
+    /// starts here.
     pub afresh: bool,
 }
 
@@ -123,6 +146,10 @@ pub struct OpenDocument {
     asked: Asked,
     past: undo::Past,
     scans: scan::Scans,
+    /// What the editor shows, where that is older than the document.
+    shows: Option<State>,
+    /// The editor's Undo starts anew, and it doesn't know yet.
+    afresh: bool,
 }
 
 /// What a document asked about at one look.
@@ -163,6 +190,7 @@ impl Save {
             &self.home,
             self.change,
             &self.document,
+            None,
             |_, _| Ok(()),
         )
         .map(Some)
@@ -183,16 +211,18 @@ fn write<T>(
     home: &Home,
     change: u64,
     document: &rules::Document,
+    known: Option<&Known>,
     action: impl FnOnce(&mut rules::Project<'_>, &mut rules::Document) -> Result<T, Refused>,
 ) -> Result<Acted<T>, Unwritten> {
     let mut written = home.written();
-    if written.change > change {
+    if written.change >= change {
         return Err(Unwritten::Older);
     }
     let unsaved = Unsaved {
         project: home.project.as_deref(),
         revision: written.revision,
         document,
+        known,
     };
     let acted = (vault.act(&home.id, Some(unsaved), action)).map_err(Unwritten::Vault)?;
     *written = Written {
@@ -232,6 +262,8 @@ impl OpenDocument {
             asked: Asked::default(),
             past: undo::Past::default(),
             scans,
+            shows: None,
+            afresh: false,
         }
     }
 
@@ -350,6 +382,61 @@ impl OpenDocument {
 
     // ---- actions and saves -------------------------------------------------
 
+    /// What the editor has to show, once.
+    fn followed(&mut self) -> Followed {
+        let edits = self.shows.take().map(|shown| self.edits_since(&shown));
+        Followed {
+            edits: edits.unwrap_or_default(),
+            afresh: std::mem::take(&mut self.afresh),
+        }
+    }
+
+    /// The document changes from here on, and the editor shows it as it is.
+    fn outpaces(&mut self) {
+        if self.shows.is_none() {
+            self.shows = Some(self.document.state.clone());
+        }
+    }
+
+    fn or_undone(&mut self, did: Result<(), Why>) -> Result<Followed, Undone> {
+        let followed = self.followed();
+        match did {
+            Ok(()) => Ok(followed),
+            Err(why) => Err(Undone { why, followed }),
+        }
+    }
+
+    fn told<T>(&mut self, did: Result<(T, bool), Why>) -> Result<Done<T>, Undone> {
+        let followed = self.followed();
+        match did {
+            Ok((answer, step)) => Ok(Done {
+                answer,
+                edits: followed.edits,
+                step,
+            }),
+            Err(why) => Err(Undone { why, followed }),
+        }
+    }
+
+    /// Before the user's action: the document is stored and takes over what
+    /// others did. Refused where that changed what they act on.
+    fn current(&mut self, vault: &Vault) -> Result<(), Why> {
+        let (look, asked) = (self.look(), self.is_asked().then(|| self.asked.clone()));
+        self.store(vault)?;
+        self.catch_up(vault)?;
+        let same = |document: &mut Self| {
+            document.look == look.look
+                || document.document.state == look.document.state && {
+                    let asked = asked.unwrap_or_else(|| look.ask());
+                    document.asks() == asked.proposals
+                }
+        };
+        match !self.afresh && same(self) {
+            true => Ok(()),
+            false => Err(Why::Elsewhere),
+        }
+    }
+
     /// One thing the user does: `action` on the document as it is, stored
     /// with its names in one commit. The places before it stay for Undo; the
     /// editor says with [`Self::landed`] which state it is now.
@@ -358,49 +445,73 @@ impl OpenDocument {
         vault: Option<&Vault>,
         action: impl FnOnce(&mut rules::Project<'_>, &mut rules::Document) -> Result<T, Refused>,
     ) -> Result<Done<T>, Undone> {
-        let before = self.document.state.clone();
-        let answer = match (&self.home, vault) {
-            (Some(home), Some(vault)) => {
-                let change = self.change + 1;
-                let acted = write(vault, home, change, &self.document, action).map_err(
-                    |error| match error {
-                        Unwritten::Vault(error) => error.into(),
-                        Unwritten::Older => Undone::Vault(VaultError::Changed),
-                    },
-                )?;
-                self.document = acted.record.open();
-                self.known = acted.known;
-                self.known.project().refresh(&mut self.document);
-                acted.answer
-            }
-            _ => {
-                let (mut known, mut document) = (self.known.clone(), self.document.clone());
-                let answer = action(&mut known.project(), &mut document)?;
-                if known.names() != self.known.names() {
-                    return Err(Undone::NotStored);
-                }
-                self.document = document;
-                answer
-            }
+        let did = match vault.filter(|_| self.home.is_some()) {
+            Some(vault) => self.act_stored(vault, action),
+            None => self.act_unstored(action),
         };
+        self.told(did)
+    }
+
+    fn act_stored<T>(
+        &mut self,
+        vault: &Vault,
+        action: impl FnOnce(&mut rules::Project<'_>, &mut rules::Document) -> Result<T, Refused>,
+    ) -> Result<(T, bool), Why> {
+        let mut action = Some(action);
+        loop {
+            self.current(vault)?;
+            let home = self.home.as_ref().ok_or(Why::NotStored)?;
+            let once = |p: &mut rules::Project<'_>, d: &mut rules::Document| match action.take() {
+                Some(action) => action(p, d),
+                None => Err(Refused::Missing),
+            };
+            let known = Some(&self.known);
+            match write(vault, home, self.change + 1, &self.document, known, once) {
+                Ok(acted) => {
+                    let mut document = acted.record.open();
+                    acted.known.clone().project().refresh(&mut document);
+                    self.known = acted.known;
+                    return Ok((acted.answer, self.did(document)));
+                }
+                // Others were faster: once more on what they left, if the user
+                // sees no change.
+                Err(Unwritten::Vault(VaultError::Changed) | Unwritten::Older)
+                    if action.is_some() => {}
+                Err(Unwritten::Older) => return Err(VaultError::Changed.into()),
+                Err(Unwritten::Vault(error)) => return Err(error.into()),
+            }
+        }
+    }
+
+    fn act_unstored<T>(
+        &mut self,
+        action: impl FnOnce(&mut rules::Project<'_>, &mut rules::Document) -> Result<T, Refused>,
+    ) -> Result<(T, bool), Why> {
+        let (mut known, mut document) = (self.known.clone(), self.document.clone());
+        let answer = action(&mut known.project(), &mut document)?;
+        if known.names() != self.known.names() {
+            return Err(Why::NotStored);
+        }
+        Ok((answer, self.did(document)))
+    }
+
+    /// An action made it `document`. Whether that is a step of Undo: where
+    /// only names changed, such as a label, there is nothing to undo.
+    fn did(&mut self, document: rules::Document) -> bool {
+        self.outpaces();
+        let before = std::mem::replace(&mut self.document, document).state;
         self.changed();
-        // Where only names changed, such as a label, there is nothing to undo.
         let mut same = rules::Document {
             state: before.clone(),
             ..self.document.clone()
         };
         self.known.project().refresh(&mut same);
         let step = same.state != self.document.state;
-        let edits = self.edits_since(&before);
-        self.move_asked(&edits);
+        self.move_asked(&self.edits_since(&before));
         if step {
             self.past.leave(before, self.scans.count());
         }
-        Ok(Done {
-            answer,
-            edits,
-            step,
-        })
+        step
     }
 
     /// Something that changes only names: a label, a category, Add name,
@@ -410,17 +521,20 @@ impl OpenDocument {
         vault: &Vault,
         action: impl FnOnce(&mut rules::Project<'_>) -> Result<T, Refused>,
     ) -> Result<Done<T>, Undone> {
-        let before = self.document.state.clone();
-        // Whom it names may stand in it unsaved.
-        self.store(vault)?;
-        let home = self.home.as_ref().ok_or(Undone::NotStored)?;
+        let did = self.names_act(vault, action).map(|answer| (answer, false));
+        self.told(did)
+    }
+
+    fn names_act<T>(
+        &mut self,
+        vault: &Vault,
+        action: impl FnOnce(&mut rules::Project<'_>) -> Result<T, Refused>,
+    ) -> Result<T, Why> {
+        self.current(vault)?;
+        let home = self.home.as_ref().ok_or(Why::NotStored)?;
         let (answer, known) = vault.act_on_names(&owner(home), action)?;
         self.learn(known);
-        Ok(Done {
-            answer,
-            edits: self.edits_since(&before),
-            step: false,
-        })
+        Ok(answer)
     }
 
     fn edits_since(&self, before: &State) -> Vec<Edit> {
@@ -442,84 +556,99 @@ impl OpenDocument {
         })
     }
 
-    /// Takes what a [`Save`] learned; the edits that bring its aliases up to
-    /// date.
-    pub fn saved(&mut self, acted: Acted<()>) -> Vec<Edit> {
-        let before = self.document.state.clone();
+    /// Takes what a [`Save`] learned. One that failed as
+    /// [`VaultError::Changed`] needs [`Self::follow`] first.
+    pub fn saved(&mut self, acted: Acted<()>) -> Followed {
         self.learn(acted.known);
-        self.edits_since(&before)
+        self.followed()
     }
 
     /// Stores what is not stored yet.
-    pub fn save(&mut self, vault: &Vault) -> Result<Vec<Edit>, Undone> {
-        let before = self.document.state.clone();
-        self.store(vault)?;
-        Ok(self.edits_since(&before))
+    pub fn save(&mut self, vault: &Vault) -> Result<Followed, Undone> {
+        let did = self.store(vault);
+        self.or_undone(did)
     }
 
-    fn store(&mut self, vault: &Vault) -> Result<(), Undone> {
+    fn store(&mut self, vault: &Vault) -> Result<(), Why> {
         if self.home.is_none() {
-            return Err(Undone::NotStored);
+            return Err(Why::NotStored);
         }
-        if let Some(acted) = self.to_save().map(|save| save.write(vault)).transpose()? {
-            self.learn(acted.map_or_else(|| self.known.clone(), |acted| acted.known));
+        let mut again = true;
+        while let Some(save) = self.to_save() {
+            match save.write(vault) {
+                Ok(acted) => {
+                    if let Some(acted) = acted {
+                        self.learn(acted.known);
+                    }
+                    break;
+                }
+                // Somebody in it may only have been forgotten elsewhere.
+                Err(VaultError::Changed) if again => {
+                    self.catch_up(vault)?;
+                    again = false;
+                }
+                Err(error) => return Err(error.into()),
+            }
         }
         Ok(())
     }
 
     fn learn(&mut self, known: Known) {
-        if known != self.known {
+        if known != self.known && known.follows(&self.known) {
             self.known = known;
             self.look += 1;
             let before = self.document.state.clone();
             if self.known.project().refresh(&mut self.document) {
                 self.move_asked(&self.edits_since(&before));
+                self.shows.get_or_insert(before);
             }
         }
     }
 
     /// What other windows, documents and lists did since: its names as they
     /// are now, or, where it was moved or written itself, all of it as it is
-    /// stored.
-    pub fn follow(&mut self, vault: &Vault) -> Result<Followed, VaultError> {
-        let before = self.document.state.clone();
-        let afresh = self.catch_up(vault)?;
-        Ok(Followed {
-            edits: self.edits_since(&before),
-            afresh,
-        })
+    /// stored. An error where that would lose what the user did here.
+    pub fn follow(&mut self, vault: &Vault) -> Result<Followed, Undone> {
+        let did = self.catch_up(vault).map_err(Why::from);
+        self.or_undone(did)
     }
 
-    /// Whether its Undo starts anew.
-    fn catch_up(&mut self, vault: &Vault) -> Result<bool, VaultError> {
-        let Some(home) = &self.home else {
-            return Ok(false);
+    fn catch_up(&mut self, vault: &Vault) -> Result<(), VaultError> {
+        let Some(home) = self.home.clone() else {
+            return Ok(());
         };
+        // No save in the background writes it between the two.
+        let written = home.written();
         let (record, known) = vault.open_document(&home.id)?;
         let moved = record.project != home.project;
-        if !moved && record.content_revision == home.written().revision {
+        if !moved && record.content_revision == written.revision {
+            let gone = self.past.forget(known.names());
+            self.afresh |= self.forget_gone(&record.open().state, known.names()) || gone;
             self.learn(known);
-            // Its Undo may have had somebody who was forgotten.
-            return Ok(self.past.forget(self.known.names()));
+            return Ok(());
         }
-        if self.is_unsaved() {
+        if written.change < self.change {
             return Err(match moved {
                 true => VaultError::Moved,
                 false => VaultError::Changed,
             });
         }
+        self.outpaces();
         // What it asked before is no answer now.
-        let (change, look) = (self.change, self.look + 1);
+        let (change, look, shows) = (self.change, self.look + 1, self.shows.take());
         *self = Self::opened(&record, known);
-        (self.change, self.look) = (change, look);
+        (self.change, self.look, self.shows) = (change, look, shows);
         self.home = Some(Home::of(&record, change));
-        Ok(true)
+        self.afresh = true;
+        Ok(())
     }
 
     /// Moves it, as it is, into Project `to`, or to Unfiled. What the user did
-    /// before stays to be undone. The edits bring its aliases up to date.
-    pub fn file(&mut self, vault: &Vault, to: Option<&str>) -> Result<(Filed, Vec<Edit>), Undone> {
-        self.filing(|id, unsaved| vault.file_document(id, Some(unsaved), to))
+    /// before stays to be undone.
+    pub fn file(&mut self, vault: &Vault, to: Option<&str>) -> Result<Done<Filed>, Undone> {
+        self.filing(vault, |id, unsaved| {
+            vault.file_document(id, Some(unsaved), to)
+        })
     }
 
     /// [`Self::file`] into a new Project, set up by `setup`.
@@ -528,16 +657,26 @@ impl OpenDocument {
         vault: &Vault,
         new: NewProject,
         setup: impl FnOnce(&mut Project),
-    ) -> Result<(Filed, Vec<Edit>), Undone> {
-        self.filing(|id, unsaved| vault.file_in_new_project(id, Some(unsaved), new, setup))
+    ) -> Result<Done<Filed>, Undone> {
+        self.filing(vault, |id, unsaved| {
+            vault.file_in_new_project(id, Some(unsaved), new, setup)
+        })
     }
 
     fn filing(
         &mut self,
+        vault: &Vault,
         file: impl FnOnce(&str, Unsaved<'_>) -> Result<Filed, VaultError>,
-    ) -> Result<(Filed, Vec<Edit>), Undone> {
-        let before = self.document.state.clone();
-        let home = self.home.as_ref().ok_or(Undone::NotStored)?;
+    ) -> Result<Done<Filed>, Undone> {
+        let did = (self.current(vault)).and_then(|()| self.filed(file));
+        self.told(did.map(|filed| (filed, false)))
+    }
+
+    fn filed(
+        &mut self,
+        file: impl FnOnce(&str, Unsaved<'_>) -> Result<Filed, VaultError>,
+    ) -> Result<Filed, Why> {
+        let home = self.home.clone().ok_or(Why::NotStored)?;
         let document = rules::Document {
             undo: self.past.states().cloned().collect(),
             ..self.document.clone()
@@ -547,11 +686,13 @@ impl OpenDocument {
             project: home.project.as_deref(),
             revision: written.revision,
             document: &document,
+            known: None,
         };
         let filed = file(&home.id, unsaved)?;
         // A save that waits is older than this.
         written.change = self.change + 1;
         drop(written);
+        self.outpaces();
         self.document = rules::Document {
             undo: Vec::new(),
             ..filed.open.clone()
@@ -562,39 +703,58 @@ impl OpenDocument {
         self.home = Some(Home::of(&filed.document, self.change));
         // In a Project a Keep asks again.
         self.asked.proposals.clear();
-        let edits = self.edits_since(&before);
-        Ok((filed, edits))
+        Ok(filed)
     }
 
     // ---- leaving -----------------------------------------------------------
 
-    /// Its text, or `part` of it, as it leaves by `way`, recorded before this
-    /// answers. The edits bring its aliases up to date.
+    /// Its text, or `part` of it with each alias it cuts whole, as it leaves
+    /// by `way`, recorded before this answers. The user's own copies are what
+    /// the window shows, and are never refused: where one can't be recorded,
+    /// an answer to it reads nobody.
     pub fn let_out(
         &mut self,
         vault: &Vault,
         way: &Way,
         part: Option<Range<usize>>,
-    ) -> Result<(String, Vec<Edit>), Undone> {
-        let before = self.document.state.clone();
-        let real = part.map(|part| before.real(part.start.into())..before.real(part.end.into()));
-        self.store(vault)?;
+    ) -> Result<Done<String>, Undone> {
+        let did = match way {
+            Way::ByHand => self.copied(vault, part),
+            _ => self.leaving(vault, way, part.as_ref()),
+        };
+        self.told(did.map(|text| (text, false)))
+    }
+
+    fn copied(&mut self, vault: &Vault, part: Option<Range<usize>>) -> Result<String, Why> {
+        let mut document = self.document.clone();
+        let project = self.known.project();
+        let (text, copy) = project.let_out(&mut document, Way::ByHand, part)?;
+        if let Some(id) = self.id() {
+            let _ = vault.copied_by_hand(id, copy);
+        }
+        Ok(text)
+    }
+
+    fn leaving(
+        &mut self,
+        vault: &Vault,
+        way: &Way,
+        part: Option<&Range<usize>>,
+    ) -> Result<String, Why> {
         loop {
-            self.catch_up(vault)?;
-            let home = self.home.as_ref().ok_or(Undone::NotStored)?;
-            let state = &self.document.state;
-            let part = (real.as_ref()).map(|real| state.shown(&state.of_real(real)));
-            // Another window may rename somebody in between.
+            self.current(vault)?;
+            let home = self.home.as_ref().ok_or(Why::NotStored)?;
+            // Another window may write in between.
             let same = Cell::new(false);
             let left = vault.let_out(&home.id, way.clone(), |text| {
-                same.set(text == state.text);
+                same.set(text == self.text());
                 match same.get() {
-                    true => part.clone(),
+                    true => part.cloned(),
                     false => Some(0..0),
                 }
             })?;
             if same.get() {
-                return Ok((left, self.edits_since(&before)));
+                return Ok(left);
             }
         }
     }

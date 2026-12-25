@@ -23,9 +23,17 @@ pub(super) struct Scans {
     count: u64,
     /// A scan looked through all of it once.
     whole: bool,
-    /// By the hash of its real words: which scan found what in it, as ranges
-    /// of those words.
-    seen: HashMap<u64, Vec<(u64, Range<usize>, Category)>>,
+    /// By the hash of its real words.
+    seen: HashMap<u64, Seen>,
+}
+
+/// What scans say of a paragraph.
+#[derive(Default)]
+struct Seen {
+    /// One, or the user, looked for every kind of name in it.
+    through: bool,
+    /// Which scan found what, as ranges of its real words.
+    found: Vec<(u64, Range<usize>, Category)>,
 }
 
 impl Scans {
@@ -33,15 +41,29 @@ impl Scans {
     pub fn of(document: &Document) -> Self {
         let mut scans = Self::default();
         if !document.state.needs_scan {
-            scans.whole = true;
-            let mut said = said(document).into_iter().peekable();
-            for one in paragraphs(document) {
-                let found = within(&one.real, &mut said).into_iter();
-                let found = found.map(|(words, category)| (0, words, category));
-                scans.seen.entry(one.hash).or_default().extend(found);
-            }
+            scans.through(document);
         }
         scans
+    }
+
+    /// All of `document` is looked through, and what it asks about or keeps
+    /// was found in it.
+    fn through(&mut self, document: &Document) {
+        self.whole = true;
+        let mut said = said(document).into_iter().peekable();
+        for one in paragraphs(document) {
+            let found = within(&one.real, &mut said);
+            self.saw(one.hash, found, true);
+        }
+    }
+
+    fn saw(&mut self, hash: u64, found: Vec<Found>, through: bool) {
+        let seen = self.seen.entry(hash).or_default();
+        seen.through |= through;
+        for (words, category) in found {
+            (seen.found).retain(|(_, at, of)| (at, of) != (&words, &category));
+            seen.found.push((self.count, words, category));
+        }
     }
 
     pub fn count(&self) -> u64 {
@@ -165,7 +187,7 @@ pub struct Scanned {
     document: Document,
     looked: Looked,
     whole: bool,
-    /// By paragraph, as [`Scans::seen`].
+    /// By paragraph.
     seen: Vec<(u64, Vec<Found>)>,
 }
 
@@ -192,26 +214,26 @@ impl Look {
         let mut finds = project.finds(&document, scan.placed(detections))?;
         finds.retain(|find| !skip.contains(&find.category));
         let mut seen = Vec::new();
-        if looked == Looked::Through {
-            // In order, and none is in a place.
-            let mut to_real = to_real(&document.state);
-            let real = finds.iter().map(|find| {
-                let range = &find.range;
-                let real = to_real(range.start.offset)..to_real(range.end.offset);
-                (real, find.category)
-            });
-            let mut found = real.collect::<Vec<_>>().into_iter().peekable();
-            let mut pieces = scan.pieces.iter().map(|(_, range)| range).peekable();
-            for one in paragraphs(&document) {
-                while pieces
-                    .next_if(|piece| piece.end <= one.range.start)
-                    .is_some()
-                {}
-                if (pieces.peek()).is_none_or(|piece| one.range.end <= piece.start) {
-                    continue;
-                }
-                seen.push((one.hash, within(&one.real, &mut found)));
+        // In order, and none is in a place.
+        let mut to_real = to_real(&document.state);
+        let real = finds.iter().map(|find| {
+            let range = &find.range;
+            let real = to_real(range.start.offset)..to_real(range.end.offset);
+            (real, find.category)
+        });
+        let real: Vec<Found> = real.collect();
+        drop(to_real);
+        let mut found = real.into_iter().peekable();
+        let mut pieces = scan.pieces.iter().map(|(_, range)| range).peekable();
+        for one in paragraphs(&document) {
+            while pieces
+                .next_if(|piece| piece.end <= one.range.start)
+                .is_some()
+            {}
+            if (pieces.peek()).is_none_or(|piece| one.range.end <= piece.start) {
+                continue;
             }
+            seen.push((one.hash, within(&one.real, &mut found)));
         }
         match looked {
             Looked::Through => project.scanned(&mut document, &finds),
@@ -233,6 +255,11 @@ impl OpenDocument {
         let state = &self.document.state;
         self.scans.whole
             || !(state.places.is_empty() && state.left.is_empty() && state.finds.is_empty())
+    }
+
+    /// All of it was looked through for names once, by a scan or the user.
+    pub fn is_looked_through(&self) -> bool {
+        self.scans.whole
     }
 
     /// Not all of it was looked through for names.
@@ -311,7 +338,8 @@ impl OpenDocument {
         for one in paragraphs(&self.document) {
             let before = |at: usize| taken.partition_point(|taken| taken.start < at);
             let here = &taken[before(one.real.start)..before(one.real.end)];
-            for (_, words, category) in self.scans.seen.get(&one.hash).into_iter().flatten() {
+            let seen = self.scans.seen.get(&one.hash);
+            for (_, words, category) in seen.iter().flat_map(|seen| &seen.found) {
                 let real = one.real.start + words.start..one.real.start + words.end;
                 if !(here.iter()).any(|at| at.start < real.end && real.start < at.end) {
                     finds.push(Find::new(state.of_real(&real), *category));
@@ -323,7 +351,7 @@ impl OpenDocument {
 
     fn owed(&self) -> impl Iterator<Item = Paragraph> {
         let paragraphs = paragraphs(&self.document).into_iter();
-        paragraphs.filter(|one| !self.scans.seen.contains_key(&one.hash))
+        paragraphs.filter(|one| !(self.scans.seen.get(&one.hash)).is_some_and(|seen| seen.through))
     }
 
     /// Whether what `range` touches changed since it was scanned.
@@ -343,13 +371,10 @@ impl OpenDocument {
             return false;
         }
         self.scans.count += 1;
-        if scanned.looked == Looked::Through {
-            self.scans.whole |= scanned.whole;
-        }
+        let through = scanned.looked == Looked::Through;
+        self.scans.whole |= scanned.whole && through;
         for (hash, found) in scanned.seen {
-            let found = found.into_iter();
-            let found = found.map(|(words, category)| (self.scans.count, words, category));
-            self.scans.seen.entry(hash).or_default().extend(found);
+            self.scans.saw(hash, found, through);
         }
         self.document = scanned.document;
         self.changed();
@@ -359,10 +384,7 @@ impl OpenDocument {
     /// "I checked the names myself": the user looked through all of it.
     pub fn user_checked(&mut self) {
         (self.known.project()).scanned(&mut self.document, &[]);
-        self.scans.whole = true;
-        for one in paragraphs(&self.document) {
-            self.scans.seen.entry(one.hash).or_default();
-        }
+        self.scans.through(&self.document);
         self.changed();
     }
 
@@ -376,7 +398,8 @@ impl OpenDocument {
                 owed = true;
                 continue;
             };
-            for (_, words, category) in seen.iter().filter(|(scan, ..)| *scan > scans) {
+            owed |= !seen.through;
+            for (_, words, category) in seen.found.iter().filter(|(scan, ..)| *scan > scans) {
                 let real = one.real.start + words.start..one.real.start + words.end;
                 finds.push(Find::new(self.document.state.of_real(&real), *category));
             }

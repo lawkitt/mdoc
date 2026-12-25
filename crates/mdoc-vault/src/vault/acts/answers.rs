@@ -77,16 +77,17 @@ impl Vault {
     }
 
     /// Changes the text or the names of reply `id` by `action`, and its title.
+    /// Nothing is written where `action` refuses the stored one.
     pub fn act_on_reply(
         &self,
         id: &str,
         title: Option<String>,
-        action: impl FnOnce(&rules::Project<'_>, &mut rules::Reply),
+        action: impl FnOnce(&rules::Project<'_>, &mut rules::Reply) -> Result<(), VaultError>,
     ) -> Result<(Reply, Known), VaultError> {
         let lock = self.write_lock()?;
         let (mut reply, mut known) = self.open_reply_locked(id)?;
         let mut answer = reply.open();
-        action(&known.project(), &mut answer);
+        action(&known.project(), &mut answer)?;
         if answer.state != reply.open().state {
             known.has_copies()?;
         }
