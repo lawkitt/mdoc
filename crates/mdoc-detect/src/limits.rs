@@ -61,6 +61,8 @@ const PAUSE_POLL: Duration = Duration::from_millis(500);
 
 /// One scan's clock against its [`ScanLimit`].
 pub(crate) struct Clock {
+    /// `Instant::now`, or a test's time set by hand.
+    now: fn() -> Instant,
     started: Instant,
     limit: ScanLimit,
     /// When the scan last finished a step or came out of a pause.
@@ -71,11 +73,13 @@ pub(crate) struct Clock {
 
 impl Clock {
     pub(crate) fn new(limit: ScanLimit) -> Self {
-        Self::starting_at(Instant::now(), limit)
+        Self::telling(Instant::now, limit)
     }
 
-    fn starting_at(started: Instant, limit: ScanLimit) -> Self {
+    fn telling(now: fn() -> Instant, limit: ScanLimit) -> Self {
+        let started = now();
         Self {
+            now,
             started,
             limit,
             last: Cell::new(started),
@@ -88,20 +92,19 @@ impl Clock {
         if cancel.load(Ordering::Relaxed) {
             return Err(DetectError::Cancelled);
         }
+        let now = (self.now)();
         match self.limit {
-            ScanLimit::Total(limit) if self.started.elapsed() > limit + self.paused.get() => {
+            ScanLimit::Total(limit) if now - self.started > limit + self.paused.get() => {
                 Err(DetectError::TooSlow)
             }
-            ScanLimit::Stall(limit) if self.last.get().elapsed() > limit => {
-                Err(DetectError::Stalled)
-            }
+            ScanLimit::Stall(limit) if now - self.last.get() > limit => Err(DetectError::Stalled),
             _ => Ok(()),
         }
     }
 
     /// The scan finished a step: the stall guard starts over.
     pub(crate) fn advanced(&self) {
-        self.last.set(Instant::now());
+        self.last.set((self.now)());
     }
 
     /// A step returned: checked against the limit first, so a step that ran
@@ -128,7 +131,7 @@ impl Clock {
         observer: &dyn ScanObserver,
         poll: Duration,
     ) -> Result<(), DetectError> {
-        let start = Instant::now();
+        let start = (self.now)();
         let mut waited = false;
         while observer.paused() {
             waited = true;
@@ -138,7 +141,7 @@ impl Clock {
             std::thread::sleep(poll);
         }
         if waited {
-            self.paused.set(self.paused.get() + start.elapsed());
+            self.paused.set(self.paused.get() + ((self.now)() - start));
             self.advanced();
         }
         self.check(cancel)
@@ -149,61 +152,67 @@ impl Clock {
 mod tests {
     use super::*;
 
-    fn ago(seconds: u64) -> Instant {
-        Instant::now() - Duration::from_secs(seconds)
+    thread_local! {
+        static NOW: Cell<Instant> = Cell::new(Instant::now());
+    }
+
+    /// Moves the time every clock of [`by_hand`] tells.
+    fn pass(seconds: u64) {
+        NOW.set(NOW.get() + Duration::from_secs(seconds));
+    }
+
+    fn by_hand(limit: ScanLimit) -> Clock {
+        Clock::telling(|| NOW.get(), limit)
     }
 
     #[test]
     fn desktop_stops_two_minutes_after_the_start_whatever_the_progress() {
-        let clock = Clock::starting_at(ago(121), ScanLimit::DESKTOP);
-        clock.advanced();
-        assert!(matches!(
-            clock.check(&AtomicBool::new(false)),
-            Err(DetectError::TooSlow)
-        ));
-        assert!(
-            Clock::starting_at(ago(119), ScanLimit::DESKTOP)
-                .check(&AtomicBool::new(false))
-                .is_ok()
-        );
+        let cancel = AtomicBool::new(false);
+        let clock = by_hand(ScanLimit::DESKTOP);
+        pass(119);
+        assert!(clock.step_done(&cancel).is_ok());
+        pass(2);
+        assert!(matches!(clock.check(&cancel), Err(DetectError::TooSlow)));
     }
 
     #[test]
     fn a_phone_runs_past_two_minutes_while_it_progresses_and_stops_after_a_minute_without() {
-        let clock = Clock::starting_at(ago(600), ScanLimit::PHONE);
-        clock.last.set(ago(59));
-        assert!(clock.check(&AtomicBool::new(false)).is_ok());
-        clock.last.set(ago(61));
-        let stalled = clock.check(&AtomicBool::new(false)).unwrap_err();
-        assert!(matches!(stalled, DetectError::Stalled));
-        clock.advanced();
-        assert!(clock.check(&AtomicBool::new(false)).is_ok());
+        let cancel = AtomicBool::new(false);
+        let clock = by_hand(ScanLimit::PHONE);
+        for _ in 0..3 {
+            pass(59);
+            assert!(clock.step_done(&cancel).is_ok());
+        }
+        pass(61);
+        assert!(matches!(clock.check(&cancel), Err(DetectError::Stalled)));
     }
 
-    /// Pauses for `polls` questions, then lets the scan go on.
+    /// Too hot for three minutes, asked once a minute.
     struct Hot(Cell<usize>);
     impl ScanObserver for Hot {
         fn paused(&self) -> bool {
             let left = self.0.get();
-            self.0.set(left.saturating_sub(1));
+            if left > 0 {
+                self.0.set(left - 1);
+                pass(60);
+            }
             left > 0
         }
     }
 
     #[test]
     fn a_pause_longer_than_the_limit_stops_neither_limit() {
-        let poll = Duration::from_millis(20);
-        for limit in [
-            ScanLimit::Total(Duration::from_millis(50)),
-            ScanLimit::Stall(Duration::from_millis(50)),
-        ] {
-            let clock = Clock::new(limit);
-            let hot = Hot(Cell::new(6));
+        let cancel = AtomicBool::new(false);
+        for limit in [ScanLimit::DESKTOP, ScanLimit::PHONE] {
+            let clock = by_hand(limit);
+            pass(50);
+            let hot = Hot(Cell::new(3));
             clock
-                .wait_out_pause_every(&AtomicBool::new(false), &hot, poll)
+                .wait_out_pause_every(&cancel, &hot, Duration::ZERO)
                 .unwrap();
-            assert!(clock.started.elapsed() >= poll * 6, "it waited");
-            assert_eq!(hot.0.get(), 0, "until the observer let it go");
+            assert_eq!(hot.0.get(), 0, "it waited until the observer let it go");
+            pass(50);
+            assert!(clock.check(&cancel).is_ok(), "{limit:?}");
         }
     }
 
