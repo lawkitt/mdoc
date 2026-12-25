@@ -64,7 +64,6 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             range.start = range.end - value.trim_start_matches([' ', '\t']).len();
         }
     }
-    detected.retain(|d| !d.range.is_empty());
     // What a rule found whole wins, then what the model is surest of.
     detected.sort_by(|a, b| {
         (b.recognizer.rule().cmp(&a.recognizer.rule()))
@@ -75,6 +74,10 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     let protected = syntax::protected_syntax(source);
     let markup = view::inline_markup(source);
     let structure = Structure::new(source);
+    for one in &mut detected {
+        one.range = structure.inside_emphasis(one.range.clone());
+    }
+    detected.retain(|d| !d.range.is_empty());
     let mut accepted = BTreeMap::new();
     let mut finds = Vec::new();
     // Part of a longer word, or digits of another number, is no find; but
@@ -103,11 +106,6 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             || (d.state.places.iter()).any(|place| overlap(&place.range, &one.range))
         {
             continue;
-        }
-        // The `_` that opens emphasis around an address isn't its own.
-        if one.category == Category::Email && text.starts_with('_') {
-            let outer = structure.emphasis_at(one.range.start, one.range.end);
-            one.range.start += outer.min(text.len());
         }
         if !detected_span(&structure, &markup, &one)
             || syntax::crosses_syntax(&protected, &markup, source, &one.range)

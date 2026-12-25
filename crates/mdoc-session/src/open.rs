@@ -7,6 +7,7 @@ mod decide;
 mod edits;
 mod reply;
 mod scan;
+mod settled;
 mod undo;
 mod view;
 
@@ -137,7 +138,7 @@ pub struct OpenDocument {
     /// None until the Vault has it.
     home: Option<Home>,
     /// Its `undo` and `redo` stay empty: [`undo::Past`] has them.
-    document: rules::Document,
+    document: settled::Settled,
     known: Known,
     /// Raised by each change of the document.
     change: u64,
@@ -145,7 +146,6 @@ pub struct OpenDocument {
     look: u64,
     asked: Asked,
     past: undo::Past,
-    scans: scan::Scans,
     /// What the editor shows, where that is older than the document.
     shows: Option<State>,
     /// The editor's Undo starts anew, and it doesn't know yet.
@@ -163,7 +163,7 @@ pub struct Asked {
 pub struct Look {
     look: u64,
     known: Known,
-    document: rules::Document,
+    document: settled::Settled,
 }
 
 impl Look {
@@ -252,16 +252,14 @@ impl OpenDocument {
     }
 
     fn of(home: Option<Home>, document: rules::Document, known: Known) -> Self {
-        let scans = scan::Scans::of(&document);
         Self {
             home,
-            document,
+            document: settled::Settled::of(document),
             known,
             change: 0,
             look: 1,
             asked: Asked::default(),
             past: undo::Past::default(),
-            scans,
             shows: None,
             afresh: false,
         }
@@ -270,9 +268,10 @@ impl OpenDocument {
     /// The Vault has it now, as `record`, which was made of this text: what
     /// was found and left as is in it stays.
     pub fn stored(&mut self, record: &Record, known: Known) {
-        self.document.id.clone_from(&record.id);
         self.home = Some(Home::of(record, 0));
         self.known = known;
+        let project = self.known.project();
+        (self.document).decide(&project, |_, d| d.id.clone_from(&record.id));
         self.look += 1;
         // Its record is of the text alone.
         self.change += 1;
@@ -487,7 +486,8 @@ impl OpenDocument {
         &mut self,
         action: impl FnOnce(&mut rules::Project<'_>, &mut rules::Document) -> Result<T, Refused>,
     ) -> Result<(T, bool), Why> {
-        let (mut known, mut document) = (self.known.clone(), self.document.clone());
+        let (mut known, mut document) =
+            (self.known.clone(), rules::Document::clone(&self.document));
         let answer = action(&mut known.project(), &mut document)?;
         if known.names() != self.known.names() {
             return Err(Why::NotStored);
@@ -499,11 +499,12 @@ impl OpenDocument {
     /// only names changed, such as a label, there is nothing to undo.
     fn did(&mut self, document: rules::Document) -> bool {
         self.outpaces();
-        let before = std::mem::replace(&mut self.document, document).state;
+        let before = self.document.state.clone();
+        (self.document).decide(&self.known.project(), |_, d| *d = document);
         self.changed();
         let mut same = rules::Document {
             state: before.clone(),
-            ..self.document.clone()
+            ..rules::Document::clone(&self.document)
         };
         self.known.project().refresh(&mut same);
         let step = same.state != self.document.state;
@@ -552,7 +553,7 @@ impl OpenDocument {
         self.is_unsaved().then(|| Save {
             home,
             change: self.change,
-            document: self.document.clone(),
+            document: rules::Document::clone(&self.document),
         })
     }
 
@@ -598,7 +599,8 @@ impl OpenDocument {
             self.known = known;
             self.look += 1;
             let before = self.document.state.clone();
-            if self.known.project().refresh(&mut self.document) {
+            let project = self.known.project();
+            if (self.document).decide(&project, |project, d| project.refresh(d)) {
                 self.move_asked(&self.edits_since(&before));
                 self.shows.get_or_insert(before);
             }
@@ -680,7 +682,7 @@ impl OpenDocument {
         let home = self.home.clone().ok_or(Why::NotStored)?;
         let document = rules::Document {
             undo: self.past.states().cloned().collect(),
-            ..self.document.clone()
+            ..rules::Document::clone(&self.document)
         };
         let mut written = home.written();
         let unsaved = Unsaved {
@@ -694,12 +696,14 @@ impl OpenDocument {
         written.change = self.change + 1;
         drop(written);
         self.outpaces();
-        self.document = rules::Document {
-            undo: Vec::new(),
-            ..filed.open.clone()
-        };
         self.known = filed.known.clone();
-        self.known.project().refresh(&mut self.document);
+        (self.document).decide(&self.known.project(), |project, d| {
+            *d = rules::Document {
+                undo: Vec::new(),
+                ..filed.open.clone()
+            };
+            project.refresh(d);
+        });
         self.changed();
         self.home = Some(Home::of(&filed.document, self.change));
         // In a Project a Keep asks again.
@@ -727,12 +731,11 @@ impl OpenDocument {
     }
 
     fn copied(&mut self, vault: &Vault, part: Option<Range<usize>>) -> Result<String, Why> {
-        let mut document = self.document.clone();
+        let mut document = rules::Document::clone(&self.document);
         let project = self.known.project();
         let (text, copy) = project.let_out(&mut document, Way::ByHand, part)?;
         if let Some(id) = self.id() {
-            let revision = self.home.as_ref().map(|home| home.written().revision);
-            let _ = vault.copied_by_hand(id, revision.unwrap_or_default(), copy);
+            let _ = vault.copied_by_hand(id, copy);
         }
         Ok(text)
     }

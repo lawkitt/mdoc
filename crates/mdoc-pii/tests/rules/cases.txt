@@ -694,3 +694,7 @@ A: doc *Maya*\nHart sat. / A: detect Maya*\nHart / A: asks
 C: doc [*Maya*](https://x.invalid/a) Hart sat. / C: detect Maya*](https://x.invalid/a) Hart / C: asks
 D: doc *Maya* <!-- so --> Hart sat. / D: detect Maya* <!-- so --> Hart / D: asks
 E: doc *Dear Maya* Hart agreed. / E: detect Maya* Hart / E: asks
+## the marks around all of a name are not its own
+A: doc I met **Maya Hart** there. / A: detect **Maya Hart** / A: asks Maya Hart
+B: doc ***Maya* Hart** agreed. / B: detect ***Maya* Hart** / B: asks *Maya* Hart
+C: doc Paid to **40702810500000012345**. / C: detect **40702810500000012345**=bank / C: asks 40702810500000012345

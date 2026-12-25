@@ -604,19 +604,16 @@ impl Vault {
     }
 
     /// Stores a `copy` that the user made by hand of Document `id` as a window
-    /// shows it, saved or not, over its `revision`.
-    pub fn copied_by_hand(
-        &self,
-        id: &str,
-        revision: u64,
-        mut copy: Copy,
-    ) -> Result<(), VaultError> {
+    /// shows it, saved or not.
+    pub fn copied_by_hand(&self, id: &str, mut copy: Copy) -> Result<(), VaultError> {
         let lock = self.write_lock()?;
         let stored: Document = self.load_record(id)?;
-        if stored.content_revision > revision {
-            // Its new places may have the ids of others by now.
-            for sent in &mut copy.aliases {
-                sent.stood.iter_mut().for_each(|(_, id)| *id = 0);
+        // Another window may give the id of a place that is not stored to
+        // somebody else.
+        let places = stored.open().state.places;
+        for (number, id) in copy.aliases.iter_mut().flat_map(|sent| &mut sent.stood) {
+            if !(places.iter()).any(|place| (place.id, place.number) == (*id, *number)) {
+                *id = 0;
             }
         }
         let (known, named) = self.known_by_hand(&stored)?;

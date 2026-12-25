@@ -1,143 +1,11 @@
-//! What of a document still needs a scan: all of it until one looked through
-//! it, then the paragraphs that changed since, each with its real words, so
-//! no decision counts as a change.
-use super::{Look, OpenDocument, view::to_real};
-use mdoc_pii::{
-    Category, Detection,
-    rules::{Document, Find, Left},
+//! Scans of an open document: the text to look at, and what one found.
+use super::{
+    Look, OpenDocument,
+    settled::{Settled, Sight},
 };
+use mdoc_pii::{Category, Detection};
 use mdoc_store::lists::Lists;
-use std::{
-    collections::{HashMap, HashSet},
-    hash::{DefaultHasher, Hash, Hasher},
-    iter::Peekable,
-    ops::Range,
-};
-
-/// Words that are a name, as a range of real words.
-type Found = (Range<usize>, Category);
-
-/// The paragraphs that scans looked through, in memory only.
-#[derive(Default)]
-pub(super) struct Scans {
-    /// A scan looked through all of it once.
-    whole: bool,
-    /// By the hash of its real words.
-    seen: HashMap<u64, Seen>,
-}
-
-/// What scans say of a paragraph.
-#[derive(Default)]
-struct Seen {
-    /// One, or the user, looked for every kind of name in it.
-    through: bool,
-    /// As ranges of its real words.
-    found: Vec<Found>,
-}
-
-impl Scans {
-    /// Of a document as it is opened.
-    pub fn of(document: &Document) -> Self {
-        let mut scans = Self::default();
-        if !document.state.needs_scan {
-            scans.through(document);
-        }
-        scans
-    }
-
-    /// All of `document` is looked through, and what it asks about or keeps
-    /// was found in it.
-    fn through(&mut self, document: &Document) {
-        self.whole = true;
-        let mut said = said(document).into_iter().peekable();
-        for one in paragraphs(document) {
-            let found = within(&one.real, &mut said);
-            self.saw(one.hash, found, true);
-        }
-    }
-
-    fn saw(&mut self, hash: u64, found: Vec<Found>, through: bool) {
-        let seen = self.seen.entry(hash).or_default();
-        seen.through |= through;
-        for one in found {
-            if !seen.found.contains(&one) {
-                seen.found.push(one);
-            }
-        }
-    }
-}
-
-struct Paragraph {
-    /// In the text.
-    range: Range<usize>,
-    /// In the real words.
-    real: Range<usize>,
-    hash: u64,
-}
-
-/// The runs of lines that are not blank, each without its last line break: a
-/// list or a table is one, its syntax whole.
-fn paragraphs(document: &Document) -> Vec<Paragraph> {
-    let (state, words) = (&document.state, document.real_text());
-    let mut ranges: Vec<Range<usize>> = Vec::new();
-    let (mut at, mut open) = (0, false);
-    for line in state.text.split_inclusive('\n') {
-        let end = at + line.trim_end_matches(['\n', '\r']).len();
-        let blank = state.text[at..end].trim().is_empty();
-        match ranges.last_mut().filter(|_| open) {
-            Some(last) if !blank => last.end = end,
-            _ if !blank => ranges.push(at..end),
-            _ => {}
-        }
-        open = !blank;
-        at += line.len();
-    }
-    let mut to_real = to_real(state);
-    let paragraphs = ranges.into_iter().map(|range| {
-        let real = to_real(range.start)..to_real(range.end);
-        let mut hasher = DefaultHasher::new();
-        words[real.clone()].hash(&mut hasher);
-        Paragraph {
-            range,
-            real,
-            hash: hasher.finish(),
-        }
-    });
-    paragraphs.collect()
-}
-
-/// What `document` asks about or keeps, in order. A name that was replaced is
-/// known, and so found anywhere.
-fn said(document: &Document) -> Vec<Found> {
-    let state = &document.state;
-    let mut to_place = to_real(state);
-    let kept = state.left.iter().filter_map(|left| match left.how {
-        Left::Keep(category) => {
-            let start = to_place(left.range.start);
-            Some((start..start + left.range.len(), category))
-        }
-        Left::NotAName => None,
-    });
-    let mut said: Vec<Found> = kept.collect();
-    said.extend(state.finds.iter().map(|find| {
-        let real = state.real(find.range.start)..state.real(find.range.end);
-        (real, find.category)
-    }));
-    said.sort_by_key(|(real, _)| (real.start, real.end));
-    said
-}
-
-/// Those of `found`, in order, that are in a paragraph at `real`, by its own
-/// words.
-fn within(real: &Range<usize>, found: &mut Peekable<impl Iterator<Item = Found>>) -> Vec<Found> {
-    let mut inside = Vec::new();
-    while let Some((at, category)) = found.next_if(|(at, _)| at.start < real.end) {
-        if real.start <= at.start && at.end <= real.end {
-            inside.push((at.start - real.start..at.end - real.start, category));
-        }
-    }
-    inside
-}
+use std::{collections::HashSet, ops::Range};
 
 /// A text to scan: a document's, or its changed paragraphs with blank lines
 /// between.
@@ -180,11 +48,7 @@ pub enum Looked {
 /// A document with what a scan found in it.
 pub struct Scanned {
     look: u64,
-    document: Document,
-    looked: Looked,
-    whole: bool,
-    /// By paragraph.
-    seen: Vec<(u64, Vec<Found>)>,
+    document: Settled,
 }
 
 impl Look {
@@ -204,43 +68,21 @@ impl Look {
         }
         let mut detections = mdoc_detect::lists::apply(&scan.text, detections, lists);
         detections.retain(|one| !skip.contains(&one.category));
-        let mut document = self.document;
-        document.saw_roles(mdoc_detect::role_words(&scan.text), scan.whole);
         let project = self.known.project();
-        let mut finds = project.finds(&document, scan.placed(detections))?;
+        let roles = mdoc_detect::role_words(&scan.text);
+        (self.document).decide(&project, |_, d| d.saw_roles(roles, scan.whole));
+        let mut finds = project.finds(&self.document, scan.placed(detections))?;
         finds.retain(|find| !skip.contains(&find.category));
-        let mut seen = Vec::new();
-        // In order, and none is in a place.
-        let mut to_real = to_real(&document.state);
-        let real = finds.iter().map(|find| {
-            let range = &find.range;
-            let real = to_real(range.start.offset)..to_real(range.end.offset);
-            (real, find.category)
-        });
-        let real: Vec<Found> = real.collect();
-        drop(to_real);
-        let mut found = real.into_iter().peekable();
-        let mut pieces = scan.pieces.iter().map(|(_, range)| range).peekable();
-        for one in paragraphs(&document) {
-            while pieces
-                .next_if(|piece| piece.end <= one.range.start)
-                .is_some()
-            {}
-            if (pieces.peek()).is_none_or(|piece| one.range.end <= piece.start) {
-                continue;
-            }
-            seen.push((one.hash, within(&one.real, &mut found)));
-        }
-        match looked {
-            Looked::Through => project.scanned(&mut document, &finds),
-            Looked::ForPatterns => project.found(&mut document, &finds),
-        }
+        let pieces: Vec<_> = scan.pieces.iter().map(|(_, range)| range.clone()).collect();
+        let sight = Sight {
+            pieces: (!scan.whole).then_some(&pieces),
+            through: looked == Looked::Through,
+            finds: &finds,
+        };
+        self.document.saw(&project, &sight);
         Some(Scanned {
             look: self.look,
-            document,
-            looked,
-            whole: scan.whole,
-            seen,
+            document: self.document,
         })
     }
 }
@@ -249,13 +91,13 @@ impl OpenDocument {
     /// Whether a scan, or the user, has something to say of it already.
     pub fn was_scanned(&self) -> bool {
         let state = &self.document.state;
-        self.scans.whole
+        self.document.is_whole()
             || !(state.places.is_empty() && state.left.is_empty() && state.finds.is_empty())
     }
 
     /// All of it was looked through for names once, by a scan or the user.
     pub fn is_looked_through(&self) -> bool {
-        self.scans.whole
+        self.document.is_whole()
     }
 
     /// Not all of it was looked through for names.
@@ -276,21 +118,16 @@ impl OpenDocument {
 
     /// What of it still needs a scan; none where nothing does, such as when a
     /// change was taken back.
-    pub fn to_scan(&mut self) -> Option<ToScan> {
+    pub fn to_scan(&self) -> Option<ToScan> {
         if !self.needs_scan() {
             return None;
         }
-        if !self.scans.whole {
+        if !self.document.is_whole() {
             return Some(self.whole());
         }
-        self.settle();
-        if !self.needs_scan() {
-            return None;
-        }
-        let owed: Vec<_> = self.owed().collect();
         let source = self.text().to_owned();
         let (mut text, mut pieces) = (String::new(), Vec::new());
-        for Paragraph { range, .. } in owed {
+        for range in self.document.owed() {
             if !text.is_empty() {
                 text.push_str("\n\n");
             }
@@ -305,53 +142,13 @@ impl OpenDocument {
         })
     }
 
-    /// The names to ask about again in a paragraph that is as it was once
-    /// more: somebody typed into a name there, or cut the paragraph, and took
-    /// that back.
-    fn returned(&self) -> Vec<Find> {
-        let state = &self.document.state;
-        let mut taken: Vec<Range<usize>> = Vec::new();
-        let mut to_place = to_real(state);
-        for place in &state.places {
-            let start = to_place(place.range.start);
-            let len = place.words.as_ref().map_or(place.range.len(), String::len);
-            taken.push(start..start + len);
-        }
-        let mut to_place = to_real(state);
-        for left in &state.left {
-            let start = to_place(left.range.start);
-            taken.push(start..start + left.range.len());
-        }
-        let real = |find: &Find| state.real(find.range.start)..state.real(find.range.end);
-        taken.extend(state.finds.iter().map(real));
-        taken.sort_by_key(|at| at.start);
-        let mut finds = Vec::new();
-        for one in paragraphs(&self.document) {
-            let before = |at: usize| taken.partition_point(|taken| taken.start < at);
-            let here = &taken[before(one.real.start)..before(one.real.end)];
-            let seen = self.scans.seen.get(&one.hash);
-            for (words, category) in seen.iter().flat_map(|seen| &seen.found) {
-                let real = one.real.start + words.start..one.real.start + words.end;
-                if !(here.iter()).any(|at| at.start < real.end && real.start < at.end) {
-                    finds.push(Find::new(state.of_real(&real), *category));
-                }
-            }
-        }
-        finds
-    }
-
-    fn owed(&self) -> impl Iterator<Item = Paragraph> {
-        let paragraphs = paragraphs(&self.document).into_iter();
-        paragraphs.filter(|one| !(self.scans.seen.get(&one.hash)).is_some_and(|seen| seen.through))
-    }
-
     /// Whether what `range` touches changed since it was scanned.
     pub fn is_unscanned(&self, range: &Range<usize>) -> bool {
-        let touched = |one: Paragraph| {
-            one.range.start < range.end && range.start < one.range.end
-                || range.is_empty() && one.range.contains(&range.start)
+        let touched = |one: &Range<usize>| {
+            one.start < range.end && range.start < one.end
+                || range.is_empty() && one.contains(&range.start)
         };
-        self.needs_scan() && (!self.scans.whole || self.owed().any(touched))
+        self.needs_scan() && (!self.document.is_whole() || self.document.owed().iter().any(touched))
     }
 
     /// Takes what a scan found; its Undo stays. False, and nothing taken,
@@ -361,11 +158,6 @@ impl OpenDocument {
         if scanned.look != self.look {
             return false;
         }
-        let through = scanned.looked == Looked::Through;
-        self.scans.whole |= scanned.whole && through;
-        for (hash, found) in scanned.seen {
-            self.scans.saw(hash, found, through);
-        }
         self.document = scanned.document;
         self.changed();
         true
@@ -373,26 +165,12 @@ impl OpenDocument {
 
     /// "I checked the names myself": the user looked through all of it.
     pub fn user_checked(&mut self) {
-        self.scans.through(&self.document);
-        self.settle();
-    }
-
-    /// What was found in its paragraphs before is asked about again, and it
-    /// needs a scan while one of them was never looked through. Whatever ends
-    /// that need without a scan does it here: Undo, a change that was taken
-    /// back, and the user.
-    pub(super) fn settle(&mut self) {
-        let before = self.document.state.clone();
-        let finds = self.returned();
-        let owed = !self.scans.whole || self.owed().next().is_some();
-        let project = self.known.project();
-        match owed {
-            true => project.found(&mut self.document, &finds),
-            false => project.scanned(&mut self.document, &finds),
-        }
-        self.document.state.needs_scan = owed;
-        if self.document.state != before {
-            self.changed();
-        }
+        let sight = Sight {
+            pieces: None,
+            through: true,
+            finds: &[],
+        };
+        self.document.saw(&self.known.project(), &sight);
+        self.changed();
     }
 }

@@ -66,23 +66,12 @@ impl OpenDocument {
     /// Whether somebody in it was forgotten elsewhere, such as before a Redo
     /// brought them back: their words go here too.
     pub(super) fn forget_gone(&mut self, stored: &State, names: &Names) -> bool {
-        let state = &mut self.document.state;
-        let gone = forgotten([&*state].into_iter(), stored, names);
+        let state = [&self.document.state];
+        let gone = forgotten(state.into_iter(), stored, names);
         if gone.is_empty() {
             return false;
         }
-        for place in &mut state.places {
-            if gone.contains(&place.number) {
-                place.words = None;
-                let there = place.range.clone();
-                (state.finds).retain(|find| {
-                    find.range.end.offset <= there.start || there.end <= find.range.start.offset
-                });
-            }
-        }
-        state.once.retain(|once| !gone.contains(&once.number));
-        (self.document.belongs)
-            .retain(|contact, person| !gone.contains(contact) && !gone.contains(person));
+        (self.document).forget(&self.known.project(), &gone);
         self.changed();
         true
     }
@@ -124,13 +113,13 @@ impl OpenDocument {
         let there =
             (self.past.states.get(&last.after)).filter(|state| travels && fits(state, text));
         let edits = if let Some(state) = there.cloned() {
-            self.document.state = State {
+            let reached = State {
                 text: text.to_owned(),
                 ..state
             };
-            let reached = self.document.state.clone();
-            self.settle();
-            self.known.project().refresh(&mut self.document);
+            let project = self.known.project();
+            self.document.travel(&project, reached.clone());
+            (self.document).decide(&project, |project, d| project.refresh(d));
             edits::between(&reached, &self.document.state)
         } else {
             match &transaction.changes[..] {
@@ -166,7 +155,7 @@ impl OpenDocument {
         let copied: Vec<_> = (change.copies.iter())
             .map(|copy| (copy.from.clone(), copy.to))
             .collect();
-        (self.known.project()).edit_all(&mut self.document, &edits, &copied)
+        (self.document).edit(&mut self.known.project(), &edits, &copied)
     }
 
     /// Whatever was typed, the text is `text` now.
@@ -175,7 +164,7 @@ impl OpenDocument {
         let edits: Vec<_> = (edits.iter())
             .map(|edit| (edit.range.clone(), edit.new.as_str()))
             .collect();
-        (self.known.project()).edit_all(&mut self.document, &edits, &[])
+        (self.document).edit(&mut self.known.project(), &edits, &[])
     }
 }
 

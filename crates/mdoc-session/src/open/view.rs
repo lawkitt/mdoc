@@ -138,7 +138,7 @@ impl OpenDocument {
             });
         }
         all.sort_by_key(|one| (one.range.start, one.range.end));
-        let mut starts = to_real(state);
+        let starts = to_real(state);
         for one in &mut all {
             let inside = match &one.is {
                 Is::Asked(proposal) => proposal.at.start.inside,
@@ -223,17 +223,19 @@ impl OpenDocument {
     }
 }
 
-/// Where a position of the text is in the real words; asked in order, never
-/// inside a place.
-pub(super) fn to_real(state: &State) -> impl FnMut(usize) -> usize {
-    let mut places = state.places.iter().peekable();
-    let (mut real, mut shown) = (0, 0);
+/// Where a position of the text is in the real words; never asked inside a
+/// place.
+pub(super) fn to_real(state: &State) -> impl Fn(usize) -> usize + use<> {
+    let mut longer = 0isize;
+    let ends: Vec<(usize, isize)> = (state.places.iter())
+        .map(|place| {
+            let words = place.words.as_ref().map_or(place.range.len(), String::len);
+            longer += words as isize - place.range.len() as isize;
+            (place.range.end, longer)
+        })
+        .collect();
     move |at| {
-        while let Some(place) = places.next_if(|place| place.range.end <= at) {
-            real += place.range.start - shown;
-            real += place.words.as_ref().map_or(place.range.len(), String::len);
-            shown = place.range.end;
-        }
-        real + at.saturating_sub(shown)
+        let before = ends[..ends.partition_point(|(end, _)| *end <= at)].last();
+        at.wrapping_add_signed(before.map_or(0, |(_, longer)| *longer))
     }
 }

@@ -433,6 +433,25 @@ impl<'s> Structure<'s> {
         inner - at
     }
 
+    /// `range` without the marks of emphasis that goes around all of the rest
+    /// of it: "**Maya Hart**".
+    pub fn inside_emphasis(&self, mut range: Range<usize>) -> Range<usize> {
+        let marks: Vec<&Half> = touching(&self.read().halves, &range, |half| &half.at)
+            .filter(|half| half.kind == Kind::Emphasis)
+            .collect();
+        for half in &marks {
+            if half.at.start == range.start && half.other.end >= range.end {
+                range.start = half.at.end.min(range.end);
+            }
+        }
+        for half in marks.iter().rev() {
+            if half.at.end == range.end && half.other.end <= range.start {
+                range.end = half.at.start.max(range.start);
+            }
+        }
+        range
+    }
+
     /// The marks of its emphasis, those that open it and those that close it.
     pub fn emphasis(&self) -> (HashSet<usize>, HashSet<usize>) {
         let (mut opens, mut closes) = (HashSet::new(), HashSet::new());
