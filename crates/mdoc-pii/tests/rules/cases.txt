@@ -239,20 +239,21 @@ A: not Tenant / A: asks / A: = Tenant PERSON_1 signed.
 A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / O: doc Tenant Ann Lee called. / O: scan Tenant Ann Lee / O: all / A: fix Tenant Ann Lee|Ann Lee
 A: all / A: = PERSON_2 PERSON_1 signed. / O: = PERSON_1 called.
 ## nor does the same wrong find again
-A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / A: asks / A: scan Tenant Ann Lee / A: asks Tenant
+A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / A: asks Tenant / A: not Tenant
+A: asks / A: scan Tenant Ann Lee / A: asks
 ## a name in the rest is asked about
 A: doc Ann Lee Bob Hart signed. / A: scan Ann Lee Bob Hart / A: all / A: fix Ann Lee Bob Hart|Ann Lee / A: scan Bob Hart / A: asks Bob Hart
 ## pointing at the words opens them again
 A: doc Ann Lee signed. / A: scan Ann Lee / A: all / A: fix Ann Lee|Ann / A: mark Ann Lee / A: asks Ann Lee
 ## another letter knows the corrected words, and not the others
-A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / C: doc Ann Lee wrote. / C: scan Ann Lee / C: all
+A: doc Tenant Ann Lee signed. / A: roles tenant / A: scan Tenant Ann Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / C: doc Ann Lee wrote. / C: scan Ann Lee / C: all
 C: = PERSON_1 wrote. / D: doc The Tenant pays. / D: asks
 -- Undo in the letter takes the correction back
 A: undo / A: stands PERSON_1 signed. / C: stands PERSON_1 wrote.
 ## a title left beside corrected words is no name
 A: doc Mr Ann Lee met Bob. / A: scan Mr Ann Lee / A: all / A: fix Mr Ann Lee|Ann / A: scan Mr Ann Lee / A: asks Lee
 ## the same mistake corrected in a later letter is the same person again
-A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / C: doc Tenant Ann Lee wrote. / C: scan Tenant Ann Lee / C: all
+A: doc Tenant Ann Lee signed. / A: roles tenant / A: scan Tenant Ann Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / C: doc Tenant Ann Lee wrote. / C: roles tenant / C: scan Tenant Ann Lee / C: all
 C: = PERSON_2 wrote. / C: fix Tenant Ann Lee|Ann Lee / E: doc The Tenant pays Ann Lee. / E: scan Ann Lee / E: all
 A: = Tenant PERSON_1 signed. / C: stands Tenant PERSON_1 wrote. / E: = The Tenant pays PERSON_1.
 -- and what was sent before reads the corrected name
@@ -265,7 +266,7 @@ A: = PERSON_1 PERSON_2 signed. / B: = PERSON_1 PERSON_2 called. / C: = PERSON_1 
 A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / B: doc Bob called. / B: scan Bob / B: all / A: give Tenant Ann Lee|Bob
 A: fix Tenant Ann Lee|Ann Lee / A: stands Tenant PERSON_2 signed.
 ## and pulls no other place along
-A: doc Bob called. Tenant Ann Lee signed. Ann Lee paid. / A: scan Bob|Tenant Ann Lee / A: replace Bob / A: give Tenant Ann Lee|Bob
+A: doc Bob called. Tenant Ann Lee signed. Ann Lee paid. / A: roles tenant / A: scan Bob|Tenant Ann Lee / A: replace Bob / A: give Tenant Ann Lee|Bob
 A: fix Tenant Ann Lee|Ann Lee / A: scan Ann Lee#1 / A: all / A: = PERSON_1 called. Tenant PERSON_1 signed. PERSON_2 paid.
 ## a surname several people have stays with whom it was
 A: doc Maya Hart ran. Rob Hart sat. Daniel Hart met Ms Hart. / A: scan Maya Hart|Rob Hart|Daniel Hart|Hart / A: all
@@ -301,7 +302,7 @@ A: doc Ann Lee signed. Lee paid. / A: scan Ann Lee|Lee / A: all / A: over Ann Le
 A: doc Ann Lee signed. / A: scan Ann Lee / A: all / B: doc Lee paid. / B: scan Lee / B: all / B: list-merge Lee|Ann Lee / B: give Lee|Ann Lee / A: move 2
 C: doc Ann Lee called. / C: refused
 ## but words the user corrected are gone
-A: doc Tenant Ann Lee signed. Lee paid. / A: scan Tenant Ann Lee|Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / C: doc Tenant Ann Lee called. / C: asks Ann Lee
+A: doc Tenant Ann Lee signed. Lee paid. / A: roles tenant / A: scan Tenant Ann Lee|Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / C: doc Tenant Ann Lee called. / C: asks Ann Lee
 ## a label is letters, the number is the person's
 A: doc Dana Cole met Sam Reed. / A: scan Dana Cole|Sam Reed / A: all / A: rename Dana Cole|BUYER-1 / A: rename Sam Reed|buyer 2 / A: = BUYER_1 met BUYER_2.
 -- it may have more words
@@ -638,7 +639,7 @@ A: doc Lee. Lee Ann. Lee Ann Bea. Lee Ann Bea Cat. Lee Ann Bea Cat Dee. Lee Ann 
 ## an accent of its own belongs to the letter before it
 A: doc We met André today. René-Marie Noël paid; Éva-Zoë. / A: scan André|René-Marie Noël|Éva-Zoë / A: all / A: = We met PERSON_1 today. PERSON_2 paid; PERSON_3.
 B: doc André sat. / B: refused / B: all / B: = PERSON_1 sat. / C: doc So René-Marie Noël and Éva-Zoë. / C: all / C: = So PERSON_2 and PERSON_3.
-A@2: doc Mr André Noë met Ann. / A: scan Mr André Noë|Ann / A: all / A: fix Mr André Noë|André / A: all / A: = Mr PERSON_4 Noë met PERSON_5.
+A@2: doc Mr André Noë met Ann. / A: scan Mr André Noë|Ann / A: all / A: fix Mr André Noë|André / A: all / A: = Mr PERSON_4 PERSON_6 met PERSON_5.
 ## Not a name withdraws words typed over too
 A: doc The Tenant paid Bob. / A: scan Tenant|Bob / A: all / A: over Tenant|Tenant / A: not Tenant / A: = The Tenant paid PERSON_2. / B: doc A Tenant sat. / B: = A Tenant sat.
 A@2: doc The Tenant paid. / A: scan Tenant / A: all / A: over Tenant|She / A: type Tenant sat. / A: keep Tenant / A: leave Tenant / B@2: doc A Tenant sat. / B: = A Tenant sat.
@@ -707,7 +708,15 @@ B@0: doc Elm *Row LLP*1 sat. / B: scan Elm=org / B: all / B: no fix Elm|Elm *Row
 A@0: doc *Maya* Hart Maya signed. Петрову too. / A: scan *Maya* Hart#0 / A: fix *Maya* Hart|Hart Maya signed / A: scan Петрову
 A: fix Петрову|signed. Петрову / A: asks Maya|Hart Maya|signed. Петрову
 ## an accent of its own before a comma stays with its name
-A: doc See André, Boris. / A: mark André, Boris / A: fix André, Boris|André, / A: asks André / A: all / A: = See PERSON_1, Boris.
+A: doc See André, Boris. / A: mark André, Boris / A: fix André, Boris|André, / A: asks André|Boris / A: all / A: = See PERSON_1, PERSON_2.
+## what a correction cuts off a name is asked about on its own
+A@0: doc Maya Hart Boris Lane paid. / A: scan Maya Hart Boris Lane / A: fix Maya Hart Boris Lane|Maya Hart / A: asks Maya Hart|Boris Lane / A: not Boris Lane / A: asks Maya Hart
+B@0: doc Ann Lee paid. / B: scan Ann Lee / B: all / B: fix Ann Lee|Ann Lee paid / B: asks / B: fix Ann Lee paid|paid / B: asks Ann Lee
+C@0: doc Bob Ann Lee Row paid. / C: scan Bob Ann Lee Row / C: all / C: fix Bob Ann Lee Row|Ann Lee / C: asks Bob|Row
+-- but not roles, titles and words in lower case, and a number is
+A@0: doc Judge Ann Lee signed 4 mr. / A: roles judge / A: scan Judge Ann Lee signed 4 mr / A: fix Judge Ann Lee signed 4 mr|Ann Lee / A: asks Ann Lee|4
+B@0: doc Ann Lee signed. Then Ann Lee signed. / B: scan Ann Lee signed / B: fix Ann Lee signed|Ann Lee / B: asks Ann Lee|Ann Lee signed
+C@0: doc Ann Lee ann@x.invalid sat. / C: scan Ann Lee ann@x.invalid / C: fix Ann Lee ann@x.invalid|Ann Lee / C: asks Ann Lee|ann@x.invalid
 ## words that were fixed and then left are not asked about again
 A: doc Maya Hart Ltd paid. / A: scan Maya Hart Ltd / A: fix Maya Hart Ltd|Maya Hart / A: keep-one Maya Hart / A: scan Maya Hart Ltd / A: asks Ltd / A: not Ltd / A: scan Maya Hart Ltd / A: asks
 B: doc Maya Hart Ltd paid. / B: scan Maya Hart Ltd / B: fix Maya Hart Ltd|Maya Hart / B: not-one Maya Hart / B: scan Maya Hart Ltd / B: asks Ltd

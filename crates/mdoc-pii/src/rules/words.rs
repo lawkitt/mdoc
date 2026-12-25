@@ -850,6 +850,37 @@ impl<'s> Text<'s> {
         runs
     }
 
+    /// What of `range` beside `over` may be a name of its own: not the words
+    /// in lower case, the roles and the titles at the ends of each run.
+    pub fn cut_off(&self, range: &Range<usize>, over: &[Range<usize>]) -> Vec<Range<usize>> {
+        let runs = self.runs(range, over).into_iter();
+        let names = runs.filter_map(|run| {
+            let names = self.touched(&run).filter(|w| !self.is_plain(&w.at, &run));
+            let name = names.map(|w| run.start.max(w.at.start)..run.end.min(w.at.end));
+            name.reduce(|a, b| a.start.min(b.start)..a.end.max(b.end))
+        });
+        names.collect()
+    }
+
+    /// Whether what stands around `word` between two blanks of `run` is only
+    /// letters in lower case, a role or a title.
+    fn is_plain(&self, word: &Range<usize>, run: &Range<usize>) -> bool {
+        let (word, blank) = (
+            run.start.max(word.start)..run.end.min(word.end),
+            char::is_whitespace,
+        );
+        let before = self.source[run.start..word.start].split(blank).next_back();
+        let after = self.source[word.end..run.end].split(blank).next();
+        let len = |text: Option<&str>| text.map_or(0, str::len);
+        let around = word.start - len(before)..word.end + len(after);
+        let text = self.source[around.clone()].trim_matches(|c: char| !c.is_alphanumeric());
+        let lower = |c: char| c.is_lowercase() || is_combining_mark(c) || HYPHENS.contains(&c);
+        !self.source[..around.start].ends_with('@')
+            && (text.chars().all(lower)
+                || self.roles.contains(&text.to_lowercase())
+                || Words::of(text).nobody())
+    }
+
     /// The name that the lone word at `range` may be half of: it and the
     /// capitalized word it leans on, before or after it ("Daniel" of Hart in
     /// "Daniel Hart"). A word that only opens the sentence is none, but where

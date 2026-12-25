@@ -461,11 +461,7 @@ impl OpenDocument {
             self.current(vault)?;
             let home = self.home.as_ref().ok_or(Why::NotStored)?;
             let once = |p: &mut rules::Project<'_>, d: &mut rules::Document| match action.take() {
-                Some(action) => {
-                    let answer = action(p, d)?;
-                    self.document.uncovered(p, d);
-                    Ok(answer)
-                }
+                Some(action) => action(p, d),
                 None => Err(Refused::Missing),
             };
             let known = Some(&self.known);
@@ -493,7 +489,6 @@ impl OpenDocument {
         let (mut known, mut document) =
             (self.known.clone(), rules::Document::clone(&self.document));
         let answer = action(&mut known.project(), &mut document)?;
-        (self.document).uncovered(&known.project(), &mut document);
         if known.names() != self.known.names() {
             return Err(Why::NotStored);
         }
@@ -631,7 +626,8 @@ impl OpenDocument {
         let unsaved = written.change < self.change;
         let forgot = unsaved && record.written_revision <= written.revision;
         if !moved && (record.content_revision == written.revision || forgot) {
-            if record.content_revision != written.revision {
+            let forgot = record.content_revision != written.revision;
+            if forgot {
                 // Only Forgets were stored since. What it asked about because
                 // of those people stays asked about, which no Undo knows.
                 let project = self.known.project();
@@ -640,10 +636,13 @@ impl OpenDocument {
                 self.past = undo::Past::default();
                 self.afresh = true;
             }
-            let stored = record.open().state;
-            let gone = self.past.forget(&stored, known.names());
-            self.afresh |= self.forget_gone(&stored, known.names()) || gone;
+            let stored = record.open();
+            let gone = self.past.forget(&stored.state, known.names());
+            self.afresh |= self.forget_gone(&stored.state, known.names()) || gone;
             self.learn(known);
+            if forgot {
+                self.document.ask_as(&self.known.project(), &stored);
+            }
             return Ok(());
         }
         if unsaved {

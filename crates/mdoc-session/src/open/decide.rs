@@ -68,13 +68,17 @@ impl Chosen {
             }),
             (Who::New(_), _) => {
                 p.accept(d, &self.asked)?;
-                let there = |at: &Range<usize>| shown(&d.state, &self.real[0]).start == at.start;
+                let first = shown(&d.state, &(self.first.at.start..self.first.at.end));
+                let there = |at: &Range<usize>| at.start == first.start;
                 (d.state.places.iter())
                     .find(|place| there(&place.range))
                     .map(|place| place.number)
-                    .ok_or_else(|| match self.asked.iter().find_map(|one| one.blocked) {
-                        Some(cause) => Refused::InText(cause),
-                        None => Refused::Missing,
+                    .ok_or(match &self.first.is {
+                        Is::Asked(Proposal {
+                            blocked: Some(cause),
+                            ..
+                        }) => Refused::InText(*cause),
+                        _ => Refused::Missing,
                     })
             }
             _ => Err(Refused::Missing),

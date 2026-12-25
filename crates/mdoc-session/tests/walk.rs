@@ -120,7 +120,8 @@ impl App {
             let open = self.open(letter);
             let read = (open.look()).read(&scan, found, Looked::Through, &lists, &skip);
             assert!(open.take_scan(read.expect("the text it scanned")));
-            for part in open.real_text().split("\n\n") {
+            // Only what it read.
+            for part in scan.text.split("\n\n") {
                 let part = (letter.to_owned(), part.to_owned());
                 self.scanned.insert(part, self.finder.len());
             }
@@ -245,6 +246,18 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                 let taken = app.taken.entry(letter.to_owned()).or_default();
                 taken.push(words);
             }
+            return Ok(Both::Did(Ok(()), Ok(())));
+        }
+        // The window is closed and the document opened again.
+        "again" => {
+            let Letter { id, open, editor } = app.letters.get_mut(letter).expect("a letter");
+            *open = OpenDocument::open(&app.vault, id).map_err(|e| format!("{e:?}"))?;
+            *editor = Editor::of(open);
+            let held = world.letters.get_mut(letter).expect("a letter");
+            held.d.undo.clear();
+            held.d.redo.clear();
+            app.scan(letter, false);
+            adopt(world, app, letter)?;
             return Ok(Both::Did(Ok(()), Ok(())));
         }
         "over" | "after" | "type" | "twice" | "undo" | "redo" => {
@@ -472,10 +485,13 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             let done = app.act(letter, |open, vault| {
                 open.fix_words(Some(vault), at(&first), fixed.unwrap_or_default())
             });
-            // The correction may answer for a word of it that was found alone
-            // before.
+            // The rules' world says of the other words that they are asked
+            // about.
             if let (Ok(()), Some(first), Some(taken)) = (&done, &first, app.taken.get_mut(letter)) {
-                taken.retain(|words| !first.words.contains(words.as_str()));
+                let none = |words: &str| {
+                    (words.split_whitespace()).all(|w| world::no_name(w, &was.state.roles))
+                };
+                taken.retain(|words| !first.words.contains(words.as_str()) || !none(words));
             }
             done
         }
@@ -578,12 +594,6 @@ fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
         .map(|(name, letter)| (name.clone(), letter.id.clone()))
         .collect();
     for letter in app.letters.keys().cloned().collect::<Vec<_>>() {
-        // The rules' world doesn't know what scans found before: what a
-        // decision uncovers of it.
-        let (here, there) = (&world.letters[&letter].d.state, app.open(&letter).state());
-        if here.finds.iter().all(|find| there.finds.contains(find)) {
-            adopt(world, app, &letter)?;
-        }
         let asks = world.proposals(&letter);
         let state = world.letters[&letter].d.state.clone();
         let names = world.names.get(&world.owner(&letter)).cloned();
@@ -670,6 +680,20 @@ fn walk(seed: u64) -> Result<(), String> {
                 let typed = format!("{letter}: type so.");
                 next.extend([typed, step.clone(), format!("{letter}: {answer} {one}")]);
                 next.extend(undo);
+            }
+            // Corrected once more, to its first or its last word.
+            "fix" if next.is_empty() && dice.below(2) == 0 => {
+                let (_, now) = one.split_once('|').unwrap_or_default();
+                let mut words = now.split(' ');
+                let to = [words.next(), words.next_back()][dice.below(2)];
+                if let Some(to) = to.filter(|to| *to != now) {
+                    if dice.below(2) == 0 {
+                        next.push_back(format!("{letter}: all"));
+                    }
+                    next.push_back(format!("{letter}: again"));
+                    next.push_back(format!("{letter}: fix {now}|{to}"));
+                    next.extend(undo);
+                }
             }
             _ => {}
         }

@@ -342,6 +342,9 @@ impl Project<'_> {
                 .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
             range = (open.take_alias(vec![range]).pop()).ok_or(Refused::Missing)??;
             meet(open, project.names, &mut range);
+            if let Some(category) = project.names.category(number) {
+                cut_off(open, &mark.range, &range, category);
+            }
             let words = Words::of(&open.text[range.clone()]);
             let what = What::Name {
                 number,
@@ -390,16 +393,14 @@ impl Project<'_> {
         }
         decide_anew(&mut open, &range);
         (open.finds).retain(|f| !(was.start <= f.range.start && f.range.end <= was.end));
-        // Of other corrected words what is left is asked about.
+        cut_off(&mut open, &was, &range, proposal.category);
+        // Other words that were corrected are cut, too.
         let (cut, kept): (Vec<_>, Vec<_>) =
             (open.finds.drain(..)).partition(|f| f.corrected && overlap(&f.range, &range));
         open.finds = kept;
-        let over = std::slice::from_ref(&range);
-        let rest: Vec<Span> = {
-            let seen = self.seen(&d.id, &open);
-            cut.iter().flat_map(|find| seen.rest(find, over)).collect()
-        };
-        open.finds.extend(rest);
+        for find in cut {
+            cut_off(&mut open, &find.range, &range, find.category);
+        }
         open.finds.push(Span {
             range,
             category: proposal.category,
@@ -720,6 +721,22 @@ fn meet(open: &mut Open, names: &Names, range: &mut Range<usize>) -> Vec<PlaceId
         _ => None,
     };
     met.iter().filter_map(id).collect()
+}
+
+/// The name at `was` is at `range` now: what was cut off may be another one.
+fn cut_off(open: &mut Open, was: &Range<usize>, range: &Range<usize>, category: Category) {
+    let mut over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
+    over.push(range.clone());
+    let mut cuts = open.cuts();
+    cuts.extend([was.start, was.end, range.start, range.end]);
+    let names = {
+        let mut text = Text::of(&open.text, &cuts);
+        text.roles = &open.roles;
+        text.cut_off(was, &over)
+    };
+    for name in names {
+        open.add_find(name, category);
+    }
 }
 
 /// One decision over a place.

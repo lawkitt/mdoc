@@ -674,6 +674,22 @@ impl World {
         self.letters[letter].found.iter().find(bare).cloned()
     }
 
+    /// Nothing at `cut`, which a correction cut off, stands there unsaid.
+    fn all_asked(&mut self, letter: &str, cut: &[Range<usize>]) -> Played {
+        let (text, all) = (self.letters[letter].d.real_text(), self.mentions(letter));
+        let said = |at: &&Range<usize>| {
+            let mut all = all.iter();
+            all.any(|m| m.real.start < at.end && at.start < m.real.end)
+        };
+        match cut.iter().find(|at| !said(at)) {
+            Some(at) => Err(Stop::Broken(format!(
+                "nobody asks about {:?}, which was cut off",
+                &text[at.clone()]
+            ))),
+            None => Ok(()),
+        }
+    }
+
     fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
         match verb {
             "scan" | "mark" => {
@@ -871,10 +887,13 @@ impl World {
                 let Some(to) = to.filter(|to| *to != m.real) else {
                     return missing(&other);
                 };
+                let roles = &self.letters[letter].d.state.roles;
+                let cut = cut_off(&text, &m.real, &to, roles);
                 if let Is::Asked(asked) = &m.is {
-                    return self.on(letter, |project, d| {
+                    self.on(letter, |project, d| {
                         project.correct_proposal(d, asked, span(d, to))
-                    });
+                    })?;
+                    return self.all_asked(letter, &cut);
                 }
                 self.named(letter, &m)?;
                 let id = self.mentions(letter).into_iter().find_map(|x| match x.is {
@@ -886,7 +905,8 @@ impl World {
                     _ => None,
                 });
                 let Some(id) = id else { return missing(one) };
-                self.on(letter, |project, d| project.correct(d, id, span(d, to)))
+                self.on(letter, |project, d| project.correct(d, id, span(d, to)))?;
+                self.all_asked(letter, &cut)
             }
             "over" | "after" | "type" => {
                 let real = match verb {
@@ -894,7 +914,13 @@ impl World {
                         let end = self.letters[letter].d.real_text().len();
                         end..end
                     }
-                    "over" => self.where_is(letter, one)?,
+                    // The caret stands before no accent of its own.
+                    "over" => {
+                        let (at, text) = (self.where_is(letter, one)?, &self.letters[letter].d);
+                        let text = text.real_text();
+                        let after = text[at.end..].trim_start_matches(is_combining_mark);
+                        at.start..text.len() - after.len()
+                    }
                     _ => {
                         let at = self.where_is(letter, one)?.end;
                         at..at
@@ -1112,4 +1138,34 @@ impl World {
             _ => missing(verb),
         }
     }
+}
+
+/// Whether `words` are in lower case, a role or a title: cut off a name they
+/// are none.
+pub fn no_name(words: &str, roles: &[String]) -> bool {
+    let lower = words.to_lowercase();
+    let letter = |c: char| c.is_lowercase() || is_combining_mark(c) || "-'’‑".contains(c);
+    words.chars().all(letter)
+        || roles.contains(&lower)
+        || ["mr", "mrs", "ms", "miss", "mx", "dr", "prof"].contains(&&lower[..])
+}
+
+/// What is between two blanks of `was` in `text`, beside `to`, and may be a
+/// name.
+fn cut_off(
+    text: &str,
+    was: &Range<usize>,
+    to: &Range<usize>,
+    roles: &[String],
+) -> Vec<Range<usize>> {
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    let words = text[was.clone()].split_whitespace().filter_map(|word| {
+        let start = word.as_ptr() as usize - text.as_ptr() as usize;
+        let bare = word.trim_matches(|c| !part(c));
+        let from = start + word.find(bare)?;
+        let at = from..from + bare.len();
+        let beside = start + word.len() <= to.start || to.end <= start;
+        (beside && !bare.is_empty() && !no_name(bare, roles)).then_some(at)
+    });
+    words.collect()
 }

@@ -413,9 +413,16 @@ impl<'a> Seen<'a> {
             && !(self.open.finds.iter()).any(|find| find.range == asked.range)
     }
 
-    /// `find` without what is under `over`, titles left alone aside.
-    pub fn rest(&self, find: &Span, over: &[Range<usize>]) -> Vec<Span> {
-        (self.text.runs(&find.range, over).into_iter())
+    /// `find` without what is under `over`, titles left alone aside. Beside
+    /// corrected words it is as if the user had corrected `find` too.
+    fn rest(&self, find: &Span, over: &[Range<usize>]) -> Vec<Span> {
+        let marks = self.open.marks.iter().filter(|mark| mark.corrected());
+        let mut corrected = (marks.map(|mark| &mark.range)).chain(self.fixed().map(|f| &f.range));
+        let runs = match corrected.any(|at| overlap(at, &find.range)) {
+            true => self.text.cut_off(&find.range, over),
+            false => self.text.runs(&find.range, over),
+        };
+        (runs.into_iter())
             .filter(|run| !Words::of(&self.open.text[run.clone()]).nobody())
             .map(|range| Span::new(range, find.category))
             .collect()

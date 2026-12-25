@@ -1276,6 +1276,48 @@ fn a_name_forgotten_in_another_window_costs_no_typing() {
     assert!(!format!("{stored:?}").contains("Ann Lee"), "{stored:?}");
 }
 
+/// "*Maya*" is the same somebody new, and no alias can take its place.
+#[test]
+fn the_same_as_a_name_whose_first_mention_no_alias_can_replace() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Dear *Maya* Hart, come. Yours, Maya Hart.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    letter.open.asks();
+    let at = choice(letter, "*Maya* Hart").at;
+    let done = letter.open.fix_words(Some(vault), at, 5..11);
+    letter.took(done).expect("other words");
+    letter.open.asks();
+    let (this, other) = (choice(letter, "Maya Hart"), choice(letter, "Hart").at);
+    let done = letter.open.same_as(Some(vault), this, other);
+    letter.took(done).expect("one person");
+    let text = "Dear *Maya* PERSON_1, come. Yours, PERSON_1.";
+    assert_eq!(letter.editor.text, text);
+}
+
+/// It was added and forgotten while this window had typing to store: the
+/// Forget left its question in the stored document alone.
+#[test]
+fn a_question_that_a_forget_stored_is_asked_beside_typing() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Call Riverside now.");
+    opened(&mut window, &id);
+    let other = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    let mut there = OpenDocument::open(&other, &id).expect("it opens");
+    let Window { vault, letters, .. } = &mut window;
+    letters[0].typed(0..0, "So. ");
+    let done = there.act_on_names(&other, |project| {
+        project.add_name(Category::Organization, "Riverside")
+    });
+    let number = done.expect("a name").answer;
+    let owner = Owner::Document(id.clone());
+    other.forget(&owner, number).expect("a Forget");
+    letters[0].save(vault).expect("a save");
+    window.scan(0);
+    assert_eq!(asked(&mut window), ["Riverside"]);
+}
+
 /// It was known from elsewhere alone, and no scan found it here.
 #[test]
 fn a_name_forgotten_in_another_window_is_still_asked_about() {

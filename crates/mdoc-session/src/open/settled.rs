@@ -106,11 +106,26 @@ impl Settled {
         answer
     }
 
-    /// In `document`, which is this one after an action, what scans found and
-    /// the action left without an answer, as beside corrected words.
-    pub fn uncovered(&self, project: &Project<'_>, document: &mut Document) {
-        let found = self.known_in(&paragraphs(document), |seen| &seen.found);
-        ask_again(project, document, &found);
+    /// What `stored`, written elsewhere meanwhile, asks about is asked about
+    /// here, wherever the words stand.
+    pub fn ask_as(&mut self, project: &Project<'_>, stored: &Document) {
+        let (place, theirs) = (to_real(&stored.state), stored.real_text());
+        let real = |at: At| place(at.offset) + at.inside;
+        let here = self.real_text();
+        let whole = |at: &Range<usize>| {
+            !here[..at.start].ends_with(char::is_alphanumeric)
+                && !here[at.end..].starts_with(char::is_alphanumeric)
+        };
+        let found = stored.state.finds.iter().flat_map(|find| {
+            let words = &theirs[real(find.range.start)..real(find.range.end)];
+            let there = here.match_indices(words);
+            let there = there.map(|(at, _)| at..at + words.len()).filter(whole);
+            there.map(|at| (at, find.category))
+        });
+        let found: Vec<Found> = found.collect();
+        let now = paragraphs(&self.document);
+        self.settle(project, &now, &found);
+        self.stands(project.names, &now);
     }
 
     /// Undo and Redo: scans may have found more since.
@@ -288,25 +303,19 @@ impl Settled {
     /// The only place that says whether the document, whose paragraphs are
     /// `now`, needs a scan; what of `found` nobody answered is asked about.
     fn settle(&mut self, project: &Project<'_>, now: &[Paragraph], found: &[Found]) {
-        ask_again(project, &mut self.document, found);
+        if !found.is_empty() {
+            let state = &self.document.state;
+            let (standing, words) = (Standing::of(state, project.names), self.real_text());
+            let open = found.iter().filter(|one| !standing.answers(&words, &one.0));
+            let mut finds: Vec<Find> = open
+                .map(|(at, category)| Find::new(state.of_real(at), *category))
+                .collect();
+            finds.sort_by_key(|find| (find.range.start, find.range.end));
+            if !finds.is_empty() {
+                project.found(&mut self.document, &finds);
+            }
+        }
         self.document.state.needs_scan = !self.whole || !now.iter().all(|one| self.is_through(one));
-    }
-}
-
-/// Asks about what of `found` has a word in `document` that nobody answered.
-fn ask_again(project: &Project<'_>, document: &mut Document, found: &[Found]) {
-    if found.is_empty() {
-        return;
-    }
-    let state = &document.state;
-    let (standing, words) = (Standing::of(state, project.names), document.real_text());
-    let open = found.iter().filter(|one| !standing.answers(&words, &one.0));
-    let mut finds: Vec<Find> = open
-        .map(|(at, category)| Find::new(state.of_real(at), *category))
-        .collect();
-    finds.sort_by_key(|find| (find.range.start, find.range.end));
-    if !finds.is_empty() {
-        project.found(document, &finds);
     }
 }
 

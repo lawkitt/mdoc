@@ -360,7 +360,8 @@ fn differs(names: &[(Category, &str)], pieces: &[String], way: &Before) -> Optio
     };
     // Beside a replaced place today's check reads "Hoa" in "Hoá" and "Noë" in
     // "Noëp", as nowhere else: there the letter is one that no name has.
-    let mut text = d.state.text.clone();
+    // "&#321;" is a letter as well, and today's check would read its digits.
+    let mut text = d.state.text.replace("&#321;", "qqqqqq");
     if !marks.replaced.is_empty() {
         let accent = |text: &str| {
             let mut all = text.char_indices();
