@@ -21,6 +21,7 @@ pub mod render;
 pub use identities::{Identity, IdentitySnapshot};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
 pub mod restore;
+pub mod rules;
 pub mod saved;
 pub mod selection;
 mod structure;

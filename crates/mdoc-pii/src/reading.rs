@@ -269,6 +269,22 @@ impl<'s> Reading<'s> {
         }
     }
 
+    /// Where something it passes over stands in `part`'s text.
+    pub fn unseen(&self, part: Part) -> Vec<usize> {
+        let mut found: Vec<usize> = (self.passed.iter())
+            .filter(|_| part != Part::Labels)
+            .map(|piece| self.read_range(part, piece.start..piece.start).start)
+            .collect();
+        found.dedup();
+        found
+    }
+
+    /// Whether `range` of the source stands beside the words: in a link's
+    /// target, a tag, a comment.
+    pub fn is_aside(&self, range: &Range<usize>) -> bool {
+        self.aside(range).is_some()
+    }
+
     /// The outermost thing beside the words that holds `range`.
     fn aside(&self, range: &Range<usize>) -> Option<&Range<usize>> {
         (self.asides.iter())

@@ -14,7 +14,8 @@ of the [desktop](CHANGELOG.md), [iOS](apps/ios/CHANGELOG.md) and
 Desktop, iOS and Android release separately, each when ready.
 
 - **[iOS 0.2.0](https://github.com/lawkitt/mdoc/milestone/10):** on
-  TestFlight, waiting for the maintainer's acceptance.
+  TestFlight, waiting for the names rebuild (first under Next) and then the
+  maintainer's acceptance.
 - **[Recognition backlog](https://github.com/lawkitt/mdoc/milestone/8):**
   detection misses that hold no release.
 
@@ -27,9 +28,9 @@ wait until the maintainer resumes it.
 
 In this order:
 
-1. **[Core rebuild](https://github.com/lawkitt/mdoc/milestone/26)**: the
-   core below the UI, rebuilt while a breaking change is free; 0.5.0's
-   acceptance run starts after it.
+1. **[Names rebuild](https://github.com/lawkitt/mdoc/milestone/32)**: names,
+   places, moves, Undo and replies on new rules, while a breaking change is
+   free; 0.5.0's acceptance run starts after it.
 2. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
    0.5.0.
 3. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**: on by

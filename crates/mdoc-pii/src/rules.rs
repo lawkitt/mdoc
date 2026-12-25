@@ -1,0 +1,87 @@
+//! The rules of names and places as plain functions: a Project's names, a
+//! document and what the user does go in, the changed ones come out. No files,
+//! windows or clocks. A document that is in no Project is a Project of one
+//! here.
+//!
+//! Who somebody is, is decided once, at a place, and only the user changes
+//! it. The words are at the places too, never in a table of names.
+//!
+//! On [`Refused`], nothing that was passed in may be stored.
+mod answers;
+mod decide;
+mod open;
+mod out;
+mod people;
+mod records;
+mod whose;
+mod words;
+
+pub use answers::Voice;
+pub use records::{
+    At, BLOCK, Copy, Document, DocumentId, Find, Held, Left, LeftAsIs, Name, Names, Number,
+    Numbers, Once, Place, PlaceId, Reply, ReplyState, Sent, Source, State, Summary, Used, Way,
+};
+
+use crate::{Category, restore::InTextCause};
+use std::ops::Range;
+
+/// Why something can't be done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// A known name stands there undecided ([`Project::proposals`]).
+    Undecided,
+    /// A Keep stands in a Project's document.
+    Kept,
+    /// The document still needs a scan.
+    NeedsScan,
+    /// A label is Latin letters.
+    NoLabel,
+    /// A label may not be a word of a known name.
+    KnownWord,
+    /// The label that this name shows in the document is a word of a name that
+    /// became known since: the user gives it another.
+    LabelSaysName(Number),
+    /// Two names are combined already, or are of two categories.
+    NotTwoAlike,
+    /// This device's numbers are used up.
+    NoNumber,
+    /// The name, place or words asked for are not there.
+    Missing,
+}
+
+/// A Project, or an Unfiled document alone, as an action reads it.
+pub struct Project<'a> {
+    pub names: &'a mut Names,
+    pub numbers: &'a mut Numbers,
+    /// Its id; none for an Unfiled document.
+    pub id: Option<&'a str>,
+    /// Of each document in it. An action on one document never reads that
+    /// one's own.
+    pub documents: &'a [Summary],
+    /// What was sent of the documents that are in it, and what was sent from
+    /// it. An answer that a connected app delivers gets only what that app
+    /// was sent.
+    pub copies: &'a [Copy],
+}
+
+/// What a document asks about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proposal {
+    /// Where it is in the document's text, an alias inside it whole.
+    pub range: Range<usize>,
+    /// The words that stand there.
+    pub words: String,
+    pub category: Category,
+    pub whose: Whose,
+    /// Why no alias can take its place: the user changes the text there, or
+    /// leaves it as is.
+    pub blocked: Option<InTextCause>,
+}
+
+/// Whose a proposal is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Whose {
+    Known(Number),
+    /// Somebody new, the same for each proposal of the document with this key.
+    New(String),
+}

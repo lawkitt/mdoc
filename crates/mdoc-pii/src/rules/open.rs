@@ -1,0 +1,276 @@
+//! A document as the rules work on it: its real words, and what was decided
+//! about them, in positions of those.
+use super::{
+    Names,
+    records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State},
+};
+use crate::Category;
+use std::ops::Range;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Open {
+    pub text: String,
+    /// In order, none over another.
+    pub marks: Vec<Mark>,
+    pub finds: Vec<Span>,
+    pub once: Vec<Once>,
+    pub needs_scan: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Mark {
+    pub range: Range<usize>,
+    pub what: What,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum What {
+    Name {
+        number: Number,
+        by_hand: bool,
+        corrected: bool,
+        id: PlaceId,
+    },
+    /// The text itself says the alias of someone forgotten.
+    Gone {
+        number: Number,
+        id: PlaceId,
+    },
+    Left(Left),
+}
+
+/// Words and what they may be.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Span {
+    pub range: Range<usize>,
+    pub category: Category,
+}
+
+pub(super) fn overlap(a: &Range<usize>, b: &Range<usize>) -> bool {
+    a.start < b.end && b.start < a.end
+}
+
+impl Mark {
+    pub fn name(&self) -> Option<Number> {
+        match self.what {
+            What::Name { number, .. } => Some(number),
+            _ => None,
+        }
+    }
+    pub fn id(&self) -> Option<PlaceId> {
+        match self.what {
+            What::Name { id, .. } | What::Gone { id, .. } => Some(id),
+            What::Left(_) => None,
+        }
+    }
+    pub fn by_hand(&self) -> bool {
+        matches!(self.what, What::Name { by_hand: true, .. })
+    }
+    pub fn corrected(&self) -> bool {
+        matches!(
+            self.what,
+            What::Name {
+                corrected: true,
+                ..
+            }
+        )
+    }
+    pub fn is_gone(&self) -> bool {
+        matches!(self.what, What::Gone { .. })
+    }
+    pub fn over(&self, range: &Range<usize>) -> bool {
+        overlap(&self.range, range)
+    }
+}
+
+impl Open {
+    pub fn of(state: &State) -> Self {
+        let mut open = Self {
+            once: state.once.clone(),
+            needs_scan: state.needs_scan,
+            ..Self::default()
+        };
+        let mut last = 0;
+        for place in &state.places {
+            open.text.push_str(&state.text[last..place.range.start]);
+            let start = open.text.len();
+            let (number, id) = (place.number, place.id);
+            let what = match &place.words {
+                Some(words) => {
+                    open.text.push_str(words);
+                    let (by_hand, corrected) = (place.by_hand, place.corrected);
+                    What::Name {
+                        number,
+                        by_hand,
+                        corrected,
+                        id,
+                    }
+                }
+                None => {
+                    open.text.push_str(&state.text[place.range.clone()]);
+                    What::Gone { number, id }
+                }
+            };
+            open.marks.push(Mark {
+                range: start..open.text.len(),
+                what,
+            });
+            last = place.range.end;
+        }
+        open.text.push_str(&state.text[last..]);
+        let real = |at| real(state, at);
+        open.marks.extend(state.left.iter().map(|left| Mark {
+            range: real(left.range.start.into())..real(left.range.end.into()),
+            what: What::Left(left.how),
+        }));
+        open.sort();
+        open.finds = (state.finds.iter())
+            .map(|find| Span {
+                range: real(find.range.start)..real(find.range.end),
+                category: find.category,
+            })
+            .collect();
+        open
+    }
+
+    /// As it is stored, with the aliases `names` have now.
+    pub fn state(&self, names: &Names) -> State {
+        let mut state = State {
+            once: self.once.clone(),
+            needs_scan: self.needs_scan,
+            ..State::default()
+        };
+        let mut last = 0;
+        for mark in &self.marks {
+            state.text.push_str(&self.text[last..mark.range.start]);
+            let start = state.text.len();
+            let words = &self.text[mark.range.clone()];
+            let alias = mark.name().and_then(|number| names.alias(number));
+            state.text.push_str(alias.as_deref().unwrap_or(words));
+            let range = start..state.text.len();
+            match mark.what {
+                What::Left(how) => state.left.push(LeftAsIs { range, how }),
+                What::Name {
+                    number,
+                    by_hand,
+                    corrected,
+                    id,
+                } => {
+                    let words = Some(words.to_owned());
+                    state.places.push(Place {
+                        range,
+                        number,
+                        words,
+                        by_hand,
+                        corrected,
+                        id,
+                    });
+                }
+                What::Gone { number, id } => state.places.push(Place {
+                    range,
+                    number,
+                    words: None,
+                    by_hand: false,
+                    corrected: false,
+                    id,
+                }),
+            }
+            last = mark.range.end;
+        }
+        state.text.push_str(&self.text[last..]);
+        state.finds = (self.finds.iter())
+            .map(|find| Find {
+                range: kept(&state, &find.range),
+                category: find.category,
+            })
+            .collect();
+        state
+    }
+
+    pub fn sort(&mut self) {
+        self.marks.sort_by_key(|mark| mark.range.start);
+    }
+
+    pub fn add_find(&mut self, range: Range<usize>, category: Category) {
+        let find = Span { range, category };
+        if !self.finds.contains(&find) {
+            self.finds.push(find);
+            self.finds
+                .sort_by_key(|find| (find.range.start, find.range.end));
+        }
+    }
+
+    /// Every edge a decision or a find has.
+    pub fn cuts(&self) -> Vec<usize> {
+        (self.marks.iter().map(|mark| &mark.range))
+            .chain(self.finds.iter().map(|find| &find.range))
+            .flat_map(|range| [range.start, range.end])
+            .collect()
+    }
+
+    /// The words at `mark` say `new` now; everything after them moves along.
+    pub fn rewrite(&mut self, mark: usize, new: &str, what: What) {
+        let was = self.marks[mark].range.clone();
+        self.text.replace_range(was.clone(), new);
+        let moved = |at: usize| {
+            if at >= was.end {
+                at - was.len() + new.len()
+            } else {
+                at
+            }
+        };
+        for range in (self.marks.iter_mut().map(|mark| &mut mark.range))
+            .chain(self.finds.iter_mut().map(|find| &mut find.range))
+        {
+            *range = moved(range.start)..moved(range.end);
+        }
+        self.marks[mark] = Mark {
+            range: was.start..was.start + new.len(),
+            what,
+        };
+    }
+}
+
+/// `places` in a text with aliases, each with how long it really is.
+fn lengths(state: &State) -> impl Iterator<Item = (&Range<usize>, usize)> {
+    (state.places.iter()).map(|place| {
+        (
+            &place.range,
+            place.words.as_ref().map_or(place.range.len(), String::len),
+        )
+    })
+}
+
+/// Where a position of the stored text is in the real words.
+pub(super) fn real(state: &State, at: At) -> usize {
+    let (mut out, mut last) = (0, 0);
+    for (range, len) in lengths(state).take_while(|(range, _)| range.end <= at.offset) {
+        out += range.start - last + len;
+        last = range.end;
+    }
+    out + at.offset - last + at.inside
+}
+
+/// And back.
+pub(super) fn kept(state: &State, range: &Range<usize>) -> Range<At> {
+    kept_at(state, range.start)..kept_at(state, range.end)
+}
+
+fn kept_at(state: &State, at: usize) -> At {
+    let (mut out, mut last) = (0, 0);
+    for (range, len) in lengths(state) {
+        let start = out + range.start - last;
+        if at <= start {
+            break;
+        }
+        if at < start + len {
+            return At {
+                offset: range.start,
+                inside: at - start,
+            };
+        }
+        out = start + len;
+        last = range.end;
+    }
+    At::from(last + at - out)
+}

@@ -1,0 +1,290 @@
+//! Answers: each alias is matched when it
+//! arrives, by its number, with the copies that really left.
+use super::{
+    Copy, DocumentId, Number, Project, Reply,
+    open::overlap,
+    out::loose,
+    records::{ReplyState, Sent, Source, Summary},
+    words::Words,
+};
+use crate::reading;
+use std::{collections::BTreeSet, ops::Range, sync::LazyLock};
+
+/// What is before it says whether it is an alias.
+static NUMBER: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\\?_([0-9]+)").expect("a valid pattern"));
+
+/// What an alias of an answer shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Voice {
+    /// Where the alias is in the answer's text.
+    pub range: Range<usize>,
+    /// The name whose words these are.
+    pub number: Number,
+    pub words: String,
+}
+
+/// Who stood under an alias: a name, or nobody the Project can say.
+type Stood = BTreeSet<Option<Number>>;
+
+impl Project<'_> {
+    /// An answer that arrived. `answers`: the document it is for; none for a
+    /// whole Project.
+    pub fn receive(&self, text: &str, answers: Option<DocumentId>) -> Reply {
+        let mut reply = Reply {
+            answers,
+            ..Reply::default()
+        };
+        self.edit_reply(&mut reply, 0..0, text);
+        reply
+    }
+
+    /// Text over `range` of an answer, at its end for one still arriving. The
+    /// aliases at it are read as in one that arrives so; each that is still
+    /// the same keeps whom it has.
+    pub fn edit_reply(&self, reply: &mut Reply, range: Range<usize>, new: &str) {
+        let ReplyState { text, names } = &mut reply.state;
+        // What stands beside an alias without a blank can be a part of it.
+        let blank = char::is_whitespace;
+        let from = (text[..range.start].char_indices().rev())
+            .find(|(_, c)| blank(*c))
+            .map_or(0, |(at, c)| at + c.len_utf8());
+        let to = text[range.end..]
+            .find(blank)
+            .unwrap_or(text.len() - range.end);
+        let beside = |text: &str, at: &Range<usize>| {
+            let before = text[..at.start].rsplit(blank).next().map(str::to_owned);
+            (
+                before,
+                text[at.end..].split(blank).next().map(str::to_owned),
+            )
+        };
+        let was: Vec<_> = names.iter().map(|(at, _)| beside(text, at)).collect();
+        text.replace_range(range.clone(), new);
+        let end = range.start + new.len();
+        let near = |at: &Range<usize>| at.start <= end + to && from <= at.end;
+        let read = self.read(text, reply.answers.as_deref());
+        let mut was = was.into_iter();
+        names.retain_mut(|(at, _)| {
+            let cut = match range.is_empty() {
+                true => at.start < range.start && range.start < at.end,
+                false => at.start < range.end && range.start < at.end,
+            };
+            if !cut && at.start >= range.end {
+                *at = at.start + end - range.end..at.end + end - range.end;
+            }
+            let was = was.next();
+            !cut && (was == Some(beside(text, at)) || read.iter().any(|(now, _)| now == at))
+        });
+        for (at, number) in read {
+            let there = |(old, _): &(Range<usize>, Number)| overlap(old, &at);
+            if let Some(number) = number.filter(|_| near(&at) && !names.iter().any(there)) {
+                names.push((at, number));
+            }
+        }
+        names.sort_by_key(|(at, _)| at.start);
+    }
+
+    /// The user says whom the alias at `range` of an answer means.
+    pub fn tell(&self, reply: &mut Reply, range: Range<usize>, number: Number) {
+        let names = &mut reply.state.names;
+        names.retain(|(at, _)| at.end <= range.start || range.end <= at.start);
+        names.push((range, number));
+        names.sort_by_key(|(at, _)| at.start);
+    }
+
+    /// The aliases of `text`, each with the one person it stood for: in what
+    /// was sent of the document it answers, or, where that never held one, in
+    /// all.
+    fn read(&self, text: &str, answers: Option<&str>) -> Vec<(Range<usize>, Option<Number>)> {
+        let all: Vec<&Copy> = self.copies.iter().collect();
+        let mine: Vec<&Copy> = (all.iter().copied())
+            .filter(|copy| answers.is_some() && copy.document.as_deref() == answers)
+            .collect();
+        let one = |label: &str, number: Number, is_loose: bool| {
+            // "Case 1" that a sent text says itself is no alias anywhere.
+            let own = |sent: &Sent| sent.own_loose && sent.number == number && sent.label == label;
+            if is_loose && self.copies.iter().any(|copy| copy.aliases.iter().any(own)) {
+                return None;
+            }
+            let stood = self.stood(&mine, label, number);
+            let stood = match stood.is_empty() {
+                true => self.stood(&all, label, number),
+                false => stood,
+            };
+            let names: Option<Vec<Number>> = stood.into_iter().collect();
+            let one = self.names.one_of(&names?)?;
+            Some(self.speaker(one, answers).map_or(one, |(number, _)| number))
+        };
+        let mut found = Vec::new();
+        for said in NUMBER.captures_iter(text) {
+            let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
+                continue;
+            };
+            if digit(text, at.end()) {
+                continue;
+            }
+            let label = (self.labels(number).into_iter()).find_map(|label| {
+                let start = at.start().checked_sub(label.len())?;
+                (text.get(start..at.start())?.to_uppercase() == label).then_some((start, label))
+            });
+            if let Some((start, label)) = label {
+                found.push((start..at.end(), one(&label, number, false)));
+            }
+        }
+        for (at, category, number) in loose(text) {
+            if !digit(text, at.end) {
+                found.push((at, one(category.token(), number, true)));
+            }
+        }
+        found
+    }
+
+    /// The labels a number was sent under or has now, the longest first.
+    fn labels(&self, number: Number) -> Vec<String> {
+        let sent = self.copies.iter().flat_map(|copy| &copy.aliases);
+        let mut labels: Vec<String> = sent
+            .filter(|sent| sent.number == number && !sent.stood.is_empty())
+            .map(|sent| sent.label.clone())
+            .collect();
+        labels.extend(self.names.get(number).map(|name| name.label.clone()));
+        labels.sort_by_key(|label| (std::cmp::Reverse(label.len()), label.clone()));
+        labels.dedup();
+        labels
+    }
+
+    /// Who stood under an alias in `copies`: whoever is at each of its places
+    /// now, or, where that is gone, the one with that number.
+    fn stood(&self, copies: &[&Copy], label: &str, number: Number) -> Stood {
+        let mut stood = Stood::new();
+        for copy in copies {
+            let there = copy.document.as_deref().and_then(|id| self.summary_of(id));
+            for sent in copy.aliases.iter().filter(|sent| sent.number == number) {
+                if sent.own && (sent.label == label || sent.label.is_empty() && !token(label)) {
+                    stood.insert(None);
+                }
+                if sent.label != label {
+                    continue;
+                }
+                for (was, id) in &sent.stood {
+                    let mut places = there.iter().flat_map(|d| &d.places);
+                    let now = places.find(|used| used.ids.contains(id));
+                    stood.insert(self.named(now.map_or(*was, |used| used.number)));
+                }
+            }
+        }
+        stood
+    }
+
+    fn named(&self, number: Number) -> Option<Number> {
+        self.names.get(number).map(|_| number)
+    }
+
+    fn summary_of(&self, id: &str) -> Option<&Summary> {
+        self.documents.iter().find(|summary| summary.document == id)
+    }
+
+    /// Each alias of an answer that reads a name, in the words of the document
+    /// it answers.
+    pub fn voices(&self, reply: &Reply) -> Vec<Voice> {
+        (reply.state.names.iter())
+            .filter_map(|(range, number)| {
+                let (number, mut words) = self.speaker(*number, reply.answers.as_deref())?;
+                // "Ltd." doubles no full stop that the answer has already.
+                if words.ends_with('.') && reply.state.text[range.end..].starts_with('.') {
+                    words.pop();
+                }
+                Some(Voice {
+                    range: range.clone(),
+                    number,
+                    words,
+                })
+            })
+            .collect()
+    }
+
+    /// An answer as the user reads it, worked out each time.
+    pub fn shown(&self, reply: &Reply) -> String {
+        let (mut out, mut last) = (String::new(), 0);
+        for voice in self.voices(reply) {
+            out.push_str(&reply.state.text[last..voice.range.start]);
+            out.push_str(&voice.words);
+            last = voice.range.end;
+        }
+        out + &reply.state.text[last..]
+    }
+
+    /// The name an alias speaks with, and its words: as `document` has them,
+    /// else the fullest the Project knows. Of some that are combined, the kept
+    /// one comes first.
+    pub fn speaker(&self, number: Number, document: Option<&str>) -> Option<(Number, String)> {
+        let root = self.names.root(number);
+        let here: Vec<&Summary> = document
+            .and_then(|id| self.summary_of(id))
+            .into_iter()
+            .collect();
+        let all: Vec<&Summary> = self.documents.iter().collect();
+        fn words<'s>(of: &[&'s Summary], one: Number, stand: bool) -> Vec<&'s str> {
+            (of.iter().flat_map(|d| &d.places))
+                .filter(|used| used.number == one && stand != used.ids.is_empty())
+                .filter_map(|used| used.words.as_deref())
+                .collect()
+        }
+        // The words this document has for one, or had, or the fullest anywhere.
+        let said = |one: Number| best(&words(&here, one, true));
+        let had = |one: Number| best(&words(&here, one, false));
+        let known = |one: Number| {
+            let name = self.names.get(one);
+            let held = |copies: bool| {
+                let held = name.into_iter().flat_map(|name| &name.words);
+                let held = held.filter(move |held| copies == (held.from == Source::Copies));
+                held.map(|held| held.words.as_str())
+            };
+            let mut known: Vec<&str> = best_of(&words(&all, one, true)).into_iter().collect();
+            known.extend(words(&all, one, false));
+            known.extend(held(false));
+            best(&known).or_else(|| best(&held(true).collect::<Vec<_>>()))
+        };
+        // The kept name, also under the number it had where it came from.
+        let kept = known(root).map(|words| Words::of(&words));
+        let as_kept = |one: &Number| {
+            let words = said(*one).map(|words| Words::of(&words));
+            words.is_some_and(|words| kept.as_ref().is_some_and(|kept| kept.same(&words)))
+        };
+        let group = self.names.group(number);
+        let mut who = vec![root];
+        who.extend(group.iter().copied().filter(as_kept));
+        who.push(number);
+        who.extend(group);
+        (who.iter().find_map(|one| Some((*one, said(*one)?))))
+            .or_else(|| who.iter().find_map(|one| Some((*one, had(*one)?))))
+            .or_else(|| who.iter().find_map(|one| Some((*one, known(*one)?))))
+    }
+}
+
+/// The first of `words` with the most words in it.
+fn best_of<'w>(words: &[&'w str]) -> Option<&'w str> {
+    let len = |words: &str| match Words::of(words) {
+        title if title.nobody() => 0,
+        words => words.len(),
+    };
+    let most = words.iter().map(|words| len(words)).max()?;
+    words.iter().copied().find(|words| len(words) == most)
+}
+
+fn best(words: &[&str]) -> Option<String> {
+    best_of(words).map(|words| reading::flow(words).into_owned())
+}
+
+/// Whether mdoc makes `label` itself.
+fn token(label: &str) -> bool {
+    (crate::Category::ALL.iter()).any(|category| category.token() == label)
+}
+
+/// Whether a digit of any script stands at `at`: an alias never ends there.
+fn digit(text: &str, at: usize) -> bool {
+    text[at..]
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_numeric() && !crate::view::note_marker(c))
+}

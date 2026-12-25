@@ -108,7 +108,7 @@ pub fn nicknames(given: &str) -> &'static [&'static str] {
 
 /// Lowercase forms that are also ordinary words: proposed only capitalised
 /// mid-sentence, where the capital marks a name.
-fn common_word(form: &str) -> bool {
+pub(crate) fn common_word(form: &str) -> bool {
     const WORDS: &[&str] = &[
         // English given names, nicknames and surnames
         "amber",
@@ -273,7 +273,7 @@ pub(crate) fn given_forms(name: &str) -> Vec<String> {
 }
 
 /// A Russian patronymic and its case forms ("сергеевна" → "сергеевны", …).
-fn patronymic_forms(word: &str) -> Vec<String> {
+pub(crate) fn patronymic_forms(word: &str) -> Vec<String> {
     let mut forms = vec![word.to_owned()];
     if let Some(stem) = word.strip_suffix("на") {
         forms.extend(["ны", "не", "ну", "ной"].map(|e| format!("{stem}{e}")));
@@ -445,7 +445,7 @@ pub(crate) fn nominative(words: &[String]) -> Option<Vec<String>> {
 /// The forms of `surname` that name its own bearer: a feminine surname's
 /// masculine forms ("Павлов", "Павловым") name a relative, so they never
 /// link to her, though they are still proposed.
-fn own_surname_forms(surname: &str) -> Vec<String> {
+pub(crate) fn own_surname_forms(surname: &str) -> Vec<String> {
     // With a particle: the bare surname's own forms, with it and without.
     if let Some((particles, base)) = surname.rsplit_once(' ') {
         let base = own_surname_forms(base);
@@ -1238,7 +1238,7 @@ static TOKEN: LazyLock<regex::Regex> = LazyLock::new(|| {
 /// start, a list marker, a table cell or sentence punctuation.
 /// A courtesy title before a surname, in any case; lowercase "miss" is the
 /// verb ("a near miss").
-fn is_title(word: &str) -> bool {
+pub(crate) fn is_title(word: &str) -> bool {
     word != "miss" && TITLES.contains(&word.to_lowercase().as_str())
 }
 
@@ -2046,7 +2046,7 @@ fn word_after(text: &str, at: usize) -> Option<Range<usize>> {
 
 /// [`sentence_start`], which looks at the whole line before `start`, where
 /// that is as long as a paragraph: only its end and a list's marker count.
-fn sentence_start_near(text: &str, start: usize) -> bool {
+pub(crate) fn sentence_start_near(text: &str, start: usize) -> bool {
     let from = text.floor_char_boundary(start.saturating_sub(256));
     sentence_start(&text[from..], start - from)
 }
