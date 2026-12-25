@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-143 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+150 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -662,7 +662,7 @@ A: doc ООО «Кедр» платит Марку Вельту¹. / A: scan О�
 ## a word before a name that nobody known has is no half of it
 A: doc Then Defendant Holloway struck him. Holloway left. / A: scan Holloway / A: all / A: = Then Defendant PERSON_1 struck him. PERSON_1 left.
 ## a conjunction is no initial
-A: doc Авторы: Иванов И. И. и Иванов П. С. / A: scan Иванов И. И|Иванов П. С / A: asks Иванов И. И|Иванов П. С
+A: doc Авторы: Иванов И. И. и Иванов П. С. / A: scan Иванов И. И|Иванов П. С / A: asks Иванов И. И.|Иванов П. С.
 ## the words of a proposal corrected: it stays one, and the others stay as they were
 A: doc Judge Ann Lee sat. Then Judge Ann Lee left. / A: scan Judge Ann Lee / A: fix Judge Ann Lee|Ann Lee / A: stands Judge Ann Lee sat. Then Judge Ann Lee left.
 A: asks Judge|Ann Lee|Judge Ann Lee / A: undo / A: asks Judge Ann Lee|Judge Ann Lee
@@ -830,7 +830,7 @@ A: doc Paul Smith met James Paul. Then Paul left. / A: detect Paul Smith|James P
 ## a different initial is somebody else
 A: doc Павлова Марина Сергеевна тут. Павлова А. С. ушла. / A: detect Павлова Марина Сергеевна|Павлова А. С / A: all / A: = PERSON_1 тут. PERSON_2 ушла.
 ## two namesakes by initials: the bare surname is neither's
-A: doc Авторы: Иванов И. И. и Иванов П. С. Иванов показал. / A: detect Иванов И. И|Иванов П. С / A: all / A: = Авторы: PERSON_1. и PERSON_2. PERSON_3 показал.
+A: doc Авторы: Иванов И. И. и Иванов П. С. Иванов показал. / A: detect Иванов И. И|Иванов П. С / A: all / A: = Авторы: PERSON_1 и PERSON_2 PERSON_3 показал.
 ## an initial two people share is neither's
 A: doc John Penrow and James Penrow signed. J. Penrow left. / A: detect John Penrow|James Penrow / A: scan J. Penrow / A: all / A: = PERSON_1 and PERSON_2 signed. PERSON_3 left.
 ## two namesakes by surname: a titled surname is neither's
@@ -868,3 +868,21 @@ A: reads P<RUSPERSON_1<<<<<<<< => P<RUSAnna Petrova<<<<<<<<
 A: doc Ms Tina Moor signed. / A: scan Tina Moor / A: all / B: doc CHRISTINA<<MARIA<<<<<<<<<<<<<<<< / B: = CHRISTINA<<MARIA<<<<<<<<<<<<<<<<
 ## a mark taken back is known nowhere, and Redo knows it again
 A: doc The lease and the lease. / A: mark lease / A: undo / B: doc A lease. / B: = A lease. / A: redo / C: doc The lease. / C: refused
+
+## a surname with initials is a full name in its letter
+A: doc As J. L. Penrow. Penrow showed. / A: detect J. L. Penrow / A: all / A: = As PERSON_1. PERSON_1 showed.
+B: doc Then Penrow left. / B: all / B: = Then PERSON_2 left.
+-- in either order and any case form
+A: doc Авторы: Иванов И. И. Иванов показал, что Иванову верят. / A: detect Иванов И. И. / A: all / A: = Авторы: PERSON_3 PERSON_3 показал, что PERSON_3 верят.
+-- but not where another name fits too
+A: doc J. L. Penrow met Maya Penrow. Then Penrow left. / A: detect J. L. Penrow|Maya Penrow / A: all / A: = PERSON_4 met PERSON_5. Then PERSON_6 left.
+## initials beside a known surname are part of the name
+A: doc Павлова Марина Сергеевна, истец. / A: scan Павлова Марина Сергеевна / A: all
+B: doc Выплачено Павловой М. С. и М.С. Павлова. / B: asks Павловой М. С.|М.С. Павлова / B: all / B: = Выплачено PERSON_2 и PERSON_2.
+C: doc Paid by U.S. Bank. / C: scan U.S. Bank=org / C: all / D: doc The Bank A. refused.
+## the same without a scan
+A: doc Иванов Пётр тут. / A: scan Иванов Пётр / A: all / B: doc Авторы: Иванов И. И. Иванов показал. / B: asks Иванов И. И.|Иванов
+## a found one beside
+A: doc Bennett met A. Smith. / A: scan Bennett|A. Smith / A: asks Bennett|A. Smith
+## hidden name's initials
+A: doc Ann Bennett sat. / A: scan Ann Bennett / A: all / B: doc Bennett A. B. Smith Jr. left. / B: asks Bennett A. B.

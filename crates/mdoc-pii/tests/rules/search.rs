@@ -1457,7 +1457,10 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         let (Some(one), 1, false) = (who.first(), who.len(), chosen) else {
             continue;
         };
-        if held.map(|number| names.root(number)).any(|n| n != *one) {
+        // Or were typed over where they were somebody else's.
+        let once = states.iter().flat_map(|state| &state.once);
+        let once = once.filter(|o| of(&o.words)).map(|o| o.number);
+        if (held.chain(once)).any(|number| names.root(number) != *one) {
             continue;
         }
         let also = places().filter(|q| names.root(q.number) == *one && !q.by_hand);

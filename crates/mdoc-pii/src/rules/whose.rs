@@ -53,6 +53,10 @@ impl<'a> Seen<'a> {
         text.corrected = at(Mark::corrected);
         let fixed = open.finds.iter().filter(|find| find.corrected);
         text.corrected.extend(fixed.map(|find| find.range.clone()));
+        let found = open.finds.iter().map(|find| find.range.clone());
+        text.found = found
+            .filter(|at| !Words::of(&open.text[at.clone()]).initials())
+            .collect();
         text.roles = &open.roles;
         let words: Vec<_> = (open.marks.iter())
             .map(|mark| Rc::new(Words::of(&open.text[mark.range.clone()])))

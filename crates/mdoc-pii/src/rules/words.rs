@@ -493,6 +493,11 @@ impl Words {
         self.words.iter().all(|word| cyrillic(&word.lower))
     }
 
+    /// "J. L." is no name.
+    pub fn initials(&self) -> bool {
+        self.words.iter().all(|word| !word.long)
+    }
+
     /// How much of a name it says: its written-out words, then all of them.
     fn fullness(&self) -> (usize, usize) {
         let long = self.words.iter().filter(|word| word.long).count();
@@ -506,7 +511,12 @@ impl Words {
         if self.is_empty() || full.len() < 2 || self.fullness() >= full.fullness() {
             return false;
         }
-        full.fullness().0 > 1 && self.some_of(full, person)
+        let full_name = match full.fullness().0 {
+            // "Penrow" of J. L. Penrow.
+            1 => person && !self.initials(),
+            long => long > 1,
+        };
+        full_name && self.some_of(full, person)
     }
 
     fn some_of(&self, full: &Self, person: bool) -> bool {
@@ -519,7 +529,7 @@ impl Words {
         {
             return true;
         }
-        if self.words.iter().all(|word| !word.long) {
+        if self.initials() {
             return (2..=full.len()).contains(&self.len())
                 && (self.words.iter().zip(&full.words)).all(|(a, b)| a.initial_of(b));
         }
@@ -644,6 +654,8 @@ pub(super) struct Text<'s> {
     /// Its replaced places, and those whose words the user corrected.
     pub named: Vec<Range<usize>>,
     pub corrected: Vec<Range<usize>>,
+    /// Its finds that are more than initials.
+    pub found: Vec<Range<usize>>,
     /// Words of it, in lower case, that are no half of a name.
     pub roles: &'s [String],
 }
@@ -730,6 +742,7 @@ impl<'s> Text<'s> {
             hyphens_index: index(&hyphens),
             hyphens,
             named: Vec::new(),
+            found: Vec::new(),
             corrected: Vec::new(),
             roles: &[],
         }
@@ -912,6 +925,43 @@ impl<'s> Text<'s> {
             let name = placed.word.capital && !placed.word.is_title() && !role;
             (name && !glued(k) && !glued(k + 1)).then_some(placed)
         };
+        // A place of its own is somebody already, if the other word is free.
+        let taken = |w: &Placed| self.named.iter().any(|at| overlap(at, &w.at));
+        // "J. L." of a Penrow, on either side.
+        let initial = |k: usize| {
+            (self.words.get(k))
+                .filter(|w| w.part == one.part && w.word.capital && !w.word.long)
+                .filter(|w| !taken(w))
+                // Those of a name beside it: "Penrow J. L. Penrow".
+                .filter(|w| {
+                    !(self.found.iter()).any(|at| overlap(at, &w.at) && !overlap(at, range))
+                })
+        };
+        let dotted = |w: &Placed| self.source[w.at.end..].starts_with('.');
+        let parted = |w: &Placed| match &w.word.gap {
+            Gap::Blank => true,
+            Gap::Mark(mark) => mark == ".",
+            _ => false,
+        };
+        if one.word.long {
+            let ahead = (0..i)
+                .rev()
+                .take(2)
+                .map_while(|k| initial(k).filter(|w| dotted(w) && parted(&self.words[k + 1])));
+            if let Some(first) = ahead.last() {
+                return Some(first.at.start..range.end);
+            }
+            let after = (i + 1..).take(2).map_while(|k| {
+                let fits = |w: &&Placed| match k == i + 1 {
+                    true => w.word.gap == Gap::Blank,
+                    false => parted(w),
+                };
+                initial(k).filter(|w| dotted(w)).filter(fits)
+            });
+            if let Some(last) = after.last() {
+                return Some(range.start..last.at.end + 1);
+            }
+        }
         let before =
             i.checked_sub(1)
                 .and_then(named)
@@ -921,15 +971,13 @@ impl<'s> Text<'s> {
                             || self.named.iter().any(|at| overlap(at, &w.at))
                             || self.corrected.iter().any(|at| overlap(at, range))
                     }
-                    (Gap::Mark(mark), false) => mark == "." && one.word.long,
-                    (Gap::Blank, false) => true,
+                    // "J Penrow".
+                    (Gap::Blank, false) => !one.word.long || !dotted(w),
                     _ => false,
                 });
         let after = named(i + 1)
             .filter(|w| w.word.gap == Gap::Blank && w.word.long)
             .map(|w| range.start..self.end_of(&w.at));
-        // A place of its own is somebody already, if the other word is free.
-        let taken = |w: &Placed| self.named.iter().any(|at| overlap(at, &w.at));
         if let Some(before) = before.filter(|w| after.is_none() || !taken(w)) {
             return Some(before.at.start..range.end);
         }
