@@ -246,7 +246,7 @@ impl Pack {
     /// it out (a date), and the guess it needs if it names one (a date of
     /// birth must look like a date).
     fn takes(&self, context: &Context, value: &str) -> bool {
-        let guessed = self.guess(value);
+        let guessed = super::guess(value);
         value.chars().filter(char::is_ascii_digit).count() >= context.min_digits
             && !guessed.is_some_and(|guessed| context.unless_guessed.contains(&guessed))
             && (context.only_guessed.is_empty()

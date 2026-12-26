@@ -102,9 +102,7 @@ pub fn guess_category(source: &str, range: std::ops::Range<usize>) -> Category {
     if urls::whole(&source[range.clone()]) {
         return Category::Url;
     }
-    rules::pack()
-        .guess(&source[range])
-        .unwrap_or(Category::Other)
+    rules::guess(&source[range]).unwrap_or(Category::Other)
 }
 
 const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;

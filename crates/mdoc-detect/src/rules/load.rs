@@ -3,6 +3,7 @@
 //! of the first problem.
 use super::alternation::Alternation;
 use super::context::{identifier_field, label_words};
+use super::guesses::Guess;
 use super::ocr::cyrillic_letter;
 use super::roles::Roles;
 use super::sites::Sites;
@@ -542,6 +543,27 @@ impl File {
         }
     }
 
+    /// Adds the `shape` entries' guesses, which `Pack::load` checks: one
+    /// [`Guess`] per category, in the order categories first appear.
+    pub(super) fn add_guesses(self, guesses: &mut Vec<Guess>) {
+        for entry in self.shape {
+            let category = category(&entry.category).expect("rule pack");
+            let at = guesses.iter().position(|one| one.category == category);
+            let at = at.unwrap_or_else(|| {
+                guesses.push(Guess {
+                    category,
+                    patterns: Vec::new(),
+                    words: Vec::new(),
+                });
+                guesses.len() - 1
+            });
+            let patterns = entry.guess.iter();
+            let patterns = patterns.map(|pattern| Guess::pattern(pattern).expect("rule pack"));
+            guesses[at].patterns.extend(patterns);
+            guesses[at].words.extend(entry.guess_words);
+        }
+    }
+
     /// Adds what [`Roles`] needs of these entries, which `Pack::load` checks.
     pub(super) fn add_roles(self, roles: &mut Roles) {
         let of = |token: &str, one: Category| category(token) == Ok(one);
@@ -874,19 +896,13 @@ impl Pack {
             for (index, entry) in file.shape.into_iter().enumerate() {
                 let at = |problem: String| format!("{name}: shape #{}: {problem}", index + 1);
                 let category = category(&entry.category).map_err(at)?;
-                let compile = |pattern: &str, whole: bool| {
-                    let pattern = rust_classes(pattern);
-                    let pattern = if whole {
-                        format!("^(?:{pattern})$")
-                    } else {
-                        pattern
-                    };
-                    Regex::new(&pattern).map_err(|e| at(e.to_string()))
+                let compile = |pattern: &str| {
+                    Regex::new(&rust_classes(pattern)).map_err(|e| at(e.to_string()))
                 };
-                let compile_all = |patterns: &[String], whole: bool| {
+                let compile_all = |patterns: &[String]| {
                     patterns
                         .iter()
-                        .map(|pattern| compile(pattern, whole))
+                        .map(|pattern| compile(pattern))
                         .collect::<Result<Vec<_>, _>>()
                 };
                 if entry.min_code_chars == 0
@@ -946,8 +962,8 @@ impl Pack {
                 {
                     return Err(at(format!("{word:?} is not one word")));
                 }
-                let forbid_unlabelled = compile_all(&entry.forbid_unlabelled, false)?;
-                let require = compile_all(&entry.require, false)?;
+                let forbid_unlabelled = compile_all(&entry.forbid_unlabelled)?;
+                let require = compile_all(&entry.require)?;
                 if entry.forbid.is_empty()
                     && (!entry.forbid_unless.is_empty() || !entry.forbid_unless_after.is_empty())
                 {
@@ -956,11 +972,11 @@ impl Pack {
                     ));
                 }
                 let forbid = Veto {
-                    patterns: compile_all(&entry.forbid, false)?,
-                    unless: compile_all(&entry.forbid_unless, false)?,
-                    unless_after: compile_all(&entry.forbid_unless_after, false)?,
+                    patterns: compile_all(&entry.forbid)?,
+                    unless: compile_all(&entry.forbid_unless)?,
+                    unless_after: compile_all(&entry.forbid_unless_after)?,
                 };
-                let case = compile_all(&entry.case, false)?;
+                let case = compile_all(&entry.case)?;
                 let forbid_in = entry
                     .forbid_in
                     .iter()
@@ -971,12 +987,10 @@ impl Pack {
                     .iter()
                     .map(|pattern| with_parts(pattern, &Default::default()).map_err(at))
                     .collect::<Result<Vec<_>, _>>()?;
-                let word = entry
-                    .word
-                    .as_deref()
-                    .map(|word| compile(word, false))
-                    .transpose()?;
-                let guess = compile_all(&entry.guess, true)?;
+                let word = entry.word.as_deref().map(compile).transpose()?;
+                for pattern in &entry.guess {
+                    Guess::pattern(pattern).map_err(|e| at(e.to_string()))?;
+                }
                 let shape = match pack.shapes.iter_mut().find(|s| s.category == category) {
                     Some(shape) => shape,
                     None => {
@@ -991,7 +1005,6 @@ impl Pack {
                             forbid_in: Vec::new(),
                             unless_in: Vec::new(),
                             word: None,
-                            guess: Vec::new(),
                             guess_words: Vec::new(),
                             quotes: Vec::new(),
                             quotes_after: Vec::new(),
@@ -1012,7 +1025,6 @@ impl Pack {
                 shape.forbid_in.extend(forbid_in);
                 shape.unless_in.extend(unless_in);
                 shape.word = shape.word.take().or(word);
-                shape.guess.extend(guess);
                 shape.guess_words.extend(entry.guess_words);
                 shape.quotes.extend(quotes);
                 shape.quotes_after.extend(entry.quotes_after);

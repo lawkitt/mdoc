@@ -5,7 +5,8 @@
 //! One module per layer; the checked pack's types are here:
 //!
 //! - `load`: the TOML entries, and `Pack::load`, which reads and checks them;
-//! - `shapes`: `never` words and `shape`s: which model spans are kept, and guesses;
+//! - `shapes`: `never` words and `shape`s: which model spans are kept;
+//! - `guesses`: what a manual selection is, read like `roles`;
 //! - `public`: courts and public bodies;
 //! - `defined`: a document's defined terms, abbreviations and generic words;
 //! - `people`: initials after a role, titles, person documents and pleading
@@ -29,6 +30,7 @@ mod companies;
 mod context;
 mod defined;
 mod fixes;
+mod guesses;
 mod load;
 mod ocr;
 mod people;
@@ -42,6 +44,7 @@ mod spans;
 
 use alternation::Alternation;
 pub(crate) use context::{identifier_field, label_words};
+pub(crate) use guesses::guess;
 use load::Form;
 use mdoc_pii::{Category, Detection};
 use regex::Regex;
@@ -351,7 +354,6 @@ struct Shape {
     forbid_in: Vec<Regex>,
     unless_in: Vec<Regex>,
     word: Option<Regex>,
-    guess: Vec<Regex>,
     guess_words: Vec<String>,
     quotes: Vec<(char, char)>,
     quotes_after: Vec<String>,
