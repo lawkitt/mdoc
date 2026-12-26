@@ -136,8 +136,8 @@ struct ProjectDetails: Equatable, Sendable {
 struct ProjectContents: Hashable, Sendable {
     var documents: Set<DocumentID> = []
     var replies: Set<ReplyID> = []
-    /// The titles of those of them that don't open, which can't move.
-    var unreadable: [String] = []
+    /// Those of them that don't open, which can't move.
+    var unreadable: [LibraryDocument] = []
 }
 
 /// What deleting a Project that has documents does with them (#1091

@@ -291,7 +291,7 @@ private struct ProjectQuestion {
 
     var documents: String {
         guard asked.unreadable.isEmpty else {
-            let titles = asked.unreadable.map { "“\($0)”" }.formatted(.list(type: .and))
+            let titles = asked.unreadable.map { "“\($0.title)”" }.formatted(.list(type: .and))
             return String(localized: "mdoc can't open \(titles). While that is so, the Project's documents can't move to Unfiled, only be deleted with it.")
         }
         return count == 1
@@ -337,6 +337,9 @@ private struct DeleteQuestion: ViewModifier {
             ) { question in
                 if question.canMove {
                     Button("Move its documents to Unfiled") { answer(question, .moveToUnfiled) }
+                }
+                ForEach(question.asked.unreadable) { document in
+                    Button("Show “\(document.title)”") { app.navigator.present(.damaged(document)) }
                 }
                 Button("Delete them", role: .destructive) { answer(question, .deleteDocuments) }
                 Button("Cancel", role: .cancel) {}

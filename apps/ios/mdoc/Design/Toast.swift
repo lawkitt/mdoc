@@ -11,6 +11,8 @@ struct ToastMessage: Equatable, Identifiable {
     var text: String
     var actionTitle: String?
     var action: (() -> Void)?
+    /// Told once: another toast that takes its place only puts it off.
+    var isNotice = false
 
     static func == (lhs: ToastMessage, rhs: ToastMessage) -> Bool { lhs.id == rhs.id }
 }

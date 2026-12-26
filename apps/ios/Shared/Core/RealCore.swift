@@ -441,6 +441,18 @@ final class RealLibrary: Library, @unchecked Sendable {
         forget(document, vaultID: vaultID)
     }
 
+    func deleteDamaged(_ document: DocumentID) throws -> Bool {
+        let vaultID = lock.withLock { sessions[document] }?.vaultID ?? document.rawValue
+        do {
+            _ = try core { try vault.document(id: vaultID) }
+            return false
+        } catch CoreError.projectRefused {
+            // Damaged or gone, by its own bytes: not a refused read.
+            try deleteDocument(document)
+            return true
+        }
+    }
+
     /// An import not yet read: OCR's kept pages go before its files do,
     /// found by the source files' digests.
     private func discardKept(_ session: RealSession) throws {

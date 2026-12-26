@@ -55,13 +55,36 @@ final class DamagedDocumentsTests: XCTestCase {
         XCTAssertEqual(titles(app.library.damaged(in: project)), ["Letter"])
         XCTAssertEqual(titles(app.library.damaged(in: nil)), ["Draft"])
 
-        // Back before the answer: it stays.
+        // The locked phone reads no file: no row then, and all are back.
+        ProtectedData.isAvailable = false
+        defer { ProtectedData.isAvailable = true }
+        app.library.refresh()
+        XCTAssertEqual(app.library.damaged(in: nil), [])
+        ProtectedData.isAvailable = true
+        app.saveDeferred()
+        XCTAssertEqual(titles(app.library.damaged(in: nil)), ["Draft"])
+
+        // Whole again, but its read refused, and then back: it stays.
         let asked = try XCTUnwrap(app.library.damaged(in: nil).first)
         try whole.write(to: file(draft))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file(draft).path)
+        app.deleteDamaged(asked)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file(draft).path)
         app.deleteDamaged(asked)
         XCTAssertEqual(Set(titles(app.library.documents)), ["Note", "Draft"])
 
+        // Its Project's names, lost too, are built again and told of, also
+        // when another toast takes the notice's place.
+        try Data("damaged".utf8).write(to: storage.vault.appendingPathComponent("names/\(project.rawValue).enc"))
+        while let toast = app.toast { app.toastEnded(toast.id) }
         app.deleteDamaged(try XCTUnwrap(app.library.damaged(in: project).first))
+        app.show(ToastMessage(text: "Moved", actionTitle: "Undo", action: {}))
+        var told: [String] = []
+        while let toast = app.toast {
+            told.append(toast.text)
+            app.toastEnded(toast.id)
+        }
+        XCTAssertEqual(told.filter { $0.contains("Ellison") }.count, 1, "\(told)")
         XCTAssertEqual(titles(app.library.damaged(in: project)), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: file(letter).path))
         XCTAssertEqual(Set(titles(try launch().library.documents)), ["Note", "Draft"])

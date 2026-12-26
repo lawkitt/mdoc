@@ -52,6 +52,9 @@ final class LibraryModel {
     var findsNames: Bool { canFindNames() }
     private let canFindNames: @MainActor () -> Bool
     private(set) var snapshot: LibrarySnapshot = .empty
+    /// The snapshot leaves out the damaged documents: the unlock takes a new
+    /// one.
+    @ObservationIgnored private var takenWhileLocked = false
     /// Deleted documents still within their toast's Undo (Q17): left out of
     /// every list until the delete happens or is undone.
     private(set) var hidden: Set<DocumentID> = []
@@ -283,6 +286,7 @@ final class LibraryModel {
     // MARK: Changes
 
     func refresh() {
+        takenWhileLocked = !ProtectedData.isAvailable
         snapshot = library.snapshot()
     }
 
@@ -317,7 +321,7 @@ final class LibraryModel {
         let unreadable = library.unreadableDocuments(in: id)
         return ProjectContents(
             documents: Set((documents(in: id) + unreadable).map(\.id)), replies: library.ownReplies(of: id),
-            unreadable: unreadable.map(\.title))
+            unreadable: unreadable)
     }
 
     /// Takes a wording off the Project's Always or Never list.
@@ -417,11 +421,7 @@ final class LibraryModel {
     func deleteDamaged(_ document: LibraryDocument) throws -> Bool {
         defer { refresh() }
         library.takeInChanges()
-        guard library.unreadableDocuments(in: document.projectID).contains(where: { $0.id == document.id }) else {
-            return false
-        }
-        try library.deleteDocument(document.id)
-        return true
+        return try library.deleteDamaged(document.id)
     }
 
     /// Saves what finished while the phone was locked; returns its documents.
@@ -429,7 +429,7 @@ final class LibraryModel {
         do {
             let saved = try library.saveDeferred()
             // Every activation asks; most find nothing to save.
-            if !saved.isEmpty { refresh() }
+            if !saved.isEmpty || takenWhileLocked { refresh() }
             return saved
         } catch {
             refresh()

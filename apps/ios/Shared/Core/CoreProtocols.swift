@@ -98,6 +98,10 @@ protocol Library: AnyObject, Sendable {
     /// this run follows; deleted, nothing saves it again. False, with nothing deleted, when the Project no
     /// longer holds just what was `asked` about.
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool
+    /// Deletes a document that doesn't open, read again right before. False,
+    /// with nothing deleted, when it opens; a read that is refused throws,
+    /// as the file may be whole.
+    func deleteDamaged(_ document: DocumentID) throws -> Bool
     /// Unfiled's multi-select delete. A failure stops it, and the documents
     /// deleted before it stay deleted.
     func deleteDocuments(_ documents: [DocumentID]) throws
@@ -145,6 +149,7 @@ extension Library {
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool {
         throw CoreError.noProject
     }
+    func deleteDamaged(_ document: DocumentID) throws -> Bool { throw CoreError.notFound }
     func deleteDocuments(_ documents: [DocumentID]) throws {
         for document in documents { try deleteDocument(document) }
     }

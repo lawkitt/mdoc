@@ -26,7 +26,7 @@ final class AppModel {
     private var pendingDelete: PendingDelete?
     /// What toasts say, in order, each once no other shows. Each is made as
     /// it shows, so its time starts then.
-    private var waitingTexts: [String] = []
+    private var waitingTexts: [(text: String, isNotice: Bool)] = []
     /// Why the core could not open (the Keychain or storage failed).
     let startupError: String?
 
@@ -347,26 +347,28 @@ final class AppModel {
         if let pending = pendingDelete, pending.toast != toast.id {
             commitPendingDelete()
         }
+        if let shown = self.toast, shown.isNotice { waitingTexts.insert((shown.text, true), at: 0) }
         self.toast = toast
     }
 
     /// A toast with no action, once the toast showing and those that wait
     /// have ended: an Undo keeps its time, and no text hides another.
-    func say(_ text: String) {
-        waitingTexts.append(text)
+    func say(_ text: String, isNotice: Bool = false) {
+        waitingTexts.append((text, isNotice))
         sayNext()
     }
 
     private func sayNext() {
         guard toast == nil, !waitingTexts.isEmpty else { return }
-        show(ToastMessage(text: waitingTexts.removeFirst()))
+        let next = waitingTexts.removeFirst()
+        show(ToastMessage(text: next.text, isNotice: next.isNotice))
     }
 
     /// Tells once what damaged or missing files lost.
     private func tellOfLostFiles() {
         func tell(_ titles: [String], _ text: (String) -> String) {
             guard !titles.isEmpty else { return }
-            say(text(titles.map { "“\($0)”" }.formatted(.list(type: .and))))
+            say(text(titles.map { "“\($0)”" }.formatted(.list(type: .and))), isNotice: true)
         }
         tell(library.lostCopies()) {
             String(localized: "The record of texts shared from \($0) was lost. In an answer to them, choose yourself who an alias means.")
@@ -776,6 +778,8 @@ final class AppModel {
         defer {
             followNames()
             refreshDocuments()
+            // The Vault may have built its Project's names again for it.
+            tellOfLostFiles()
         }
         do {
             guard try library.deleteDamaged(document) else {
@@ -789,9 +793,9 @@ final class AppModel {
         if navigator.openDocument == document.id { showStart() }
         documents.remove(document.id)
         Haptics.warning()
-        show(ToastMessage(text: document.title.isEmpty
+        say(document.title.isEmpty
             ? String(localized: "Deleted the damaged document")
-            : String(localized: "Deleted \(document.title)")))
+            : String(localized: "Deleted \(document.title)"))
     }
 
     // MARK: Projects (#1091 Decisions 9, 33, 34)
