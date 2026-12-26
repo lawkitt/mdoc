@@ -55,7 +55,7 @@ impl Vault {
         // One that can't be read only now would keep the words.
         self.retry_unopened::<Document>()?;
         self.retry_unopened::<Reply>()?;
-        let mut known = self.known_as_seen(owner, seen)?;
+        let mut known = self.known_as_seen(&lock, owner, seen)?;
         let before = known.file.clone();
         let stored = self.members(owner)?;
         let replies = self.replies_of(owner)?;
@@ -110,9 +110,9 @@ impl Vault {
         for last in last {
             (last.known.places).retain(|used| known.names().get(used.number).is_some());
         }
-        // Until it is written it has the words.
-        self.write_manifest(&mut state)?;
+        state.dirty = true;
         drop(state);
+        self.write_manifest_now()?;
         Ok(known)
     }
 
@@ -152,12 +152,12 @@ impl Vault {
                 let project = self.load_record::<Project>(id)?;
                 (
                     Some(project),
-                    self.known_locked(&Owner::Project(id.into()))?,
+                    self.known_locked(&lock, &Owner::Project(id.into()))?,
                 )
             }
             None => (None, self.empty(Owner::Document(id.into()))?),
         };
-        let mut from = self.known_locked(&owner_of(&stored))?;
+        let mut from = self.known_locked(&lock, &owner_of(&stored))?;
         let was = from.file.clone();
         let mut open = self.opened_by(&stored, unsaved, &mut from)?;
         let (document, mut entries) = self.filing(&stored, &mut open, &mut from, &mut known)?;
@@ -187,7 +187,7 @@ impl Vault {
         let stored: Document = self.load_record(id)?;
         let mut project = Self::new_project(new, setup)?;
         let mut known = self.empty(Owner::Project(project.id.clone()))?;
-        let mut from = self.known_locked(&owner_of(&stored))?;
+        let mut from = self.known_locked(&lock, &owner_of(&stored))?;
         let was = from.file.clone();
         let mut open = self.opened_by(&stored, unsaved, &mut from)?;
         let (document, mut entries) = self.filing(&stored, &mut open, &mut from, &mut known)?;
@@ -218,7 +218,6 @@ impl Vault {
             numbers: self.access.device()?.given,
             documents: Vec::new(),
             copies: Vec::new(),
-            copies_lost: false,
             unread: None,
             read: super::Read::now(),
         })
@@ -264,22 +263,18 @@ impl Vault {
         (from.project()).move_document(&mut to.project(), document, &replies);
         (from.documents).retain(|other| other.document != stored.id);
         let mut entries = Vec::new();
-        let own = match (self.access).copies_file(ObjectKind::Records, &stored.id)? {
+        let owner = Owner::Document(stored.id.clone());
+        let own = match self.copies_there(&owner)? {
             Some(own) => own,
             // Its Project has them too.
             None if stored.project.is_some() => {
-                let owner = Owner::Document(stored.id.clone());
                 let (own, entry) = with_copies(&owner, None, from.copies_of(&stored.id))?;
                 entries.extend(entry);
                 own
             }
-            None => {
-                from.has_copies()?;
-                Vec::new()
-            }
+            None => Vec::new(),
         };
         if !own.is_empty() {
-            to.has_copies()?;
             to.file.copied = true;
             match &to.owner {
                 Owner::Project(_) => {
@@ -354,7 +349,7 @@ impl Vault {
             entries.extend(document_removals(id, &replies));
         }
         for (project, documents) in projects {
-            let mut known = match self.known_locked(&Owner::Project(project)) {
+            let mut known = match self.known_locked(&lock, &Owner::Project(project)) {
                 // Without its names there is none to keep the words on.
                 Err(VaultError::NotFound { .. } | VaultError::Damaged { .. }) => continue,
                 known => known?,
@@ -394,7 +389,7 @@ impl Vault {
         // One that can't be read only now would stay in a Project that is gone.
         self.retry_unopened::<Document>()?;
         let owner = Owner::Project(id.to_owned());
-        let known = match self.known_locked(&owner) {
+        let known = match self.known_locked(&lock, &owner) {
             Err(VaultError::Damaged { .. }) if documents == ProjectDocuments::Delete => None,
             known => Some(known?),
         };

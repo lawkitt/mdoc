@@ -119,7 +119,7 @@ fn move_to_new_project(d: &mut Driver, shown: u64) -> Result<()> {
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("the fixture Vault")?;
         vault
-            .delete_document(letter.as_str())
+            .discard_documents(&[letter.as_str()], |_| true)
             .map_err(|e| e.to_string())?;
         cx.notify();
         Ok(())

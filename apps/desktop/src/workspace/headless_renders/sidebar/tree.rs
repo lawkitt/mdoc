@@ -117,7 +117,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         let vault = w.vault.vault().expect("fixture Vault");
         for id in copies {
             vault
-                .delete_document(&id)
+                .discard_documents(&[&id], |_| true)
                 .expect("temporary fixture document");
         }
         vault
@@ -179,7 +179,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         let vault = w.vault.vault().cloned().expect("the fixture Vault");
         for id in &added {
             vault
-                .delete_document(id)
+                .discard_documents(&[id], |_| true)
                 .expect("temporary fixture document");
         }
         cx.notify();

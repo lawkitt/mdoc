@@ -194,7 +194,7 @@ fn deleting_an_owner_deletes_its_replies() {
     let note = handed(&vault, None, "Ann Lee.", &["Ann Lee"]);
     let of_note = save(&other, &SharedFrom::Document(note.clone()), "PERSON_1.");
     assert_eq!(of_note.owner, ReplyOwner::Document(note.clone()));
-    vault.delete_document(&note).unwrap();
+    vault.discard_documents(&[&note], |_| true).unwrap();
     assert!(matches!(
         vault.reply(&of_note.id),
         Err(VaultError::NotFound { .. })
@@ -212,7 +212,7 @@ fn deleting_an_owner_deletes_its_replies() {
         match documents {
             ProjectDocuments::MoveToUnfiled => {
                 assert_eq!(ids(&vault.document_replies(&letter)), [own.id]);
-                vault.delete_document(&letter).unwrap();
+                vault.discard_documents(&[&letter], |_| true).unwrap();
             }
             ProjectDocuments::Delete => assert!(vault.reply(&own.id).is_err()),
         }

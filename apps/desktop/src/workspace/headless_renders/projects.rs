@@ -504,7 +504,9 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
         for document in &added {
-            vault.delete_document(document).map_err(|e| e.to_string())?;
+            vault
+                .discard_documents(&[document], |_| true)
+                .map_err(|e| e.to_string())?;
         }
         cx.notify();
         Ok(())

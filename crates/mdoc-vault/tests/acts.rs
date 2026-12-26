@@ -540,30 +540,67 @@ fn a_document_without_permission_stops_no_other() {
     assert!(vault.let_out(&ids.annex, Way::CopyForAi, |_| None).is_ok());
 }
 
+/// The file of copies damaged or gone: nothing stops, the user is told once,
+/// and an answer to a lost copy reads nobody.
 #[test]
-fn lost_copies_are_never_written_over() {
+fn a_project_goes_on_without_lost_copies() {
     for bytes in [None, Some(&b"spoiled"[..])] {
-        let folder = Folder::new();
-        let ids = base(&folder.root);
-        let file = format!("records/{}.enc", ids.lease);
-        spoil(&folder.root, &file, bytes);
-        let vault = folder.open();
-        let records = ObjectKind::ProjectRecords;
-        let out = vault.let_out(&ids.brief, Way::Share, |_| None);
-        assert!(is_damaged(out, records));
-        let from = SharedFrom::Document(ids.brief.clone());
-        let reply = vault.receive_reply(&from, "A".into(), None, "PERSON_1 paid.");
-        assert!(is_damaged(reply, records));
-        vault.let_out(&ids.brief, Way::ByHand, |_| None).unwrap();
-        let now = fs::read(folder.root.join(&file)).ok();
-        assert_eq!(now.as_deref(), bytes);
-        // Its names are all there.
-        let owner = Owner::Project(ids.lease.clone());
-        let anna = number_of(&vault, &owner, "Anna Fox");
-        vault
-            .act_on_names(&owner, None, |project| project.rename(anna, "TENANT"))
-            .unwrap();
+        for unfiled in [true, false] {
+            let folder = Folder::new();
+            let vault = folder.open();
+            let project = (!unfiled).then(|| new_project(&vault, "Lease"));
+            let letter = add(&vault, project.as_deref(), "Letter", "Dora Hill paid.");
+            replace(&vault, &letter, &["Dora Hill"]);
+            let owner = match &project {
+                Some(id) => Owner::Project(id.clone()),
+                None => Owner::Document(letter.clone()),
+            };
+            let from = SharedFrom::Document(letter.clone());
+            let reads = |vault: &Vault| {
+                let answer = vault.receive_reply(&from, "A".into(), None, "PERSON_1 paid.");
+                let (reply, mut known) = answer.unwrap();
+                known.project().voices(&reply.open()).len()
+            };
+            vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
+            assert_eq!(reads(&vault), 1);
+            let file = match &project {
+                Some(id) => format!("records/{id}.enc"),
+                None => format!("docs/{letter}/records.enc"),
+            };
+            spoil(&folder.root, &file, bytes);
+            assert_eq!(reads(&vault), 0);
+            assert_eq!(vault.lost_copies(), [owner]);
+            let aside = folder.root.join(&file).with_extension("damaged");
+            assert_eq!(fs::read(aside).ok().as_deref(), bytes);
+            // The next copy is read again, and the user hears nothing more.
+            vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
+            for vault in [&vault, &folder.open()] {
+                assert_eq!(reads(vault), 1);
+                assert_eq!(vault.lost_copies(), []);
+            }
+            let sale = new_project(&vault, "Sale");
+            vault.file_document(&letter, None, Some(&sale)).unwrap();
+        }
     }
+}
+
+/// A file that can't be read for now is no lost one.
+#[cfg(unix)]
+#[test]
+fn copies_without_permission_stay_where_they_are() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let ids = base(&folder.root);
+    let vault = folder.open();
+    let file = folder.root.join(format!("records/{}.enc", ids.lease));
+    let was = fs::read(&file).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    let left = vault.let_out(&ids.brief, Way::CopyForAi, |_| None);
+    assert!(matches!(left, Err(VaultError::Io(_))), "{left:?}");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), was);
+    assert_eq!(vault.lost_copies(), []);
+    vault.let_out(&ids.brief, Way::CopyForAi, |_| None).unwrap();
 }
 
 #[test]
@@ -946,45 +983,6 @@ fn a_document_that_missed_a_forget_harms_no_project_it_moves_to() {
             };
             vault.act(&other, None, scan).unwrap();
             vault.let_out(&other, Way::CopyForAi, |_| None).unwrap();
-        }
-    }
-}
-
-#[test]
-fn copies_that_are_gone_are_missed_wherever_they_were_made() {
-    for unfiled in [true, false] {
-        let folder = Folder::new();
-        let vault = folder.open();
-        let (file, kind, from) = if unfiled {
-            let new = add(&vault, None, "Letter", "Dora Hill paid.");
-            replace(&vault, &new, &["Dora Hill"]);
-            vault.let_out(&new, Way::CopyForAi, |_| None).unwrap();
-            let file = format!("docs/{new}/records.enc");
-            (file, ObjectKind::Records, SharedFrom::Document(new))
-        } else {
-            // Copies from the clipboard alone.
-            let project = new_project(&vault, "Clips");
-            let owner = Owner::Project(project.clone());
-            vault
-                .act_on_names(&owner, None, |project| {
-                    project.add_name(Category::Person, "Dora Hill")
-                })
-                .unwrap();
-            vault
-                .let_out_clipboard(&owner, "Dora Hill paid.", Vec::new())
-                .unwrap();
-            let file = format!("records/{project}.enc");
-            (
-                file,
-                ObjectKind::ProjectRecords,
-                SharedFrom::Project(project),
-            )
-        };
-        let answer = |vault: &Vault| vault.receive_reply(&from, "A".into(), None, "PERSON_1 paid.");
-        answer(&vault).unwrap();
-        spoil(&folder.root, &file, None);
-        for vault in [&vault, &folder.open()] {
-            assert!(is_damaged(answer(vault), kind));
         }
     }
 }

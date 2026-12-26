@@ -235,7 +235,7 @@ fn a_stale_manifest_is_rebuilt() {
         vault
             .update_project(&alpha.id, |p| p.name = "Alpha LLP".into())
             .unwrap();
-        vault.delete_document(&brief.id).unwrap();
+        vault.discard_documents(&[&brief.id], |_| true).unwrap();
         document(&vault, Some(&alpha.id), "Reply", "three");
     }
     let after = snapshot_of(&folder);
@@ -298,7 +298,7 @@ fn run_step(vault: &Vault, step: usize) -> Result<(), VaultError> {
         4 => {
             vault.create_document(new(None, "Notes", "three"))?;
         }
-        5 => vault.delete_document(&find_document("Brief v2"))?,
+        5 => drop(vault.discard_documents(&[&find_document("Brief v2")], |_| true)?),
         _ => unreachable!(),
     }
     vault.flush()
@@ -514,7 +514,7 @@ fn a_deleted_document_stays_deleted() {
     let d = {
         let vault = folder.open();
         let d = document(&vault, None, "Brief", "one");
-        vault.delete_document(&d.id).unwrap();
+        vault.discard_documents(&[&d.id], |_| true).unwrap();
         assert!(matches!(
             vault.document(&d.id),
             Err(VaultError::NotFound {
@@ -569,7 +569,7 @@ fn ids_that_are_not_vault_ids_are_refused() {
         assert!(matches!(vault.project(id), Err(VaultError::InvalidId)));
         assert!(matches!(vault.document(id), Err(VaultError::InvalidId)));
         assert!(matches!(
-            vault.delete_document(id),
+            vault.discard_documents(&[id], |_| true),
             Err(VaultError::InvalidId)
         ));
     }

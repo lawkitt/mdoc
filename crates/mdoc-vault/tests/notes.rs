@@ -189,7 +189,7 @@ fn a_failed_promotion_leaves_no_document() {
     // The reply's file is left as a stopped delete would leave it.
     let reply_file = folder.root.join("replies").join(format!("{orphan}.enc"));
     let kept = std::fs::read(&reply_file).unwrap();
-    vault.delete_document(&note).unwrap();
+    vault.discard_documents(&[&note], |_| true).unwrap();
     std::fs::write(&reply_file, kept).unwrap();
     assert!(matches!(
         vault.promote_answer(&orphan),

@@ -49,7 +49,9 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     d.settle()?;
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().ok_or("the theme's Vault")?.clone();
-        vault.delete_document(&id).map_err(|e| e.to_string())?;
+        vault
+            .discard_documents(&[&id], |_| true)
+            .map_err(|e| e.to_string())?;
         cx.notify();
         Ok(())
     })??;

@@ -28,14 +28,14 @@ use crate::{
     new_id,
     original::{self, IMPORT_PREFIX, OriginalReader},
     records::{
-        Document, DocumentSummary, NewDocument, NewProject, Original, OriginalInfo, Project,
+        Document, DocumentSummary, NewDocument, NewProject, Original, OriginalInfo, Owner, Project,
         ProjectSummary, ReplyOwner, ReplySummary, UserLists,
     },
     seal::{MAX_FILE, Sealer, TEMP_PREFIX, Unseal, read_limited, temp_beside},
 };
 use mdoc_store::lists::Lists;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::HashMap,
     fs::File,
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
@@ -135,6 +135,8 @@ struct State {
     finished: bool,
     /// A scan took in other handles' records since the last refresh.
     seen: bool,
+    /// Whose copies were lost, for the user to be told.
+    lost_copies: Vec<Owner>,
 }
 
 /// What writes an object: shared by the handle and its tables of names,
@@ -639,54 +641,6 @@ impl Vault {
     /// write lock; its text, review and place stay as stored.
     pub fn set_notes(&self, id: &str, notes: String) -> Result<Document, VaultError> {
         self.update(id, |document: &mut Document| document.notes = notes)
-    }
-
-    /// Delete the Document, everything in its folder and the AI Replies
-    /// saved for it. Later writes of it are refused.
-    pub fn delete_document(&self, id: &str) -> Result<(), VaultError> {
-        if !is_id(id) {
-            return Err(VaultError::InvalidId);
-        }
-        let lock = self.write_lock()?;
-        self.delete_documents_locked(&lock, &[id])
-    }
-
-    /// [`Self::delete_document`] of each of `ids`, only while every one
-    /// that still exists is Unfiled: checked under the write lock, so a
-    /// Document moved into a Project since the user was asked is never
-    /// deleted. `Ok(false)` when one was moved, and nothing is deleted.
-    /// One that can't be read (another key, damaged) was never moved by
-    /// this Vault and is deleted.
-    pub fn delete_unfiled_documents(&self, ids: &[String]) -> Result<bool, VaultError> {
-        if !ids.iter().all(|id| is_id(id)) {
-            return Err(VaultError::InvalidId);
-        }
-        let lock = self.write_lock()?;
-        self.rescan()?;
-        for id in ids {
-            match self.load_record::<Document>(id) {
-                Ok(document) if document.project.is_some() => return Ok(false),
-                Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
-                _ => {}
-            }
-        }
-        let ids: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
-        self.delete_documents_locked(&lock, &ids.into_iter().collect::<Vec<_>>())?;
-        Ok(true)
-    }
-
-    /// Delete each of `documents`, everything in its folder and the replies
-    /// saved for it, in one commit: all or none.
-    fn delete_documents_locked(
-        &self,
-        lock: &WriteLock<'_>,
-        documents: &[&str],
-    ) -> Result<(), VaultError> {
-        let (replies, _) = self.current_replies()?;
-        let entries = (documents.iter())
-            .flat_map(|id| document_removals(id, &replies))
-            .collect();
-        self.commit(lock, entries)
     }
 
     /// Note `id` deleted: later saves of it by this handle are skipped,
