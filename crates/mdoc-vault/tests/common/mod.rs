@@ -5,9 +5,9 @@
 
 use mdoc_pii::{
     Category,
-    rules::{Document as Open, Find, Project as Rules, Proposal, Way},
+    rules::{Document as Open, Find, Number, Project as Rules, Proposal, Way},
 };
-use mdoc_vault::{Document, DocumentOrigin, NewDocument, NewProject, SourceKind, Vault};
+use mdoc_vault::{Document, DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
 use std::{
     collections::BTreeMap,
     fs,
@@ -113,4 +113,30 @@ pub fn handed(vault: &Vault, project: Option<&str>, markdown: &str, names: &[&st
 
 pub fn copied(vault: &Vault, document: &str) -> String {
     vault.let_out(document, Way::CopyForAi, |_| None).unwrap()
+}
+
+/// The number of the name with `words`.
+pub fn number_of(vault: &Vault, owner: &Owner, words: &str) -> Number {
+    let mut known = vault.known(owner).unwrap();
+    let project = known.project();
+    let held = |number: &Number| {
+        let here = (project.documents.iter())
+            .flat_map(|d| &d.places)
+            .any(|once| once.number == *number && once.words.as_deref() == Some(words));
+        let own = (project.names.get(*number))
+            .is_some_and(|name| name.words.iter().any(|held| held.words == words));
+        here || own
+    };
+    let numbers: Vec<Number> = project.names.iter().map(|(number, _)| number).collect();
+    numbers.into_iter().find(held).unwrap()
+}
+
+/// The file `file` in `root`, spoiled, or gone where `bytes` is none.
+pub fn spoil(root: &Path, file: &str, bytes: Option<&[u8]>) {
+    let path = root.join(file);
+    assert!(path.exists(), "{file}");
+    match bytes {
+        Some(bytes) => fs::write(path, bytes).unwrap(),
+        None => fs::remove_file(path).unwrap(),
+    }
 }

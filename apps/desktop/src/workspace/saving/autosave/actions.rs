@@ -192,8 +192,8 @@ impl Workspace {
                     members,
                     replies,
                 } => self.run_delete(project, documents, members, replies, window, cx),
-                Op::DeleteDocuments { documents } => {
-                    self.run_delete_documents(documents, window, cx);
+                Op::DeleteDocuments { documents, damaged } => {
+                    self.run_delete_documents(documents, damaged, window, cx);
                     Ran::Ended
                 }
                 op => self.run_op(document, op, window, cx),

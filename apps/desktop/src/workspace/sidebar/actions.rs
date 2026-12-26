@@ -115,14 +115,19 @@ impl Workspace {
     /// The tree as it stands: the window's Projects and the Vault's
     /// documents, none while the Vault is closed.
     pub(in crate::workspace) fn tree_now(&self) -> TreeNow {
-        let (projects, documents) = match self.vault.vault() {
-            Some(vault) => (self.projects.summaries(), vault.documents()),
-            None => (Vec::new(), Vec::new()),
+        let (projects, documents, damaged) = match self.vault.vault() {
+            Some(vault) => (
+                self.projects.summaries(),
+                vault.documents(),
+                vault.unopened(),
+            ),
+            None => Default::default(),
         };
-        let rows = self.tree.rows(&projects, &documents);
+        let rows = self.tree.rows(&projects, &documents, &damaged);
         TreeNow {
             projects,
             documents,
+            damaged,
             rows,
         }
     }
@@ -449,11 +454,64 @@ impl Workspace {
         })
         .detach();
     }
+    /// Asks whether damaged document `id` goes: all that can be done with it
+    /// here.
+    pub(in crate::workspace) fn ask_delete_damaged(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now = self.tree_now();
+        let (Some(document), Some(id)) = (
+            now.damaged.iter().find(|damaged| damaged.id == id),
+            VaultId::parse(id),
+        ) else {
+            return;
+        };
+        if self.quit_flow.quitting() || self.projects.moving.contains(&id) {
+            return;
+        }
+        let answer = crate::ui::confirm_dialog::ask(
+            PromptLevel::Warning,
+            &super::text::damaged_question(&document.title),
+            Some(&super::text::damaged_detail(
+                &document.title,
+                document.project.is_some(),
+            )),
+            // A click to open it asks this: Enter deletes nothing.
+            &[
+                gpui::PromptButton::cancel(crate::ui::text::CANCEL),
+                gpui::PromptButton::new(super::text::DELETE),
+            ],
+            window,
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await != Some(1) {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.queue_delete(vec![id], true, window, cx)
+            });
+        })
+        .detach();
+    }
     /// Delete `documents` once the writes queued before are done; nothing
     /// writes them meanwhile.
     pub(in crate::workspace) fn forget_documents(
         &mut self,
         documents: Vec<VaultId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.queue_delete(documents, false, window, cx);
+    }
+    /// `damaged`: only while they don't open.
+    fn queue_delete(
+        &mut self,
+        documents: Vec<VaultId>,
+        damaged: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -469,7 +527,7 @@ impl Workspace {
         let id = documents[0].clone();
         self.queue_write(
             target,
-            Write::Op(id, Op::DeleteDocuments { documents }),
+            Write::Op(id, Op::DeleteDocuments { documents, damaged }),
             window,
             cx,
         );
@@ -479,6 +537,7 @@ impl Workspace {
     pub(in crate::workspace) fn run_delete_documents(
         &mut self,
         documents: Vec<VaultId>,
+        damaged: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -490,15 +549,22 @@ impl Workspace {
         };
         // Only while every one is still Unfiled, compared under the Vault's
         // write lock: one moved into a Project since the question (a folder
-        // sheet finishing) stops it, and the question comes again.
+        // sheet finishing) stops it, and the question comes again. A damaged
+        // one that opens by now, put back from a backup, stays.
         let ids: Vec<String> = (documents.iter())
             .map(|document| document.as_str().to_string())
             .collect();
         let unfiled: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let failed = match vault.discard_documents(&unfiled, |one| one.project.is_none()) {
+        let still = |one: &mdoc_vault::Document| !damaged && one.project.is_none();
+        let failed = match vault.discard_documents(&unfiled, still) {
             Ok(false) => {
                 for document in &documents {
                     self.projects.moving.remove(document);
+                }
+                if damaged {
+                    self.notices.post(super::text::OPENS_AGAIN);
+                    cx.notify();
+                    return;
                 }
                 self.notices.post(super::text::MOVED_BEFORE_DELETED);
                 self.delete_documents(ids, window, cx);

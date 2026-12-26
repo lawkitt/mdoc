@@ -62,8 +62,12 @@ pub(in crate::workspace) enum Op {
         /// Its own AI replies, as its question counted them.
         replies: Vec<String>,
     },
-    /// Unfiled documents, with their originals, names and replies.
-    DeleteDocuments { documents: Vec<VaultId> },
+    /// Unfiled documents, or `damaged` ones, with their originals, names and
+    /// replies.
+    DeleteDocuments {
+        documents: Vec<VaultId>,
+        damaged: bool,
+    },
 }
 
 /// Whether a job ended, or holds the head of the queue until it does: a

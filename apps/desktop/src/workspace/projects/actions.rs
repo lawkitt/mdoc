@@ -156,9 +156,7 @@ impl Workspace {
                 Err(_) => failed += 1,
             }
         }
-        failed += (vault.damaged().iter())
-            .filter(|(kind, _)| *kind == mdoc_vault::ObjectKind::Project)
-            .count();
+        failed += vault.damaged_projects();
         self.projects.finish_load(projects);
         self.user_lists_read(vault.user_lists(), cx);
         if failed > 0 {

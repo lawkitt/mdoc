@@ -123,6 +123,8 @@ pub struct Vault {
     writes_manifest: bool,
 }
 
+type Lost = BTreeMap<String, Option<String>>;
+
 #[derive(Default)]
 struct State {
     manifest: Manifest,
@@ -135,9 +137,16 @@ struct State {
     finished: bool,
     /// A scan took in other handles' records since the last refresh.
     seen: bool,
-    /// Whose copies are lost, by the owner's id, with the title until the user
-    /// is told.
-    lost_copies: BTreeMap<String, Option<String>>,
+    /// Whose names and whose copies are lost, by the owner's id, with the
+    /// title until the user is told.
+    lost_names: Lost,
+    lost_copies: Lost,
+    /// The titles of Documents that a Forget didn't reach, until the user is
+    /// told.
+    missed_by_forget: Vec<String>,
+    /// The file of copies of a Project, by its id, when it lacked none that a
+    /// Document of it keeps. Whatever writes one there writes it too.
+    joined: HashMap<String, Stamp>,
 }
 
 /// What writes an object: under one `.lock`, by a handle that writes
@@ -263,7 +272,8 @@ impl Vault {
                 Ok(None) => (Manifest::default(), ManifestCheck::Missing),
                 Err(_) => (Manifest::default(), ManifestCheck::Damaged),
             };
-            let checked = manifest.check(&vault.access.sealer, &vault.root)?;
+            let lost = opened != ManifestCheck::Current;
+            let checked = manifest.check(&vault.access.sealer, &vault.root, lost)?;
             if writes_manifest && !unopened {
                 sweep_orphans(&vault.root, &manifest.documents);
             }
@@ -356,17 +366,62 @@ impl Vault {
         documents
     }
 
-    /// Object files that did not open: damaged, or sealed for another id,
-    /// kind or key.
+    /// Object files that did not open: damaged, sealed for another id, kind
+    /// or key, or gone where there must be one. Names, copies and activity are
+    /// read for it.
     pub fn damaged(&self) -> Vec<(ObjectKind, String)> {
-        let state = self.state();
-        let projects =
-            (state.manifest.projects.damaged.keys()).map(|id| (ObjectKind::Project, id.clone()));
-        let documents =
-            (state.manifest.documents.damaged.keys()).map(|id| (ObjectKind::Document, id.clone()));
-        let replies =
-            (state.manifest.replies.damaged.keys()).map(|id| (ObjectKind::Reply, id.clone()));
-        projects.chain(documents).chain(replies).collect()
+        use ObjectKind::{Activity, Document, Names, Project, ProjectRecords, Records, Reply};
+        let mut damaged = Vec::new();
+        let (projects, documents) = {
+            let manifest = &self.state().manifest;
+            let ids = [
+                (Project, Vec::from_iter(manifest.projects.damaged.keys())),
+                (Document, Vec::from_iter(manifest.documents.damaged.keys())),
+                (Reply, Vec::from_iter(manifest.replies.damaged.keys())),
+            ];
+            for (kind, ids) in ids {
+                damaged.extend(ids.into_iter().map(|id| (kind, id.clone())));
+            }
+            // Whether an Unfiled one has names, which are in a file then.
+            let is_named = |id: String| {
+                let last = manifest.documents.last(&id);
+                let named = last.is_some_and(|d| d.project.is_none() && !d.names.is_empty());
+                (id, named)
+            };
+            let documents = manifest.documents.ids().into_iter().map(is_named);
+            (manifest.projects.ids(), Vec::from_iter(documents))
+        };
+        let access = &self.access;
+        let mut note = |kind, id: &String, opens: bool| {
+            if !opens {
+                damaged.push((kind, id.clone()));
+            }
+        };
+        // `copied`, as the names say: there must be a file of copies.
+        let copies_there = |kind, id: &String, copied: bool| {
+            let copies = access.copies_file(kind, id);
+            copies.is_ok_and(|copies| copies.is_some() || !copied)
+        };
+        for id in &projects {
+            let names = access.names_file(id);
+            let copied = matches!(&names, Ok(Some(names)) if names.copied);
+            note(Names, id, matches!(names, Ok(Some(_))));
+            note(ProjectRecords, id, copies_there(ProjectRecords, id, copied));
+            note(Activity, id, self.ai_activity(id).is_ok());
+        }
+        for (id, is_named) in &documents {
+            let names = access.names_file(id);
+            let copied = matches!(&names, Ok(Some(names)) if names.copied);
+            let there = matches!(&names, Ok(names) if names.is_some() || !is_named);
+            note(Names, id, there);
+            note(Records, id, copies_there(Records, id, copied));
+        }
+        damaged
+    }
+
+    /// How many Projects don't open.
+    pub fn damaged_projects(&self) -> usize {
+        self.state().manifest.projects.damaged.len()
     }
 
     /// Pick up what other handles wrote: check the summaries against the
@@ -387,7 +442,7 @@ impl Vault {
         let mut state = self.state();
         let changed = state
             .manifest
-            .check(&self.access.sealer, &self.root)?
+            .check(&self.access.sealer, &self.root, false)?
             .changed;
         // A handle that never writes the manifest never marks it either, so
         // its drop takes no lock.
@@ -854,7 +909,13 @@ impl Vault {
         if !self.writes_manifest {
             return Ok(());
         }
-        state.manifest.check(&self.access.sealer, &self.root)?;
+        state
+            .manifest
+            .check(&self.access.sealer, &self.root, false)?;
+        state.manifest.block = match crate::device::stored(&self.access)? {
+            Some(device) => state.manifest.block.max(Some(device.given.block)),
+            None => self.access.last_block_with(state.manifest.block),
+        };
         let json = state.manifest.to_json()?;
         self.write_object(
             ObjectKind::Manifest,
@@ -1047,6 +1108,24 @@ impl Access {
         read()
     }
 
+    /// The last block of numbers that was taken here, as far as the manifest
+    /// says.
+    pub(crate) fn last_block(&self) -> Option<u64> {
+        let own = self.state().manifest.block;
+        self.last_block_with(own)
+    }
+
+    /// Of `own`, this handle's, and what another wrote.
+    fn last_block_with(&self, own: Option<u64>) -> Option<u64> {
+        let there = Manifest::read(&self.sealer, &self.root).ok().flatten();
+        own.max(there.and_then(|there| there.block))
+    }
+
+    /// Whether the manifest has Document `id`, opened or not.
+    pub(crate) fn knows_document(&self, id: &str) -> bool {
+        self.state().manifest.documents.knows(id)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         (self.shared.state)
             .lock()
@@ -1125,6 +1204,7 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         from_reply: None,
         version: Default::default(),
         places: Default::default(),
+        names: Default::default(),
     }
 }
 

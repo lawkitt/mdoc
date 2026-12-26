@@ -3,35 +3,21 @@
 //! its copy.
 mod common;
 
-use common::{Folder, KEY, add, new_project, replace, tree};
+use common::{Folder, KEY, add, new_project, number_of, replace, spoil, tree};
 use mdoc_pii::{
     Category,
-    rules::{Document as Open, Find, Grant, Number, Project as Rules, Refused, Way},
+    rules::{Document as Open, Find, Grant, Project as Rules, Refused, Way},
 };
 use mdoc_vault::{
     AiEvent, Fault, FaultHook, NewDelivery, NewProject, ObjectKind, Owner, ProjectDocuments,
     SharedFrom, Stage, Unsaved, Vault, VaultError, WriteStep,
 };
 use std::{
+    collections::BTreeSet,
     fs,
     path::Path,
     sync::{Arc, Mutex},
 };
-
-fn number_of(vault: &Vault, owner: &Owner, words: &str) -> Number {
-    let mut known = vault.known(owner).unwrap();
-    let project = known.project();
-    let held = |number: &Number| {
-        let here = (project.documents.iter())
-            .flat_map(|d| &d.places)
-            .any(|once| once.number == *number && once.words.as_deref() == Some(words));
-        let own = (project.names.get(*number))
-            .is_some_and(|name| name.words.iter().any(|held| held.words == words));
-        here || own
-    };
-    let numbers: Vec<Number> = project.names.iter().map(|(number, _)| number).collect();
-    numbers.into_iter().find(held).unwrap()
-}
 
 #[derive(Clone)]
 struct Ids {
@@ -405,20 +391,6 @@ fn an_answer_reads_a_document_that_moved_and_was_deleted() {
     assert_eq!(shown, "Carl Reed called.");
 }
 
-fn is_damaged<T>(done: Result<T, VaultError>, kind: ObjectKind) -> bool {
-    matches!(done, Err(VaultError::Damaged { kind: is, .. }) if is == kind)
-}
-
-/// The file of `id` in `folder`, spoiled, or gone where `bytes` is none.
-fn spoil(root: &Path, file: &str, bytes: Option<&[u8]>) {
-    let path = root.join(file);
-    assert!(path.exists(), "{file}");
-    match bytes {
-        Some(bytes) => fs::write(path, bytes).unwrap(),
-        None => fs::remove_file(path).unwrap(),
-    }
-}
-
 #[test]
 fn a_proposal_of_someone_forgotten_since_is_refused() {
     let folder = Folder::new();
@@ -438,58 +410,6 @@ fn a_proposal_of_someone_forgotten_since_is_refused() {
     assert!(matches!(&late, Err(VaultError::Refused(why)) if *why == missing));
     let (record, _) = vault.open_document(&new).unwrap();
     assert!(record.open().state.places.is_empty());
-}
-
-#[test]
-fn lost_names_let_no_text_out_and_stop_no_delete_and_no_own_copy() {
-    for bytes in [None, Some(&b"spoiled"[..])] {
-        let folder = Folder::new();
-        let ids = base(&folder.root);
-        let brief = {
-            let (record, mut known) = folder.open().open_document(&ids.brief).unwrap();
-            let mut open = record.open();
-            known.project().refresh(&mut open);
-            open.state.text
-        };
-        let names = format!("names/{}.enc", ids.lease);
-        spoil(&folder.root, &names, bytes);
-        let vault = folder.open();
-        let out = vault.let_out(&ids.brief, Way::CopyForAi, |_| None);
-        assert!(is_damaged(out, ObjectKind::Names));
-        let mark = vault.act(&ids.brief, None, |_, _| Ok(()));
-        assert!(is_damaged(mark, ObjectKind::Names));
-        let own = vault.let_out(&ids.brief, Way::ByHand, |_| None).unwrap();
-        assert_eq!(own, brief);
-        assert!(vault.discard_documents(&[&ids.annex], |_| true).unwrap());
-        let all = ProjectDocuments::Delete;
-        assert!(vault.discard_project(&ids.lease, all, None).unwrap());
-        assert!(vault.document(&ids.brief).is_err());
-    }
-}
-
-#[test]
-fn a_document_that_missed_a_forget_keeps_its_alias_and_stays() {
-    let folder = Folder::new();
-    let ids = base(&folder.root);
-    let file = format!("docs/{}/doc.enc", ids.brief);
-    let backup = fs::read(folder.root.join(&file)).unwrap();
-    let vault = folder.open();
-    let owner = Owner::Project(ids.lease.clone());
-    let boris = number_of(&vault, &owner, "Boris Lane");
-    spoil(&folder.root, &file, Some(b"spoiled"));
-    vault.forget(&owner, boris, None).unwrap();
-    fs::write(folder.root.join(&file), backup).unwrap();
-    let (record, mut known) = vault.open_document(&ids.brief).unwrap();
-    let mut open = record.open();
-    known.project().refresh(&mut open);
-    let alias = format!("PERSON_{boris}");
-    assert!(open.state.text.contains(&alias), "{}", open.state.text);
-    let out = vault.let_out(&ids.brief, Way::CopyForAi, |_| None);
-    let lost = Refused::NameLost;
-    assert!(matches!(&out, Err(VaultError::Refused(why)) if *why == lost));
-    // The user goes on in it.
-    let typed = vault.act(&ids.brief, None, |project, d| project.edit(d, 0..0, "So "));
-    assert!(typed.unwrap().record.open().state.text.contains(&alias));
 }
 
 #[test]
@@ -540,7 +460,7 @@ fn a_document_without_permission_stops_no_other() {
     assert!(vault.let_out(&ids.annex, Way::CopyForAi, |_| None).is_ok());
 }
 
-/// The file of copies damaged or gone: nothing stops, the user is told once,
+/// Each file of copies damaged or gone: nothing stops, the user is told once,
 /// and an answer to a lost copy reads nobody.
 #[test]
 fn a_project_goes_on_without_lost_copies() {
@@ -559,11 +479,17 @@ fn a_project_goes_on_without_lost_copies() {
             };
             vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
             assert_eq!(reads(&vault), 1);
+            let own = format!("docs/{letter}/records.enc");
             let file = match &project {
                 Some(id) => format!("records/{id}.enc"),
-                None => format!("docs/{letter}/records.enc"),
+                None => own.clone(),
             };
-            spoil(&folder.root, &file, bytes);
+            let lose = || {
+                for file in BTreeSet::from([&file, &own]) {
+                    spoil(&folder.root, file, bytes);
+                }
+            };
+            lose();
             assert_eq!(reads(&vault), 0);
             assert_eq!(
                 vault.lost_copies(),
@@ -581,7 +507,7 @@ fn a_project_goes_on_without_lost_copies() {
                 assert!(vault.lost_copies().is_empty());
             }
             // Until that one is lost too.
-            spoil(&folder.root, &file, bytes);
+            lose();
             assert_eq!(reads(&vault), 0);
             assert_eq!(vault.lost_copies().len(), 1);
             vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
@@ -725,7 +651,7 @@ fn a_forgotten_name_leaves_a_document_that_does_not_open() {
         Some(b"spoiled"),
     );
     let vault = folder.open();
-    let last = |vault: &Vault| format!("{:?}", vault.unopened_in(&ids.lease));
+    let last = |vault: &Vault| format!("{:?}", vault.unopened_in(Some(&ids.lease)));
     assert!(last(&vault).contains("Boris Lane"));
     let owner = Owner::Project(ids.lease.clone());
     let boris = number_of(&vault, &owner, "Boris Lane");
@@ -880,7 +806,7 @@ fn a_document_that_does_not_open_goes_with_its_project_and_cannot_be_moved() {
     // Not one that the user wasn't asked about.
     assert!(!delete(&known).unwrap());
     assert!(folder.root.join(&file).exists());
-    let lost = vault.unopened_in(&ids.lease).into_iter();
+    let lost = vault.unopened_in(Some(&ids.lease)).into_iter();
     let all: Vec<String> = lost.map(|one| one.id).chain(known).collect();
     assert!(delete(&all).unwrap());
     assert!(!folder.root.join(file).exists());

@@ -33,7 +33,7 @@ impl Workspace {
         let count = members.len();
         // One that doesn't open can't be moved: it goes with the Project.
         let unopened: Vec<String> = (self.vault.vault().into_iter())
-            .flat_map(|vault| vault.unopened_in(&project_id))
+            .flat_map(|vault| vault.unopened_in(Some(&project_id)))
             .map(|summary| summary.title)
             .collect();
         let movable = count > 0 && unopened.is_empty();
@@ -86,7 +86,7 @@ impl Workspace {
             return Vec::new();
         };
         (vault.documents_in(Some(project_id)).into_iter())
-            .chain(vault.unopened_in(project_id))
+            .chain(vault.unopened_in(Some(project_id)))
             .filter_map(|summary| VaultId::parse(&summary.id))
             .collect()
     }

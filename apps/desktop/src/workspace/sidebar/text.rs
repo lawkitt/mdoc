@@ -95,6 +95,50 @@ pub(crate) fn delete_one(title: impl Display) -> String {
     crate::i18n::phrase("Delete “{title}”?", &[("title", &title)])
 }
 
+/// A damaged document's title, where anybody can say it.
+pub(super) fn damaged_title(title: &str) -> String {
+    match title {
+        "" => crate::i18n::t("Damaged document").into(),
+        title => title.into(),
+    }
+}
+
+/// What a damaged document's row says beside its title.
+pub(super) const DAMAGED: &str = "Can't be opened";
+
+/// The question about a damaged document.
+pub(super) fn damaged_question(title: &str) -> String {
+    match title {
+        "" => crate::i18n::t("mdoc can't open this document").into(),
+        title => crate::i18n::phrase("mdoc can't open “{title}”", &[("title", &title)]),
+    }
+}
+
+/// What it says below: what is wrong, and what a delete takes. One without a
+/// title may be of any Project.
+pub(super) fn damaged_detail(title: &str, project: bool) -> String {
+    let mut wrong = crate::i18n::t(
+        "Its file is damaged or gone. To open the document again, put the file back from a backup.",
+    )
+    .to_owned();
+    if title.is_empty() {
+        wrong.push(' ');
+        wrong.push_str(crate::i18n::t(
+            "mdoc doesn't know which Project it belongs to. Until it opens again or is deleted, \
+             no Project's text goes to an AI.",
+        ));
+    }
+    let goes = crate::i18n::t(if project {
+        "Deleting it also deletes its original and its AI replies. The Project's AI replies are \
+         kept. This cannot be undone."
+    } else {
+        "Deleting it also deletes its original and its AI replies. This cannot be undone."
+    });
+    format!("{wrong}\n\n{goes}")
+}
+/// The notice when it opened again before it was deleted.
+pub(super) const OPENS_AGAIN: &str = "The document opens again, so nothing was deleted.";
+
 /// The delete question for several documents.
 pub(crate) fn delete_many(count: impl Display) -> String {
     crate::i18n::phrase("Delete {count} documents?", &[("count", &count)])

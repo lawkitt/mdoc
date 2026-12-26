@@ -30,6 +30,8 @@ impl Render for DocumentDrag {
 pub(in crate::workspace) struct TreeNow {
     pub(in crate::workspace) projects: Vec<ProjectSummary>,
     pub(in crate::workspace) documents: Vec<DocumentSummary>,
+    /// Those that don't open.
+    pub(in crate::workspace) damaged: Vec<DocumentSummary>,
     pub(in crate::workspace) rows: Vec<Row>,
 }
 
@@ -263,6 +265,12 @@ impl Workspace {
                         item
                     }
                 }
+                Row::Damaged { id, project } => {
+                    let Some(summary) = now.damaged.iter().find(|d| &d.id == id) else {
+                        continue;
+                    };
+                    self.tree_damaged_row(summary, project.is_some(), &position, cx)
+                }
                 Row::UnfiledLabel => {
                     let chosen = (self.tree.selection().iter())
                         .filter(|id| {
@@ -357,6 +365,8 @@ impl Workspace {
                         None => return,
                     },
                     RowKey::Project(id) => MenuOf::Project(id.clone()),
+                    // Deleting it is all there is.
+                    RowKey::Damaged(id) => return this.ask_delete_damaged(id, window, cx),
                     RowKey::ShowAll => return,
                 };
                 this.open_object_menu(of, at, false, window, cx);
@@ -663,6 +673,52 @@ impl Workspace {
         })
         .map(|row| self.tree_item(row, &key, position, cx))
     }
+    /// A document that doesn't open: a click says so, and offers to delete it.
+    fn tree_damaged_row(
+        &self,
+        document: &DocumentSummary,
+        member: bool,
+        position: &TreePosition,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.window.theme.get();
+        let key = RowKey::Damaged(document.id.clone());
+        let title = super::text::damaged_title(&document.title);
+        let tooltip = format!("{title}\n{}", crate::i18n::t(super::text::DAMAGED));
+        let id = document.id.clone();
+        self.tree_row(
+            &key,
+            format!("tree-damaged-{id}"),
+            tooltip.clone(),
+            position,
+            cx,
+        )
+        .aria_level(if member { 2 } else { 1 })
+        .when(member, |v| v.pl(px(8. + 16.)))
+        .child(ui::navigation_icon(ui::Icon::Document, theme))
+        .child(ui::NavigationLabel(title, Some(self.tree_focus(&key, cx))))
+        .child(
+            div()
+                .size(px(TRAILING))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    gpui::svg()
+                        .data(ui::Icon::Attention.data())
+                        .text_color(theme.sidebar_warning())
+                        .size(px(ui::tokens::ICON)),
+                ),
+        )
+        .when(!self.context_menu_open(), |v| {
+            v.tooltip(style::tooltip(tooltip, theme))
+        })
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.ask_delete_damaged(&id, window, cx);
+        }))
+        .map(|row| self.tree_item(row, &key, position, cx))
+    }
     /// The Projects label, with New Project.
     fn tree_projects_label(&self) -> AnyElement {
         let theme = self.window.theme.get();
@@ -925,7 +981,7 @@ impl Workspace {
                     || moving == Some(id.as_str())
             }
             RowKey::Project(id) => matches!(of, Some(MenuOf::Project(p)) if p == id),
-            RowKey::ShowAll => false,
+            RowKey::Damaged(_) | RowKey::ShowAll => false,
         }
     }
 
