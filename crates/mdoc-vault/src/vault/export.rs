@@ -67,7 +67,7 @@ impl Vault {
         };
         let mut summaries = self.documents_in(Some(id));
         // One that can't be read now is named among those that failed.
-        summaries.extend(self.unopened_in(id));
+        summaries.extend(self.unopened_in(Some(id)));
         // Oldest first, so a repeated title's " 2" goes to the later one.
         summaries.sort_by(|a, b| (a.created, &a.title, &a.id).cmp(&(b.created, &b.title, &b.id)));
         for some in summaries.chunks(AT_ONCE) {

@@ -651,7 +651,7 @@ fn a_forgotten_name_leaves_a_document_that_does_not_open() {
         Some(b"spoiled"),
     );
     let vault = folder.open();
-    let last = |vault: &Vault| format!("{:?}", vault.unopened_in(&ids.lease));
+    let last = |vault: &Vault| format!("{:?}", vault.unopened_in(Some(&ids.lease)));
     assert!(last(&vault).contains("Boris Lane"));
     let owner = Owner::Project(ids.lease.clone());
     let boris = number_of(&vault, &owner, "Boris Lane");
@@ -806,7 +806,7 @@ fn a_document_that_does_not_open_goes_with_its_project_and_cannot_be_moved() {
     // Not one that the user wasn't asked about.
     assert!(!delete(&known).unwrap());
     assert!(folder.root.join(&file).exists());
-    let lost = vault.unopened_in(&ids.lease).into_iter();
+    let lost = vault.unopened_in(Some(&ids.lease)).into_iter();
     let all: Vec<String> = lost.map(|one| one.id).chain(known).collect();
     assert!(delete(&all).unwrap());
     assert!(!folder.root.join(file).exists());

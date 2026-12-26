@@ -433,6 +433,26 @@ impl DocumentSummary {
         }
     }
 
+    /// Of a Document that nobody can say more of.
+    pub(crate) fn unknown(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            project: None,
+            title: String::new(),
+            source_kind: SourceKind::Text,
+            origin: DocumentOrigin::Ordinary,
+            exclude_from_ai: false,
+            scanned: false,
+            created: 0,
+            updated: 0,
+            revision: 0,
+            source_sha256: None,
+            counts: None,
+            known: rules::Summary::default(),
+            names: Noted::new(),
+        }
+    }
+
     pub fn of(document: &Document) -> Self {
         Self {
             id: document.id.clone(),

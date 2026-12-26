@@ -146,15 +146,26 @@ One function (`let_out`) lets a text out and writes its copy.
 
 ## Damaged files
 
-- A damaged document stops only itself. Its names stay known from its last
+A file that is damaged or missing is never read as empty. mdoc goes on, says
+once what was lost, and keeps the damaged file under another name
+(`.damaged`) until its owner is deleted.
+
+- **A document** stops only itself. Its names stay known from its last
   summary in the manifest; without one, only the user's own copies leave a
-  Project.
-- A damaged or missing file of names is never read as empty
-  ([#2064](https://github.com/lawkitt/mdoc/issues/2064) rebuilds it). One of
-  copies is set aside at the next copy, and mdoc says so: answers to the lost
-  copies read nobody until the user says who is meant.
-- A place whose number has no name is refused; its words never go out
-  instead.
+  Project. The lists show it, and it can be deleted. One whose folder is
+  there without its file counts as damaged, not as deleted.
+- **The names** are built again from the documents: each notes the label and
+  category of a number that has words in it. What was combined, words that no
+  document has and later labels are lost. Names are never built beside a good
+  file, and one that is there is never changed.
+- **The copies** of a Project are joined from those that its documents keep.
+  An answer to one that is in no document reads nobody until the user says
+  who is meant.
+- **After a Forget** a bare alias brings nobody back. A document that Forget
+  couldn't reach still has the words, so its person comes back with it, under
+  the same number. Forget names such documents.
+- **The numbers** (`device.enc`) start in a new block, one further where any
+  file with numbers is lost, so none is given twice.
 
 ## Known limits
 
@@ -164,3 +175,5 @@ One function (`let_out`) lets a text out and writes its copy.
 - Two people taken for one name in two documents share an alias until they
   are separated.
 - An answer to an older copy can repeat or miss a word after a correction.
+- With its file of copies lost, an answer to a whole Project can't tell who a
+  document meant that was deleted since.

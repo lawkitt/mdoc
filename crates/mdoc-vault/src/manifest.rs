@@ -435,6 +435,11 @@ impl<T: Clone + PartialEq> Table<T> {
 }
 
 impl<T> Table<T> {
+    /// Of all that are there, opened or not.
+    pub fn ids(&self) -> Vec<String> {
+        self.ok.keys().chain(self.damaged.keys()).cloned().collect()
+    }
+
     /// What object `id` held when it last opened.
     pub fn last(&self, id: &str) -> Option<&T> {
         let opened = self.ok.get(id).map(|entry| &entry.summary);

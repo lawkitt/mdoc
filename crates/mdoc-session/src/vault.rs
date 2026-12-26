@@ -179,6 +179,18 @@ impl Vault {
         self.store.lost_copies()
     }
 
+    /// The names of the Projects and Unfiled documents whose names were lost
+    /// and are built again from the documents, each told once.
+    pub fn lost_names(&self) -> Vec<String> {
+        self.store.lost_names()
+    }
+
+    /// The titles of the documents that a Forget couldn't reach, as they don't
+    /// open, each told once: the person comes back when one opens again.
+    pub fn missed_by_forget(&self) -> Vec<String> {
+        self.store.missed_by_forget()
+    }
+
     /// Every Project, pinned first, then most recently updated.
     pub fn projects(&self) -> Vec<ProjectInfo> {
         project_infos(&self.store)
@@ -280,7 +292,14 @@ impl Vault {
     /// The documents of Project `id` that don't open, as they were last read:
     /// they are deleted with it, and keep its other documents from leaving.
     pub fn unreadable_documents(&self, id: String) -> Vec<DocumentInfo> {
-        document_infos(self.store.unopened_in(&id))
+        document_infos(self.store.unopened_in(Some(&id)))
+    }
+
+    /// The Unfiled documents that don't open, and those that nobody can say the
+    /// Project of, which have no title: they keep every Project's documents from
+    /// leaving until they are deleted (`delete_document`).
+    pub fn unreadable_unfiled(&self) -> Vec<DocumentInfo> {
+        document_infos(self.store.unopened_in(None))
     }
 
     /// Unfiled documents, most recently updated first.

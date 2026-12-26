@@ -316,7 +316,7 @@ fn another_windows_forget_stays_when_the_names_are_lost() {
     spoil(&folder.root, &format!("names/{lease}.enc"), None);
     for vault in [&vault, &idle, &folder.open()] {
         assert!(vault.known(&owner).unwrap().names().get(dora).is_none());
-        assert!(!format!("{:?}", vault.unopened_in(&lease)).contains("Dora"));
+        assert!(!format!("{:?}", vault.unopened_in(Some(&lease))).contains("Dora"));
     }
 }
 
@@ -374,4 +374,93 @@ fn an_answer_to_a_lost_copy_reads_nobody_in_place_of_another() {
             3
         );
     }
+}
+
+#[test]
+fn every_damaged_file_is_named() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    let clerk = Grant::new("1", "Clerk");
+    let whole = |text: &str| {
+        let all = 0..text.len();
+        Ok::<_, VaultError>(vec![all])
+    };
+    (vault.hand_to_app(&lease, &clerk, &letter, None, whole)).unwrap();
+    assert!(vault.damaged().is_empty());
+    let files = [
+        (ObjectKind::Names, format!("names/{lease}.enc")),
+        (ObjectKind::ProjectRecords, format!("records/{lease}.enc")),
+        (ObjectKind::Records, format!("docs/{letter}/records.enc")),
+        (ObjectKind::Activity, format!("activity/{lease}.enc")),
+    ];
+    for (kind, file) in files {
+        let was = fs::read(folder.root.join(&file)).unwrap();
+        spoil(&folder.root, &file, SPOILED);
+        let damaged = vault.damaged();
+        assert!(
+            matches!(&damaged[..], [(one, _)] if *one == kind),
+            "{damaged:?}"
+        );
+        fs::write(folder.root.join(&file), was).unwrap();
+    }
+}
+
+/// Each damaged Document is in a list, where it belongs, or among the Unfiled
+/// ones where nobody knows that, and goes alone.
+#[test]
+fn a_damaged_document_is_listed_and_can_be_deleted_alone() {
+    for manifest in [true, false] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let lease = new_project(&vault, "Lease");
+        let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+        let loose = add(&vault, None, "Loose", "Carl Reed called.");
+        drop(vault);
+        spoil(&folder.root, &doc_file(&letter), SPOILED);
+        spoil(&folder.root, &doc_file(&loose), SPOILED);
+        if !manifest {
+            spoil(&folder.root, "manifest.enc", None);
+        }
+        let vault = folder.open();
+        let listed = |project: Option<&str>| {
+            let mut titles: Vec<_> = (vault.unopened_in(project).into_iter())
+                .map(|one| one.title)
+                .collect();
+            titles.sort();
+            titles
+        };
+        if manifest {
+            assert_eq!(listed(Some(&lease)), ["Letter"]);
+            assert_eq!(listed(None), ["Loose"]);
+        } else {
+            assert!(listed(Some(&lease)).is_empty());
+            assert_eq!(listed(None), ["", ""]);
+        }
+        // Not one that opens by now.
+        assert!(vault.discard_documents(&[&letter], |_| false).unwrap());
+        assert_eq!(vault.damaged(), [(ObjectKind::Document, loose.clone())]);
+        assert_eq!(vault.unopened_in(None).len(), 1);
+    }
+}
+
+#[test]
+fn forget_says_which_document_it_could_not_reach() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill met Carl Reed.");
+    let other = add(&vault, Some(&lease), "Other", "Carl Reed left.");
+    replace(&vault, &letter, &["Dora Hill", "Carl Reed"]);
+    replace(&vault, &other, &["Carl Reed"]);
+    let owner = Owner::Project(lease);
+    let numbers = ["Dora Hill", "Carl Reed"].map(|words| number_of(&vault, &owner, words));
+    spoil(&folder.root, &doc_file(&other), SPOILED);
+    vault.forget(&owner, numbers[0], None).unwrap();
+    assert!(vault.missed_by_forget().is_empty());
+    vault.forget(&owner, numbers[1], None).unwrap();
+    assert_eq!(vault.missed_by_forget(), ["Other"]);
+    assert!(vault.missed_by_forget().is_empty());
 }

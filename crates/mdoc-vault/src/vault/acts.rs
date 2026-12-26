@@ -430,7 +430,7 @@ impl Vault {
         let mut copies = self.copies_there(owner)?.unwrap_or_default();
         let stored = copies.len();
         if let (Owner::Project(id), true) = (owner, names_lost || stored < file.copies) {
-            let unopened = self.unopened_in(id).into_iter();
+            let unopened = self.unopened_in(Some(id)).into_iter();
             for one in self.documents_in(Some(id)).into_iter().chain(unopened) {
                 let own = self.copies_there(&Owner::Document(one.id))?;
                 join(&mut copies, own.unwrap_or_default());

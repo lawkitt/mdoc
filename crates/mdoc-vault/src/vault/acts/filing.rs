@@ -110,11 +110,17 @@ impl Vault {
         let last = (state.manifest.documents.damaged.values_mut())
             .filter_map(|unopened| unopened.last.as_mut())
             .filter(|last| last.is_of(owner));
+        let mut missed = Vec::new();
         for last in last {
+            let mut places = last.known.places.iter();
+            if places.any(|used| used.words.is_some() && group.contains(&used.number)) {
+                missed.push(last.title.clone());
+            }
             let there = |number: Number| known.names().get(number).is_some();
             (last.known.places).retain(|used| there(used.number));
             last.names.retain(|number, _| there(*number));
         }
+        state.missed_by_forget.extend(missed);
         state.dirty = true;
         drop(state);
         self.write_manifest_now()?;
@@ -365,13 +371,28 @@ impl Vault {
         Ok(true)
     }
 
-    /// The Documents of `project` that don't open, as they were last read.
-    pub fn unopened_in(&self, project: &str) -> Vec<DocumentSummary> {
-        let table = &self.state().manifest.documents;
-        let last = (table.damaged.values()).filter_map(|unopened| unopened.last.as_ref());
-        last.filter(|last| last.project.as_deref() == Some(project))
-            .cloned()
+    /// The Documents of `project` that don't open, or for `None` the Unfiled
+    /// ones, as they were last read. One that nobody can say anything of is
+    /// among the Unfiled ones, without a title.
+    pub fn unopened_in(&self, project: Option<&str>) -> Vec<DocumentSummary> {
+        let mut unopened = self.unopened();
+        unopened.retain(|one| one.project.as_deref() == project);
+        unopened
+    }
+
+    /// Those of every Project, and the Unfiled ones.
+    pub fn unopened(&self) -> Vec<DocumentSummary> {
+        let state = self.state();
+        (state.manifest.documents.damaged.iter())
+            .map(|(id, one)| (one.last.clone()).unwrap_or_else(|| DocumentSummary::unknown(id)))
             .collect()
+    }
+
+    /// The titles of the Documents that kept somebody at a Forget, as they
+    /// didn't open, each once, for the user to be told: that person comes back
+    /// when one opens again.
+    pub fn missed_by_forget(&self) -> Vec<String> {
+        std::mem::take(&mut self.state().missed_by_forget)
     }
 
     /// Deletes Project `id` with its names, its own replies, its activity and
@@ -391,7 +412,7 @@ impl Vault {
         let owner = Owner::Project(id.to_owned());
         let mut known = self.known_locked(&owner)?;
         let (replies, _) = self.current_replies()?;
-        let unopened = self.unopened_in(id);
+        let unopened = self.unopened_in(Some(id));
         if let Some(document) = unopened.first()
             && documents == ProjectDocuments::MoveToUnfiled
         {

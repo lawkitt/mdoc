@@ -141,6 +141,9 @@ struct State {
     /// title until the user is told.
     lost_names: Lost,
     lost_copies: Lost,
+    /// The titles of Documents that a Forget didn't reach, until the user is
+    /// told.
+    missed_by_forget: Vec<String>,
 }
 
 /// What writes an object: under one `.lock`, by a handle that writes
@@ -360,17 +363,46 @@ impl Vault {
         documents
     }
 
-    /// Object files that did not open: damaged, or sealed for another id,
-    /// kind or key.
+    /// Object files that did not open: damaged, sealed for another id, kind
+    /// or key, or gone where there must be one. Names, copies and activity are
+    /// read for it.
     pub fn damaged(&self) -> Vec<(ObjectKind, String)> {
-        let state = self.state();
-        let projects =
-            (state.manifest.projects.damaged.keys()).map(|id| (ObjectKind::Project, id.clone()));
-        let documents =
-            (state.manifest.documents.damaged.keys()).map(|id| (ObjectKind::Document, id.clone()));
-        let replies =
-            (state.manifest.replies.damaged.keys()).map(|id| (ObjectKind::Reply, id.clone()));
-        projects.chain(documents).chain(replies).collect()
+        use ObjectKind::{Activity, Document, Names, Project, ProjectRecords, Records, Reply};
+        let mut damaged = Vec::new();
+        let (projects, documents) = {
+            let manifest = &self.state().manifest;
+            let ids = [
+                (Project, Vec::from_iter(manifest.projects.damaged.keys())),
+                (Document, Vec::from_iter(manifest.documents.damaged.keys())),
+                (Reply, Vec::from_iter(manifest.replies.damaged.keys())),
+            ];
+            for (kind, ids) in ids {
+                damaged.extend(ids.into_iter().map(|id| (kind, id.clone())));
+            }
+            (manifest.projects.ids(), manifest.documents.ids())
+        };
+        let access = &self.access;
+        let mut note = |kind, id: &String, opens: bool| {
+            if !opens {
+                damaged.push((kind, id.clone()));
+            }
+        };
+        for id in &projects {
+            note(Names, id, matches!(access.names_file(id), Ok(Some(_))));
+            let copies = access.copies_file(ProjectRecords, id);
+            note(ProjectRecords, id, copies.is_ok());
+            note(Activity, id, self.ai_activity(id).is_ok());
+        }
+        for id in &documents {
+            note(Records, id, access.copies_file(Records, id).is_ok());
+            note(Names, id, access.names_file(id).is_ok());
+        }
+        damaged
+    }
+
+    /// How many Projects don't open.
+    pub fn damaged_projects(&self) -> usize {
+        self.state().manifest.projects.damaged.len()
     }
 
     /// Pick up what other handles wrote: check the summaries against the
