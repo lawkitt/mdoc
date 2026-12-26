@@ -402,7 +402,12 @@ impl DocumentView {
                         cx.stop_propagation();
                     }),
                 )
-                .child(self.with_dropdown(mapping.header_alias.clone(), renamed, Some(px(8.)), cx))
+                .child(self.with_field_menu(
+                    mapping.header_alias.clone(),
+                    renamed,
+                    Some(px(8.)),
+                    cx,
+                ))
                 .into_any_element()
         } else if link_hint {
             div()

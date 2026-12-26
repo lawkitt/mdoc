@@ -296,24 +296,40 @@ impl Workspace {
                         ),
                 )
                 .child(
-                    self.page_control(
-                        SharedString::from(format!("project-rename-{alias}")),
-                        crate::i18n::t(text::RENAME_NAME),
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.start_name_rename(&rename_project, id, &rename_alias, window, cx)
-                    })),
-                )
-                .child(
-                    self.page_control(
-                        SharedString::from(format!("project-forget-{alias}")),
-                        crate::i18n::t(text::FORGET_IDENTITY_MENU),
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.ask_forget_project_name(&project_id, id, false, window, cx)
-                    })),
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .child(
+                            self.page_control(
+                                SharedString::from(format!("project-rename-{alias}")),
+                                crate::i18n::t(text::RENAME_NAME),
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.start_name_rename(
+                                        &rename_project,
+                                        id,
+                                        &rename_alias,
+                                        window,
+                                        cx,
+                                    )
+                                },
+                            )),
+                        )
+                        .child(
+                            self.page_control(
+                                SharedString::from(format!("project-forget-{alias}")),
+                                crate::i18n::t(text::FORGET_IDENTITY_MENU),
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.ask_forget_project_name(&project_id, id, false, window, cx)
+                                },
+                            )),
+                        ),
                 ),
         );
         if let Some((_, input)) = page.renaming.as_ref().filter(|(of, _)| *of == id) {

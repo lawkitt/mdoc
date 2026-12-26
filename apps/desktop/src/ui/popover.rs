@@ -3,7 +3,7 @@
 //! and what closing it does with focus.
 use gpui::{
     Anchor, Context, Deferred, FocusHandle, MouseDownEvent, Pixels, Point, Stateful, Window,
-    prelude::*,
+    prelude::*, px,
 };
 
 /// Where a menu floats: hung from a corner, at a point, or both, kept
@@ -22,7 +22,37 @@ pub fn popover(
     menu: impl IntoElement,
     cx: &gpui::App,
 ) -> Deferred {
-    let mut anchored = gpui::anchored();
+    float(gpui::anchored(), placement, layer, menu, cx)
+}
+
+/// [`popover`] from the bottom left of a field `height` high: above the field
+/// where the window has no room below, so what is typed stays in sight.
+pub fn popover_of_field(
+    height: Pixels,
+    margin: Option<Pixels>,
+    layer: usize,
+    menu: impl IntoElement,
+    cx: &gpui::App,
+) -> Deferred {
+    let field = gpui::Bounds::new(gpui::point(px(0.), -height), gpui::size(px(0.), height));
+    let anchored = gpui::anchored()
+        .position_mode(gpui::AnchoredPositionMode::Local)
+        .attach(field, Anchor::BottomLeft);
+    let placement = Placement {
+        corner: None,
+        position: None,
+        margin,
+    };
+    float(anchored, placement, layer, menu, cx)
+}
+
+fn float(
+    mut anchored: gpui::Anchored,
+    placement: Placement,
+    layer: usize,
+    menu: impl IntoElement,
+    cx: &gpui::App,
+) -> Deferred {
     if let Some(corner) = placement.corner {
         anchored = anchored.anchor(corner);
     }

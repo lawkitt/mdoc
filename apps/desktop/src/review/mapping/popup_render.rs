@@ -775,7 +775,7 @@ impl DocumentView {
                                 .flex_col()
                                 .gap(px(2.))
                                 .child(
-                                    self.with_dropdown(
+                                    self.with_field_menu(
                                         div()
                                             .min_h(px(28.))
                                             .flex()
@@ -1210,35 +1210,48 @@ impl DocumentView {
         margin: Option<gpui::Pixels>,
         cx: &gpui::App,
     ) -> gpui::Div {
+        let menu = menu.map(|menu| {
+            let placement = crate::ui::Placement {
+                corner: None,
+                position: None,
+                margin,
+            };
+            crate::ui::popover(placement, 3, self.dropdown(menu), cx)
+        });
+        Self::under(anchor, menu)
+    }
+    /// The alias `field` with its `menu`, which never covers it.
+    pub(super) fn with_field_menu(
+        &self,
+        field: impl IntoElement,
+        menu: Option<AnyElement>,
+        margin: Option<gpui::Pixels>,
+        cx: &gpui::App,
+    ) -> gpui::Div {
+        // The field at the largest interface size, and a gap.
+        let height = px(36.);
+        let menu = menu
+            .map(|menu| crate::ui::popover_of_field(height, margin, 3, self.dropdown(menu), cx));
+        Self::under(field, menu)
+    }
+    fn dropdown(&self, menu: AnyElement) -> gpui::Div {
+        // Track the stationary viewport, not a child that scrolls with
+        // the rows. A press on the overhang is still inside the card.
+        let menu_bounds = self.pii.mapping.menu_bounds.clone();
+        let bounds = gpui::canvas(move |b, _, _| menu_bounds.set(Some(b)), |_, _, _, _| {})
+            .absolute()
+            .inset_0();
+        div()
+            .pt_1()
+            .child(div().relative().child(menu).child(bounds))
+    }
+    fn under(anchor: impl IntoElement, menu: Option<gpui::Deferred>) -> gpui::Div {
         div()
             .flex_shrink_0()
             .relative()
             .child(anchor)
             // A zero-size point at the anchor's bottom-left places the menu.
-            .children(menu.map(|menu| {
-                // Track the stationary viewport, not a child that scrolls with
-                // the rows. A press on the overhang is still inside the card.
-                let menu_bounds = self.pii.mapping.menu_bounds.clone();
-                let bounds = gpui::canvas(move |b, _, _| menu_bounds.set(Some(b)), |_, _, _, _| {})
-                    .absolute()
-                    .inset_0();
-                div()
-                    .absolute()
-                    .top_full()
-                    .left_0()
-                    .child(crate::ui::popover(
-                        crate::ui::Placement {
-                            corner: None,
-                            position: None,
-                            margin,
-                        },
-                        3,
-                        div()
-                            .pt_1()
-                            .child(div().relative().child(menu).child(bounds)),
-                        cx,
-                    ))
-            }))
+            .children(menu.map(|menu| div().absolute().top_full().left_0().child(menu)))
     }
     /// The surface shared by the popup's floating menus. A press inside it
     /// must not reach the popup's outside-click handler.
