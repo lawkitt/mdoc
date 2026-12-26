@@ -535,8 +535,9 @@ pub(crate) fn not_ready(why: &NotReady, title: Option<&str>) -> String {
                 &[("title", &title)],
             ),
             None => t(
-                "mdoc can't open a document of this Project, so nobody knows which names are in \
-                 it. Nothing leaves this Project until that document opens again.",
+                "mdoc can't open a document and doesn't know which Project it belongs to, so \
+                 nobody knows which names are in it. Nothing leaves a Project for an AI until that \
+                 document opens again. Your own copies still work.",
             )
             .into(),
         },
@@ -620,7 +621,7 @@ pub(super) fn pseudonymized_clipboard(count: usize, source: &str) -> String {
     }
 }
 
-/// Pseudonymize Clipboard refused (#1955 Q3): `left` names mdoc knows from
+/// Why a clipboard command changed nothing (#1955 Q3): `left` names mdoc knows from
 /// `source` would stay written out where no replacement covers them, as a
 /// lone part of a name.
 pub(super) fn clipboard_refused(
@@ -646,7 +647,7 @@ pub(super) fn clipboard_refused(
 }
 /// Replace Known Names in Clipboard could not record what it would send.
 const CLIPBOARD_NOT_RECORDED: &str =
-    "mdoc couldn't record the names this would send, so the clipboard is unchanged. Try again.";
+    "mdoc couldn't read or record its names, so the clipboard is unchanged. Try again.";
 
 /// Restore Clipboard's notice: names restored and aliases left unrecognized.
 pub(super) fn restored_clipboard(restored: usize, unrecognised: usize, source: &str) -> String {

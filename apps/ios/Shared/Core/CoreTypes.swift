@@ -33,7 +33,7 @@ struct IdentityID: Hashable, Sendable {
 extension LinkHint {
     /// The shorter or later identity, which Same as links…
     var fromID: IdentityID { IdentityID(rawValue: from) }
-    /// …into this one, which keeps its alias and restore wording.
+    /// …into this one, which keeps its alias.
     var intoID: IdentityID { IdentityID(rawValue: into) }
 }
 

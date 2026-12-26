@@ -336,6 +336,8 @@ impl MappingUi {
         self.kept = Some((count, history));
     }
     pub(super) fn record_merged(&mut self, wording: Arc<str>, history: u64) {
+        // No step of the editor: the one before is still the latest.
+        (self.added, self.kept, self.applied) = (None, None, None);
         self.merged = Some((wording, history));
     }
     /// The wording the most recent history step merged into, while current.

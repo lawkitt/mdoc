@@ -5,8 +5,7 @@ use mdoc_vault::{Project, Vault, VaultError};
 
 /// One change an app makes to a Project. Each is its own write, made
 /// to the record as the Vault holds it under its write lock: a change
-/// another window wrote meanwhile stays, though the record is written whole
-/// (names-actions.md, Ordering).
+/// another window wrote meanwhile stays, though the record is written whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectChange {
     Name(String),

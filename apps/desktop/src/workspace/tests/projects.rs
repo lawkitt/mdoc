@@ -225,6 +225,35 @@ fn undo_moves_a_document_back(cx: &mut TestAppContext) {
     assert_eq!(project_names(&tabs, cx, &project).len(), 2);
 }
 
+/// A reply was saved in the new Project meanwhile: only a question may delete
+/// that.
+#[gpui::test]
+fn undo_of_a_move_to_a_new_project_keeps_what_it_holds(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let names = [("Anna Petrova", mdoc_pii::Category::Person)];
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Anna Petrova signed.",
+        &names,
+    );
+    let project = new_project(&tabs, cx, tab);
+    let from = mdoc_vault::SharedFrom::Project(project.clone());
+    let vault = vault(&tabs, cx);
+    (vault.receive_reply(&from, "Reply".into(), None, "PERSON_1 agreed.")).unwrap();
+    draw(cx);
+    let undo = cx.debug_bounds("move-toast-undo").unwrap().center();
+    cx.simulate_click(undo, Default::default());
+    cx.run_until_parked();
+    assert_eq!(stored(&tabs, cx, tab).project, None);
+    assert_eq!(vault.replies_of_project(&project).len(), 1);
+    assert!(vault.project(&project).is_ok());
+}
+
 #[gpui::test]
 fn move_to_unfiled_keeps_the_names_its_text_uses(cx: &mut TestAppContext) {
     use mdoc_pii::Category::{Organization, Person};

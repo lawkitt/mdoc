@@ -175,7 +175,7 @@ impl ReplyBox {
             (Some(saved), ..) => saved.restored(),
             (None, Some(vault), Some(document)) => {
                 let from = SharedFrom::Document(document.to_owned());
-                super::restore::read_as_reply(vault, &from, &self.text).unwrap_or_else(|| {
+                super::restore::read_as_reply(vault, &from, &self.text).unwrap_or_else(|_| {
                     RestoredReply {
                         text: self.text.clone(),
                         ..RestoredReply::default()

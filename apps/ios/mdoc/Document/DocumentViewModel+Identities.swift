@@ -72,7 +72,7 @@ extension DocumentViewModel {
     }
 
     /// Select › Same as: every selected identity joins the one mentioned
-    /// most, which keeps its alias and restore wording.
+    /// most, which keeps its alias.
     func merge(_ ids: [IdentityID]) {
         let identities = ids.compactMap { id in snapshot.identities.first { $0.id == id } }
         guard identities.count > 1, !reviewWaitsForJob(),
@@ -94,10 +94,9 @@ extension DocumentViewModel {
     }
 
     /// A name dropped on another: it joins the target, which keeps its alias
-    /// and restore wording (the core's link, as desktop's drag, ADR 0025).
-    /// One of another category is refused with the core's message, and
-    /// nothing changes. No confirmation: "PERSON_3 is now
-    /// PERSON_1 · Undo".
+    /// (the core's link, as desktop's drag, ADR 0025). One of another category
+    /// is refused with the core's message, and nothing changes. No
+    /// confirmation: "PERSON_3 is now PERSON_1", which Separate takes back.
     func dragMerge(_ dragged: IdentityID, into target: IdentityID) {
         guard canMerge(dragged, into: target) else { return }
         link(dragged, into: target) { from, into in String(localized: "\(from.alias) is now \(into.alias)") }

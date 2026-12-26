@@ -83,7 +83,7 @@ fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppCo
     assert_eq!(text, "PERSON_1 met ORG_2.");
 }
 
-/// names-actions.md, Ordering: each change to a Project is its own write,
+/// Each change to a Project is its own write,
 /// made to the record the Vault holds when it runs. A rename here keeps a
 /// change another handle made meanwhile.
 #[gpui::test]

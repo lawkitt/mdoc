@@ -400,7 +400,7 @@ impl Vault {
             grant: delivery.grant,
             documents: delivery.read,
         };
-        let mut known = self.known_locked(&lock, &Owner::Project(project.to_owned()))?;
+        let mut known = self.known_locked(lock, &Owner::Project(project.to_owned()))?;
         only_given(&mut known, &read);
         let answers = match &read.documents[..] {
             [one] => Some(one.clone()),

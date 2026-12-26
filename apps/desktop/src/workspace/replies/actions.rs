@@ -95,6 +95,15 @@ impl Workspace {
         Ok(saved)
     }
 
+    /// Tells once whose record of what left was damaged or gone.
+    pub(in crate::workspace) fn tell_of_lost_copies(&mut self, cx: &mut Context<Self>) {
+        let lost = (self.vault.vault()).map_or_else(Vec::new, |vault| vault.lost_copies());
+        if !lost.is_empty() {
+            self.notices.post(text::copies_lost(&lost));
+            cx.notify();
+        }
+    }
+
     /// Something left for an AI: every open box may read an alias by it.
     pub(crate) fn text_left(&mut self, cx: &mut Context<Self>) {
         for (_, view) in self.open_views() {

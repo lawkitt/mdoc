@@ -72,9 +72,10 @@ extension DocumentViewModel {
     /// identity and the name is not kept, Separate on one that was combined
     /// into another, Change category, then Fix the
     /// words (ADR 0114), and last Not a name (ADR 0122). A replaced name's
-    /// original wording is the menu's header (`CandidateMenu`); a forgotten
-    /// name's is its alias, and it has no words to fix (#1732).
+    /// original wording is the menu's header (`CandidateMenu`). None on a
+    /// forgotten one, of which nothing is left to decide (#1732).
     func actions(for candidate: Candidate) -> [CandidateAction] {
+        if candidate.isForgotten { return [] }
         var actions = CandidateAction.decisions(for: candidate.state, keeps: offersKeep)
             .filter { $0 != .notAName }
         if candidate.state == .proposed { actions.append(.replaceThisOne) }
@@ -83,8 +84,7 @@ extension DocumentViewModel {
         }
         if candidate.joined { actions.append(.separate) }
         actions.append(.changeCategory)
-        if !candidate.isForgotten { actions.append(.fixWords) }
-        actions.append(.notAName)
+        actions += [.fixWords, .notAName]
         return actions
     }
 

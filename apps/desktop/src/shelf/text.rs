@@ -6,7 +6,7 @@ use crate::{
     i18n::{localized, phrase, t},
     review::refusal::Readiness,
 };
-use mdoc_pii::Category;
+use mdoc_pii::{Category, rules::Refused};
 use mdoc_session::{open::NotReady, text::RestoredReply};
 use std::{fmt::Display, time::SystemTime};
 
@@ -38,10 +38,22 @@ impl ShelfDocument {
             NotReady::AliasIsAName { .. } => "An alias is also a known name",
             NotReady::NameLost => "A name can't be read",
             NotReady::ExcludedFromAi => "This document is excluded from AI.",
-            NotReady::Unreadable { .. } => "A document of its Project can't be read",
+            NotReady::Unreadable { .. } => "A document can't be read",
         })
         .into()
     }
+}
+
+/// The same for a document that a connected app was refused.
+pub(crate) fn refused(why: Refused) -> &'static str {
+    t(match why {
+        Refused::NeedsScan => "Names not looked for yet",
+        Refused::LabelSaysName(_) => "An alias is also a known name",
+        Refused::Kept => "A kept name is written out",
+        Refused::NameLost => "A name can't be read",
+        Refused::InText(_) => "A known name needs a change in the text",
+        _ => "Not reviewed",
+    })
 }
 
 /// "just now", "5 min ago", "3 h ago", "yesterday", then a date.
@@ -156,9 +168,7 @@ pub(crate) const COPY_FOR_AI: &str = "Copy for AI";
 pub(crate) fn replaced_label(replaced: usize) -> String {
     phrase("{n} replaced", &[("n", &replaced)])
 }
-/// A ready row whose Copy for AI was refused as its text was about to leave.
-pub(crate) const NOT_COPIED: &str = "Not copied";
-/// A row that is not ready, after a Copy for AI on it: its state, and why.
+/// A row whose text could not leave, and why.
 pub(crate) fn not_copied(state: impl Display) -> String {
     phrase("Not copied · {state}", &[("state", &state)])
 }

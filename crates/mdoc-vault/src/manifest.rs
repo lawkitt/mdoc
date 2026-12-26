@@ -553,7 +553,7 @@ pub(crate) fn activity_path(root: &Path, project: &str) -> PathBuf {
     root.join("activity").join(format!("{project}.enc"))
 }
 
-/// A table of names, by its owner's id: a Project's or an Unfiled
+/// A file of names, by its owner's id: a Project's or an Unfiled
 /// Document's.
 pub(crate) fn names_path(root: &Path, owner: &str) -> PathBuf {
     root.join("names").join(format!("{owner}.enc"))

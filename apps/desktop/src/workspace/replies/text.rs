@@ -21,6 +21,17 @@ pub(crate) fn could_not_save(why: impl Display) -> String {
     phrase("Could not save the AI reply: {why}.", &[("why", &why)])
 }
 
+/// The notice when the record of what left from Projects and Unfiled
+/// documents `names` was damaged or gone.
+pub(crate) fn copies_lost(names: &[String]) -> String {
+    let names: Vec<_> = names.iter().map(|name| format!("“{name}”")).collect();
+    phrase(
+        "mdoc's record of the texts that left {names} was damaged or gone, so mdoc started a new \
+         one. In an AI's answer to an earlier text, choose yourself who an alias means.",
+        &[("names", &names.join(", "))],
+    )
+}
+
 // Promote to Document.
 
 /// Why a promoted document can't be opened: its id.

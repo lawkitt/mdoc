@@ -414,13 +414,13 @@ impl DocumentView {
                             &[("original", &added.original)],
                             || text::added(&added.original),
                         ),
-                        t(crate::ui::text::CANCEL),
+                        Some(t(crate::ui::text::CANCEL)),
                         true,
                     ))
                 } else if let Some(kept) = mapping.kept_at(history) {
                     Some((
                         crate::review::view::counted("Kept {n}", kept, text::kept),
-                        t(text::UNDO),
+                        Some(t(text::UNDO)),
                         false,
                     ))
                 } else if let Some(wording) = mapping.merged_at(history) {
@@ -428,14 +428,14 @@ impl DocumentView {
                         localized("Merged into {wording}", &[("wording", &wording)], || {
                             text::merged_into(wording)
                         }),
-                        t(text::UNDO),
+                        None,
                         false,
                     ))
                 } else {
                     mapping.applied_at(history).map(|n| {
                         (
                             crate::review::view::counted("Replaced {n}", n, text::applied),
-                            t(text::UNDO),
+                            Some(t(text::UNDO)),
                             false,
                         )
                     })
@@ -766,7 +766,7 @@ impl DocumentView {
                                         .text_color(palette.header_muted)
                                         .child(text),
                                 )
-                                .child(
+                                .children(action.map(|action| {
                                     ui::link_button("replacement-notice-undo", action, theme, true)
                                         .when(cfg!(test), |v| {
                                             v.debug_selector(|| "replacement-notice-undo".into())
@@ -777,8 +777,8 @@ impl DocumentView {
                                             } else {
                                                 this.undo_last_step(window, cx)
                                             }
-                                        })),
-                                ),
+                                        }))
+                                })),
                         )
                     })
                     .when_some(self.pii.error.clone(), |v, error| {

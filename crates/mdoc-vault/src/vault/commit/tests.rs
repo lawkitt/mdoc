@@ -13,7 +13,7 @@ use std::{
 const KEY: [u8; 32] = [7; 32];
 
 /// The ids of a Vault with a Project, its Document, two replies of that
-/// Document and the Project's table of names.
+/// Document and the Project's file of names.
 #[derive(Clone)]
 struct Ids {
     project: String,

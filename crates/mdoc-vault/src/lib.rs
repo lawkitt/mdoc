@@ -72,7 +72,7 @@ pub enum ObjectKind {
     Original,
     /// A Project's AI activity (`activity/<project id>.enc`).
     Activity,
-    /// A table of names (`names/<owner id>.enc`).
+    /// A file of names (`names/<owner id>.enc`).
     Names,
     /// What a commit of several records publishes (`commit.enc`).
     Commit,

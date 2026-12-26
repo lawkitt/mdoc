@@ -75,8 +75,7 @@ impl EditorState {
     /// Replace ranges as [`Self::replace_ranges`] does, but outside Undo: a
     /// new history state with no undo point and Redo kept, so the next Undo
     /// stores the replaced text and lands where it would have. For a host's
-    /// correction of the text an action or Undo left (names-actions.md:
-    /// render outside Undo).
+    /// correction of the text an action or Undo left.
     pub fn replace_untracked(
         &mut self,
         revision: u64,

@@ -498,7 +498,10 @@ impl Workspace {
             loop {
                 cx.background_executor().timer(Duration::from_secs(2)).await;
                 if this
-                    .update_in(cx, |this, window, cx| this.checkpoint(window, cx))
+                    .update_in(cx, |this, window, cx| {
+                        this.tell_of_lost_copies(cx);
+                        this.checkpoint(window, cx)
+                    })
                     .is_err()
                 {
                     break;

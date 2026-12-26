@@ -40,6 +40,34 @@ fn copy_for_ai_before_a_scan_offers_find_names(cx: &mut TestAppContext) {
     });
 }
 
+/// A merge changes only the names: Undo in its notice would take back the
+/// step before it.
+#[gpui::test]
+fn the_notice_of_a_merge_offers_no_undo(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Person;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Maya Bennett", Person), ("Maya Benett", Person)];
+    let text = "Maya Bennett met Maya Benett.";
+    open_applied(&tabs, cx, dir.path(), "a.md", text, &names);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.inspector = crate::document::Inspector::Review;
+        if !view.replacements_open() {
+            view.toggle_replacements_panel(window, cx);
+        }
+    });
+    wait(cx, 500);
+    let merge = cx.debug_bounds("merge-hint-merge-2").unwrap().center();
+    cx.simulate_click(merge, Default::default());
+    cx.run_until_parked();
+    draw(cx);
+    let text = view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string());
+    assert_eq!(text, "PERSON_1 met PERSON_1.");
+    assert!(cx.debug_bounds("replacement-notice-undo").is_none());
+}
+
 /// Local headers can identify people. The excerpts beside them must not.
 #[gpui::test]
 fn review_excerpts_for_ai_never_announce_originals(cx: &mut TestAppContext) {

@@ -551,10 +551,6 @@ fn a_project_goes_on_without_lost_copies() {
             let project = (!unfiled).then(|| new_project(&vault, "Lease"));
             let letter = add(&vault, project.as_deref(), "Letter", "Dora Hill paid.");
             replace(&vault, &letter, &["Dora Hill"]);
-            let owner = match &project {
-                Some(id) => Owner::Project(id.clone()),
-                None => Owner::Document(letter.clone()),
-            };
             let from = SharedFrom::Document(letter.clone());
             let reads = |vault: &Vault| {
                 let answer = vault.receive_reply(&from, "A".into(), None, "PERSON_1 paid.");
@@ -569,14 +565,17 @@ fn a_project_goes_on_without_lost_copies() {
             };
             spoil(&folder.root, &file, bytes);
             assert_eq!(reads(&vault), 0);
-            assert_eq!(vault.lost_copies(), [owner]);
+            assert_eq!(
+                vault.lost_copies(),
+                [if unfiled { "Letter" } else { "Lease" }]
+            );
             let aside = folder.root.join(&file).with_extension("damaged");
             assert_eq!(fs::read(aside).ok().as_deref(), bytes);
             // The next copy is read again, and the user hears nothing more.
             vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
             for vault in [&vault, &folder.open()] {
                 assert_eq!(reads(vault), 1);
-                assert_eq!(vault.lost_copies(), []);
+                assert!(vault.lost_copies().is_empty());
             }
             let sale = new_project(&vault, "Sale");
             vault.file_document(&letter, None, Some(&sale)).unwrap();
@@ -599,7 +598,7 @@ fn copies_without_permission_stay_where_they_are() {
     assert!(matches!(left, Err(VaultError::Io(_))), "{left:?}");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(fs::read(&file).unwrap(), was);
-    assert_eq!(vault.lost_copies(), []);
+    assert!(vault.lost_copies().is_empty());
     vault.let_out(&ids.brief, Way::CopyForAi, |_| None).unwrap();
 }
 

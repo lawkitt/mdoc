@@ -28,7 +28,7 @@ use crate::{
     new_id,
     original::{self, IMPORT_PREFIX, OriginalReader},
     records::{
-        Document, DocumentSummary, NewDocument, NewProject, Original, OriginalInfo, Owner, Project,
+        Document, DocumentSummary, NewDocument, NewProject, Original, OriginalInfo, Project,
         ProjectSummary, ReplyOwner, ReplySummary, UserLists,
     },
     seal::{MAX_FILE, Sealer, TEMP_PREFIX, Unseal, read_limited, temp_beside},
@@ -136,11 +136,11 @@ struct State {
     /// A scan took in other handles' records since the last refresh.
     seen: bool,
     /// Whose copies were lost, for the user to be told.
-    lost_copies: Vec<Owner>,
+    lost_copies: Vec<String>,
 }
 
-/// What writes an object: shared by the handle and its tables of names,
-/// which write under the same `.lock` and stop with it after a crash.
+/// What writes an object: under one `.lock`, by a handle that writes
+/// nothing more after a crash.
 #[derive(Clone)]
 pub(crate) struct Access {
     pub(crate) root: PathBuf,
@@ -154,7 +154,7 @@ pub(crate) struct Access {
     shared: Arc<Shared>,
 }
 
-/// The handle's summaries and tables of names, which a commit finished
+/// The handle's summaries and files of names, which a commit finished
 /// under any of its locks notes (docs/specs/names.md).
 #[derive(Default)]
 struct Shared {

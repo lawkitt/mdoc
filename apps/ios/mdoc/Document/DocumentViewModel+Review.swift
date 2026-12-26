@@ -288,7 +288,7 @@ extension DocumentViewModel {
         let before = snapshot.undoStep?.id
         guard changeIdentity(of: candidate, { try session.setCategory(candidate.id, scope: reviewScope, to: category) }) else { return }
         if splits, let now = reviewedCandidate {
-            toast = undoToast(String(localized: "Split off as \(now.alias)"), since: before)
+            toast = undoToast(String(localized: "Separated: \(now.alias)"), since: before)
         }
     }
 
@@ -326,7 +326,7 @@ extension DocumentViewModel {
         let before = snapshot.undoStep?.id
         guard changeIdentity(of: candidate, { try session.newAlias(candidate.id) }) else { return }
         if let now = reviewedCandidate {
-            toast = undoToast(String(localized: "Split off as \(now.alias)"), since: before)
+            toast = undoToast(String(localized: "Separated: \(now.alias)"), since: before)
         }
     }
 
@@ -367,7 +367,7 @@ extension DocumentViewModel {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
         guard changeIdentity(of: candidate, { try session.separate(candidate.id) }) else { return }
         if let now = reviewedCandidate {
-            toast = ToastMessage(text: String(localized: "Split off as \(now.alias)"))
+            toast = ToastMessage(text: String(localized: "Separated: \(now.alias)"))
         }
     }
 

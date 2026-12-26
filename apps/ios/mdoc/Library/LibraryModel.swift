@@ -265,6 +265,9 @@ final class LibraryModel {
         return try library.promoteReply(reply)
     }
 
+    /// Those whose record of what left was damaged or gone, each told once.
+    func lostCopies() -> [String] { library.lostCopies() }
+
     // MARK: Changes
 
     func refresh() {

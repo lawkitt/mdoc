@@ -26,7 +26,7 @@ enum HandOffRefusal: Equatable, Sendable {
     case changeInText(wording: String, cause: InTextCause)
     /// Excluded from AI, which only a computer changes.
     case excludedFromAI
-    /// A document of its Project can't be read, so nobody knows the names in
+    /// A document can't be read, so nobody knows the names in
     /// it: its title, where that is known.
     case unreadable(title: String?)
     /// One of its own names can't be read.
@@ -98,7 +98,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .aliasIsAName: String(localized: "An alias is also a known name")
         case .changeInText: String(localized: "A known name needs a change in the text")
         case .excludedFromAI: String(localized: "Excluded from AI")
-        case .unreadable: String(localized: "A document of its Project can't be read")
+        case .unreadable: String(localized: "A document can't be read")
         case .nameLost: String(localized: "A name can't be read")
         case .failed: String(localized: "The text couldn't be prepared")
         }
@@ -108,7 +108,7 @@ enum HandOffRefusal: Equatable, Sendable {
     var detail: String {
         switch self {
         case .namesToDecide:
-            String(localized: "The text leaves once every name is replaced or kept.")
+            String(localized: "The text leaves once every name is decided.")
         case .notScanned:
             String(localized: "mdoc looks for names before the text leaves.")
         case .notRead:
@@ -136,7 +136,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .unreadable(let title?):
             String(localized: "mdoc can't open “\(title)”, so nobody knows which names are in it. Nothing leaves this Project until that document opens again.")
         case .unreadable(nil):
-            String(localized: "mdoc can't open a document of this Project, so nobody knows which names are in it. Nothing leaves this Project until that document opens again.")
+            String(localized: "mdoc can't open a document and doesn't know which Project it belongs to, so nobody knows which names are in it. Nothing leaves a Project for an AI until that document opens again. Your own copies still work.")
         case .nameLost:
             String(localized: "One of this document's names can't be read, so its text can't be checked.")
         case .failed:

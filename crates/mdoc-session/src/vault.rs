@@ -173,6 +173,12 @@ impl Vault {
         self.store.damaged().len() as u64
     }
 
+    /// The names of the Projects and Unfiled documents whose record of what
+    /// left was damaged or gone, each told once.
+    pub fn lost_copies(&self) -> Vec<String> {
+        self.store.lost_copies()
+    }
+
     /// Every Project, pinned first, then most recently updated.
     pub fn projects(&self) -> Vec<ProjectInfo> {
         project_infos(&self.store)

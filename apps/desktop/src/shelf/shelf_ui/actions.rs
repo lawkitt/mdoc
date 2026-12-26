@@ -211,16 +211,19 @@ impl ShelfView {
                     let restored = workspace
                         .read(cx)
                         .map(|workspace| workspace.shelf_restore(&source, &text, cx));
-                    let Ok(Some(restored)) = restored else {
-                        return;
-                    };
-                    if restored.text != text {
-                        crate::app::clipboard::write(
-                            cx,
-                            crate::review::restored_clipboard::item(restored.text.clone()),
-                        );
+                    match restored {
+                        Ok(Some(Ok(restored))) => {
+                            if restored.text != text {
+                                crate::app::clipboard::write(
+                                    cx,
+                                    crate::review::restored_clipboard::item(restored.text.clone()),
+                                );
+                            }
+                            text::names_restored(&restored)
+                        }
+                        Ok(Some(Err(_))) => crate::i18n::t(text::NOT_RECORDED).into(),
+                        Ok(None) | Err(_) => return,
                     }
-                    text::names_restored(&restored)
                 }
                 ClipboardRow::Pseudonymize => {
                     let replaced = workspace

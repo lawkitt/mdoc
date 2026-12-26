@@ -154,6 +154,7 @@ final class AppModel {
             return
         }
         show(.document(id))
+        tellOfLostCopies()
     }
 
     /// Opens a section's page and closes the sidebar on iPhone.
@@ -270,6 +271,7 @@ final class AppModel {
         switch event {
         case .saved(let id):
             library.refresh()
+            tellOfLostCopies()
             // Its reply restores from the names as saved now.
             if let model = documents.model(for: id), model.snapshot.reply != nil { model.refresh() }
             // A first save tried again took its received files (#2040).
@@ -295,6 +297,7 @@ final class AppModel {
     func takeInChanges() {
         library.reloadShownNames()
         followNames()
+        tellOfLostCopies()
         guard core.library.takeInChanges() else { return }
         library.refresh()
         refreshDocuments()
@@ -355,6 +358,13 @@ final class AppModel {
         } else {
             show(ToastMessage(text: text))
         }
+    }
+
+    private func tellOfLostCopies() {
+        let names = library.lostCopies()
+        guard !names.isEmpty else { return }
+        let list = names.map { "“\($0)”" }.formatted(.list(type: .and))
+        say(String(localized: "The record of texts shared from \(list) was lost. Answers to them restore no names."))
     }
 
     /// `text` as a toast once `toast` ends, after any queued before it.

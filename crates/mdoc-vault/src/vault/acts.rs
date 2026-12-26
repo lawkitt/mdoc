@@ -413,7 +413,11 @@ impl Vault {
             None if file.copied => {
                 let (kind, id) = copies_of(owner);
                 self.commit(lock, vec![put(kind, id, &CopiesFile::default())?])?;
-                self.state().lost_copies.push(owner.clone());
+                let title = match owner {
+                    Owner::Project(id) => self.project(id).map(|project| project.name),
+                    Owner::Document(id) => self.document(id).map(|document| document.title),
+                };
+                self.state().lost_copies.extend(title.ok());
                 Vec::new()
             }
             copies => copies.unwrap_or_default(),
@@ -435,9 +439,9 @@ impl Vault {
         }
     }
 
-    /// The Projects and Unfiled Documents whose copies were lost since this was
-    /// asked last, for the user to be told once.
-    pub fn lost_copies(&self) -> Vec<Owner> {
+    /// The names of the Projects and Unfiled Documents whose copies were lost
+    /// since this was asked last, for the user to be told once.
+    pub fn lost_copies(&self) -> Vec<String> {
         std::mem::take(&mut self.state().lost_copies)
     }
 

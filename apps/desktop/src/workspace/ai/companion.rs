@@ -159,8 +159,8 @@ enum Look {
 fn state(state: mdoc_connector::State) -> (bool, String) {
     match state {
         mdoc_connector::State::Ready => (true, crate::i18n::t(text::READY).into()),
-        mdoc_connector::State::NeedsReview(_) => {
-            (false, text::needs_review(crate::i18n::t("Not reviewed")))
+        mdoc_connector::State::NeedsReview(why) => {
+            (false, text::needs_review(crate::shelf::text::refused(why)))
         }
     }
 }

@@ -6,7 +6,7 @@ use mdoc_pii::{Category, rules};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
 
-/// A Project: a named workspace whose Documents share one names table.
+/// A Project: a named workspace whose Documents share one set of names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
@@ -395,7 +395,6 @@ pub struct DocumentSummary {
 }
 
 impl DocumentSummary {
-    /// What the other Documents of its Project read of it.
     /// Whether it reads the names of `owner`.
     pub(crate) fn is_of(&self, owner: &Owner) -> bool {
         match owner {
@@ -452,9 +451,9 @@ impl Owner {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplyOwner {
-    /// It restores with the Project's names table.
+    /// It restores with the Project's names.
     Project(String),
-    /// It follows the Document: it restores with the Document's own table
+    /// It follows the Document: it restores with the Document's own names
     /// while Unfiled and with its Project's once moved into one (#1091
     /// Decision 4).
     Document(String),

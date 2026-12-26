@@ -245,8 +245,13 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        let Some(restored) = self.read_as_reply(&text) else {
-            return;
+        let source = self.names_source();
+        let restored = match self.read_as_reply(&text) {
+            Ok(restored) => restored,
+            Err(error) => {
+                let why = text::clipboard_refused(&error, &source, |id| self.title_of(id));
+                return self.show_clipboard_notice(why, cx);
+            }
         };
         if restored.text != text {
             crate::app::clipboard::write(
@@ -255,13 +260,15 @@ impl DocumentView {
             );
         }
         let (values, unread) = (restored.values as usize, restored.unrecognised as usize);
-        let notice = text::restored_clipboard(values, unread, &self.names_source());
+        let notice = text::restored_clipboard(values, unread, &source);
         self.show_clipboard_notice(notice, cx);
     }
     /// `text` read as a reply to this document is: by the copies that left.
-    pub(crate) fn read_as_reply(&self, text: &str) -> Option<RestoredReply> {
-        let from = SharedFrom::Document(self.pii.open.id()?.to_owned());
-        read_as_reply(self.pii.vault.as_ref()?, &from, text)
+    pub(crate) fn read_as_reply(&self, text: &str) -> Result<RestoredReply, VaultError> {
+        let (Some(vault), Some(id)) = (&self.pii.vault, self.pii.open.id()) else {
+            return Err(VaultError::InvalidId);
+        };
+        read_as_reply(vault, &SharedFrom::Document(id.to_owned()), text)
     }
     /// Show `text` as the clipboard notice; showing another restarts the timeout.
     fn show_clipboard_notice(&mut self, text: String, cx: &mut Context<Self>) {
@@ -323,13 +330,12 @@ impl DocumentView {
     }
 }
 
-/// `text` read as a reply to what left from `from` is; none where the Vault
-/// can't say.
+/// `text` read as a reply to what left from `from` is.
 pub(crate) fn read_as_reply(
     vault: &mdoc_vault::Vault,
     from: &SharedFrom,
     text: &str,
-) -> Option<RestoredReply> {
-    let (reply, mut known) = vault.read_answer(from, text).ok()?;
-    Some(RestoredReply::of(&mut known, &reply))
+) -> Result<RestoredReply, VaultError> {
+    let (reply, mut known) = vault.read_answer(from, text)?;
+    Ok(RestoredReply::of(&mut known, &reply))
 }

@@ -236,8 +236,8 @@ private struct ProjectQuestion {
     let round: Int
 
     var count: Int { asked.documents.count }
-    /// Those that open: they can move to Unfiled.
-    var movable: Int { count - asked.unreadable.count }
+    /// While one doesn't open, none can move to Unfiled.
+    var canMove: Bool { count > 0 && asked.unreadable.isEmpty }
 
     /// What comes before the question's words when it asks again.
     var lead: String {
@@ -248,21 +248,13 @@ private struct ProjectQuestion {
     }
 
     var documents: String {
-        switch movable {
-        case 0: ""
-        case 1: String(localized: "Its document can move to Unfiled, or be deleted with it.")
-        default: String(localized: "Its \(movable) documents can move to Unfiled, or be deleted with it.")
+        guard asked.unreadable.isEmpty else {
+            let titles = asked.unreadable.map { "“\($0)”" }.formatted(.list(type: .and))
+            return String(localized: "mdoc can't open \(titles). While that is so, the Project's documents can't move to Unfiled, only be deleted with it.")
         }
-    }
-
-    /// " “Lease” can't be opened, so it can't move…": what goes with the
-    /// Project whatever is chosen.
-    var unreadable: String {
-        guard !asked.unreadable.isEmpty else { return "" }
-        let titles = asked.unreadable.map { "“\($0)”" }.formatted(.list(type: .and))
-        return " " + (asked.unreadable.count == 1
-            ? String(localized: "\(titles) can't be opened, so it can't move: it will be permanently deleted with the Project.")
-            : String(localized: "\(titles) can't be opened, so they can't move: they will be permanently deleted with the Project."))
+        return count == 1
+            ? String(localized: "Its document can move to Unfiled, or be deleted with it.")
+            : String(localized: "Its \(count) documents can move to Unfiled, or be deleted with it.")
     }
 
     /// " 2 saved AI replies will be permanently deleted…", as desktop says.
@@ -301,13 +293,13 @@ private struct DeleteQuestion: ViewModifier {
                 isPresented: question.map { $0.count > 0 } == true ? isPresented : .constant(false),
                 presenting: question
             ) { question in
-                if question.movable > 0 {
+                if question.canMove {
                     Button("Move its documents to Unfiled") { answer(question, .moveToUnfiled) }
                 }
                 Button("Delete them", role: .destructive) { answer(question, .deleteDocuments) }
                 Button("Cancel", role: .cancel) {}
             } message: { question in
-                Text(verbatim: question.lead + question.documents + question.unreadable + question.replies)
+                Text(verbatim: question.lead + question.documents + question.replies)
             }
             // An empty Project asks plainly, as desktop does.
             .alert(

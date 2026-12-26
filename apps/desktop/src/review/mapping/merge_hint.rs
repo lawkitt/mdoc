@@ -1,6 +1,6 @@
 //! Merge hints in the Replacements panel: one line under the
 //! shorter (or later) identity's header, "Looks like … · Merge ×". Nothing
-//! links without the click; Merge is one undo step.
+//! links without the click, and Separate undoes it.
 use super::{PanelCursor, panel_rows::MENTION_INSET};
 use crate::i18n::t;
 use crate::review::text;
@@ -12,8 +12,7 @@ use mdoc_session::open::Hint;
 use std::sync::Arc;
 
 impl DocumentView {
-    /// Link the hinted identity into the fuller one, which keeps its alias
-    /// and primary wording; the other alias retires.
+    /// Link the hinted identity into the fuller one, whose alias both show.
     pub(super) fn merge_from_hint(
         &mut self,
         hint: &Hint,

@@ -115,7 +115,7 @@ final class FollowNamesTests: XCTestCase {
 
     /// A Forget elsewhere that leaves the text as it is still ends Adjust
     /// Words on that name, whose draft held its wording; its menu offers
-    /// it no more: a forgotten name has no words to adjust (#1732).
+    /// nothing more, and review passes it by (#1732).
     func testAForgetElsewhereEndsAdjustWordsOnThatName() throws {
         let open = try open()
         let acme = try XCTUnwrap(open.model.snapshot.candidates.first { $0.original == "Acme" })
@@ -130,7 +130,8 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertNil(open.model.wordsFix)
         XCTAssertFalse(open.model.shownSnapshot.markdown.contains("Acme"))
         let forgotten = try XCTUnwrap(open.model.snapshot.candidates.first { $0.original == "ORG_4" })
-        XCTAssertFalse(open.model.actions(for: forgotten).contains(.fixWords))
+        XCTAssertEqual(open.model.actions(for: forgotten), [])
+        XCTAssertNil(open.model.reviewOrder.candidate(forgotten.id))
     }
 
     /// A Forget in the Project's names list also reaches the reply shown here,

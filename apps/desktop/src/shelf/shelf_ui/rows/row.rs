@@ -331,7 +331,7 @@ impl ShelfRows {
         let ready = document.readiness.is_ready();
         let copied = self.copied == Some(index);
         let step = document.step().filter(|_| !ready);
-        let refused = self.refused == Some(index);
+        let refused = (self.refused.as_ref()).filter(|(row, _)| *row == index);
         let (title, title_width) = self
             .titles
             .get(index)
@@ -475,7 +475,7 @@ impl ShelfRows {
         }
         let state = (!ready).then(|| {
             let state = document.state();
-            let state = if refused {
+            let state = if refused.is_some() {
                 text::not_copied(state)
             } else {
                 state
@@ -498,10 +498,14 @@ impl ShelfRows {
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
             .text_color(p.header_muted)
             .whitespace_nowrap()
-            // Listed ready, gone or kept from AI by the time it was asked.
-            .when(ready && refused, |line| {
-                line.child(label(crate::i18n::t(text::NOT_COPIED), theme.proposed()).mr(px(6.)))
-            })
+            // Ready, but the Vault or the disk refused it.
+            .children(refused.filter(|_| ready).map(|(_, why)| {
+                label(text::not_copied(why), theme.proposed())
+                    .mr(px(6.))
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .text_ellipsis()
+            }))
             .children(inline)
             .child(meta)
             .children(count);

@@ -72,9 +72,13 @@ impl ShelfRows {
             Ok(text) => return Some(text),
             Err(refusal) => refusal,
         };
-        if let Refusal::NotReady { why, .. } = refusal {
-            self.documents[index].readiness = Readiness::Not(why);
+        let why = refusal.reason();
+        match refusal {
+            Refusal::NotReady { why, .. } => self.documents[index].readiness = Readiness::Not(why),
+            Refusal::Checking => self.documents[index].readiness = Readiness::Checking,
+            Refusal::Message(_) | Refusal::Failed(_) => {}
         }
+        self.refused = Some((index, why));
         None
     }
 
@@ -89,7 +93,9 @@ impl ShelfRows {
             .flatten();
         let Some(text) = text else {
             if let Some(document) = self.documents.get(index) {
-                self.refused = Some(index);
+                if !ready(document) {
+                    self.refused = Some((index, document.state()));
+                }
                 if document.step().is_some() {
                     window.focus(&self.steps[index], cx);
                 }

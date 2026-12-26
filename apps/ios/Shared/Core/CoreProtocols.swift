@@ -36,6 +36,9 @@ protocol Library: AnyObject, Sendable {
     /// anything changed.
     @discardableResult
     func takeInChanges() -> Bool
+    /// The names of the Projects and Unfiled documents whose record of what
+    /// left was damaged or gone, each told once.
+    func lostCopies() -> [String]
     /// Saved reply `id` restored with the people it named when saved, as
     /// they are now (#1091 Decision 18).
     func restoreSavedReply(_ id: ReplyID) throws -> RestoreResult
@@ -113,6 +116,7 @@ enum SaveEvent: Sendable {
 
 extension Library {
     func takeInChanges() -> Bool { false }
+    func lostCopies() -> [String] { [] }
     func restoreSavedReply(_ id: ReplyID) throws -> RestoreResult { throw CoreError.notFound }
     func savedReply(_ id: ReplyID) -> SavedReply? { nil }
     func promoteReply(_ id: ReplyID) throws -> DocumentID { throw CoreError.notFound }
@@ -278,7 +282,7 @@ protocol DocumentSession: AnyObject, Sendable {
     /// The category of this mention (split off in it) or of its identity.
     func setCategory(_ candidate: CandidateID, scope: Scope, to category: Category) throws -> DocumentSnapshot
     /// Same as…: `.all` links the mention's identity into `target`, which
-    /// keeps its alias and restore wording; `.this` moves only this mention.
+    /// keeps its alias; `.this` moves only this mention.
     /// Replaces nothing by itself.
     func sameAs(_ candidate: CandidateID, scope: Scope, target: IdentityID) throws -> DocumentSnapshot
     /// Same as… for whole identities, in one step: Identities rows, or a

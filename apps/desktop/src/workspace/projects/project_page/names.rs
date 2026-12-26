@@ -450,7 +450,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The row's Rename: a field with its alias, focused.
+    /// The row's Rename: a field with the alias without its number, which
+    /// stays; focused.
     pub(in crate::workspace) fn start_name_rename(
         &mut self,
         project: &str,
@@ -468,17 +469,18 @@ impl Workspace {
         else {
             return;
         };
+        let label = alias.rsplit_once('_').map_or(alias, |(label, _)| label);
         let input = cx.new(|cx| {
             let mut input = SearchInput::new(cx)
                 .with_theme(theme)
                 .with_placeholder(text::NEW_ALIAS)
                 .with_key_context("ProjectTerm");
-            input.set_value(alias.to_string(), cx);
+            input.set_value(label.to_string(), cx);
             input
         });
         window.focus(&input.read(cx).focus_handle(cx), cx);
         page.renaming = Some((id, input));
-        page.renaming_from = alias.to_string();
+        page.renaming_from = label.to_string();
         page.refusal = None;
         cx.notify();
     }

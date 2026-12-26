@@ -114,8 +114,7 @@ One function (`let_out`) lets a text out and writes its copy.
 
 - Copy for AI, Share, the shelf, the connector and Ask's label are refused
   while a known name stands undecided, a Keep stands in a Project's document,
-  or a scan is due. The proposals come from the same function, so there is
-  always one to press.
+  or a scan is due.
 - A known name counts in its case forms, across formatting, and where Latin
   and Cyrillic letters meet. Other scripts are not covered
   ([#2082](https://github.com/lawkitt/mdoc/issues/2082)).
@@ -144,18 +143,19 @@ One function (`let_out`) lets a text out and writes its copy.
   `commit/`, then published by the rename of `commit.enc`. Whoever takes
   `.lock` next finishes one that a crash left; without `commit.enc`, what is
   staged never happened.
-- What is put together is read under one lock. An action on an outdated version
-  writes nothing.
+- An action on an outdated version writes nothing.
 
 ## Damaged files
 
-- A damaged or missing file is never read as an empty one, and stops only its
-  own document. Its names stay known from the last summary in the manifest.
-  With no summary, only the user's own copies leave the Project.
+- A damaged document stops only itself. Its names stay known from its last
+  summary in the manifest; without one, only the user's own copies leave a
+  Project.
+- A damaged or missing file of names is never read as empty
+  ([#2064](https://github.com/lawkitt/mdoc/issues/2064) rebuilds it). One of
+  copies is set aside, a new one starts, and mdoc says so once: answers to the
+  lost copies read nobody until the user says who is meant.
 - A place whose number has no name is refused; its words never go out
   instead.
-- Building names again from the documents is
-  [#2064](https://github.com/lawkitt/mdoc/issues/2064).
 
 ## Known limits
 

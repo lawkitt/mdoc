@@ -47,8 +47,7 @@ impl DocumentSession {
                 _ => {}
             }
         }
-        let refused = document.open.ready().err()?;
-        document.open.not_ready(&refused.into())
+        document.open.kept_back()
     }
 }
 

@@ -69,7 +69,9 @@ same setting.
   for a document that isn't Ready, only that it needs review. Each read
   checks the document against its Project's names again: a name it knows,
   in capitals or replaced only in part too, leaves written out only where
-  you marked it Not a name, as with every other exit.
+  you marked it Not a name, as with Copy for AI, Share and the shelf. An
+  Unfiled document may also leave with a name you kept. Only your own copies
+  and exports are never refused.
 - **What it never gets:** original files, the replacement mapping, restored
   replies, notes, documents excluded from AI, other Projects or Unfiled
   documents. A name that detection and your review both missed stays in

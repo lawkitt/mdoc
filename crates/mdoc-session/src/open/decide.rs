@@ -46,6 +46,8 @@ impl Chosen {
     fn of(document: &OpenDocument, choice: Choice) -> Result<Self, Refused> {
         let mentions = document.mentions();
         let first = mentions.iter().find(|one| one.at == choice.at);
+        // Of somebody forgotten nothing is left to decide.
+        let first = first.filter(|one| one.words.is_some());
         let first = first.cloned().ok_or(Refused::Missing)?;
         let all = match choice.reach {
             Reach::This => vec![first.clone()],

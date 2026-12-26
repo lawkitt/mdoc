@@ -7602,19 +7602,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "“{wording}” वह नाम है जिसे mdoc जानता है। उसे हाथ से चिह्नित करें या टेक्स्ट में बदलें।",
             "‘{wording}’은(는) mdoc에 알려진 이름입니다. 직접 표시하거나 본문에서 수정하세요.",
         ],
-        "mdoc couldn't record the names this would send, so the clipboard is unchanged. Try again." => {
-            &[
-                "mdoc не удалось записать, какие имена были бы отправлены. Буфер обмена не изменён. Попробуйте снова.",
-                "mdoc no pudo registrar los nombres que se enviarían. El portapapeles no ha cambiado. Inténtalo de nuevo.",
-                "O mdoc não conseguiu registrar os nomes que seriam enviados. A área de transferência não foi alterada. Tente de novo.",
-                "mdoc n’a pas pu enregistrer les noms qui seraient envoyés. Le presse-papiers reste inchangé. Réessayez.",
-                "mdoc konnte nicht festhalten, welche Namen gesendet würden. Die Zwischenablage ist unverändert. Versuchen Sie es erneut.",
-                "mdoc 无法记录将要发送的名称，因此剪贴板内容未更改。请重试。",
-                "mdoc は送信される名前を記録できなかったため、クリップボードの内容を変更しませんでした。もう一度お試しください。",
-                "mdoc भेजे जाने वाले नाम दर्ज नहीं कर सका, इसलिए क्लिपबोर्ड की सामग्री नहीं बदली गई। फिर कोशिश करें।",
-                "mdoc에서 전송될 이름을 기록하지 못해 클립보드 내용은 변경되지 않았습니다. 다시 시도하세요.",
-            ]
-        }
+        "mdoc couldn't read or record its names, so the clipboard is unchanged. Try again." => &[
+            "mdoc не удалось прочитать или записать имена. Буфер обмена не изменён. Попробуйте снова.",
+            "mdoc no pudo leer o registrar los nombres. El portapapeles no ha cambiado. Inténtalo de nuevo.",
+            "O mdoc não conseguiu ler ou registrar os nomes. A área de transferência não foi alterada. Tente de novo.",
+            "mdoc n’a pas pu lire ou enregistrer les noms. Le presse-papiers reste inchangé. Réessayez.",
+            "mdoc konnte die Namen nicht lesen oder festhalten. Die Zwischenablage ist unverändert. Versuchen Sie es erneut.",
+            "mdoc 无法读取或记录名称，因此剪贴板内容未更改。请重试。",
+            "mdoc は名前を読み取りまたは記録できなかったため、クリップボードの内容を変更しませんでした。もう一度お試しください。",
+            "mdoc नाम पढ़ या दर्ज नहीं कर सका, इसलिए क्लिपबोर्ड की सामग्री नहीं बदली गई। फिर कोशिश करें।",
+            "mdoc에서 이름을 읽거나 기록하지 못해 클립보드 내용은 변경되지 않았습니다. 다시 시도하세요.",
+        ],
         "This Project's names can't be read, and nothing in it can leave for an AI: {error}" => &[
             "Не удаётся прочитать имена этого проекта, поэтому ничего из него нельзя передать ИИ: {error}",
             "No se pueden leer los nombres de este proyecto y nada de él puede enviarse a una IA: {error}",
@@ -7975,17 +7973,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
                 "mdoc이 ‘{title}’을(를) 열 수 없어 어떤 이름이 있는지 알 수 없습니다. 그 문서가 다시 열릴 때까지 이 프로젝트에서는 아무것도 나가지 않습니다.",
             ]
         }
-        "mdoc can't open a document of this Project, so nobody knows which names are in it. Nothing leaves this Project until that document opens again." => {
+        "mdoc can't open a document and doesn't know which Project it belongs to, so nobody knows which names are in it. Nothing leaves a Project for an AI until that document opens again. Your own copies still work." => {
             &[
-                "mdoc не может открыть один из документов этого проекта, поэтому неизвестно, какие в нём имена. Из проекта ничего не выйдет, пока документ снова не откроется.",
-                "mdoc no puede abrir un documento de este proyecto, así que nadie sabe qué nombres contiene. Nada sale de este proyecto hasta que ese documento se abra de nuevo.",
-                "O mdoc não consegue abrir um documento deste projeto, por isso ninguém sabe quais nomes há nele. Nada sai deste projeto até que esse documento abra de novo.",
-                "mdoc ne peut pas ouvrir un document de ce projet : personne ne sait quels noms il contient. Rien ne sort de ce projet tant que ce document ne s’ouvre pas à nouveau.",
-                "mdoc kann ein Dokument dieses Projekts nicht öffnen, daher weiß niemand, welche Namen darin stehen. Aus diesem Projekt geht nichts hinaus, bis sich das Dokument wieder öffnen lässt.",
-                "mdoc 无法打开此项目中的一个文档，因此无人知道其中有哪些名称。在该文档能重新打开之前，此项目中的任何内容都不会发出。",
-                "mdoc はこのプロジェクトの書類の 1 つを開けないため、どの名前が含まれているかわかりません。その書類が再び開けるまで、このプロジェクトからは何も外に出ません。",
-                "mdoc इस प्रोजेक्ट का एक दस्तावेज़ नहीं खोल सकता, इसलिए कोई नहीं जानता कि उसमें कौन से नाम हैं। जब तक वह दस्तावेज़ फिर से नहीं खुलता, इस प्रोजेक्ट से कुछ बाहर नहीं जाता।",
-                "mdoc이 이 프로젝트의 문서 하나를 열 수 없어 어떤 이름이 있는지 알 수 없습니다. 그 문서가 다시 열릴 때까지 이 프로젝트에서는 아무것도 나가지 않습니다.",
+                "mdoc не может открыть один из документов и не знает, к какому проекту он относится, поэтому неизвестно, какие в нём имена. Пока он снова не откроется, из проектов ничего нельзя передать ИИ. Копировать для себя по-прежнему можно.",
+                "mdoc no puede abrir un documento y no sabe a qué proyecto pertenece, así que nadie sabe qué nombres contiene. Nada sale de un proyecto hacia una IA hasta que ese documento se abra de nuevo. Tus propias copias siguen funcionando.",
+                "O mdoc não consegue abrir um documento e não sabe a qual projeto ele pertence, por isso ninguém sabe quais nomes há nele. Nada sai de um projeto para uma IA até que esse documento abra de novo. Suas próprias cópias continuam funcionando.",
+                "mdoc ne peut pas ouvrir un document et ne sait pas à quel projet il appartient : personne ne sait quels noms il contient. Rien ne sort d’un projet vers une IA tant que ce document ne s’ouvre pas à nouveau. Vos propres copies fonctionnent toujours.",
+                "mdoc kann ein Dokument nicht öffnen und weiß nicht, zu welchem Projekt es gehört, daher weiß niemand, welche Namen darin stehen. Bis es sich wieder öffnen lässt, geht aus keinem Projekt etwas an eine KI. Eigene Kopien funktionieren weiterhin.",
+                "mdoc 无法打开一个文档，也不知道它属于哪个项目，因此无人知道其中有哪些名称。在该文档能重新打开之前，任何项目中的内容都不会发送给 AI。您自己的复制仍然可用。",
+                "mdoc は書類の 1 つを開けず、どのプロジェクトのものかもわからないため、どの名前が含まれているかわかりません。その書類が再び開けるまで、プロジェクトからは何も AI に送られません。自分用のコピーは引き続き使えます。",
+                "mdoc एक दस्तावेज़ नहीं खोल सकता और नहीं जानता कि वह किस प्रोजेक्ट का है, इसलिए कोई नहीं जानता कि उसमें कौन से नाम हैं। जब तक वह फिर से नहीं खुलता, किसी प्रोजेक्ट से कुछ भी AI को नहीं जाता। आपकी अपनी कॉपी अब भी काम करती हैं।",
+                "mdoc이 문서 하나를 열 수 없고 어느 프로젝트의 문서인지도 알 수 없어 어떤 이름이 있는지 알 수 없습니다. 그 문서가 다시 열릴 때까지 프로젝트에서 AI로 아무것도 나가지 않습니다. 직접 쓰는 복사는 계속 됩니다.",
             ]
         }
         "One of this document's names can't be read, so its text can't be checked." => &[
@@ -8067,16 +8065,16 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "एक जाने-पहचाने नाम के लिए टेक्स्ट बदलना होगा",
             "알려진 이름 때문에 본문을 수정해야 함",
         ],
-        "A document of its Project can't be read" => &[
-            "Документ его проекта не читается",
-            "No se puede leer un documento de su proyecto",
-            "Um documento do projeto não pode ser lido",
-            "Un document de son projet est illisible",
-            "Ein Dokument seines Projekts ist nicht lesbar",
-            "其项目中的一个文档无法读取",
-            "プロジェクト内の書類を読み取れません",
-            "उसके प्रोजेक्ट का एक दस्तावेज़ पढ़ा नहीं जा सकता",
-            "프로젝트의 문서 하나를 읽을 수 없음",
+        "A document can't be read" => &[
+            "Один из документов не читается",
+            "No se puede leer un documento",
+            "Um documento não pode ser lido",
+            "Un document est illisible",
+            "Ein Dokument ist nicht lesbar",
+            "有一个文档无法读取",
+            "読み取れない書類があります",
+            "एक दस्तावेज़ पढ़ा नहीं जा सकता",
+            "문서 하나를 읽을 수 없음",
         ],
         "A name can't be read" => &[
             "Имя не читается",
@@ -9543,17 +9541,19 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "क्लिपबोर्ड",
             "클립보드",
         ],
-        "Not copied" => &[
-            "Не скопировано",
-            "No se ha copiado",
-            "Não copiado",
-            "Copie non effectuée",
-            "Nicht kopiert",
-            "未复制",
-            "コピーされていません",
-            "कॉपी नहीं हुआ",
-            "복사되지 않음",
-        ],
+        "mdoc's record of the texts that left {names} was damaged or gone, so mdoc started a new one. In an AI's answer to an earlier text, choose yourself who an alias means." => {
+            &[
+                "Запись mdoc о том, какие тексты были переданы из {names}, повреждена или пропала, поэтому mdoc начал новую. В ответе ИИ на более ранний текст сами укажите, кого означает псевдоним.",
+                "El registro de mdoc de los textos que salieron de {names} estaba dañado o no está, así que mdoc ha empezado uno nuevo. En la respuesta de una IA a un texto anterior, elige tú a quién se refiere cada alias.",
+                "O registro do mdoc dos textos que saíram de {names} estava danificado ou sumiu, por isso o mdoc começou um novo. Na resposta de uma IA a um texto anterior, escolha você a quem cada pseudônimo se refere.",
+                "Le registre de mdoc des textes sortis de {names} était endommagé ou absent ; mdoc en a commencé un nouveau. Dans la réponse d’une IA à un texte antérieur, choisissez vous-même qui désigne chaque pseudonyme.",
+                "mdocs Aufzeichnung der Texte, die aus {names} hinausgingen, war beschädigt oder fehlte; mdoc hat eine neue begonnen. Wählen Sie in der Antwort einer KI auf einen früheren Text selbst, wen ein Pseudonym meint.",
+                "mdoc 对从 {names} 发出的文本的记录已损坏或丢失，因此 mdoc 新建了一份。在 AI 对较早文本的回复中，请自行选择别名指的是谁。",
+                "{names} から送られたテキストの記録が破損しているか失われたため、mdoc は新しい記録を始めました。以前のテキストに対する AI の返信では、別名が誰を指すかをご自身で選んでください。",
+                "{names} से भेजे गए टेक्स्ट का mdoc का रिकॉर्ड ख़राब था या नहीं मिला, इसलिए mdoc ने नया शुरू किया। किसी पुराने टेक्स्ट पर AI के जवाब में ख़ुद चुनें कि उपनाम किसका है।",
+                "{names}에서 나간 텍스트에 대한 mdoc의 기록이 손상되었거나 없어 새 기록을 시작했습니다. 이전 텍스트에 대한 AI의 답변에서는 별칭이 누구를 뜻하는지 직접 선택하세요.",
+            ]
+        }
         "Setting up text recognition…" => &[
             "Настраиваем распознавание текста…",
             "Configurando el reconocimiento de texto…",

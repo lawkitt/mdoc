@@ -271,10 +271,15 @@ impl Workspace {
             self.tabs.unsaved.remove(&tab);
             self.attach_project(tab, cx);
         }
-        // A Project the move made goes with the undo, once empty (#1337).
+        // A Project the move made goes with the undo, once empty (#1337); the
+        // Vault keeps one with a saved reply or a document that doesn't open.
+        let nothing: Option<(&[String], &[String])> = Some((&[], &[]));
         let gone = undone.clone().flatten().filter(|made| {
             vault.documents_in(Some(made)).is_empty()
-                && (vault.discard_project(made, ProjectDocuments::Delete, None)).is_ok()
+                && matches!(
+                    vault.discard_project(made, ProjectDocuments::Delete, nothing),
+                    Ok(true)
+                )
         });
         if let Some(gone) = &gone {
             let leave_page = (self.project_ui.page.as_ref()).is_some_and(|page| page.id() == gone);

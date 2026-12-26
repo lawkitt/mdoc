@@ -18,7 +18,7 @@ enum ReviewFocus: Hashable, Sendable {
 /// Where the review bar stands, in document order. Candidate ids are source
 /// ranges, which move when a replacement changes the text, so the bar
 /// keeps its place by position in the ordered list (decided mentions stay
-/// in it).
+/// in it). Of a forgotten name nothing is left to decide.
 struct ReviewOrder: Equatable {
     let candidates: [Candidate]
 
@@ -27,7 +27,7 @@ struct ReviewOrder: Equatable {
     }
 
     init(sorting candidates: [Candidate], focus: ReviewFocus? = nil) {
-        let all = candidates.sorted { $0.range.start < $1.range.start }
+        let all = candidates.filter { !$0.isForgotten }.sorted { $0.range.start < $1.range.start }
         self.candidates = focus.map { focus in all.filter { focus.contains($0) } } ?? all
     }
 

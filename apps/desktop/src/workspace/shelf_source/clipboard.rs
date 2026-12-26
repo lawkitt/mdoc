@@ -123,15 +123,15 @@ impl Workspace {
         source: &ClipboardSource,
         text: &str,
         cx: &App,
-    ) -> Option<RestoredReply> {
+    ) -> Option<Result<RestoredReply, VaultError>> {
         let from = match source {
             ClipboardSource::Project { id, .. } => SharedFrom::Project(id.clone()),
             ClipboardSource::Tab { id, .. } => {
                 let view = self.tabs.get(*id)?.view()?.read(cx);
-                return view.read_as_reply(text);
+                return Some(view.read_as_reply(text));
             }
         };
-        read_as_reply(self.vault.vault()?, &from, text)
+        Some(read_as_reply(self.vault.vault()?, &from, text))
     }
 
     /// The shelf's Pseudonymize over `source`: `text` with the names it knows

@@ -58,7 +58,7 @@ impl Vault {
     /// limits the records' bytes. The listing is one sealed record, so
     /// past about a million entries it is `TooLarge` for `commit.enc`
     /// (#1527 Decision 103). Each object once; a Project, Document, Reply
-    /// or table of names.
+    /// or file of names.
     pub(crate) fn commit(
         &self,
         lock: &WriteLock<'_>,

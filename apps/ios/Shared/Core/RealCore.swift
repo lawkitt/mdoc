@@ -319,6 +319,8 @@ final class RealLibrary: Library, @unchecked Sendable {
         return changed
     }
 
+    func lostCopies() -> [String] { vault.lostCopies() }
+
     /// The Vault changed: what the names restore is read again.
     fileprivate func noteChange() {
         lock.withLock { changes += 1 }

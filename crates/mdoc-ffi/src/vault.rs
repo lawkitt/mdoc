@@ -87,7 +87,7 @@ pub struct DocumentInfo {
 pub struct ProjectName {
     pub alias: String,
     pub category: Category,
-    /// The primary wording first, the one restore puts back.
+    /// The primary wording first.
     pub originals: Vec<String>,
 }
 
@@ -248,6 +248,12 @@ impl Vault {
     /// Object files that do not open: damaged, or sealed with another key.
     pub fn unreadable(&self) -> u64 {
         self.0.unreadable()
+    }
+
+    /// The names of the Projects and Unfiled documents whose record of what
+    /// left was damaged or gone, each told once.
+    pub fn lost_copies(&self) -> Vec<String> {
+        self.0.lost_copies()
     }
 
     /// Every Project, pinned first, then most recently updated.
