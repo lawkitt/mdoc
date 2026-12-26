@@ -83,7 +83,7 @@ impl Vault {
         markdown: &str,
     ) -> Result<(Reply, Known), VaultError> {
         let lock = self.write_lock()?;
-        let (owner, answer, known) = self.answer_locked(from, markdown)?;
+        let (owner, answer, known) = self.answer_locked(from, markdown, true)?;
         let mut reply = new_reply(owner, title, source_app, answer)?;
         self.write_reply(&lock, &mut reply)?;
         Ok((reply, known))
@@ -96,14 +96,16 @@ impl Vault {
         markdown: &str,
     ) -> Result<(rules::Reply, Known), VaultError> {
         let _lock = self.held_lock()?;
-        let (_, answer, known) = self.answer_locked(from, markdown)?;
+        let (_, answer, known) = self.answer_locked(from, markdown, true)?;
         Ok((answer, known))
     }
 
+    /// `sure`: with [`Self::known_with_all_copies`], not only to see whose it is.
     fn answer_locked(
         &self,
         from: &SharedFrom,
         markdown: &str,
+        sure: bool,
     ) -> Result<(ReplyOwner, rules::Reply, Known), VaultError> {
         let (owner, answers) = match from {
             SharedFrom::Project(id) => (ReplyOwner::Project(id.clone()), None),
@@ -116,7 +118,11 @@ impl Vault {
                 (owner, Some(id.clone()))
             }
         };
-        let mut known = self.known_locked(&self.reads(&owner)?)?;
+        let names = self.reads(&owner)?;
+        let mut known = match sure {
+            true => self.known_with_all_copies(&names)?,
+            false => self.known_locked(&names)?,
+        };
         let answer = known.project().receive(markdown, answers);
         Ok((owner, answer, known))
     }
@@ -133,7 +139,7 @@ impl Vault {
             .chain(unfiled.map(|document| SharedFrom::Document(document.id)));
         let (mut most, mut best) = (1, Vec::new());
         for place in places {
-            let (answer, mut known) = match self.answer_locked(&place, markdown) {
+            let (answer, mut known) = match self.answer_locked(&place, markdown, false) {
                 Ok((_, answer, known)) => (answer, known),
                 Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
                 Err(_) => continue,
@@ -176,7 +182,7 @@ impl Vault {
 
     fn open_reply_locked(&self, id: &str) -> Result<(Reply, Known), VaultError> {
         let reply: Reply = self.load_record(id)?;
-        let mut known = self.known_locked(&self.reads(&reply.owner)?)?;
+        let mut known = self.known_with_all_copies(&self.reads(&reply.owner)?)?;
         if let Some(read) = &reply.read {
             only_given(&mut known, read);
         }
@@ -400,7 +406,7 @@ impl Vault {
             grant: delivery.grant,
             documents: delivery.read,
         };
-        let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
+        let mut known = self.known_with_all_copies(&Owner::Project(project.to_owned()))?;
         only_given(&mut known, &read);
         let answers = match &read.documents[..] {
             [one] => Some(one.clone()),

@@ -53,6 +53,34 @@ fn numbers_that_only_damaged_files_hold_are_not_given_again() {
     assert_ne!(number_of(&vault, &Owner::Project(sale), "Carl Reed"), dora);
 }
 
+/// Lost twice, with the names from before the first loss deleted since.
+#[test]
+fn numbers_are_not_given_again_after_a_second_loss() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (lease, sale) = (new_project(&vault, "Lease"), new_project(&vault, "Sale"));
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    spoil(&folder.root, "device.enc", SPOILED);
+    let other = add(&vault, Some(&sale), "Other", "Carl Reed called.");
+    replace(&vault, &other, &["Carl Reed"]);
+    let carl = number_of(&vault, &Owner::Project(sale.clone()), "Carl Reed");
+    let all = ProjectDocuments::Delete;
+    vault.discard_project(&lease, all, None).unwrap();
+    for file in [
+        "device.enc".to_owned(),
+        format!("names/{sale}.enc"),
+        doc_file(&other),
+    ] {
+        spoil(&folder.root, &file, SPOILED);
+    }
+    let vault = folder.open();
+    let home = new_project(&vault, "Home");
+    let note = add(&vault, Some(&home), "Note", "Eva Lind wrote.");
+    replace(&vault, &note, &["Eva Lind"]);
+    assert_ne!(number_of(&vault, &Owner::Project(home), "Eva Lind"), carl);
+}
+
 /// The folder of a Document being imported is no lost one.
 #[test]
 fn the_first_name_of_an_imported_document_is_number_one() {
@@ -129,6 +157,36 @@ fn a_document_whose_file_is_gone_is_damaged_and_keeps_its_names_known() {
     }
     assert!(vault.discard_documents(&[&letter], |_| true).unwrap());
     assert!(vault.damaged().is_empty() && folder.open().damaged().is_empty());
+}
+
+/// This window has not seen it yet: only the manifest says that it was there.
+#[test]
+fn a_lost_document_of_another_window_keeps_its_names_known() {
+    let folder = Folder::new();
+    let (vault, other) = (folder.open(), folder.open());
+    let lease = new_project(&vault, "Lease");
+    let new = scanned(&vault, &lease, "Dora Hill left.");
+    let letter = add(&other, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&other, &letter, &["Dora Hill"]);
+    other.flush().unwrap();
+    spoil(&folder.root, &doc_file(&letter), None);
+    assert!(is_undecided(&vault, &new));
+}
+
+/// Its folder is all that is left of it.
+#[test]
+fn an_empty_folder_of_a_document_stops_what_leaves_for_an_ai() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    let new = scanned(&vault, &lease, "Dora Hill left.");
+    vault.flush().unwrap();
+    drop(vault);
+    spoil(&folder.root, &doc_file(&letter), None);
+    spoil(&folder.root, "manifest.enc", None);
+    let out = folder.open().let_out(&new, Way::CopyForAi, |_| None);
+    assert!(out.is_err(), "{out:?}");
 }
 
 #[test]
@@ -234,6 +292,41 @@ fn lost_names_are_built_again_from_the_documents() {
             }
             assert!(!aside.exists());
         }
+    }
+}
+
+/// Those of an answer made a Document stand in no place of it yet.
+#[test]
+fn damaged_names_that_no_place_has_are_told_and_set_aside() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let letter = common::handed(&vault, None, "Dora Hill paid.", &["Dora Hill"]);
+    let from = SharedFrom::Document(letter);
+    let answer = vault.receive_reply(&from, "A".into(), None, "PERSON_1 left.");
+    let made = vault.promote_answer(&answer.unwrap().0.id).unwrap().id;
+    let file = format!("names/{made}.enc");
+    assert!(folder.root.join(&file).exists());
+    spoil(&folder.root, &file, SPOILED);
+    replace(&vault, &made, &["Dora Hill"]);
+    assert_eq!(vault.lost_names().len(), 1);
+    let aside = folder.root.join(file).with_extension("damaged");
+    assert_eq!(fs::read(&aside).ok().as_deref(), SPOILED);
+}
+
+/// A Document notes a name as it was when it was last written.
+#[test]
+fn a_good_file_of_names_stays_as_it_is() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    let owner = Owner::Project(lease);
+    let dora = number_of(&vault, &owner, "Dora Hill");
+    let rename = |project: &mut Rules<'_>| project.rename(dora, "TENANT");
+    vault.act_on_names(&owner, None, rename).unwrap();
+    for vault in [&vault, &folder.open()] {
+        assert_eq!(common::copied(vault, &letter), "TENANT_1 paid.");
     }
 }
 
@@ -349,7 +442,7 @@ fn another_windows_forget_stays_when_the_names_are_lost() {
 /// answer to that copy may mean either.
 #[test]
 fn an_answer_to_a_lost_copy_reads_nobody_in_place_of_another() {
-    for lost in [SPOILED, None] {
+    for lost in ["damaged", "gone", "older"] {
         let folder = Folder::new();
         let vault = folder.open();
         let lease = new_project(&vault, "Lease");
@@ -361,6 +454,7 @@ fn an_answer_to_a_lost_copy_reads_nobody_in_place_of_another() {
         let copy = |id: &str| vault.let_out(id, Way::CopyForAi, |_| None).unwrap();
         copy(&other);
         let file = format!("records/{lease}.enc");
+        let older = fs::read(folder.root.join(&file)).unwrap();
         let owner = Owner::Project(lease.clone());
         let anna = number_of(&vault, &owner, "Anna Fox");
         let boris = number_of(&vault, &owner, "Boris Lane");
@@ -369,28 +463,34 @@ fn an_answer_to_a_lost_copy_reads_nobody_in_place_of_another() {
         assert_eq!(copy(&letter), "PERSON_1 met PERSON_1.");
         let separate = |project: &mut Rules<'_>| project.separate(boris);
         vault.act_on_names(&owner, None, separate).unwrap();
-        spoil(&folder.root, &file, lost);
-        for told in [&["Lease"][..], &[]] {
+        match lost {
+            "damaged" => spoil(&folder.root, &file, SPOILED),
+            "gone" => spoil(&folder.root, &file, None),
+            _ => spoil(&folder.root, &file, Some(&older)),
+        }
+        // An older file opens, so nobody can say that some are lost.
+        let first = &["Lease"][usize::from(lost == "older")..];
+        for told in [first, &[]] {
             let from = SharedFrom::Document(letter.clone());
             let answer = vault.receive_reply(&from, "A".into(), None, "PERSON_1 paid.");
             let (reply, mut known) = answer.unwrap();
             assert_eq!(
                 known.project().shown(&reply.open()),
                 "PERSON_1 paid.",
-                "{lost:?}"
+                "{lost}"
             );
-            assert_eq!(vault.lost_copies(), told, "{lost:?}");
+            assert_eq!(vault.lost_copies(), told, "{lost}");
             // Each copy was in its Document too; the next stores them all again.
             assert_eq!(copy(&letter), "PERSON_1 met PERSON_2.");
         }
-        assert_eq!(vault.known(&owner).unwrap().project().copies.len(), 3);
+        // They outlive the Documents.
         vault
             .discard_documents(&[&letter, &other], |_| true)
             .unwrap();
-        assert_eq!(
-            folder.open().known(&owner).unwrap().project().copies.len(),
-            3
-        );
+        let vault = folder.open();
+        let from = SharedFrom::Project(lease);
+        let (answer, mut known) = vault.read_answer(&from, "PERSON_1 paid.").unwrap();
+        assert_eq!(known.project().shown(&answer), "PERSON_1 paid.", "{lost}");
     }
 }
 
@@ -416,12 +516,29 @@ fn every_damaged_file_is_named() {
     ];
     for (kind, file) in files {
         let was = fs::read(folder.root.join(&file)).unwrap();
-        spoil(&folder.root, &file, SPOILED);
-        let damaged = vault.damaged();
-        assert!(
-            matches!(&damaged[..], [(one, _)] if *one == kind),
-            "{damaged:?}"
-        );
+        for bytes in [SPOILED, None] {
+            // Nothing says that a Document had copies, or a Project an app.
+            if bytes.is_none() && matches!(kind, ObjectKind::Records | ObjectKind::Activity) {
+                continue;
+            }
+            spoil(&folder.root, &file, bytes);
+            let damaged = vault.damaged();
+            assert!(
+                matches!(&damaged[..], [(one, _)] if *one == kind),
+                "{bytes:?} {damaged:?}"
+            );
+        }
+        fs::write(folder.root.join(&file), was).unwrap();
+    }
+    // An Unfiled one's.
+    let loose = common::handed(&vault, None, "Eva Lind wrote.", &["Eva Lind"]);
+    for file in [
+        format!("names/{loose}.enc"),
+        format!("docs/{loose}/records.enc"),
+    ] {
+        let was = fs::read(folder.root.join(&file)).unwrap();
+        spoil(&folder.root, &file, None);
+        assert_eq!(vault.damaged().len(), 1, "{file}");
         fs::write(folder.root.join(&file), was).unwrap();
     }
 }

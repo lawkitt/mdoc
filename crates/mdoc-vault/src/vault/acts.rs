@@ -7,7 +7,7 @@ use crate::{
     ObjectKind, VaultError,
     clock::now,
     is_id,
-    manifest::{Record, names_path, project_records_path, records_path},
+    manifest::{Record, Stamp, names_path, project_records_path, records_path},
     records::{Document, DocumentSummary, Owner, Project, Reply, numbers_in},
     seal::{Unseal, read_limited},
     vault::{Access, Lost, State},
@@ -364,11 +364,14 @@ impl Vault {
             }
             Owner::Document(_) => {}
         }
-        let stored = self.access.names_there(owner.id())?;
+        let read = self.access.names_file(owner.id());
+        let spoiled = is_damaged(&read);
+        let stored = if spoiled { None } else { read? };
         // A Project has a file from its start, an Unfiled Document with its
         // first name.
         let lost = stored.is_none()
-            && (matches!(owner, Owner::Project(_))
+            && (spoiled
+                || matches!(owner, Owner::Project(_))
                 || (opened.iter().chain(&unopened)).any(|one| !one.names.is_empty()));
         self.note_lost(owner, lost, |state| &mut state.lost_names);
         let mut file = stored.unwrap_or_default();
@@ -430,17 +433,48 @@ impl Vault {
         let stored = self.copies_there(owner)?;
         let missing = stored.is_none();
         let mut copies = stored.unwrap_or_default();
-        if let (Owner::Project(id), true) = (owner, missing && (file.copied || names_lost)) {
-            let unopened = self.unopened_in(Some(id)).into_iter();
-            for one in self.documents_in(Some(id)).into_iter().chain(unopened) {
-                let own = self.copies_there(&Owner::Document(one.id))?;
-                join(&mut copies, own.unwrap_or_default());
-            }
+        if missing && (file.copied || names_lost) {
+            self.join_documents(owner, &mut copies)?;
         }
         let lost = missing && (file.copied || !copies.is_empty());
         self.note_lost(owner, lost, |state| &mut state.lost_copies);
         let unstored = missing && !copies.is_empty();
         Ok((copies, unstored))
+    }
+
+    /// To the `copies` of a Project come those that its Documents keep and it
+    /// lacks: whether any did.
+    fn join_documents(&self, owner: &Owner, copies: &mut Vec<Copy>) -> Result<bool, VaultError> {
+        let Owner::Project(id) = owner else {
+            return Ok(false);
+        };
+        let mut new = false;
+        let unopened = self.unopened_in(Some(id)).into_iter();
+        for one in self.documents_in(Some(id)).into_iter().chain(unopened) {
+            let own = self.copies_there(&Owner::Document(one.id))?;
+            new |= join(copies, own.unwrap_or_default());
+        }
+        Ok(new)
+    }
+
+    /// What `owner` knows, for an answer, or before a Document leaves it: also
+    /// the copies that its file lacks though it opens, as one put back from a
+    /// backup does.
+    fn known_with_all_copies(&self, owner: &Owner) -> Result<Known, VaultError> {
+        let mut known = self.known_locked(owner)?;
+        let file = crate::disk::open(&project_records_path(&self.root, owner.id()));
+        let stamp = file.and_then(|file| Stamp::read(&file)).ok().flatten();
+        let state = self.state();
+        if stamp.is_some() && state.joined.get(owner.id()) == stamp.as_ref() {
+            return Ok(known);
+        }
+        drop(state);
+        let new = self.join_documents(owner, &mut known.copies)?;
+        known.copies_unstored |= new;
+        if let (false, Some(stamp)) = (new, stamp) {
+            (self.state().joined).insert(owner.id().to_owned(), stamp);
+        }
+        Ok(known)
     }
 
     /// Whether a file of `owner` is `lost`, for [`Self::lost_names`] and
@@ -475,6 +509,8 @@ impl Vault {
         if is_damaged(&self.access.copies_file(kind, id)) {
             self.set_aside(&copies_path(&self.root, kind, id))?;
         }
+        // The file as it was can be put back.
+        self.state().joined.remove(id);
         let copies = copies.to_vec();
         put(kind, id, &CopiesFile { copies })
     }

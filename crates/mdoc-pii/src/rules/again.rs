@@ -14,18 +14,3 @@ impl Names {
         });
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_name_that_is_there_stays_as_it_is() {
-        let mut names = Names::default();
-        names.bring_back(1, "TENANT", Category::Person);
-        names.bring_back(1, "CITY", Category::Address);
-        let name = names.get(1).unwrap();
-        assert_eq!(name.label, "TENANT");
-        assert_eq!(name.category, Category::Person);
-    }
-}

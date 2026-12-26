@@ -146,16 +146,15 @@ One function (`let_out`) lets a text out and writes its copy.
 
 ## Damaged files
 
-None is read as empty; mdoc says what was lost.
+None reads as empty; mdoc says so.
 
 - **A document** stops only itself: the manifest has its names. Without,
-  only own copies leave a Project.
+  only own copies leave Projects.
 - **Names** are built again from the documents, without combines.
-- **Copies** are joined from the Project's documents. An answer to any other
-  reads nobody.
+- **Copies** are joined from the Project's documents.
 - **A document that Forget couldn't reach** brings its person back; a bare
   alias never does.
-- **A place without a name** is refused.
+- A place without a name is refused.
 
 ## Known limits
 
@@ -165,4 +164,5 @@ None is read as empty; mdoc says what was lost.
 - Two people taken for one name in two documents share an alias until they
   are separated.
 - An answer to an older copy can repeat or miss a word after a correction.
-- An older file of copies put back goes unnoticed.
+- With the copies and the copied document gone, an answer to a Project can
+  read one of two people since separated.

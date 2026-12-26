@@ -168,7 +168,7 @@ impl Vault {
             }
             None => (None, self.empty(Owner::Document(id.into()))?),
         };
-        let mut from = self.known_locked(&owner_of(&stored))?;
+        let mut from = self.known_with_all_copies(&owner_of(&stored))?;
         let was = from.file.clone();
         let mut open = self.opened_by(&stored, unsaved, &mut from)?;
         let (document, mut entries) = self.filing(&stored, &mut open, &mut from, &mut known)?;
@@ -198,7 +198,7 @@ impl Vault {
         let stored: Document = self.load_record(id)?;
         let mut project = Self::new_project(new, setup)?;
         let mut known = self.empty(Owner::Project(project.id.clone()))?;
-        let mut from = self.known_locked(&owner_of(&stored))?;
+        let mut from = self.known_with_all_copies(&owner_of(&stored))?;
         let was = from.file.clone();
         let mut open = self.opened_by(&stored, unsaved, &mut from)?;
         let (document, mut entries) = self.filing(&stored, &mut open, &mut from, &mut known)?;
@@ -355,7 +355,7 @@ impl Vault {
             entries.extend(document_removals(id, &replies));
         }
         for (project, documents) in projects {
-            let mut known = match self.known_locked(&Owner::Project(project)) {
+            let mut known = match self.known_with_all_copies(&Owner::Project(project)) {
                 Err(VaultError::NotFound { .. }) => continue,
                 known => known?,
             };

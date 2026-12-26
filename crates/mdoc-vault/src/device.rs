@@ -33,7 +33,7 @@ fn device_path(root: &Path) -> PathBuf {
 }
 
 /// `device.enc` as stored; `None` when it is missing or does not open.
-fn stored(access: &Access) -> Result<Option<Device>, VaultError> {
+pub(crate) fn stored(access: &Access) -> Result<Option<Device>, VaultError> {
     let mut file = match crate::disk::open(&device_path(&access.root)) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -97,11 +97,11 @@ impl Access {
         self.write_device(&device)
     }
 
-    /// A new device's numbers: a block above every number that a record
-    /// shows. One that is lost shows none, so the block after that is skipped
-    /// for it.
+    /// A new device's numbers: a block above the last that the manifest has,
+    /// and above every number that a record shows. One that is lost shows none,
+    /// so the block after that is skipped for it.
     fn unused_block(&self) -> Result<rules::Numbers, VaultError> {
-        let mut last = None;
+        let mut last = (self.last_block()).map(|block| block * rules::BLOCK);
         let mut lost = false;
         let mut note = |number: rules::Number| last = last.max(Some(number));
         let mut owners = BTreeSet::from_iter(ids_in(&self.root.join("projects"))?);

@@ -3,6 +3,7 @@
 //! the only truth: [`Manifest::check`] compares the cache with the folder and
 //! re-reads every file whose stamp differs, so a missing, stale or damaged
 //! manifest costs one read of the files it got wrong.
+use crate::original::IMPORT_PREFIX;
 use crate::{
     ObjectKind,
     disk::entries,
@@ -469,6 +470,10 @@ pub(crate) struct Manifest {
     pub documents: Table<DocumentSummary>,
     #[serde(default)]
     pub replies: Table<ReplySummary>,
+    /// The last block of numbers that a device here took, for when its own
+    /// record is lost.
+    #[serde(default)]
+    pub block: Option<u64>,
 }
 
 impl Default for Manifest {
@@ -478,6 +483,7 @@ impl Default for Manifest {
             projects: Table::default(),
             documents: Table::default(),
             replies: Table::default(),
+            block: None,
         }
     }
 }
@@ -512,21 +518,31 @@ impl Manifest {
     /// A folder that can't be listed leaves the cache as it was. Of a Document
     /// that doesn't open, another handle may have written a later summary to
     /// the manifest: that is all there is to say its names, so where it can't
-    /// be read now, this fails. `lost`: this is no cache that was stored, so it
+    /// be read now, this fails. The same goes for one whose file is gone, that
+    /// only the other knew. `lost`: this is no cache that was stored, so it
     /// can't say which Documents there were.
     pub fn check(&mut self, sealer: &Sealer, root: &Path, lost: bool) -> io::Result<Checked> {
-        let table = &self.documents;
-        let known = |id: &str| table.knows(id);
+        let read = || match Self::read(sealer, root) {
+            Err(LoadError::Io(error)) => Err(error),
+            stored => Ok(stored.ok().flatten().unwrap_or_default()),
+        };
+        let mut stored = None;
+        let known = |id: &str| {
+            if self.documents.knows(id) {
+                return Ok(true);
+            }
+            if stored.is_none() {
+                stored = Some(read()?);
+            }
+            Ok((stored.as_ref()).is_some_and(|stored| stored.documents.knows(id)))
+        };
         let (projects, documents) = (project_files(root)?, document_files(root, known, lost)?);
         let replies = reply_files(root)?;
         let mut checked = self.projects.check::<Project>(sealer, projects);
         checked.add(self.documents.check::<Document>(sealer, documents));
         checked.add(self.replies.check::<Reply>(sealer, replies));
         if !self.documents.damaged.is_empty() {
-            let mut stored = match Self::read(sealer, root) {
-                Err(LoadError::Io(error)) => return Err(error),
-                stored => stored.ok().flatten().unwrap_or_default(),
-            };
+            let mut stored = stored.map_or_else(read, Ok)?;
             for (id, Unopened { last, .. }) in &mut self.documents.damaged {
                 let stored = &mut stored.documents;
                 let there = match stored.ok.remove(id) {
@@ -618,39 +634,41 @@ fn sealed_files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
 /// folder that cannot be searched may hold one: its read fails and marks
 /// it damaged, never missing (#1589 lane 1, finding 4). So is one without
 /// that file, as a delete takes the folder: a `known` Document's, or, where
-/// the manifest is `lost`, any with a sealed file. Else it is of an import
-/// that died.
+/// the manifest is `lost`, any but one with only the file that an import
+/// writes. Else it is of an import, going on or dead.
 fn document_files(
     root: &Path,
-    known: impl Fn(&str) -> bool,
+    mut known: impl FnMut(&str) -> io::Result<bool>,
     lost: bool,
 ) -> io::Result<Vec<(String, PathBuf)>> {
-    Ok(entries(&root.join("docs"))?
-        .into_iter()
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let id = name.to_str().filter(|id| is_id(id))?;
-            let path = entry.path().join("doc.enc");
-            let held = match std::fs::metadata(&path) {
-                Ok(meta) => meta.is_file(),
-                Err(error) => {
-                    error.kind() != io::ErrorKind::NotFound
-                        || known(id)
-                        || lost && has_sealed(&entry.path())
-                }
-            };
-            held.then(|| (id.to_string(), path))
-        })
-        .collect())
+    let mut files = Vec::new();
+    for entry in entries(&root.join("docs"))? {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().filter(|id| is_id(id)) else {
+            continue;
+        };
+        let path = entry.path().join("doc.enc");
+        let held = match std::fs::metadata(&path) {
+            Ok(meta) => meta.is_file(),
+            Err(error) => {
+                error.kind() != io::ErrorKind::NotFound
+                    || known(id)?
+                    || lost && !is_import(&entry.path())
+            }
+        };
+        if held {
+            files.push((id.to_string(), path));
+        }
+    }
+    Ok(files)
 }
 
-/// Whether a sealed file is in `dir`, or it can't be listed.
-fn has_sealed(dir: &Path) -> bool {
-    let sealed = |name: &std::ffi::OsStr| name.to_str().is_some_and(|name| name.ends_with(".enc"));
-    match entries(dir) {
-        Ok(files) => files.iter().any(|file| sealed(&file.file_name())),
-        Err(_) => true,
-    }
+/// Whether `dir` holds only files that an import has not finished.
+fn is_import(dir: &Path) -> bool {
+    let unfinished = |entry: &std::fs::DirEntry| {
+        (entry.file_name().to_str()).is_some_and(|name| name.starts_with(IMPORT_PREFIX))
+    };
+    entries(dir).is_ok_and(|files| !files.is_empty() && files.iter().all(unfinished))
 }
 
 /// Every folder a write may leave a temp file in.

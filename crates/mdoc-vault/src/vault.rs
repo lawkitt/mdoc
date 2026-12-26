@@ -144,6 +144,9 @@ struct State {
     /// The titles of Documents that a Forget didn't reach, until the user is
     /// told.
     missed_by_forget: Vec<String>,
+    /// The file of copies of a Project, by its id, when it lacked none that a
+    /// Document of it keeps. Whatever writes one there writes it too.
+    joined: HashMap<String, Stamp>,
 }
 
 /// What writes an object: under one `.lock`, by a handle that writes
@@ -379,7 +382,14 @@ impl Vault {
             for (kind, ids) in ids {
                 damaged.extend(ids.into_iter().map(|id| (kind, id.clone())));
             }
-            (manifest.projects.ids(), manifest.documents.ids())
+            // Whether an Unfiled one has names, which are in a file then.
+            let is_named = |id: String| {
+                let last = manifest.documents.last(&id);
+                let named = last.is_some_and(|d| d.project.is_none() && !d.names.is_empty());
+                (id, named)
+            };
+            let documents = manifest.documents.ids().into_iter().map(is_named);
+            (manifest.projects.ids(), Vec::from_iter(documents))
         };
         let access = &self.access;
         let mut note = |kind, id: &String, opens: bool| {
@@ -387,15 +397,24 @@ impl Vault {
                 damaged.push((kind, id.clone()));
             }
         };
+        // `copied`, as the names say: there must be a file of copies.
+        let copies_there = |kind, id: &String, copied: bool| {
+            let copies = access.copies_file(kind, id);
+            copies.is_ok_and(|copies| copies.is_some() || !copied)
+        };
         for id in &projects {
-            note(Names, id, matches!(access.names_file(id), Ok(Some(_))));
-            let copies = access.copies_file(ProjectRecords, id);
-            note(ProjectRecords, id, copies.is_ok());
+            let names = access.names_file(id);
+            let copied = matches!(&names, Ok(Some(names)) if names.copied);
+            note(Names, id, matches!(names, Ok(Some(_))));
+            note(ProjectRecords, id, copies_there(ProjectRecords, id, copied));
             note(Activity, id, self.ai_activity(id).is_ok());
         }
-        for id in &documents {
-            note(Records, id, access.copies_file(Records, id).is_ok());
-            note(Names, id, access.names_file(id).is_ok());
+        for (id, is_named) in &documents {
+            let names = access.names_file(id);
+            let copied = matches!(&names, Ok(Some(names)) if names.copied);
+            let there = matches!(&names, Ok(names) if names.is_some() || !is_named);
+            note(Names, id, there);
+            note(Records, id, copies_there(Records, id, copied));
         }
         damaged
     }
@@ -893,6 +912,10 @@ impl Vault {
         state
             .manifest
             .check(&self.access.sealer, &self.root, false)?;
+        state.manifest.block = match crate::device::stored(&self.access)? {
+            Some(device) => state.manifest.block.max(Some(device.given.block)),
+            None => self.access.last_block_with(state.manifest.block),
+        };
         let json = state.manifest.to_json()?;
         self.write_object(
             ObjectKind::Manifest,
@@ -1083,6 +1106,19 @@ impl Access {
         }
         let _lock = self.held_lock()?;
         read()
+    }
+
+    /// The last block of numbers that was taken here, as far as the manifest
+    /// says.
+    pub(crate) fn last_block(&self) -> Option<u64> {
+        let own = self.state().manifest.block;
+        self.last_block_with(own)
+    }
+
+    /// Of `own`, this handle's, and what another wrote.
+    fn last_block_with(&self, own: Option<u64>) -> Option<u64> {
+        let there = Manifest::read(&self.sealer, &self.root).ok().flatten();
+        own.max(there.and_then(|there| there.block))
     }
 
     /// Whether the manifest has Document `id`, opened or not.
