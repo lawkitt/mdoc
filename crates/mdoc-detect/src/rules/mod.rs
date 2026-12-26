@@ -6,11 +6,12 @@
 //!
 //! - `load`: the TOML entries, and `Pack::load`, which reads and checks them;
 //! - `shapes`: `never` words and `shape`s: which model spans are kept, and guesses;
-//! - `public`: courts, public bodies and public sites;
+//! - `public`: courts and public bodies;
 //! - `defined`: a document's defined terms, abbreviations and generic words;
 //! - `people`: initials after a role, titles, person documents and pleading
 //!   line numbers inside a name;
 //! - `roles`: titles and roles beside a name, read without the rest of the pack;
+//! - `sites`: web addresses' zones and public sites, read the same way;
 //! - `person_forms`: a person's surname or titled name the model proposed
 //!   as an organization, and words glued onto a name;
 //! - `companies`: legal forms, company nouns and short names;
@@ -36,6 +37,7 @@ mod public;
 mod references;
 mod roles;
 mod shapes;
+mod sites;
 mod spans;
 
 use alternation::Alternation;
@@ -44,6 +46,7 @@ use load::Form;
 use mdoc_pii::{Category, Detection};
 use regex::Regex;
 pub(crate) use roles::role_words;
+pub(crate) use sites::{public_host, web_zone};
 use std::sync::OnceLock;
 
 /// The pack's files, in the order their rules apply.
@@ -102,11 +105,6 @@ pub(crate) struct Pack {
     shapes: Vec<Shape>,
     contexts: Vec<Context>,
     spans: Vec<Span>,
-    /// Top-level domains a bare domain may end with, lowercase.
-    zones: std::collections::HashSet<String>,
-    /// Domains never proposed as web addresses, lowercase, with their
-    /// subdomains.
-    public: std::collections::HashSet<String>,
     /// Legal references: a model span inside a match is never proposed.
     references: Vec<Alternation>,
     conditional_references: Vec<ConditionalReference>,

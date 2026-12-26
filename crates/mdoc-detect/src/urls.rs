@@ -25,7 +25,7 @@ fn candidates() -> &'static Regex {
 pub(crate) fn scan(source: &str) -> Vec<Detection> {
     find(source)
         .into_iter()
-        .filter(|(_, host)| !rules::pack().public_host(host))
+        .filter(|(_, host)| !rules::public_host(host))
         .map(|(range, _)| Detection {
             range,
             category: Category::Url,
@@ -131,7 +131,7 @@ fn bare_domain(source: &str, start: usize, end: usize, host: &str, authority: &s
     } else {
         name.chars().count() >= 2 || path
     };
-    rules::pack().web_zone(zone)
+    rules::web_zone(zone)
         && zone.chars().all(char::is_alphabetic)
         && cased
         && !code
