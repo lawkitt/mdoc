@@ -34,6 +34,8 @@ struct Word {
     capital: bool,
     /// More than an initial.
     long: bool,
+    /// One letter that is a word where it stands ([`letter_word`]).
+    apart: bool,
     gap: Gap,
     /// The nominatives it may be a case of; none for a word without cases.
     bases: Vec<String>,
@@ -43,6 +45,16 @@ struct Word {
 
 /// Letters that are words.
 const LETTER_WORDS: [&str; 10] = ["а", "в", "и", "к", "о", "с", "у", "я", "a", "i"];
+
+/// Whether `letter`, with no full stop before `next`, is a word and no initial:
+/// where a name would begin with it, "С Орлова" and "A Hart", and a Russian one
+/// between two words too, "ОРЛОВ И ПЕТРОВ".
+fn letter_word(letter: &Word, next: Option<&Word>, first: bool) -> bool {
+    LETTER_WORDS.contains(&letter.lower.as_str())
+        && next.is_some_and(|next| {
+            next.gap == Gap::Blank && (first || next.long && letter.lower.chars().any(is_cyrillic))
+        })
+}
 
 /// Endings of men's surnames that women have with an "а".
 const MENS: [&str; 5] = ["ов", "ев", "ёв", "ин", "ын"];
@@ -73,6 +85,7 @@ impl Word {
                 false => Vec::new(),
             },
             long: lower.chars().count() > 1,
+            apart: false,
             capital,
             lower,
             gap,
@@ -110,13 +123,8 @@ impl Word {
         nick(&given.lower) || given.bases.iter().any(|name| nick(name) || form(name))
     }
 
-    /// "С", also a preposition: with no full stop after it no initial.
-    fn is_letter_word(&self) -> bool {
-        LETTER_WORDS.contains(&self.lower.as_str())
-    }
-
     fn initial_of(&self, other: &Self) -> bool {
-        !self.long && other.lower.starts_with(&self.lower)
+        !self.long && !self.apart && other.lower.starts_with(&self.lower)
     }
 
     /// A man's surname beside the woman's it may be read from: "Петров" is a
@@ -392,9 +400,8 @@ impl Words {
         let mut words: Vec<Word> = (found.into_iter())
             .map(|(at, gap)| Word::new(&read[at], gap))
             .collect();
-        for k in 1..words.len() {
-            let own = words[k].gap == Gap::Blank && words[k - 1].is_letter_word();
-            words[k - 1].long |= own;
+        for k in 0..words.len() {
+            words[k].apart = letter_word(&words[k], words.get(k + 1), k == 0);
         }
         Self {
             read,
@@ -576,6 +583,11 @@ impl Words {
         self.words.iter().all(|word| !word.long)
     }
 
+    /// Whether it says more of a name than `other`.
+    pub fn fuller(&self, other: &Self) -> bool {
+        self.fullness() > other.fullness()
+    }
+
     /// How much of a name it says: its written-out words, then all of them.
     fn fullness(&self) -> (usize, usize) {
         let long = self.words.iter().filter(|word| word.long).count();
@@ -586,7 +598,7 @@ impl Words {
     /// only as an initial, or its initials alone; of a person also a
     /// nickname, and each form the matcher knows.
     pub fn within(&self, full: &Self, person: bool) -> bool {
-        if self.is_empty() || full.len() < 2 || self.fullness() >= full.fullness() {
+        if self.is_empty() || full.len() < 2 || !full.fuller(self) {
             return false;
         }
         let full_name = match full.fullness().0 {
@@ -1065,13 +1077,34 @@ impl<'s> Text<'s> {
                     .is_some_and(|w| woman_by_patronymic(&w.word.lower).is_some())
         };
         let mut whole = range.clone();
-        if first > 0 && follows(first, first, first - 1) {
+        if first > 0 && follows(first, first, first - 1) && !self.format_ends(first - 1) {
             whole.start = self.words[first - 1].at.start;
         }
-        if follows(last + 1, last + 1, last + 1) {
+        if follows(last + 1, last + 1, last + 1) && !self.format_ends(last) {
             whole.end = self.end_of(&self.words[last + 1].at);
         }
         whole
+    }
+
+    /// Whether bold, a link or a tag ends between word `k` and the next: what
+    /// the rules add to a find never runs past that. "**Neil Hart** Partner".
+    fn format_ends(&self, k: usize) -> bool {
+        let Some(next) = self.words.get(k + 1) else {
+            return false;
+        };
+        let between = (self.source.get(self.words[k].at.end..next.at.start)).unwrap_or_default();
+        let unseen = |c: char| c == '.' || !c.is_whitespace() && !c.is_ascii();
+        between.contains("</")
+            || between.contains(']')
+            || (between.trim_start_matches(unseen)).starts_with(['*', '_', '~', '`', '='])
+    }
+
+    /// Whether `whole` has more words than `range`, past the end of a format.
+    pub(crate) fn past_format(&self, whole: &Range<usize>, range: &Range<usize>) -> bool {
+        let inside = |k: usize, at| self.words.get(k).is_some_and(|w| overlap(&w.at, at));
+        (self.by_place.touched(whole).into_iter())
+            .filter(|&k| inside(k + 1, whole) && !(inside(k, range) && inside(k + 1, range)))
+            .any(|k| self.format_ends(k))
     }
 
     fn beside(&self, range: &Range<usize>) -> Option<Range<usize>> {
@@ -1126,6 +1159,9 @@ impl<'s> Text<'s> {
             }
             let own = (i + 1..).take(2).filter(|_| !self.next_has_initials(i));
             let after = own.map_while(|k| {
+                if self.format_ends(k - 1) {
+                    return None;
+                }
                 let fits = |w: &&Placed| match k == i + 1 {
                     true => w.word.gap == Gap::Blank,
                     false => parted(w),
@@ -1136,37 +1172,32 @@ impl<'s> Text<'s> {
                 return Some(range.start..last.at.end + 1);
             }
         }
+        let opens = |w: &Placed| sentence_start_near(part_text, w.read.start);
+        // Whether a name would begin with the letter `k`: "Then A Hart".
+        let begins = |k: usize| {
+            let ahead = k.checked_sub(1).and_then(named);
+            !ahead.is_some_and(|w| self.words[k].word.gap == Gap::Blank && !opens(w))
+        };
         let before =
             i.checked_sub(1)
                 .and_then(named)
                 .filter(|w| match (&one.word.gap, w.word.long) {
                     (Gap::Blank, true) => {
-                        !sentence_start_near(part_text, w.read.start)
+                        !opens(w)
                             || self.named.iter().any(|at| overlap(at, &w.at))
                             || self.corrected.iter().any(|at| overlap(at, range))
                     }
                     // "J Penrow", but no "К Петрову".
                     (Gap::Blank, false) => match dotted(w) {
                         true => !one.word.long,
-                        false => !w.word.is_letter_word(),
+                        false => !letter_word(&w.word, Some(&one.word), begins(i - 1)),
                     },
                     _ => false,
                 });
-        // "**Neil Hart** Partner": his name ends with the bold.
-        let title = i
-            .checked_sub(1)
-            .is_some_and(|k| self.words[k].word.is_title());
-        let ends = |at: &Range<usize>| {
-            !self.source[one.at.end..at.end]
-                .trim_start()
-                .starts_with(['*', '_', '~', '`'])
-                || title
-                || self.takes_alias(at).is_ok()
-        };
         let after = named(i + 1)
             .filter(|w| w.word.gap == Gap::Blank && w.word.long)
-            .map(|w| range.start..self.end_of(&w.at))
-            .filter(ends);
+            .filter(|_| !self.format_ends(i))
+            .map(|w| range.start..self.end_of(&w.at));
         if let Some(before) = before.filter(|w| after.is_none() || !taken(w)) {
             return Some(before.at.start..range.end);
         }
@@ -1247,10 +1278,12 @@ fn occurrences(
                 && here[n - 1].part == here[0].part
                 && read(&want, turn != 0, |k| &here[k].word)
                 && (name.any_case() || capitals(&want, |k| &here[k].word))
-                // "и" is no initial of "И. Иванов", nor is "И" with no full stop.
+                // "и" is no initial of "И. Иванов", nor is "И" of "И Иванов".
                 && (want.iter().zip(here)).all(|(w, h)| w.long || !w.capital || h.word.capital)
-                && (here.windows(2).zip(&want))
-                    .all(|(h, w)| w.long || !(h[0].word.is_letter_word() && h[1].word.gap == Gap::Blank))
+                && (0..n).all(|k| {
+                    let next = here.get(k + 1).map(|next| &next.word);
+                    want[k].long || !letter_word(&here[k].word, next, k == 0)
+                })
             {
                 let at = here[0].at.start..here[n - 1].at.end;
                 let next = found[..first].partition_point(|one| one.end <= at.start);

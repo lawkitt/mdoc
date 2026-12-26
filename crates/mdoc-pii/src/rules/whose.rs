@@ -407,6 +407,7 @@ impl<'a> Seen<'a> {
                 if category == Category::Person
                     && lone
                     && let Some(near) = self.text.half_of(&range)
+                    && !self.text.past_format(&near, &range)
                     && !covered(&near)
                     && !left_beside(&near, &range)
                     && !self.found_alone(&range, &near, &wordings)
@@ -796,6 +797,7 @@ impl<'a> Asked<'a> {
         let sure = |one: Number| by_hand.iter().all(|n| names.root(*n) == names.root(one));
         if category == Category::Person && !corrected {
             let longer = self.longer(words);
+            let mut half = None;
             if let [
                 Longer {
                     words: Some(full),
@@ -804,9 +806,10 @@ impl<'a> Asked<'a> {
                 },
             ] = &longer[..]
             {
-                match self.is(full) {
-                    Ok(one) if sure(one) && names.is_person(one) => return Ok(one),
-                    Err(key) if by_hand.is_empty() => return Err(key),
+                match self.is(full, words) {
+                    Some(Ok(one)) if sure(one) && names.is_person(one) => return Ok(one),
+                    Some(Err(key)) if by_hand.is_empty() => return Err(key),
+                    None if by_hand.is_empty() => half = Some(format!("half {}", full.key())),
                     _ => {}
                 }
             }
@@ -821,7 +824,8 @@ impl<'a> Asked<'a> {
                             .named()
                             .any(|(_, n, w)| Some(n) == name && words.within(w, true))
                 });
-                return names.one_of(&lone).ok_or_else(|| self.first(words));
+                let new = || half.unwrap_or_else(|| self.first(words));
+                return names.one_of(&lone).ok_or_else(new);
             }
         }
         let mut exact = seen.holders(words, &self.wordings);
@@ -938,14 +942,21 @@ impl<'a> Asked<'a> {
         fit(&others, &all, person).then_some(one)
     }
 
-    /// Who the full name `words` of this document is.
-    fn is(&self, words: &Words) -> Who {
+    /// Whose the proposal `at` is, asked for a form of it: only of one that
+    /// says more, so that this ends.
+    fn whose_fuller(&self, at: usize, form: &Words) -> Option<Who> {
+        (self.words[at].fuller(form)).then(|| self.whose(at, false))
+    }
+
+    /// Who the full name `words` of this document is, asked for its `form`;
+    /// none where it was left as is, or never found.
+    fn is(&self, words: &Words, form: &Words) -> Option<Who> {
         let seen = self.seen;
         if let Some((_, one, _)) = seen
             .named()
             .find(|(at, n, w)| seen.teaches[*at] && w.same(words) && seen.names.is_person(*n))
         {
-            return Ok(one);
+            return Some(Ok(one));
         }
         let asked = (words.len() > 1)
             .then(|| {
@@ -954,11 +965,7 @@ impl<'a> Asked<'a> {
             })
             .flatten()
             .filter(|at| !self.by_hand(&self.spans[*at]));
-        match asked {
-            Some(at) => self.whose(at, false),
-            // Left as is, or never found.
-            None => Err(format!("half {}", words.key())),
-        }
+        self.whose_fuller(asked?, form)
     }
 
     /// Each longer name with `words` in it that the document has or only
@@ -1048,7 +1055,12 @@ impl<'a> Asked<'a> {
                     .iter()
                     .position(|w| Some(w) == one.words.as_ref())
             };
-            let new = || Some(self.whose(asked()?, false).map(|n| seen.names.root(n)));
+            let new = || {
+                Some(
+                    self.whose_fuller(asked()?, words)?
+                        .map(|n| seen.names.root(n)),
+                )
+            };
             one.who.map(Ok).or_else(new)
         };
         let shorter: Vec<bool> = (out.iter())

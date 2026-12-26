@@ -555,7 +555,7 @@ A: doc Ann Lee Bob Hart signed. / A: add Ann Lee / A: replace Ann Lee / A: fix A
 ## a combined person moves by the full name, not by a lone surname
 B: doc Moss paid. / B: scan Moss / B: all / C@2: doc Bob Hart met Moss. / C: scan Bob Hart|Moss / C: all / C: list-merge Moss|Bob Hart / C: move 1 / C: = PERSON_2 met PERSON_2.
 ## a half of a name ends at what nobody sees
-A: doc Maya Lee left. Paid by *Maya* Hart_‎and. / A: scan Maya Lee|Maya / A: asks Maya Lee|*Maya* Hart
+A: doc Maya Lee left. Paid by Maya Hart_‎and. / A: scan Maya Lee|Maya / A: asks Maya Lee|Maya Hart
 ## an answer to an earlier copy still reads a name that a correction cut
 A: doc Ann Lee Bob Hart signed. / A: scan Ann Lee|Bob Hart / A: all / A: = PERSON_1 PERSON_2 signed. / A: fix Ann Lee|Ann Lee Bob / A: reads PERSON_2 agreed. => Bob Hart agreed.
 A: all / A: = PERSON_1 PERSON_3 signed. / A: reads PERSON_2 agreed. => Bob Hart agreed.
@@ -997,6 +997,21 @@ A: doc # ВЗЫСКАНИЕ С ОРЛОВА¶¶Займ дал Сергей Ор
 A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Суд решил С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов|С Орлова / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Суд решил PERSON_3 взыскать долг.
 ## nor of a name known only with its initial
 A: doc Займ дал С. Орлов. Деньги взял Виктор Орлов. С Орлова взыскать долг. / A: detect С. Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. С PERSON_3 взыскать долг.
+## with and without its full stop it is one name, in capitals too
+A: doc Daniel A. Hart signed. ¶¶DANIEL A HART, Tenant / A: detect Daniel A. Hart|DANIEL A HART / A: all / A: stands PERSON_1 signed. ¶¶PERSON_1, Tenant
+B: doc A. Kent signed. ¶¶A KENT, Tenant / B: detect A. Kent|A KENT / B: all / B: stands PERSON_2 signed. ¶¶PERSON_2, Tenant
+C: doc Орлов С. В. подписал. ¶¶ОРЛОВ С В, арендатор / C: detect Орлов С. В.|ОРЛОВ С В / C: all / C: stands PERSON_3 подписал. ¶¶PERSON_3, арендатор
+D: doc А. И. Петров подписал. ¶¶А И Петров, арендатор / D: detect А. И. Петров|А И Петров / D: all / D: stands PERSON_4 подписал. ¶¶PERSON_4, арендатор
+## an English one between two words is an initial
+A: doc Daniel Andrew Hart signed. Then Daniel A Hart left. / A: detect Daniel Andrew Hart|Daniel A Hart / A: all / A: stands PERSON_1 signed. Then PERSON_1 left.
+## a Russian one there is a word
+A: doc И. Петров пришёл. ОРЛОВ И ПЕТРОВ спорят. / A: detect И. Петров / A: asks И. Петров|ПЕТРОВ
+## what mdoc adds to a find never runs past the end of a format
+A: doc Daniel Hart signed.¶¶**Mr Hart** We agree. We met [Neil Hart](https://x.invalid) Partner, <b>Neil Hart</b> Partner and **[Neil Hart](https://x.invalid)** Partner. / A: detect Daniel Hart / A: asks Daniel Hart|Hart|Neil Hart|Neil Hart|Neil Hart
+## words that stand replaced stay that person's beside a longer name left as is
+A: doc Ann Maria Lee signed. Ann Maria Lee too. / A: mark Ann Maria Lee#0 / A: over ee| / A: replace-one Ann Maria L#0 / A: not-one Ann Maria Lee#0 / A: type Ann Maria L called. / A: all / A: stands PERSON_1 signed. Ann Maria Lee too. PERSON_1 called.
+## nor past one before it, and is still somebody else's half
+A: doc Daniel Hart signed. We met **Neil** Hart. / A: detect Daniel Hart / A: all / A: stands PERSON_1 signed. We met **Neil** PERSON_2.
 ## with its full stop it is one
 A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Подпись: С. Орлов. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Подпись: PERSON_1.
 ## but a letter that is no word is one

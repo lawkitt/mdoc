@@ -580,6 +580,11 @@ fn a_project_goes_on_without_lost_copies() {
                 assert_eq!(reads(vault), 1);
                 assert!(vault.lost_copies().is_empty());
             }
+            // Until that one is lost too.
+            spoil(&folder.root, &file, bytes);
+            assert_eq!(reads(&vault), 0);
+            assert_eq!(vault.lost_copies().len(), 1);
+            vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
             let sale = new_project(&vault, "Sale");
             vault.file_document(&letter, None, Some(&sale)).unwrap();
             vault.discard_documents(&[&letter], |_| true).unwrap();

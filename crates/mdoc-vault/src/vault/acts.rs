@@ -388,7 +388,11 @@ impl Vault {
     /// says who is meant.
     fn copies(&self, owner: &Owner, file: &NamesFile) -> Result<Vec<Copy>, VaultError> {
         let copies = self.copies_there(owner)?;
-        if copies.is_none() && file.copied {
+        if copies.is_some() {
+            // Told of already; the next loss is news.
+            let lost = &mut self.state().lost_copies;
+            lost.retain(|id, title| id != owner.id() || title.is_some());
+        } else if file.copied {
             let title = match owner {
                 Owner::Project(id) => self.project(id).map(|project| project.name),
                 Owner::Document(id) => self.document(id).map(|document| document.title),

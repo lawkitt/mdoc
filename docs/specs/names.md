@@ -3,13 +3,11 @@
 Whose each replaced place is, what mdoc asks about, what leaves and how an
 answer reads ([#2170](https://github.com/lawkitt/mdoc/issues/2170);
 [ADR 0135](../adr/0135-a-place-keeps-its-words-and-a-number.md)). Where a rule turns
-out wrong, the rule changes here, with the maintainer; it gets no exception
-of its own.
+out wrong, it changes here, with the maintainer; it gets no exception.
 
-The rules are plain functions in `crates/mdoc-pii/src/rules`: names, a
-document and an action go in, the changed ones come out. The Vault runs each
-under its lock (`crates/mdoc-vault/src/vault/acts.rs`). The apps and the
-connector call the same ones and keep no copy of a rule.
+The rules are plain functions in `crates/mdoc-pii/src/rules`. The Vault runs
+each under its lock (`crates/mdoc-vault/src/vault/acts.rs`). The apps and the
+connector call the same ones.
 
 ## What is stored
 
@@ -67,9 +65,10 @@ It is decided once, when a find is accepted. Only the user changes it.
 - **One word of a known person beside another capitalized word** may be half
   of somebody else's name: "Daniel Bennett" is asked about whole. At a
   sentence start only the known word is taken. Words that recognition cuts
-  off a name ("Judge", "Ltd") are no half of one.
-- **Initials beside a known surname**, up to two letters with full stops on
-  either side, belong to it.
+  off a name ("Judge", "Ltd") are no half of one. What mdoc adds to a find
+  never runs past the end of bold, a link or a tag.
+- **Up to two initials beside a known surname** belong to it, on either side.
+  "Daniel A Hart" is "Daniel A. Hart"; "A Hart" is Hart.
 - **A choice by hand** counts for its place. If it is somebody else than mdoc
   would say, new finds of a full name in the Project, or of a single word in
   that document, get an alias of their own.

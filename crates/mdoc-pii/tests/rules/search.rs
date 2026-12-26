@@ -11,7 +11,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 21] = [
+const NAMES: [&[&str]; 24] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "Maria"],
@@ -46,8 +46,18 @@ const NAMES: [&[&str]; 21] = [
         "Zoe\u{308}",
         "ZOË ANDRÉ",
     ],
+    &[
+        "Daniel A. Hart",
+        "DANIEL A HART",
+        "Daniel A Hart",
+        "Daniel Andrew Hart",
+        "A. Hart",
+        "A HART",
+    ],
+    &["Орлов С. В.", "ОРЛОВ С В", "Орлов С В", "Орлов"],
+    &["А. И. Петров", "А И Петров", "А И ПЕТРОВ"],
 ];
-const FRAMES: [&str; 10] = [
+const FRAMES: [&str; 12] = [
     "{} met {}. {} paid.",
     "Then {} came. {} wrote to {}.",
     "Her son, {}, saw {}.\\n\\n{} left.",
@@ -58,6 +68,8 @@ const FRAMES: [&str; 10] = [
     "See Case 1: {}, {}; {}?",
     "See [it](https://x.invalid/Lee), {}. <!-- {} --> {} sat.",
     "Paid by {}\u{200e}and {}. Miss {} too. _{}_\u{200e}and.",
+    "**{}** Partner. We met [{}](https://x.invalid) Partner. {} sat.",
+    "<b>{}</b> Partner. **Mr {}** Partner. **[{}](https://x.invalid)** Partner.",
 ];
 const VERBS: [&str; 40] = [
     "all",
@@ -216,7 +228,8 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
         let plain =
             !run.is_empty() && !run.contains(['|', '#', '=', '\n', '<', '>', ']', ';', ':']);
         let plain = plain && !run.split(' ').any(|w| ["Mr", "Ms", "Miss"].contains(&w));
-        plain.then_some(run)
+        // Nor does a finder run past a format, though "Partner" may be a name.
+        (plain && (run == "Partner" || !run.contains("Partner"))).then_some(run)
     };
     let names = world.names.get(&owner);
     let combined = names.is_some_and(|names| names.iter().any(|(_, name)| name.into.is_some()));
@@ -301,6 +314,8 @@ fn any_form(dice: &mut Dice) -> &'static str {
 
 /// What a reader sees of it, whatever formats it.
 fn seen_letters(text: &str) -> String {
+    // Nobody sees where a link goes.
+    let text = text.replace("](https://x.invalid)", "");
     text.nfc().filter(|c| c.is_alphanumeric()).collect()
 }
 
@@ -674,6 +689,9 @@ pub struct Judge {
     known: Known,
     turn: usize,
     sent: Vec<Sent>,
+    /// Whether a step took "Partner", which stands in the frames right after
+    /// a format, for a name.
+    partner: bool,
     /// Each number that a name ever had.
     given: BTreeSet<Number>,
     /// The words that ever stood under each.
@@ -767,6 +785,13 @@ impl Judge {
             apart_stays_apart(world, &before, letter)?;
         }
         undone(world, &before, letter, verb)?;
+        self.partner |= verb != "doc" && act.contains("Partner");
+        // Typing may break the format: "**Mr Ann ** Partner".
+        self.partner |= world.letters[letter].d.real_text().contains(" ** ");
+        let mut asked = world.proposals(letter).into_iter();
+        if let Some(p) = asked.find(|p| p.words.contains("Partner") && !self.partner) {
+            return Err(format!("{:?} runs past the end of a format", p.words));
+        }
         self.leaves(world, letter)?;
         lazy.copies.clone_from(&world.copies);
         self.lazy = Some(lazy);
