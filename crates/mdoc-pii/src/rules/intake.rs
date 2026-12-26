@@ -146,6 +146,10 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             one.range = whole;
         }
         if interval_conflict(&accepted, &one.range) {
+            // "Peter" of "Peter Aldous\nPellam Holdings Ltd" hides no company.
+            if named(one.category) && text.contains('\n') {
+                cut.push(one);
+            }
             continue;
         }
         accepted.insert(one.range.start, one.range.end);
@@ -166,7 +170,11 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         let words = words.filter(|word| word.contains(char::is_alphanumeric));
         let people = one.category == Category::Person && words.count() > 3;
         let by_line = people || !named(one.category) || interval_conflict(&accepted, &one.range);
-        let mut parts = text.parts(&one.range, &places, by_line);
+        let mut taken = places.clone();
+        if named(one.category) && source[one.range.clone()].contains('\n') {
+            taken.extend(accepted.iter().map(|(start, end)| *start..*end));
+        }
+        let mut parts = text.parts(&one.range, &taken, by_line);
         if !named(one.category) {
             // Half a number would be asked about in every other document.
             if parts.len() > 1 || has_label(source, one) {

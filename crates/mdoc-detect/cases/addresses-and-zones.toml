@@ -712,6 +712,9 @@ case = [
   # An address that no alias can take whole (text after its town on its last
   # line) leaves the company standing (review of #508).
   { text = "Chatham House\n10 St James's Square, London, UK.\n", model = [["organization", "Chatham House"]], expect = [["Chatham House", "ORG"], ["10 St James's Square, London", "ADDRESS"]] },
+  # The first name found elsewhere takes a part of a find over a line end: the
+  # rest of that find is asked about all the same (#2193).
+  { text = "Peter Aldous\nPellam Holdings Ltd\nBristol\n\nDear Peter,", model = [["person", "Peter", 0, 0.99], ["organization", "Peter Aldous\nPellam Holdings Ltd"]], expect = [["Peter", "PERSON"], ["Aldous\nPellam Holdings Ltd", "ORG"], ["Peter", "PERSON", 1]] },
 
   # #551: a Canadian address runs from its number to its province and postal
   # code ("A9A 9A9"), a compass word after the street type, a suite without a
