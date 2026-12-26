@@ -187,45 +187,44 @@ pub(crate) fn surname_forms(surname: &str) -> Vec<String> {
         forms.dedup();
         return forms;
     }
+    let (stem, endings) = surname_endings(surname);
     let mut forms = vec![surname.to_owned()];
-    if cyrillic(surname) {
-        let mut decline = |stem: &str, endings: &[&str]| {
-            forms.extend(endings.iter().map(|e| format!("{stem}{e}")));
-        };
-        if let Some(stem) = surname
-            .strip_suffix("ий")
-            .filter(|s| s.ends_with("ск") || s.ends_with("цк"))
-        {
-            decline(stem, &["ого", "ому", "им", "ом"]);
-        } else if let Some(stem) = surname
-            .strip_suffix("ая")
-            .filter(|s| s.ends_with("ск") || s.ends_with("цк"))
-        {
-            decline(stem, &["ой", "ую"]);
-        } else if ["ова", "ева", "ёва", "ина", "ына"]
-            .iter()
-            .any(|s| surname.ends_with(s))
-        {
-            // A feminine nominative, or the genitive of "Петров".
-            let stem = surname.strip_suffix('а').unwrap();
-            decline(stem, &["ой", "у", "", "ым", "е"]);
-        } else if surname
-            .chars()
-            .next_back()
-            .is_some_and(|c| !"аеёиоуыэюяйь-".contains(c))
-        {
-            let instrumental = if ["ов", "ев", "ёв", "ин", "ын"]
-                .iter()
-                .any(|s| surname.ends_with(s))
-            {
-                "ым"
-            } else {
-                "ом"
-            };
-            decline(surname, &["а", "у", instrumental, "е"]);
-        }
-    }
+    forms.extend(endings.iter().map(|ending| format!("{stem}{ending}")));
     forms.sort_unstable();
     forms.dedup();
     forms
+}
+
+/// Whether `surname`, a Russian one, may be a woman's: a feminine nominative,
+/// or the genitive of "Петров".
+pub(crate) fn is_feminine(surname: &str) -> bool {
+    let endings = ["ова", "ева", "ёва", "ина", "ына"];
+    cyrillic(surname) && endings.iter().any(|ending| surname.ends_with(ending))
+}
+
+/// The stem of a surname of one word, and the endings of its case forms.
+pub(crate) fn surname_endings(surname: &str) -> (&str, &'static [&'static str]) {
+    if !cyrillic(surname) {
+        return (surname, &[]);
+    }
+    let adjective = |ending: &str| {
+        let stem = surname.strip_suffix(ending)?;
+        (stem.ends_with("ск") || stem.ends_with("цк")).then_some(stem)
+    };
+    if let Some(stem) = adjective("ий") {
+        (stem, &["ого", "ому", "им", "ом"])
+    } else if let Some(stem) = adjective("ая") {
+        (stem, &["ой", "ую"])
+    } else if let Some(stem) = surname.strip_suffix('а').filter(|_| is_feminine(surname)) {
+        (stem, &["ой", "у", "", "ым", "е"])
+    } else if ["ов", "ев", "ёв", "ин", "ын"]
+        .iter()
+        .any(|end| surname.ends_with(end))
+    {
+        (surname, &["а", "у", "ым", "е"])
+    } else if surname.ends_with(|c: char| !"аеёиоуыэюяйь-".contains(c)) {
+        (surname, &["а", "у", "ом", "е"])
+    } else {
+        (surname, &[])
+    }
 }

@@ -9,8 +9,8 @@
 use super::{
     exact_boundary,
     full_names::{
-        TITLES, cyrillic, is_particle, merge_particles, name_words_cased,
-        split_full_name_inflected, surname_forms,
+        TITLES, cyrillic, is_feminine, is_particle, merge_particles, name_words_cased,
+        split_full_name_inflected, surname_endings, surname_forms,
     },
     intersects, safe_span,
     syntax::protected_syntax,
@@ -233,36 +233,56 @@ pub(crate) fn common_word(form: &str) -> bool {
 /// of case endings ("марина" → "марины", "марине", "марину", "мариной").
 /// A name in another script stands for itself.
 pub(crate) fn given_forms(name: &str) -> Vec<String> {
-    let mut forms = vec![name.to_owned()];
-    if cyrillic(name) {
-        let mut decline = |stem: &str, endings: &[&str]| {
-            forms.extend(endings.iter().map(|e| format!("{stem}{e}")));
-        };
-        if let Some(stem) = name.strip_suffix("ия") {
-            decline(stem, &["ии", "ию", "ией"]);
-        } else if let Some(stem) = name.strip_suffix('а') {
-            // "и" after г, к, х and hissing consonants; "ей" for "Маришей".
-            let genitive = if stem.ends_with(['г', 'к', 'х', 'ж', 'ш', 'ч', 'щ']) {
-                "и"
-            } else {
-                "ы"
-            };
-            decline(stem, &[genitive, "е", "у", "ой", "ей"]);
-        } else if let Some(stem) = name.strip_suffix('я') {
-            decline(stem, &["и", "е", "ю", "ей"]);
-        } else if let Some(stem) = name.strip_suffix("ий") {
-            decline(stem, &["ия", "ию", "ием", "ии"]);
-        } else if let Some(stem) = name.strip_suffix(['й', 'ь']) {
-            decline(stem, &["я", "ю", "ем", "е"]);
-        } else if name
-            .chars()
-            .next_back()
-            .is_some_and(|c| !"аеёиоуыэюя-".contains(c))
-        {
-            decline(name, &["а", "у", "ом", "е"]);
-        }
+    with_endings(name, given_endings(name))
+}
+
+/// A stem, and the endings of its other forms.
+type Endings<'n> = (&'n str, &'static [&'static str]);
+
+fn with_endings(name: &str, (stem, endings): Endings<'_>) -> Vec<String> {
+    let forms = endings.iter().map(|ending| format!("{stem}{ending}"));
+    std::iter::once(name.to_owned()).chain(forms).collect()
+}
+
+/// Whether `word` is `name` or a form of it, without a list of them all.
+fn has_ending(word: &str, name: &str, (stem, endings): Endings<'_>) -> bool {
+    let ending = word.strip_prefix(stem);
+    word == name || ending.is_some_and(|ending| endings.contains(&ending))
+}
+
+fn given_endings(name: &str) -> Endings<'_> {
+    if !cyrillic(name) {
+        return (name, &[]);
     }
-    forms
+    if let Some(stem) = name.strip_suffix("ия") {
+        (stem, &["ии", "ию", "ией"])
+    } else if let Some(stem) = name.strip_suffix('а') {
+        // "и" after г, к, х and hissing consonants; "ей" for "Маришей".
+        match stem.ends_with(['г', 'к', 'х', 'ж', 'ш', 'ч', 'щ']) {
+            true => (stem, &["и", "е", "у", "ой", "ей"]),
+            false => (stem, &["ы", "е", "у", "ой", "ей"]),
+        }
+    } else if let Some(stem) = name.strip_suffix('я') {
+        (stem, &["и", "е", "ю", "ей"])
+    } else if let Some(stem) = name.strip_suffix("ий") {
+        (stem, &["ия", "ию", "ием", "ии"])
+    } else if let Some(stem) = name.strip_suffix(['й', 'ь']) {
+        (stem, &["я", "ю", "ем", "е"])
+    } else if name.ends_with(|c: char| !"аеёиоуыэюя-".contains(c)) {
+        (name, &["а", "у", "ом", "е"])
+    } else {
+        (name, &[])
+    }
+}
+
+/// Whether the Russian `word` is `name` in some case: as a given name, a
+/// patronymic, or a surname that names its own bearer. What
+/// [`given_forms`], [`patronymic_forms`] and [`own_surname_forms`] list, for
+/// a name of one word.
+pub(crate) fn form_of(word: &str, name: &str) -> bool {
+    has_ending(word, name, given_endings(name))
+        || has_ending(word, name, patronymic_endings(name))
+        || has_ending(word, name, own_surname_endings(name))
 }
 
 /// Whether a Russian patronymic, in any case, is a woman's; none for another
@@ -275,13 +295,17 @@ pub(crate) fn woman_by_patronymic(word: &str) -> Option<bool> {
 
 /// A Russian patronymic and its case forms ("сергеевна" → "сергеевны", …).
 pub(crate) fn patronymic_forms(word: &str) -> Vec<String> {
-    let mut forms = vec![word.to_owned()];
+    with_endings(word, patronymic_endings(word))
+}
+
+fn patronymic_endings(word: &str) -> Endings<'_> {
     if let Some(stem) = word.strip_suffix("на") {
-        forms.extend(["ны", "не", "ну", "ной"].map(|e| format!("{stem}{e}")));
+        (stem, &["ны", "не", "ну", "ной"])
     } else if word.ends_with("ич") {
-        forms.extend(["а", "у", "ем", "е"].map(|e| format!("{word}{e}")));
+        (word, &["а", "у", "ем", "е"])
+    } else {
+        (word, &[])
     }
-    forms
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -454,22 +478,18 @@ pub(crate) fn own_surname_forms(surname: &str) -> Vec<String> {
         forms.extend(base);
         return forms;
     }
-    let all = surname_forms(surname);
-    if !cyrillic(surname) {
-        return all;
+    let mut forms = with_endings(surname, own_surname_endings(surname));
+    forms.sort_unstable();
+    forms.dedup();
+    forms
+}
+
+/// Of a surname of one word.
+fn own_surname_endings(surname: &str) -> Endings<'_> {
+    match surname_endings(surname) {
+        (stem, _) if is_feminine(surname) => (stem, &["ой", "у"]),
+        all => all,
     }
-    let feminine = ["ова", "ева", "ёва", "ина", "ына"]
-        .iter()
-        .any(|s| surname.ends_with(s));
-    if !feminine {
-        return all;
-    }
-    let stem = &surname[..surname.len() - 'а'.len_utf8()];
-    all.into_iter()
-        .filter(|form| {
-            form == surname || *form == format!("{stem}ой") || *form == format!("{stem}у")
-        })
-        .collect()
 }
 
 /// A wording read as one of the forms known here.
