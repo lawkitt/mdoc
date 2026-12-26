@@ -71,6 +71,33 @@ impl OpenDocument {
         }
     }
 
+    /// The parts of `range` whose aliases a copy the user made by hand is
+    /// recorded with, where it left as `copy`; none where the text is shorter
+    /// by now.
+    pub fn parts_copied(&self, range: Range<usize>, copy: &str) -> Vec<Range<usize>> {
+        let here = self.text();
+        if range.end > here.len() {
+            return Vec::new();
+        }
+        // Text shows the real words, which a copy takes: then only what is
+        // between them can say an alias, which has a number.
+        let places = self.state().places.iter();
+        let places: Vec<_> = (places.map(|place| place.range.clone()))
+            .filter(|at| at.start < range.end && range.start < at.end)
+            .collect();
+        let shows_words = |at: &Range<usize>| !copy.contains(&here[at.clone()]);
+        if places.is_empty() || !places.iter().all(shows_words) {
+            return vec![range];
+        }
+        let ends = places.iter().map(|at| at.end);
+        let starts = places.iter().map(|at| at.start).chain([range.end]);
+        (std::iter::once(range.start).chain(ends).zip(starts))
+            .filter(|(from, to)| from < to)
+            .map(|(from, to)| from..to)
+            .filter(|part| here[part.clone()].contains(char::is_numeric))
+            .collect()
+    }
+
     /// `range` with the whole of each proposal across its edges that Replace all
     /// takes.
     pub fn with_whole_proposals(&mut self, mut range: Range<usize>) -> Range<usize> {

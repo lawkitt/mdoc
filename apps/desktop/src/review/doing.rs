@@ -490,28 +490,7 @@ impl DocumentView {
             return;
         };
         self.catch_up_with_typing(cx);
-        let here = self.pii.open.text();
-        if range.end > here.len() {
-            return;
-        }
-        // Text shows the real words, which a copy takes: then only what is
-        // between them can say an alias, which has a number.
-        let places = self.pii.open.state().places.iter();
-        let places: Vec<_> = (places.map(|place| place.range.clone()))
-            .filter(|at| at.start < range.end && range.start < at.end)
-            .collect();
-        let shows_words = |at: &Range<usize>| !text.contains(&here[at.clone()]);
-        let mut parts = vec![range.clone()];
-        if !places.is_empty() && places.iter().all(shows_words) {
-            let ends = places.iter().map(|at| at.end);
-            let starts = places.iter().map(|at| at.start).chain([range.end]);
-            parts = (std::iter::once(range.start).chain(ends).zip(starts))
-                .filter(|(from, to)| from < to)
-                .map(|(from, to)| from..to)
-                .filter(|part| here[part.clone()].contains(char::is_numeric))
-                .collect();
-        }
-        for part in parts {
+        for part in self.pii.open.parts_copied(range, text) {
             if let Ok(done) = self.pii.open.let_out(&vault, &Way::ByHand, Some(part)) {
                 self.land(&done.edits, false, cx);
                 cx.emit(TabEvent::Left);
