@@ -36,7 +36,8 @@ pub(crate) fn copies_lost(names: &[String]) -> String {
 pub(crate) fn names_lost(names: &[String]) -> String {
     phrase(
         "mdoc's list of the names in {names} was damaged or gone, so mdoc built it again from the \
-         documents. Combined names are separate again, and names that no document has are missing.",
+         documents. Combined names are separate again, an alias you changed may be the old one \
+         again, and names that no document has are missing.",
         &[("names", &quoted(names))],
     )
 }
