@@ -1,0 +1,3 @@
+# A mark taken back in one document: another open one of the Project, copied
+# before that was saved, was refused with nothing to decide (#2212).
+(150000229, &[op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Mark, 0, 3, true), op(Undo, 0, 0, true), op(CopyOut, 2, 0, true), ])

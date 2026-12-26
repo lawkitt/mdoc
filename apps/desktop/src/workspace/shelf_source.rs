@@ -14,7 +14,7 @@ use crate::{
     review::shown::Shown,
     shelf::{self, About, ShelfDocument, ShelfKey},
 };
-use gpui::{App, Context, Window};
+use gpui::{App, Context, Entity, Window};
 use mdoc_pii::rules::Way;
 use mdoc_session::open::OpenDocument;
 use mdoc_store::{document_id::VaultId, settings};
@@ -152,7 +152,8 @@ impl Workspace {
                 let Some(view) = view else {
                     return Err(Refusal::Checking);
                 };
-                self.store_members(view.read(cx).pii.open().project().map(str::to_owned), cx);
+                let project = view.read(cx).pii.open().project().map(str::to_owned);
+                self.store_members(project, Some(&view), cx);
                 let handed = view.update(cx, |view, cx| view.hand_out(&Way::Shelf, cx));
                 self.text_left(cx);
                 return handed;
@@ -164,7 +165,8 @@ impl Workspace {
         };
         let failed = |error: mdoc_vault::VaultError| Refusal::Failed(error.to_string());
         let vault = &vault.clone();
-        self.store_members(self.stored(id.as_str()).and_then(|one| one.project), cx);
+        let project = self.stored(id.as_str()).and_then(|one| one.project);
+        self.store_members(project, None, cx);
         let mut open = OpenDocument::open(vault, id.as_str()).map_err(failed)?;
         match open.let_out(vault, &Way::Shelf, None) {
             Ok(done) => {
@@ -178,14 +180,24 @@ impl Workspace {
         }
     }
 
-    /// Before a text of `project` leaves: a name that an open document of it
-    /// got since its last save, by an Undo or a scan, is asked about there too.
-    /// One that can't be saved says so itself.
-    fn store_members(&self, project: Option<String>, cx: &mut Context<Self>) {
+    /// Before a text of `project` leaves: a name that another open document of
+    /// it got since its last save, by an Undo or a scan, is asked about there
+    /// too. `leaving` shows it. One that can't be saved says so itself.
+    fn store_members(
+        &self,
+        project: Option<String>,
+        leaving: Option<&Entity<DocumentView>>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut stored = false;
         for view in project.map_or_else(Vec::new, |id| self.open_members_of(&id, cx)) {
-            if view.read(cx).unsaved(cx) {
+            if Some(&view) != leaving && view.read(cx).unsaved(cx) {
                 let _ = view.update(cx, |view, cx| view.store(cx));
+                stored = true;
             }
+        }
+        if let Some(leaving) = leaving.filter(|_| stored) {
+            let _ = leaving.update(cx, |view, cx| view.follow(cx));
         }
     }
 
@@ -234,7 +246,8 @@ impl Workspace {
             self.shelf_source.copy_for_ai_waiting = Some((id, clipboard));
             return;
         }
-        self.store_members(view.read(cx).pii.open().project().map(str::to_owned), cx);
+        let project = view.read(cx).pii.open().project().map(str::to_owned);
+        self.store_members(project, Some(&view), cx);
         view.update(cx, |view, cx| match view.hand_out(&Way::CopyForAi, cx) {
             Ok(text) => view.copy_checked_for_ai(text, cx),
             Err(why) => view.copy_for_ai_refused(why, cx),
@@ -266,7 +279,7 @@ impl Workspace {
     }
 
     /// Whether tab `view`'s Vault document is kept from AI.
-    fn excluded(&self, view: &gpui::Entity<DocumentView>, cx: &App) -> bool {
+    fn excluded(&self, view: &Entity<DocumentView>, cx: &App) -> bool {
         let id = view.read(cx).pii.open().id();
         (id.and_then(|id| self.stored(id))).is_some_and(|stored| stored.exclude_from_ai)
     }
