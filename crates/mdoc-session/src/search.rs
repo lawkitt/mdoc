@@ -896,7 +896,7 @@ impl<D: Driver> Run<'_, D> {
             return Ok(());
         }
         let copied = read(&copied)?;
-        self.check_aliased("the clipboard", document, &copied)?;
+        self.check_aliased("the clipboard", document, &copied, Self::stored)?;
         let project = self.project(document);
         self.sent(document, project, &copied)
     }
@@ -928,13 +928,19 @@ impl<D: Driver> Run<'_, D> {
                 return Err(format!("{what} leaked {slot} of document {document}"));
             }
         }
-        self.check_aliased(what, document, copied)
+        self.check_aliased(what, document, copied, Self::slots)
     }
 
-    /// Nor a name with an alias in a document beside it, as that is stored.
-    fn check_aliased(&mut self, what: &str, document: usize, copied: &Slots) -> Result<(), String> {
+    /// Nor a name with an alias in a document beside it, as `slots` reads that.
+    fn check_aliased(
+        &mut self,
+        what: &str,
+        document: usize,
+        copied: &Slots,
+        slots: fn(&mut Self, usize) -> Result<Slots, String>,
+    ) -> Result<(), String> {
         for other in self.beside(document) {
-            let slots = self.stored(other)?;
+            let slots = slots(self, other)?;
             let Written {
                 names, forgotten, ..
             } = &self.world.documents[other];

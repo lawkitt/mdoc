@@ -207,6 +207,15 @@ impl DocumentView {
         self.took(&undone.followed, cx);
         self.pii.error = Some(why);
         self.acted(cx);
+        self.tell_others(cx);
+    }
+
+    /// Its Project's other open documents follow what a save of this one
+    /// changed for them: an Undo, or what a scan found (#2212).
+    fn tell_others(&mut self, cx: &mut Context<Self>) {
+        if self.pii.open.has_news() {
+            cx.emit(TabEvent::Project(ProjectEvent::Changed));
+        }
     }
 
     /// The document took `followed` over from others.
@@ -462,7 +471,9 @@ impl DocumentView {
         let Some(vault) = self.pii.vault.clone() else {
             return Err(Refusal::Message(DOCUMENTS_UNAVAILABLE));
         };
-        match self.pii.open.let_out(&vault, way, None) {
+        let left = self.pii.open.let_out(&vault, way, None);
+        self.tell_others(cx);
+        match left {
             Ok(done) => {
                 let text = self.pii.open.note() + &done.answer;
                 self.land(&done.edits, false, cx);
@@ -496,35 +507,47 @@ impl DocumentView {
                 cx.emit(TabEvent::Left);
             }
         }
+        self.tell_others(cx);
     }
 
     // ---- saves ------------------------------------------------------------------
 
     /// Stores all that shows now, on this thread.
     pub(crate) fn write_now(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        self.catch_up_with_typing(cx);
+        self.store(cx)?;
         let (Some(vault), Some(id)) = (self.pii.vault.clone(), self.pii.open.id()) else {
             return Ok(());
         };
         let id = id.to_owned();
-        match self.pii.open.save(&vault) {
+        let about = self.about();
+        (about.write(&vault, &id, None)).map_err(|error| error.to_string())?;
+        self.about_saved(about, cx);
+        Ok(())
+    }
+
+    /// Stores its text and names as they show now, on this thread.
+    pub(crate) fn store(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.catch_up_with_typing(cx);
+        let Some(vault) = (self.pii.vault.clone()).filter(|_| self.pii.open.id().is_some()) else {
+            return Ok(());
+        };
+        let saved = self.pii.open.save(&vault);
+        self.tell_others(cx);
+        match saved {
             Ok(followed) => {
                 if followed != Followed::default() {
                     self.took(&followed, cx);
                     self.acted(cx);
                 }
+                Ok(())
             }
             Err(undone) => {
                 let why = self.why_not(&undone.why);
                 self.took(&undone.followed, cx);
                 self.acted(cx);
-                return Err(why);
+                Err(why)
             }
         }
-        let about = self.about();
-        (about.write(&vault, &id, None)).map_err(|error| error.to_string())?;
-        self.about_saved(about, cx);
-        Ok(())
     }
 
     /// What a save off the main thread writes.
@@ -537,6 +560,7 @@ impl DocumentView {
     pub(crate) fn saved(&mut self, acted: mdoc_vault::Acted<()>, cx: &mut Context<Self>) {
         self.catch_up_with_typing(cx);
         let followed = self.pii.open.saved(acted);
+        self.tell_others(cx);
         if followed != Followed::default() {
             self.took(&followed, cx);
             self.acted(cx);
