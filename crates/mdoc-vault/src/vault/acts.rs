@@ -17,7 +17,6 @@ use mdoc_pii::rules::{self, Copy, Names, Number, Numbers, Refused, Summary, Way}
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeSet,
-    fs::File,
     io,
     ops::Range,
     path::{Path, PathBuf},
@@ -270,7 +269,7 @@ impl Access {
         path: &std::path::Path,
     ) -> Result<Option<T>, VaultError> {
         let damaged = || damaged(kind, id);
-        let mut file = match File::open(path) {
+        let mut file = match crate::disk::open(path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.into()),

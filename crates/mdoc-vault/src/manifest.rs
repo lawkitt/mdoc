@@ -12,7 +12,8 @@ use crate::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeMap,
-    io,
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
@@ -57,13 +58,11 @@ impl Stamp {
         Self::from_parts(metadata, head, tail)
     }
 
-    /// The stamp of the file at `path`, reading only its ends.
-    pub fn read(path: &Path) -> io::Result<Option<Self>> {
-        use std::io::{Read, Seek, SeekFrom};
-        let mut file = std::fs::File::open(path)?;
+    /// The stamp of `file`, reading only its ends.
+    pub fn read(mut file: &File) -> io::Result<Option<Self>> {
         let metadata = file.metadata()?;
         let mut head = Vec::with_capacity(HEAD);
-        (&mut file).take(HEAD as u64).read_to_end(&mut head)?;
+        file.take(HEAD as u64).read_to_end(&mut head)?;
         let len = metadata.len();
         file.seek(SeekFrom::Start(len.saturating_sub(TAIL as u64)))?;
         let mut tail = Vec::with_capacity(TAIL);
@@ -299,7 +298,15 @@ pub(crate) fn load<R: Record>(
     path: &Path,
     id: &str,
 ) -> Result<(R, Option<Stamp>), LoadError> {
-    let mut file = std::fs::File::open(path).map_err(LoadError::Io)?;
+    load_from(sealer, crate::disk::open(path).map_err(LoadError::Io)?, id)
+}
+
+/// [`load`] of an open `file`.
+fn load_from<R: Record>(
+    sealer: &Sealer,
+    mut file: File,
+    id: &str,
+) -> Result<(R, Option<Stamp>), LoadError> {
     #[cfg(test)]
     if let Some(paused) = crate::vault::AFTER_OPEN.take() {
         paused();
@@ -342,11 +349,19 @@ impl<T: Clone + PartialEq> Table<T> {
         self.damaged.retain(|id, _| present.contains(id.as_str()));
         checked.changed |= before != (self.ok.len(), self.damaged.len());
         for (id, path) in &found {
-            let stamp = Stamp::read(path).ok().flatten();
+            // One that nobody could open at the last check holds up no more.
+            let before = self.damaged.get(id).map(|unopened| &unopened.stamp);
+            let file = match before == Some(&Stamp::default()) {
+                true => File::open(path),
+                false => crate::disk::open(path),
+            };
+            let stamp = (file.as_ref().ok()).and_then(|file| Stamp::read(file).ok().flatten());
             if stamp.is_some() && self.ok.get(id).map(|e| &e.stamp) == stamp.as_ref() {
                 continue;
             }
-            let loaded = load::<R>(sealer, path, id);
+            let loaded = file.and_then(|mut file| file.rewind().map(|()| file));
+            let loaded =
+                (loaded.map_err(LoadError::Io)).and_then(|file| load_from::<R>(sealer, file, id));
             checked.changed |= !matches!(
                 (&loaded, self.damaged.get(id).map(|unopened| &unopened.stamp)),
                 (Err(_), Some(before)) if *before == stamp.clone().unwrap_or_default()
@@ -452,7 +467,7 @@ impl Manifest {
     /// The manifest under `root`: `Ok(None)` when there is none, `Damaged`
     /// when it is, or is of another format, `Rejected` under another key.
     pub fn read(sealer: &Sealer, root: &Path) -> Result<Option<Self>, LoadError> {
-        let mut file = match std::fs::File::open(manifest_path(root)) {
+        let mut file = match crate::disk::open(&manifest_path(root)) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(LoadError::Io(e)),
@@ -641,7 +656,7 @@ pub(crate) fn write_dirs(root: &Path) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::Stamp;
+    use super::{File, Stamp};
 
     /// Where the file clock is coarse and there is no inode (Windows), two
     /// writes of one length in one tick still differ by their nonce and tag.
@@ -661,6 +676,6 @@ mod tests {
         let mut damaged_tag = [1u8; 64];
         damaged_tag[63] = 0;
         assert_ne!(a, Stamp::of(&metadata, &damaged_tag));
-        assert_eq!(a, Stamp::read(&file).unwrap());
+        assert_eq!(a, Stamp::read(&File::open(&file).unwrap()).unwrap());
     }
 }

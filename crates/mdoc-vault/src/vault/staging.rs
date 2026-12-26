@@ -110,8 +110,7 @@ impl Vault {
         let dir = document_dir(&self.root, &id);
         let published = (|| {
             std::fs::create_dir_all(&dir)?;
-            file.persist(original_path(&self.root, &id))
-                .map_err(|error| error.error)?;
+            crate::disk::persist(file, &original_path(&self.root, &id))?;
             if self
                 .access
                 .fault(ObjectKind::Original, &id, super::Stage::AfterRename)

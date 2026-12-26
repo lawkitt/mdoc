@@ -13,7 +13,6 @@ use crate::{
 use mdoc_pii::rules;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::File,
     io,
     path::{Path, PathBuf},
 };
@@ -34,7 +33,7 @@ fn device_path(root: &Path) -> PathBuf {
 
 /// `device.enc` as stored; `None` when it is missing or does not open.
 fn stored(access: &Access) -> Result<Option<Device>, VaultError> {
-    let mut file = match File::open(device_path(&access.root)) {
+    let mut file = match crate::disk::open(&device_path(&access.root)) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),

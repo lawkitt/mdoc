@@ -1,6 +1,59 @@
-//! The Vault's files made durable: each write that must be on the disk
-//! before the next one asks here.
-use std::{fs::File, io};
+//! The Vault's files: each write that must be on the disk before the next one
+//! asks here, and so does each open and rename of a file that another program
+//! may hold.
+use std::{fs::File, io, path::Path};
+#[cfg(windows)]
+use std::{thread::sleep, time::Duration};
+
+/// How long [`when_free`] waits before each further try, in milliseconds:
+/// about a second in all.
+#[cfg(windows)]
+const WAITS: [u64; 9] = [1, 4, 10, 25, 60, 100, 200, 300, 300];
+
+/// `attempt`, tried again for about a second where another program holds the
+/// file. On Windows a virus scanner, the search indexer or a backup does so
+/// for a moment. That looks the same as a missing permission, which is still
+/// the error in the end.
+pub(crate) fn when_free<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    #[cfg(windows)]
+    for wait in WAITS {
+        match attempt() {
+            Err(error) if is_held(&error) => sleep(Duration::from_millis(wait)),
+            done => return done,
+        }
+    }
+    attempt()
+}
+
+#[cfg(windows)]
+fn is_held(error: &io::Error) -> bool {
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_DELETE_PENDING, ERROR_SHARING_VIOLATION,
+    };
+    let held = [
+        ERROR_ACCESS_DENIED,
+        ERROR_DELETE_PENDING,
+        ERROR_SHARING_VIOLATION,
+    ];
+    (error.raw_os_error()).is_some_and(|code| held.contains(&code.cast_unsigned()))
+}
+
+/// [`File::open`], [`when_free`].
+pub(crate) fn open(path: &Path) -> io::Result<File> {
+    when_free(|| File::open(path))
+}
+
+/// Puts `temp` at `to`, over what is there, [`when_free`].
+pub(crate) fn persist(temp: tempfile::NamedTempFile, to: &Path) -> io::Result<()> {
+    let mut left = Some(temp);
+    when_free(|| match left.take().map(|temp| temp.persist(to)) {
+        Some(Err(error)) => {
+            left = Some(error.file);
+            Err(error.error)
+        }
+        _ => Ok(()),
+    })
+}
 
 /// `file` is on the disk when it returns.
 pub(crate) fn sync(file: &File) -> io::Result<()> {

@@ -19,7 +19,7 @@ use crate::{
     seal::{Unseal, read_limited},
 };
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io};
+use std::io;
 
 /// The newest entries a Project's activity keeps.
 pub const ACTIVITY_KEPT: usize = 1000;
@@ -102,7 +102,7 @@ impl Vault {
             kind: ObjectKind::Activity,
             id: project.to_string(),
         };
-        let mut file = match File::open(activity_path(&self.root, project)) {
+        let mut file = match crate::disk::open(&activity_path(&self.root, project)) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(ActivityFile::default()),
             Err(e) => return Err(e.into()),

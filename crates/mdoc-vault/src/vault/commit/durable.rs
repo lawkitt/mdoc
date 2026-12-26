@@ -12,7 +12,7 @@ use std::{
 /// once [`sync_dir`] of `to`'s folder does.
 pub(in crate::vault) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
-    return windows::move_through(from, to);
+    return crate::disk::when_free(|| windows::move_through(from, to));
     #[cfg(not(windows))]
     std::fs::rename(from, to)
 }
@@ -41,9 +41,10 @@ thread_local! {
 }
 
 /// Remove `path` durably: [`rename`]d to a temp name and its folder
-/// synced, then zeroed and removed. A crash after the rename leaves a
+/// synced, so that a reader without the lock sees the whole file or none,
+/// then zeroed and removed. A crash after the rename leaves a
 /// temp file the next open sweeps.
-pub(super) fn retire(path: &Path) -> io::Result<()> {
+pub(in crate::vault) fn retire(path: &Path) -> io::Result<()> {
     retire_unless(path, || false).map(drop)
 }
 
@@ -66,11 +67,12 @@ pub(super) fn retire_unless(path: &Path, stop: impl FnOnce() -> bool) -> io::Res
     sync_dir(dir)?;
     let len = std::fs::metadata(&doomed)?.len();
     {
-        let mut file = File::options().write(true).open(&doomed)?;
+        let open = || File::options().write(true).open(&doomed);
+        let mut file = crate::disk::when_free(open)?;
         file.write_all(&vec![0; len.min(MAX_FILE) as usize])?;
         crate::disk::sync(&file)?;
     }
-    doomed.close().map(|()| false)
+    crate::disk::when_free(|| std::fs::remove_file(&doomed)).map(|()| false)
 }
 
 #[cfg(windows)]

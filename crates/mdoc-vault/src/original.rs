@@ -164,7 +164,7 @@ impl OriginalReader {
             kind: ObjectKind::Original,
             id: id.to_string(),
         };
-        let mut file = match File::open(path) {
+        let mut file = match crate::disk::open(path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Err(VaultError::NotFound {
