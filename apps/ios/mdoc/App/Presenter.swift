@@ -211,7 +211,7 @@ private struct DamagedQuestion: ViewModifier {
         let goes = document.projectID == nil
             ? String(localized: "Deleting it also deletes its original and its AI replies. This cannot be undone.")
             : String(localized: "Deleting it also deletes its original and its AI replies. The Project's AI replies are kept. This cannot be undone.")
-        return wrong.joined(separator: " ") + "\n\n" + goes
+        return (wrong + [goes]).joined(separator: "\n\n")
     }
 
     func body(content: Content) -> some View {

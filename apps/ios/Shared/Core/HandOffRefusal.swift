@@ -63,7 +63,7 @@ enum HandOffRefusal: Equatable, Sendable {
             case .review: String(localized: "Review")
             case .findNames: String(localized: "Find names")
             case .namesChecked: String(localized: "I checked the names myself")
-            case .showDamaged: String(localized: "Show the document")
+            case .showDamaged: String(localized: "Show document")
             }
         }
     }
