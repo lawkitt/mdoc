@@ -1214,10 +1214,42 @@ fn names_of_two_categories_are_not_made_one() {
     let why = done.expect_err("a phone number is nobody").why;
     assert!(matches!(why, Why::Refused(Refused::NotTwoAlike)), "{why:?}");
     assert!(letter.open.state().places.is_empty());
+    // Nor is one that was kept.
+    let done = letter.open.leave(Some(vault), from[1], false);
+    letter.took(done).expect("kept");
+    letter.open.asks();
+    // It is kept without its "+".
+    let from = ["Ann Lee", &PHONE[1..]].map(|words| all(letter, words));
+    let maya = choice(letter, "Maya Hart").at;
+    let done = letter.open.same_as(Some(vault), &from, Whom::At(maya));
+    let why = done.expect_err("nor is a kept one").why;
+    assert!(matches!(why, Why::Refused(Refused::NotTwoAlike)), "{why:?}");
+    assert!(letter.open.state().places.is_empty());
     // One place alone may be anybody's.
-    let one = choice(letter, PHONE);
+    let one = choice(letter, &PHONE[1..]);
     let done = letter.open.same_as(Some(vault), &[one], Whom::At(maya));
     letter.took(done).expect("her name there");
+}
+
+/// Where no alias can stand, the user is not told of one.
+#[test]
+fn a_rename_of_one_place_says_that_no_alias_fits_there() {
+    let folder = Folder::new();
+    let text = "The **old A**nn Lee pays.";
+    let (mut window, id) = letter(&folder, text);
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let at = text.find("A**nn").expect("the words");
+    let done = (letter.open).point(Some(vault), at..at + "A**nn Lee".len(), Category::Person);
+    letter.took(done).expect("asked about");
+    letter.open.asks();
+    let cut = choice(letter, "A**nn");
+    let says = letter.open.renamed(vault, cut, "Buyer");
+    let does = letter.open.rename(Some(vault), cut, "Buyer");
+    let does = does.expect_err("no alias fits").why;
+    let says = says.expect_err("so none is promised");
+    assert_eq!(format!("{says:?}"), format!("{does:?}"));
 }
 
 /// By a scan, or by the user, who looks through it where no scan can.

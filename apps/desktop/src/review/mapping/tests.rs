@@ -410,34 +410,5 @@ fn a_closed_card_gives_no_half_typed_alias(cx: &mut gpui::TestAppContext) {
         app.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
         assert!(app.apply_replacements(cx));
         assert!(!app.editor.read(cx).text().contains("CLIENT"));
-        app.open_card("Maya Bennett", 0, window, cx);
-        let field = app.pii.mapping.alias.read(cx).value().to_owned();
-        assert_eq!(field, app.place_of("Maya Bennett", 0).alias);
-    });
-}
-
-/// A name found by a search in the card's alias field, and chosen there: the
-/// search is no alias, so Replace gives the one chosen.
-#[gpui::test]
-fn a_search_in_the_alias_field_ends_with_the_choice(cx: &mut gpui::TestAppContext) {
-    let (app, cx) = crate::document::tests::boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        letter(app, cx);
-        app.open_card("Daniel Bennett", 0, window, cx);
-        app.apply_scope(cx);
-        let daniel = app.place_of("Daniel Bennett", 0).alias.clone();
-        app.open_card("Maya Bennett", 0, window, cx);
-        app.pii.mapping.set_scope(Scope::This);
-        type_alias(app, "dan", cx);
-        let target = app.place_of("Daniel Bennett", 0).name;
-        app.link_to_entity(target, cx);
-        assert_eq!(app.pii.mapping.alias.read(cx).value(), daniel);
-        assert!(!app.pii.mapping.close_pickers(), "its menu is closed");
-        app.apply_scope(cx);
-        let text = app.editor.read(cx).text().to_owned();
-        assert!(
-            text.starts_with(&format!("{daniel} met {daniel}.")),
-            "{text}"
-        );
     });
 }

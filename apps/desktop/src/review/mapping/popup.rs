@@ -262,8 +262,8 @@ impl DocumentView {
             self.alias_chosen(cx);
         }
     }
-    /// The alias menu closes, and its field has the alias chosen: a search
-    /// typed there would be the next Replace's rename.
+    /// The alias menu closes, and its field shows the alias chosen in place of
+    /// the search that found it.
     fn alias_chosen(&mut self, cx: &mut Context<Self>) {
         self.pii.mapping.close_pickers();
         if let Some((alias, _)) = self.selected_name() {
@@ -286,6 +286,10 @@ impl DocumentView {
             Err(Why::Refused(Refused::NoLabel)) => Some(Err(text::NO_LABEL.into())),
             Err(Why::Refused(Refused::KnownWord)) => Some(Err(text::KNOWN_WORD.into())),
             Err(Why::Refused(Refused::NoNumber)) => Some(Err(text::NO_NUMBER.into())),
+            Err(Why::Refused(Refused::InText(cause))) => {
+                let words = self.active_place().map(Place::label).unwrap_or_default();
+                Some(Err(text::change_in_text(&words, cause)))
+            }
             Err(_) => None,
         };
         *last = Some(Renamed {

@@ -367,12 +367,12 @@ struct ReviewCard: View {
                     .frame(minHeight: Size.target)
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            if let says = model.renamed(to: draft) {
-                RenamedLine(says: says, tried: renameProblem != nil)
-            } else if case .invalid(let message) = renameProblem {
+            if case .invalid(let message) = renameProblem {
                 Text(message)
                     .font(Typography.caption)
                     .foregroundStyle(.red)
+            } else if let says = model.renamed(to: draft) {
+                RenamedLine(says: says)
             }
         }
     }

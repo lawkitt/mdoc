@@ -262,7 +262,7 @@ impl OpenDocument {
             for (chosen, reach) in &chosen {
                 match (&chosen.first.who, reach) {
                     (Who::Known(number), Reach::All) => p.combine(*number, into)?,
-                    (Who::New(_), Reach::All) if Some(chosen.first.category) != category => {
+                    (_, Reach::All) if Some(chosen.first.category) != category => {
                         return Err(Refused::NotTwoAlike);
                     }
                     _ => chosen.give(p, d, into)?,
@@ -303,6 +303,15 @@ impl OpenDocument {
             return Err(Why::NotStored);
         }
         let chosen = Chosen::of(self, choice)?;
+        // As it refuses where no alias fits at any of them.
+        let cause = chosen.asked.iter().map(|one| one.blocked);
+        if choice.reach != Reach::All
+            && chosen.asked.len() == chosen.real.len()
+            && let Some(causes) = cause.collect::<Option<Vec<_>>>()
+            && let Some(cause) = causes.first()
+        {
+            return Err(Refused::InText(*cause).into());
+        }
         let renamed = |mut known: Known| -> Result<_, Refused> {
             let mut p = known.project();
             let number = match choice.reach {

@@ -332,6 +332,8 @@ impl Workspace {
                         ),
                 ),
         );
+        // Whether the line under the field says why a label can't be one.
+        let mut said = false;
         if let Some((_, input)) = page.renaming.as_ref().filter(|(of, _)| *of == id) {
             let project = project.to_string();
             body = body.child(
@@ -376,7 +378,9 @@ impl Workspace {
             );
             let label = input.read(cx).value().trim();
             if !label.is_empty() && label != page.renaming_from {
-                body = body.children(self.renamed_line(&page.id, id, label));
+                let line = self.renamed_line(&page.id, id, label);
+                said = line.is_some();
+                body = body.children(line);
             }
         }
         for member in &row.members {
@@ -438,10 +442,8 @@ impl Workspace {
                     ),
             );
         }
-        // The line under the field says already why a label can't be one.
-        let said = |refusal: &Refusal| {
-            page.renaming.is_some() && matches!(refusal, Refusal::NoLabel | Refusal::KnownWord)
-        };
+        let said =
+            |refusal: &Refusal| said && matches!(refusal, Refusal::NoLabel | Refusal::KnownWord);
         let refused = (page.refusal.as_ref()).filter(|(of, why)| *of == id && !said(why));
         if let Some((_, refusal)) = refused {
             let (reason, offer) = match refusal {
