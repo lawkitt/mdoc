@@ -2,9 +2,8 @@
 //! picker offers (open tabs outside a Project, then every Project) and the one
 //! used last.
 use super::Workspace;
-use crate::review::restore::read_as_reply;
 use gpui::App;
-use mdoc_session::text::RestoredReply;
+use mdoc_session::{open::read_as_reply, text::RestoredReply};
 use mdoc_vault::{Owner, SharedFrom, VaultError};
 
 /// Whose names the shelf's clipboard rows use: a Project, or an open tab

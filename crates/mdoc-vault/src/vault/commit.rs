@@ -212,10 +212,8 @@ fn finish(
             durable::rename(&from, &to)?;
             Stage::AfterRename
         } else {
-            if matches!(item.kind, ObjectKind::Records | ObjectKind::ProjectRecords) {
-                // A damaged one that was set aside.
-                retire(&to.with_extension("damaged"))?;
-            }
+            // A damaged one that was set aside.
+            retire(&to.with_extension("damaged"))?;
             retire(&to)?;
             Stage::Removed
         };

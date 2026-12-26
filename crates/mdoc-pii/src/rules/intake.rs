@@ -4,7 +4,7 @@
 use super::{
     Document, Find, Project,
     open::{Open, overlap},
-    words::{Text, Words},
+    words::{Text, Words, only_roles},
 };
 use crate::{
     Category, Detection, detected_span, exact_boundary, generated_alias, interval_conflict,
@@ -146,6 +146,10 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             one.range = whole;
         }
         if interval_conflict(&accepted, &one.range) {
+            // "Peter" of "Peter Aldous\nPellam Holdings Ltd" hides no company.
+            if named(one.category) && text.contains('\n') {
+                cut.push(one);
+            }
             continue;
         }
         accepted.insert(one.range.start, one.range.end);
@@ -155,13 +159,22 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     // "**Tenant: Ann** Lee": one alias can't take the place of "Ann Lee", nor
     // of an "Ann PERSON_1".
     cut.retain(|one| one.range.len() <= 1024);
-    let text = (!cut.is_empty()).then(|| Text::of(source, &[]));
+    let text = (!cut.is_empty()).then(|| {
+        let cuts: Vec<_> = places.iter().flat_map(|at| [at.start, at.end]).collect();
+        Text::of(source, &cuts)
+    });
     for (one, text) in cut.iter().zip(text.iter().cycle()) {
-        // "Ann Lee\nBob Hart" as one name would be one person.
-        let people = one.category == Category::Person
-            && source[one.range.clone()].split_whitespace().count() > 3;
-        let by_line = people || !named(one.category) || interval_conflict(&accepted, &one.range);
-        let mut parts = text.parts(&one.range, &places, by_line);
+        // "Ann Lee\nBob Hart" as one name would be one person. The ">" of a
+        // quoted mail is no word.
+        let words = source[one.range.clone()].split_whitespace();
+        let words = words.filter(|word| word.contains(char::is_alphanumeric));
+        let people = one.category == Category::Person && words.count() > 3;
+        let by_line = people || interval_conflict(&accepted, &one.range);
+        let mut taken = places.clone();
+        if named(one.category) && source[one.range.clone()].contains('\n') {
+            taken.extend(accepted.iter().map(|(start, end)| *start..*end));
+        }
+        let mut parts = text.parts(&one.range, &taken, by_line);
         if !named(one.category) {
             // Half a number would be asked about in every other document.
             if parts.len() > 1 || has_label(source, one) {
@@ -169,13 +182,15 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             }
         } else if parts != [one.range.clone()] {
             // "agreed" of "**Hart agreed** to" is no part of a name, nor is
-            // the "12" of "12 PERSON_1" or the "A" of "**Lee, J.** A.".
+            // the "12" of "12 PERSON_1", the "A" of "**Lee, J.** A." or the
+            // "Ltd" of "- Pellam\n- Ltd".
             let names = parts.iter().flat_map(|part| text.cut_off(part, &[]));
             let names: Vec<_> = names.collect();
             parts = if names.is_empty() { parts } else { names };
             parts.retain(|part| {
-                let letters = source[part.clone()].split(|c: char| !c.is_alphabetic());
-                letters.into_iter().any(|run| run.chars().count() > 1)
+                let part = &source[part.clone()];
+                let mut letters = part.split(|c: char| !c.is_alphabetic());
+                letters.any(|run| run.chars().count() > 1) && !only_roles(part, &d.state.roles)
             });
         }
         for part in parts {

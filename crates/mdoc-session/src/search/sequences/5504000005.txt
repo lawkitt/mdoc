@@ -1,0 +1,4 @@
+# #2105: a tab that closes and opens again, whose document mdoc scans then;
+# the name forgotten in the Project stays forgotten when an Undo Move takes
+# the document home.
+(5504000005, &[op(Mark, 2, 0, true), op(Close, 2, 0, true), op(CopyOut, 2, 0, true), op(MoveNew, 2, 0, true), op(Apply, 2, 0, true), op(Forget, 2, 0, true), op(UndoMove, 2, 0, true), ])

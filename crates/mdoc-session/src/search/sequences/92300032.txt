@@ -1,0 +1,4 @@
+# An answer still in its box, to what Replace Known Names in Clipboard gave
+# out in a Project, and a move before the box is saved: matched only after the
+# move, it read no one.
+(92300032, &[op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(ReplaceClipboard, 1, 0, true), op(FillBox, 1, 0, true), op(Move, 1, 0, true), ])

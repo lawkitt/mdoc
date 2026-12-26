@@ -13,11 +13,7 @@
 //! An entry a later build adds a kind of, or that does not parse, is
 //! passed over when read and kept as it was when the file is rewritten.
 use super::Vault;
-use crate::{
-    ObjectKind, VaultError,
-    manifest::activity_path,
-    seal::{Unseal, read_limited},
-};
+use crate::{ObjectKind, VaultError, manifest::activity_path};
 use serde::{Deserialize, Serialize};
 use std::io;
 
@@ -81,13 +77,20 @@ impl Vault {
     }
 
     /// The activity file of `project` with `entry` added, keeping the newest
-    /// [`ACTIVITY_KEPT`].
+    /// [`ACTIVITY_KEPT`]. A damaged one is set aside: it holds nothing that a
+    /// connected app needs.
     pub(super) fn activity_with(
         &self,
         project: &str,
         entry: &AiActivity,
     ) -> Result<ActivityFile, VaultError> {
-        let mut file = self.activity_file(project)?;
+        let mut file = match self.activity_file(project) {
+            Err(VaultError::Damaged { .. }) => {
+                self.set_aside(&activity_path(&self.root, project))?;
+                ActivityFile::default()
+            }
+            file => file?,
+        };
         file.entries
             .push(serde_json::to_value(entry).map_err(io::Error::from)?);
         let over = file.entries.len().saturating_sub(ACTIVITY_KEPT);
@@ -98,23 +101,8 @@ impl Vault {
     /// The activity file of `project` as stored; an empty one when there
     /// is none.
     fn activity_file(&self, project: &str) -> Result<ActivityFile, VaultError> {
-        let damaged = || VaultError::Damaged {
-            kind: ObjectKind::Activity,
-            id: project.to_string(),
-        };
-        let mut file = match crate::disk::open(&activity_path(&self.root, project)) {
-            Ok(file) => file,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(ActivityFile::default()),
-            Err(e) => return Err(e.into()),
-        };
-        let bytes = match read_limited(&mut file) {
-            Ok(bytes) => bytes,
-            Err(Unseal::Io(e)) => return Err(e.into()),
-            Err(_) => return Err(damaged()),
-        };
-        let plain = (self.access.sealer)
-            .open(ObjectKind::Activity, project, &bytes)
-            .map_err(|_| damaged())?;
-        serde_json::from_slice(&plain).map_err(|_| damaged())
+        let path = activity_path(&self.root, project);
+        let file = (self.access).sealed(ObjectKind::Activity, project, &path)?;
+        Ok(file.unwrap_or_default())
     }
 }

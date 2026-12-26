@@ -5,6 +5,7 @@ use crate::version::Version;
 use mdoc_pii::{Category, rules};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A Project: a named workspace whose Documents share one set of names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +110,9 @@ pub struct Document {
     /// ([`Document::open`], [`crate::Vault::act`]).
     #[serde(default)]
     pub(crate) places: Places,
+    /// The names that have words in it, should their file be lost.
+    #[serde(default)]
+    pub(crate) names: Noted,
     /// The Source Original kept in `original.enc`; `None` for a pasted or
     /// new document. Set only by [`crate::Vault::import_document`]: a save
     /// or update keeps it as stored.
@@ -134,6 +138,17 @@ pub struct Document {
     pub version: Version,
 }
 
+/// The label and the category of names, by number, as a Document last read
+/// them.
+pub(crate) type Noted = BTreeMap<rules::Number, (String, Category)>;
+
+/// The numbers that have words in `state`.
+pub(crate) fn numbers_in(state: &rules::State) -> BTreeSet<rules::Number> {
+    let places = state.places.iter().filter(|place| place.words.is_some());
+    let once = state.once.iter().map(|once| once.number);
+    places.map(|place| place.number).chain(once).collect()
+}
+
 /// A Document's places and all else that the rules keep of it, but for its
 /// text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,7 +156,7 @@ pub(crate) struct Places {
     /// Its text is empty: the Document's Markdown is.
     state: rules::State,
     given: rules::PlaceId,
-    belongs: std::collections::BTreeMap<rules::Number, rules::Number>,
+    belongs: BTreeMap<rules::Number, rules::Number>,
     /// What the Project's other documents read of it.
     known: rules::Summary,
 }
@@ -187,6 +202,11 @@ impl Document {
             kept: count(state.left.iter().filter(kept).count()),
         });
         self.scanned = !state.needs_scan;
+        let noted = |number| match project.names.get(number) {
+            Some(name) => Some((number, (name.label.clone(), name.category))),
+            None => Some((number, self.names.get(&number)?.clone())),
+        };
+        self.names = numbers_in(state).into_iter().filter_map(noted).collect();
         self.markdown.clone_from(&state.text);
         self.places = Places {
             state: rules::State {
@@ -392,6 +412,9 @@ pub struct DocumentSummary {
     /// The words at its places and finds: with them its Project knows its
     /// names without opening it.
     pub(crate) known: rules::Summary,
+    /// [`Document::names`].
+    #[serde(default)]
+    pub(crate) names: Noted,
 }
 
 impl DocumentSummary {
@@ -410,6 +433,26 @@ impl DocumentSummary {
         }
     }
 
+    /// Of a Document that nobody can say more of.
+    pub(crate) fn unknown(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            project: None,
+            title: String::new(),
+            source_kind: SourceKind::Text,
+            origin: DocumentOrigin::Ordinary,
+            exclude_from_ai: false,
+            scanned: false,
+            created: 0,
+            updated: 0,
+            revision: 0,
+            source_sha256: None,
+            counts: None,
+            known: rules::Summary::default(),
+            names: Noted::new(),
+        }
+    }
+
     pub fn of(document: &Document) -> Self {
         Self {
             id: document.id.clone(),
@@ -425,6 +468,7 @@ impl DocumentSummary {
             source_sha256: (document.original.as_ref()).map(|original| original.sha256.clone()),
             counts: document.counts,
             known: document.places.known.clone(),
+            names: document.names.clone(),
         }
     }
 }

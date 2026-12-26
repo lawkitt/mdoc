@@ -462,6 +462,11 @@ impl Scan {
                 '\n' | '\r' => {
                     while folds.next_if(|fold| fold.end <= at).is_some() {}
                     match folds.next_if(|fold| fold.start == at) {
+                        // "Smith-\nJones" is "Smith-Jones".
+                        Some(fold) if hyphened(&text[..at], &text[fold.end..]) => {
+                            scan.edits.push((fold.clone(), String::new()));
+                            at = fold.end;
+                        }
                         Some(fold) => {
                             scan.space(fold.clone(), &mut spaced);
                             at = fold.end;
@@ -603,6 +608,13 @@ impl Scan {
         self.edits.push((range, read.to_string()));
         *spaced = true;
     }
+}
+
+/// Whether a line end between `before` and `after` stands inside a word, right
+/// after its hyphen.
+fn hyphened(before: &str, after: &str) -> bool {
+    (before.strip_suffix('-')).is_some_and(|word| word.ends_with(char::is_alphabetic))
+        && after.starts_with(char::is_alphabetic)
 }
 
 enum Tag {

@@ -239,6 +239,15 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             }
             app.scan(letter, true);
             adopt(world, app, letter)?;
+            // A word in lower case may stay text beside a name, and so may a
+            // role: "LLP` A".
+            let at = real.find(&words).unwrap_or_default();
+            let roles = &world.letters[letter].d.state.roles;
+            let mut capitals = world::capitals(&real, &(at..at + words.len()));
+            capitals.retain(|at| !roles.contains(&real[at.clone()].to_lowercase()));
+            if capitals.is_empty() && world::named(world::category(&words)) {
+                return Ok(Both::Did(Ok(()), Ok(())));
+            }
             let held = world.letters.get_mut(letter).expect("a letter");
             // Somebody forgotten's alias is no name, wherever it is copied to.
             let state = &held.d.state;
@@ -764,6 +773,7 @@ fn walk(seed: u64) -> Result<(), String> {
 
 #[test]
 fn the_app_does_what_the_rules_say() {
+    mdoc_vault::skip_disk_sync();
     let number = |name: &str, or: u64| {
         let set = std::env::var(name).ok();
         set.and_then(|set| set.parse().ok()).unwrap_or(or)

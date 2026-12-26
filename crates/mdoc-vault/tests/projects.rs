@@ -248,31 +248,3 @@ fn a_damaged_records_file_does_not_stop_a_projects_delete() {
         assert_eq!(left, [sale.as_str()], "{damaged}");
     }
 }
-
-/// A new Project writes its names, so one without them is damaged: it lets
-/// nothing out and says so, rather than give a name another alias.
-#[test]
-fn a_project_whose_names_are_gone_is_damaged_from_its_start() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let made = new_project(&vault, "Lease");
-    let letter = add(&vault, None, "Letter", "Text.");
-    let new = mdoc_vault::NewProject::default();
-    let filed = vault.file_in_new_project(&letter, None, new, |_| {});
-    let filed = filed.unwrap().project.unwrap().id;
-    for project in [made, filed] {
-        let owner = mdoc_vault::Owner::Project(project.clone());
-        vault.known(&owner).unwrap();
-        let names = folder.root.join("names").join(format!("{project}.enc"));
-        std::fs::remove_file(names).unwrap();
-        for vault in [&vault, &folder.open()] {
-            assert!(matches!(
-                vault.known(&owner),
-                Err(VaultError::Damaged {
-                    kind: ObjectKind::Names,
-                    ..
-                })
-            ));
-        }
-    }
-}

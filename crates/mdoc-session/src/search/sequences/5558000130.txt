@@ -1,0 +1,2 @@
+# #2105: the same with a Reopen, and a plain move home.
+(5558000130, &[op(Mark, 2, 0, true), op(Reopen, 2, 0, true), op(CopyText, 2, 0, true), op(MoveNew, 2, 0, true), op(Apply, 2, 0, true), op(Forget, 2, 0, true), op(Move, 2, 0, true), ])

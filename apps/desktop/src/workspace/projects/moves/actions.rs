@@ -231,11 +231,14 @@ impl Workspace {
             .unwrap_or_default();
         let back = matches!(to, Move::Back { .. });
         let id = document.as_str();
-        let moved = match &view {
-            Some(view) => view.update(cx, |view, cx| {
+        // An answer in its box is matched with what left from where it is now.
+        let boxed = tab.map_or(Ok(None), |tab| self.save_box(tab, cx));
+        let moved = match (boxed, &view) {
+            (Err(error), _) => Err(error),
+            (Ok(_), Some(view)) => view.update(cx, |view, cx| {
                 view.move_document(cx, |open, vault| to.run(vault, id, Some(open)))
             }),
-            None => (to.run(&vault, id, None))
+            (Ok(_), None) => (to.run(&vault, id, None))
                 .map(|done| done.answer)
                 .map_err(|undone| undone.to_string()),
         };

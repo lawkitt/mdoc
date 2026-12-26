@@ -35,7 +35,7 @@ The types are in `rules/records.rs`.
 - An alias is a label, `_` and a number: `PERSON_7`, `TENANT_7`. There is one
   series for the whole Vault. A number is one person's for good, also after a
   Forget. Each device has a block of its own, counted
-  in `device.enc`; a lost one takes a new block.
+  in `device.enc`; a lost one takes a block never used.
 - The user types a label: Latin letters, words joined by `_`. mdoc drops
   digits and adds the number. Two people may share a label. A new label or
   category keeps the number.
@@ -146,15 +146,15 @@ One function (`let_out`) lets a text out and writes its copy.
 
 ## Damaged files
 
-- A damaged document stops only itself. Its names stay known from its last
-  summary in the manifest; without one, only the user's own copies leave a
-  Project.
-- A damaged or missing file of names is never read as empty
-  ([#2064](https://github.com/lawkitt/mdoc/issues/2064) rebuilds it). One of
-  copies is set aside at the next copy, and mdoc says so: answers to the lost
-  copies read nobody until the user says who is meant.
-- A place whose number has no name is refused; its words never go out
-  instead.
+None reads as empty; mdoc says so.
+
+- **A document** stops only itself: the manifest has its names. Without,
+  only own copies leave Projects.
+- **Names** are built again from the documents, without combines.
+- **Copies** are joined from the Project's documents.
+- **A document that Forget couldn't reach** brings its person back; a bare
+  alias never does.
+- A place without a name is refused.
 
 ## Known limits
 
@@ -164,3 +164,5 @@ One function (`let_out`) lets a text out and writes its copy.
 - Two people taken for one name in two documents share an alias until they
   are separated.
 - An answer to an older copy can repeat or miss a word after a correction.
+- With the copies and the copied document gone, an answer to a Project can
+  read one of two people since separated.
