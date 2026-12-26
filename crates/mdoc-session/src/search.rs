@@ -553,11 +553,16 @@ impl<D: Driver> Run<'_, D> {
         .collect()
     }
 
-    fn stored(&mut self, document: usize) -> Result<Slots, String> {
+    /// It as it would open now.
+    fn opened(&mut self, document: usize) -> Result<OpenDocument, String> {
         let id = self.id(document);
         let (record, known) =
             (self.app.vault().open_document(id.as_str())).map_err(|e| e.to_string())?;
-        read(OpenDocument::opened(&record, known).text())
+        Ok(OpenDocument::opened(&record, known))
+    }
+
+    fn stored(&mut self, document: usize) -> Result<Slots, String> {
+        read(self.opened(document)?.text())
     }
 
     /// What its window shows, or what is stored of a closed one.
@@ -963,6 +968,19 @@ impl<D: Driver> Run<'_, D> {
             let stored = self.stored(document)?;
             for (what, slots) in [("the window", &shown), ("the record", &stored)] {
                 self.check_slots(what, document, slots)?;
+            }
+            // An alias may know its words again and show nothing of it.
+            let id = self.id(document);
+            let window = self.app.view(&id).map(|view| self.app.named_text(&view));
+            let window = window.map(|text| read(&text)).transpose()?;
+            let record = read(&self.opened(document)?.real_text())?;
+            for (what, slots) in [
+                ("the window", Some(shown)),
+                ("the record", Some(stored)),
+                ("an alias in the window", window),
+                ("an alias in the record", Some(record)),
+            ] {
+                let Some(slots) = slots else { continue };
                 for at in &self.world.documents[document].forgotten {
                     if name_in(&slots[*at])?.is_some() {
                         return Err(format!(
@@ -972,7 +990,6 @@ impl<D: Driver> Run<'_, D> {
                     }
                 }
             }
-            let id = self.id(document);
             if let Some(view) = self.app.view(&id) {
                 let (reply, restored) = self.app.boxed(&view);
                 if !reply.is_empty() {
@@ -1067,6 +1084,8 @@ pub fn run_in<L: Launcher>(
     finder: fn(&str) -> Vec<Detection>,
     ops: &[Op],
 ) -> Result<Reached, String> {
+    // A step's crash stops at a write, and no power cut is played.
+    mdoc_vault::skip_disk_sync();
     let root = folder.join("vault");
     let mut world = World {
         finder,

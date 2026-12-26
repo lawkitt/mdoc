@@ -764,6 +764,7 @@ fn walk(seed: u64) -> Result<(), String> {
 
 #[test]
 fn the_app_does_what_the_rules_say() {
+    mdoc_vault::skip_disk_sync();
     let number = |name: &str, or: u64| {
         let set = std::env::var(name).ok();
         set.and_then(|set| set.parse().ok()).unwrap_or(or)
