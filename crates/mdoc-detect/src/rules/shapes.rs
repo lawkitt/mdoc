@@ -1,6 +1,5 @@
 //! `never` words and `shape`s: whether a model span looks like its
-//! category and is no role, common word or public body, and what a manual
-//! selection is guessed to be.
+//! category and is no role, common word or public body.
 use super::Pack;
 use super::spans::span_ranges;
 use mdoc_pii::Category;
@@ -471,24 +470,6 @@ impl Pack {
         });
         let start = source[..at].rfind('\n').map_or(0, |i| i + 1);
         LABEL.is_match(&mdoc_pii::view::decoded(&source[start..at]))
-    }
-
-    /// The first category, in pack order, whose guesses take a manual
-    /// selection.
-    pub(crate) fn guess(&self, text: &str) -> Option<Category> {
-        self.shapes
-            .iter()
-            .find(|shape| {
-                shape.guess.iter().any(|pattern| pattern.is_match(text))
-                    || (!shape.guess_words.is_empty()
-                        && text.split(|c: char| !c.is_alphanumeric()).any(|word| {
-                            shape
-                                .guess_words
-                                .iter()
-                                .any(|listed| listed.eq_ignore_ascii_case(word))
-                        }))
-            })
-            .map(|shape| shape.category)
     }
 }
 
