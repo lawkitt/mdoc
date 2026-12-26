@@ -387,9 +387,11 @@ fn read(text: &str) -> Result<Slots, String> {
 struct Pasted {
     document: usize,
     slots: Slots,
-    /// The aliases of it that its document had sent to an AI, which it reads;
-    /// none that stood for people who were apart when it arrived.
+    /// The aliases of it that its document had sent to an AI, which it reads.
     due: BTreeSet<String>,
+    /// Those of them that stood for people who were apart when it arrived:
+    /// they read nobody.
+    nobodys: BTreeSet<String>,
 }
 
 struct Written {
@@ -824,12 +826,14 @@ impl<D: Driver> Run<'_, D> {
                 shown.filter(|(slot, name)| people.contains(name) && number_of(slot).is_some());
             shown.map(|(slot, _)| slot).collect::<BTreeSet<_>>().len() > 1
         };
-        let due = slots.iter().filter(|slot| {
+        let stood = slots.iter().filter_map(|slot| {
             let own = sent.get(&(None, slot.to_string()));
             let stood = own.or_else(|| sent.get(&(project.clone(), slot.to_string())));
-            stood.is_some_and(|people| !apart(people))
+            Some((slot.clone(), stood?))
         });
-        let due = due.cloned().collect();
+        let (nobodys, due): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            stood.partition(|(_, people)| apart(people));
+        let (nobodys, due) = (nobodys.into_keys().collect(), due.into_keys().collect());
         if slots.iter().all(|slot| name_in(slot) != Ok(None)) {
             return None;
         }
@@ -838,6 +842,7 @@ impl<D: Driver> Run<'_, D> {
             document,
             slots,
             due,
+            nobodys,
         });
         Some(reply)
     }
@@ -1037,6 +1042,7 @@ impl<D: Driver> Run<'_, D> {
             document,
             slots,
             due,
+            nobodys,
         } = &self.world.replies[tag];
         for (slot, now) in slots.iter().zip(read(restored)?) {
             let Some(number) = number_of(slot) else {
@@ -1055,6 +1061,11 @@ impl<D: Driver> Run<'_, D> {
                 }
                 continue;
             };
+            if nobodys.contains(slot) {
+                return Err(format!(
+                    "{what} to document {document} names {now} for {slot}, which stood for two people"
+                ));
+            }
             self.world.reached.restored += 1;
             let whose = &self.world.whose[&number];
             let one = &self.world.one;
