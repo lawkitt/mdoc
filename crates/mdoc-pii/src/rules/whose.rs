@@ -844,13 +844,20 @@ impl<'a> Asked<'a> {
     fn grown(&self) -> &[(Rc<Words>, Number)] {
         self.grown.get_or_init(|| {
             let spans = self.spans.iter().zip(&self.words);
-            let full = spans.filter(|(_, words)| words.len() > 1);
+            let full = spans.filter(|(find, words)| words.len() > 1 && !self.by_hand(find));
             full.filter_map(|(find, words)| {
                 let number = self.decided_inside(&find.range, find.category)?;
                 Some((words.clone(), number))
             })
             .collect()
         })
+    }
+
+    /// Whether `find` is over a place whose name the user chose, which is for
+    /// that place only.
+    fn by_hand(&self, find: &Span) -> bool {
+        let mut marks = self.seen.open.marks.iter();
+        marks.any(|mark| mark.by_hand() && mark.over(&find.range))
     }
 
     /// The names at the marks that `which` picks, each once.
@@ -916,7 +923,6 @@ impl<'a> Asked<'a> {
     /// Who the full name `words` of this document is.
     fn is(&self, words: &Words) -> Who {
         let seen = self.seen;
-        let marks = &seen.open.marks;
         if let Some((_, one, _)) = seen
             .named()
             .find(|(at, n, w)| seen.teaches[*at] && w.same(words) && seen.names.is_person(*n))
@@ -929,11 +935,7 @@ impl<'a> Asked<'a> {
                 asked.position(|(find, w)| find.category == Category::Person && w.same(words))
             })
             .flatten()
-            .filter(|at| {
-                !marks
-                    .iter()
-                    .any(|m| m.by_hand() && m.over(&self.spans[*at].range))
-            });
+            .filter(|at| !self.by_hand(&self.spans[*at]));
         match asked {
             Some(at) => self.whose(at, false),
             // Left as is, or never found.
@@ -988,7 +990,8 @@ impl<'a> Asked<'a> {
         }
         for (find, full) in self.spans.iter().zip(&self.words) {
             if may(find.category) {
-                add(full, None, find.category == Category::Person);
+                let lends = find.category == Category::Person && !self.by_hand(find);
+                add(full, None, lends);
             }
         }
         // "Letter Ann Lee" hints at nobody longer.

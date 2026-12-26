@@ -964,6 +964,12 @@ A: doc Тут Павел Орлов. Договор с Павлом Игорев
 A: doc Отдать Анне Smith. Иван Smith ушёл. Дело Smith закрыто. / A: scan Анне Smith|Иван Smith / A: all / A: = Отдать PERSON_1. PERSON_2 ушёл. Дело PERSON_3 закрыто.
 ## 2088 the same full name in two places, one of them replaced in part, is one person
 A@0: doc Mr Ann Lee came. / A: scan Lee / A: all / A: type So Mr Ann Lee ran. / A: scan Ann Lee#1 / A: all / A: = Mr PERSON_1 came. So Mr PERSON_1 ran.
+## a name over a place the user chose says nothing of the same words elsewhere
+A: doc Then Ann Lee Ltd came. Ann Lee Ltd wrote to Bob Lee Ltd. / A: mark Lee#1 / A: same Ann Lee#0|Bob Lee#0
+A: mark Ann Lee Ltd#0 / A: all / A: stands Then PERSON_1 came. ORG_2 wrote to PERSON_1 Ltd.
+## nor whom its short forms mean
+A: doc ANN LEE Maria signed. Bob sat. Ann Lee. M. Lee too. / A: scan Bob / A: all / A: mark LEE Maria / A: give LEE Maria|1
+A: scan ANN LEE Maria|Ann Lee|M. Lee / A: all / A: stands PERSON_1 signed. PERSON_1 sat. PERSON_2. PERSON_3 too.
 ## a woman's Павла is no case of Павел
 A: doc Павел Орлов продал дом. Павла Орлова купила дом. / A: detect Павел Орлов|Павла Орлова / A: all / A: = PERSON_1 продал дом. PERSON_2 купила дом.
 ## another name that a corrected proposal lets go of is still asked about
