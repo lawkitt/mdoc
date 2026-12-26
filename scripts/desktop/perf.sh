@@ -21,18 +21,10 @@
 #                              synthetic ~30-page agreement; `legal_opinion`,
 #                              tests/fixtures/docx-preview/legal-opinion.docx;
 #                              `tables`; ...)
-#   MD_PERF_FILE=<name>        one DOCX under tests/fixtures/docx-preview for
-#                              the DOCX scroll workload (default: coverage.docx
-#                              and legal-opinion.docx)
 #   PDF_PERF_DIR=<dir>         a local PDF corpus (default: reference.pdf and a
 #                              generated 64-page PDF)
-#   MDOC_PERF_STRESS=1         the review matrix at the stress tier (2 MiB,
-#                              20,000 mentions): bounded work and memory, no
-#                              latency commitment; run it in release mode
 #
-# review_host_performance's `plain_layout` phase draws the same text without
-# review state at the same width, so each review phase's excess over it is the
-# PII overhead. Headless shaping is not Core Text: confirm shaping-heavy
+# Headless shaping is not Core Text: confirm shaping-heavy
 # changes natively with tools/native-layout (native input, then an
 # Animation Hitches trace summarized). Scrub a private DOCX into a layout fixture with
 # tests/fixtures/docx-preview/scrub.py; never commit the original.
@@ -48,23 +40,23 @@ esac
 
 run() {
   echo "=== $1 :: $2"
-  if ! cargo test --locked "${profile_args[@]}" -p "$1" "$2" -- --ignored --nocapture --test-threads=1; then
+  local check=(cargo test --locked "${profile_args[@]}" -p "$1" "$2" -- --ignored) found
+  # cargo passes when no test has the name.
+  if ! found=$("${check[@]}" --list); then
+    failures=$((failures + 1))
+  elif [[ $found != *"$2: test"* ]]; then
+    echo "error: $1 has no check $2" >&2
+    failures=$((failures + 1))
+  elif ! "${check[@]}" --nocapture --test-threads=1; then
     failures=$((failures + 1))
   fi
 }
 
 run mdoc host_performance_matrix
-run mdoc tabs_host_performance
-run mdoc review_host_performance
-run mdoc expanded_panel_projection_performance
 run mdoc pii_annotation_geometry_matrix
-run mdoc large_markdown_scroll_budget
 [ -n "${MDOC_PERF_PREVIEW:-}" ] && run mdoc local_preview_performance
 run mdoc-spell spelling_cache_performance
 run mdoc-editor-core search_performance_matrix
 run gpui-pdf long_document_scroll_budget
-run mdoc-pii identity_policy_history_shares_indices_and_prunes_states
-run mdoc-pii utf8_matcher_storage_matrix
-run mdoc-pii metadata_history_stress_retains_shared_originals_and_prunes_reversible_deltas
 
 [ "$failures" -eq 0 ] || die "$failures performance checks failed; all checks were attempted"

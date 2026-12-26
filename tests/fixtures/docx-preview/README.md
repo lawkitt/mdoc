@@ -49,7 +49,7 @@ face wins over the iOS app's subset, which lacks 髙. It is made by
 ## Scrubbed legal opinion
 
 `legal-opinion.docx` is the ordinary legal-document workload for `just perf`
-(`legal_opinion` in the host matrix, and `large_markdown_scroll_budget`). It
+(`legal_opinion` in the host matrix). It
 comes from a real 37-page English legal opinion (16,700 words, 223 paragraphs,
 139 numbered/bulleted items, four tables, eight footnotes, header logo, footer
 table and page fields) that is not distributed. `scrub.py` produced it:
