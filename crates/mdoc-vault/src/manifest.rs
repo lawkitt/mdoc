@@ -4,7 +4,9 @@
 //! re-reads every file whose stamp differs, so a missing, stale or damaged
 //! manifest costs one read of the files it got wrong.
 use crate::{
-    ObjectKind, is_id,
+    ObjectKind,
+    disk::entries,
+    is_id,
     records::{Document, DocumentSummary, Project, ProjectSummary, Reply, ReplySummary},
     seal::{Sealer, Unseal, read_limited},
     version::Version,
@@ -548,15 +550,6 @@ pub(crate) fn records_path(root: &Path, id: &str) -> PathBuf {
 /// The exit records made under a Project, kept apart from its record.
 pub(crate) fn project_records_path(root: &Path, id: &str) -> PathBuf {
     root.join("records").join(format!("{id}.enc"))
-}
-
-/// The entries of `dir`; none when it does not exist.
-fn entries(dir: &Path) -> io::Result<Vec<std::fs::DirEntry>> {
-    match std::fs::read_dir(dir) {
-        Ok(entries) => entries.collect(),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(e),
-    }
 }
 
 pub(crate) fn reply_path(root: &Path, id: &str) -> PathBuf {

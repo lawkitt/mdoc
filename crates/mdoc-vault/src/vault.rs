@@ -205,7 +205,7 @@ impl Vault {
         writes_manifest: bool,
     ) -> Result<Self, VaultError> {
         if writes_manifest {
-            std::fs::create_dir_all(&root)?;
+            crate::disk::make_dirs(&root)?;
         }
         let lock_file = crate::disk::when_free(|| {
             File::options()
@@ -516,7 +516,7 @@ impl Vault {
         self.access.check_alive()?;
         let id = new_id()?;
         let dir = document_dir(&self.root, &id);
-        std::fs::create_dir_all(&dir)?;
+        crate::disk::make_dirs(&dir)?;
         let imported = self.import_into(&id, &dir, new, source, info);
         if !matches!(imported, Ok(_) | Err(VaultError::Crashed)) {
             let _ = std::fs::remove_dir_all(&dir);
@@ -532,9 +532,7 @@ impl Vault {
         source: impl Read,
         info: OriginalInfo,
     ) -> Result<Document, VaultError> {
-        let mut temp = tempfile::Builder::new()
-            .prefix(IMPORT_PREFIX)
-            .tempfile_in(dir)?;
+        let mut temp = crate::disk::temp_in(dir, IMPORT_PREFIX)?;
         // Held until the file is renamed: an opening handle never removes a
         // folder whose file is locked, however long the source stalls.
         temp.as_file().lock()?;
@@ -575,7 +573,7 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
-        if !document_path(&self.root, id).is_file() {
+        if !crate::disk::exists(&document_path(&self.root, id))? {
             return Err(VaultError::NotFound {
                 kind: ObjectKind::Original,
                 id: id.to_string(),
@@ -599,13 +597,13 @@ impl Vault {
             return Err(VaultError::InvalidCopyTarget);
         }
         let mut reader = self.open_original(id)?;
-        std::fs::create_dir_all(dir)?;
+        crate::disk::make_dirs(dir)?;
         // Plaintext never lands in the Vault, nor over one of its files,
         // whatever alias the folder is reached by.
         if std::fs::canonicalize(dir)?.starts_with(std::fs::canonicalize(&self.root)?) {
             return Err(VaultError::InvalidCopyTarget);
         }
-        let mut temp = tempfile::Builder::new().prefix(".copy-").tempfile_in(dir)?;
+        let mut temp = crate::disk::temp_in(dir, ".copy-")?;
         io::copy(&mut reader, temp.as_file_mut()).map_err(original::read_error)?;
         let path = dir.join(file_name);
         crate::disk::persist(temp, &path)?;

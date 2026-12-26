@@ -51,14 +51,9 @@ fn stored(access: &Access) -> Result<Option<Device>, VaultError> {
 
 /// The ids `dir` holds a file or folder of.
 fn ids_in(dir: &Path) -> io::Result<Vec<String>> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
     let mut ids = Vec::new();
-    for entry in entries {
-        let name = entry?.file_name();
+    for entry in crate::disk::entries(dir)? {
+        let name = entry.file_name();
         let name = name.to_str().unwrap_or_default();
         let id = name.strip_suffix(".enc").unwrap_or(name);
         if crate::is_id(id) {

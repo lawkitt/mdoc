@@ -110,10 +110,8 @@ pub(crate) fn temp_beside(path: &Path, bytes: &[u8]) -> io::Result<tempfile::Nam
     let dir = path
         .parent()
         .ok_or_else(|| io::Error::other("A Vault file has no folder"))?;
-    std::fs::create_dir_all(dir)?;
-    let mut file = tempfile::Builder::new()
-        .prefix(TEMP_PREFIX)
-        .tempfile_in(dir)?;
+    crate::disk::make_dirs(dir)?;
+    let mut file = crate::disk::temp_in(dir, TEMP_PREFIX)?;
     file.write_all(bytes)?;
     file.flush()?;
     crate::disk::sync(file.as_file())?;
