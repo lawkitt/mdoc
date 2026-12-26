@@ -72,7 +72,10 @@ impl Word {
     fn new(written: &str, gap: Gap) -> Self {
         let read: String = written.nfc().map(plain).collect();
         let lower = read.to_lowercase();
-        let capital = read.chars().next().is_some_and(char::is_uppercase);
+        // The "3" of "3Anna" is a note's mark, that of "3D" is not.
+        let bare = read.trim_start_matches(char::is_numeric);
+        let noted = bare.len() < read.len() && bare.chars().count() > 2;
+        let capital = if noted { bare } else { &read }.starts_with(char::is_uppercase);
         let mut parts = Vec::new();
         let mut mark = String::new();
         for part in read
@@ -1242,7 +1245,11 @@ impl<'s> Text<'s> {
                 return Some(range.start..last.at.end + 1);
             }
         }
-        let opens = |w: &Placed| sentence_start_near(part_text, w.read.start);
+        // No sentence opens with "3Anna", which has a note's mark.
+        let opens = |w: &Placed| {
+            !w.word.lower.starts_with(char::is_numeric)
+                && sentence_start_near(part_text, w.read.start)
+        };
         // Whether a name would begin with the letter `k`: "Then A Hart".
         let begins = |k: usize| {
             let ahead = k.checked_sub(1).and_then(named);

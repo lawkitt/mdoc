@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-257 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+258 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1114,3 +1114,6 @@ A: doc John Robert Lee signed. J R Lee left. / A: detect John Robert Lee|Lee / A
 B: doc Anna Maria Lee signed. Then A M Lee left. / B: detect Anna Maria Lee / B: all / B: = PERSON_2 signed. Then PERSON_2 left.
 ## a known name ends where Latin and Cyrillic letters meet, on both sides
 A: doc John Smith sat. Tanaka sat. Иван Сидоров sat. / B: doc Документы Smithу и John Smithу. замTanaka и xСидоров. / A: detect John Smith|Tanaka|Иван Сидоров / A: all / B: refused / B: asks Smith|John Smith|Tanaka|Сидоров / B: all / B: = Документы PERSON_1у и PERSON_1у. замPERSON_2 и xPERSON_4.
+## a digit glued to one half of a known name hides neither half
+A: doc Anna Petrova left. 3Anna Petrova came. / A: detect Anna Petrova / A: all / A: = PERSON_1 left. PERSON_2 came.
+B: doc Maria Orlova left. Then Maria 3Orlova and Maria Orlova03 came. In 3D Orlova. / B: detect Maria Orlova / B: all / B: = PERSON_3 left. Then PERSON_4 and PERSON_5 came. In 3D PERSON_3.
