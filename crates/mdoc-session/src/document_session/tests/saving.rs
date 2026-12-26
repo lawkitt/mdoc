@@ -445,7 +445,7 @@ fn read_only<R>(folder: &std::path::Path, body: impl FnOnce() -> R) -> R {
 #[test]
 fn a_failed_save_is_tried_again() {
     let phone = Phone::new();
-    let docs = phone.scratch.path().join("vault/docs");
+    let docs = phone.vault.store().root().join("docs");
     let session = phone.read(LETTER);
     type_at_end(&session, " Ok.");
     assert_eq!(session.save_pending_into_vault().unwrap(), None);

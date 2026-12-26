@@ -11,7 +11,7 @@ mod saving;
 const LETTER: &str = "Ann Lee met Bob Hart and Cy Moss.";
 
 struct Phone {
-    scratch: Scratch,
+    _scratch: Scratch,
     vault: Arc<Vault>,
 }
 
@@ -19,7 +19,10 @@ impl Phone {
     fn new() -> Self {
         let scratch = Scratch::new();
         let vault = open_vault(&scratch);
-        Self { scratch, vault }
+        Self {
+            _scratch: scratch,
+            vault,
+        }
     }
 
     fn session(&self) -> Arc<DocumentSession> {

@@ -984,10 +984,8 @@ fn an_unfiled_delete_that_cannot_read_a_record_keeps_its_tab(cx: &mut TestAppCon
 
 /// A Delete Documents that fails keeps a member that
 /// is still there, with the edit it showed: it is not loaded again over it.
-#[cfg(windows)]
 #[gpui::test]
 fn a_failed_project_delete_keeps_a_surviving_members_edit(cx: &mut TestAppContext) {
-    use std::os::windows::fs::OpenOptionsExt;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     let tab = open_applied(&tabs, cx, dir.path(), "a.md", "Ann wrote.", &[]);
@@ -999,24 +997,21 @@ fn a_failed_project_delete_keeps_a_surviving_members_edit(cx: &mut TestAppContex
     });
     let id = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
     let vault = vault(&tabs, cx);
-    let record = vault.root().join("docs").join(id.as_str()).join("doc.enc");
-    // Another program holds the record with no sharing: the delete fails.
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(&record)
-        .unwrap();
+    // A folder where a file of the Project goes: the delete fails.
+    let activity = vault.root().join("activity").join(format!("{project}.enc"));
+    std::fs::create_dir_all(&activity).unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
         let members = tabs.project_members(&project);
         let delete = mdoc_vault::ProjectDocuments::Delete;
         tabs.forget_project(&project, delete, members, window, cx);
     });
     cx.run_until_parked();
-    drop(held);
+    std::fs::remove_dir(&activity).unwrap();
     cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         assert!(tabs.tabs.contains(tab), "the tab stays");
         assert!(tabs.projects.moving.is_empty());
+        assert!(tabs.notices.message().is_some());
     });
     assert_eq!(text_of(&view, cx), "Ann wrote, edited.");
     assert!(vault.document(id.as_str()).is_ok());
