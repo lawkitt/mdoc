@@ -36,7 +36,11 @@ extension IdentitiesView {
                 }
             }
             .accessibilityAction(named: Text("Review this identity")) { onReview(.identity(identity.id)) }
-            .accessibilityAction(named: Text("Same as…")) { onPickSameAs(identity.id) }
+            .accessibilityActions {
+                if model.hasSameAs(identity) {
+                    Button("Same as…") { onPickSameAs(identity.id) }
+                }
+            }
             .accessibilityIdentifier("identity-row")
         // One line in and out of Select: as two branches its text would
         // cross-fade, drawn twice and offset, as Select's ticks slid in
@@ -66,8 +70,10 @@ extension IdentitiesView {
                     Button("Replace") { decide(identity, .replace) }
                         .tint(Palette.swipeAccent)
                 }
-                Button("Same as…") { onPickSameAs(identity.id) }
-                    .tint(.indigo)
+                if model.hasSameAs(identity) {
+                    Button("Same as…") { onPickSameAs(identity.id) }
+                        .tint(.indigo)
+                }
                 if model.offersKeep {
                     Button("Keep") { decide(identity, .keep) }
                         .tint(.gray)
@@ -95,10 +101,12 @@ extension IdentitiesView {
                         Label("Keep all", systemImage: "eye")
                     }
                 }
-                Button {
-                    onPickSameAs(identity.id)
-                } label: {
-                    Label("Same as…", systemImage: "link")
+                if model.hasSameAs(identity) {
+                    Button {
+                        onPickSameAs(identity.id)
+                    } label: {
+                        Label("Same as…", systemImage: "link")
+                    }
                 }
                 // Not a name (ADR 0122), for the whole identity.
                 Button {

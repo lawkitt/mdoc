@@ -422,6 +422,13 @@ extension DocumentViewModel {
         return SameAsTargets(hinted: hinted, sameCategory: rest)
     }
 
+    /// Whether a whole identity has another of its category to be one with.
+    func hasSameAs(_ identity: Identity) -> Bool {
+        snapshot.identities.contains {
+            $0.id != identity.id && $0.state != .kept && $0.category == identity.category
+        }
+    }
+
     private func othersThan(_ id: IdentityID) -> [Identity] {
         snapshot.identities.filter { $0.id != id && $0.state != .kept }
             .sorted { firstMention(of: $0.id) < firstMention(of: $1.id) }
