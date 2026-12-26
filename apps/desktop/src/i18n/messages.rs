@@ -9563,17 +9563,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "क्लिपबोर्ड",
             "클립보드",
         ],
-        "mdoc's list of the names in {names} was damaged or gone, so mdoc built it again from the documents. Combined names are separate again, and names that no document has are missing." => {
+        "mdoc's list of the names in {names} was damaged or gone, so mdoc built it again from the documents. Combined names are separate again, an alias you changed may be the old one again, and names that no document has are missing." => {
             &[
-                "Список имён из {names} был повреждён или пропал, поэтому mdoc составил его заново по документам. Объединённые имена снова раздельны, а имён, которых нет ни в одном документе, больше нет.",
-                "La lista de nombres de {names} estaba dañada o no está, así que mdoc la ha rehecho a partir de los documentos. Los nombres combinados vuelven a estar separados y faltan los que no aparecen en ningún documento.",
-                "A lista de nomes de {names} estava danificada ou sumiu, por isso o mdoc a refez a partir dos documentos. Os nomes combinados voltaram a ficar separados, e faltam os que não aparecem em nenhum documento.",
-                "La liste des noms de {names} était endommagée ou absente ; mdoc l’a reconstituée à partir des documents. Les noms réunis sont de nouveau séparés, et ceux qui ne figurent dans aucun document manquent.",
-                "mdocs Liste der Namen in {names} war beschädigt oder fehlte; mdoc hat sie aus den Dokumenten neu erstellt. Zusammengeführte Namen sind wieder getrennt, und Namen, die in keinem Dokument stehen, fehlen.",
-                "{names} 的名称列表已损坏或丢失，因此 mdoc 根据文档重新建立了列表。合并过的名称又分开了，任何文档中都没有的名称已缺失。",
-                "{names} の名前の一覧が破損しているか失われたため、mdoc は書類から作り直しました。まとめた名前は再び別々になり、どの書類にもない名前は失われています。",
-                "{names} के नामों की सूची ख़राब थी या नहीं मिली, इसलिए mdoc ने उसे दस्तावेज़ों से फिर बनाया। मिलाए गए नाम फिर अलग हैं, और जो नाम किसी दस्तावेज़ में नहीं हैं वे अब सूची में नहीं हैं।",
-                "{names}의 이름 목록이 손상되었거나 없어 mdoc이 문서에서 다시 만들었습니다. 합쳤던 이름은 다시 나뉘었고, 어떤 문서에도 없는 이름은 빠졌습니다.",
+                "Список имён из {names} был повреждён или пропал, поэтому mdoc составил его заново по документам. Объединённые имена снова раздельны, изменённый вами псевдоним мог снова стать прежним, а имён, которых нет ни в одном документе, больше нет.",
+                "La lista de nombres de {names} estaba dañada o no está, así que mdoc la ha rehecho a partir de los documentos. Los nombres combinados vuelven a estar separados, un alias que hayas cambiado puede volver a ser el anterior y faltan los nombres que no aparecen en ningún documento.",
+                "A lista de nomes de {names} estava danificada ou sumiu, por isso o mdoc a refez a partir dos documentos. Os nomes combinados voltaram a ficar separados, um pseudônimo que você alterou pode ter voltado a ser o anterior, e faltam os nomes que não aparecem em nenhum documento.",
+                "La liste des noms de {names} était endommagée ou absente ; mdoc l’a reconstituée à partir des documents. Les noms réunis sont de nouveau séparés, un alias que vous avez modifié est peut-être redevenu l’ancien, et les noms qui ne figurent dans aucun document manquent.",
+                "mdocs Liste der Namen in {names} war beschädigt oder fehlte; mdoc hat sie aus den Dokumenten neu erstellt. Zusammengeführte Namen sind wieder getrennt, ein von Ihnen geändertes Pseudonym ist möglicherweise wieder das alte, und Namen, die in keinem Dokument stehen, fehlen.",
+                "{names} 的名称列表已损坏或丢失，因此 mdoc 根据文档重新建立了列表。合并过的名称又分开了，您更改过的别名可能又变回原来的，任何文档中都没有的名称已缺失。",
+                "{names} の名前の一覧が破損しているか失われたため、mdoc は書類から作り直しました。まとめた名前は再び別々になり、変更した別名は元に戻っている可能性があり、どの書類にもない名前は失われています。",
+                "{names} के नामों की सूची ख़राब थी या नहीं मिली, इसलिए mdoc ने उसे दस्तावेज़ों से फिर बनाया। मिलाए गए नाम फिर अलग हैं, आपका बदला हुआ छद्मनाम फिर से पुराना हो सकता है, और जो नाम किसी दस्तावेज़ में नहीं हैं वे अब सूची में नहीं हैं।",
+                "{names}의 이름 목록이 손상되었거나 없어 mdoc이 문서에서 다시 만들었습니다. 합쳤던 이름은 다시 나뉘었고, 변경한 별칭은 이전 별칭으로 돌아갔을 수 있으며, 어떤 문서에도 없는 이름은 빠졌습니다.",
             ]
         }
         "mdoc can't open {titles}, so the name wasn't forgotten there. If the document opens again, the name comes back with it." => {
