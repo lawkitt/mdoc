@@ -10,6 +10,7 @@
 //! - `defined`: a document's defined terms, abbreviations and generic words;
 //! - `people`: initials after a role, titles, person documents and pleading
 //!   line numbers inside a name;
+//! - `roles`: titles and roles beside a name, read without the rest of the pack;
 //! - `person_forms`: a person's surname or titled name the model proposed
 //!   as an organization, and words glued onto a name;
 //! - `companies`: legal forms, company nouns and short names;
@@ -33,6 +34,7 @@ mod people;
 mod person_forms;
 mod public;
 mod references;
+mod roles;
 mod shapes;
 mod spans;
 
@@ -41,6 +43,7 @@ pub(crate) use context::{identifier_field, label_words};
 use load::Form;
 use mdoc_pii::{Category, Detection};
 use regex::Regex;
+pub(crate) use roles::role_words;
 use std::sync::OnceLock;
 
 /// The pack's files, in the order their rules apply.
