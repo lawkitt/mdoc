@@ -169,7 +169,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         let words = source[one.range.clone()].split_whitespace();
         let words = words.filter(|word| word.contains(char::is_alphanumeric));
         let people = one.category == Category::Person && words.count() > 3;
-        let by_line = people || !named(one.category) || interval_conflict(&accepted, &one.range);
+        let by_line = people || interval_conflict(&accepted, &one.range);
         let mut taken = places.clone();
         if named(one.category) && source[one.range.clone()].contains('\n') {
             taken.extend(accepted.iter().map(|(start, end)| *start..*end));
