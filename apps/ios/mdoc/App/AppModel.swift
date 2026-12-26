@@ -374,7 +374,7 @@ final class AppModel {
             String(localized: "The record of texts shared from \($0) was lost. In an answer to them, choose yourself who an alias means.")
         }
         tell(library.lostNames()) {
-            String(localized: "mdoc's list of the names in \($0) was damaged or gone, so mdoc built it again from the documents. Combined names are separate again, and names that no document has are missing.")
+            String(localized: "mdoc's list of the names in \($0) was damaged or gone, so mdoc built it again from the documents. Combined names are separate again, an alias you changed may be the old one again, and names that no document has are missing.")
         }
         tell(library.missedByForget()) {
             String(localized: "mdoc can't open \($0), so the name wasn't forgotten there. If the document opens again, the name comes back with it.")
