@@ -453,8 +453,9 @@ struct IdentitiesView: View {
             }
             Menu {
                 Button {
-                    model.merge(ids)
-                    selection = []
+                    // Refused, such as a name and a phone number: they stay
+                    // ticked, to untick one.
+                    if model.merge(ids) { selection = [] }
                 } label: {
                     Label("Same as", systemImage: "link")
                 }

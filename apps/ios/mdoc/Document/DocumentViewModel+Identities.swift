@@ -73,30 +73,30 @@ extension DocumentViewModel {
 
     /// Select › Same as: every selected identity joins the one mentioned
     /// most, which keeps its alias.
-    func merge(_ ids: [IdentityID]) {
+    func merge(_ ids: [IdentityID]) -> Bool {
         let identities = ids.compactMap { id in snapshot.identities.first { $0.id == id } }
         guard identities.count > 1, !reviewWaitsForJob(),
-              let target = identities.filter({ $0.state != .kept }).max(by: { $0.mentionCount < $1.mentionCount }) else { return }
+              let target = identities.filter({ $0.state != .kept }).max(by: { $0.mentionCount < $1.mentionCount }) else { return false }
         let others = identities.filter { $0.id != target.id }
-        link(others, into: target) { String(localized: "Same as \(target.primaryWording)") }
+        return link(others, into: target) { String(localized: "Same as \(target.primaryWording)") }
     }
 
     // MARK: Drag-to-merge
 
     /// Whether `dragged`, a row being dragged, may drop on `target`'s row:
-    /// another name of this document (ADR 0106). A row takes no drop of
-    /// itself, nor anything that isn't one of the names; nor does a kept
-    /// one, which is nobody's alias.
+    /// another name of this document (ADR 0106), of the same category. A row
+    /// takes no drop of itself, nor anything that isn't one of the names; nor
+    /// does a kept one, which is nobody's alias.
     func canMerge(_ dragged: IdentityID?, into target: IdentityID) -> Bool {
         guard let dragged, dragged != target else { return false }
         let names = snapshot.identities
-        return names.contains { $0.id == dragged } && names.contains { $0.id == target && $0.state != .kept }
+        guard let from = names.first(where: { $0.id == dragged }) else { return false }
+        return names.contains { $0.id == target && $0.state != .kept && $0.category == from.category }
     }
 
     /// A name dropped on another: it joins the target, which keeps its alias
-    /// (the core's link, as desktop's drag, ADR 0025). One of another category
-    /// is refused with the core's message, and nothing changes. No
-    /// confirmation: "PERSON_3 is now PERSON_1", which Separate takes back.
+    /// (the core's link, as desktop's drag, ADR 0025). No confirmation:
+    /// "PERSON_3 is now PERSON_1", which Separate takes back.
     func dragMerge(_ dragged: IdentityID, into target: IdentityID) {
         guard canMerge(dragged, into: target) else { return }
         link(dragged, into: target) { from, into in String(localized: "\(from.alias) is now \(into.alias)") }

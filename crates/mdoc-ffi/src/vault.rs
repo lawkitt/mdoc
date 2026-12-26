@@ -389,6 +389,17 @@ impl Vault {
         self.0.rename_name(project_id, name, label, seen)
     }
 
+    /// The alias that `rename_name` would give the name, or why it would
+    /// refuse. Nothing changes.
+    pub fn renamed(
+        &self,
+        project_id: String,
+        name: String,
+        label: String,
+    ) -> Result<String, TableRefusal> {
+        self.0.renamed(project_id, name, label)
+    }
+
     /// The name's, and that of all combined into it.
     pub fn set_name_category(
         &self,

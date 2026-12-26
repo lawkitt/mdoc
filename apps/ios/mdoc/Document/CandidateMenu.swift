@@ -76,7 +76,7 @@ enum CandidateMenu {
         _ candidate: Candidate, model: DocumentViewModel, openSameAsList: @escaping (CandidateID) -> Void
     ) -> UIMenuElement {
         let id = candidate.id
-        let found = model.sameAsTargets(for: candidate)
+        let found = model.sameAsTargets(for: candidate, scope: .all)
         if found.all.count > DocumentViewModel.sameAsListLimit {
             return item(String(localized: "Same as…"), "link") {
                 model.openSameAsList(fromMenuOn: id)
@@ -97,7 +97,6 @@ enum CandidateMenu {
         return UIMenu(title: String(localized: "Same as…"), image: UIImage(systemName: "link"), children: [
             UIMenu(title: String(localized: "Looks like"), options: .displayInline, children: targets(found.hinted)),
             UIMenu(options: .displayInline, children: targets(found.sameCategory)),
-            UIMenu(title: String(localized: "Other categories"), children: targets(found.otherCategories)),
         ].filter { !$0.children.isEmpty })
     }
 

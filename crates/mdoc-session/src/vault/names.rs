@@ -130,6 +130,18 @@ impl Vault {
         })
     }
 
+    /// The alias that `rename_name` would give the name, or why it would
+    /// refuse. Nothing changes.
+    pub fn renamed(
+        &self,
+        project_id: String,
+        name: String,
+        label: String,
+    ) -> Result<String, TableRefusal> {
+        let known = self.store.known(&Owner::Project(project_id))?;
+        Ok(names::renamed(&known, listed(&name)?, &label).map_err(VaultError::Refused)?)
+    }
+
     /// The name's, and that of all combined into it.
     pub fn set_name_category(
         &self,

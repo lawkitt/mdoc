@@ -338,8 +338,10 @@ pub(super) const BELONGS_TO_MENU: &str = "Belongs to…";
 pub(super) const NOBODY_OWNER: &str = "nobody";
 pub(super) const BELONGS_TO: &str = "Belongs to";
 pub(super) const RENAME_ALIAS: &str = "Rename alias";
-pub(super) fn rename_to(draft: impl Display) -> String {
-    format!("Rename to \"{draft}\"")
+pub(crate) fn rename_label(alias: &str) -> String {
+    crate::i18n::localized(r#"Rename to "{draft}""#, &[("draft", &alias)], || {
+        format!("Rename to \"{alias}\"")
+    })
 }
 pub(super) fn mentions(selected_count: usize) -> String {
     match selected_count {

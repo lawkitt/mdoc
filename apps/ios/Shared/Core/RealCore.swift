@@ -1551,6 +1551,18 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try review(.rename(mention: Self.mention(candidate), scope: scope, label: label))
     }
 
+    func renamed(_ candidate: CandidateID, scope: Scope, to label: String) -> Result<String, NameRefusal>? {
+        do {
+            return .success(try ffi.renamed(mention: Self.mention(candidate), scope: scope, label: label))
+        } catch ReviewError.NoLabel {
+            return .failure(.noLabel)
+        } catch ReviewError.KnownWord {
+            return .failure(.knownWord)
+        } catch {
+            return nil
+        }
+    }
+
     func categoryChoices(for candidate: Candidate, scope: Scope) throws -> [CategoryChoice] {
         try core { try ffi.categoryChoices(mention: Self.mention(candidate.id), scope: scope) }
     }

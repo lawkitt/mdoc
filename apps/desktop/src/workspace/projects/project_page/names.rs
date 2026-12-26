@@ -8,7 +8,10 @@ use super::view::empty_line;
 use crate::names::{Listed, Names, Row};
 use crate::workspace::Workspace;
 use crate::workspace::projects::{AddProjectName, ClearProjectName, text};
-use crate::{document::DocumentView, ui::text_field::SearchInput};
+use crate::{
+    document::DocumentView,
+    ui::text_field::{SearchInput, SearchInputEvent},
+};
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, Entity, Focusable, SharedString, Window, div, prelude::*, px};
 use mdoc_pii::{
@@ -248,8 +251,9 @@ impl Workspace {
                 v.when(cfg!(test), move |v| v.debug_selector(move || id.clone()))
             }
         };
-        let mut line = div().flex().items_center().gap_2().child(
+        let mut line = div().flex().flex_wrap().items_center().gap_2().child(
             div()
+                .min_w_0()
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                 .child(text::identity_line(&alias, first)),
         );
@@ -264,7 +268,7 @@ impl Workspace {
                     .border_color(p.border)
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                     .text_color(p.header_muted)
-                    .child(text::UNUSED),
+                    .child(crate::i18n::t(text::UNUSED)),
             );
         }
         let project_id = project.to_string();
@@ -272,12 +276,14 @@ impl Workspace {
         let mut body = div().flex().flex_col().gap_1().child(
             div()
                 .flex()
+                // Under the name where both don't fit beside each other.
+                .flex_wrap()
                 .items_start()
                 .gap_2()
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(px(240.))
                         .flex()
                         .flex_col()
                         .gap_1()
@@ -290,26 +296,44 @@ impl Workspace {
                         ),
                 )
                 .child(
-                    self.page_control(
-                        SharedString::from(format!("project-rename-{alias}")),
-                        text::RENAME_NAME,
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.start_name_rename(&rename_project, id, &rename_alias, window, cx)
-                    })),
-                )
-                .child(
-                    self.page_control(
-                        SharedString::from(format!("project-forget-{alias}")),
-                        crate::i18n::t(text::FORGET_IDENTITY_MENU),
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.ask_forget_project_name(&project_id, id, false, window, cx)
-                    })),
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .child(
+                            self.page_control(
+                                SharedString::from(format!("project-rename-{alias}")),
+                                crate::i18n::t(text::RENAME_NAME),
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.start_name_rename(
+                                        &rename_project,
+                                        id,
+                                        &rename_alias,
+                                        window,
+                                        cx,
+                                    )
+                                },
+                            )),
+                        )
+                        .child(
+                            self.page_control(
+                                SharedString::from(format!("project-forget-{alias}")),
+                                crate::i18n::t(text::FORGET_IDENTITY_MENU),
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.ask_forget_project_name(&project_id, id, false, window, cx)
+                                },
+                            )),
+                        ),
                 ),
         );
+        // Whether the line under the field says why a label can't be one.
+        let mut said = false;
         if let Some((_, input)) = page.renaming.as_ref().filter(|(of, _)| *of == id) {
             let project = project.to_string();
             body = body.child(
@@ -340,12 +364,24 @@ impl Workspace {
                         page.scroll.clone(),
                     ))
                     .child(
-                        self.page_control("project-rename-save", text::SAVE_ALIAS, cx)
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        self.page_control(
+                            "project-rename-save",
+                            crate::i18n::t(text::SAVE_ALIAS),
+                            cx,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
                                 this.commit_name_rename(&project, window, cx)
-                            })),
+                            },
+                        )),
                     ),
             );
+            let label = input.read(cx).value().trim();
+            if !label.is_empty() && label != page.renaming_from {
+                let line = self.renamed_line(&page.id, id, label);
+                said = line.is_some();
+                body = body.children(line);
+            }
         }
         for member in &row.members {
             let wording = member.words.first().map_or("", String::as_str);
@@ -397,7 +433,7 @@ impl Workspace {
                     .child(
                         self.page_control(
                             SharedString::from(format!("project-merge-{alias}-{}", other.alias)),
-                            text::MERGE,
+                            crate::i18n::t(text::MERGE),
                             cx,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -406,7 +442,10 @@ impl Workspace {
                     ),
             );
         }
-        if let Some((_, refusal)) = page.refusal.as_ref().filter(|(of, _)| *of == id) {
+        let said =
+            |refusal: &Refusal| said && matches!(refusal, Refusal::NoLabel | Refusal::KnownWord);
+        let refused = (page.refusal.as_ref()).filter(|(of, why)| *of == id && !said(why));
+        if let Some((_, refusal)) = refused {
             let (reason, offer) = match refusal {
                 Refusal::NoLabel => (crate::review::text::NO_LABEL.into(), None),
                 Refusal::KnownWord => (crate::review::text::KNOWN_WORD.into(), None),
@@ -450,6 +489,29 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Under the Rename field: the alias that `label` gives name `id`, or why it
+    /// gives none.
+    fn renamed_line(&self, project: &str, id: Number, label: &str) -> Option<AnyElement> {
+        let theme = self.window.theme.get();
+        let says = match self.project_names(project)?.renamed(id, label) {
+            Ok(alias) => crate::review::text::rename_label(&alias),
+            Err(Refused::NoLabel) => crate::i18n::t(crate::review::text::NO_LABEL).into(),
+            Err(Refused::KnownWord) => crate::i18n::t(crate::review::text::KNOWN_WORD).into(),
+            Err(_) => return None,
+        };
+        let asked = (self.project_ui.page.as_ref()).is_some_and(|page| page.refusal.is_some());
+        let line = ui::live_text("project-name-renamed", says.clone())
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "project-name-renamed".into())
+            })
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+            .text_color(match asked {
+                true => style::markdown_style(theme).alert_warning,
+                false => theme.pdf_style().header_muted,
+            });
+        Some(line.child(says).into_any_element())
+    }
+
     /// The row's Rename: a field with the alias without its number, which
     /// stays; focused.
     pub(in crate::workspace) fn start_name_rename(
@@ -478,6 +540,13 @@ impl Workspace {
             input.set_value(label.to_string(), cx);
             input
         });
+        cx.subscribe(&input, |this, _, _: &SearchInputEvent, cx| {
+            if let Some(page) = this.project_ui.page.as_mut() {
+                page.refusal = None;
+            }
+            cx.notify();
+        })
+        .detach();
         window.focus(&input.read(cx).focus_handle(cx), cx);
         page.renaming = Some((id, input));
         page.renaming_from = label.to_string();

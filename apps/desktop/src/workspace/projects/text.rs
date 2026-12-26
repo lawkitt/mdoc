@@ -263,16 +263,14 @@ pub(crate) fn identity_line(alias: &str, original: &str) -> String {
 }
 /// An identity's variants, with its counts in the open members.
 pub(crate) fn variants(n: usize, counts: &str) -> String {
-    format!(
-        "{} {}{}",
-        n,
-        if n == 1 { "variant" } else { "variants" },
-        if counts.is_empty() {
-            String::new()
-        } else {
-            format!(" · {counts}")
-        }
-    )
+    let variants = localized("{n} variants", &[("n", &n)], || match n {
+        1 => "1 variant".into(),
+        n => format!("{n} variants"),
+    });
+    match counts {
+        "" => variants,
+        counts => format!("{variants}{DOT}{counts}"),
+    }
 }
 pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget identity…";
 /// Forgetting an identity, with the names merged into it: the question,

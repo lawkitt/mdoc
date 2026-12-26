@@ -53,6 +53,14 @@ pub fn act<T>(
     Ok(vault.act_on_names(owner, Some(&known), action)?.0)
 }
 
+/// The alias that name `number` of `known` would have with `label`, or why it
+/// may not. Nothing changes.
+pub fn renamed(known: &Known, number: Number, label: &str) -> Result<String, Refused> {
+    let mut known = known.clone();
+    known.project().rename(number, label)?;
+    known.names().alias(number).ok_or(Refused::Missing)
+}
+
 /// The words of name `number` of `project`, and of all it is one with, go for
 /// good, also from the Project's lists. `seen`: all of these names, as Forget
 /// asked about them, with their words. The Project as it is stored now.

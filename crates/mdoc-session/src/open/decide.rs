@@ -4,7 +4,7 @@ use mdoc_pii::{
     Category,
     rules::{Document, Left, Number, Project, Proposal, Refused, State, Whose},
 };
-use mdoc_vault::Vault;
+use mdoc_vault::{Known, Vault};
 use std::ops::Range;
 
 /// Which mentions an action is for.
@@ -236,7 +236,8 @@ impl OpenDocument {
     }
 
     /// Same as: all of `choices` are `whom`, in one step. Two known names are
-    /// combined, where all of the one is meant; Separate takes that back.
+    /// combined, where all of the one is meant; Separate takes that back. All
+    /// of a name is never one with a name of another category.
     pub fn same_as(
         &mut self,
         vault: Option<&Vault>,
@@ -257,9 +258,13 @@ impl OpenDocument {
                 Ok(other) => other.number(p, d)?,
                 Err(number) => *number,
             };
+            let category = p.names.seen(into).map(|(_, _, category)| category);
             for (chosen, reach) in &chosen {
                 match (&chosen.first.who, reach) {
                     (Who::Known(number), Reach::All) => p.combine(*number, into)?,
+                    (_, Reach::All) if Some(chosen.first.category) != category => {
+                        return Err(Refused::NotTwoAlike);
+                    }
                     _ => chosen.give(p, d, into)?,
                 }
             }
@@ -289,6 +294,44 @@ impl OpenDocument {
             p.rename(number, label)?;
             Ok(number)
         })
+    }
+
+    /// The alias that [`Self::rename`] would give, or why it would refuse, for
+    /// one of [`Self::mentions`]. Nothing changes.
+    pub fn renamed(&self, vault: &Vault, choice: Choice, label: &str) -> Result<String, Why> {
+        if self.home.is_none() {
+            return Err(Why::NotStored);
+        }
+        let chosen = Chosen::of(self, choice)?;
+        // As it refuses where no alias fits at any of them.
+        let cause = chosen.asked.iter().map(|one| one.blocked);
+        if choice.reach != Reach::All
+            && chosen.asked.len() == chosen.real.len()
+            && let Some(causes) = cause.collect::<Option<Vec<_>>>()
+            && let Some(cause) = causes.first()
+        {
+            return Err(Refused::InText(*cause).into());
+        }
+        let renamed = |mut known: Known| -> Result<_, Refused> {
+            let mut p = known.project();
+            let number = match choice.reach {
+                Reach::All => {
+                    let mut document = Document::clone(&self.document);
+                    let number = chosen.number(&mut p, &mut document)?;
+                    p.rename(number, label)?;
+                    number
+                }
+                _ => p.new_name(chosen.first.category, Some(label))?,
+            };
+            Ok((number, p.names.alias(number).ok_or(Refused::Missing)?))
+        };
+        let (number, alias) = renamed(self.known.clone())?;
+        // Somebody new gets the Vault's next number, and other documents may
+        // have taken some since this one read its names.
+        match self.names().get(number) {
+            Some(_) => Ok(alias),
+            None => Ok(renamed(vault.known(self.known.owner())?)?.1),
+        }
     }
 
     pub fn set_category(

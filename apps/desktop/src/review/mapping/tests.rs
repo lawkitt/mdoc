@@ -56,10 +56,17 @@ impl DocumentView {
     }
 }
 
+/// The card's alias field, as the user types in it.
+fn type_alias(app: &mut DocumentView, typed: &str, cx: &mut Context<DocumentView>) {
+    app.pii.mapping.show_alias_choices();
+    (app.pii.mapping.alias).update(cx, |field, cx| field.set_value(typed.into(), cx));
+}
+
 /// A letter with two people who may be one, nothing replaced.
 fn letter(app: &mut DocumentView, cx: &mut Context<DocumentView>) {
     let found = [
         ("Maya Bennett", Category::Person),
+        ("Daniel Bennett", Category::Person),
         ("Acme", Category::Organization),
     ];
     app.show_scanned("Maya Bennett met Daniel Bennett. Acme paid.", &found, cx);
@@ -389,5 +396,19 @@ fn a_rename_field_left_as_it_was_renames_nothing(cx: &mut gpui::TestAppContext) 
         field.update(cx, |field, cx| field.set_value("CLIENT".into(), cx));
         app.commit_header_alias(maya, window, cx);
         assert_eq!(app.place_of("Maya Bennett", 0).alias, "CLIENT_1");
+    });
+}
+
+/// #2091: what was typed in a card that is closed since is no name's alias.
+#[gpui::test]
+fn a_closed_card_gives_no_half_typed_alias(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        letter(app, cx);
+        app.open_card("Maya Bennett", 0, window, cx);
+        type_alias(app, "client", cx);
+        app.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
+        assert!(app.apply_replacements(cx));
+        assert!(!app.editor.read(cx).text().contains("CLIENT"));
     });
 }

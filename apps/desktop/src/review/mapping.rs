@@ -185,6 +185,7 @@ pub(super) struct MappingUi {
     /// field was opened with, and its draft.
     pub(super) header_edit: Option<(u64, String)>,
     pub(super) header_alias: Entity<text_field::SearchInput>,
+    renamed: std::cell::RefCell<Option<popup::Renamed>>,
     /// Hides the footer's after-action notice once it times out.
     notice: Option<gpui::Task<()>>,
     previous_focus: Option<FocusHandle>,
@@ -497,6 +498,7 @@ impl MappingUi {
             panel_menu: None,
             header_edit: None,
             header_alias: input(text::NEW_ALIAS),
+            renamed: Default::default(),
             notice: None,
             previous_focus: None,
             scroll: gpui::ScrollHandle::new(),

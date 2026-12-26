@@ -292,6 +292,13 @@ extension DocumentViewModel {
         }
     }
 
+    /// What Rename would make of `label`, for the user to see before.
+    func renamed(to label: String) -> Result<String, NameRefusal>? {
+        let label = label.trimmingCharacters(in: .whitespaces)
+        guard let candidate = reviewedCandidate, !label.isEmpty, label != candidate.label else { return nil }
+        return session.renamed(candidate.id, scope: reviewScope, to: label)
+    }
+
     /// Rename: `label`, the alias without its number.
     func rename(to label: String) -> RenameOutcome {
         guard let candidate = reviewedCandidate else { return .done }
@@ -347,18 +354,21 @@ extension DocumentViewModel {
     /// The core's link of all of `identities`, in one step. Undo is offered
     /// where it takes all of it back: a name that has a number is combined,
     /// which Separate takes back. The drag-merge hint is learned.
-    func link(_ identities: [Identity], into target: Identity, toast text: () -> String) {
-        guard !identities.isEmpty, !reviewWaitsForJob() else { return }
+    /// Whether it was done.
+    @discardableResult
+    func link(_ identities: [Identity], into target: Identity, toast text: () -> String) -> Bool {
+        guard !identities.isEmpty, !reviewWaitsForJob() else { return false }
         let reviewed = reviewedCandidate
         let reviewedIndex = reviewOrder.index(of: reviewing)
         let before = snapshot.undoStep?.id
-        guard perform({ try session.link(identities.map(\.id), into: target.id) }) else { return }
+        guard perform({ try session.link(identities.map(\.id), into: target.id) }) else { return false }
         Haptics.decision()
         ReviewHint.dragMerge.learn()
         // The bar stays on the same mention, whose range may have moved.
         if let reviewed { updateReview { $0.reselect(near: reviewed, index: reviewedIndex) } }
         toast = identities.contains(where: \.isKnown)
             ? ToastMessage(text: text()) : undoToast(text(), since: before)
+        return true
     }
 
     /// Separate: this mention's own name, which was combined into the one it
@@ -390,25 +400,38 @@ extension DocumentViewModel {
         return true
     }
 
-    /// Same as… targets: the core's hints first, then the same category in
-    /// order of first mention, then the other categories.
-    func sameAsTargets(for candidate: Candidate) -> SameAsTargets {
-        sameAsTargets(forIdentity: candidate.identityID, category: candidate.category)
+    /// Same as… targets for this mention alone (`.this`): those of its name,
+    /// then the other categories.
+    func sameAsTargets(for candidate: Candidate, scope: Scope) -> SameAsTargets {
+        var targets = sameAsTargets(forIdentity: candidate.identityID, category: candidate.category)
+        if scope == .this {
+            targets.otherCategories = othersThan(candidate.identityID).filter { $0.category != candidate.category }
+        }
+        return targets
     }
 
-    /// The same, for an identity: one picker order everywhere (the card,
-    /// the long press and Identities).
+    /// For a whole identity: the core's hints first, then its category in
+    /// order of first mention. It can't be one with a name of another. One
+    /// picker order everywhere (the card, the long press and Identities).
     func sameAsTargets(forIdentity id: IdentityID, category: Category) -> SameAsTargets {
-        let others = snapshot.identities.filter { $0.id != id && $0.state != .kept }
+        let others = othersThan(id).filter { $0.category == category }
         let hinted = mergeHints(for: id).compactMap { hint in
             others.first { $0.id == (hint.fromID == id ? hint.intoID : hint.fromID) }
         }
         let rest = others.filter { identity in !hinted.contains { $0.id == identity.id } }
+        return SameAsTargets(hinted: hinted, sameCategory: rest)
+    }
+
+    /// Whether a whole identity has another of its category to be one with.
+    func hasSameAs(_ identity: Identity) -> Bool {
+        snapshot.identities.contains {
+            $0.id != identity.id && $0.state != .kept && $0.category == identity.category
+        }
+    }
+
+    private func othersThan(_ id: IdentityID) -> [Identity] {
+        snapshot.identities.filter { $0.id != id && $0.state != .kept }
             .sorted { firstMention(of: $0.id) < firstMention(of: $1.id) }
-        return SameAsTargets(
-            hinted: hinted,
-            sameCategory: rest.filter { $0.category == category },
-            otherCategories: rest.filter { $0.category != category })
     }
 
     /// The merge hint the card shows for this mention's identity, if any.

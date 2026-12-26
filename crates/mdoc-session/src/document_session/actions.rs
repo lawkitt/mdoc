@@ -134,6 +134,16 @@ pub struct SessionInfo {
     pub origin: super::DocumentOrigin,
 }
 
+fn choice(mention: u64, scope: Scope) -> Choice {
+    Choice {
+        at: spot_of(mention),
+        reach: match scope {
+            Scope::This => Reach::This,
+            Scope::All => Reach::All,
+        },
+    }
+}
+
 /// Every occurrence of `wording` in `text` as UTF-8 byte ranges, left to
 /// right without overlaps; NFC and NFD spellings match each other
 /// (`mdoc_pii::view::occurrences`).
@@ -221,6 +231,22 @@ impl DocumentSession {
         Ok(mdoc_pii::Category::ALL.into_iter().map(choice).collect())
     }
 
+    /// The alias that `ReviewAction::Rename` would give, or why it would
+    /// refuse. Nothing changes. A document that has no record yet can't say:
+    /// its names get their numbers with it.
+    pub fn renamed(
+        &self,
+        mention: u64,
+        scope: Scope,
+        label: String,
+    ) -> Result<String, ReviewError> {
+        let mut guard = self.lock_document();
+        let document = guard.as_mut().ok_or_else(no_document)?;
+        document.open.asks();
+        let renamed = (document.open).renamed(self.vault.store(), choice(mention, scope), &label);
+        renamed.map_err(declined)
+    }
+
     /// The title, Project and phase; `None` before a document is read.
     pub fn info(&self) -> Option<SessionInfo> {
         let mut guard = self.lock_document();
@@ -299,13 +325,6 @@ impl Document {
 
     fn apply(&mut self, store: &Store, action: ReviewAction) -> Result<(), ReviewError> {
         use ReviewAction as A;
-        let choice = |mention: u64, scope: Scope| Choice {
-            at: spot_of(mention),
-            reach: match scope {
-                Scope::This => Reach::This,
-                Scope::All => Reach::All,
-            },
-        };
         match action {
             A::Replace { mention, scope } => {
                 let one = self.mention(mention)?;

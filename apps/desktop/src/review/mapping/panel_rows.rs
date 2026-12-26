@@ -366,7 +366,7 @@ impl DocumentView {
             && mapping
                 .dragging
                 .as_ref()
-                .is_some_and(|d| d.identity() != id);
+                .is_some_and(|d| d.identity() != id && self.may_be_one(d, row.category));
         let current = row.category;
         let menu = (mapping.panel_menu == Some(PanelMenu::Category(id)))
             .then(|| self.entity_category_menu(id, current, window, cx));
@@ -378,7 +378,13 @@ impl DocumentView {
             })
             .w(px(0.))
             .h_full();
-        let alias = if (mapping.header_edit.as_ref()).is_some_and(|(edited, _)| *edited == id) {
+        let edited = (mapping.header_edit.as_ref()).filter(|(edited, _)| *edited == id);
+        let alias = if let Some((_, given)) = edited {
+            let draft = mapping.header_alias.read(cx).value().trim();
+            let typed = self
+                .all_of(id)
+                .filter(|_| !draft.is_empty() && draft != given);
+            let renamed = typed.and_then(|all| self.renamed_note(all, draft));
             div()
                 .id(SharedString::from(format!("header-alias-edit-{id}")))
                 .w(px(112.))
@@ -396,7 +402,12 @@ impl DocumentView {
                         cx.stop_propagation();
                     }),
                 )
-                .child(mapping.header_alias.clone())
+                .child(self.with_field_menu(
+                    mapping.header_alias.clone(),
+                    renamed,
+                    Some(px(8.)),
+                    cx,
+                ))
                 .into_any_element()
         } else if link_hint {
             div()

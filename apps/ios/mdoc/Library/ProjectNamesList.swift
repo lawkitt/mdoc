@@ -27,7 +27,6 @@ struct ProjectNamesList: View {
     @ViewBuilder
     private func menu(_ row: NameRow) -> some View {
         Button("Rename…", systemImage: "pencil") {
-            names.newAlias = row.name.alias.aliasLabel
             names.renaming = row
         }
         // The group as it shows now: Forget erases it, or nothing when
@@ -52,7 +51,6 @@ final class NamesListModel {
     /// (ADR 0130).
     var changedMeanwhile = false
     var renaming: NameRow?
-    var newAlias = ""
     /// The group Forget asks about, as it showed when asked.
     var forgetting: NameRow?
 
@@ -83,11 +81,23 @@ final class NamesListModel {
         }
     }
 
-    /// Rename's Save: what was typed stands before the name's number.
-    func rename() {
-        guard let row = renaming else { return }
-        let alias = newAlias.trimmingCharacters(in: .whitespaces)
-        act(on: row.id) { try $0.rename(row.name.id, to: alias, seen: row.names) }
+    /// What Rename would make of `label`, for the user to see before.
+    func renamed(_ row: NameRow, to label: String) -> Result<String, NameRefusal>? {
+        let label = label.trimmingCharacters(in: .whitespaces)
+        guard !label.isEmpty, label != row.name.alias.aliasLabel else { return nil }
+        do {
+            return .success(try library.names(of: projectID).renamed(row.name.id, to: label))
+        } catch let refusal as NameRefusal {
+            return .failure(refusal)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Rename's Save: `label` stands before the name's number.
+    func rename(_ row: NameRow, to label: String) {
+        let label = label.trimmingCharacters(in: .whitespaces)
+        act(on: row.id) { try $0.rename(row.name.id, to: label, seen: row.names) }
     }
 
     func forget() {
@@ -111,20 +121,77 @@ final class NamesListModel {
     }
 }
 
-/// Rename's alias and Forget's question, once on the page, not per row.
+/// A name's Rename: a sheet, as an alert can't say what the label becomes
+/// while it is typed.
+private struct RenameNameSheet: View {
+    let names: NamesListModel
+    let row: NameRow
+    @State private var label: String
+    @State private var tried = false
+    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(names: NamesListModel, row: NameRow) {
+        self.names = names
+        self.row = row
+        _label = State(initialValue: row.name.alias.aliasLabel)
+    }
+
+    var body: some View {
+        let says = names.renamed(row, to: label)
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("New alias", text: $label)
+                        .font(Typography.alias)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit(save)
+                        .onChange(of: label) { tried = false }
+                        .accessibilityIdentifier("project-name-new-alias")
+                } header: {
+                    Text(row.name.wordings.first ?? row.name.alias)
+                        .textCase(nil)
+                } footer: {
+                    if let says { RenamedLine(says: says, tried: tried) }
+                }
+            }
+            .navigationTitle("Rename")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(label.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear { focused = true }
+    }
+
+    private func save() {
+        switch names.renamed(row, to: label) {
+        case .failure: tried = true
+        case .success:
+            names.rename(row, to: label)
+            dismiss()
+        case nil: dismiss()
+        }
+    }
+}
+
+/// Forget's question and Rename's sheet, once on the page, not per row.
 struct NamesListDialogs: ViewModifier {
     @Bindable var names: NamesListModel
 
     func body(content: Content) -> some View {
         content
-            .alert("Rename", isPresented: present($names.renaming)) {
-                TextField("New alias", text: $names.newAlias)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("project-name-new-alias")
-                Button("Cancel", role: .cancel) {}
-                Button("Save") { names.rename() }
-            }
+            .sheet(item: $names.renaming) { RenameNameSheet(names: names, row: $0) }
             .confirmationDialog(
                 names.forgetting.map(Self.forgetQuestion) ?? "",
                 isPresented: present($names.forgetting), titleVisibility: .visible

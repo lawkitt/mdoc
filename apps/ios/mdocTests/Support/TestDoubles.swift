@@ -100,6 +100,9 @@ final class SlowJobs: mdoc.DocumentSession, @unchecked Sendable {
     func rename(_ candidate: CandidateID, scope: Scope, to label: String) throws -> DocumentSnapshot {
         try base.rename(candidate, scope: scope, to: label)
     }
+    func renamed(_ candidate: CandidateID, scope: Scope, to label: String) -> Result<String, NameRefusal>? {
+        base.renamed(candidate, scope: scope, to: label)
+    }
     func categoryChoices(for candidate: mdoc.Candidate, scope: Scope) throws -> [CategoryChoice] {
         try base.categoryChoices(for: candidate, scope: scope)
     }

@@ -856,6 +856,18 @@ impl DocumentSession {
         self.0.category_choices(mention, scope)
     }
 
+    /// The alias that `ReviewAction::Rename` would give, or why it would
+    /// refuse. Nothing changes. A document that has no record yet can't say:
+    /// its names get their numbers with it.
+    pub fn renamed(
+        &self,
+        mention: u64,
+        scope: Scope,
+        label: String,
+    ) -> Result<String, ReviewError> {
+        self.0.renamed(mention, scope, label)
+    }
+
     /// Copy for AI: the document's text as it leaves now, recorded first, or
     /// why it may not (`ReviewError::NotReady`).
     pub fn hand_off(&self) -> Result<HandOff, ReviewError> {
