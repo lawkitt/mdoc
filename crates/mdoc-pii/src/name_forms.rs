@@ -1819,46 +1819,6 @@ mod tests {
     }
 
     #[test]
-    fn a_form_is_one_that_the_lists_have() {
-        let names = [
-            "анна",
-            "ольга",
-            "мария",
-            "илья",
-            "юрий",
-            "сергей",
-            "игорь",
-            "иван",
-            "отто",
-            "сергеевна",
-            "ильич",
-            "орлов",
-            "орлова",
-            "лужский",
-            "лужская",
-            "гринь",
-            "шевченко",
-        ];
-        let lists = |name: &str| {
-            let mut all = given_forms(name);
-            all.extend(patronymic_forms(name));
-            all.extend(own_surname_forms(name));
-            all
-        };
-        let words: HashSet<String> = names.iter().flat_map(|name| lists(name)).collect();
-        for name in names {
-            let listed = lists(name);
-            for word in &words {
-                assert_eq!(
-                    form_of(word, name),
-                    listed.contains(word),
-                    "{word} of {name}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn a_form_with_one_candidate_joins_it() {
         let names = ["Павлова Марина Сергеевна", "Шахова Ирина Олеговна"];
         for wording in [

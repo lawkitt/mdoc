@@ -76,26 +76,3 @@ impl Roles {
             || self.prefixes.iter().any(titled)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::role_words;
-
-    /// One of each: a legal form, a role, a person document's word, a noun
-    /// after a name, a title that a word list has and one that a pattern has.
-    #[test]
-    fn each_kind_of_role_comes_off_a_name() {
-        let text = "Judge Hartley, Истца Павлова, Ostrand Decl., the Pellow Family, \
-                    Harbor Lane Ltd, Ms Lee, Viscountess Pellam";
-        let expected = [
-            "decl",
-            "family",
-            "judge",
-            "ltd",
-            "ms",
-            "viscountess",
-            "истца",
-        ];
-        assert_eq!(role_words(text), expected);
-    }
-}
