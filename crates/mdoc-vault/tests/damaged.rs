@@ -29,6 +29,27 @@ fn is_undecided(vault: &Vault, id: &str) -> bool {
     matches!(out, Err(VaultError::Refused(Refused::Undecided)))
 }
 
+#[test]
+fn numbers_that_only_damaged_files_hold_are_not_given_again() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (lease, sale) = (new_project(&vault, "Lease"), new_project(&vault, "Sale"));
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    let dora = number_of(&vault, &Owner::Project(lease.clone()), "Dora Hill");
+    for file in [
+        "device.enc".to_owned(),
+        format!("names/{lease}.enc"),
+        doc_file(&letter),
+    ] {
+        spoil(&folder.root, &file, SPOILED);
+    }
+    let vault = folder.open();
+    let other = add(&vault, Some(&sale), "Other", "Carl Reed called.");
+    replace(&vault, &other, &["Carl Reed"]);
+    assert_ne!(number_of(&vault, &Owner::Project(sale), "Carl Reed"), dora);
+}
+
 /// A delete takes the whole folder, so a folder that is still there is no
 /// deleted Document's.
 #[test]

@@ -13,6 +13,7 @@ use crate::{
 use mdoc_pii::rules;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     io,
     path::{Path, PathBuf},
 };
@@ -97,14 +98,19 @@ impl Access {
     }
 
     /// A new device's numbers: a block above every number that a record
-    /// shows. One that never opens shows none.
+    /// shows. One that is lost shows none, so the block after that is skipped
+    /// for it.
     fn unused_block(&self) -> Result<rules::Numbers, VaultError> {
         let mut last = None;
+        let mut lost = false;
         let mut note = |number: rules::Number| last = last.max(Some(number));
-        for id in ids_in(&self.root.join("names"))? {
+        let mut owners = BTreeSet::from_iter(ids_in(&self.root.join("projects"))?);
+        owners.extend(ids_in(&self.root.join("names"))?);
+        for id in owners {
             match self.names_file(&id) {
-                Err(VaultError::Damaged { .. }) => {}
-                file => (file?.unwrap_or_default().names.iter()).for_each(|(n, _)| note(n)),
+                Ok(Some(file)) => file.names.iter().for_each(|(number, _)| note(number)),
+                Ok(None) | Err(VaultError::Damaged { .. }) => lost = true,
+                Err(error) => return Err(error),
             }
         }
         for (kind, folder) in [
@@ -113,7 +119,10 @@ impl Access {
         ] {
             for id in ids_in(&self.root.join(folder))? {
                 let copies = match self.copies_file(kind, &id) {
-                    Err(VaultError::Damaged { .. }) => Vec::new(),
+                    Err(VaultError::Damaged { .. }) => {
+                        lost = true;
+                        Vec::new()
+                    }
                     copies => copies?.unwrap_or_default(),
                 };
                 for sent in copies.iter().flat_map(|copy| &copy.aliases) {
@@ -124,20 +133,23 @@ impl Access {
             }
         }
         for id in ids_in(&self.root.join("docs"))? {
-            if let Some(document) = self.opened::<Document>(&id)? {
-                let state = document.open().state;
-                state.places.iter().for_each(|place| note(place.number));
-                state.once.iter().for_each(|once| note(once.number));
-            }
+            let Some(document) = self.opened::<Document>(&id)? else {
+                lost = true;
+                continue;
+            };
+            let state = document.open().state;
+            state.places.iter().for_each(|place| note(place.number));
+            state.once.iter().for_each(|once| note(once.number));
         }
         for id in ids_in(&self.root.join("replies"))? {
-            if let Some(reply) = self.opened::<Reply>(&id)? {
-                (reply.names.iter().chain(&reply.title_names))
-                    .for_each(|(_, number)| note(*number));
-            }
+            let Some(reply) = self.opened::<Reply>(&id)? else {
+                lost = true;
+                continue;
+            };
+            (reply.names.iter().chain(&reply.title_names)).for_each(|(_, number)| note(*number));
         }
         Ok(rules::Numbers {
-            block: last.map_or(0, |last| last / rules::BLOCK + 1),
+            block: last.map_or(0, |last| last / rules::BLOCK + 1) + u64::from(lost),
             given: 0,
         })
     }
