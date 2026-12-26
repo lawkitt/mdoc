@@ -196,7 +196,7 @@ impl Workspace {
                     self.run_delete_documents(documents, damaged, window, cx);
                     Ran::Ended
                 }
-                op => self.run_op(document, op, window, cx),
+                Op::Move(to) => self.run_move(document, to, window, cx),
             },
             Write::Notes => {
                 if let Target::Notes(document) = &target {

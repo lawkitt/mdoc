@@ -1,0 +1,4 @@
+# Two names made one, a copy of that, and Undo and Replace all: Undo leaves the
+# Combine alone (#2170, decision 14), and the name replaced again has a new
+# number. The alias that stood for both goes on reading them as one.
+(6110000273, &[op(Mark, 1, 0, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Close, 2, 0, true), op(Apply, 2, 0, true), op(Merge, 2, 0, true), op(CopyText, 2, 0, true), op(Undo, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(FillBox, 2, 0, true), ])

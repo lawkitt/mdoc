@@ -26,6 +26,13 @@ impl Workspace {
         };
         // What the question asks about: only these may go with it.
         let members = self.project_members(&project_id);
+        // An answer still in a member's box is the Project's reply once it is
+        // saved: the question counts it too.
+        for member in &members {
+            if let Some(tab) = self.find_document(&DocumentId::Vault(member.clone()), None, cx) {
+                let _ = self.save_box(tab, cx);
+            }
+        }
         #[cfg(test)]
         {
             self.test_only.asked_to_delete.push_back(members.clone());

@@ -1,0 +1,4 @@
+# Two names made one in Unfiled, a copy of that, and back to the Project,
+# which has them apart: the alias that stood for both reads nobody (#2170,
+# decision 18).
+(6104000077, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Mark, 1, 0, true), op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Move, 1, 0, true), op(Merge, 1, 0, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 1, true), op(PasteReply, 1, 0, true), ])
