@@ -7,8 +7,7 @@ use crate::{
     Category,
     full_names::{TITLES, cyrillic},
     name_forms::{
-        common_word, given_forms, nicknames, own_surname_forms, patronymic_forms,
-        sentence_start_near, woman_by_patronymic,
+        common_word, form_of, given_forms, nicknames, sentence_start_near, woman_by_patronymic,
     },
     reading::{self, Part, Reading},
     values::amount,
@@ -259,6 +258,7 @@ fn bases(word: &str) -> Vec<String> {
     if !cyrillic(word) {
         return found;
     }
+    let mut base = String::new();
     for ending in ENDINGS.iter().chain(&["ую"]) {
         let Some(stem) = (word.strip_suffix(ending)).filter(|s| s.chars().count() >= 2) else {
             continue;
@@ -271,14 +271,10 @@ fn bases(word: &str) -> Vec<String> {
         };
         found.extend(whole.map(str::to_owned));
         for nominative in NOMINATIVE {
-            let base = format!("{stem}{nominative}");
-            let has = |forms: Vec<String>| forms.iter().any(|form| form == word);
-            if !found.contains(&base)
-                && (has(given_forms(&base))
-                    || has(own_surname_forms(&base))
-                    || has(patronymic_forms(&base)))
-            {
-                found.push(base);
+            base.clear();
+            base.extend([stem, nominative]);
+            if !found.contains(&base) && form_of(word, &base) {
+                found.push(base.clone());
             }
         }
     }
