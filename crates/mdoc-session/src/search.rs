@@ -553,11 +553,16 @@ impl<D: Driver> Run<'_, D> {
         .collect()
     }
 
-    fn stored(&mut self, document: usize) -> Result<Slots, String> {
+    /// It as it would open now.
+    fn opened(&mut self, document: usize) -> Result<OpenDocument, String> {
         let id = self.id(document);
         let (record, known) =
             (self.app.vault().open_document(id.as_str())).map_err(|e| e.to_string())?;
-        read(OpenDocument::opened(&record, known).text())
+        Ok(OpenDocument::opened(&record, known))
+    }
+
+    fn stored(&mut self, document: usize) -> Result<Slots, String> {
+        read(self.opened(document)?.text())
     }
 
     /// What its window shows, or what is stored of a closed one.
@@ -963,6 +968,14 @@ impl<D: Driver> Run<'_, D> {
             let stored = self.stored(document)?;
             for (what, slots) in [("the window", &shown), ("the record", &stored)] {
                 self.check_slots(what, document, slots)?;
+            }
+            // An alias may know its words again and show nothing of it.
+            let id = self.id(document);
+            let window = self.app.view(&id).map(|view| self.app.real_text(&view));
+            let window = window.map(|text| read(&text)).transpose()?;
+            let stored = read(&self.opened(document)?.real_text())?;
+            for (what, slots) in [("the window", window), ("the record", Some(stored))] {
+                let Some(slots) = slots else { continue };
                 for at in &self.world.documents[document].forgotten {
                     if name_in(&slots[*at])?.is_some() {
                         return Err(format!(
@@ -972,7 +985,6 @@ impl<D: Driver> Run<'_, D> {
                     }
                 }
             }
-            let id = self.id(document);
             if let Some(view) = self.app.view(&id) {
                 let (reply, restored) = self.app.boxed(&view);
                 if !reply.is_empty() {
