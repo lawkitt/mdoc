@@ -22,8 +22,8 @@
 //! - what a document shows is what it opens with after its last write.
 //!
 //! What the steps do to one document's names, against a model of the rules,
-//! is `tests/walk.rs`. An app plays this through [`Driver`]; the desktop's tab
-//! shell is the only one until #2048, and its test file says what runs when.
+//! is `tests/walk.rs`. The desktop's tab shell plays this through [`Driver`],
+//! and its test file says what runs when.
 //!
 //! - **A failure** prints its seed and its shortest failing sequence, one
 //!   line ready to save as a file of its own in `search/sequences/`.

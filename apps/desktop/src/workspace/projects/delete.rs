@@ -175,7 +175,8 @@ impl Workspace {
             return self.ask_delete_again(project_id, window, cx);
         }
         // Moved to Unfiled, what each open member shows now is written first,
-        // edits made while the delete waited included. One that can't be
+        // edits made while the delete waited included, and the answer in its
+        // box, matched with what left from the Project. One that can't be
         // written stops the delete before anything moves.
         if documents == ProjectDocuments::MoveToUnfiled {
             for member in &members {
@@ -183,7 +184,8 @@ impl Workspace {
                 else {
                     continue;
                 };
-                if let Err(error) = self.write_tab_now(tab, cx) {
+                let written = (self.save_box(tab, cx)).and_then(|_| self.write_tab_now(tab, cx));
+                if let Err(error) = written {
                     // Its edit is in no file: eviction keeps it.
                     self.tabs.unsaved.insert(tab);
                     let name = (self.tabs.get(tab).and_then(|tab| tab.view().cloned()))

@@ -1,6 +1,6 @@
-//! What the search asks of an app it plays its steps in: the desktop's tab
-//! shell, or the core with no window. A driver does what a user does and
-//! says what the app shows; what is right is the search's own.
+//! What the search asks of an app it plays its steps in, the desktop's tab
+//! shell. A driver does what a user does and says what the app shows; what is
+//! right is the search's own.
 use mdoc_pii::{Category, Detection, rules::Number};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::Vault;
