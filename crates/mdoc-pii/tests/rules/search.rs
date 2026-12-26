@@ -1,7 +1,7 @@
 //! Random steps in up to three letters, and what must hold after each one. A
 //! broken sequence is printed as steps to play again. The judges read the
 //! stored records with word rules of their own, never the ones they judge.
-use super::world::{Is, Letter, Mention, Owner, Stop, World, real, span};
+use super::world::{Is, Letter, Mention, Owner, Stop, World, on_one_line, real, span};
 use mdoc_pii::Category;
 use mdoc_pii::rules::{
     Document, Find, Left, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
@@ -11,7 +11,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 25] = [
+const NAMES: [&[&str]; 26] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "Maria"],
@@ -57,8 +57,9 @@ const NAMES: [&[&str]; 25] = [
     ],
     &["Орлов С. В.", "ОРЛОВ С В", "Орлов С В", "Орлов"],
     &["А. И. Петров", "А И Петров", "А И ПЕТРОВ"],
+    &["ООО «Северный мост»", "«Северный мост»"],
 ];
-const FRAMES: [&str; 15] = [
+const FRAMES: [&str; 16] = [
     "{} met {}. {} paid.",
     "Then {} came. {} wrote to {}.",
     "Her son, {}, saw {}.\\n\\n{} left.",
@@ -74,6 +75,7 @@ const FRAMES: [&str; 15] = [
     "{} sat. On Monday **{} agreed** to pay. Give {} **Monday morning** off.",
     "**Tenant {}** {} pays the ~~old {}~~ {} rent, ==old {}== {} too.",
     "[see {}](https://x.invalid) {} sat. The `old {}` {} left <b>old {}</b> {}.",
+    "> Signed by {} today.\\n> {} met {}.",
 ];
 const VERBS: [&str; 43] = [
     "all",
@@ -138,6 +140,16 @@ impl Dice {
     }
 }
 
+/// Where a line may end in `form`: at a blank, or right after a hyphen.
+fn line_ends(form: &str) -> Vec<Range<usize>> {
+    let ends = form.char_indices().filter_map(|(at, c)| match c {
+        ' ' => Some(at..at + 1),
+        '-' if !form[at + 1..].starts_with(char::is_numeric) => Some(at + 1..at + 1),
+        _ => None,
+    });
+    ends.collect()
+}
+
 pub fn letter(dice: &mut Dice) -> String {
     let mut text = (*dice.of(&FRAMES)).to_owned();
     // A few people in all, so that they meet.
@@ -147,10 +159,10 @@ pub fn letter(dice: &mut Dice) -> String {
         let who = *dice.of(&few);
         let mut form = (*dice.of(NAMES[who])).to_owned();
         // In a letter with hard line ends; a table has none in a row.
-        let blanks: Vec<_> = form.match_indices(' ').map(|(at, _)| at).collect();
-        if !blanks.is_empty() && !text.contains('|') && dice.below(5) == 0 {
-            let at = *dice.of(&blanks);
-            form.replace_range(at..at + 1, "\\n");
+        let ends = line_ends(&form);
+        if !ends.is_empty() && !text.contains('|') && dice.below(5) == 0 {
+            let quoted = text.starts_with('>');
+            form.replace_range(dice.of(&ends).clone(), if quoted { "\\n> " } else { "\\n" });
         }
         text = text.replacen("{}", &form, 1);
     }
@@ -341,10 +353,12 @@ fn crossing(text: &str, places: &[Place]) -> Vec<String> {
         let marks = ['*', '~', '`', '=', '|', ']', '[', '<', '\n'];
         !between.contains("<!--") && between.contains(marks)
     };
-    let on_place = |at: &Range<usize>| {
-        let mut places = places.iter().map(|place| &place.range);
-        places.find(|place| place.start < at.end && at.start < place.end)
+    let touching = |at: &Range<usize>| {
+        let places = places.iter().map(|place| place.range.clone());
+        let at = at.clone();
+        places.filter(move |place| place.start < at.end && at.start < place.end)
     };
+    let on_place = |at: &Range<usize>| touching(at).next();
     // The frames' own words, and titles.
     let own = [
         "Partner", "Monday", "What", "Who", "Tenant", "On", "We", "The", "Give", "Miss", "Mr", "Ms",
@@ -353,6 +367,8 @@ fn crossing(text: &str, places: &[Place]) -> Vec<String> {
     let name = |at: &Range<usize>| capital(at) && !frame(at);
     let pairs = words.windows(2).filter(|two| two.iter().all(name));
     let pairs = pairs.filter(|two| on_place(&(two[0].end..two[1].start)).is_none());
+    // A step has one sign for an alias.
+    let pairs = pairs.filter(|two| two.iter().all(|at| touching(at).count() < 2));
     pairs
         .filter(
             |two| match (on_place(&two[0]).is_some(), on_place(&two[1]).is_some()) {
@@ -380,8 +396,11 @@ fn wrapped(text: &str) -> Vec<String> {
     let forms = NAMES.iter().flat_map(|forms| forms.iter());
     let forms = forms.filter(|form| !form.starts_with('M') || form.starts_with("Ma"));
     let over = forms.flat_map(|form| {
-        let blanks = form.match_indices(' ');
-        blanks.map(|(at, _)| format!("{}\n{}", &form[..at], &form[at + 1..]))
+        let ends = line_ends(form).into_iter();
+        ends.flat_map(|at| {
+            let (line, next) = (&form[..at.start], &form[at.end..]);
+            [format!("{line}\n{next}"), format!("{line}\n> {next}")]
+        })
     });
     // No finder ends in the middle of a word.
     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c) || c == '_';
@@ -459,7 +478,9 @@ fn stems(words: &str) -> Vec<String> {
     let latin = |c: char| c < '\u{250}';
     // Letters of two scripts are two words.
     let mut bare = String::new();
-    for c in words
+    for c in on_one_line(words)
+        .replace("<b>", "")
+        .replace("</b>", "")
         .replace("'s", "")
         // The frames' own word, which the matcher takes for a part of the name.
         .replace("_\u{200e}and", "")
@@ -479,8 +500,8 @@ fn stems(words: &str) -> Vec<String> {
     let bare: String = bare.nfc().collect();
     let all = bare
         .split_whitespace()
-        .map(str::to_lowercase)
-        .filter(|w| !TITLES.contains(&w.as_str()));
+        .map(|w| w.trim_end_matches('\'').to_lowercase())
+        .filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()));
     all.map(|w| {
         let russian = w.chars().any(|c| ('а'..='я').contains(&c));
         let long = w.chars().count();
@@ -497,7 +518,7 @@ fn stems(words: &str) -> Vec<String> {
 fn may_be(a: &str, b: &str) -> bool {
     // An address in a longer name is words of it.
     let split = |w: &str| match a.contains(' ') || b.contains(' ') {
-        true => stems(&w.replace(['@', '+', '/'], " ")),
+        true => stems(&w.replace("</b>", "").replace(['@', '+', '/'], " ")),
         false => stems(w),
     };
     let (a, b) = (split(a), split(b));
@@ -534,7 +555,9 @@ fn fuller(full: &str, words: &str) -> bool {
 
 /// Whether a new document that says only `words` is held back.
 fn knows(world: &mut World, owner: &Owner, words: &str) -> bool {
-    let mut d = Document::new("new", words);
+    // What a quoted mail wraps stands in one.
+    let quote = if words.contains("\n> ") { "> " } else { "" };
+    let mut d = Document::new("new", format!("{quote}{words}"));
     d.state.needs_scan = false;
     world.within(owner, |project, _| project.ready(&d).is_err())
 }
@@ -761,7 +784,8 @@ impl Known {
                         && w.starts_with(char::is_uppercase)
                         && w.chars().count() > 2
                 };
-                let each = words
+                let line = on_one_line(words);
+                let each = line
                     .split(' ')
                     .filter(|_| person && !words.contains("<!--"))
                     .filter(long);
@@ -893,7 +917,12 @@ impl Judge {
             .replace('\n', " ")
             .contains(" ** ");
         let mut asked = world.proposals(letter).into_iter();
-        if let Some(p) = asked.find(|p| p.words.contains("Partner") && !self.partner) {
+        // "PartnerAnn" is what somebody typed there.
+        let partner = |p: &Proposal| {
+            let mut words = p.words.split(|c: char| !c.is_alphanumeric());
+            words.any(|word| word == "Partner")
+        };
+        if let Some(p) = asked.find(|p| partner(p) && !self.partner) {
             return Err(format!("{:?} runs past the end of a format", p.words));
         }
         let mut asked = world.proposals(letter).into_iter();
@@ -1041,7 +1070,15 @@ impl Judge {
         if !asked.is_empty() || kept {
             return Err(format!("{letter} left with something to decide: {text}"));
         }
-        for (words, number) in all.iter().filter(|(w, _)| !stems(w).is_empty()) {
+        // "В С В" may be three words.
+        let only_letters = |w: &str| {
+            w.split_whitespace()
+                .all(|w| ["А", "В", "И", "С"].contains(&w))
+        };
+        let all = all
+            .iter()
+            .filter(|(w, _)| !stems(w).is_empty() && !only_letters(w));
+        for (words, number) in all {
             if said(words, *number) {
                 return Err(format!("{letter} left with a label of {words:?}: {text}"));
             }

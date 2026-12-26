@@ -142,6 +142,25 @@ pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// A name as it reads, wherever a line ends in it, in a quoted mail too.
+pub fn on_one_line(words: &str) -> String {
+    let words = words.replace("\n> ", "\n").replace("-\n", "-");
+    words.replace('\n', " ")
+}
+
+/// The words that `one` must be asked about with: all of a firm or a street
+/// that nothing parts, and else those with a capital.
+fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
+    let words = &text[one.range.clone()];
+    let marks = ['*', '_', '~', '`', '=', '|', '[', ']', '<', '-'];
+    if one.category == Category::Person || words.contains(marks) || words.contains("\n\n") {
+        return capitals(text, &one.range);
+    }
+    let inside = |at: &Range<usize>| one.range.start <= at.start && at.end <= one.range.end;
+    let all = tokens(text).into_iter().filter(inside);
+    all.filter(|at| says_more(&text[at.clone()])).collect()
+}
+
 /// The words of `text` as its reader sees them, whole ones with their hyphens.
 pub fn tokens(text: &str) -> Vec<Range<usize>> {
     let part = |c: char| {
@@ -170,7 +189,7 @@ pub fn tokens(text: &str) -> Vec<Range<usize>> {
 pub fn category(words: &str) -> Category {
     let has = |any: &[&str]| any.iter().any(|w| words.contains(w));
     match words {
-        _ if has(&["@"]) => Category::Email,
+        _ if has(&["@"]) && !words.contains(char::is_whitespace) => Category::Email,
         _ if words.chars().all(|c| c.is_ascii_digit()) => Category::CaseNumber,
         _ if has(&["Harbour", "Leeds"]) => Category::Address,
         _ if has(&["Elm", "Corp", "Ltd", "Finch", "Кедр"]) => Category::Organization,
@@ -737,7 +756,8 @@ impl World {
         for one in found {
             let words = &text[one.range.clone()];
             // "Ann Lee\nBob Hart" may be two.
-            let people = one.category == Category::Person && words.split_whitespace().count() > 3;
+            let count = words.split_whitespace().filter(|word| *word != ">").count();
+            let people = one.category == Category::Person && count > 3;
             let marks = ['*', '_', '~', '`', '=', '|', '[', '<', '-'];
             // "Lee A. M." of "Ann\nLee A. M. Lee" is a name too.
             let (before, after) = (&text[..one.range.start], &text[one.range.end..]);
@@ -746,9 +766,13 @@ impl World {
                 after.split_whitespace().next(),
             ];
             let initial = beside.into_iter().flatten().any(|word| !says_more(word));
+            // The same words may stand whole elsewhere: "ПетровуBob".
+            let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+            let cut = before.ends_with(part) || after.starts_with(part);
             let line = text[..one.range.start].rsplit('\n').next();
             if !named(one.category)
                 || initial
+                || cut
                 || people
                 || !words.contains('\n')
                 || words.contains("\n\n")
@@ -757,9 +781,13 @@ impl World {
             {
                 continue;
             }
-            let flat = words.replace('\n', " ");
+            let flat = on_one_line(words);
+            let short = Detection {
+                range: one.range.start..one.range.start + flat.len(),
+                ..one.clone()
+            };
             let flat = [&text[..one.range.start], &flat, &text[one.range.end..]].concat();
-            let [over, on] = [text, &flat].map(|text| {
+            let [over, on] = [(text, &one), (&flat, &short)].map(|(text, one)| {
                 let mut d = Document::new("new", text);
                 self.within(&owner, |project, _| {
                     let finds = project.finds(&d, vec![one.clone()]);
@@ -848,24 +876,22 @@ impl World {
                     let state = &self.letters[letter].d.state;
                     // "§" is the alias that stands there, whatever its number.
                     let mut there = state.places.iter().map(|place| &place.range);
-                    let words = match words.split_once('§') {
+                    let range = match words.split_once('§') {
                         Some((before, after)) => there.find_map(|at| {
-                            let start = state.text[..at.start].strip_suffix(before)?.len();
-                            let rest = &state.text[at.end..];
-                            // No finder ends in the middle of a word.
-                            let next = rest.strip_prefix(after)?;
-                            (!next.starts_with(char::is_alphanumeric))
-                                .then(|| state.text[start..at.end + after.len()].to_owned())
+                            let ahead = state.text[..at.start].strip_suffix(before)?;
+                            let next = state.text[at.end..].strip_prefix(after)?;
+                            // No finder begins or ends in the middle of a word.
+                            let part = char::is_alphanumeric;
+                            (!ahead.ends_with(part) && !next.starts_with(part))
+                                .then(|| ahead.len()..at.end + after.len())
                         }),
-                        None => Some(words),
+                        None => (state.text.find(&words)).map(|at| at..at + words.len()),
                     };
-                    let Some((start, words)) =
-                        words.and_then(|words| Some((state.text.find(&words)?, words)))
-                    else {
+                    let Some(range) = range else {
                         return missing(rest);
                     };
                     detected.push(Detection {
-                        range: start..start + words.len(),
+                        range,
                         category,
                         score: 1.,
                         recognizer: Recognizer::Model,
@@ -875,7 +901,8 @@ impl World {
                 let state = self.letters[letter].d.state.clone();
                 let read: Vec<_> = (detected.iter())
                     .filter(|one| named(one.category))
-                    .flat_map(|one| capitals(&state.text, &one.range))
+                    .flat_map(|one| must_ask(&state.text, one))
+                    .filter(|at| !no_name(&state.text[at.clone()], &state.roles))
                     .map(|at| state.real(at.start.into())..state.real(at.end.into()))
                     .collect();
                 self.on(letter, |project, d| {

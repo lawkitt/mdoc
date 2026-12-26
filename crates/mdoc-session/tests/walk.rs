@@ -239,6 +239,12 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             }
             app.scan(letter, true);
             adopt(world, app, letter)?;
+            // A word in lower case may stay text beside a name.
+            let at = real.find(&words).unwrap_or_default();
+            let capitals = world::capitals(&real, &(at..at + words.len()));
+            if capitals.is_empty() && world::named(world::category(&words)) {
+                return Ok(Both::Did(Ok(()), Ok(())));
+            }
             let held = world.letters.get_mut(letter).expect("a letter");
             // Somebody forgotten's alias is no name, wherever it is copied to.
             let state = &held.d.state;

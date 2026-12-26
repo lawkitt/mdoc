@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-214 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+254 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1091,3 +1091,17 @@ A: org Ann Maria Lee#0 / A: type Ann Lee called. / A: forget 2 / A: all / A: sta
 ## a link's address is no word of a name that an answer says
 A: doc Maya Lee met [Ann](https://x.invalid) Hart. / A: scan Maya Lee|[Ann](https://x.invalid) Hart / A: all
 A: same [Ann](https://x.invalid) Hart|Maya Lee / A: = PERSON_1 met PERSON_1. / A: reads PERSON_1 agrees. => Maya Lee agrees.
+## the mark of a quoted mail is no word of the name that it wraps
+A: doc > Подписал Иван Иванович\n> Петров в среду. / A: detect Иван Иванович\n> Петров / A: asks Иван Иванович\n> Петров / A: all / A: = > Подписал PERSON_1 в среду.
+B: doc > Signed by Ann Lee\n> Bob Hart on Monday. / B: detect Ann Lee\n> Bob Hart / B: asks Ann Lee|Bob Hart
+## a name wrapped after its hyphen is the same name
+A: doc Mary Smith-\nJones signed. Mary Smith-Jones left. / A: detect Mary Smith-\nJones|Mary Smith-Jones / A: all / A: = PERSON_1 signed. PERSON_1 left.
+A: reads PERSON_1 agrees. => Mary Smith-Jones agrees.
+B: doc Петров-Водкин подписал. / B: scan Петров-Водкин / B: all / C: doc > Здесь Петров-\n> Водкин был. / C: refused / C: all / C: = > Здесь PERSON_2 был.
+## a role that a find has on a line of its own is asked about nowhere
+A: doc - Pellam\n- Ltd paid. / B: doc The Ltd is new. / A: roles ltd / A: detect Pellam\n- Ltd=org / A: asks Pellam / A: all / B: asks
+## a name that a tag cuts can be left as it is, and hides no name in the tag
+A: doc The Os<span class="x">trand paid</span> it. / A: detect Os<span class="x">trand / A: refused / A: not Os<span class="x">trand / A: = The Os<span class="x">trand paid</span> it.
+B: doc We met Ann <span title="Rob Hart">Lee</span>. / B: leave Ann <span title="Rob Hart">Lee / B: asks / B: scan Rob Hart / B: asks Rob Hart
+## a name whose format ends right at an alias is asked about
+A: doc *Ann Lee*Bob sat. / A: mark Bob / A: all / A: detect Lee*§ / A: asks Lee

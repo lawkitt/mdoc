@@ -974,16 +974,24 @@ impl<'s> Text<'s> {
         })
     }
 
-    /// Whether each word in `range` is under one of `over`, titles and the
-    /// names of tags aside.
+    /// Whether each word in `range` is under one of `over`, titles, the names
+    /// of tags and what stands beside the words aside.
     pub fn covered(&self, range: &Range<usize>, over: &[Over]) -> bool {
         let aside = |w: &&Placed| TITLES.contains(&w.word.lower.as_str()) || self.is_syntax(&w.at);
-        if self.touched(range).all(|w| aside(&w)) {
+        let mut words: Vec<_> = self.touched(range).filter(|w| !aside(w)).collect();
+        if words.is_empty() {
             return self.is_under(range, over);
         }
-        self.touched(range)
-            .filter(|w| !aside(w))
-            .all(|w| self.is_under(&w.at, over))
+        self.only_words(&mut words, |w| &w.at);
+        words.iter().all(|w| self.is_under(&w.at, over))
+    }
+
+    /// `words` without a link's address or what a tag says, which are no part
+    /// of the name over them.
+    fn only_words<T>(&self, words: &mut Vec<T>, at: impl Fn(&T) -> &Range<usize>) {
+        if words.iter().any(|word| !self.reading.is_aside(at(word))) {
+            words.retain(|word| !self.reading.is_aside(at(word)));
+        }
     }
 
     /// Whether `word` is under one of `over`. One left as is hides nothing
@@ -1052,10 +1060,7 @@ impl<'s> Text<'s> {
         let mut words: Vec<Range<usize>> = (self.touched(found).map(|w| w.at.clone()))
             .filter(|word| !self.is_syntax(word) && !taken(word))
             .collect();
-        // A link's address is no part of the name over it.
-        if words.iter().any(|word| !self.reading.is_aside(word)) {
-            words.retain(|word| !self.reading.is_aside(word));
-        }
+        self.only_words(&mut words, |at| at);
         words.sort_by_key(|at| (at.start, std::cmp::Reverse(at.end)));
         words.dedup_by(|next, last| next.start < last.end);
         let (mut parts, mut rest) = (Vec::new(), &words[..]);
