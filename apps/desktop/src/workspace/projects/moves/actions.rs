@@ -233,8 +233,11 @@ impl Workspace {
             Op::New { .. } => (None, true),
             _ => (None, false),
         };
-        let filed = match &view {
-            Some(view) => view.update(cx, |view, cx| {
+        // An answer in its box is matched with what left from where it is now.
+        let boxed = tab.map_or(Ok(None), |tab| self.save_box(tab, cx));
+        let filed = match (boxed, &view) {
+            (Err(error), _) => Err(error),
+            (Ok(_), Some(view)) => view.update(cx, |view, cx| {
                 view.move_document(cx, |open, vault| match op {
                     Op::New {
                         name,
@@ -246,7 +249,9 @@ impl Workspace {
                     op => open.file(vault, op.place().as_deref()),
                 })
             }),
-            None => file_closed(&vault, document.as_str(), op).map_err(|error| error.to_string()),
+            (Ok(_), None) => {
+                file_closed(&vault, document.as_str(), op).map_err(|error| error.to_string())
+            }
         };
         let filed = match filed {
             Ok(filed) => filed,
