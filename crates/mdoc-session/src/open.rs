@@ -3,20 +3,24 @@
 //! in it, and its saves. Each action is one commit of the Vault. The editor
 //! that shows the text keeps its history; [`undo`] keeps the places that
 //! belong to each of its states.
+mod captured;
 mod decide;
 mod edits;
 mod ready;
 mod reply;
+mod reply_box;
 mod scan;
 mod selection;
 mod settled;
 mod undo;
 mod view;
 
+pub use captured::{About, Captured, Conversion};
 pub use decide::{Choice, Reach, Whom};
 pub use edits::Edit;
 pub use ready::NotReady;
 pub use reply::OpenReply;
+pub use reply_box::{ReplyBox, ReplyEffect, read_as_reply};
 pub use scan::{Looked, Scanned, ToScan};
 pub use selection::SelectionCheck;
 pub use view::{Hint, Is, Mention, Row, Spot, Who};

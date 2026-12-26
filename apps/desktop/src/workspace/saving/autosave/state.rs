@@ -2,9 +2,9 @@
 //! Project, the user lists, a move), what a job ran to and what it wrote,
 //! and a new document's title from its first line. No GPUI.
 
-use crate::{document::autosave::About, workspace::saving::text};
+use crate::workspace::saving::text;
 use mdoc_pii::rules::Number;
-use mdoc_session::writer::DocumentWriter;
+use mdoc_session::{open::Captured, writer::DocumentWriter};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::ProjectDocuments;
 
@@ -74,29 +74,19 @@ pub(in crate::workspace) enum Ran {
     Holds,
 }
 
-/// What a job writes of one tab's document, read at the head of the
-/// queue.
-pub(in crate::workspace) struct Captured {
-    pub(super) document: VaultId,
-    /// The tab it was read from.
-    pub(super) tab: u64,
-    /// Its text and names, where they changed.
-    pub(super) save: Option<mdoc_session::open::Save>,
-    pub(super) about: About,
-}
-
 /// A write as it runs, off the main thread.
 pub(super) enum Job {
-    Save(Box<Captured>),
+    /// What a tab shows, read at the head of the queue.
+    Save(u64, Box<Captured>),
     Project(String, crate::workspace::projects::ProjectChange),
 }
 
 /// How a write ended.
 pub(super) enum Wrote {
-    Saved(Box<Captured>, Option<Box<mdoc_vault::Acted<()>>>),
-    /// Another window changed the document since: it follows, then saves
-    /// again.
-    Changed(Box<Captured>),
+    Saved(u64, Box<Captured>, Option<Box<mdoc_vault::Acted<()>>>),
+    /// Another window changed the tab's document since: it follows, then
+    /// saves again.
+    Changed(u64),
     /// A change of a Project ran: its record as the Vault holds it now
     /// (`None`: it is gone), and why the change was not written.
     Project {

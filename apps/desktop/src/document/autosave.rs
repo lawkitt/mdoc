@@ -3,60 +3,7 @@
 use super::{AUTOSAVE_DELAY, DocumentView};
 use crate::workspace::{self, first_line_title};
 use gpui::{App, Context};
-use mdoc_vault::{Document as Record, Vault, VaultError};
-
-/// What its record says besides its text and names.
-pub(crate) struct About {
-    /// A new document's title follows its first line.
-    pub title: Option<String>,
-    conversion: Option<Conversion>,
-}
-
-/// What a conversion learned of its source.
-struct Conversion {
-    warning: Option<String>,
-    left_out: Option<String>,
-    /// It took a password to open.
-    password_protected: bool,
-}
-
-impl About {
-    /// Into document `id`, which is `stored` as `record` where that is known.
-    pub(crate) fn write(
-        &self,
-        vault: &Vault,
-        id: &str,
-        record: Option<&Record>,
-    ) -> Result<(), VaultError> {
-        let read;
-        let record = match record {
-            Some(record) => record,
-            None => {
-                read = vault.document(id)?;
-                &read
-            }
-        };
-        let mut new = record.clone();
-        self.put(&mut new);
-        if new != *record {
-            vault.update_document(id, |record| self.put(record))?;
-        }
-        Ok(())
-    }
-
-    fn put(&self, record: &mut Record) {
-        // Its text is written: it opens as text from now on.
-        record.unconverted = false;
-        if let (Some(from), Some(original)) = (&self.conversion, record.original.as_mut()) {
-            original.info.import_warning.clone_from(&from.warning);
-            original.info.left_out.clone_from(&from.left_out);
-            original.info.password_protected |= from.password_protected;
-        }
-        if let Some(title) = &self.title {
-            record.title.clone_from(title);
-        }
-    }
-}
+use mdoc_session::open::{About, Conversion};
 
 impl DocumentView {
     /// Whether the text differs from what was last written: an autosave is
