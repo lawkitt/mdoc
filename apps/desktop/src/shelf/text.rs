@@ -52,6 +52,7 @@ pub(crate) fn refused(why: Refused) -> &'static str {
         Refused::Kept => "A kept name is written out",
         Refused::NameLost => "A name can't be read",
         Refused::InText(_) => "A known name needs a change in the text",
+        Refused::Undecided => "Some names aren't replaced yet",
         _ => "Not reviewed",
     })
 }
@@ -209,8 +210,9 @@ pub(crate) fn names_from(source: impl Display) -> String {
 pub(crate) const NO_TEXT: &str = "The clipboard has no text";
 /// Replace names refused: a known word would stay written out (#1955 Q3).
 pub(crate) const NAME_LEFT: &str = "A name would stay visible · clipboard unchanged";
-/// Pseudonymize could not record what it would send.
-pub(crate) const NOT_RECORDED: &str = "Couldn't record the names · clipboard unchanged";
+/// Restore could not read the names, or Replace names not record what it would
+/// send.
+pub(crate) const NOT_RECORDED: &str = "Couldn't read or record the names · clipboard unchanged";
 /// What Replace names did: how many names it replaced.
 pub(crate) fn names_replaced(count: usize) -> String {
     match count {

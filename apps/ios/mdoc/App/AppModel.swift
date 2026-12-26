@@ -364,7 +364,7 @@ final class AppModel {
         let names = library.lostCopies()
         guard !names.isEmpty else { return }
         let list = names.map { "“\($0)”" }.formatted(.list(type: .and))
-        say(String(localized: "The record of texts shared from \(list) was lost. Answers to them restore no names."))
+        say(String(localized: "The record of texts shared from \(list) was lost. In an answer to them, choose yourself who an alias means."))
     }
 
     /// `text` as a toast once `toast` ends, after any queued before it.

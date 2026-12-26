@@ -222,6 +222,8 @@ pub(crate) struct CompanionView {
     review_watch: Option<(EntityId, Subscription)>,
     /// "Copied" shows on the reply's Copy until this ends.
     copied: Option<Task<()>>,
+    /// The reply whose names could not be read for its last Copy.
+    not_copied: Option<String>,
     /// A row's "Copied" shows until this ends.
     row_copied: Option<Task<()>>,
     /// Hide, where focus starts inside the window. The panel never takes
@@ -293,6 +295,7 @@ impl CompanionView {
             _workspace_changes: workspace_changes,
             review_watch: None,
             copied: None,
+            not_copied: None,
             row_copied: None,
             hide_focus,
             fit: None,

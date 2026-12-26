@@ -506,6 +506,10 @@ impl CompanionView {
             )
         };
         let copied = self.copied.is_some();
+        let copy = match self.not_copied.as_ref() == Some(&reply.id) {
+            true => text::NOT_COPIED,
+            false => text::COPY,
+        };
         let buttons = div()
             .min_h(px(BUTTONS))
             .flex_wrap()
@@ -516,7 +520,7 @@ impl CompanionView {
             .child(
                 ui::action_control(
                     "companion-reply-copy",
-                    crate::i18n::t(ui::copy_label(copied, text::COPY)),
+                    crate::i18n::t(ui::copy_label(copied, copy)),
                     theme,
                     true,
                 )

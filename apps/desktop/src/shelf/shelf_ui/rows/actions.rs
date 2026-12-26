@@ -24,16 +24,20 @@ pub(crate) fn clear_exports(cx: &mut App) {
     }
 }
 
-fn export(document: &ShelfDocument, text: &str, cx: &mut App) -> Option<std::path::PathBuf> {
+fn export(
+    document: &ShelfDocument,
+    text: &str,
+    cx: &mut App,
+) -> std::io::Result<std::path::PathBuf> {
     if cx.try_global::<Exports>().is_none_or(|e| e.0.is_none()) {
-        let exports = ShelfExports::create().ok()?;
+        let exports = ShelfExports::create()?;
         cx.set_global(Exports(Some(exports)));
     }
     cx.global::<Exports>()
         .0
-        .as_ref()?
+        .as_ref()
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?
         .export(document, text)
-        .ok()
 }
 
 impl ShelfRows {
@@ -157,9 +161,15 @@ impl ShelfRows {
         document.set_share_name(name);
         let document = &self.documents[index];
         let card = document.drag_card();
-        let Some(path) = export(document, &text, cx) else {
-            return;
+        let path = match export(document, &text, cx) {
+            Ok(path) => path,
+            Err(error) => {
+                self.refused = Some((index, crate::i18n::message(error.to_string())));
+                cx.notify();
+                return;
+            }
         };
+        self.refused = None;
         self.dropped_here = false;
         self.dragging = true;
         #[cfg(all(target_os = "macos", not(test)))]

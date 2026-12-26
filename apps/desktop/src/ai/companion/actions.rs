@@ -160,7 +160,9 @@ impl CompanionView {
             return;
         };
         let text = (self.workspace.read(cx).ok()).and_then(|w| w.companion_reply_text(&reply.id));
+        self.not_copied = text.is_none().then(|| reply.id.clone());
         let Some(text) = text else {
+            cx.notify();
             return;
         };
         crate::app::clipboard::write(cx, crate::review::restored_clipboard::item(text));
