@@ -9563,6 +9563,137 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "क्लिपबोर्ड",
             "클립보드",
         ],
+        "mdoc's list of the names in {names} was damaged or gone, so mdoc built it again from the documents. Combined names are separate again, and names that no document has are missing." => {
+            &[
+                "Список имён из {names} был повреждён или пропал, поэтому mdoc составил его заново по документам. Объединённые имена снова раздельны, а имён, которых нет ни в одном документе, больше нет.",
+                "La lista de nombres de {names} estaba dañada o no está, así que mdoc la ha rehecho a partir de los documentos. Los nombres combinados vuelven a estar separados y faltan los que no aparecen en ningún documento.",
+                "A lista de nomes de {names} estava danificada ou sumiu, por isso o mdoc a refez a partir dos documentos. Os nomes combinados voltaram a ficar separados, e faltam os que não aparecem em nenhum documento.",
+                "La liste des noms de {names} était endommagée ou absente ; mdoc l’a reconstituée à partir des documents. Les noms réunis sont de nouveau séparés, et ceux qui ne figurent dans aucun document manquent.",
+                "mdocs Liste der Namen in {names} war beschädigt oder fehlte; mdoc hat sie aus den Dokumenten neu erstellt. Zusammengeführte Namen sind wieder getrennt, und Namen, die in keinem Dokument stehen, fehlen.",
+                "{names} 的名称列表已损坏或丢失，因此 mdoc 根据文档重新建立了列表。合并过的名称又分开了，任何文档中都没有的名称已缺失。",
+                "{names} の名前の一覧が破損しているか失われたため、mdoc は書類から作り直しました。まとめた名前は再び別々になり、どの書類にもない名前は失われています。",
+                "{names} के नामों की सूची ख़राब थी या नहीं मिली, इसलिए mdoc ने उसे दस्तावेज़ों से फिर बनाया। मिलाए गए नाम फिर अलग हैं, और जो नाम किसी दस्तावेज़ में नहीं हैं वे अब सूची में नहीं हैं।",
+                "{names}의 이름 목록이 손상되었거나 없어 mdoc이 문서에서 다시 만들었습니다. 합쳤던 이름은 다시 나뉘었고, 어떤 문서에도 없는 이름은 빠졌습니다.",
+            ]
+        }
+        "mdoc can't open {titles}, so the name wasn't forgotten there. If the document opens again, the name comes back with it." => {
+            &[
+                "mdoc не может открыть {titles}, поэтому забыть имя там не удалось. Если документ снова откроется, забытое имя вернётся вместе с ним.",
+                "mdoc no puede abrir {titles}, así que no se ha podido olvidar el nombre ahí. Si se abre de nuevo, el nombre olvidado vuelve con él.",
+                "O mdoc não consegue abrir {titles}, por isso não foi possível esquecer o nome ali. Se abrir de novo, o nome esquecido volta junto.",
+                "mdoc ne peut pas ouvrir {titles} : le nom n’a pas pu y être oublié. S’il s’ouvre à nouveau, le nom oublié revient avec lui.",
+                "mdoc kann {titles} nicht öffnen, daher konnte der Name dort nicht vergessen werden. Lässt es sich wieder öffnen, kommt der vergessene Name mit zurück.",
+                "mdoc 无法打开{titles}，因此未能删除其中的记录。如果它能重新打开，已删除的名称会随之恢复。",
+                "mdoc は {titles} を開けないため、そこの登録は削除できませんでした。再び開けるようになると、削除した名前も一緒に戻ります。",
+                "mdoc {titles} को नहीं खोल सकता, इसलिए वहाँ नाम भुलाया नहीं जा सका। अगर वह फिर से खुलता है, तो भुलाया गया नाम उसके साथ लौट आएगा।",
+                "mdoc이 {titles}을(를) 열 수 없어 그 안의 이름은 지우지 못했습니다. 다시 열리면 지운 이름도 함께 돌아옵니다.",
+            ]
+        }
+        "Damaged document" => &[
+            "Повреждённый документ",
+            "Documento dañado",
+            "Documento danificado",
+            "Document endommagé",
+            "Beschädigtes Dokument",
+            "已损坏的文档",
+            "破損した書類",
+            "ख़राब दस्तावेज़",
+            "손상된 문서",
+        ],
+        "Can't be opened" => &[
+            "Не открывается",
+            "No se puede abrir",
+            "Não pode ser aberto",
+            "Impossible à ouvrir",
+            "Lässt sich nicht öffnen",
+            "无法打开",
+            "開けません",
+            "नहीं खुल रहा",
+            "열 수 없음",
+        ],
+        "mdoc can't open this document" => &[
+            "mdoc не может открыть этот документ",
+            "mdoc no puede abrir este documento",
+            "O mdoc não consegue abrir este documento",
+            "mdoc ne peut pas ouvrir ce document",
+            "mdoc kann dieses Dokument nicht öffnen",
+            "mdoc 无法打开此文档",
+            "mdoc はこの書類を開けません",
+            "mdoc यह दस्तावेज़ नहीं खोल सकता",
+            "mdoc이 이 문서를 열 수 없습니다",
+        ],
+        "mdoc can't open “{title}”" => &[
+            "mdoc не может открыть «{title}»",
+            "mdoc no puede abrir «{title}»",
+            "O mdoc não consegue abrir “{title}”",
+            "mdoc ne peut pas ouvrir « {title} »",
+            "mdoc kann „{title}“ nicht öffnen",
+            "mdoc 无法打开“{title}”",
+            "mdoc は「{title}」を開けません",
+            "mdoc “{title}” को नहीं खोल सकता",
+            "mdoc이 ‘{title}’을(를) 열 수 없습니다",
+        ],
+        "Its file is damaged or gone. To open the document again, put the file back from a backup." => {
+            &[
+                "Его файл повреждён или пропал. Чтобы документ снова открылся, верните файл из резервной копии.",
+                "Su archivo está dañado o no está. Para abrir de nuevo el documento, restaura el archivo desde una copia de seguridad.",
+                "O arquivo dele está danificado ou sumiu. Para abrir o documento de novo, restaure o arquivo de um backup.",
+                "Son fichier est endommagé ou absent. Pour rouvrir le document, remettez le fichier à partir d’une sauvegarde.",
+                "Seine Datei ist beschädigt oder fehlt. Legen Sie die Datei aus einem Backup zurück, um das Dokument wieder zu öffnen.",
+                "它的文件已损坏或丢失。要重新打开该文档，请从备份中放回文件。",
+                "ファイルが破損しているか、失われています。書類を再び開くには、バックアップからファイルを戻してください。",
+                "इसकी फ़ाइल ख़राब है या नहीं मिली। दस्तावेज़ फिर से खोलने के लिए बैकअप से फ़ाइल वापस रखें।",
+                "파일이 손상되었거나 없습니다. 문서를 다시 열려면 백업에서 파일을 되돌려 놓으세요.",
+            ]
+        }
+        "mdoc doesn't know which Project it belongs to. Until it opens again or is deleted, no Project's text goes to an AI." => {
+            &[
+                "mdoc не знает, к какому проекту он относится. Пока он не откроется или не будет удалён, текст ни одного проекта нельзя передать ИИ.",
+                "mdoc no sabe a qué proyecto pertenece. Hasta que se abra de nuevo o se elimine, el texto de ningún proyecto sale hacia una IA.",
+                "O mdoc não sabe a qual projeto ele pertence. Até que abra de novo ou seja excluído, o texto de nenhum projeto vai para uma IA.",
+                "mdoc ne sait pas à quel projet il appartient. Tant qu’il ne s’ouvre pas à nouveau ou n’est pas supprimé, aucun texte d’un projet ne part vers une IA.",
+                "mdoc weiß nicht, zu welchem Projekt es gehört. Bis es sich wieder öffnen lässt oder gelöscht ist, geht aus keinem Projekt Text an eine KI.",
+                "mdoc 不知道它属于哪个项目。在它重新打开或被删除之前，任何项目的文本都不会发送给 AI。",
+                "どのプロジェクトのものか、mdoc にはわかりません。再び開けるようになるか削除されるまで、どのプロジェクトのテキストも AI に送られません。",
+                "mdoc नहीं जानता कि यह किस प्रोजेक्ट का है। जब तक यह फिर से नहीं खुलता या हटाया नहीं जाता, किसी प्रोजेक्ट का टेक्स्ट AI को नहीं जाता।",
+                "mdoc은 이 문서가 어느 프로젝트의 것인지 모릅니다. 다시 열리거나 삭제될 때까지 어떤 프로젝트의 텍스트도 AI로 나가지 않습니다.",
+            ]
+        }
+        "Deleting it also deletes its original and its AI replies. This cannot be undone." => &[
+            "Вместе с ним будут удалены его оригинал и ответы ИИ. Это нельзя отменить.",
+            "Al eliminarlo se eliminan también su original y sus respuestas de IA. No se puede deshacer.",
+            "Excluí-lo também exclui o original e as respostas de IA dele. Isso não pode ser desfeito.",
+            "Le supprimer supprime aussi son original et ses réponses d’IA. Cette action est irréversible.",
+            "Beim Löschen werden auch sein Original und seine KI-Antworten gelöscht. Das kann nicht rückgängig gemacht werden.",
+            "删除它也会删除其原件和 AI 回复。此操作无法撤销。",
+            "削除すると、原本と AI の返信も削除されます。この操作は取り消せません。",
+            "इसे हटाने पर इसकी मूल फ़ाइल और AI के जवाब भी हट जाते हैं। इसे वापस नहीं किया जा सकता।",
+            "삭제하면 원본과 AI 답변도 삭제됩니다. 이 작업은 취소할 수 없습니다.",
+        ],
+        "Deleting it also deletes its original and its AI replies. The Project's AI replies are kept. This cannot be undone." => {
+            &[
+                "Вместе с ним будут удалены его оригинал и ответы ИИ. Ответы ИИ проекта останутся. Это нельзя отменить.",
+                "Al eliminarlo se eliminan también su original y sus respuestas de IA. Las respuestas de IA del proyecto se conservan. No se puede deshacer.",
+                "Excluí-lo também exclui o original e as respostas de IA dele. As respostas de IA do projeto ficam. Isso não pode ser desfeito.",
+                "Le supprimer supprime aussi son original et ses réponses d’IA. Les réponses d’IA du projet sont conservées. Cette action est irréversible.",
+                "Beim Löschen werden auch sein Original und seine KI-Antworten gelöscht. Die KI-Antworten des Projekts bleiben. Das kann nicht rückgängig gemacht werden.",
+                "删除它也会删除其原件和 AI 回复。项目的 AI 回复会保留。此操作无法撤销。",
+                "削除すると、原本と AI の返信も削除されます。プロジェクトの AI の返信は残ります。この操作は取り消せません。",
+                "इसे हटाने पर इसकी मूल फ़ाइल और AI के जवाब भी हट जाते हैं। प्रोजेक्ट के AI के जवाब बने रहते हैं। इसे वापस नहीं किया जा सकता।",
+                "삭제하면 원본과 AI 답변도 삭제됩니다. 프로젝트의 AI 답변은 남습니다. 이 작업은 취소할 수 없습니다.",
+            ]
+        }
+        "The document opens again, so nothing was deleted." => &[
+            "Документ снова открывается, поэтому ничего не удалено.",
+            "El documento se abre de nuevo, así que no se ha eliminado nada.",
+            "O documento abre de novo, por isso nada foi excluído.",
+            "Le document s’ouvre à nouveau : rien n’a été supprimé.",
+            "Das Dokument lässt sich wieder öffnen, daher wurde nichts gelöscht.",
+            "文档又能打开了，因此未删除任何内容。",
+            "書類が再び開けるようになったため、何も削除されませんでした。",
+            "दस्तावेज़ फिर से खुल रहा है, इसलिए कुछ भी नहीं हटाया गया।",
+            "문서가 다시 열려 아무것도 삭제하지 않았습니다.",
+        ],
         "mdoc's record of the texts that left {names} was damaged or gone, so mdoc started a new one. In an AI's answer to an earlier text, choose yourself who an alias means." => {
             &[
                 "Запись mdoc о том, какие тексты были переданы из {names}, повреждена или пропала, поэтому mdoc начал новую. В ответе ИИ на более ранний текст сами укажите, кого означает псевдоним.",

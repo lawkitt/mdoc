@@ -944,6 +944,39 @@ fn an_unfiled_delete_never_takes_a_document_moved_into_a_project_while_it_asked(
     );
 }
 
+/// A damaged document whose file is put back from a backup while its delete
+/// question is up is never deleted; one still damaged goes, out of its Project.
+#[gpui::test]
+fn a_damaged_delete_never_takes_a_document_that_opens_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let tab = open_applied(&tabs, cx, dir.path(), "a.md", "Ann wrote.", &[]);
+    new_project(&tabs, cx, tab);
+    let id = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
+    let vault = vault(&tabs, cx);
+    let record = vault.root().join("docs").join(id.as_str()).join("doc.enc");
+    let good = std::fs::read(&record).unwrap();
+    let ask = |cx: &mut VisualTestContext| {
+        std::fs::write(&record, b"damaged").unwrap();
+        vault.refresh().unwrap();
+        assert!(vault.document(id.as_str()).is_err());
+        tabs.update_in(cx, |tabs, window, cx| {
+            tabs.ask_delete_damaged(id.as_str(), window, cx)
+        });
+        cx.run_until_parked();
+    };
+    ask(cx);
+    std::fs::write(&record, &good).unwrap();
+    cx.simulate_prompt_answer("Delete");
+    cx.run_until_parked();
+    vault.refresh().unwrap();
+    assert_eq!(vault.document(id.as_str()).unwrap().markdown, "Ann wrote.");
+    ask(cx);
+    cx.simulate_prompt_answer("Delete");
+    cx.run_until_parked();
+    assert!(!record.exists());
+}
+
 /// An Unfiled delete that fails because a record
 /// can't be read for now keeps the document's tab and its edits: only a
 /// record known to be gone closes it.

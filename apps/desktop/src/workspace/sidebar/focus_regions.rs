@@ -233,7 +233,7 @@ impl Workspace {
                         self.checkpoint(window, cx);
                     }
                     RowKey::ShowAll => self.tree.toggle_show_all(),
-                    RowKey::Document(_) => {}
+                    RowKey::Document(_) | RowKey::Damaged(_) => {}
                 }
             }
         }

@@ -15,6 +15,8 @@ pub(in crate::workspace) const UNFILED_RECENT: usize = 7;
 pub(in crate::workspace) enum RowKey {
     Project(String),
     Document(String),
+    /// One that doesn't open.
+    Damaged(String),
     /// Unfiled's Show all, or Show fewer.
     ShowAll,
 }
@@ -32,6 +34,11 @@ pub(in crate::workspace) enum Row {
         id: String,
         project: Option<String>,
     },
+    /// One that doesn't open, before the others there.
+    Damaged {
+        id: String,
+        project: Option<String>,
+    },
     UnfiledLabel,
     /// Show all (`hidden` documents more), or Show fewer when `hidden` is 0.
     ShowAll {
@@ -44,6 +51,7 @@ impl Row {
         match self {
             Self::Project { id, .. } => Some(RowKey::Project(id.clone())),
             Self::Document { id, .. } => Some(RowKey::Document(id.clone())),
+            Self::Damaged { id, .. } => Some(RowKey::Damaged(id.clone())),
             Self::ShowAll { .. } => Some(RowKey::ShowAll),
             Self::ProjectsLabel | Self::UnfiledLabel => None,
         }
@@ -148,22 +156,36 @@ impl VaultTree {
     }
 
     /// The rows in order. `projects` come sorted (pinned, then recently
-    /// updated); `documents` in any order.
+    /// updated); `documents` in any order, and so do those that don't open,
+    /// `damaged`.
     pub(in crate::workspace) fn rows(
         &self,
         projects: &[ProjectSummary],
         documents: &[DocumentSummary],
+        damaged: &[DocumentSummary],
     ) -> Vec<Row> {
+        let damaged_in = |project: Option<&str>| -> Vec<Row> {
+            (damaged.iter())
+                .filter(|d| d.project.as_deref() == project)
+                .map(|d| Row::Damaged {
+                    id: d.id.clone(),
+                    project: d.project.clone(),
+                })
+                .collect()
+        };
         let mut rows = vec![Row::ProjectsLabel];
         for project in projects {
             let members = members(documents, &project.id);
-            let expanded = !members.is_empty() && self.expanded(&project.id);
+            let damaged = damaged_in(Some(&project.id));
+            let count = members.len() + damaged.len();
+            let expanded = count > 0 && self.expanded(&project.id);
             rows.push(Row::Project {
                 id: project.id.clone(),
                 expanded,
-                documents: members.len(),
+                documents: count,
             });
             if expanded {
+                rows.extend(damaged);
                 rows.extend(members.into_iter().map(|d| Row::Document {
                     id: d.id.clone(),
                     project: Some(project.id.clone()),
@@ -171,6 +193,7 @@ impl VaultTree {
             }
         }
         rows.push(Row::UnfiledLabel);
+        rows.extend(damaged_in(None));
         let unfiled = unfiled(documents);
         let total = unfiled.len();
         let shown = if self.show_all {
@@ -267,14 +290,13 @@ impl VaultTree {
             self.expanded.insert(id.clone());
             return Some(TreeEffect::Repaint);
         }
-        let first = rows.iter().find_map(|row| match row {
-            Row::Document {
-                id: document,
-                project: Some(project),
-            } if project == id => Some(document.clone()),
-            _ => None,
+        let first = rows.iter().find(|row| match row {
+            Row::Document { project, .. } | Row::Damaged { project, .. } => {
+                project.as_ref() == Some(id)
+            }
+            _ => false,
         })?;
-        Some(self.focus(RowKey::Document(first)))
+        Some(self.focus(first.key()?))
     }
 
     /// ← on a row: collapse an expanded Project, or move from a member to
@@ -285,9 +307,13 @@ impl VaultTree {
                 self.expanded.remove(id);
                 Some(TreeEffect::Repaint)
             }
-            RowKey::Document(id) => {
+            RowKey::Document(id) | RowKey::Damaged(id) => {
                 let project = rows.iter().find_map(|row| match row {
                     Row::Document {
+                        id: document,
+                        project,
+                    }
+                    | Row::Damaged {
                         id: document,
                         project,
                     } if document == id => project.clone(),

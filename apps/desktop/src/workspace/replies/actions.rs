@@ -95,12 +95,21 @@ impl Workspace {
         Ok(saved)
     }
 
-    /// Tells once whose record of what left was damaged or gone.
-    pub(in crate::workspace) fn tell_of_lost_copies(&mut self, cx: &mut Context<Self>) {
-        let lost = (self.vault.vault()).map_or_else(Vec::new, |vault| vault.lost_copies());
-        if !lost.is_empty() {
-            self.notices.post(text::copies_lost(&lost));
-            cx.notify();
+    /// Tells once what damaged or missing files lost.
+    pub(in crate::workspace) fn tell_of_lost_files(&mut self, cx: &mut Context<Self>) {
+        let Some(vault) = self.vault.vault() else {
+            return;
+        };
+        let lost = [
+            (vault.lost_copies(), text::copies_lost as fn(&[String]) -> _),
+            (vault.lost_names(), text::names_lost),
+            (vault.missed_by_forget(), text::missed_by_forget),
+        ];
+        for (titles, tell) in lost {
+            if !titles.is_empty() {
+                self.notices.post(tell(&titles));
+                cx.notify();
+            }
         }
     }
 

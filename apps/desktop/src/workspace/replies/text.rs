@@ -24,12 +24,35 @@ pub(crate) fn could_not_save(why: impl Display) -> String {
 /// The notice when the record of what left from Projects and Unfiled
 /// documents `names` was damaged or gone.
 pub(crate) fn copies_lost(names: &[String]) -> String {
-    let names: Vec<_> = names.iter().map(|name| format!("“{name}”")).collect();
     phrase(
         "mdoc's record of the texts that left {names} was damaged or gone, so mdoc started a new \
          one. In an AI's answer to an earlier text, choose yourself who an alias means.",
-        &[("names", &names.join(", "))],
+        &[("names", &quoted(names))],
     )
+}
+
+/// The notice when the names of Projects and Unfiled documents `names` were
+/// damaged or gone.
+pub(crate) fn names_lost(names: &[String]) -> String {
+    phrase(
+        "mdoc's list of the names in {names} was damaged or gone, so mdoc built it again from the \
+         documents. Combined names are separate again, and names that no document has are missing.",
+        &[("names", &quoted(names))],
+    )
+}
+
+/// The notice when a Forget couldn't reach documents `titles`.
+pub(crate) fn missed_by_forget(titles: &[String]) -> String {
+    phrase(
+        "mdoc can't open {titles}, so the name wasn't forgotten there. If the document opens \
+         again, the name comes back with it.",
+        &[("titles", &quoted(titles))],
+    )
+}
+
+fn quoted(titles: &[String]) -> String {
+    let titles: Vec<_> = titles.iter().map(|title| format!("“{title}”")).collect();
+    titles.join(", ")
 }
 
 // Promote to Document.
