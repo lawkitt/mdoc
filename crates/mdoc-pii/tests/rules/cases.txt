@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-214 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+261 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1091,3 +1091,35 @@ A: org Ann Maria Lee#0 / A: type Ann Lee called. / A: forget 2 / A: all / A: sta
 ## a link's address is no word of a name that an answer says
 A: doc Maya Lee met [Ann](https://x.invalid) Hart. / A: scan Maya Lee|[Ann](https://x.invalid) Hart / A: all
 A: same [Ann](https://x.invalid) Hart|Maya Lee / A: = PERSON_1 met PERSON_1. / A: reads PERSON_1 agrees. => Maya Lee agrees.
+## the mark of a quoted mail is no word of the name that it wraps
+A: doc > Подписал Иван Иванович\n> Петров в среду. / A: detect Иван Иванович\n> Петров / A: asks Иван Иванович\n> Петров / A: all / A: = > Подписал PERSON_1 в среду.
+B: doc > Signed by Ann Lee\n> Bob Hart on Monday. / B: detect Ann Lee\n> Bob Hart / B: asks Ann Lee|Bob Hart
+## a name wrapped after its hyphen is the same name
+A: doc Mary Smith-\nJones signed. Mary Smith-Jones left. / A: detect Mary Smith-\nJones|Mary Smith-Jones / A: all / A: = PERSON_1 signed. PERSON_1 left.
+A: reads PERSON_1 agrees. => Mary Smith-Jones agrees.
+B: doc Петров-Водкин подписал. / B: scan Петров-Водкин / B: all / C: doc > Здесь Петров-\n> Водкин был. / C: refused / C: all / C: = > Здесь PERSON_2 был.
+## a role that a find has on a line of its own is asked about nowhere
+A: doc - Pellam\n- Ltd paid. / B: doc The Ltd is new. / A: roles ltd / A: detect Pellam\n- Ltd=org / A: asks Pellam / A: all / B: asks
+## a name that a tag cuts can be left as it is, and hides no name in the tag
+A: doc The Os<span class="x">trand paid</span> it. / A: detect Os<span class="x">trand / A: refused / A: not Os<span class="x">trand / A: = The Os<span class="x">trand paid</span> it.
+B: doc We met Ann <span title="Rob Hart">Lee</span>. / B: leave Ann <span title="Rob Hart">Lee / B: asks / B: scan Rob Hart / B: asks Rob Hart
+## a name whose format ends right at an alias is asked about
+A: doc *Ann Lee*Bob sat. / A: mark Bob / A: all / A: detect Lee*§ / A: asks Lee
+## letters in a row are initials if one of them is no word
+A: doc Anna Maria Lee signed. A M Lee left. Lee paid. / A: detect Anna Maria Lee|A M Lee|Lee / A: all / A: = PERSON_1 signed. PERSON_1 left. PERSON_1 paid.
+B: doc Андрей Борисович Петров прибыл. А Б ПЕТРОВ УБЫЛ. / B: detect Андрей Борисович Петров|А Б ПЕТРОВ / B: all / B: = PERSON_2 прибыл. PERSON_2 УБЫЛ.
+C: doc Игорь Сергеевич Орлов прибыл. И С ОРЛОВА ВЗЫСКАТЬ. / C: detect Игорь Сергеевич Орлов|ОРЛОВА / C: all / C: = PERSON_3 прибыл. И С PERSON_4.
+## a surname found alone takes both letters before it
+A: doc John Robert Lee signed. J R Lee left. / A: detect John Robert Lee|Lee / A: all / A: = PERSON_1 signed. PERSON_1 left.
+B: doc Anna Maria Lee signed. Then A M Lee left. / B: detect Anna Maria Lee / B: all / B: = PERSON_2 signed. Then PERSON_2 left.
+## a known name ends where Latin and Cyrillic letters meet, on both sides
+A: doc John Smith sat. Tanaka sat. Иван Сидоров sat. / B: doc Документы Smithу и John Smithу. замTanaka и xСидоров. / A: detect John Smith|Tanaka|Иван Сидоров / A: all / B: refused / B: asks Smith|John Smith|Tanaka|Сидоров / B: all / B: = Документы PERSON_1у и PERSON_1у. замPERSON_2 и xPERSON_4.
+## a digit glued to one half of a known name hides neither half
+A: doc Anna Petrova left. 3Anna Petrova came. / A: detect Anna Petrova / A: all / A: = PERSON_1 left. PERSON_2 came.
+B: doc Maria Orlova left. Then Maria 3Orlova and Maria Orlova03 came. In 3D Orlova. / B: detect Maria Orlova / B: all / B: = PERSON_3 left. Then PERSON_4 and PERSON_5 came. In 3D PERSON_3.
+## a word left as it is hides no name in the tag that cuts it
+A: doc The Os<span title="Rob Hart">trand</span> paid. / B: doc Rob Hart sat. / A: leave Os<span title="Rob Hart">trand / B: scan Rob Hart / B: all / A: asks Rob Hart
+## a name in lower case that a format cuts is asked about in its parts
+A: doc **Tenant: alice** smith paid. / A: detect alice** smith / A: asks alice|smith
+## a digit glued to a short name, or to the first word of a sentence
+A: doc Jo Bennett left. 3Jo Bennett signed. Jo3 Bennett paid. / A: detect Jo Bennett / A: all / A: = PERSON_1 left. PERSON_2 signed. PERSON_3 paid.
