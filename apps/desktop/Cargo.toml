@@ -87,7 +87,7 @@ raw-window-handle = "0.6"
 # src/app/clipboard.rs reads the clipboard's sequence number (DataExchange);
 # the tray icon (src/shelf/tray/) and the companion's probe use Shell, Gdi,
 # LibraryLoader and KeyboardAndMouse.
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",
@@ -237,7 +237,7 @@ craft-offcrypto = { workspace = true }
 # tests/clipboard_marks.rs reads a clipboard of its own.
 [target.'cfg(windows)'.dev-dependencies]
 raw-window-handle = "0.6"
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",
