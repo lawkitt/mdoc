@@ -1084,6 +1084,8 @@ pub fn run_in<L: Launcher>(
     finder: fn(&str) -> Vec<Detection>,
     ops: &[Op],
 ) -> Result<Reached, String> {
+    // A step's crash stops at a write, and no power cut is played.
+    mdoc_vault::skip_disk_sync();
     let root = folder.join("vault");
     let mut world = World {
         finder,
