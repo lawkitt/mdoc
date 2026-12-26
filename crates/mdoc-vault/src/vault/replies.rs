@@ -144,8 +144,8 @@ impl Vault {
         let mut replies: Vec<ReplySummary> = {
             let state = self.state();
             let in_project = |document: &str| {
-                (state.manifest.documents.ok.get(document))
-                    .is_some_and(|entry| entry.summary.project.as_deref() == Some(project))
+                let last = state.manifest.documents.last(document);
+                last.is_some_and(|last| last.project.as_deref() == Some(project))
             };
             (state.manifest.replies.ok.values())
                 .filter(|entry| match &entry.summary.owner {

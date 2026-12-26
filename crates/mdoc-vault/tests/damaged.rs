@@ -4,7 +4,7 @@ mod common;
 
 use common::{Folder, add, new_project, number_of, replace, spoil};
 use mdoc_pii::rules::{Document as Open, Project as Rules, Refused, Way};
-use mdoc_vault::{ObjectKind, Owner, Vault, VaultError};
+use mdoc_vault::{ObjectKind, Owner, SharedFrom, Vault, VaultError};
 use std::fs;
 
 const SPOILED: Option<&[u8]> = Some(b"spoiled");
@@ -65,4 +65,24 @@ fn a_document_whose_file_is_gone_with_the_manifest_is_damaged() {
             [(ObjectKind::Document, letter.clone())]
         );
     }
+}
+
+#[test]
+fn forget_reaches_the_replies_of_a_document_that_does_not_open() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    // Saved while it was Unfiled, the reply is the Document's own.
+    let letter = add(&vault, None, "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    let sent = vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
+    let from = SharedFrom::Document(letter.clone());
+    let (reply, _) = vault.receive_reply(&from, "A".into(), None, &sent).unwrap();
+    vault.file_document(&letter, None, Some(&lease)).unwrap();
+    let owner = Owner::Project(lease.clone());
+    let dora = number_of(&vault, &owner, "Dora Hill");
+    assert_eq!(vault.reply(&reply.id).unwrap().names.len(), 1);
+    spoil(&folder.root, &doc_file(&letter), SPOILED);
+    vault.forget(&owner, dora, None).unwrap();
+    assert!(vault.reply(&reply.id).unwrap().names.is_empty());
 }

@@ -156,9 +156,14 @@ impl Vault {
     fn reads(&self, owner: &ReplyOwner) -> Result<Owner, VaultError> {
         Ok(match owner {
             ReplyOwner::Project(id) => Owner::Project(id.clone()),
-            ReplyOwner::Document(id) => match self.load_record::<Document>(id)?.project {
-                Some(project) => Owner::Project(project),
-                None => Owner::Document(id.clone()),
+            ReplyOwner::Document(id) => match self.load_record::<Document>(id) {
+                Ok(document) => super::owner_of(&document),
+                Err(error) => {
+                    let state = self.state();
+                    let last = state.manifest.documents.last(id).ok_or(error)?;
+                    let project = last.project.clone();
+                    project.map_or_else(|| Owner::Document(id.clone()), Owner::Project)
+                }
             },
         })
     }
