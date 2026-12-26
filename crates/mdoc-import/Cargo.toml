@@ -67,7 +67,7 @@ hayro-ccitt = "0.5"
 [target.'cfg(windows)'.dependencies]
 # Recognition defaults read the keyboard layouts; the ONNX Runtime's telemetry
 # is switched off in the environment (ocr/telemetry.rs).
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_System_Environment",
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
