@@ -14,7 +14,7 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 const NAMES: [&[&str]; 26] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
-    &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "Maria"],
+    &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
     &["Maya Hart", "Hart", "*Maya* Hart", "Maya", "Hart's"],
     &["Daniel Hart", "Hart", "Daniel"],
     &[

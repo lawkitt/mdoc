@@ -46,14 +46,23 @@ struct Word {
 /// Letters that are words.
 const LETTER_WORDS: [&str; 10] = ["а", "в", "и", "к", "о", "с", "у", "я", "a", "i"];
 
-/// Whether `letter`, with no full stop before `next`, is a word and no initial:
-/// where a name would begin with it, "С Орлова" and "A Hart", and a Russian one
-/// between two words too, "ОРЛОВ И ПЕТРОВ".
-fn letter_word(letter: &Word, next: Option<&Word>, first: bool) -> bool {
-    LETTER_WORDS.contains(&letter.lower.as_str())
-        && next.is_some_and(|next| {
-            next.gap == Gap::Blank && (first || next.long && letter.lower.chars().any(is_cyrillic))
-        })
+/// Whether the letter at `k` of `words`, with no full stop after it, is a word
+/// and no initial: where a name would begin with it, "С Орлова" and "A Hart",
+/// and a Russian one between two words too, "ОРЛОВ И ПЕТРОВ". In a row with a
+/// letter that is no word it is an initial: "A M Lee", but no "И С ОРЛОВА".
+fn letter_word<'w>(words: impl Fn(usize) -> Option<&'w Word>, k: usize, first: bool) -> bool {
+    let a_word = |word: &Word| LETTER_WORDS.contains(&word.lower.as_str());
+    let blank = |k: usize| words(k).filter(|word| word.gap == Gap::Blank);
+    let (Some(letter), Some(next)) = (words(k).filter(|w| a_word(w)), blank(k + 1)) else {
+        return false;
+    };
+    let initial = |word: &&Word| word.capital && !word.long;
+    let after = (k + 1..).map_while(|k| blank(k).filter(initial));
+    let before = (0..k)
+        .rev()
+        .map_while(|k| blank(k + 1).and(words(k)).filter(initial));
+    (first || next.long && letter.lower.chars().any(is_cyrillic))
+        && !(letter.capital && after.chain(before).any(|word| !a_word(word)))
 }
 
 /// Endings of men's surnames that women have with an "а".
@@ -401,7 +410,7 @@ impl Words {
             .map(|(at, gap)| Word::new(&read[at], gap))
             .collect();
         for k in 0..words.len() {
-            words[k].apart = letter_word(&words[k], words.get(k + 1), k == 0);
+            words[k].apart = letter_word(|k| words.get(k), k, k == 0);
         }
         Self {
             read,
@@ -1251,7 +1260,13 @@ impl<'s> Text<'s> {
                     // "J Penrow", but no "К Петрову".
                     (Gap::Blank, false) => match dotted(w) {
                         true => !one.word.long,
-                        false => !letter_word(&w.word, Some(&one.word), begins(i - 1)),
+                        false => {
+                            let near = |k: usize| {
+                                let placed = self.words.get(k).filter(|w| w.part == one.part);
+                                placed.map(|w| &w.word)
+                            };
+                            !letter_word(near, i - 1, begins(i - 1))
+                        }
                     },
                     _ => false,
                 });
@@ -1260,7 +1275,12 @@ impl<'s> Text<'s> {
             .filter(|_| !self.format_ends(i))
             .map(|w| range.start..self.end_of(&w.at));
         if let Some(before) = before.filter(|w| after.is_none() || !taken(w)) {
-            return Some(before.at.start..range.end);
+            // Both letters of "J R Lee".
+            let first = i.checked_sub(2).and_then(initial).filter(|w| {
+                let row = one.word.long && !before.word.long && before.word.gap == Gap::Blank;
+                row && !dotted(before) && !dotted(w)
+            });
+            return Some(first.unwrap_or(before).at.start..range.end);
         }
         after
     }
@@ -1342,8 +1362,8 @@ fn occurrences(
                 // "и" is no initial of "И. Иванов", nor is "И" of "И Иванов".
                 && (want.iter().zip(here)).all(|(w, h)| w.long || !w.capital || h.word.capital)
                 && (0..n).all(|k| {
-                    let next = here.get(k + 1).map(|next| &next.word);
-                    want[k].long || !letter_word(&here[k].word, next, k == 0)
+                    let near = |k: usize| here.get(k).map(|placed| &placed.word);
+                    want[k].long || !letter_word(near, k, k == 0)
                 })
             {
                 let at = here[0].at.start..here[n - 1].at.end;
