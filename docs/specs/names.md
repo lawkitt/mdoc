@@ -35,7 +35,7 @@ The types are in `rules/records.rs`.
 - An alias is a label, `_` and a number: `PERSON_7`, `TENANT_7`. There is one
   series for the whole Vault. A number is one person's for good, also after a
   Forget. Each device has a block of its own, counted
-  in `device.enc`; a lost one takes a new block.
+  in `device.enc`; a lost one takes a block never used.
 - The user types a label: Latin letters, words joined by `_`. mdoc drops
   digits and adds the number. Two people may share a label. A new label or
   category keeps the number.
@@ -146,27 +146,16 @@ One function (`let_out`) lets a text out and writes its copy.
 
 ## Damaged files
 
-A file that is damaged or missing is never read as empty. mdoc goes on, says
-once what was lost, and keeps the damaged file under another name
-(`.damaged`) until its owner is deleted.
+None is read as empty; mdoc says what was lost.
 
-- **A document** stops only itself. Its names stay known from its last
-  summary in the manifest; without one, only the user's own copies leave a
-  Project. The lists show it, and it can be deleted. One whose folder is
-  there without its file counts as damaged, not as deleted.
-- **The names** are built again from the documents: each notes the label and
-  category of a number that has words in it. What was combined, words that no
-  document has and later labels are lost. Names are never built beside a good
-  file, and one that is there is never changed.
-- **The copies** of a Project are joined from those that its documents keep.
-  An answer to one that is in no document reads nobody until the user says
-  who is meant. The names file has a mark that copies left, so a missing file
-  is seen.
-- **After a Forget** a bare alias brings nobody back. A document that Forget
-  couldn't reach still has the words, so its person comes back with it, under
-  the same number. Forget names such documents.
-- **The numbers** (`device.enc`) start in a new block, one further where any
-  file with numbers is lost, so none is given twice.
+- **A document** stops only itself: the manifest has its names. Without,
+  only own copies leave a Project.
+- **Names** are built again from the documents, without combines.
+- **Copies** are joined from the Project's documents. An answer to any other
+  reads nobody.
+- **A document that Forget couldn't reach** brings its person back; a bare
+  alias never does.
+- **A place without a name** is refused.
 
 ## Known limits
 
@@ -176,7 +165,4 @@ once what was lost, and keeps the damaged file under another name
 - Two people taken for one name in two documents share an alias until they
   are separated.
 - An answer to an older copy can repeat or miss a word after a correction.
-- With its file of copies lost, an answer to a whole Project can't tell who a
-  document meant that was deleted since.
-- An older file of copies put back is not seen as damaged: an answer to a
-  copy that it lacks reads as today's names.
+- An older file of copies put back goes unnoticed.
