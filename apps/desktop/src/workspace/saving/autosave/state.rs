@@ -3,8 +3,7 @@
 //! and a new document's title from its first line. No GPUI.
 
 use crate::{document::autosave::About, workspace::saving::text};
-use mdoc_pii::rules::Number;
-use mdoc_session::writer::DocumentWriter;
+use mdoc_session::{moves::Move, writer::DocumentWriter};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::ProjectDocuments;
 
@@ -41,20 +40,7 @@ pub(in crate::workspace) enum Write {
 
 /// A move or a delete, run at the head of the writer's queue.
 pub(in crate::workspace) enum Op {
-    /// Into a Project, or Unfiled for `None`.
-    Move { to: Option<String> },
-    /// Into a new Project with this name, its categories and dismissed
-    /// merge hints.
-    New {
-        name: String,
-        skip: Vec<String>,
-        dismissed: Vec<(Number, Number)>,
-    },
-    /// Back where a move took it from; `made`: the Project it created.
-    Undo {
-        to: Option<String>,
-        made: Option<String>,
-    },
+    Move(Move),
     Delete {
         project: String,
         documents: ProjectDocuments,
@@ -63,7 +49,9 @@ pub(in crate::workspace) enum Op {
         replies: Vec<String>,
     },
     /// Unfiled documents, with their originals, names and replies.
-    DeleteDocuments { documents: Vec<VaultId> },
+    DeleteDocuments {
+        documents: Vec<VaultId>,
+    },
 }
 
 /// Whether a job ended, or holds the head of the queue until it does: a
