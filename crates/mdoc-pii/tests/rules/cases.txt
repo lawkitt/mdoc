@@ -714,10 +714,21 @@ A: undo / A: asks Ann|Lee / A: redo / A: = **Tenant: PERSON_1** PERSON_2 pays.
 ## and nobody else's surname
 B: doc Bob Lee left. / B: scan Bob Lee / B: all / A: doc **Tenant: Ann** Lee pays. / A: detect Ann** Lee / A: all
 A: = **Tenant: PERSON_2** PERSON_3 pays.
+## and the words beside an alias, over which a find runs
+A: doc Ann Lee Hart met Bob. / A: mark Lee / A: all / A: = Ann PERSON_1 Hart met Bob. / A: detect Ann § Hart / A: asks Ann|Lee Hart
+B: doc Pay 5000 0001 2345 now. / B: mark 0001=org / B: all / B: detect 5000 § 2345=bank / B: asks
 ## nor is the name of a tag beside a known name
 A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B: doc The <b>old Ann</b> Lee pays. / B: asks Ann|Lee / B: all / B: = The <b>old PERSON_2</b> PERSON_3 pays.
-## two lines of plain text read as one name are none
-A: doc They saw elm\nroom with Ann. / A: detect elm\nroom / A: asks
+## a person's name wrapped in a letter is asked about
+A: doc The lease was signed by Ann\nLee on Monday. / A: detect Ann\nLee / A: asks Ann\nLee / A: all
+A: = The lease was signed by PERSON_1 on Monday.
+B: doc Signed by Ann Lee\nBob Hart on Monday. / B: detect Ann Lee\nBob Hart / B: asks Ann Lee|Bob Hart
+## and is hers where she is known
+B: doc Ann Lee came. / B: scan Ann Lee / B: all / A: doc The lease was signed by Ann\nLee on Monday. / A: detect Ann\nLee / A: all
+A: = The lease was signed by PERSON_1 on Monday.
+## and so is an address or a company, but for a number alone in a line
+B: doc They live at 12\nPellin Street in Harrow. / B: detect 12\nPellin Street=org / B: asks Pellin Street
+A: doc Lives at 12 Oak Road\nRoom 2 with Ann. / A: detect 12 Oak Road\nRoom 2=org / A: asks 12 Oak Road|Room 2
 ## half a date or a number is nothing to ask about
 A: doc Born 9 **March** 1984 in Rome. / A: detect 9 **March** 1984=bank / A: asks
 B: doc IBAN **no 40702810** 5000 0001 2345 now / B: detect 40702810** 5000 0001 2345=bank / B: asks

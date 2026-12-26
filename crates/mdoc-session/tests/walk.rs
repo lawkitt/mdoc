@@ -230,7 +230,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             let (words, _) = one.split_once('#').unwrap_or((one, ""));
             let words = words.replace("\\n", "\n");
             let real = was.real_text();
-            if words.is_empty() || !real.contains(&words) {
+            if !words.contains(char::is_alphanumeric) || !real.contains(&words) {
                 return Ok(Both::Skipped);
             }
             let find = (words.clone(), world::category(&words));

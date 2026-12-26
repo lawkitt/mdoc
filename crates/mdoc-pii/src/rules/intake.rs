@@ -120,12 +120,20 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             })
             .collect()
     });
+    let places: Vec<_> = (d.state.places.iter())
+        .map(|place| place.range.clone())
+        .collect();
+    let over = |range: &Range<usize>| places.iter().any(|place| overlap(place, range));
     for mut one in detected {
         let text = &source[one.range.clone()];
-        if Category::ALL.iter().any(|c| c.token() == text)
-            || generated_alias(text)
-            || (d.state.places.iter()).any(|place| overlap(&place.range, &one.range))
-        {
+        if Category::ALL.iter().any(|c| c.token() == text) || generated_alias(text) {
+            continue;
+        }
+        if over(&one.range) {
+            // Half a number would be asked about in every other document.
+            if named(one.category) {
+                cut.push(one);
+            }
             continue;
         }
         if !detected_span(&structure, &markup, &one)
@@ -144,25 +152,23 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         let range = one.range.start.into()..one.range.end.into();
         finds.push(Find::new(range, one.category));
     }
-    // "**Tenant: Ann** Lee": one alias can't take the place of "Ann Lee".
+    // "**Tenant: Ann** Lee": one alias can't take the place of "Ann Lee", nor
+    // of an "Ann PERSON_1", nor of a value that ends in the middle of its
+    // second line.
     cut.retain(|one| one.range.len() <= 1024);
     let text = (!cut.is_empty()).then(|| Text::of(source, &[]));
-    for one in cut {
-        let Some(text) = text.as_ref().filter(|text| {
-            // Two lines of plain text, read as one name, are no name.
-            let marks = ['*', '_', '~', '=', '`', '[', ']', '<'];
-            source[one.range.clone()].contains(marks) || text.takes_alias(&one.range).is_err()
-        }) else {
-            continue;
-        };
-        let mut parts = text.parts(&one.range);
+    for (one, text) in cut.iter().zip(text.iter().cycle()) {
+        let mut parts = text.parts(&one.range, &places);
         if named(one.category) {
             // "agreed" of "**Hart agreed** to" is no part of a name.
             let names = parts.iter().flat_map(|part| text.cut_off(part, &[]));
             let names: Vec<_> = names.collect();
             parts = if names.is_empty() { parts } else { names };
-        } else if parts.len() > 1 || has_label(source, &one) {
-            // Half a number would be asked about in every other document.
+            // Nor is the "12" of "at 12\nPellin Street": it would be asked
+            // about in every other document.
+            parts.retain(|part| source[part.clone()].contains(char::is_alphabetic));
+        } else if parts.len() > 1 || has_label(source, one) {
+            // Nor is half a number.
             continue;
         }
         for part in parts {

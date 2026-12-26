@@ -684,9 +684,9 @@ case = [
   # before a word apart (`mdoc_pii::view::wrapped_value`).
   { text = "Notices to 4410 W. Quarry Parkway, Suite 210\nBrindlecombe, OH 45999, and to Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ\nUK.", expect = [["4410 W. Quarry Parkway, Suite 210\nBrindlecombe, OH 45999", "ADDRESS"], ["Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]] },
   # The pattern reads a next field's first word as a town, or stops inside a
-  # room number: the review keeps neither (review of #508).
-  { text = "Lives at 12 Oak Road,\nDate of birth: 14/03/1988.", expect = [["14/03/1988", "DATE"]] },
-  { text = "Lives at 12 Oak Road\nRoom 2/3 with Ann.", expect = [] },
+  # room number: the review asks about each line (review of #508).
+  { text = "Lives at 12 Oak Road,\nDate of birth: 14/03/1988.", expect = [["12 Oak Road", "ADDRESS"], ["Date", "ADDRESS"], ["14/03/1988", "DATE"]] },
+  { text = "Lives at 12 Oak Road\nRoom 2/3 with Ann.", expect = [["12 Oak Road", "ADDRESS"], ["Room 2", "ADDRESS"]] },
 
   # #498 on the real model: it reads the building's name before a house number
   # as a company. That company is the address's own part, and the address
@@ -709,9 +709,9 @@ case = [
   # A number after the match is none of it (review of #508): the pattern ends
   # before Chatham House and keeps the street.
   { text = "Lives at 12 Oak Road, Chatham House, 12 March 2026.\n", model = [["organization", "Chatham House"]], expect = [["12 Oak Road", "ADDRESS"], ["Chatham House", "ORG"]] },
-  # An address the review turns down (text after its town on its last line)
-  # leaves the company standing (review of #508).
-  { text = "Chatham House\n10 St James's Square, London, UK.\n", model = [["organization", "Chatham House"]], expect = [["Chatham House", "ORG"]] },
+  # An address that no alias can take whole (text after its town on its last
+  # line) leaves the company standing (review of #508).
+  { text = "Chatham House\n10 St James's Square, London, UK.\n", model = [["organization", "Chatham House"]], expect = [["Chatham House", "ORG"], ["10 St James's Square, London", "ADDRESS"]] },
 
   # #551: a Canadian address runs from its number to its province and postal
   # code ("A9A 9A9"), a compass word after the street type, a suite without a

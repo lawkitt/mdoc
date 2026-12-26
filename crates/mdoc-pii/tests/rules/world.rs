@@ -788,9 +788,22 @@ impl World {
                         _ => (words, category(words)),
                     };
                     let words = words.replace("\\n", "\n").replace('¦', "|");
-                    let text = &self.letters[letter].d.state.text;
-                    let Some(start) = text.find(&words) else {
-                        return missing(&words);
+                    let state = &self.letters[letter].d.state;
+                    // "§" is the alias that stands there, whatever its number.
+                    let mut there = state.places.iter().map(|place| &place.range);
+                    let words = match words.split_once('§') {
+                        Some((before, after)) => there.find_map(|at| {
+                            let start = state.text[..at.start].strip_suffix(before)?.len();
+                            let rest = &state.text[at.end..];
+                            (rest.starts_with(after))
+                                .then(|| state.text[start..at.end + after.len()].to_owned())
+                        }),
+                        None => Some(words),
+                    };
+                    let Some((start, words)) =
+                        words.and_then(|words| Some((state.text.find(&words)?, words)))
+                    else {
+                        return missing(rest);
                     };
                     detected.push(Detection {
                         range: start..start + words.len(),

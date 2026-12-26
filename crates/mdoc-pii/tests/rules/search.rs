@@ -320,19 +320,19 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
         .to_owned()
 }
 
-/// Two words with a capital that Markdown parts, as a finder that reads no
-/// Markdown may take them for one name.
-fn crossing<'t>(text: &'t str, places: &[Place]) -> Vec<&'t str> {
+/// Two words with a capital that Markdown or a line end parts, or one of them
+/// an alias, as a finder that heeds none of it may take them for one name.
+fn crossing(text: &str, places: &[Place]) -> Vec<String> {
     let words = super::world::tokens(text);
     let capital = |at: &Range<usize>| text[at.clone()].starts_with(char::is_uppercase);
     let parted = |at: Range<usize>| {
         let between = &text[at];
-        let marks = ['*', '~', '`', '=', '|', ']', '[', '<'];
-        !between.contains("<!--") && (between.contains(marks) || between.contains("\n\n"))
+        let marks = ['*', '~', '`', '=', '|', ']', '[', '<', '\n'];
+        !between.contains("<!--") && between.contains(marks)
     };
-    let alias = |at: &Range<usize>| {
+    let on_place = |at: &Range<usize>| {
         let mut places = places.iter().map(|place| &place.range);
-        places.any(|place| place.start < at.end && at.start < place.end)
+        places.find(|place| place.start < at.end && at.start < place.end)
     };
     // The frames' own words, and titles.
     let own = [
@@ -342,8 +342,24 @@ fn crossing<'t>(text: &'t str, places: &[Place]) -> Vec<&'t str> {
     let name = |at: &Range<usize>| capital(at) && !frame(at);
     let pairs = words.windows(2).filter(|two| two.iter().all(name));
     pairs
-        .filter(|two| parted(two[0].end..two[1].start) && !alias(&(two[0].start..two[1].end)))
-        .map(|two| &text[two[0].start..two[1].end])
+        .filter(
+            |two| match (on_place(&two[0]).is_some(), on_place(&two[1]).is_some()) {
+                (false, false) => parted(two[0].end..two[1].start),
+                (one, other) => one != other && !text[two[0].end..two[1].start].contains("<!--"),
+            },
+        )
+        .map(|two| {
+            let words = |at: &Range<usize>| match on_place(at) {
+                Some(place) => {
+                    let (before, after) = (at.start.min(place.start), at.end.max(place.end));
+                    let (before, after) = (before..place.start, place.end..after);
+                    format!("{}§{}", &text[before], &text[after])
+                }
+                None => text[at.clone()].to_owned(),
+            };
+            let between = &text[two[0].end..two[1].start];
+            [&words(&two[0]), between, &words(&two[1])].concat()
+        })
         .collect()
 }
 
@@ -421,7 +437,7 @@ fn stems(words: &str) -> Vec<String> {
         .replace('\u{200e}', "")
         .chars()
         .map(|c| if "._".contains(c) { ' ' } else { c })
-        .filter(|c| !"*,&?".contains(*c))
+        .filter(|c| !"*,&?~=".contains(*c))
     {
         if (bare.chars().next_back())
             .is_some_and(|b| b.is_alphabetic() && c.is_alphabetic() && latin(b) != latin(c))
@@ -527,8 +543,11 @@ impl Sent {
         let said = text.match_indices(alias).map(|(at, _)| at).filter(ends);
         // Of other words it keeps no letter: "FORM_2" may be a TENANT_2.
         let label = alias.rsplit('_').nth(1).unwrap_or_default();
-        let token = |c: &Category| alias.starts_with(&format!("{}_", c.token()));
-        if !label.is_empty() && !Category::ALL.iter().any(token) {
+        let plain = |alias: &str| {
+            let token = |c: &Category| alias.starts_with(&format!("{}_", c.token()));
+            Category::ALL.iter().any(token)
+        };
+        if !label.is_empty() && !plain(alias) {
             let number = &alias[alias.rfind('_').unwrap_or_default()..];
             // "ORG_1" is no other label's.
             let other = |at: usize| {
@@ -541,7 +560,7 @@ impl Sent {
             let all = (text.match_indices(number)).filter(|(at, _)| word(*at) && !other(*at));
             let all = all.map(|(at, _)| at + number.len());
             let all = all.filter(|end| !text[*end..].starts_with(|c: char| c.is_ascii_digit()));
-            let mine = self.stood.iter().filter(|(a, _)| a.ends_with(number));
+            let mine = (self.stood.iter()).filter(|(a, _)| a.ends_with(number) && !plain(a));
             let mine = mine.flat_map(|(_, places)| places.values());
             return all.count() > mine.map(BTreeSet::len).sum();
         }
@@ -1475,7 +1494,9 @@ fn fits_one(
     let names = (world.names.get(&world.owner(letter)).cloned()).unwrap_or_default();
     let places = &world.letters[letter].d.state.places;
     for p in asked {
-        if p.words.starts_with("Miss ") {
+        // "Miss A. L." has no name to be asked about without it.
+        let initials = |rest: &str| stems(rest).iter().all(|w| w.chars().count() == 1);
+        if (p.words.strip_prefix("Miss ")).is_some_and(|rest| !initials(rest)) {
             return Err(format!("a title is asked about: {:?}", p.words));
         }
         let Whose::Known(number) = p.whose else {

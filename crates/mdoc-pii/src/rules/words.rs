@@ -1036,11 +1036,13 @@ impl<'s> Text<'s> {
 
     /// The parts of `found` that are each something to ask about, where no
     /// alias can take the place of all of it: from each word on as many as one
-    /// alias can stand for, in one line if text follows them there. A word that
+    /// alias can stand for, in one line if text follows them there, and none
+    /// of `places`, where an alias is already. A word that
     /// Markdown cuts in two is one of them, though no alias fits.
-    pub(crate) fn parts(&self, found: &Range<usize>) -> Vec<Range<usize>> {
+    pub(crate) fn parts(&self, found: &Range<usize>, places: &[Range<usize>]) -> Vec<Range<usize>> {
+        let taken = |at: &Range<usize>| places.iter().any(|place| overlap(place, at));
         let mut words: Vec<Range<usize>> = (self.touched(found).map(|w| w.at.clone()))
-            .filter(|word| !self.is_syntax(word))
+            .filter(|word| !self.is_syntax(word) && !taken(word))
             .collect();
         // A link's address is no part of the name over it.
         if words.iter().any(|word| !self.reading.is_aside(word)) {
@@ -1054,6 +1056,7 @@ impl<'s> Text<'s> {
                 let range = first.start..rest[to - 1].end;
                 crate::view::wrapped_value(self.source, &range, false)
                     && self.takes_alias(&range).is_ok()
+                    && !taken(&range)
             };
             let to = (1..=rest.len()).rev().find(fits).unwrap_or(1);
             parts.push(first.start..rest[to - 1].end);
