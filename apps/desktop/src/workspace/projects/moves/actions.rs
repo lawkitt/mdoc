@@ -8,10 +8,11 @@ use crate::workspace::{
     saving::autosave::{Op, Ran, Write},
 };
 use gpui::{Context, Window};
-use mdoc_pii::rules::Number;
-use mdoc_session::writer::Target;
+use mdoc_session::{
+    moves::{Move, Moved},
+    writer::Target,
+};
 use mdoc_store::document_id::{DocumentId, VaultId};
-use mdoc_vault::{Filed, NewProject, ProjectDocuments, Vault};
 
 /// What takes a move back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +43,7 @@ impl Workspace {
         if self.project_of(document.as_str()) == to {
             return;
         }
-        self.queue_op(document, Op::Move { to }, window, cx);
+        self.queue_move(document, Move::To(to), window, cx);
     }
 
     /// Move a document by id, open or not: the Project page's Remove.
@@ -64,7 +65,7 @@ impl Workspace {
             self.move_tab(tab, to, window, cx);
             return;
         }
-        self.queue_op(document, Op::Move { to }, window, cx);
+        self.queue_move(document, Move::To(to), window, cx);
     }
 
     /// Move to New Project: a Project named after the document, holding it.
@@ -97,9 +98,9 @@ impl Workspace {
             .tab_view(id)
             .map(|view| view.read(cx).dismissed_merge_hints())
             .unwrap_or_default();
-        self.queue_op(
+        self.queue_move(
             document,
-            Op::New {
+            Move::New {
                 name,
                 skip,
                 dismissed,
@@ -142,9 +143,9 @@ impl Workspace {
             .as_ref()
             .map(|p| p.categories.skip.clone())
             .unwrap_or_default();
-        self.queue_op(
+        self.queue_move(
             document,
-            Op::New {
+            Move::New {
                 name,
                 skip,
                 dismissed: Vec::new(),
@@ -182,18 +183,18 @@ impl Workspace {
         if (self.project_ui.renaming.as_ref()).is_some_and(|(id, _)| Some(id) == made.as_ref()) {
             self.finish_rename(false, window, cx);
         }
-        self.queue_op(document, Op::Undo { to, made }, window, cx);
+        self.queue_move(document, Move::Back { to, made }, window, cx);
         cx.notify();
     }
 
-    /// Run `op` once the jobs before it are done. What its tab shows is
+    /// Move `document` once the jobs before it are done. What its tab shows is
     /// read when it runs (ADR 0130); until it has, the document counts as
     /// moving, so no second move or delete of it is offered. A quit is the
     /// last job: nothing queues after it.
-    pub(in crate::workspace::projects) fn queue_op(
+    fn queue_move(
         &mut self,
         document: VaultId,
-        op: Op,
+        to: Move,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -203,16 +204,16 @@ impl Workspace {
         self.projects.moving.insert(document.clone());
         self.document_writer.next_op += 1;
         let target = Target::Op(self.document_writer.next_op);
-        self.queue_write(target, Write::Op(document, op), window, cx);
+        self.queue_write(target, Write::Op(document, Op::Move(to)), window, cx);
     }
 
     /// Run a move at the head of the writer's queue: nothing else writes
     /// meanwhile. The open document moves as it shows, with what is not saved
     /// yet; its editor and its Undo stay.
-    pub(in crate::workspace) fn run_op(
+    pub(in crate::workspace) fn run_move(
         &mut self,
         document: VaultId,
-        op: Op,
+        to: Move,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Ran {
@@ -228,33 +229,21 @@ impl Workspace {
             .find(|summary| summary.id == document.as_str())
             .map(|summary| summary.title)
             .unwrap_or_default();
-        let (undone, new) = match &op {
-            Op::Undo { made, .. } => (Some(made.clone()), false),
-            Op::New { .. } => (None, true),
-            _ => (None, false),
-        };
+        let back = matches!(to, Move::Back { .. });
+        let id = document.as_str();
         // An answer in its box is matched with what left from where it is now.
         let boxed = tab.map_or(Ok(None), |tab| self.save_box(tab, cx));
-        let filed = match (boxed, &view) {
+        let moved = match (boxed, &view) {
             (Err(error), _) => Err(error),
             (Ok(_), Some(view)) => view.update(cx, |view, cx| {
-                view.move_document(cx, |open, vault| match op {
-                    Op::New {
-                        name,
-                        skip,
-                        dismissed,
-                    } => open.file_in_new_project(vault, new_project(name), |project| {
-                        set_up(project, skip, dismissed)
-                    }),
-                    op => open.file(vault, op.place().as_deref()),
-                })
+                view.move_document(cx, |open, vault| to.run(vault, id, Some(open)))
             }),
-            (Ok(_), None) => {
-                file_closed(&vault, document.as_str(), op).map_err(|error| error.to_string())
-            }
+            (Ok(_), None) => (to.run(&vault, id, None))
+                .map(|done| done.answer)
+                .map_err(|undone| undone.to_string()),
         };
-        let filed = match filed {
-            Ok(filed) => filed,
+        let Moved { filed, made, gone } = match moved {
+            Ok(moved) => moved,
             Err(error) => {
                 self.notices.post(text::could_not_move(&title, &error));
                 if let Some(tab) = tab {
@@ -265,7 +254,6 @@ impl Workspace {
             }
         };
         let from = filed.from.clone();
-        let made = (filed.project.as_ref().filter(|_| new)).map(|project| project.id.clone());
         let places = [from.clone(), filed.project.as_ref().map(|p| p.id.clone())];
         for id in places.iter().flatten() {
             if let Ok(project) = vault.project(id) {
@@ -276,16 +264,7 @@ impl Workspace {
             self.tabs.unsaved.remove(&tab);
             self.attach_project(tab, cx);
         }
-        // A Project the move made goes with the undo, once empty (#1337); the
-        // Vault keeps one with a saved reply or a document that doesn't open.
-        let nothing: Option<(&[String], &[String])> = Some((&[], &[]));
-        let gone = undone.clone().flatten().filter(|made| {
-            vault.documents_in(Some(made)).is_empty()
-                && matches!(
-                    vault.discard_project(made, ProjectDocuments::Delete, nothing),
-                    Ok(true)
-                )
-        });
+        // A Project the move made went with the undo, once empty (#1337).
         if let Some(gone) = &gone {
             let leave_page = (self.project_ui.page.as_ref()).is_some_and(|page| page.id() == gone);
             self.project_gone(gone, cx);
@@ -311,11 +290,11 @@ impl Workspace {
             Some(project) => text::quoted_name(&project.name),
             None => crate::i18n::t(text::UNFILED).to_string(),
         };
-        let words = match undone {
-            Some(_) => text::moved_back(&title, &place),
-            None => text::moved(&title, &place),
+        let words = match back {
+            true => text::moved_back(&title, &place),
+            false => text::moved(&title, &place),
         };
-        let undo = undone.is_none().then(|| {
+        let undo = (!back).then(|| {
             crate::workspace::toasts::Undo::Move(MoveBack {
                 document: document.clone(),
                 to: from,
@@ -327,7 +306,7 @@ impl Workspace {
         // move into the shared Project asks only while it still is: a share
         // made since the click is never undone (#1312).
         if let (Some(with), Some(into)) = (ask, filed.project)
-            && (new || self.ai_shared().as_deref() == Some(into.id.as_str()))
+            && (made.is_some() || self.ai_shared().as_deref() == Some(into.id.as_str()))
         {
             self.ask_after_move(document.as_str(), &into.id, with, cx);
         }
@@ -370,45 +349,5 @@ impl Workspace {
         self.projects.remove(id);
         self.ai_project_gone(id, cx);
         self.tree.forget_project(id);
-    }
-}
-
-impl Op {
-    fn place(self) -> Option<String> {
-        match self {
-            Self::Move { to } | Self::Undo { to, .. } => to,
-            _ => None,
-        }
-    }
-}
-
-fn new_project(name: String) -> NewProject {
-    NewProject {
-        name,
-        colour: None,
-        pinned: false,
-    }
-}
-
-/// Its categories start from Settings › Detection, and the hints that the
-/// document dismissed stay dismissed.
-fn set_up(project: &mut mdoc_vault::Project, skip: Vec<String>, dismissed: Vec<(Number, Number)>) {
-    project.skip = skip;
-    for (from, into) in dismissed {
-        project.dismiss(from, into);
-    }
-}
-
-/// A document that no tab shows.
-fn file_closed(vault: &Vault, id: &str, op: Op) -> Result<Filed, mdoc_vault::VaultError> {
-    match op {
-        Op::New {
-            name,
-            skip,
-            dismissed,
-        } => vault.file_in_new_project(id, None, new_project(name), |project| {
-            set_up(project, skip, dismissed)
-        }),
-        op => vault.file_document(id, None, op.place().as_deref()),
     }
 }
