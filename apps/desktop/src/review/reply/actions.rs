@@ -1,10 +1,11 @@
 //! What the AI reply box does on a tab: filling and following it,
 //! showing the Reply view, copying the reply and saving it once it
 //! settles.
-use super::{ReplyEffect, reply_marks};
+use super::reply_marks;
 use crate::document::DocumentView;
 use crate::review::{compare::CompareMode, restore::UNRESOLVED_ID};
 use gpui::{Context, Entity, Focusable, Window, prelude::*};
+use mdoc_session::open::ReplyEffect;
 
 impl DocumentView {
     /// The box is an editor so a reply keeps its lines; it is made when the

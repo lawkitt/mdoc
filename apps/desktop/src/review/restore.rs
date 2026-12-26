@@ -10,7 +10,10 @@ use crate::{
     workspace::{PasteAiResponse, PseudonymizeClipboard, RestoreClipboard},
 };
 use gpui::{App, Context, Window};
-use mdoc_session::{open::NotReady, text::RestoredReply};
+use mdoc_session::{
+    open::{NotReady, read_as_reply},
+    text::RestoredReply,
+};
 use mdoc_vault::{Owner, SharedFrom, VaultError};
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
@@ -328,14 +331,4 @@ impl DocumentView {
         cx.notify();
         false
     }
-}
-
-/// `text` read as a reply to what left from `from` is.
-pub(crate) fn read_as_reply(
-    vault: &mdoc_vault::Vault,
-    from: &SharedFrom,
-    text: &str,
-) -> Result<RestoredReply, VaultError> {
-    let (reply, mut known) = vault.read_answer(from, text)?;
-    Ok(RestoredReply::of(&mut known, &reply))
 }

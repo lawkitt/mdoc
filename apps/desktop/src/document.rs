@@ -227,7 +227,7 @@ pub(crate) struct DocumentView {
     /// The running copy feedback belongs to Copy reply.
     pub(crate) copied_reply: bool,
     /// The tab's AI reply and its restoration.
-    pub(crate) reply: review::ReplyBox,
+    pub(crate) reply: mdoc_session::open::ReplyBox,
     /// The reply box, made when Replies first draws.
     pub(crate) reply_box: Option<(Entity<EditorState>, Subscription)>,
     /// The reply box's scroll, which keeps its caret in view.
