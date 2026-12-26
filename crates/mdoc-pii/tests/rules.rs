@@ -51,9 +51,15 @@ fn every_fixed_case_holds() {
 
 #[test]
 fn no_random_steps_break_a_rule() {
-    let broken: Vec<String> = (0..150)
-        .filter_map(|seed| search::search(seed).err())
-        .collect();
+    let play = |from| (from..150).step_by(4).map(search::search);
+    let broken: Vec<String> = std::thread::scope(|scope| {
+        let jobs = [0, 1, 2, 3].map(|from| {
+            scope.spawn(move || play(from).filter_map(Result::err).collect::<Vec<_>>())
+        });
+        (jobs.into_iter())
+            .flat_map(|job| job.join().expect("a search"))
+            .collect()
+    });
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
 
