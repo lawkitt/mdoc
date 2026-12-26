@@ -4,7 +4,7 @@ use super::{
     Names, Proposal, Whose,
     open::{Mark, Open, Span, What, overlap, real},
     records::{Left, Number, Summary},
-    words::{self, Over, Text, Words},
+    words::{self, ByPlace, Over, Text, Words},
 };
 use crate::Category;
 use std::{
@@ -347,6 +347,7 @@ impl<'a> Seen<'a> {
         let covered = |range: &Range<usize>| self.text.covered(range, &over);
         let mut hints: Vec<(Range<usize>, Span)> = Vec::new();
         let mut beside: Vec<Span> = Vec::new();
+        let fixed: Vec<&Span> = self.fixed().collect();
         let mut found: Vec<Span> = (self.open.finds.iter())
             .filter(|find| !covered(&find.range))
             .cloned()
@@ -412,17 +413,20 @@ impl<'a> Seen<'a> {
         }
         // A name found whole is no half of another: a word inside it is its
         // own, and one beside it is asked about alone.
+        let by_place = ByPlace::of(found.iter().map(|find| &find.range));
         for (lone, near) in hints {
+            let there = by_place.touched(&near.range);
+            let mut there = there.into_iter().map(|at| &found[at]);
             // A known name before an ending is all there is.
             let known = |find: &Span| {
                 find.range.len() > lone.len()
                     && overlap(&find.range, &lone)
                     && self.text.ending(&find.range, &near.range)
             };
-            if found.iter().any(known) {
+            if there.clone().any(known) {
                 continue;
             }
-            let whole = found.iter().find(|find| {
+            let whole = there.find(|find| {
                 let inside =
                     near.range.start <= find.range.start && find.range.end <= near.range.end;
                 find.range.len() > lone.len() && overlap(&find.range, &near.range) && !inside
@@ -438,7 +442,7 @@ impl<'a> Seen<'a> {
         // about. Only a name seen whole goes over the places inside it, but
         // not over corrected words or a bare alias.
         let stays = |range: &Range<usize>| {
-            if self.fixed().any(|find| overlap(&find.range, range)) {
+            if fixed.iter().any(|find| overlap(&find.range, range)) {
                 return true;
             }
             let inside = |at: &Range<usize>| range.start <= at.start && at.end <= range.end;
@@ -478,18 +482,27 @@ impl<'a> Seen<'a> {
             )
         });
         let mut taken: Vec<(Span, bool)> = Vec::new();
+        let mut under = Under::default();
         for (find, blocked) in all {
-            if !taken
-                .iter()
-                .any(|(other, _)| overlap(&other.range, &find.range))
-            {
+            if !under.overlaps(&find.range) {
+                under.add(&find.range);
                 taken.push((find, blocked));
+                continue;
+            }
+            let near =
+                |at: &&Range<usize>| at.start <= find.range.end && find.range.start <= at.end;
+            let mut near: Vec<_> = marks.iter().filter(near).cloned().collect();
+            near.extend(under.near(&find.range));
+            let rest = self.rest(&find, &near);
+            if rest.is_empty() {
                 continue;
             }
             let mut over = marks.clone();
             over.extend(taken.iter().map(|(other, _)| other.range.clone()));
-            let rest = self.rest(&find, &over).into_iter();
-            taken.extend(rest.map(|rest| placed(rest, &over)));
+            for (rest, blocked) in rest.into_iter().map(|rest| placed(rest, &over)) {
+                under.add(&rest.range);
+                taken.push((rest, blocked));
+            }
         }
         taken.sort_by_key(|(find, _)| find.range.start);
         self.one_category(&mut taken);
@@ -589,6 +602,35 @@ impl<'a> Seen<'a> {
     }
 }
 
+/// Ranges, those that overlap as one, by where they start.
+#[derive(Default)]
+struct Under(BTreeMap<usize, usize>);
+
+impl Under {
+    fn overlaps(&self, range: &Range<usize>) -> bool {
+        let last = self.0.range(..range.end).next_back();
+        last.is_some_and(|(_, end)| range.start < *end)
+    }
+
+    /// Those that `range` overlaps or that touch it.
+    fn near(&self, range: &Range<usize>) -> impl Iterator<Item = Range<usize>> {
+        let before = self.0.range(..=range.end).rev();
+        let near = before.take_while(|(_, end)| range.start <= **end);
+        near.map(|(start, end)| *start..*end)
+    }
+
+    fn add(&mut self, range: &Range<usize>) {
+        let (mut start, mut end) = (range.start, range.end);
+        while let Some((&from, &to)) = self.0.range(..end).next_back()
+            && start < to
+        {
+            self.0.remove(&from);
+            (start, end) = (start.min(from), end.max(to));
+        }
+        self.0.insert(start, end);
+    }
+}
+
 /// A document's proposals beside all that is known, to say whose each is.
 pub(super) struct Asked<'a> {
     seen: &'a Seen<'a>,
@@ -597,6 +639,8 @@ pub(super) struct Asked<'a> {
     wordings: Wordings,
     /// What [`Self::whose`] said before: longer names ask for each other's.
     said: RefCell<HashMap<(usize, bool), Who>>,
+    /// What [`Self::whose_words`] said of the same words before.
+    of_words: RefCell<HashMap<(String, Category, bool), Who>>,
     /// [`Self::grown`], read once.
     grown: OnceCell<Vec<(Rc<Words>, Number)>>,
 }
@@ -675,6 +719,7 @@ impl<'a> Asked<'a> {
             words,
             wordings,
             said: RefCell::default(),
+            of_words: RefCell::default(),
             grown: OnceCell::new(),
         }
     }
@@ -696,7 +741,7 @@ impl<'a> Asked<'a> {
     }
 
     fn decide(&self, at: usize, corrected: bool) -> Who {
-        let (seen, names, open) = (self.seen, self.seen.names, self.seen.open);
+        let (seen, open) = (self.seen, self.seen.open);
         let (range, category) = (&self.spans[at].range, self.spans[at].category);
         let words = &self.words[at];
         if let Some(one) = self.decided_inside(range, category) {
@@ -708,6 +753,18 @@ impl<'a> Asked<'a> {
         {
             return Err(format!("half {}", Words::of(&open.text[near]).key()));
         }
+        let key = (words.written.clone(), category, corrected);
+        if let Some(who) = self.of_words.borrow().get(&key) {
+            return who.clone();
+        }
+        let who = self.whose_words(words, category, corrected);
+        self.of_words.borrow_mut().insert(key, who.clone());
+        who
+    }
+
+    /// Whose `words` are wherever they stand alone in the document.
+    fn whose_words(&self, words: &Rc<Words>, category: Category, corrected: bool) -> Who {
+        let (seen, names, open) = (self.seen, self.seen.names, self.seen.open);
         if words.len() > 1
             && let Some(one) = names.one_of(&self.named(|at| {
                 open.marks[at].corrected()

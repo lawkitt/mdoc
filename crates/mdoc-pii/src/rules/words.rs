@@ -690,18 +690,18 @@ const HYPHENS: [char; 5] = ['-', '\'', '’', '\u{2010}', '\u{2011}'];
 
 type Index = HashMap<String, Vec<usize>>;
 
-/// Words by where they stand.
-struct ByPlace {
-    /// Which word, where it starts, and how far any up to it reach.
-    sorted: Vec<(usize, usize, usize)>,
+/// Words, or names, by where they stand.
+pub(super) struct ByPlace {
+    /// Which one, where it is, and how far any up to it reach.
+    sorted: Vec<(usize, Range<usize>, usize)>,
 }
 
 impl ByPlace {
-    fn of(words: &[Placed]) -> Self {
-        let mut sorted: Vec<_> = (words.iter().enumerate())
-            .map(|(i, w)| (i, w.at.start, w.at.end))
+    pub fn of<'r>(all: impl Iterator<Item = &'r Range<usize>>) -> Self {
+        let mut sorted: Vec<_> = (all.enumerate())
+            .map(|(i, at)| (i, at.clone(), at.end))
             .collect();
-        sorted.sort_by_key(|(_, start, _)| *start);
+        sorted.sort_by_key(|(_, at, _)| at.start);
         let mut reach = 0;
         for (.., end) in &mut sorted {
             reach = reach.max(*end);
@@ -710,13 +710,14 @@ impl ByPlace {
         Self { sorted }
     }
 
-    /// The words that `range` touches, in their own order.
-    fn touched(&self, words: &[Placed], range: &Range<usize>) -> Vec<usize> {
-        let end = (self.sorted).partition_point(|(_, start, _)| *start < range.end);
+    /// Those that `range` overlaps, in their own order.
+    pub fn touched(&self, range: &Range<usize>) -> Vec<usize> {
+        let end = (self.sorted).partition_point(|(_, at, _)| at.start < range.end);
         let near = self.sorted[..end].iter().rev();
         let near = near.take_while(|(.., reach)| range.start < *reach);
-        let mut touched: Vec<usize> = (near.map(|(i, ..)| *i))
-            .filter(|&i| range.start < words[i].at.end)
+        let mut touched: Vec<usize> = near
+            .filter(|(_, at, _)| range.start < at.end)
+            .map(|(i, ..)| *i)
             .collect();
         touched.sort_unstable();
         touched
@@ -833,7 +834,7 @@ impl<'s> Text<'s> {
         Self {
             source,
             reading,
-            by_place: ByPlace::of(&words),
+            by_place: ByPlace::of(words.iter().map(|word| &word.at)),
             pieces,
             index: index(&words),
             words,
@@ -902,7 +903,7 @@ impl<'s> Text<'s> {
     /// are the next name's: "Penrow, J. Smith" is two people. Two with no
     /// comma are the surname's: "Иванов И. И. Иванов показал".
     pub fn without_next(&self, range: Range<usize>) -> Range<usize> {
-        let touched = self.by_place.touched(&self.words, &range);
+        let touched = self.by_place.touched(&range);
         let long = touched.into_iter().rev().find(|i| self.words[*i].word.long);
         match long.filter(|i| self.words[*i].at.end < range.end && self.next_has_initials(*i)) {
             Some(surname) => range.start..self.words[surname].at.end,
@@ -932,7 +933,7 @@ impl<'s> Text<'s> {
 
     /// The words that `range` touches, in the order of the text.
     fn touched(&self, range: &Range<usize>) -> impl Iterator<Item = &Placed> {
-        let touched = self.by_place.touched(&self.words, range);
+        let touched = self.by_place.touched(range);
         touched.into_iter().map(|i| &self.words[i])
     }
 
@@ -1032,7 +1033,7 @@ impl<'s> Text<'s> {
     }
 
     fn beside(&self, range: &Range<usize>) -> Option<Range<usize>> {
-        let touched = self.by_place.touched(&self.words, range);
+        let touched = self.by_place.touched(range);
         let mut inside =
             (touched.into_iter().map(|i| (i, &self.words[i]))).filter(|(_, w)| !w.word.is_title());
         let (i, one) = inside.next()?;
