@@ -974,14 +974,15 @@ impl<'s> Text<'s> {
         })
     }
 
-    /// Whether each word in `range` is under one of `over`, titles aside.
+    /// Whether each word in `range` is under one of `over`, titles and the
+    /// names of tags aside.
     pub fn covered(&self, range: &Range<usize>, over: &[Over]) -> bool {
-        let title = |w: &&Placed| TITLES.contains(&w.word.lower.as_str());
-        if self.touched(range).all(|w| title(&w)) {
+        let aside = |w: &&Placed| TITLES.contains(&w.word.lower.as_str()) || self.is_syntax(&w.at);
+        if self.touched(range).all(|w| aside(&w)) {
             return self.is_under(range, over);
         }
         self.touched(range)
-            .filter(|w| !title(w))
+            .filter(|w| !aside(w))
             .all(|w| self.is_under(&w.at, over))
     }
 
@@ -1031,6 +1032,38 @@ impl<'s> Text<'s> {
             name.reduce(|a, b| a.start.min(b.start)..a.end.max(b.end))
         });
         names.collect()
+    }
+
+    /// The parts of `found` that are each something to ask about, where no
+    /// alias can take the place of all of it: from each word on as many as one
+    /// alias can stand for, in one line if text follows them there. A word that
+    /// Markdown cuts in two is one of them, though no alias fits.
+    pub(crate) fn parts(&self, found: &Range<usize>) -> Vec<Range<usize>> {
+        let mut words: Vec<Range<usize>> = (self.touched(found).map(|w| w.at.clone()))
+            .filter(|word| !self.is_syntax(word))
+            .collect();
+        // A link's address is no part of the name over it.
+        if words.iter().any(|word| !self.reading.is_aside(word)) {
+            words.retain(|word| !self.reading.is_aside(word));
+        }
+        words.sort_by_key(|at| (at.start, std::cmp::Reverse(at.end)));
+        words.dedup_by(|next, last| next.start < last.end);
+        let (mut parts, mut rest) = (Vec::new(), &words[..]);
+        while let Some(first) = rest.first() {
+            let fits = |to: &usize| {
+                let range = first.start..rest[to - 1].end;
+                crate::view::wrapped_value(self.source, &range, false)
+                    && self.takes_alias(&range).is_ok()
+            };
+            let to = (1..=rest.len()).rev().find(fits).unwrap_or(1);
+            parts.push(first.start..rest[to - 1].end);
+            rest = &rest[to..];
+        }
+        parts
+    }
+
+    pub(crate) fn is_syntax(&self, range: &Range<usize>) -> bool {
+        self.reading.is_syntax(self.source, range)
     }
 
     /// Whether what stands around `word` between two blanks of `run` is

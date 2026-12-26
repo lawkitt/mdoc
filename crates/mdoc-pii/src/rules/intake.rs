@@ -100,7 +100,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     }
     detected.retain(|d| !d.range.is_empty());
     let mut accepted = BTreeMap::new();
-    let mut finds = Vec::new();
+    let (mut finds, mut cut) = (Vec::new(), Vec::new());
     // Part of a longer word, or digits of another number, is no find; but
     // its words may stand whole elsewhere: "C1" read in "C100".
     let whole = |range: &Range<usize>, category| {
@@ -132,6 +132,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             || syntax::crosses_syntax(&protected, &markup, source, &one.range)
         {
             let Some(whole) = partly_formatted(&structure, &one) else {
+                cut.push(one);
                 continue;
             };
             one.range = whole;
@@ -143,19 +144,57 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         let range = one.range.start.into()..one.range.end.into();
         finds.push(Find::new(range, one.category));
     }
+    // "**Tenant: Ann** Lee": one alias can't take the place of "Ann Lee".
+    cut.retain(|one| one.range.len() <= 1024);
+    let text = (!cut.is_empty()).then(|| Text::of(source, &[]));
+    for one in cut {
+        let Some(text) = text.as_ref().filter(|text| {
+            // Two lines of plain text, read as one name, are no name.
+            let marks = ['*', '_', '~', '=', '`', '[', ']', '<'];
+            source[one.range.clone()].contains(marks) || text.takes_alias(&one.range).is_err()
+        }) else {
+            continue;
+        };
+        let mut parts = text.parts(&one.range);
+        if named(one.category) {
+            // "agreed" of "**Hart agreed** to" is no part of a name.
+            let names = parts.iter().flat_map(|part| text.cut_off(part, &[]));
+            let names: Vec<_> = names.collect();
+            parts = if names.is_empty() { parts } else { names };
+        } else if parts.len() > 1 || has_label(source, &one) {
+            // Half a number would be asked about in every other document.
+            continue;
+        }
+        for part in parts {
+            if !interval_conflict(&accepted, &part) {
+                accepted.insert(part.start, part.end);
+                finds.push(Find::new(part.start.into()..part.end.into(), one.category));
+            }
+        }
+    }
+    finds.sort_by_key(|find| find.range.start);
     Some(finds)
+}
+
+/// Whether a word without a digit stands in a number: "**BIC**" between two.
+fn has_label(source: &str, one: &Detection) -> bool {
+    let mut words = source[one.range.clone()].split(|c: char| !c.is_alphanumeric());
+    !matches!(one.category, Category::Email | Category::Url)
+        && words.any(|word| !word.is_empty() && !word.contains(char::is_numeric))
+}
+
+/// What may have some of its words in italics or bold.
+fn named(category: Category) -> bool {
+    use Category::{Address, Organization, Person};
+    matches!(category, Person | Organization | Address)
 }
 
 /// A name or an address with only some of its words in italics or bold,
 /// "*Maya* Hart", with the marks that belong to it. What reads as two values
 /// over a bold label stays out: numbers, dates and codes.
 fn partly_formatted(structure: &Structure<'_>, one: &Detection) -> Option<Range<usize>> {
-    let named = matches!(
-        one.category,
-        Category::Person | Category::Organization | Category::Address
-    );
     let source = structure.source();
-    if !named || !source[one.range.clone()].contains(['*', '_']) {
+    if !named(one.category) || !source[one.range.clone()].contains(['*', '_']) {
         return None;
     }
     let whole = structure.around(one.range.clone());

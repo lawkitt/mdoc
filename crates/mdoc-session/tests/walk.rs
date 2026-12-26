@@ -207,6 +207,11 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
     let (letter, act) = step.split_once(": ").expect("a step");
     let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
     let (one, other) = rest.split_once('|').unwrap_or((rest, ""));
+    // Whatever the app's scan finds goes through its recognizers' door.
+    let (verb, one) = match verb {
+        "detect" => ("scan", &*one.replace('¦', "|")),
+        _ => (verb, one),
+    };
     if !world.letters.contains_key(letter) {
         return Ok(Both::Skipped);
     }
@@ -241,11 +246,9 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             if gone.any(|place| state.text[place.range.clone()] == words) {
                 return Ok(Both::Did(Ok(()), Ok(())));
             }
-            // The app may take no such find: "*Maya* Hart".
             held.found.push(words.clone());
-            if world.bare(letter).is_some() {
-                let held = world.letters.get_mut(letter).expect("a letter");
-                held.found.pop();
+            if let Some(bare) = world.bare(letter) {
+                return Err(format!("nobody asks about {bare:?}, which a scan found"));
             }
             // Not a word of a longer find, nor the alias of somebody forgotten.
             let all = world.mentions(letter).into_iter();

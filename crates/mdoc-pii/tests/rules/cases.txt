@@ -690,11 +690,37 @@ G: doc **Omar *Reed*** sat. / G: detect Omar *Reed / G: all / G: = **PERSON_4** 
 H: doc *Omar **Reed*** sat. / H: detect Omar **Reed / H: all / H: = *PERSON_4* sat.
 ## and two numbers over a bold label are not one
 A: doc IBAN 40702810500000012345 **BIC** 044525225 / A: detect 40702810500000012345 **BIC** 044525225=bank / A: asks
-## nor words over a line, a link, a comment or more than the name
-A: doc *Maya*\nHart sat. / A: detect Maya*\nHart / A: asks
-C: doc [*Maya*](https://x.invalid/a) Hart sat. / C: detect Maya*](https://x.invalid/a) Hart / C: asks
-D: doc *Maya* <!-- so --> Hart sat. / D: detect Maya* <!-- so --> Hart / D: asks
-E: doc *Dear Maya* Hart agreed. / E: detect Maya* Hart / E: asks
+B: doc IBAN 40702810 **5000 0001** 2345 now / B: detect 40702810 **5000 0001** 2345=bank / B: all / B: = IBAN BANK_1 now
+## where one alias can't stand for a name, its parts are asked about
+A: doc *Maya*\nHart sat. / A: detect Maya*\nHart / A: asks Maya|Hart
+C: doc [*Maya*](https://x.invalid/a) Hart sat. / C: detect Maya*](https://x.invalid/a) Hart / C: asks [*Maya*](https://x.invalid/a) Hart
+D: doc *Maya* <!-- so --> Hart sat. / D: detect Maya* <!-- so --> Hart / D: asks *Maya* <!-- so --> Hart
+E: doc *Dear Maya* Hart agreed. / E: detect Maya* Hart / E: asks Maya|Hart
+## of whatever formats them, and only the parts that may be a name
+A: doc **Tenant: Ann** Lee pays. / A: detect Ann** Lee / A: refused / A: asks Ann|Lee
+B: doc The tenant Ann **Lee pays** rent. / B: detect Ann **Lee / B: asks Ann|Lee
+C: doc [see Ann](https://x.invalid) Lee pays. / C: detect Ann](https://x.invalid) Lee / C: asks Ann|Lee
+D: doc The ~~old Ann~~ Lee, `old Ann` Lee, ==old Ann== Lee pays. / D: detect Ann~~ Lee|Ann` Lee|Ann== Lee / D: asks Ann|Lee|Ann|Lee|Ann|Lee
+E: doc The <b>old Ann</b> Lee pays. / E: detect Ann</b> Lee / E: asks Ann|Lee
+F: doc | A | B |\n| --- | --- |\n| old Ann | Lee pays | / F: detect Ann ¦ Lee / F: asks Ann|Lee
+G: doc # Old Ann\nLee pays.\n\n- old Bob\n- Hart sat. / G: detect Ann\nLee|Bob\n- Hart / G: asks Ann|Lee|Bob|Hart
+H: doc The **firm Row** and Vale LLP pays. **Monday Hart** agreed. / H: detect Row** and Vale LLP=org|Hart** agreed / H: asks Row|Vale LLP|Hart
+## a name that Markdown cuts in a word is asked about, though no alias fits
+A: doc The **old A**nn Lee pays. / A: detect A**nn Lee / A: asks A**nn|Lee / A: all / A: refused
+## the parts have an alias each, which Undo takes back and an answer reads
+A: doc **Tenant: Ann** Lee pays. / A: detect Ann** Lee / A: all / A: = **Tenant: PERSON_1** PERSON_2 pays.
+A: reads PERSON_2, or PERSON_1 PERSON_2, pays. => Lee, or Ann Lee, pays.
+A: undo / A: asks Ann|Lee / A: redo / A: = **Tenant: PERSON_1** PERSON_2 pays.
+## and nobody else's surname
+B: doc Bob Lee left. / B: scan Bob Lee / B: all / A: doc **Tenant: Ann** Lee pays. / A: detect Ann** Lee / A: all
+A: = **Tenant: PERSON_2** PERSON_3 pays.
+## nor is the name of a tag beside a known name
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B: doc The <b>old Ann</b> Lee pays. / B: asks Ann|Lee / B: all / B: = The <b>old PERSON_2</b> PERSON_3 pays.
+## two lines of plain text read as one name are none
+A: doc They saw elm\nroom with Ann. / A: detect elm\nroom / A: asks
+## half a date or a number is nothing to ask about
+A: doc Born 9 **March** 1984 in Rome. / A: detect 9 **March** 1984=bank / A: asks
+B: doc IBAN **no 40702810** 5000 0001 2345 now / B: detect 40702810** 5000 0001 2345=bank / B: asks
 ## the marks around all of a name are not its own
 A: doc I met **Maya Hart** there. / A: detect **Maya Hart** / A: asks Maya Hart
 B: doc ***Maya* Hart** agreed. / B: detect ***Maya* Hart** / B: asks *Maya* Hart
@@ -1042,3 +1068,6 @@ B: doc Maya Fox puma paid. / B: scan Maya Fox puma|puma=org / B: fix Maya Fox pu
 ## a short form that stands no more says nothing beside somebody forgotten
 A@2: doc Ann Lee Ltd met Ann Lee Ltd. Ann Maria Lee paid. / A: scan Ann Maria Lee#0 / A: all / A: over Lee| / A: give Ann Lee#0|2
 A: org Ann Maria Lee#0 / A: type Ann Lee called. / A: forget 2 / A: all / A: stands  PERSON_2 met PERSON_2 PERSON_2. ORG_1 paid. PERSON_3 called.
+## a link's address is no word of a name that an answer says
+A: doc Maya Lee met [Ann](https://x.invalid) Hart. / A: scan Maya Lee|[Ann](https://x.invalid) Hart / A: all
+A: same [Ann](https://x.invalid) Hart|Maya Lee / A: = PERSON_1 met PERSON_1. / A: reads PERSON_1 agrees. => Maya Lee agrees.

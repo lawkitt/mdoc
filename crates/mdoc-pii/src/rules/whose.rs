@@ -596,6 +596,7 @@ impl<'a> Seen<'a> {
         };
         (runs.into_iter())
             .filter(|run| !Words::of(&self.open.text[run.clone()]).nobody())
+            .filter(|run| !self.text.is_syntax(run))
             .map(|range| Span::new(range, find.category))
             .collect()
     }

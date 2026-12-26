@@ -57,7 +57,7 @@ const NAMES: [&[&str]; 24] = [
     &["Орлов С. В.", "ОРЛОВ С В", "Орлов С В", "Орлов"],
     &["А. И. Петров", "А И Петров", "А И ПЕТРОВ"],
 ];
-const FRAMES: [&str; 13] = [
+const FRAMES: [&str; 15] = [
     "{} met {}. {} paid.",
     "Then {} came. {} wrote to {}.",
     "Her son, {}, saw {}.\\n\\n{} left.",
@@ -71,14 +71,19 @@ const FRAMES: [&str; 13] = [
     "**{}** Partner. We met [{}](https://x.invalid) Partner. {} sat.",
     "<b>{}</b> Partner. **Mr {}** Partner. **[{}](https://x.invalid)** Partner.",
     "{} sat. On Monday **{} agreed** to pay. Give {} **Monday morning** off.",
+    "**Tenant {}** {} pays the ~~old {}~~ {} rent, ==old {}== {} too.",
+    "[see {}](https://x.invalid) {} sat. The `old {}` {} left <b>old {}</b> {}.",
 ];
-const VERBS: [&str; 40] = [
+const VERBS: [&str; 43] = [
     "all",
     "all",
     "all",
     "scan",
     "scan",
     "scan",
+    "detect",
+    "detect",
+    "detect",
     "mark",
     "mark",
     "replace",
@@ -261,6 +266,13 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
                 false => format!("{}#{}", dice.of(&there), dice.below(2)),
             }
         }
+        "detect" => {
+            let state = &world.letters[&letter].d.state;
+            match crossing(&state.text, &state.places) {
+                all if all.is_empty() => "nothing".to_owned(),
+                all => (dice.of(&all).replace('\n', "\\n")).replace('|', "¦"),
+            }
+        }
         "same" | "merge" => format!("{}|{}", words(dice), words(dice)),
         "give" => format!("{}|{}", words(dice), number(dice)),
         "add" => NAMES[dice.below(NAMES.len())][0].to_owned(),
@@ -308,6 +320,33 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
         .to_owned()
 }
 
+/// Two words with a capital that Markdown parts, as a finder that reads no
+/// Markdown may take them for one name.
+fn crossing<'t>(text: &'t str, places: &[Place]) -> Vec<&'t str> {
+    let words = super::world::tokens(text);
+    let capital = |at: &Range<usize>| text[at.clone()].starts_with(char::is_uppercase);
+    let parted = |at: Range<usize>| {
+        let between = &text[at];
+        let marks = ['*', '~', '`', '=', '|', ']', '[', '<'];
+        !between.contains("<!--") && (between.contains(marks) || between.contains("\n\n"))
+    };
+    let alias = |at: &Range<usize>| {
+        let mut places = places.iter().map(|place| &place.range);
+        places.any(|place| place.start < at.end && at.start < place.end)
+    };
+    // The frames' own words, and titles.
+    let own = [
+        "Partner", "Monday", "What", "Who", "Tenant", "On", "We", "The", "Give", "Miss", "Mr", "Ms",
+    ];
+    let frame = |at: &Range<usize>| own.contains(&&text[at.clone()]);
+    let name = |at: &Range<usize>| capital(at) && !frame(at);
+    let pairs = words.windows(2).filter(|two| two.iter().all(name));
+    pairs
+        .filter(|two| parted(two[0].end..two[1].start) && !alias(&(two[0].start..two[1].end)))
+        .map(|two| &text[two[0].start..two[1].end])
+        .collect()
+}
+
 fn any_form(dice: &mut Dice) -> &'static str {
     let who = dice.below(NAMES.len());
     dice.of(NAMES[who])
@@ -315,8 +354,11 @@ fn any_form(dice: &mut Dice) -> &'static str {
 
 /// What a reader sees of it, whatever formats it.
 fn seen_letters(text: &str) -> String {
-    // Nobody sees where a link goes.
-    let text = text.replace("](https://x.invalid)", "");
+    // Nobody sees where a link goes, nor a tag.
+    let unseen = ["](https://x.invalid)", "<b>", "</b>"];
+    let text = unseen
+        .iter()
+        .fold(text.to_owned(), |text, one| text.replace(one, ""));
     text.nfc().filter(|c| c.is_alphanumeric()).collect()
 }
 
@@ -708,6 +750,16 @@ impl Judge {
             let of = world.letters_of(owner);
             let texts: Vec<String> =
                 (of.iter().map(|id| world.letters[id].d.real_text())).collect();
+            // What the user said is a name, though nothing was replaced yet.
+            let fixed = |id: &String| {
+                let d = &world.letters[id].d;
+                let real = |one: &Find| d.state.real(one.range.start)..d.state.real(one.range.end);
+                let finds = d.state.finds.iter().filter(|one| one.corrected);
+                finds
+                    .map(|one| d.real_text()[real(one)].to_owned())
+                    .collect::<Vec<_>>()
+            };
+            let fixed: Vec<String> = of.iter().flat_map(fixed).collect();
             let mut all: BTreeMap<Number, Vec<(&str, bool)>> = BTreeMap::new();
             for id in world.letters_of(owner) {
                 for place in &world.letters[&id].d.state.places {
@@ -734,7 +786,7 @@ impl Judge {
                     if !may_be(a, b)
                         && !glued(a, b)
                         && !glued(b, a)
-                        && !self.stood[&number].iter().any(|w| both(w))
+                        && !self.stood[&number].iter().chain(&fixed).any(|w| both(w))
                         && !full.any(|w| both(w) && texts.iter().any(|text| text.contains(w)))
                     {
                         return Err(format!("{a:?} and {b:?} are both {number}"));
@@ -870,7 +922,7 @@ impl Judge {
     fn leaves(&mut self, world: &mut World, letter: &str) -> Result<(), String> {
         let owner = world.owner(letter);
         let asked = world.proposals(letter);
-        fits_one(world, letter, &asked)?;
+        fits_one(world, letter, &asked, &self.stood)?;
         is_who_it_was(world, letter, &asked)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -1211,7 +1263,11 @@ impl Judge {
                         |w: &&&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
                     inside.iter().filter(title).count()
                 };
-                let len = |w: &&str| stems(&w.replace(['@', '+', '/'], " ")).len() + inner(w);
+                // Nor is a link's address any of its words.
+                let len = |w: &&str| {
+                    let seen = w.replace("](https://x.invalid)", " ");
+                    stems(&seen.replace(['@', '+', '/'], " ")).len() + inner(w)
+                };
                 let most = words.clone().map(|w| len(&w)).max().unwrap_or_default();
                 let full: Vec<_> = (words)
                     .filter(|w| len(w) == most || w.contains('\u{200e}') || w.contains(".'"))
@@ -1409,7 +1465,13 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
 
 /// A lone word that two of the letter fit is neither's, and a title is no
 /// first name.
-fn fits_one(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+/// `stood`: the words that ever stood under each number.
+fn fits_one(
+    world: &World,
+    letter: &str,
+    asked: &[Proposal],
+    stood: &BTreeMap<Number, BTreeSet<String>>,
+) -> Result<(), String> {
     let names = (world.names.get(&world.owner(letter)).cloned()).unwrap_or_default();
     let places = &world.letters[letter].d.state.places;
     for p in asked {
@@ -1452,7 +1514,10 @@ fn fits_one(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), Strin
         let inside = places.iter().any(|q| {
             q.number == number && p.range.start <= q.range.start && q.range.end <= p.range.end
         });
-        let gone = places.iter().any(|q| q.words.is_none());
+        let gone = places.iter().any(|q| {
+            let fits = |all: &BTreeSet<String>| all.iter().any(|w| may_be(w, &p.words));
+            q.words.is_none() && stood.get(&q.number).is_none_or(fits)
+        });
         if person && gone && !inside && under(false) && !under(true) {
             return Err(format!("{:?} may be the forgotten one", p.words));
         }

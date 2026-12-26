@@ -117,6 +117,47 @@ pub fn real(d: &Document, x: usize) -> usize {
 }
 
 /// What a finder would call these words.
+/// What may have a name of several words.
+pub fn named(category: Category) -> bool {
+    use Category::{Address, Organization, Person};
+    matches!(category, Person | Organization | Address)
+}
+
+/// The words of `text` in `range` that begin with a capital, without those of
+/// a tag, a link's address or a comment.
+pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
+    tokens(text)
+        .into_iter()
+        .filter(|at| range.start <= at.start && at.end <= range.end)
+        .filter(|at| text[at.clone()].starts_with(char::is_uppercase))
+        .filter(|at| !["Mr", "Ms", "Mx", "Miss"].contains(&&text[at.clone()]))
+        .collect()
+}
+
+/// The words of `text` as its reader sees them, whole ones with their hyphens.
+pub fn tokens(text: &str) -> Vec<Range<usize>> {
+    let part = |c: char| {
+        c.is_alphanumeric() || is_combining_mark(c) || "-'.&@+_\u{2019}\u{200e}".contains(c)
+    };
+    let (mut all, mut at, mut hidden) = (Vec::new(), 0, 0);
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at..];
+        for (open, close) in [("](", ")"), ("<", ">")] {
+            if at >= hidden && rest.starts_with(open) {
+                hidden = at + rest.find(close).map_or(0, |end| end + close.len());
+            }
+        }
+        let len = rest.find(|c| !part(c)).unwrap_or(rest.len());
+        let word = rest[..len].trim_matches(|c| !char::is_alphanumeric(c) && !is_combining_mark(c));
+        if len > 0 && at >= hidden && !word.is_empty() {
+            let start = at + rest.find(word).unwrap_or(0);
+            all.push(start..start + word.len());
+        }
+        at += len.max(c.len_utf8());
+    }
+    all
+}
+
 pub fn category(words: &str) -> Category {
     let has = |any: &[&str]| any.iter().any(|w| words.contains(w));
     match words {
@@ -690,7 +731,7 @@ impl World {
         };
         match cut.iter().find(|at| !said(at)) {
             Some(at) => Err(Stop::Broken(format!(
-                "nobody asks about {:?}, which was cut off",
+                "nobody asks about {:?}",
                 &text[at.clone()]
             ))),
             None => Ok(()),
@@ -736,16 +777,17 @@ impl World {
                 }
                 Ok(())
             }
-            // What a recognizer read, before the rules take it in.
+            // What a recognizer read, before the rules take it in. "¦" is the
+            // bar of a table.
             "detect" => {
-                let mut detected = Vec::new();
+                let mut detected: Vec<Detection> = Vec::new();
                 for words in rest.split('|') {
                     let (words, category) = match words.split_once('=') {
                         Some((words, "org")) => (words, Category::Organization),
                         Some((words, "bank")) => (words, Category::Bank),
                         _ => (words, category(words)),
                     };
-                    let words = words.replace("\\n", "\n");
+                    let words = words.replace("\\n", "\n").replace('¦', "|");
                     let text = &self.letters[letter].d.state.text;
                     let Some(start) = text.find(&words) else {
                         return missing(&words);
@@ -757,11 +799,18 @@ impl World {
                         recognizer: Recognizer::Model,
                     });
                 }
+                let state = self.letters[letter].d.state.clone();
+                let read: Vec<_> = (detected.iter())
+                    .filter(|one| named(one.category))
+                    .flat_map(|one| capitals(&state.text, &one.range))
+                    .map(|at| state.real(at.start.into())..state.real(at.end.into()))
+                    .collect();
                 self.on(letter, |project, d| {
                     let finds = project.finds(d, detected).expect("they are of its text");
                     project.found(d, &finds);
                     Ok(())
-                })
+                })?;
+                self.all_asked(letter, &read)
             }
             "all" => self.on(letter, |project, d| {
                 let asked = Proposal::for_all(project.proposals(d));

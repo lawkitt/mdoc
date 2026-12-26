@@ -283,9 +283,22 @@ impl<'s> Reading<'s> {
     /// Street**, Leeds").
     pub fn replaceable(&self, source: &str, found: &Range<usize>) -> Option<Range<usize>> {
         self.widened(found).find(|range| {
-            let protected = (self.protected).get_or_init(|| syntax::protected_syntax(source));
-            syntax::takes_alias(protected, &self.plain.markup, &self.structure, range)
+            syntax::takes_alias(
+                self.protected(source),
+                &self.plain.markup,
+                &self.structure,
+                range,
+            )
         })
+    }
+
+    fn protected(&self, source: &str) -> &[Range<usize>] {
+        (self.protected).get_or_init(|| syntax::protected_syntax(source))
+    }
+
+    /// Whether `range` of `source` is Markdown's own: the "b" of "<b>".
+    pub(crate) fn is_syntax(&self, source: &str, range: &Range<usize>) -> bool {
+        crate::intersects(self.protected(source), range)
     }
 
     /// `found`, then `found` with ever more of the formatting beside it.
