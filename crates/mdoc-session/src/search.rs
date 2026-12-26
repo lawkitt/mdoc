@@ -971,10 +971,15 @@ impl<D: Driver> Run<'_, D> {
             }
             // An alias may know its words again and show nothing of it.
             let id = self.id(document);
-            let window = self.app.view(&id).map(|view| self.app.real_text(&view));
+            let window = self.app.view(&id).map(|view| self.app.named_text(&view));
             let window = window.map(|text| read(&text)).transpose()?;
-            let stored = read(&self.opened(document)?.real_text())?;
-            for (what, slots) in [("the window", window), ("the record", Some(stored))] {
+            let record = read(&self.opened(document)?.real_text())?;
+            for (what, slots) in [
+                ("the window", Some(shown)),
+                ("the record", Some(stored)),
+                ("an alias in the window", window),
+                ("an alias in the record", Some(record)),
+            ] {
                 let Some(slots) = slots else { continue };
                 for at in &self.world.documents[document].forgotten {
                     if name_in(&slots[*at])?.is_some() {

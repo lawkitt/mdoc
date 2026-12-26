@@ -143,6 +143,9 @@ impl Driver for Launched<'_> {
     fn real_text(&mut self, view: &Entity<DocumentView>) -> String {
         view.read_with(self.cx, |view, _| view.pii.open().whole().text)
     }
+    fn named_text(&mut self, view: &Entity<DocumentView>) -> String {
+        view.read_with(self.cx, |view, _| view.pii.open().real_text())
+    }
     fn to_decide(&mut self, view: &Entity<DocumentView>) -> bool {
         view.read_with(self.cx, |view, cx| {
             view.pii.shown().asked() > 0 || view.copy_step(cx).is_some()

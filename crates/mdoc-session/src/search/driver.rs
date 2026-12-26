@@ -42,8 +42,10 @@ pub trait Driver {
     fn quit(&mut self);
 
     fn text(&mut self, view: &Self::View) -> String;
-    /// Its text with the real names, as a scan reads it.
+    /// Its text as a scan reads it.
     fn real_text(&mut self, view: &Self::View) -> String;
+    /// Its text with the words that each alias stands for.
+    fn named_text(&mut self, view: &Self::View) -> String;
     /// Whether it asks about a name, or offers a step that lets it leave.
     fn to_decide(&mut self, view: &Self::View) -> bool;
     /// Why the last Copy for AI was refused.
