@@ -403,10 +403,13 @@ impl DocumentView {
                             )
                             .when(!restorable, |v| {
                                 v.child(
-                                    muted(t(text::NOTHING_CAN_BE_RESTORED).into())
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "share-reply-nothing".into())
-                                        }),
+                                    muted(
+                                        text::nothing_restored(self.reply.comes_before_a_copy())
+                                            .into(),
+                                    )
+                                    .when(cfg!(test), |v| {
+                                        v.debug_selector(|| "share-reply-nothing".into())
+                                    }),
                                 )
                             }),
                     )

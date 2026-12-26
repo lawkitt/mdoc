@@ -684,9 +684,9 @@ impl Workspace {
     }
 }
 
-/// How many places of name `id` the open member has.
+/// In how many places the open member has the alias of name `id`.
 fn count(view: &Entity<DocumentView>, id: Number, cx: &gpui::App) -> usize {
     let shown = view.read(cx).pii.shown().clone();
     let mut names = shown.names.iter();
-    (names.find(|name| name.number() == Some(id))).map_or(0, |name| name.asked + name.replaced)
+    (names.find(|name| name.number() == Some(id))).map_or(0, |name| name.replaced)
 }

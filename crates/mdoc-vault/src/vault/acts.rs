@@ -123,6 +123,12 @@ impl Known {
         &self.owner
     }
 
+    /// Whether a text with an alias ever left here, also where the record of
+    /// it is lost.
+    pub fn any_copied(&self) -> bool {
+        self.file.copied
+    }
+
     pub fn names(&self) -> &Names {
         &self.file.names
     }

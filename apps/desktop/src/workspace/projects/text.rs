@@ -299,7 +299,7 @@ pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
         )
     } else {
         t(
-            "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document outside this Project keeps them and brings them back when you move it here.",
+            "mdoc permanently forgets this identity's originals in this Project. In document text, its alias stays. A document outside this Project keeps them and brings them back when you move it here.",
         )
     };
     if changed {

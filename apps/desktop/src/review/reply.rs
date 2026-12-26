@@ -32,6 +32,8 @@ pub(crate) struct ReplyBox {
     /// `restored` is not of the text and the names as they are now.
     stale: bool,
     restored: RestoredReply,
+    /// It restores nothing, and no alias left its document or Project yet.
+    first: bool,
     /// Raised whenever `restored` changes.
     restorations: u64,
     /// The unread alias Next unrecognised moves to after the last.
@@ -187,6 +189,10 @@ impl ReplyBox {
                 ..RestoredReply::default()
             },
         };
+        self.first = restored.values == 0
+            && vault.zip(document).is_some_and(|(vault, id)| {
+                (vault.open_document(id)).is_ok_and(|(_, known)| !known.any_copied())
+            });
         self.show(restored)
     }
 
@@ -208,6 +214,10 @@ impl ReplyBox {
     /// Whether Copy reply has anything to restore.
     pub(crate) fn restorable(&self) -> bool {
         self.exists() && self.restored.values > 0
+    }
+
+    pub(super) fn comes_before_a_copy(&self) -> bool {
+        self.first
     }
 
     /// As last read (refresh first).

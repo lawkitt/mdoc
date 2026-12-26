@@ -437,8 +437,14 @@ pub(super) const NO_REPLY_ALIASES: &str =
     "There are no aliases to restore. Mark any missed names in the document.";
 pub(super) const AI_REPLY_HEADING: &str = "Paste AI reply";
 pub(super) const AI_REPLY: &str = "AI reply";
-pub(super) const NOTHING_CAN_BE_RESTORED: &str =
-    "No aliases are applied, so nothing can be restored.";
+/// Under a reply that restores nothing; `first`: no alias left the document or
+/// its Project yet.
+pub(super) fn nothing_restored(first: bool) -> &'static str {
+    t(match first {
+        true => "No alias from this document was copied for AI yet, so nothing can be restored.",
+        false => "No alias in this reply could be matched to a name, so nothing can be restored.",
+    })
+}
 pub(super) const PASTE_THE_AIS_ANSWER: &str = "Names are restored as you paste.";
 pub(super) const COPY_REPLY: &str = "Copy reply";
 pub(super) const OPEN_REPLY: &str = "Open reply";
