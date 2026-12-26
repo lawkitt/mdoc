@@ -1,5 +1,5 @@
-//! Courts, public bodies and public sites: a span that is one, or is cut
-//! out of one, is no name, and a public site's address is no web address.
+//! Courts and public bodies: a span that is one, or is cut out of one, is no
+//! name.
 use super::load::{Form, rust_classes};
 use super::shapes::bare;
 use super::{Never, Pack};
@@ -52,27 +52,6 @@ const NAME_PARTICLES: &[&str] = &[
 ];
 
 impl Pack {
-    /// Whether a bare domain may end with top-level domain `zone`.
-    pub(crate) fn web_zone(&self, zone: &str) -> bool {
-        self.zones.contains(&zone.to_lowercase())
-    }
-
-    /// Whether `host` is a public or legal site's, or a subdomain of one:
-    /// "kad.arbitr.ru", "www.legislation.gov.uk".
-    pub(crate) fn public_host(&self, host: &str) -> bool {
-        let host = host.trim_end_matches('.').to_lowercase();
-        let mut rest = host.as_str();
-        loop {
-            if self.public.contains(rest) {
-                return true;
-            }
-            match rest.split_once('.') {
-                Some((_, parent)) => rest = parent,
-                None => return false,
-            }
-        }
-    }
-
     /// Whether a span is a court or other public body by the `never`
     /// section's `anywhere_in` words. A legal form makes it a company,
     /// whatever else it says ("Garden Court Ltd"), and a word in quotes is

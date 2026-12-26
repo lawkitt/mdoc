@@ -5,6 +5,7 @@ use super::alternation::Alternation;
 use super::context::{identifier_field, label_words};
 use super::ocr::cyrillic_letter;
 use super::roles::Roles;
+use super::sites::Sites;
 use super::spans::numbered;
 use super::{
     ConditionalReference, Context, Defined, Label, Never, Pack, Role, Shape, Span, SpanFix, Veto,
@@ -533,6 +534,14 @@ struct VariantsEntry {
 }
 
 impl File {
+    /// Adds the `url` entries, which `Pack::load` checks.
+    pub(super) fn add_sites(self, sites: &mut Sites) {
+        for entry in self.url {
+            sites.zones.extend(entry.zones);
+            sites.public.extend(entry.public);
+        }
+    }
+
     /// Adds what [`Roles`] needs of these entries, which `Pack::load` checks.
     pub(super) fn add_roles(self, roles: &mut Roles) {
         let of = |token: &str, one: Category| category(token) == Ok(one);
@@ -576,6 +585,7 @@ impl Pack {
     /// Parses and checks `files`, naming the file and entry of the first
     /// problem.
     pub(super) fn load(files: &[(&str, &str)]) -> Result<Self, String> {
+        let mut sites = Sites::default();
         let mut pack = Self {
             role_surnames: Vec::new(),
             initials_after: Vec::new(),
@@ -589,8 +599,6 @@ impl Pack {
             shapes: Vec::new(),
             contexts: Vec::new(),
             spans: Vec::new(),
-            zones: std::collections::HashSet::new(),
-            public: std::collections::HashSet::new(),
             references: Vec::new(),
             conditional_references: Vec::new(),
             cases: Vec::new(),
@@ -1675,8 +1683,8 @@ impl Pack {
                     return Err(at("needs zones or public domains".into()));
                 }
                 for (list, domains, dotted) in [
-                    (&mut pack.zones, &entry.zones, false),
-                    (&mut pack.public, &entry.public, true),
+                    (&mut sites.zones, &entry.zones, false),
+                    (&mut sites.public, &entry.public, true),
                 ] {
                     for domain in domains {
                         let labels_ok = domain.split('.').all(|label| {
@@ -1825,10 +1833,10 @@ impl Pack {
         }
         // A public domain's subdomains are public already ("gov" holds
         // "pravo.gov.ru"); listing one twice hides which entry decides.
-        for domain in &pack.public {
+        for domain in &sites.public {
             let mut parent = domain.as_str();
             while let Some((_, rest)) = parent.split_once('.') {
-                if pack.public.contains(rest) {
+                if sites.public.contains(rest) {
                     return Err(format!(
                         "url: {domain:?} is inside {rest:?}, listed already"
                     ));
