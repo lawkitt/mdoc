@@ -7,10 +7,16 @@ use crate::review::{
     shown::{Kind, Name, Place},
     text,
 };
-use crate::{document::DocumentView, review::PiiClosePopup};
+use crate::{
+    document::DocumentView,
+    review::{PiiClosePopup, Popup},
+};
 use gpui::{App, Context, Focusable, Window, px};
-use mdoc_pii::{Category, rules::Number};
-use mdoc_session::open::Choice;
+use mdoc_pii::{
+    Category,
+    rules::{Number, Refused},
+};
+use mdoc_session::open::{Choice, Why};
 use std::{ops::Range, sync::Arc};
 
 /// Where ‹ › and ← → move the popup among an entity's mentions.
@@ -29,6 +35,14 @@ pub(super) struct AliasTarget {
     pub original: String,
     pub category: Category,
     pub suggested: bool,
+}
+/// The last answer to what a label would give, for the next frames.
+pub(super) struct Renamed {
+    /// What was shown when it was asked.
+    shown: u64,
+    choice: Choice,
+    label: String,
+    says: Option<Result<String, String>>,
 }
 impl DocumentView {
     fn all_alias_targets(&self, query: &str, owner: bool, cx: &App) -> Vec<AliasTarget> {
@@ -57,11 +71,13 @@ impl DocumentView {
         targets.sort_by_key(|t| (!t.suggested, Some(t.category) != category));
         targets
     }
-    /// The alias menu's names: other categories wait behind one row,
-    /// unless searched for.
+    /// The alias menu's names. All of a name can only be one of its category;
+    /// for a place alone, other categories wait behind one row, unless
+    /// searched for.
     pub(super) fn alias_targets(&self, query: &str, owner: bool, cx: &App) -> Vec<AliasTarget> {
         let mut targets = self.all_alias_targets(query, owner, cx);
-        if !owner && query.is_empty() && !self.pii.mapping.pickers.others {
+        let others = !query.is_empty() || self.pii.mapping.pickers.others;
+        if !owner && (self.pii.mapping.scope == Scope::All || !others) {
             let category = self.own_category();
             targets.retain(|t| Some(t.category) == category);
         }
@@ -69,7 +85,7 @@ impl DocumentView {
     }
     /// How many names of other categories the alias menu holds back.
     pub(super) fn other_category_targets(&self, cx: &App) -> usize {
-        if self.pii.mapping.pickers.others {
+        if self.pii.mapping.pickers.others || self.pii.mapping.scope == Scope::All {
             return 0;
         }
         let category = self.own_category();
@@ -122,8 +138,9 @@ impl DocumentView {
         let targets = self.alias_targets(&self.alias_query(cx), false, cx);
         if let Some(target) = self.pii.mapping.target_index.and_then(|i| targets.get(i)) {
             self.link_to_entity(target.id, cx);
-        } else {
-            self.confirm_alias(cx);
+        } else if !self.confirm_alias(cx) {
+            // The field keeps the focus, to type another.
+            return cx.notify();
         }
         window.focus(&self.pii.focus, cx);
         cx.notify();
@@ -236,12 +253,48 @@ impl DocumentView {
         self.navigate_identity_mention(mentions[index].0, mentions[index].1.start, window, cx);
     }
     pub(in crate::review) fn link_to_entity(&mut self, target: u64, cx: &mut Context<Self>) {
-        self.assign_selected_identity(target, cx);
+        if (self.selected_choice()).is_some_and(|from| self.merge_names(from, target, cx)) {
+            self.alias_chosen(cx);
+        }
     }
     pub(super) fn separate_with_new_alias(&mut self, cx: &mut Context<Self>) {
-        if let Some(choice) = self.selected_choice() {
-            self.split_off(choice, None, cx);
+        if (self.selected_choice()).is_some_and(|choice| self.split_off(choice, None, cx)) {
+            self.alias_chosen(cx);
         }
+    }
+    /// The alias menu closes, and its field has the alias chosen: a search
+    /// typed there would be the next Replace's rename.
+    fn alias_chosen(&mut self, cx: &mut Context<Self>) {
+        self.pii.mapping.close_pickers();
+        if let Some((alias, _)) = self.selected_name() {
+            self.pii.mapping.give_alias(alias, cx);
+        }
+    }
+    /// The alias that `label` would give in `choice`, or the words that say
+    /// why it may not be one; none before the document has a record.
+    pub(super) fn renamed(&self, choice: Choice, label: &str) -> Option<Result<String, String>> {
+        let vault = self.pii.vault()?;
+        let shown = self.pii.shown.revision;
+        let mut last = self.pii.mapping.renamed.borrow_mut();
+        if let Some(last) = &*last
+            && (last.shown, last.choice, last.label.as_str()) == (shown, choice, label)
+        {
+            return last.says.clone();
+        }
+        let says = match self.pii.open.renamed(vault, choice, label) {
+            Ok(alias) => Some(Ok(alias)),
+            Err(Why::Refused(Refused::NoLabel)) => Some(Err(text::NO_LABEL.into())),
+            Err(Why::Refused(Refused::KnownWord)) => Some(Err(text::KNOWN_WORD.into())),
+            Err(Why::Refused(Refused::NoNumber)) => Some(Err(text::NO_NUMBER.into())),
+            Err(_) => None,
+        };
+        *last = Some(Renamed {
+            shown,
+            choice,
+            label: label.to_owned(),
+            says: says.clone(),
+        });
+        says
     }
     /// Gives the places in scope the alias typed in the field, if one is.
     /// Whether nothing is left to confirm.
@@ -253,7 +306,11 @@ impl DocumentView {
             return true;
         };
         let value = self.pii.mapping.alias.read(cx).value().trim().to_owned();
-        self.rename_in(choice, &value, cx)
+        let renamed = self.rename_in(choice, &value, cx);
+        if renamed {
+            self.alias_chosen(cx);
+        }
+        renamed
     }
     pub(super) fn correct_category(&mut self, category: Category, cx: &mut Context<Self>) {
         if let Some(choice) = self.selected_choice() {
@@ -311,9 +368,11 @@ impl DocumentView {
             editor.set_outlines(editor.revision(), outlines, cx)
         });
     }
+    /// Whether the open card's alias field has something typed in it.
     pub(in crate::review) fn alias_draft_changed(&self, cx: &App) -> bool {
-        (self.selected_name())
-            .is_some_and(|(alias, _)| alias != self.pii.mapping.alias.read(cx).value().trim())
+        matches!(self.pii.popup, Some(Popup::Selection))
+            && (self.selected_name())
+                .is_some_and(|(alias, _)| alias != self.pii.mapping.alias.read(cx).value().trim())
     }
     /// Replace in the shown scope, what was kept there too, as one undo step;
     /// the popup stays on its mention. An alias typed in its field counts.

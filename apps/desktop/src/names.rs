@@ -4,7 +4,7 @@
 
 pub(crate) use mdoc_session::names::Listed;
 
-use mdoc_pii::rules::Number;
+use mdoc_pii::rules::{Number, Refused};
 use mdoc_vault::Known;
 use std::collections::BTreeMap;
 
@@ -51,6 +51,11 @@ impl Names {
             .project()
             .clipboard(line, mdoc_detect::role_words(line));
         replaced.ok().map(|(line, _)| line)
+    }
+
+    /// The alias that name `number` would have with `label`, or why it may not.
+    pub(crate) fn renamed(&self, number: Number, label: &str) -> Result<String, Refused> {
+        mdoc_session::names::renamed(&self.known, number, label)
     }
 
     /// The row of name `number`, also of one combined into another.

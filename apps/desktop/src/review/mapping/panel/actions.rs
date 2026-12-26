@@ -55,6 +55,20 @@ impl DocumentView {
         self.after_drop(had_popup, cx);
         cx.notify();
     }
+    /// Whether what is dragged could be one with a name of `category`: a
+    /// mention alone may be anybody's.
+    pub(in crate::review::mapping) fn may_be_one(
+        &self,
+        drag: &PanelDrag,
+        category: mdoc_pii::Category,
+    ) -> bool {
+        match drag {
+            PanelDrag::Mention { .. } => true,
+            PanelDrag::Entity { identity, .. } => {
+                (self.pii.shown.name(*identity)).is_some_and(|name| name.category == category)
+            }
+        }
+    }
     /// Drop a dragged mention on "New entity": separate it with a new alias.
     pub(in crate::review::mapping) fn drop_as_new_entity(
         &mut self,

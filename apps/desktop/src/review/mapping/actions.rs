@@ -239,11 +239,6 @@ impl DocumentView {
             _ => Some(place.label()),
         }
     }
-    pub(super) fn assign_selected_identity(&mut self, target: u64, cx: &mut Context<Self>) {
-        if let Some(from) = self.selected_choice() {
-            self.merge_names(from, target, cx);
-        }
-    }
     /// Name `id` belongs to `owner`, a person or an organization.
     pub(super) fn set_owner(&mut self, id: Number, owner: Option<Number>, cx: &mut Context<Self>) {
         self.act(cx, |open, vault| open.set_belongs(vault, id, owner));

@@ -56,10 +56,17 @@ impl DocumentView {
     }
 }
 
+/// The card's alias field, as the user types in it.
+fn type_alias(app: &mut DocumentView, typed: &str, cx: &mut Context<DocumentView>) {
+    app.pii.mapping.show_alias_choices();
+    (app.pii.mapping.alias).update(cx, |field, cx| field.set_value(typed.into(), cx));
+}
+
 /// A letter with two people who may be one, nothing replaced.
 fn letter(app: &mut DocumentView, cx: &mut Context<DocumentView>) {
     let found = [
         ("Maya Bennett", Category::Person),
+        ("Daniel Bennett", Category::Person),
         ("Acme", Category::Organization),
     ];
     app.show_scanned("Maya Bennett met Daniel Bennett. Acme paid.", &found, cx);
@@ -389,5 +396,72 @@ fn a_rename_field_left_as_it_was_renames_nothing(cx: &mut gpui::TestAppContext) 
         field.update(cx, |field, cx| field.set_value("CLIENT".into(), cx));
         app.commit_header_alias(maya, window, cx);
         assert_eq!(app.place_of("Maya Bennett", 0).alias, "CLIENT_1");
+    });
+}
+
+/// #2081: a name given another alias elsewhere rewrites the text under an open
+/// card. The card stays, with what the user typed in it.
+#[gpui::test]
+fn a_half_typed_alias_outlives_a_change_elsewhere(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        letter(app, cx);
+        app.open_card("Acme", 0, window, cx);
+        app.apply_scope(cx);
+        app.open_card("Maya Bennett", 0, window, cx);
+        type_alias(app, "client", cx);
+    });
+    cx.run_until_parked();
+    app.update(cx, |app, cx| app.renamed_elsewhere("Acme", "TENANT", cx));
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        assert!(app.editor.read(cx).text().contains("TENANT_1"));
+        assert!(app.pii.popup.is_some(), "the card is still open");
+        assert_eq!(app.pii.mapping.alias.read(cx).value(), "client");
+        assert!(app.apply_scope(cx));
+        assert!(app.editor.read(cx).text().starts_with("CLIENT_2 met "));
+    });
+}
+
+/// #2091: what was typed in a card that is closed since is no name's alias.
+#[gpui::test]
+fn a_closed_card_gives_no_half_typed_alias(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        letter(app, cx);
+        app.open_card("Maya Bennett", 0, window, cx);
+        type_alias(app, "client", cx);
+        app.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
+        assert!(app.apply_replacements(cx));
+        assert!(!app.editor.read(cx).text().contains("CLIENT"));
+        app.open_card("Maya Bennett", 0, window, cx);
+        let field = app.pii.mapping.alias.read(cx).value().to_owned();
+        assert_eq!(field, app.place_of("Maya Bennett", 0).alias);
+    });
+}
+
+/// A name found by a search in the card's alias field, and chosen there: the
+/// search is no alias, so Replace gives the one chosen.
+#[gpui::test]
+fn a_search_in_the_alias_field_ends_with_the_choice(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        letter(app, cx);
+        app.open_card("Daniel Bennett", 0, window, cx);
+        app.apply_scope(cx);
+        let daniel = app.place_of("Daniel Bennett", 0).alias.clone();
+        app.open_card("Maya Bennett", 0, window, cx);
+        app.pii.mapping.set_scope(Scope::This);
+        type_alias(app, "dan", cx);
+        let target = app.place_of("Daniel Bennett", 0).name;
+        app.link_to_entity(target, cx);
+        assert_eq!(app.pii.mapping.alias.read(cx).value(), daniel);
+        assert!(!app.pii.mapping.close_pickers(), "its menu is closed");
+        app.apply_scope(cx);
+        let text = app.editor.read(cx).text().to_owned();
+        assert!(
+            text.starts_with(&format!("{daniel} met {daniel}.")),
+            "{text}"
+        );
     });
 }

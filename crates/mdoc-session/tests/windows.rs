@@ -1194,6 +1194,32 @@ fn a_mention_given_to_a_combined_person_has_the_name_it_was_given() {
     assert_eq!(number(letter, "Boris Lane"), number(letter, "Maya Hart"));
 }
 
+/// #1973: a firm and two people selected together stay three, also where none
+/// of them has a number yet.
+#[test]
+fn names_of_two_categories_are_not_made_one() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, &format!("Ann Lee met Maya Hart. Call {PHONE}."));
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    letter.open.asks();
+    let all = |letter: &Letter, words| Choice {
+        reach: Reach::All,
+        ..choice(letter, words)
+    };
+    let from = ["Ann Lee", PHONE].map(|words| all(letter, words));
+    let maya = choice(letter, "Maya Hart").at;
+    let done = letter.open.same_as(Some(vault), &from, Whom::At(maya));
+    let why = done.expect_err("a phone number is nobody").why;
+    assert!(matches!(why, Why::Refused(Refused::NotTwoAlike)), "{why:?}");
+    assert!(letter.open.state().places.is_empty());
+    // One place alone may be anybody's.
+    let one = choice(letter, PHONE);
+    let done = letter.open.same_as(Some(vault), &[one], Whom::At(maya));
+    letter.took(done).expect("her name there");
+}
+
 /// By a scan, or by the user, who looks through it where no scan can.
 #[test]
 fn what_was_cut_and_put_back_is_asked_about_after_an_undo() {

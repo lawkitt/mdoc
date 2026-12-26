@@ -12224,6 +12224,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "नाम बदलकर “{draft}” रखें",
             "새 이름 ‘{draft}’ 적용",
         ],
+        "{n} variants" => &[
+            "Вариантов: {n}",
+            "Variantes: {n}",
+            "Variantes: {n}",
+            "Variantes : {n}",
+            "Varianten: {n}",
+            "{n} 种写法",
+            "表記 {n} 種類",
+            "रूप: {n}",
+            "표기 {n}개",
+        ],
         "{n} mentions" => &[
             "Упоминаний: {n}",
             "Menciones: {n}",

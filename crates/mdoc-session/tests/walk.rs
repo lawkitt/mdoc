@@ -492,7 +492,28 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
         "give" => app.act(letter, |open, vault| {
             open.same_as(Some(vault), &[this], Whom::Name(b.unwrap_or_default()))
         }),
-        "rename" => app.act(letter, |open, vault| open.rename(Some(vault), all, other)),
+        "rename" => {
+            // The user sees what it does before.
+            let says = {
+                let open = &mut app.letters.get_mut(letter).expect("a letter").open;
+                open.asks();
+                open.renamed(&app.vault, all, other)
+            };
+            let mut does = None;
+            let done = app.act(letter, |open, vault| {
+                let done = open.rename(Some(vault), all, other);
+                does = Some(match &done {
+                    Ok(done) => Ok(open.names().alias(done.answer).unwrap_or_default()),
+                    Err(undone) => Err(format!("{:?}", undone.why)),
+                });
+                done
+            });
+            let says = says.map_err(|why| format!("{why:?}"));
+            if does.as_ref().is_some_and(|does| *does != says) {
+                return Err(format!("it said {says:?}, and did {does:?}"));
+            }
+            done
+        }
         "org" => app.act(letter, |open, vault| {
             open.set_category(Some(vault), all, Category::Organization)
         }),

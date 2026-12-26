@@ -22,6 +22,7 @@ use gpui::{
     anchored, deferred, div, prelude::*, px, uniform_list,
 };
 use mdoc_pii::Category;
+use mdoc_session::open::Choice;
 use std::{ops::Range, sync::Arc, time::Duration};
 
 /// The name card's padding above its rows and under its decision.
@@ -308,6 +309,10 @@ impl DocumentView {
         let replaced = self.scoped_count(mapping.scope, Kind::Replaced);
         let draft = mapping.alias.read(cx).value().trim().to_string();
         let changed = draft != alias;
+        let renamed = (self
+            .selected_choice()
+            .filter(|_| changed && !draft.is_empty()))
+        .and_then(|choice| self.renamed(choice, &draft));
         let input_focused = mapping.alias.read(cx).focus_handle(cx).is_focused(window);
         let choices = identity.is_some()
             && (mapping.pickers.alias
@@ -781,7 +786,10 @@ impl DocumentView {
                                                 if identity.is_some() {
                                                     // Tab from the field steps into its
                                                     // menu, which then holds focus.
-                                                    let first = if changed && !draft.is_empty() {
+                                                    let first = if changed
+                                                        && !draft.is_empty()
+                                                        && !matches!(renamed, Some(Err(_)))
+                                                    {
                                                         "direct-use-alias"
                                                     } else {
                                                         "direct-new-alias"
@@ -828,6 +836,7 @@ impl DocumentView {
                                                 identity,
                                                 &draft,
                                                 changed,
+                                                renamed.clone(),
                                                 pending + replaced,
                                                 targets,
                                                 enabled,
@@ -1129,7 +1138,10 @@ impl DocumentView {
                 )
             })
             .when_some(
-                mapping.field_error.clone().or(self.pii.error.clone()),
+                // The open alias menu says itself why a label can't be one.
+                (mapping.field_error.clone())
+                    .filter(|_| !(choices && matches!(renamed, Some(Err(_)))))
+                    .or(self.pii.error.clone()),
                 |v, error| {
                     v.child(
                         div()
@@ -1642,6 +1654,41 @@ impl DocumentView {
                 None => v.into_any_element(),
             })
     }
+    /// Why the label typed can't be one, read out as it changes; `asked`: the
+    /// user tried it.
+    fn refused_label(&self, id: &'static str, why: &str, asked: bool) -> AnyElement {
+        let theme = self.theme.get();
+        let why = crate::i18n::message(why.to_owned());
+        crate::ui::live_text(id, why.clone())
+            .when(cfg!(test), |v| v.debug_selector(|| id.into()))
+            .px_2()
+            .py_1()
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+            .text_color(match asked {
+                true => style::markdown_style(theme).alert_warning,
+                false => theme.pdf_style().header_muted,
+            })
+            .child(why)
+            .into_any_element()
+    }
+    /// Under the side panel's Rename: the alias that `draft` gives in
+    /// `choice`, or why it gives none.
+    pub(super) fn renamed_note(&self, choice: Choice, draft: &str) -> Option<AnyElement> {
+        let note = match self.renamed(choice, draft)? {
+            Ok(alias) => crate::ui::live_text("header-renamed", text::rename_label(&alias))
+                .px_2()
+                .py_1()
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                .child(text::rename_label(&alias))
+                .into_any_element(),
+            Err(why) => self.refused_label("header-renamed", &why, self.pii.error.is_some()),
+        };
+        Some(
+            self.menu_surface("header-renamed-note")
+                .child(note)
+                .into_any_element(),
+        )
+    }
     /// The alias combobox: rename in scope, link to an existing entity, or
     /// split off with a new alias.
     #[allow(clippy::too_many_arguments)]
@@ -1650,6 +1697,7 @@ impl DocumentView {
         identity: &Name,
         draft: &str,
         changed: bool,
+        renamed: Option<Result<String, String>>,
         selected_count: usize,
         targets: Arc<[popup::AliasTarget]>,
         enabled: bool,
@@ -1673,26 +1721,37 @@ impl DocumentView {
         .when(self.pii.mapping.scope == Scope::This, |v| {
             v.child(self.menu_heading(t(text::ONLY_HERE)))
         })
-        .when(changed && !draft.is_empty(), |v| {
-            v.child(
-                self.menu_action_row(
-                    "direct-use-alias",
-                    localized(r#"Rename to "{draft}""#, &[("draft", &draft)], || {
-                        text::rename_to(draft)
-                    }),
-                    counted("{n} mentions", selected_count, text::mentions),
-                    enabled,
-                    cx,
+        // What the label typed becomes, or why it can't be one: it may still
+        // be a search for a name below.
+        .when(changed && !draft.is_empty(), |v| match &renamed {
+            Some(Err(why)) => v.child(self.refused_label(
+                "direct-alias-refused",
+                why,
+                self.pii.mapping.field_error.is_some(),
+            )),
+            says => {
+                let alias = says.as_ref().and_then(|says| says.as_deref().ok());
+                v.child(
+                    self.menu_action_row(
+                        "direct-use-alias",
+                        text::rename_label(alias.unwrap_or(draft)),
+                        counted("{n} mentions", selected_count, text::mentions),
+                        enabled,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.confirm_alias(cx);
+                        window.focus(&this.pii.focus, cx);
+                    })),
                 )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.confirm_alias(cx);
-                    window.focus(&this.pii.focus, cx);
-                })),
-            )
+            }
         })
         .child(
             self.menu_action_row("direct-new-alias", t(text::NEW_ALIAS), "", enabled, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.separate_with_new_alias(cx))),
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.separate_with_new_alias(cx);
+                    window.focus(&this.pii.focus, cx);
+                })),
         )
         .when_some(self.joined_here(), |v, joined| {
             v.child(
