@@ -159,7 +159,8 @@ struct ProjectPage: View {
     @ViewBuilder
     private var documents: some View {
         let documents = library.documents(in: projectID)
-        if documents.isEmpty {
+        let damaged = library.damaged(in: projectID)
+        if documents.isEmpty && damaged.isEmpty {
             ContentUnavailableView(
                 "No documents yet",
                 systemImage: "doc.on.doc",
@@ -167,6 +168,7 @@ struct ProjectPage: View {
                 .listRowBackground(Color.clear)
         }
         Section {
+            ForEach(damaged) { DamagedDocumentRow(app: app, document: $0) }
             ForEach(documents) { document in
                 DocumentListRow(app: app, document: document, showsProject: false)
                     .tag(document.id)

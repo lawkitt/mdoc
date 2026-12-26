@@ -92,12 +92,17 @@ struct LibraryDocument: Identifiable, Hashable, Sendable {
     var candidateCount = 0
     /// How it began: Try a sample finds the sample by it (ADR 0109).
     var origin: DocumentOrigin = .ordinary
+    /// It doesn't open: its file is damaged or gone. Its title is empty where
+    /// nobody can say it, nor its Project.
+    var isDamaged = false
 }
 
 struct LibrarySnapshot: Sendable, Equatable {
     /// Pinned first, then most recently updated (#1091 Decision 28).
     var projects: [ProjectSummary]
     var documents: [LibraryDocument]
+    /// Those that don't open, in no other list here.
+    var damaged: [LibraryDocument] = []
     /// Each Project's saved AI replies, newest first: its own and those of
     /// the documents in it now, for its page's Replies.
     var projectReplies: [ProjectID: [SavedReply]] = [:]

@@ -88,6 +88,12 @@ final class LibraryModel {
         documents.filter { $0.projectID == nil }
     }
 
+    /// The documents that don't open, of `project`, or for nil of Unfiled
+    /// with those that nobody can say the Project of.
+    func damaged(in project: ProjectID?) -> [LibraryDocument] {
+        snapshot.damaged.filter { $0.projectID == project }
+    }
+
     var isEmpty: Bool { documents.isEmpty }
 
     func projectSummary(of document: LibraryDocument) -> ProjectSummary? {
@@ -268,6 +274,12 @@ final class LibraryModel {
     /// Those whose record of what left was damaged or gone, each told once.
     func lostCopies() -> [String] { library.lostCopies() }
 
+    /// Those whose names were damaged or gone, each told once.
+    func lostNames() -> [String] { library.lostNames() }
+
+    /// The documents a Forget couldn't reach, each told once.
+    func missedByForget() -> [String] { library.missedByForget() }
+
     // MARK: Changes
 
     func refresh() {
@@ -400,6 +412,18 @@ final class LibraryModel {
         }
     }
 
+    /// Deletes a damaged document alone. False, with nothing deleted, when it
+    /// opens by now.
+    func deleteDamaged(_ document: LibraryDocument) throws -> Bool {
+        defer { refresh() }
+        library.takeInChanges()
+        guard library.unreadableDocuments(in: document.projectID).contains(where: { $0.id == document.id }) else {
+            return false
+        }
+        try library.deleteDocument(document.id)
+        return true
+    }
+
     /// Saves what finished while the phone was locked; returns its documents.
     func saveDeferred() throws -> [DocumentID] {
         do {
@@ -420,6 +444,7 @@ final class LibraryModel {
     /// floor nothing waits for Find names.
     static func status(of document: LibraryDocument, findsNames: Bool = true) -> String {
         switch document.phase {
+        case _ where document.isDamaged: String(localized: "Can't be opened")
         case nil where !document.kind.needsRecognition: String(localized: "Import not finished")
         case nil: String(localized: "Text not recognized yet")
         case .unscanned where !findsNames: String(localized: "Ready to mark names")
@@ -434,6 +459,7 @@ final class LibraryModel {
     /// rest neutral.
     static func statusKind(of document: LibraryDocument) -> StatusPill.Kind {
         switch document.phase {
+        case _ where document.isDamaged: .toReview
         case .reviewing: .toReview
         case .ready where document.candidateCount > 0: .ready
         default: .neutral
@@ -443,6 +469,7 @@ final class LibraryModel {
     /// The status's symbol, beside its words and color.
     static func statusSymbol(of document: LibraryDocument, findsNames: Bool = true) -> String {
         switch document.phase {
+        case _ where document.isDamaged: "exclamationmark.triangle"
         case nil where !document.kind.needsRecognition: "doc.badge.clock"
         case nil: "text.viewfinder"
         case .unscanned where !findsNames: "character.cursor.ibeam"

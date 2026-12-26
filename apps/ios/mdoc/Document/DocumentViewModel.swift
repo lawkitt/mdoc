@@ -825,6 +825,9 @@ final class DocumentViewModel {
     /// it (#1696).
     @ObservationIgnored var namesMayHaveChanged: (@MainActor (DocumentViewModel) -> Void)?
 
+    /// Shows what is wrong with the damaged document a refusal names.
+    @ObservationIgnored var showDamaged: (@MainActor (LibraryDocument) -> Void)?
+
     /// The one change runner: runs a core change, shows the new snapshot
     /// (the review bar follows it) and, when the change made an undo step,
     /// mirrors it on the window's undo stack. A failure shows its message

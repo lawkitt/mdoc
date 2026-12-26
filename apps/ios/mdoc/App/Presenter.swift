@@ -147,6 +147,7 @@ private struct Dialogs: ViewModifier {
                 Text("Your edits to it will be lost.")
             }
             .modifier(RefusalDialog(app: app))
+            .modifier(DamagedQuestion(app: app))
             .alert(
                 "Something went wrong",
                 isPresented: navigator.isPresenting { if case .error = $0 { true } else { false } },
@@ -182,6 +183,47 @@ private struct RefusalDialog: ViewModifier {
             Button(refused.refusal.dismissTitle, role: .cancel) { navigator.dismiss() }
         } message: { refused in
             Text(refused.refusal.detail)
+        }
+    }
+}
+
+/// A damaged document: why it doesn't open, and Delete, the one thing that
+/// can be done with it here. mdoc's documents are in no backup of the phone.
+private struct DamagedQuestion: ViewModifier {
+    let app: AppModel
+
+    private var document: LibraryDocument? {
+        if case .damaged(let document) = app.navigator.presentation { document } else { nil }
+    }
+
+    private func title(_ document: LibraryDocument?) -> String {
+        guard let title = document?.title, !title.isEmpty else {
+            return String(localized: "mdoc can't open this document")
+        }
+        return String(localized: "mdoc can't open “\(title)”")
+    }
+
+    private func detail(_ document: LibraryDocument) -> String {
+        var wrong = [String(localized: "Its file is damaged or gone, and mdoc's documents are not in device backups. If you still have the original file, you can import it again.")]
+        if document.title.isEmpty {
+            wrong.append(String(localized: "mdoc doesn't know which Project it belongs to. Until it opens again or is deleted, no Project's text goes to an AI."))
+        }
+        let goes = document.projectID == nil
+            ? String(localized: "Deleting it also deletes its original and its AI replies. This cannot be undone.")
+            : String(localized: "Deleting it also deletes its original and its AI replies. The Project's AI replies are kept. This cannot be undone.")
+        return wrong.joined(separator: " ") + "\n\n" + goes
+    }
+
+    func body(content: Content) -> some View {
+        content.alert(
+            Text(verbatim: title(document)),
+            isPresented: app.navigator.isPresenting { if case .damaged = $0 { true } else { false } },
+            presenting: document
+        ) { document in
+            Button("Delete", role: .destructive) { app.deleteDamaged(document) }
+            Button("Cancel", role: .cancel) {}
+        } message: { document in
+            Text(verbatim: detail(document))
         }
     }
 }

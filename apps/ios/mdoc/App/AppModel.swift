@@ -24,10 +24,9 @@ final class AppModel {
     private(set) var toast: ToastMessage?
     /// A Delete whose toast still offers Undo (Q17).
     private var pendingDelete: PendingDelete?
-    /// What toasts show, in order, once toast `after` ends, unless
-    /// another replaces that one first. Each is made as it shows, so its
-    /// time starts then.
-    private var nextToasts: (after: ToastMessage.ID, texts: [String])?
+    /// What toasts say, in order, each once no other shows. Each is made as
+    /// it shows, so its time starts then.
+    private var waitingTexts: [String] = []
     /// Why the core could not open (the Keychain or storage failed).
     let startupError: String?
 
@@ -61,6 +60,7 @@ final class AppModel {
         // A change in one document that may have changed its Project's
         // names reaches the others (#1696); set once `self` is whole.
         var follow: (@MainActor (DocumentViewModel) -> Void)?
+        let navigator = navigator
         documents = DocumentStore { id in
             let model = DocumentViewModel(
                 session: try core.library.session(for: id), jobs: jobs, storage: storage,
@@ -69,10 +69,14 @@ final class AppModel {
                 library?.refresh()
             }
             model.namesMayHaveChanged = { follow?($0) }
+            model.showDamaged = { navigator.present(.damaged($0)) }
             return model
         }
         core.library.observeSaves { [weak self] event in self?.saved(event) }
-        library.namesChangedHere = { [weak self] in self?.followNames() }
+        library.namesChangedHere = { [weak self] in
+            self?.followNames()
+            self?.tellOfLostFiles()
+        }
         follow = { [weak self] changed in self?.followNames(except: changed) }
     }
 
@@ -154,7 +158,7 @@ final class AppModel {
             return
         }
         show(.document(id))
-        tellOfLostCopies()
+        tellOfLostFiles()
     }
 
     /// Opens a section's page and closes the sidebar on iPhone.
@@ -271,7 +275,7 @@ final class AppModel {
         switch event {
         case .saved(let id):
             library.refresh()
-            tellOfLostCopies()
+            tellOfLostFiles()
             // Its reply restores from the names as saved now.
             if let model = documents.model(for: id), model.snapshot.reply != nil { model.refresh() }
             // A first save tried again took its received files (#2040).
@@ -297,7 +301,7 @@ final class AppModel {
     func takeInChanges() {
         library.reloadShownNames()
         followNames()
-        tellOfLostCopies()
+        tellOfLostFiles()
         guard core.library.takeInChanges() else { return }
         library.refresh()
         refreshDocuments()
@@ -343,49 +347,45 @@ final class AppModel {
         if let pending = pendingDelete, pending.toast != toast.id {
             commitPendingDelete()
         }
-        if let next = nextToasts, next.after != toast.id {
-            nextToasts = nil
-        }
         self.toast = toast
     }
 
-    /// A toast with no action, shown now unless the toast showing offers
-    /// one (a Delete's or a move's Undo): then once that one ends, so its
-    /// Undo keeps its time.
+    /// A toast with no action, once the toast showing and those that wait
+    /// have ended: an Undo keeps its time, and no text hides another.
     func say(_ text: String) {
-        if let toast, toast.action != nil {
-            showNext(text, after: toast)
-        } else {
-            show(ToastMessage(text: text))
-        }
+        waitingTexts.append(text)
+        sayNext()
     }
 
-    private func tellOfLostCopies() {
-        let names = library.lostCopies()
-        guard !names.isEmpty else { return }
-        let list = names.map { "“\($0)”" }.formatted(.list(type: .and))
-        say(String(localized: "The record of texts shared from \(list) was lost. In an answer to them, choose yourself who an alias means."))
+    private func sayNext() {
+        guard toast == nil, !waitingTexts.isEmpty else { return }
+        show(ToastMessage(text: waitingTexts.removeFirst()))
     }
 
-    /// `text` as a toast once `toast` ends, after any queued before it.
-    private func showNext(_ text: String, after toast: ToastMessage) {
-        if let next = nextToasts, next.after == toast.id {
-            nextToasts = (toast.id, next.texts + [text])
-        } else {
-            nextToasts = (toast.id, [text])
+    /// Tells once what damaged or missing files lost.
+    private func tellOfLostFiles() {
+        func tell(_ titles: [String], _ text: (String) -> String) {
+            guard !titles.isEmpty else { return }
+            say(text(titles.map { "“\($0)”" }.formatted(.list(type: .and))))
         }
+        tell(library.lostCopies()) {
+            String(localized: "The record of texts shared from \($0) was lost. In an answer to them, choose yourself who an alias means.")
+        }
+        tell(library.lostNames()) {
+            String(localized: "mdoc's list of the names in \($0) was damaged or gone, so mdoc built it again from the documents. Combined names are separate again, and names that no document has are missing.")
+        }
+        tell(library.missedByForget()) {
+            String(localized: "mdoc can't open \($0), so the name wasn't forgotten there. If the document opens again, the name comes back with it.")
+        }
+        // Those that still waited when mdoc left the foreground.
+        sayNext()
     }
 
     /// The toast went: its time ran out, or it was put away.
     func toastEnded(_ id: ToastMessage.ID) {
         if toast?.id == id { toast = nil }
         if pendingDelete?.toast == id { commitPendingDelete() }
-        if let next = nextToasts, next.after == id, let text = next.texts.first {
-            let shown = ToastMessage(text: text)
-            show(shown)
-            let rest = next.texts.dropFirst()
-            nextToasts = rest.isEmpty ? nil : (shown.id, Array(rest))
-        }
+        sayNext()
     }
 
     // MARK: Intake
@@ -701,6 +701,10 @@ final class AppModel {
             if confirmNamesChecked(id) { share(id) }
             return
         }
+        if case .showDamaged(let document) = step {
+            navigator.present(.damaged(document))
+            return
+        }
         open(id)
         documents.model(for: id)?.take(step)
     }
@@ -762,6 +766,32 @@ final class AppModel {
         // Their replies went with them, from other documents' Reply panes
         // too; after a failure, the ones deleted before it.
         refreshDocuments()
+    }
+
+    /// A damaged document's question, answered Delete: it goes alone, with no
+    /// Undo, unless it opens by now.
+    func deleteDamaged(_ document: LibraryDocument) {
+        navigator.dismiss(Presentation.damaged(document).id)
+        // What it kept from leaving may leave now.
+        defer {
+            followNames()
+            refreshDocuments()
+        }
+        do {
+            guard try library.deleteDamaged(document) else {
+                return say(String(localized: "The document opens again, so nothing was deleted."))
+            }
+        } catch {
+            // Most likely a file that can't be read again just now.
+            return navigator.present(.error(String(
+                localized: "mdoc couldn't read or change the document's files just now, so it couldn't delete it. Try again in a moment.")))
+        }
+        if navigator.openDocument == document.id { showStart() }
+        documents.remove(document.id)
+        Haptics.warning()
+        show(ToastMessage(text: document.title.isEmpty
+            ? String(localized: "Deleted the damaged document")
+            : String(localized: "Deleted \(document.title)")))
     }
 
     // MARK: Projects (#1091 Decisions 9, 33, 34)

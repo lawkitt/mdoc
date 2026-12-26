@@ -95,7 +95,9 @@ struct Toast: View {
             // (ADR 0099).
             Text(message.text)
                 .font(Typography.chip.weight(.regular))
-                .lineLimit(2)
+                // A notice is whole: it is told once.
+                .lineLimit(message.action == nil ? nil : 2)
+                .padding(.vertical, message.action == nil ? Space.s : 0)
             if let title = message.actionTitle, message.action != nil {
                 Button(title, action: perform)
                     .accessibilityIdentifier("toast-action")
@@ -108,7 +110,7 @@ struct Toast: View {
         }
         .padding(.horizontal, Space.m)
         .frame(minHeight: Size.target)
-        .background(Capsule().fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: Size.target / 2, style: .continuous).fill(.regularMaterial))
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         // Its action stays a button of its own for VoiceOver and tests.
         .accessibilityElement(children: .contain)
@@ -122,9 +124,10 @@ struct ToastPresenter: ViewModifier {
     var seconds: Double = 4
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Longer with an action (Undo, Redo): time to reach it.
+    /// Longer with an action (Undo, Redo): time to reach it. A long text
+    /// without one stays long enough to read, at 15 characters a second.
     static func duration(of message: ToastMessage, seconds: Double) -> TimeInterval {
-        return message.action == nil ? seconds : seconds + 2
+        message.action == nil ? max(seconds, Double(message.text.count) / 15) : seconds + 2
     }
 
     /// Waits out what is left of `countdown`: true when the time ran out,

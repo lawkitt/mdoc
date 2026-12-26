@@ -84,7 +84,8 @@ struct UnfiledPage: View {
 
     @ViewBuilder
     private func rows(_ documents: [LibraryDocument]) -> some View {
-        if documents.isEmpty {
+        let damaged = library.damaged(in: nil)
+        if documents.isEmpty && damaged.isEmpty {
             ContentUnavailableView(
                 "Nothing in Unfiled",
                 systemImage: "tray",
@@ -92,6 +93,7 @@ struct UnfiledPage: View {
                 .listRowBackground(Color.clear)
         }
         Section {
+            ForEach(damaged) { DamagedDocumentRow(app: app, document: $0) }
             ForEach(documents) { document in
                 Group {
                     if selecting {
