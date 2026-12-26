@@ -408,6 +408,7 @@ impl<'a> Seen<'a> {
                     && lone
                     && let Some(near) = self.text.half_of(&range)
                     && !self.text.past_format(&near, &range)
+                    && self.text.takes_alias(&near).is_ok()
                     && !covered(&near)
                     && !left_beside(&near, &range)
                     && !self.found_alone(&range, &near, &wordings)

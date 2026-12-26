@@ -990,24 +990,29 @@ A: doc Займ дал Сергей Орлов. Деньги взял Викто
 ## nor after a bracket
 A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Суд решил (С Орлова взыскать долг). / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Суд решил (С PERSON_3 взыскать долг).
 ## nor on a new line with no full stop before it
-A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов¶С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2¶С PERSON_3 взыскать долг.
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов\nС Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2\nС PERSON_3 взыскать долг.
 ## nor in a heading in capitals
-A: doc # ВЗЫСКАНИЕ С ОРЛОВА¶¶Займ дал Сергей Орлов. Деньги взял Виктор Орлов. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands # ВЗЫСКАНИЕ С PERSON_1¶¶Займ дал PERSON_2. Деньги взял PERSON_3.
+A: doc # ВЗЫСКАНИЕ С ОРЛОВА\n\nЗайм дал Сергей Орлов. Деньги взял Виктор Орлов. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands # ВЗЫСКАНИЕ С PERSON_1\n\nЗайм дал PERSON_2. Деньги взял PERSON_3.
 ## nor where a scan took it for one
 A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Суд решил С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов|С Орлова / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Суд решил PERSON_3 взыскать долг.
 ## nor of a name known only with its initial
 A: doc Займ дал С. Орлов. Деньги взял Виктор Орлов. С Орлова взыскать долг. / A: detect С. Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. С PERSON_3 взыскать долг.
 ## with and without its full stop it is one name, in capitals too
-A: doc Daniel A. Hart signed. ¶¶DANIEL A HART, Tenant / A: detect Daniel A. Hart|DANIEL A HART / A: all / A: stands PERSON_1 signed. ¶¶PERSON_1, Tenant
-B: doc A. Kent signed. ¶¶A KENT, Tenant / B: detect A. Kent|A KENT / B: all / B: stands PERSON_2 signed. ¶¶PERSON_2, Tenant
-C: doc Орлов С. В. подписал. ¶¶ОРЛОВ С В, арендатор / C: detect Орлов С. В.|ОРЛОВ С В / C: all / C: stands PERSON_3 подписал. ¶¶PERSON_3, арендатор
-D: doc А. И. Петров подписал. ¶¶А И Петров, арендатор / D: detect А. И. Петров|А И Петров / D: all / D: stands PERSON_4 подписал. ¶¶PERSON_4, арендатор
+A: doc Daniel A. Hart signed. \n\nDANIEL A HART, Tenant / A: detect Daniel A. Hart|DANIEL A HART / A: all / A: stands PERSON_1 signed. \n\nPERSON_1, Tenant
+B: doc A. Kent signed. \n\nA KENT, Tenant / B: detect A. Kent|A KENT / B: all / B: stands PERSON_2 signed. \n\nPERSON_2, Tenant
+C: doc Орлов С. В. подписал. \n\nОРЛОВ С В, арендатор / C: detect Орлов С. В.|ОРЛОВ С В / C: all / C: stands PERSON_3 подписал. \n\nPERSON_3, арендатор
+D: doc А. И. Петров подписал. \n\nА И Петров, арендатор / D: detect А. И. Петров|А И Петров / D: all / D: stands PERSON_4 подписал. \n\nPERSON_4, арендатор
 ## an English one between two words is an initial
 A: doc Daniel Andrew Hart signed. Then Daniel A Hart left. / A: detect Daniel Andrew Hart|Daniel A Hart / A: all / A: stands PERSON_1 signed. Then PERSON_1 left.
 ## a Russian one there is a word
 A: doc И. Петров пришёл. ОРЛОВ И ПЕТРОВ спорят. / A: detect И. Петров / A: asks И. Петров|ПЕТРОВ
 ## what mdoc adds to a find never runs past the end of a format
-A: doc Daniel Hart signed.¶¶**Mr Hart** We agree. We met [Neil Hart](https://x.invalid) Partner, <b>Neil Hart</b> Partner and **[Neil Hart](https://x.invalid)** Partner. / A: detect Daniel Hart / A: asks Daniel Hart|Hart|Neil Hart|Neil Hart|Neil Hart
+A: doc Daniel Hart signed.\n\n**Mr Hart** We agree. We met [Neil Hart](https://x.invalid) Partner, <b>Neil Hart</b> Partner and **[Neil Hart](https://x.invalid)** Partner. / A: detect Daniel Hart / A: asks Daniel Hart|Hart|Neil Hart|Neil Hart|Neil Hart
+## nor over the start of one that goes on after the name
+A: doc Daniel Hart signed.\n\nOn Monday **Hart agreed** to pay. / A: detect Daniel Hart / A: asks Daniel Hart|Hart / A: all / A: = PERSON_1 signed.\n\nOn Monday **PERSON_2 agreed** to pay.
+B: doc Сергей Орлов подписал.\n\nВчера в Москве **Орлов заявил**, что платит. / B: detect Сергей Орлов / B: all / B: = PERSON_3 подписал.\n\nВчера в Москве **PERSON_4 заявил**, что платит.
+C: doc Rob Kent signed.\n\nPlease see Exhibit [Kent's letter](https://x.invalid). / C: detect Rob Kent / C: all / C: = PERSON_5 signed.\n\nPlease see Exhibit [PERSON_6's letter](https://x.invalid).
+D: doc Neil Moss signed.\n\nGive Moss **Monday morning** off. / D: detect Neil Moss / D: all / D: = PERSON_7 signed.\n\nGive PERSON_8 **Monday morning** off.
 ## words that stand replaced stay that person's beside a longer name left as is
 A: doc Ann Maria Lee signed. Ann Maria Lee too. / A: mark Ann Maria Lee#0 / A: over ee| / A: replace-one Ann Maria L#0 / A: not-one Ann Maria Lee#0 / A: type Ann Maria L called. / A: all / A: stands PERSON_1 signed. Ann Maria Lee too. PERSON_1 called.
 ## nor past one before it, and is still somebody else's half
@@ -1023,7 +1028,7 @@ A: doc Daniel Hart signed the lease. Please call Dan Monday. / A: detect Daniel 
 A: doc Elizabeth Hart signed the lease. Please call Liz Monday. / A: detect Elizabeth Hart / A: asks Elizabeth Hart|Liz Monday
 A: doc William Penrow signed. I will see Bill Penrow Monday and Bill Tuesday. / A: detect William Penrow / A: asks William Penrow|Bill Penrow|Bill Tuesday
 ## and so are bare initials
-A: doc Edda Hollin signed. Initials: EH¶¶Signed EH Monday. / A: detect Edda Hollin / A: asks Edda Hollin|EH|Signed EH
+A: doc Edda Hollin signed. Initials: EH\n\nSigned EH Monday. / A: detect Edda Hollin / A: asks Edda Hollin|EH|EH Monday
 ## a name in bold ends with the bold
 A: doc Daniel Hart signed. / A: detect Daniel Hart / A: all / B: doc **Neil Hart** Partner / B: asks Hart / B: all / B: stands **Neil PERSON_2** Partner
 ## with his patronymic too

@@ -57,7 +57,7 @@ const NAMES: [&[&str]; 24] = [
     &["Орлов С. В.", "ОРЛОВ С В", "Орлов С В", "Орлов"],
     &["А. И. Петров", "А И Петров", "А И ПЕТРОВ"],
 ];
-const FRAMES: [&str; 12] = [
+const FRAMES: [&str; 13] = [
     "{} met {}. {} paid.",
     "Then {} came. {} wrote to {}.",
     "Her son, {}, saw {}.\\n\\n{} left.",
@@ -70,6 +70,7 @@ const FRAMES: [&str; 12] = [
     "Paid by {}\u{200e}and {}. Miss {} too. _{}_\u{200e}and.",
     "**{}** Partner. We met [{}](https://x.invalid) Partner. {} sat.",
     "<b>{}</b> Partner. **Mr {}** Partner. **[{}](https://x.invalid)** Partner.",
+    "{} sat. On Monday **{} agreed** to pay. Give {} **Monday morning** off.",
 ];
 const VERBS: [&str; 40] = [
     "all",
@@ -689,8 +690,8 @@ pub struct Judge {
     known: Known,
     turn: usize,
     sent: Vec<Sent>,
-    /// Whether a step took "Partner", which stands in the frames right after
-    /// a format, for a name.
+    /// Whether a step took "Partner" or "Monday", which stand in the frames
+    /// right beside a format, for a name.
     partner: bool,
     /// Each number that a name ever had.
     given: BTreeSet<Number>,
@@ -785,12 +786,17 @@ impl Judge {
             apart_stays_apart(world, &before, letter)?;
         }
         undone(world, &before, letter, verb)?;
-        self.partner |= verb != "doc" && act.contains("Partner");
+        self.partner |= verb != "doc" && ["Partner", "Monday"].iter().any(|w| act.contains(w));
         // Typing may break the format: "**Mr Ann ** Partner".
         self.partner |= world.letters[letter].d.real_text().contains(" ** ");
         let mut asked = world.proposals(letter).into_iter();
         if let Some(p) = asked.find(|p| p.words.contains("Partner") && !self.partner) {
             return Err(format!("{:?} runs past the end of a format", p.words));
+        }
+        let mut asked = world.proposals(letter).into_iter();
+        let stuck = |p: &Proposal| p.words.contains("Monday") && p.blocked.is_some();
+        if let Some(p) = asked.find(|p| stuck(p) && !self.partner) {
+            return Err(format!("no alias can take {:?}", p.words));
         }
         self.leaves(world, letter)?;
         lazy.copies.clone_from(&world.copies);
