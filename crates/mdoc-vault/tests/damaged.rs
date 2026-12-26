@@ -349,8 +349,7 @@ fn another_windows_forget_stays_when_the_names_are_lost() {
 /// answer to that copy may mean either.
 #[test]
 fn an_answer_to_a_lost_copy_reads_nobody_in_place_of_another() {
-    // Damaged, gone, or an older one put back.
-    for lost in ["damaged", "gone", "older"] {
+    for lost in [SPOILED, None] {
         let folder = Folder::new();
         let vault = folder.open();
         let lease = new_project(&vault, "Lease");
@@ -362,7 +361,6 @@ fn an_answer_to_a_lost_copy_reads_nobody_in_place_of_another() {
         let copy = |id: &str| vault.let_out(id, Way::CopyForAi, |_| None).unwrap();
         copy(&other);
         let file = format!("records/{lease}.enc");
-        let older = fs::read(folder.root.join(&file)).unwrap();
         let owner = Owner::Project(lease.clone());
         let anna = number_of(&vault, &owner, "Anna Fox");
         let boris = number_of(&vault, &owner, "Boris Lane");
@@ -371,23 +369,18 @@ fn an_answer_to_a_lost_copy_reads_nobody_in_place_of_another() {
         assert_eq!(copy(&letter), "PERSON_1 met PERSON_1.");
         let separate = |project: &mut Rules<'_>| project.separate(boris);
         vault.act_on_names(&owner, None, separate).unwrap();
-        match lost {
-            "damaged" => spoil(&folder.root, &file, SPOILED),
-            "gone" => spoil(&folder.root, &file, None),
-            _ => spoil(&folder.root, &file, Some(&older)),
-        }
-        for _ in 0..2 {
+        spoil(&folder.root, &file, lost);
+        for told in [&["Lease"][..], &[]] {
             let from = SharedFrom::Document(letter.clone());
             let answer = vault.receive_reply(&from, "A".into(), None, "PERSON_1 paid.");
             let (reply, mut known) = answer.unwrap();
             assert_eq!(
                 known.project().shown(&reply.open()),
                 "PERSON_1 paid.",
-                "{lost}"
+                "{lost:?}"
             );
-            // Each copy was in its Document too.
-            assert!(vault.lost_copies().is_empty(), "{lost}");
-            // The next copy stores them all again.
+            assert_eq!(vault.lost_copies(), told, "{lost:?}");
+            // Each copy was in its Document too; the next stores them all again.
             assert_eq!(copy(&letter), "PERSON_1 met PERSON_2.");
         }
         assert_eq!(vault.known(&owner).unwrap().project().copies.len(), 3);

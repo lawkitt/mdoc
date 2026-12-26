@@ -293,7 +293,6 @@ impl Vault {
             let new = join(&mut to.copies, own);
             // An Unfiled Document's own are in its file already.
             to.copies_unstored |= new && matches!(to.owner, Owner::Project(_));
-            to.file.copies = to.copies.len();
         }
         // Without a file, the names of a Project are lost, and so are those of
         // places that have a number.

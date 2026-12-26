@@ -160,7 +160,8 @@ once what was lost, and keeps the damaged file under another name
   file, and one that is there is never changed.
 - **The copies** of a Project are joined from those that its documents keep.
   An answer to one that is in no document reads nobody until the user says
-  who is meant.
+  who is meant. The names file has a mark that copies left, so a missing file
+  is seen.
 - **After a Forget** a bare alias brings nobody back. A document that Forget
   couldn't reach still has the words, so its person comes back with it, under
   the same number. Forget names such documents.
@@ -177,3 +178,5 @@ once what was lost, and keeps the damaged file under another name
 - An answer to an older copy can repeat or miss a word after a correction.
 - With its file of copies lost, an answer to a whole Project can't tell who a
   document meant that was deleted since.
+- An older file of copies put back is not seen as damaged: an answer to a
+  copy that it lacks reads as today's names.
