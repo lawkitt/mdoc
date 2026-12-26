@@ -569,16 +569,26 @@ fn a_project_goes_on_without_lost_copies() {
                 vault.lost_copies(),
                 [if unfiled { "Letter" } else { "Lease" }]
             );
+            // Whoever only reads leaves it to the next, who hears of it too.
             let aside = folder.root.join(&file).with_extension("damaged");
-            assert_eq!(fs::read(aside).ok().as_deref(), bytes);
+            assert!(!aside.exists());
+            assert_eq!(folder.open().lost_copies().len(), 0);
             // The next copy is read again, and the user hears nothing more.
             vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
+            assert_eq!(fs::read(&aside).ok().as_deref(), bytes);
             for vault in [&vault, &folder.open()] {
                 assert_eq!(reads(vault), 1);
                 assert!(vault.lost_copies().is_empty());
             }
             let sale = new_project(&vault, "Sale");
             vault.file_document(&letter, None, Some(&sale)).unwrap();
+            vault.discard_documents(&[&letter], |_| true).unwrap();
+            if let Some(id) = &project {
+                vault
+                    .discard_project(id, ProjectDocuments::Delete, None)
+                    .unwrap();
+            }
+            assert!(!aside.exists());
         }
     }
 }

@@ -83,7 +83,7 @@ impl Vault {
         markdown: &str,
     ) -> Result<(Reply, Known), VaultError> {
         let lock = self.write_lock()?;
-        let (owner, answer, known) = self.answer_locked(&lock, from, markdown)?;
+        let (owner, answer, known) = self.answer_locked(from, markdown)?;
         let mut reply = new_reply(owner, title, source_app, answer)?;
         self.write_reply(&lock, &mut reply)?;
         Ok((reply, known))
@@ -95,14 +95,13 @@ impl Vault {
         from: &SharedFrom,
         markdown: &str,
     ) -> Result<(rules::Reply, Known), VaultError> {
-        let lock = self.held_lock()?;
-        let (_, answer, known) = self.answer_locked(&lock, from, markdown)?;
+        let _lock = self.held_lock()?;
+        let (_, answer, known) = self.answer_locked(from, markdown)?;
         Ok((answer, known))
     }
 
     fn answer_locked(
         &self,
-        lock: &WriteLock<'_>,
         from: &SharedFrom,
         markdown: &str,
     ) -> Result<(ReplyOwner, rules::Reply, Known), VaultError> {
@@ -117,7 +116,7 @@ impl Vault {
                 (owner, Some(id.clone()))
             }
         };
-        let mut known = self.known_locked(lock, &self.reads(&owner)?)?;
+        let mut known = self.known_locked(&self.reads(&owner)?)?;
         let answer = known.project().receive(markdown, answers);
         Ok((owner, answer, known))
     }
@@ -126,7 +125,7 @@ impl Vault {
     /// `markdown`: more than one is for the user to choose from. None where no
     /// text that left can say any.
     pub fn answered(&self, markdown: &str) -> Result<Vec<SharedFrom>, VaultError> {
-        let lock = self.held_lock()?;
+        let _lock = self.held_lock()?;
         self.rescan()?;
         let projects = self.projects().into_iter();
         let unfiled = self.documents_in(None).into_iter();
@@ -134,7 +133,7 @@ impl Vault {
             .chain(unfiled.map(|document| SharedFrom::Document(document.id)));
         let (mut most, mut best) = (1, Vec::new());
         for place in places {
-            let (answer, mut known) = match self.answer_locked(&lock, &place, markdown) {
+            let (answer, mut known) = match self.answer_locked(&place, markdown) {
                 Ok((_, answer, known)) => (answer, known),
                 Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
                 Err(_) => continue,
@@ -166,17 +165,13 @@ impl Vault {
 
     /// Reply `id` and the names it reads, as of one moment.
     pub fn open_reply(&self, id: &str) -> Result<(Reply, Known), VaultError> {
-        let lock = self.held_lock()?;
-        self.open_reply_locked(&lock, id)
+        let _lock = self.held_lock()?;
+        self.open_reply_locked(id)
     }
 
-    fn open_reply_locked(
-        &self,
-        lock: &WriteLock<'_>,
-        id: &str,
-    ) -> Result<(Reply, Known), VaultError> {
+    fn open_reply_locked(&self, id: &str) -> Result<(Reply, Known), VaultError> {
         let reply: Reply = self.load_record(id)?;
-        let mut known = self.known_locked(lock, &self.reads(&reply.owner)?)?;
+        let mut known = self.known_locked(&self.reads(&reply.owner)?)?;
         if let Some(read) = &reply.read {
             only_given(&mut known, read);
         }
@@ -192,7 +187,7 @@ impl Vault {
         action: impl FnOnce(&rules::Project<'_>, &mut rules::Reply) -> Result<(), VaultError>,
     ) -> Result<(Reply, Known), VaultError> {
         let lock = self.write_lock()?;
-        let (mut reply, mut known) = self.open_reply_locked(&lock, id)?;
+        let (mut reply, mut known) = self.open_reply_locked(id)?;
         let mut answer = reply.open();
         action(&known.project(), &mut answer)?;
         reply.close(answer);
@@ -231,7 +226,7 @@ impl Vault {
     /// is, for a scan to find its names again. The reply stays.
     pub fn promote_answer(&self, id: &str) -> Result<Document, VaultError> {
         let lock = self.write_lock()?;
-        let (reply, mut known) = self.open_reply_locked(&lock, id)?;
+        let (reply, mut known) = self.open_reply_locked(id)?;
         let (mut document, mut entries) = self.promoting(&reply, &mut known)?;
         entries.push(self.document_entry(&mut document)?);
         self.commit(&lock, entries)?;
@@ -287,7 +282,7 @@ impl Vault {
         pick: impl Fn(&str) -> Vec<Range<usize>>,
     ) -> Result<Vec<Offered>, VaultError> {
         let lock = self.write_lock()?;
-        let mut known = self.known_locked(&lock, &Owner::Project(project.to_owned()))?;
+        let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
         known.has_names()?;
         let rules = known.project();
         let (mut listed, mut copies) = (Vec::new(), Vec::new());
@@ -339,7 +334,7 @@ impl Vault {
             return Err(not_found::<Document>(document).into());
         }
         let way = Way::Connector(grant.clone());
-        let (texts, copy, mut entries) = self.letting_out(&lock, &stored, way, pick)?;
+        let (texts, copy, mut entries) = self.letting_out(&stored, way, pick)?;
         let event = AiEvent::Read {
             document: document.to_owned(),
             part,
@@ -400,7 +395,7 @@ impl Vault {
             grant: delivery.grant,
             documents: delivery.read,
         };
-        let mut known = self.known_locked(lock, &Owner::Project(project.to_owned()))?;
+        let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
         only_given(&mut known, &read);
         let answers = match &read.documents[..] {
             [one] => Some(one.clone()),

@@ -1,5 +1,5 @@
 //! Forgetting a name, and Documents that move or go, with their names.
-use super::{Known, NamesFile, Unsaved, damaged, lost, owner_of, with_copies};
+use super::{Known, NamesFile, Unsaved, damaged, lost, owner_of};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::Record,
@@ -55,7 +55,7 @@ impl Vault {
         // One that can't be read only now would keep the words.
         self.retry_unopened::<Document>()?;
         self.retry_unopened::<Reply>()?;
-        let mut known = self.known_as_seen(&lock, owner, seen)?;
+        let mut known = self.known_as_seen(owner, seen)?;
         let before = known.file.clone();
         let stored = self.members(owner)?;
         let replies = self.replies_of(owner)?;
@@ -152,12 +152,12 @@ impl Vault {
                 let project = self.load_record::<Project>(id)?;
                 (
                     Some(project),
-                    self.known_locked(&lock, &Owner::Project(id.into()))?,
+                    self.known_locked(&Owner::Project(id.into()))?,
                 )
             }
             None => (None, self.empty(Owner::Document(id.into()))?),
         };
-        let mut from = self.known_locked(&lock, &owner_of(&stored))?;
+        let mut from = self.known_locked(&owner_of(&stored))?;
         let was = from.file.clone();
         let mut open = self.opened_by(&stored, unsaved, &mut from)?;
         let (document, mut entries) = self.filing(&stored, &mut open, &mut from, &mut known)?;
@@ -187,7 +187,7 @@ impl Vault {
         let stored: Document = self.load_record(id)?;
         let mut project = Self::new_project(new, setup)?;
         let mut known = self.empty(Owner::Project(project.id.clone()))?;
-        let mut from = self.known_locked(&lock, &owner_of(&stored))?;
+        let mut from = self.known_locked(&owner_of(&stored))?;
         let was = from.file.clone();
         let mut open = self.opened_by(&stored, unsaved, &mut from)?;
         let (document, mut entries) = self.filing(&stored, &mut open, &mut from, &mut known)?;
@@ -268,7 +268,7 @@ impl Vault {
             Some(own) => own,
             // Its Project has them too.
             None if stored.project.is_some() => {
-                let (own, entry) = with_copies(&owner, None, from.copies_of(&stored.id))?;
+                let (own, entry) = self.with_copies(&owner, None, from.copies_of(&stored.id))?;
                 entries.extend(entry);
                 own
             }
@@ -279,7 +279,7 @@ impl Vault {
             match &to.owner {
                 Owner::Project(_) => {
                     let stored = std::mem::take(&mut to.copies);
-                    let (copies, entry) = with_copies(&to.owner, Some(stored), own)?;
+                    let (copies, entry) = self.with_copies(&to.owner, Some(stored), own)?;
                     to.copies = copies;
                     entries.extend(entry);
                 }
@@ -349,7 +349,7 @@ impl Vault {
             entries.extend(document_removals(id, &replies));
         }
         for (project, documents) in projects {
-            let mut known = match self.known_locked(&lock, &Owner::Project(project)) {
+            let mut known = match self.known_locked(&Owner::Project(project)) {
                 // Without its names there is none to keep the words on.
                 Err(VaultError::NotFound { .. } | VaultError::Damaged { .. }) => continue,
                 known => known?,
@@ -389,7 +389,7 @@ impl Vault {
         // One that can't be read only now would stay in a Project that is gone.
         self.retry_unopened::<Document>()?;
         let owner = Owner::Project(id.to_owned());
-        let known = match self.known_locked(&lock, &owner) {
+        let known = match self.known_locked(&owner) {
             Err(VaultError::Damaged { .. }) if documents == ProjectDocuments::Delete => None,
             known => Some(known?),
         };

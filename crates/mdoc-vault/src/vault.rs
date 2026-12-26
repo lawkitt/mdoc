@@ -35,7 +35,7 @@ use crate::{
 };
 use mdoc_store::lists::Lists;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs::File,
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
@@ -135,8 +135,9 @@ struct State {
     finished: bool,
     /// A scan took in other handles' records since the last refresh.
     seen: bool,
-    /// Whose copies were lost, for the user to be told.
-    lost_copies: Vec<String>,
+    /// Whose copies are lost, by the owner's id, with the title until the user
+    /// is told.
+    lost_copies: BTreeMap<String, Option<String>>,
 }
 
 /// What writes an object: under one `.lock`, by a handle that writes
