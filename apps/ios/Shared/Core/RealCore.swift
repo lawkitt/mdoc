@@ -87,7 +87,7 @@ extension CoreError {
         case .notReady(let why): .handOffRefused(HandOffRefusal(why, scanned: false) { _ in nil })
         case .noLabel: .noLabel
         case .knownWord: .knownWord
-        case .changedElsewhere: .changedElsewhere
+        case .changedElsewhere, .anotherText: .changedElsewhere
         case .nameNotFound: .nameNotFound
         case .refused(let message): .refused(message)
         case .storage(let message): .saveFailed(message)

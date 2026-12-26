@@ -133,6 +133,9 @@ extension DocumentViewModel {
         let typed: Typed
         do {
             typed = try edit()
+        } catch CoreError.changedElsewhere {
+            // The view reads the text again.
+            return nil
         } catch {
             errorMessage = error.localizedDescription
             return nil

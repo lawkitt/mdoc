@@ -203,7 +203,7 @@ impl Document {
         if revision == now {
             return Ok(None);
         }
-        let elsewhere = || CoreError::invalid("The edit is of another text.");
+        let elsewhere = || CoreError::AnotherText;
         let known = |one: &&Shown| (one.revision, one.now) == (revision, now);
         let shown = self.shown.as_ref().filter(known);
         let shown = shown.ok_or_else(elsewhere)?;

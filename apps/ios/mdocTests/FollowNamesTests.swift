@@ -149,6 +149,7 @@ final class FollowNamesTests: XCTestCase, TextViewHarnessTests {
                 XCTAssertTrue(harness.shown.contains(" and PERSON_3 at "), harness.shown)
             }
             XCTAssertEqual(coreText(harness), harness.shown)
+            XCTAssertNil(open.model.errorMessage)
             open.model.doneEditing()
         }
     }

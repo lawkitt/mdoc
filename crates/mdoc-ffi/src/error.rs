@@ -42,6 +42,8 @@ pub enum CoreError {
     Invalid {
         message: String,
     },
+    /// An edit made in a text that is another by now.
+    AnotherText,
     Io {
         message: String,
     },

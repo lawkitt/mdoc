@@ -30,6 +30,8 @@ public enum CoreFailure: Error, Equatable, Sendable {
     case setup(String)
     /// An argument the core does not accept.
     case invalid(String)
+    /// An edit made in a text that is another by now.
+    case anotherText
     /// Reading or writing a file.
     case io(String)
 
@@ -69,6 +71,7 @@ public enum CoreFailure: Error, Equatable, Sendable {
             case .Project(let message): .project(message)
             case .Setup(let message): .setup(message)
             case .Invalid(let message): .invalid(message)
+            case .AnotherText: .anotherText
             case .Io(let message): .io(message)
             }
         case let error as ReviewError:

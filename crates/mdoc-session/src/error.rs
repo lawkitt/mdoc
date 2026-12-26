@@ -33,6 +33,10 @@ pub enum CoreError {
     /// An argument the platform passed is not one the core accepts.
     #[error("{message}")]
     Invalid { message: String },
+    /// An edit made in a text that is another by now: the view reads the text
+    /// again, and the user need not hear of it.
+    #[error("The edit is of another text.")]
+    AnotherText,
     #[error("{message}")]
     Io { message: String },
 }
