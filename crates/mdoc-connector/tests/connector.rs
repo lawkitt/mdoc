@@ -439,6 +439,10 @@ fn what_an_app_got_is_noted() {
         f.connector.label(&lease).unwrap().as_deref(),
         Some("PERSON_1's lease")
     );
+    let mut known = f.vault.known(&owner).unwrap();
+    let mut link = known.project().copies.iter();
+    let link = link.find(|copy| copy.way == Way::Label).unwrap();
+    assert_eq!(link.aliases[0].number, 1);
 }
 
 /// A document whose own text begins like the note keeps all of it: the
