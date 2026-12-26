@@ -56,10 +56,8 @@ impl Vault {
             // Made and locked under the write lock, which an opening handle
             // sweeps under: it never sees the file before its lock.
             let _lock = self.write_lock()?;
-            std::fs::create_dir_all(&dir)?;
-            let file = tempfile::Builder::new()
-                .prefix(IMPORT_PREFIX)
-                .tempfile_in(&dir)?;
+            crate::disk::make_dirs(&dir)?;
+            let file = crate::disk::temp_in(&dir, IMPORT_PREFIX)?;
             // Held while staged: an opening handle never removes it.
             file.as_file().lock()?;
             file
@@ -109,9 +107,8 @@ impl Vault {
         }
         let dir = document_dir(&self.root, &id);
         let published = (|| {
-            std::fs::create_dir_all(&dir)?;
-            file.persist(original_path(&self.root, &id))
-                .map_err(|error| error.error)?;
+            crate::disk::make_dirs(&dir)?;
+            crate::disk::persist(file, &original_path(&self.root, &id))?;
             if self
                 .access
                 .fault(ObjectKind::Original, &id, super::Stage::AfterRename)

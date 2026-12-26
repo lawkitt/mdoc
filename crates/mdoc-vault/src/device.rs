@@ -13,7 +13,6 @@ use crate::{
 use mdoc_pii::rules;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::File,
     io,
     path::{Path, PathBuf},
 };
@@ -34,7 +33,7 @@ fn device_path(root: &Path) -> PathBuf {
 
 /// `device.enc` as stored; `None` when it is missing or does not open.
 fn stored(access: &Access) -> Result<Option<Device>, VaultError> {
-    let mut file = match File::open(device_path(&access.root)) {
+    let mut file = match crate::disk::open(&device_path(&access.root)) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -52,14 +51,9 @@ fn stored(access: &Access) -> Result<Option<Device>, VaultError> {
 
 /// The ids `dir` holds a file or folder of.
 fn ids_in(dir: &Path) -> io::Result<Vec<String>> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
     let mut ids = Vec::new();
-    for entry in entries {
-        let name = entry?.file_name();
+    for entry in crate::disk::entries(dir)? {
+        let name = entry.file_name();
         let name = name.to_str().unwrap_or_default();
         let id = name.strip_suffix(".enc").unwrap_or(name);
         if crate::is_id(id) {

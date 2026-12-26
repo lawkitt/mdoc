@@ -173,7 +173,7 @@ impl Vault {
         }
         let _lock = self.write_lock()?;
         self.check_alive()?;
-        super::remove_sealed(&reply_path(&self.root, id))?;
+        super::commit::retire(&reply_path(&self.root, id))?;
         self.forget_deleted::<Reply>(id)
     }
 

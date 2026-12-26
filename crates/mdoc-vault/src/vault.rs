@@ -37,7 +37,7 @@ use mdoc_store::lists::Lists;
 use std::{
     collections::{BTreeMap, HashMap},
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, OnceLock,
@@ -205,14 +205,16 @@ impl Vault {
         writes_manifest: bool,
     ) -> Result<Self, VaultError> {
         if writes_manifest {
-            std::fs::create_dir_all(&root)?;
+            crate::disk::make_dirs(&root)?;
         }
-        let lock_file = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(root.join(".lock"))?;
+        let lock_file = crate::disk::when_free(|| {
+            File::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(root.join(".lock"))
+        })?;
         let access = Access {
             root: root.clone(),
             sealer: Arc::new(Sealer::new(key)),
@@ -514,7 +516,7 @@ impl Vault {
         self.access.check_alive()?;
         let id = new_id()?;
         let dir = document_dir(&self.root, &id);
-        std::fs::create_dir_all(&dir)?;
+        crate::disk::make_dirs(&dir)?;
         let imported = self.import_into(&id, &dir, new, source, info);
         if !matches!(imported, Ok(_) | Err(VaultError::Crashed)) {
             let _ = std::fs::remove_dir_all(&dir);
@@ -530,9 +532,7 @@ impl Vault {
         source: impl Read,
         info: OriginalInfo,
     ) -> Result<Document, VaultError> {
-        let mut temp = tempfile::Builder::new()
-            .prefix(IMPORT_PREFIX)
-            .tempfile_in(dir)?;
+        let mut temp = crate::disk::temp_in(dir, IMPORT_PREFIX)?;
         // Held until the file is renamed: an opening handle never removes a
         // folder whose file is locked, however long the source stalls.
         temp.as_file().lock()?;
@@ -549,8 +549,7 @@ impl Vault {
             let _ = temp.into_temp_path().keep();
             return Err(VaultError::Crashed);
         }
-        temp.persist(original_path(&self.root, id))
-            .map_err(|error| error.error)?;
+        crate::disk::persist(temp, &original_path(&self.root, id))?;
         if self
             .access
             .fault(ObjectKind::Original, id, Stage::AfterRename)
@@ -574,7 +573,8 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
-        if !document_path(&self.root, id).is_file() {
+        let record = crate::disk::when_free(|| std::fs::metadata(document_path(&self.root, id)));
+        if !record.is_ok_and(|record| record.is_file()) {
             return Err(VaultError::NotFound {
                 kind: ObjectKind::Original,
                 id: id.to_string(),
@@ -598,16 +598,16 @@ impl Vault {
             return Err(VaultError::InvalidCopyTarget);
         }
         let mut reader = self.open_original(id)?;
-        std::fs::create_dir_all(dir)?;
+        crate::disk::make_dirs(dir)?;
         // Plaintext never lands in the Vault, nor over one of its files,
         // whatever alias the folder is reached by.
         if std::fs::canonicalize(dir)?.starts_with(std::fs::canonicalize(&self.root)?) {
             return Err(VaultError::InvalidCopyTarget);
         }
-        let mut temp = tempfile::Builder::new().prefix(".copy-").tempfile_in(dir)?;
+        let mut temp = crate::disk::temp_in(dir, ".copy-")?;
         io::copy(&mut reader, temp.as_file_mut()).map_err(original::read_error)?;
         let path = dir.join(file_name);
-        temp.persist(&path).map_err(|error| error.error)?;
+        crate::disk::persist(temp, &path)?;
         Ok(path)
     }
 
@@ -664,7 +664,7 @@ impl Vault {
             kind: ObjectKind::UserLists,
             id: USER_LISTS_ID.into(),
         };
-        let mut file = match File::open(&path) {
+        let mut file = match crate::disk::open(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(UserLists::default()),
             Err(e) => return Err(e.into()),
@@ -683,7 +683,7 @@ impl Vault {
     /// Whether `user-lists.enc` opens with this key: `None` when there is
     /// none, or it is not a sealed file at all.
     fn user_lists_open(&self) -> Option<bool> {
-        let mut file = File::open(self.user_lists_path()).ok()?;
+        let mut file = crate::disk::open(&self.user_lists_path()).ok()?;
         let bytes = read_limited(&mut file).ok()?;
         match (self.access.sealer).open(ObjectKind::UserLists, USER_LISTS_ID, &bytes) {
             Ok(_) => Some(true),
@@ -956,7 +956,7 @@ impl Access {
             let _ = temp.keep();
             commit::sync_dir(&self.root)?;
         } else {
-            temp.persist(path).map_err(|error| error.error)?;
+            crate::disk::persist(temp, path)?;
         }
         if self.fault(kind, id, Stage::AfterRename) {
             return Err(VaultError::Crashed);
@@ -1143,27 +1143,6 @@ fn not_found<R: Record>(id: &str) -> VaultError {
         kind: R::KIND,
         id: id.to_string(),
     }
-}
-
-/// Remove a sealed file, overwriting it with zeros first. It is renamed to a temp name before that, so a reader
-/// without the lock sees the whole file or none, and a crash leaves a temp
-/// file the next open sweeps.
-fn remove_sealed(path: &Path) -> io::Result<()> {
-    let (Some(dir), true) = (path.parent(), path.try_exists()?) else {
-        return Ok(());
-    };
-    let doomed = tempfile::Builder::new()
-        .prefix(TEMP_PREFIX)
-        .tempfile_in(dir)?
-        .into_temp_path();
-    std::fs::rename(path, &doomed)?;
-    let len = std::fs::metadata(&doomed)?.len();
-    {
-        let mut file = File::options().write(true).open(&doomed)?;
-        file.write_all(&vec![0; len.min(MAX_FILE) as usize])?;
-        crate::disk::sync(&file)?;
-    }
-    doomed.close()
 }
 
 /// Remove the document folders without a record that have not changed for

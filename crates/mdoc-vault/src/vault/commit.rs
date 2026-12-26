@@ -4,7 +4,7 @@
 //! small record whose rename is the commit point. Whoever takes `.lock`
 //! next finishes a commit a crash left; without `commit.enc`, what
 //! `commit/` holds never happened and is swept.
-use super::{Access, Last, Stage, State, Vault, WriteLock, remove_sealed};
+use super::{Access, Last, Stage, State, Vault, WriteLock};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::{
@@ -14,8 +14,8 @@ use crate::{
     records::{Document, Project, Reply},
     seal::{Unseal, read_limited, temp_beside},
 };
-pub(super) use durable::{rename, sync_dir};
-use durable::{retire, retire_unless};
+use durable::retire_unless;
+pub(super) use durable::{rename, retire, sync_dir};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, HashSet},
@@ -147,14 +147,14 @@ impl Vault {
 
 /// `commit.enc` is there.
 pub(super) fn pending(root: &Path) -> io::Result<bool> {
-    commit_path(root).try_exists()
+    crate::disk::exists(&commit_path(root))
 }
 
 /// Under `.lock`: finish the commit `commit.enc` lists, if there is one.
 /// [`damaged`] when it does not open with this handle's key: it is never
 /// finished, removed or passed over.
 pub(super) fn finish_found(access: &Access, lock: &WriteLock<'_>) -> Result<(), VaultError> {
-    let mut file = match File::open(commit_path(&access.root)) {
+    let mut file = match crate::disk::open(&commit_path(&access.root)) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.into()),
@@ -203,11 +203,11 @@ fn finish(
         dirs.extend(folders(&access.root, &to));
         let stage = if item.put {
             let from = staged_path(&access.root, item.kind, &item.id);
-            if !from.try_exists()? {
+            if !crate::disk::exists(&from)? {
                 continue;
             }
             if let Some(dir) = to.parent() {
-                std::fs::create_dir_all(dir)?;
+                crate::disk::make_dirs(dir)?;
             }
             durable::rename(&from, &to)?;
             Stage::AfterRename
@@ -252,17 +252,14 @@ fn finish(
 fn writable_beside(file: &Path, put: bool) -> io::Result<()> {
     let dir = (file.parent()).ok_or_else(|| io::Error::other("A Vault file has no folder"))?;
     if put {
-        std::fs::create_dir_all(dir)?;
-    } else if !dir.try_exists()? {
+        crate::disk::make_dirs(dir)?;
+    } else if !crate::disk::exists(dir)? {
         return Ok(());
     }
     if file.is_dir() {
         return Err(io::Error::other("A folder lies where a Vault file goes"));
     }
-    tempfile::Builder::new()
-        .prefix(crate::seal::TEMP_PREFIX)
-        .tempfile_in(dir)
-        .map(drop)
+    crate::disk::temp_in(dir, crate::seal::TEMP_PREFIX).map(drop)
 }
 
 /// Each folder from `root` down to the one `file` lies in.
@@ -297,7 +294,7 @@ pub(super) fn probe(access: &Access) -> (usize, usize) {
     }
     let (mut opened, mut rejected) = (0, 0);
     for (kind, id, path) in files {
-        let Ok(mut file) = File::open(&path) else {
+        let Ok(mut file) = crate::disk::open(&path) else {
             continue;
         };
         let Ok(bytes) = read_limited(&mut file) else {
@@ -370,16 +367,16 @@ pub(super) fn sweep_unlisted(root: &Path) {
         return;
     };
     for entry in entries.flatten() {
-        let _ = remove_sealed(&entry.path());
+        let _ = retire(&entry.path());
     }
 }
 
 /// Write `bytes` to `path`, replacing it, and sync them.
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        crate::disk::make_dirs(dir)?;
     }
-    let mut file = File::create(path)?;
+    let mut file = crate::disk::when_free(|| File::create(path))?;
     file.write_all(bytes)?;
     crate::disk::sync(&file)
 }

@@ -12,7 +12,7 @@ use std::{
 /// once [`sync_dir`] of `to`'s folder does.
 pub(in crate::vault) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
-    return windows::move_through(from, to);
+    return crate::disk::when_free(|| windows::move_through(from, to));
     #[cfg(not(windows))]
     std::fs::rename(from, to)
 }
@@ -41,9 +41,10 @@ thread_local! {
 }
 
 /// Remove `path` durably: [`rename`]d to a temp name and its folder
-/// synced, then zeroed and removed. A crash after the rename leaves a
+/// synced, so that a reader without the lock sees the whole file or none,
+/// then zeroed and removed. A crash after the rename leaves a
 /// temp file the next open sweeps.
-pub(super) fn retire(path: &Path) -> io::Result<()> {
+pub(in crate::vault) fn retire(path: &Path) -> io::Result<()> {
     retire_unless(path, || false).map(drop)
 }
 
@@ -51,26 +52,24 @@ pub(super) fn retire(path: &Path) -> io::Result<()> {
 /// folder is synced: true leaves it there, as a crash would, and is
 /// returned.
 pub(super) fn retire_unless(path: &Path, stop: impl FnOnce() -> bool) -> io::Result<bool> {
-    let (Some(dir), true) = (path.parent(), path.try_exists()?) else {
+    let (Some(dir), true) = (path.parent(), crate::disk::exists(path)?) else {
         return Ok(false);
     };
-    let doomed = tempfile::Builder::new()
-        .prefix(TEMP_PREFIX)
-        .tempfile_in(dir)?
-        .into_temp_path();
+    let doomed = crate::disk::temp_in(dir, TEMP_PREFIX)?.into_temp_path();
     rename(path, &doomed)?;
     if stop() {
         let _ = doomed.keep();
         return Ok(true);
     }
     sync_dir(dir)?;
-    let len = std::fs::metadata(&doomed)?.len();
     {
-        let mut file = File::options().write(true).open(&doomed)?;
+        let open = || File::options().write(true).open(&doomed);
+        let mut file = crate::disk::when_free(open)?;
+        let len = file.metadata()?.len();
         file.write_all(&vec![0; len.min(MAX_FILE) as usize])?;
         crate::disk::sync(&file)?;
     }
-    doomed.close().map(|()| false)
+    crate::disk::when_free(|| std::fs::remove_file(&doomed)).map(|()| false)
 }
 
 #[cfg(windows)]
