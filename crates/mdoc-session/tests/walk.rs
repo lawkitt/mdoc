@@ -239,9 +239,12 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             }
             app.scan(letter, true);
             adopt(world, app, letter)?;
-            // A word in lower case may stay text beside a name.
+            // A word in lower case may stay text beside a name, and so may a
+            // role: "LLP` A".
             let at = real.find(&words).unwrap_or_default();
-            let capitals = world::capitals(&real, &(at..at + words.len()));
+            let roles = &world.letters[letter].d.state.roles;
+            let mut capitals = world::capitals(&real, &(at..at + words.len()));
+            capitals.retain(|at| !roles.contains(&real[at.clone()].to_lowercase()));
             if capitals.is_empty() && world::named(world::category(&words)) {
                 return Ok(Both::Did(Ok(()), Ok(())));
             }
