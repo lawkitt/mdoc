@@ -22,50 +22,6 @@ impl Pack {
             .min_by_key(|role| role.start)
     }
 
-    /// Whether the capitalized `word` comes off a name beside it: a title or
-    /// a role ("Judge", "Истца"), a person document's word ("Decl"), a noun
-    /// after a person's name ("Lab") or a company's legal form ("Ltd").
-    fn off_a_name(&self, word: &str) -> bool {
-        let lower = word.to_lowercase();
-        let listed = |words: &[String]| words.contains(&lower);
-        let role = |entry: &super::Never| {
-            entry.person_role && entry.has(&lower) && !entry.surname(&lower, true)
-        };
-        let before = format!("{word} Hartley");
-        self.legal_form(word)
-            || self.never.iter().any(role)
-            || self.spans.iter().any(|span| match span {
-                Span::Fix(fix) => {
-                    let titled = |prefix: &Regex| {
-                        let rest = prefix
-                            .captures(&before)
-                            .and_then(|found| found.name("rest"));
-                        rest.is_some_and(|rest| rest.start() == word.len() + 1)
-                    };
-                    listed(&fix.person_before)
-                        || fix.category == Category::Person
-                            && (listed(&fix.trim)
-                                || listed(&fix.person_nouns)
-                                || fix.trim_start.iter().any(titled))
-                }
-                Span::Pattern { .. } => false,
-            })
-    }
-
-    /// The words of `source` that are no part of the name beside them, each
-    /// once, in lower case. All of them are words of the pack's lists.
-    pub(crate) fn role_words(&self, source: &str) -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
-        let words = source.split(|c: char| !c.is_alphanumeric());
-        let capital = words.filter(|word| word.starts_with(char::is_uppercase));
-        (capital.filter(|word| seen.insert(*word)))
-            .filter(|word| self.off_a_name(word))
-            .map(str::to_lowercase)
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect()
-    }
-
     /// Whether `word`, in capitals, is never bare initials after a role
     /// (#491): an `initials_never` word («ЖКХ», «НЕ»), or a public body's
     /// word the `never` entries with `anywhere_in` list («МЧС», «ФМС»,

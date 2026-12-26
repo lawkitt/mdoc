@@ -4,6 +4,7 @@
 use super::alternation::Alternation;
 use super::context::{identifier_field, label_words};
 use super::ocr::cyrillic_letter;
+use super::roles::Roles;
 use super::spans::numbered;
 use super::{
     ConditionalReference, Context, Defined, Label, Never, Pack, Role, Shape, Span, SpanFix, Veto,
@@ -529,6 +530,46 @@ enum Pattern {
 struct VariantsEntry {
     name: String,
     forms: Vec<String>,
+}
+
+impl File {
+    /// Adds what [`Roles`] needs of these entries, which `Pack::load` checks.
+    pub(super) fn add_roles(self, roles: &mut Roles) {
+        let of = |token: &str, one: Category| category(token) == Ok(one);
+        for entry in self.shape {
+            if of(&entry.category, Category::Organization) {
+                roles.forms.extend(entry.guess_words);
+            }
+        }
+        for entry in self.never.into_iter().filter(|entry| entry.person_role) {
+            roles.never.push(Never {
+                form: entry.form,
+                ending: entry.ending.unwrap_or_default(),
+                words: entry.words,
+                patterns: Vec::new(),
+                last_word_of: Vec::new(),
+                anywhere_in: Vec::new(),
+                not_endings: entry.not_endings,
+                person_endings: entry.person_endings,
+                surname_endings: entry.surname_endings,
+                unless_named: entry.unless_named,
+                person_role: true,
+                phrase_only: entry.phrase_only,
+                unless_titled: entry.unless_titled,
+                unless_last_named: entry.unless_last_named,
+            });
+        }
+        for entry in self.span {
+            roles.words.extend(entry.person_before);
+            if of(&entry.category, Category::Person) {
+                roles.words.extend(entry.trim);
+                roles.words.extend(entry.person_nouns);
+                let prefixes = entry.trim_start.iter();
+                let prefixes = prefixes.map(|pattern| Roles::prefix(pattern).expect("rule pack"));
+                roles.prefixes.extend(prefixes);
+            }
+        }
+    }
 }
 
 impl Pack {
@@ -1562,8 +1603,7 @@ impl Pack {
                     .trim_start
                     .iter()
                     .map(|pattern| {
-                        let regex = Regex::new(&rust_classes(&format!(r"\A(?:{pattern})")))
-                            .map_err(|e| at(e.to_string()))?;
+                        let regex = Roles::prefix(pattern).map_err(|e| at(e.to_string()))?;
                         if regex.is_match("") {
                             return Err(at("trim_start matches an empty prefix".into()));
                         }
