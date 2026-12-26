@@ -11,6 +11,8 @@ struct ToastMessage: Equatable, Identifiable {
     var text: String
     var actionTitle: String?
     var action: (() -> Void)?
+    /// Told once: another toast that takes its place only puts it off.
+    var isNotice = false
 
     static func == (lhs: ToastMessage, rhs: ToastMessage) -> Bool { lhs.id == rhs.id }
 }
@@ -85,6 +87,11 @@ struct Toast: View {
         dismiss()
     }
 
+    private var words: some View {
+        Text(message.text)
+            .font(Typography.chip.weight(.regular))
+    }
+
     var body: some View {
         HStack(spacing: Space.s) {
             if let duration, message.action != nil {
@@ -93,9 +100,16 @@ struct Toast: View {
             // The words regular and the action at medium weight in the
             // primary text colour, so it stands out without a colour
             // (ADR 0099).
-            Text(message.text)
-                .font(Typography.chip.weight(.regular))
-                .lineLimit(2)
+            if message.action == nil {
+                // Whole, as a notice is told once: smaller only where it
+                // would not fit the screen.
+                ViewThatFits(in: .vertical) {
+                    words.padding(.vertical, Space.s)
+                    words.padding(.vertical, Space.s).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                }
+            } else {
+                words.lineLimit(2)
+            }
             if let title = message.actionTitle, message.action != nil {
                 Button(title, action: perform)
                     .accessibilityIdentifier("toast-action")
@@ -108,8 +122,10 @@ struct Toast: View {
         }
         .padding(.horizontal, Space.m)
         .frame(minHeight: Size.target)
-        .background(Capsule().fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: Size.target / 2, style: .continuous).fill(.regularMaterial))
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        // A long notice covers the bar for a while: a tap puts it away.
+        .onTapGesture(perform: message.action == nil ? dismiss : {})
         // Its action stays a button of its own for VoiceOver and tests.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("toast")
@@ -122,9 +138,10 @@ struct ToastPresenter: ViewModifier {
     var seconds: Double = 4
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Longer with an action (Undo, Redo): time to reach it.
+    /// Longer with an action (Undo, Redo): time to reach it. A long text
+    /// without one stays long enough to read, at 15 characters a second.
     static func duration(of message: ToastMessage, seconds: Double) -> TimeInterval {
-        return message.action == nil ? seconds : seconds + 2
+        message.action == nil ? max(seconds, Double(message.text.count) / 15) : seconds + 2
     }
 
     /// Waits out what is left of `countdown`: true when the time ran out,
@@ -151,6 +168,7 @@ struct ToastPresenter: ViewModifier {
                 ) {
                     if self.message?.id == message.id { self.message = nil }
                 }
+                    .padding(.horizontal, Space.xs)
                     .padding(.bottom, Space.xs)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     .task(id: message.id) {

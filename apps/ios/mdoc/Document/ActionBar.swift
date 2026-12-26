@@ -7,6 +7,7 @@ import UIKit
 struct ActionBar: View {
     @Bindable var model: DocumentViewModel
     @Environment(\.preferences) private var preferences
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if model.barActsOnReply {
@@ -109,8 +110,13 @@ struct ActionBar: View {
     /// Why, and its step in Share's place; Type a reply and Paste still
     /// restore a reply (#1209).
     private func refused(_ refusal: HandOffRefusal) -> some View {
-        VStack(spacing: Space.xs) {
-            ActionNote(text: "\(refusal.reason). \(refusal.detail)", identifier: "hand-off-refusal")
+        // At accessibility sizes the whole text pushes the step off the
+        // screen, and Show document says it again.
+        let short = if case .showDamaged = model.step(for: refusal) { dynamicTypeSize.isAccessibilitySize } else { false }
+        return VStack(spacing: Space.xs) {
+            ActionNote(
+                text: short ? "\(refusal.reason)." : "\(refusal.reason). \(refusal.detail)",
+                identifier: "hand-off-refusal")
             HStack {
                 Spacer(minLength: 0)
                 typeReply

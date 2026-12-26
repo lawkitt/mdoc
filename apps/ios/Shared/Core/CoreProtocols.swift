@@ -39,6 +39,12 @@ protocol Library: AnyObject, Sendable {
     /// The names of the Projects and Unfiled documents whose record of what
     /// left was damaged or gone, each told once.
     func lostCopies() -> [String]
+    /// The names of the Projects and Unfiled documents whose names were lost
+    /// and are built again from the documents, each told once.
+    func lostNames() -> [String]
+    /// The titles of the documents that a Forget couldn't reach, as they
+    /// don't open, each told once.
+    func missedByForget() -> [String]
     /// Saved reply `id` restored with the people it named when saved, as
     /// they are now (#1091 Decision 18).
     func restoreSavedReply(_ id: ReplyID) throws -> RestoreResult
@@ -83,14 +89,19 @@ protocol Library: AnyObject, Sendable {
     /// A Project's own AI replies, not its documents': they are deleted
     /// with it either way.
     func ownReplies(of projectID: ProjectID) -> Set<ReplyID>
-    /// A Project's documents that don't open, as they were last read: no list
-    /// shows them, and they are deleted with it.
-    func unreadableDocuments(in projectID: ProjectID) -> [LibraryDocument]
+    /// A Project's documents that don't open, as they were last read: they
+    /// are deleted with it. For nil the Unfiled ones, and those that nobody
+    /// can say the Project of.
+    func unreadableDocuments(in projectID: ProjectID?) -> [LibraryDocument]
     /// Deletes a Project with its own AI replies; its documents go to
     /// Unfiled or are deleted, as `documents` says. A document open in
     /// this run follows; deleted, nothing saves it again. False, with nothing deleted, when the Project no
     /// longer holds just what was `asked` about.
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool
+    /// Deletes a document that doesn't open, read again right before. False,
+    /// with nothing deleted, when it opens; a read that is refused throws,
+    /// as the file may be whole.
+    func deleteDamaged(_ document: DocumentID) throws -> Bool
     /// Unfiled's multi-select delete. A failure stops it, and the documents
     /// deleted before it stay deleted.
     func deleteDocuments(_ documents: [DocumentID]) throws
@@ -117,6 +128,8 @@ enum SaveEvent: Sendable {
 extension Library {
     func takeInChanges() -> Bool { false }
     func lostCopies() -> [String] { [] }
+    func lostNames() -> [String] { [] }
+    func missedByForget() -> [String] { [] }
     func restoreSavedReply(_ id: ReplyID) throws -> RestoreResult { throw CoreError.notFound }
     func savedReply(_ id: ReplyID) -> SavedReply? { nil }
     func promoteReply(_ id: ReplyID) throws -> DocumentID { throw CoreError.notFound }
@@ -132,10 +145,11 @@ extension Library {
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails { throw CoreError.noProject }
     func projectNames(_ projectID: ProjectID) -> any ProjectNames { NoNames() }
     func ownReplies(of projectID: ProjectID) -> Set<ReplyID> { [] }
-    func unreadableDocuments(in projectID: ProjectID) -> [LibraryDocument] { [] }
+    func unreadableDocuments(in projectID: ProjectID?) -> [LibraryDocument] { [] }
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool {
         throw CoreError.noProject
     }
+    func deleteDamaged(_ document: DocumentID) throws -> Bool { throw CoreError.notFound }
     func deleteDocuments(_ documents: [DocumentID]) throws {
         for document in documents { try deleteDocument(document) }
     }

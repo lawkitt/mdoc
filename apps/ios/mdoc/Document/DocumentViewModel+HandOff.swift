@@ -92,7 +92,7 @@ extension DocumentViewModel {
     /// review's Replace all does, one undoable step, then copies; Review
     /// opens the bar on the names left; Find names looks for names again;
     /// I checked the names myself saves the check, then the exit that
-    /// asked goes on.
+    /// asked goes on; a damaged document shows over this one.
     func take(_ step: HandOffRefusal.Step) {
         refusal = nil
         let exit = askingExit
@@ -118,6 +118,8 @@ extension DocumentViewModel {
             }
         case .findNames:
             Task { await findNamesAgain() }
+        case .showDamaged(let document):
+            showDamaged?(document)
         }
     }
 }

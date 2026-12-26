@@ -54,6 +54,8 @@ enum Presentation: Identifiable {
     /// Copy for AI or Share refused a document from a menu: why, with the
     /// step that resolves it, never the core's words (#1209).
     case refusal(DocumentID, HandOffRefusal)
+    /// A damaged document: why it doesn't open, and whether it goes.
+    case damaged(LibraryDocument)
     /// Something went wrong.
     case error(String)
 
@@ -72,6 +74,7 @@ enum Presentation: Identifiable {
         case .importing(let pending): "import-\(pending.id)"
         case .restoreSample(let id): "restore-sample-\(id.rawValue)"
         case .refusal(let id, _): "refusal-\(id.rawValue)"
+        case .damaged(let document): "damaged-\(document.id.rawValue)"
         case .error(let message): "error-\(message)"
         }
     }

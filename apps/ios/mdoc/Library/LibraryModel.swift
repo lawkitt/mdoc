@@ -52,6 +52,9 @@ final class LibraryModel {
     var findsNames: Bool { canFindNames() }
     private let canFindNames: @MainActor () -> Bool
     private(set) var snapshot: LibrarySnapshot = .empty
+    /// The snapshot leaves out the damaged documents: the unlock takes a new
+    /// one.
+    @ObservationIgnored private var takenWhileLocked = false
     /// Deleted documents still within their toast's Undo (Q17): left out of
     /// every list until the delete happens or is undone.
     private(set) var hidden: Set<DocumentID> = []
@@ -86,6 +89,12 @@ final class LibraryModel {
     /// Unfiled: the documents in no Project, most recently changed first.
     var unfiled: [LibraryDocument] {
         documents.filter { $0.projectID == nil }
+    }
+
+    /// The documents that don't open, of `project`, or for nil of Unfiled
+    /// with those that nobody can say the Project of.
+    func damaged(in project: ProjectID?) -> [LibraryDocument] {
+        snapshot.damaged.filter { $0.projectID == project }
     }
 
     var isEmpty: Bool { documents.isEmpty }
@@ -268,9 +277,16 @@ final class LibraryModel {
     /// Those whose record of what left was damaged or gone, each told once.
     func lostCopies() -> [String] { library.lostCopies() }
 
+    /// Those whose names were damaged or gone, each told once.
+    func lostNames() -> [String] { library.lostNames() }
+
+    /// The documents a Forget couldn't reach, each told once.
+    func missedByForget() -> [String] { library.missedByForget() }
+
     // MARK: Changes
 
     func refresh() {
+        takenWhileLocked = !ProtectedData.isAvailable
         snapshot = library.snapshot()
     }
 
@@ -305,7 +321,7 @@ final class LibraryModel {
         let unreadable = library.unreadableDocuments(in: id)
         return ProjectContents(
             documents: Set((documents(in: id) + unreadable).map(\.id)), replies: library.ownReplies(of: id),
-            unreadable: unreadable.map(\.title))
+            unreadable: unreadable)
     }
 
     /// Takes a wording off the Project's Always or Never list.
@@ -400,12 +416,20 @@ final class LibraryModel {
         }
     }
 
+    /// Deletes a damaged document alone. False, with nothing deleted, when it
+    /// opens by now.
+    func deleteDamaged(_ document: LibraryDocument) throws -> Bool {
+        defer { refresh() }
+        library.takeInChanges()
+        return try library.deleteDamaged(document.id)
+    }
+
     /// Saves what finished while the phone was locked; returns its documents.
     func saveDeferred() throws -> [DocumentID] {
         do {
             let saved = try library.saveDeferred()
             // Every activation asks; most find nothing to save.
-            if !saved.isEmpty { refresh() }
+            if !saved.isEmpty || takenWhileLocked { refresh() }
             return saved
         } catch {
             refresh()
@@ -420,6 +444,7 @@ final class LibraryModel {
     /// floor nothing waits for Find names.
     static func status(of document: LibraryDocument, findsNames: Bool = true) -> String {
         switch document.phase {
+        case _ where document.isDamaged: String(localized: "Can't be opened")
         case nil where !document.kind.needsRecognition: String(localized: "Import not finished")
         case nil: String(localized: "Text not recognized yet")
         case .unscanned where !findsNames: String(localized: "Ready to mark names")
@@ -434,6 +459,7 @@ final class LibraryModel {
     /// rest neutral.
     static func statusKind(of document: LibraryDocument) -> StatusPill.Kind {
         switch document.phase {
+        case _ where document.isDamaged: .toReview
         case .reviewing: .toReview
         case .ready where document.candidateCount > 0: .ready
         default: .neutral
@@ -443,6 +469,7 @@ final class LibraryModel {
     /// The status's symbol, beside its words and color.
     static func statusSymbol(of document: LibraryDocument, findsNames: Bool = true) -> String {
         switch document.phase {
+        case _ where document.isDamaged: "exclamationmark.triangle"
         case nil where !document.kind.needsRecognition: "doc.badge.clock"
         case nil: "text.viewfinder"
         case .unscanned where !findsNames: "character.cursor.ibeam"

@@ -82,7 +82,8 @@ struct ProjectsView: View {
     func count(_ summary: ProjectSummary) -> String {
         let documents = library.documents.filter { $0.projectID == summary.id }
         let toReview = documents.filter { $0.phase == .reviewing }.count
-        let base = documents.count == 1 ? String(localized: "1 document") : String(localized: "\(documents.count) documents")
+        let count = documents.count + library.damaged(in: summary.id).count
+        let base = count == 1 ? String(localized: "1 document") : String(localized: "\(count) documents")
         return toReview > 0 ? base + " · " + String(localized: "\(toReview) to review") : base
     }
 }

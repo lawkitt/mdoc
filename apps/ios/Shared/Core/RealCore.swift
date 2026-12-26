@@ -304,8 +304,14 @@ final class RealLibrary: Library, @unchecked Sendable {
         let replies = Dictionary(uniqueKeysWithValues: projects.map { project in
             (project.id, vault.projectReplies(projectId: project.id.rawValue).map(SavedReply.init))
         })
+        // One open since before its file was damaged still shows its text.
+        let shown = Set(documents.map(\.id))
+        // The Vault counts a file the locked phone won't read among them.
+        let damaged = !ProtectedData.isAvailable ? [] : (projects.map { Optional($0.id) } + [nil])
+            .flatMap(unreadableDocuments).filter { !shown.contains($0.id) }
         return LibrarySnapshot(
-            projects: projects, documents: documents.sorted { $0.updated > $1.updated }, projectReplies: replies)
+            projects: projects, documents: documents.sorted { $0.updated > $1.updated }, damaged: damaged,
+            projectReplies: replies)
     }
 
     /// Takes in what another handle wrote meanwhile, the Restore
@@ -320,6 +326,10 @@ final class RealLibrary: Library, @unchecked Sendable {
     }
 
     func lostCopies() -> [String] { vault.lostCopies() }
+
+    func lostNames() -> [String] { vault.lostNames() }
+
+    func missedByForget() -> [String] { vault.missedByForget() }
 
     /// The Vault changed: what the names restore is read again.
     fileprivate func noteChange() {
@@ -431,6 +441,18 @@ final class RealLibrary: Library, @unchecked Sendable {
         forget(document, vaultID: vaultID)
     }
 
+    func deleteDamaged(_ document: DocumentID) throws -> Bool {
+        let vaultID = lock.withLock { sessions[document] }?.vaultID ?? document.rawValue
+        do {
+            _ = try core { try vault.document(id: vaultID) }
+            return false
+        } catch CoreError.projectRefused {
+            // Damaged or gone, by its own bytes: not a refused read.
+            try deleteDocument(document)
+            return true
+        }
+    }
+
     /// An import not yet read: OCR's kept pages go before its files do,
     /// found by the source files' digests.
     private func discardKept(_ session: RealSession) throws {
@@ -535,16 +557,28 @@ final class RealLibrary: Library, @unchecked Sendable {
         return lock.withLock { found.map { ids[$0.id] ?? DocumentID(rawValue: $0.id) } }
     }
 
-    func unreadableDocuments(in projectID: ProjectID) -> [LibraryDocument] {
-        vault.unreadableDocuments(id: projectID.rawValue).map { info in
-            LibraryDocument(info, id: lock.withLock { ids[info.id] } ?? DocumentID(rawValue: info.id))
+    func unreadableDocuments(in projectID: ProjectID?) -> [LibraryDocument] {
+        let unreadable = projectID.map { vault.unreadableDocuments(id: $0.rawValue) } ?? vault.unreadableUnfiled()
+        return unreadable.map { info in
+            var document = LibraryDocument(info, id: documentID(info.id))
+            document.isDamaged = true
+            return document
         }
     }
 
-    /// The title of Vault document `vaultID`, also of one that doesn't open.
-    fileprivate func title(of vaultID: String, in projectID: String?) -> String? {
-        let unreadable = projectID.map { vault.unreadableDocuments(id: $0) } ?? []
-        return (unreadable.first { $0.id == vaultID } ?? (try? vault.document(id: vaultID)))?.title
+    /// Vault document `vaultID`, which a refused copy from `projectID` names,
+    /// also when it doesn't open.
+    fileprivate func refusing(_ vaultID: String, in projectID: String?) -> LibraryDocument? {
+        let id = documentID(vaultID)
+        let project = projectID.map(ProjectID.init(rawValue:))
+        let unreadable = (project == nil ? [] : unreadableDocuments(in: project)) + unreadableDocuments(in: nil)
+        return unreadable.first { $0.id == id }
+            ?? (try? vault.document(id: vaultID)).map { LibraryDocument($0, id: id) }
+    }
+
+    /// The id this run knows Vault document `vaultID` by.
+    private func documentID(_ vaultID: String) -> DocumentID {
+        lock.withLock { ids[vaultID] } ?? DocumentID(rawValue: vaultID)
     }
 
     func ownReplies(of projectID: ProjectID) -> Set<ReplyID> {
@@ -1377,7 +1411,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             return .namesNotChecked
         }
         return HandOffRefusal(why, scanned: review?.scanned == true) { [library] id in
-            library.title(of: id, in: review?.projectId)
+            library.refusing(id, in: review?.projectId)
         }
     }
 

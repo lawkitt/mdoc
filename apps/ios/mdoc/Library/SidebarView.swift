@@ -217,7 +217,7 @@ struct SidebarView: View {
     private func count(of section: SidebarSection) -> Int? {
         switch section {
         case .projects: library.projects.count
-        case .unfiled: library.unfiled.count
+        case .unfiled: library.unfiled.count + library.damaged(in: nil).count
         case .documents: nil
         }
     }

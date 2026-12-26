@@ -143,6 +143,30 @@ struct DocumentListRow: View {
     }
 }
 
+/// A damaged document's row in a page's list: a tap, or Delete on a swipe,
+/// says why it doesn't open and asks whether it goes.
+struct DamagedDocumentRow: View {
+    let app: AppModel
+    let document: LibraryDocument
+
+    private func ask() { app.navigator.present(.damaged(document)) }
+
+    var body: some View {
+        Button(action: ask) {
+            DocumentRow(document: document, projectSummary: nil, findsNames: app.library.findsNames)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions {
+            // No destructive role: the row stays until the question is answered.
+            Button("Delete", action: ask)
+                .tint(.red)
+        }
+        .selectionDisabled()
+    }
+}
+
 /// Search over titles and Project names, from `LibraryModel.searchThreshold`
 /// documents.
 private struct DocumentsSearch: ViewModifier {
@@ -166,6 +190,9 @@ struct DocumentRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var status: String { LibraryModel.status(of: document, findsNames: findsNames) }
+    private var title: String {
+        document.title.isEmpty && document.isDamaged ? String(localized: "Damaged document") : document.title
+    }
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -174,7 +201,7 @@ struct DocumentRow: View {
                 IconTile(systemImage: source.symbol, color: source.color, tinted: true, size: 40)
             }
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(document.title)
+                Text(title)
                     .font(Typography.body.weight(.medium))
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                     .fixedSize(horizontal: false, vertical: true)
@@ -212,7 +239,9 @@ struct DocumentRow: View {
         let time = Text(document.updated, format: Self.timeFormat(document.updated))
             .font(Typography.caption)
             .foregroundStyle(.secondary)
-        if stacked {
+        if document.isDamaged {
+            pill.fixedSize(horizontal: false, vertical: stacked)
+        } else if stacked {
             pill.fixedSize(horizontal: false, vertical: true)
             time
         } else {
@@ -243,7 +272,7 @@ struct DocumentRow: View {
 
     /// "Settlement agreement, 1 to review, Project Settlement agreement".
     private var spoken: String {
-        var parts = [document.title, status]
+        var parts = [title, status]
         if let projectSummary {
             parts.append(String(localized: "Project \(projectSummary.name)"))
         }
@@ -263,6 +292,7 @@ struct DocumentRow: View {
 
     private var source: (symbol: String, color: Color) {
         switch document.kind {
+        case _ where document.isDamaged: ("exclamationmark.triangle", .orange)
         case .pdf: ("doc.richtext", .red)
         case .docx: ("doc.text", .blue)
         case .image: ("photo", .green)

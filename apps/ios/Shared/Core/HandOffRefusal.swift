@@ -26,9 +26,8 @@ enum HandOffRefusal: Equatable, Sendable {
     case changeInText(wording: String, cause: InTextCause)
     /// Excluded from AI, which only a computer changes.
     case excludedFromAI
-    /// A document can't be read, so nobody knows the names in
-    /// it: its title, where that is known.
-    case unreadable(title: String?)
+    /// A document can't be read, so nobody knows the names in it.
+    case unreadable(LibraryDocument?)
     /// One of its own names can't be read.
     case nameLost
     /// Anything else: the text could not be prepared.
@@ -45,6 +44,8 @@ enum HandOffRefusal: Equatable, Sendable {
         /// I checked the names myself: the text as it is now counts as
         /// checked, is saved, and the exit that asked goes on.
         case namesChecked
+        /// What is wrong with the damaged document, and Delete.
+        case showDamaged(LibraryDocument)
 
         var systemImage: String {
             switch self {
@@ -52,6 +53,7 @@ enum HandOffRefusal: Equatable, Sendable {
             case .review: "list.bullet.rectangle"
             case .findNames: "text.magnifyingglass"
             case .namesChecked: "checkmark.circle"
+            case .showDamaged: "exclamationmark.triangle"
             }
         }
 
@@ -61,13 +63,14 @@ enum HandOffRefusal: Equatable, Sendable {
             case .review: String(localized: "Review")
             case .findNames: String(localized: "Find names")
             case .namesChecked: String(localized: "I checked the names myself")
+            case .showDamaged: String(localized: "Show document")
             }
         }
     }
 
     /// The core's refusal; `scanned`: names were looked for once, and only an
-    /// edit is left. `title` gives the title of a document by its id.
-    init(_ why: NotReady, scanned: Bool, title: (String) -> String?) {
+    /// edit is left. `document` gives a document by its id in the Vault.
+    init(_ why: NotReady, scanned: Bool, document: (String) -> LibraryDocument?) {
         self = switch why {
         case .notScanned: scanned ? .notChecked : .notScanned
         case .undecided(let names, let proposals): .namesToDecide(names: Int(names), proposals: Int(proposals))
@@ -76,7 +79,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .aliasIsAName(let alias): .aliasIsAName(alias: alias)
         case .nameLost: .nameLost
         case .excludedFromAi: .excludedFromAI
-        case .unreadable(let id): .unreadable(title: title(id))
+        case .unreadable(let id): .unreadable(document(id))
         }
     }
 
@@ -133,10 +136,10 @@ enum HandOffRefusal: Equatable, Sendable {
             String(localized: "“\(wording)” is a name mdoc knows. Mark it by hand, or change it in the text.")
         case .excludedFromAI:
             String(localized: "This document is set to stay out of AI apps. Only mdoc on a computer changes that.")
-        case .unreadable(let title?):
-            String(localized: "mdoc can't open “\(title)”, so nobody knows which names are in it. Nothing leaves this Project until that document opens again.")
-        case .unreadable(nil):
-            String(localized: "mdoc can't open a document and doesn't know which Project it belongs to, so nobody knows which names are in it. Nothing leaves a Project for an AI until that document opens again. Your own copies still work.")
+        case .unreadable(let document?) where !document.title.isEmpty:
+            String(localized: "mdoc can't open “\(document.title)”, so nobody knows which names are in it. Nothing leaves this Project until that document opens again or is deleted.")
+        case .unreadable:
+            String(localized: "mdoc can't open a document and doesn't know which Project it belongs to, so nobody knows which names are in it. Nothing leaves a Project for an AI until that document opens again or is deleted. Your own copies still work.")
         case .nameLost:
             String(localized: "One of this document's names can't be read, so its text can't be checked.")
         case .failed:
@@ -154,6 +157,7 @@ enum HandOffRefusal: Equatable, Sendable {
         case .notScanned, .notChecked: findsNames ? .findNames : nil
         case .kept: .review
         case .namesNotChecked: .namesChecked
+        case .unreadable(let document?) where document.isDamaged: .showDamaged(document)
         case .notRead, .excludedFromAI, .failed, .aliasIsAName, .changeInText, .unreadable, .nameLost: nil
         }
     }

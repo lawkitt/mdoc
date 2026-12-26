@@ -13,19 +13,37 @@
     "Adjust Words" : {
 
     },
+    "Can't be opened" : {
+
+    },
     "Choose another place" : {
 
     },
     "Leave empty to confirm the Project the text seems to come from." : {
 
     },
+    "mdoc can't open %@, so the name wasn't forgotten there. If the document opens again, the name comes back with it." : {
+
+    },
     "mdoc can't open %@. While that is so, the Project's documents can't move to Unfiled, only be deleted with it." : {
 
     },
-    "mdoc can't open a document and doesn't know which Project it belongs to, so nobody knows which names are in it. Nothing leaves a Project for an AI until that document opens again. Your own copies still work." : {
+    "mdoc can't open a document and doesn't know which Project it belongs to, so nobody knows which names are in it. Nothing leaves a Project for an AI until that document opens again or is deleted. Your own copies still work." : {
 
     },
-    "mdoc can't open “%@”, so nobody knows which names are in it. Nothing leaves this Project until that document opens again." : {
+    "mdoc can't open this document" : {
+
+    },
+    "mdoc can't open “%@”" : {
+
+    },
+    "mdoc can't open “%@”, so nobody knows which names are in it. Nothing leaves this Project until that document opens again or is deleted." : {
+
+    },
+    "mdoc couldn't read or change the document's files just now, so it couldn't delete it. Try again in a moment." : {
+
+    },
+    "mdoc doesn't know which Project it belongs to. Until it opens again or is deleted, no Project's text goes to an AI." : {
 
     },
     "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document outside this Project keeps them and brings them back when you move it here." : {
@@ -87,6 +105,9 @@
 
     },
     "The document changed in another window, so nothing was done. Check it and try again." : {
+
+    },
+    "The document opens again, so nothing was deleted." : {
 
     },
     "The record of texts shared from %@ was lost. In an answer to them, choose yourself who an alias means." : {
@@ -602,6 +623,9 @@
     "Create" : {
 
     },
+    "Damaged document" : {
+
+    },
     "Delete %lld" : {
 
     },
@@ -618,6 +642,15 @@
 
     },
     "Deleted %lld documents" : {
+
+    },
+    "Deleted the damaged document" : {
+
+    },
+    "Deleting it also deletes its original and its AI replies. The Project's AI replies are kept. This cannot be undone." : {
+
+    },
+    "Deleting it also deletes its original and its AI replies. This cannot be undone." : {
 
     },
     "Document" : {
@@ -651,6 +684,9 @@
 
     },
     "mdoc could not read where this text was copied from. Choose the Project or document it came from." : {
+
+    },
+    "mdoc's list of the names in %@ was damaged or gone, so mdoc built it again from the documents. Combined names are separate again, an alias you changed may be the old one again, and names that no document has are missing." : {
 
     },
     "Move its documents to Unfiled" : {
@@ -735,6 +771,12 @@
 
     },
     "Show" : {
+
+    },
+    "Show document" : {
+
+    },
+    "Show “%@”" : {
 
     },
     "Shows another saved reply." : {
@@ -1099,6 +1141,9 @@
 
     },
     "Italic" : {
+
+    },
+    "Its file is damaged or gone, and mdoc's documents are not in device backups. If you still have the original file, you can import it again." : {
 
     },
     "Its names stay with it." : {
