@@ -32,15 +32,11 @@ pub(crate) fn when_free<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Re
 
 #[cfg(windows)]
 fn is_held(error: &io::Error) -> bool {
-    use windows_sys::Win32::Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_DELETE_PENDING, ERROR_SHARING_VIOLATION,
-    };
-    let held = [
-        ERROR_ACCESS_DENIED,
-        ERROR_DELETE_PENDING,
-        ERROR_SHARING_VIOLATION,
-    ];
-    (error.raw_os_error()).is_some_and(|code| held.contains(&code.cast_unsigned()))
+    use windows_sys::Win32::Foundation::{ERROR_DELETE_PENDING, ERROR_SHARING_VIOLATION};
+    // By its kind where access is denied: `tempfile` drops the code.
+    let held = [ERROR_DELETE_PENDING, ERROR_SHARING_VIOLATION];
+    error.kind() == io::ErrorKind::PermissionDenied
+        || (error.raw_os_error()).is_some_and(|code| held.contains(&code.cast_unsigned()))
 }
 
 /// [`File::open`], [`when_free`].

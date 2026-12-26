@@ -573,7 +573,8 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
-        if !crate::disk::exists(&document_path(&self.root, id))? {
+        let record = crate::disk::when_free(|| std::fs::metadata(document_path(&self.root, id)));
+        if !record.is_ok_and(|record| record.is_file()) {
             return Err(VaultError::NotFound {
                 kind: ObjectKind::Original,
                 id: id.to_string(),
