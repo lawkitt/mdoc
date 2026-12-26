@@ -16,7 +16,7 @@ documents=$RUNNER_TEMP/mdoc-documents
 name='Avery Novak'
 title='First document'
 profile="$HOME/Library/Application Support/mdoc"
-vault=$profile/vault
+vault=$profile/vault-2
 evidence=$PWD/installed-macos-evidence
 mkdir -p "$evidence"
 

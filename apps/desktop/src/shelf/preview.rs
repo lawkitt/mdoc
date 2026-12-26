@@ -1,12 +1,12 @@
 //! A ready row's preview, GPUI-free: its document's first prose lines as
-//! one paragraph, with the Markdown syntax hidden and every name the
-//! document knows pseudonymized, never an original.
+//! one paragraph, with the Markdown syntax hidden. Its text is what may
+//! leave; what the hidden syntax joins to a name it knows is replaced too.
 
 use mdoc_markdown::{lines, spans, tables};
-use std::sync::Arc;
+use mdoc_session::open::OpenDocument;
+use std::{collections::HashSet, ops::Range};
 
-use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
-use std::ops::Range;
+use crate::review::shown::{Kind, Shown};
 
 /// A preview is cut after about this many characters: more than two
 /// wrapped lines of the shelf hold, so the view's clamp ends it.
@@ -135,29 +135,9 @@ impl Styled {
 pub(super) const LINE_MARK: char = '\u{1f}';
 
 /// One paragraph's text with its lines' furniture dropped: a line that
-/// is not prose and holds no word of a known name, initials included (page
-/// numbers, "Page 1 of 5"). A short line with such a word stays, so a name
-/// split over lines is still masked whole.
-fn drop_furniture(mut paragraph: Styled, names: &RestoreMap) -> Styled {
-    let words: std::collections::HashSet<String> = names
-        .names()
-        .iter()
-        .flat_map(|identity| identity.originals.iter())
-        .flat_map(|original| {
-            original
-                .split(|c: char| !c.is_alphanumeric())
-                // An initial counts too: "J." above "Smith" is half a name.
-                .filter(|word| !word.is_empty())
-                .map(str::to_lowercase)
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    let furniture = |line: &str| {
-        !is_prose(line)
-            && !line
-                .split(|c: char| !c.is_alphanumeric())
-                .any(|word| words.contains(&word.to_lowercase()))
-    };
+/// is not prose (page numbers, "Page 1 of 5").
+fn drop_furniture(mut paragraph: Styled) -> Styled {
+    let furniture = |line: &str| !is_prose(line);
     let marks: Vec<usize> = paragraph
         .text
         .match_indices(LINE_MARK)
@@ -230,7 +210,7 @@ fn without_hard_break(line: &str) -> &str {
 }
 
 /// `line` with each `<br>` (any case, `<br/>`, `<br />`) read as the space
-/// it shows as, so a name broken by one is still masked whole.
+/// it shows as.
 fn breaks_as_spaces(line: &str) -> std::borrow::Cow<'_, str> {
     let lower = line.to_ascii_lowercase();
     if !lower.contains("<br") {
@@ -254,36 +234,6 @@ fn breaks_as_spaces(line: &str) -> std::borrow::Cow<'_, str> {
     }
     out.push_str(&line[at..]);
     out.into()
-}
-
-/// Lowercase letters and digits of `text`, its HTML tags left out: how a
-/// name reads however it was split.
-fn squeezed(text: &str) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    for c in text.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            c if !in_tag && c.is_alphanumeric() => out.extend(c.to_lowercase()),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// Whether `text` still spells out a known name of two words or more,
-/// ignoring the spaces, marks and tags between its letters. The preview's
-/// last line of defence against a split the masking did not see.
-fn spells_an_original(text: &str, names: &RestoreMap) -> bool {
-    let text = squeezed(text);
-    names
-        .names()
-        .iter()
-        .flat_map(|identity| identity.originals.iter())
-        .filter(|original| original.split_whitespace().nth(1).is_some())
-        .map(|original| squeezed(original))
-        .any(|original| original.chars().count() >= 4 && text.contains(&original))
 }
 
 /// `line` without its leading blockquote markers (each with one space
@@ -476,36 +426,6 @@ fn block_content(mut line: &str) -> &str {
     }
 }
 
-/// `names` with each wording also in the wording a preview shows it in:
-/// runs of whitespace (non-breaking spaces too) as one space, so a stored
-/// "Anna  Petrova" is masked once the preview has collapsed it.
-fn preview_names(names: &Restorable) -> Restorable {
-    let collapsed = |wording: &str| -> Option<Arc<str>> {
-        let one = wording.split_whitespace().collect::<Vec<_>>().join(" ");
-        (one != wording).then(|| one.into())
-    };
-    let mut names = names.clone();
-    for name in &mut names.names {
-        let more: Vec<Arc<str>> = (name.wordings.iter())
-            .filter_map(|(_, w)| collapsed(w))
-            .filter(|one| !name.wordings.iter().any(|(_, w)| w == one))
-            .collect();
-        // Of this preview alone: no table holds them.
-        (name.wordings).extend(more.into_iter().map(|one| (String::new(), one)));
-    }
-    let more: Vec<Pending> = (names.pending.iter())
-        .filter_map(|p| {
-            let wording = collapsed(&p.wording)?;
-            Some(Pending {
-                wording,
-                ..p.clone()
-            })
-        })
-        .collect();
-    names.pending.extend(more);
-    names
-}
-
 /// A code fence's character and length: three or more of `` ` `` or `~`.
 fn fence(line: &str) -> Option<(u8, usize)> {
     let c = *line.as_bytes().first()?;
@@ -518,46 +438,26 @@ fn fence(line: &str) -> Option<(u8, usize)> {
 
 /// A ready document's preview: its first prose lines, skipping
 /// headings, tables, code, rules and lines too short to be prose, with the
-/// Markdown syntax hidden, pseudonymized with every name the document knows,
-/// cut after about [`PREVIEW_CHARS`] at a word and ending in "…" when the
-/// text goes on. `None` without prose. Never an original: a name the
-/// syntax split, which only shows once it is hidden, is replaced too.
-pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
-    let names = &RestoreMap::from_restorable(preview_names(names));
+/// Markdown syntax hidden, cut after about [`PREVIEW_CHARS`] at a word and
+/// ending in "…" when the text goes on. `None` without prose, or where it says
+/// a name that is written out.
+pub(crate) fn preview_lines(open: &OpenDocument, shown: &Shown) -> Option<Preview> {
     let mut styled = Styled::default();
     // The paragraph's source, its lines joined by spaces.
     let mut paragraph = String::new();
     let mut fenced: Option<Fence> = None;
     let mut more = false;
-    // A paragraph's lines read as one (Markdown joins them), so its syntax
-    // is hidden and it is masked whole before it is judged: a name split
-    // over two lines, by an entity or by emphasis running on, is never left
-    // half shown.
+    // A paragraph's lines read as one (Markdown joins them).
     //
     // A paragraph cut at [`PARAGRAPH_BYTES`] (`capped`) may end in half a
-    // name, so it shows only when its text runs well past the preview's
+    // word, so it shows only when its text runs well past the preview's
     // length, which keeps that end out of sight; either way it is the last.
-    //
-    // A paragraph that still spells out a known name once masked, whole
-    // and before any cut, gives no preview at all (`refused`).
-    let refused = std::cell::Cell::new(false);
     let finish = |paragraph: &mut String, styled: &mut Styled, capped: bool| -> bool {
         let source = std::mem::take(paragraph);
         if source.is_empty() {
             return capped;
         }
-        let mut done = drop_furniture(plain_line(&source), names);
-        let (masked, _) = names.pseudonymize(&done.text);
-        if masked != done.text {
-            done = Styled {
-                text: masked,
-                ..Styled::default()
-            };
-        }
-        if spells_an_original(&done.text, names) {
-            refused.set(true);
-            return true;
-        }
+        let done = drop_furniture(plain_line(&source));
         if !is_prose(&done.text) {
             return capped;
         }
@@ -574,7 +474,7 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
     // outermost first; empty outside lists. Code is indented four columns
     // past it, and a fence opened in it is in it.
     let mut list: Vec<Container> = Vec::new();
-    for line in text.lines() {
+    for line in open.text().lines() {
         let trimmed = line.trim();
         // A block inside quotes or list items is what it is without them.
         let block = block_content(trimmed);
@@ -681,13 +581,11 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
     if !more {
         more = finish(&mut paragraph, &mut styled, false);
     }
-    if refused.get() {
-        return None;
-    }
     if styled.text.is_empty() {
         return None;
     }
-    let (masked, _) = names.pseudonymize(&styled.text);
+    // What the hidden syntax stood between may be a name now.
+    let masked = open.masked(&styled.text)?;
     if masked != styled.text {
         // Lengths moved: the masked text wins over bold and italic.
         styled = Styled {
@@ -707,19 +605,29 @@ pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
     if more {
         text.push('…');
     }
-    if spells_an_original(&text, names) {
-        return None;
-    }
-    let aliases = names
-        .tokens(&text)
-        .into_iter()
-        .filter(|token| token.identity.is_some())
-        .map(|token| token.range)
+    let known: HashSet<&str> = (shown.all(Kind::Replaced))
+        .map(|place| place.alias.as_str())
         .collect();
+    let aliases = aliases(&text, &known);
     Some(Preview {
         text,
         aliases,
         bold: styled.bold,
         italic: styled.italic,
     })
+}
+
+/// Where `text` says one of `known`.
+fn aliases(text: &str, known: &HashSet<&str>) -> Vec<Range<usize>> {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut found = Vec::new();
+    let mut at = 0;
+    for word in text.split_inclusive(|c| !part(c)) {
+        let token = word.trim_end_matches(|c| !part(c));
+        if known.contains(token) {
+            found.push(at..at + token.len());
+        }
+        at += word.len();
+    }
+    found
 }

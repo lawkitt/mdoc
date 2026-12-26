@@ -6,9 +6,13 @@ pub(super) mod restore;
 use super::{Driver, HEIGHT, Result, WIDTH};
 use crate::{
     document::DocumentView,
-    review::{APPLIED_ID, PiiApplyAll, PiiClosePopup},
+    review::{
+        PiiApplyAll, PiiClosePopup,
+        shown::{Kind, Place},
+    },
 };
 use gpui::{Entity, Focusable};
+use mdoc_pii::Category;
 use mdoc_store::settings;
 use serde_json::json;
 
@@ -29,10 +33,7 @@ pub(super) fn scenes(
     // Restore the fixture after the preceding Tab walks.
     let (text, _) = super::fixture()?;
     d.change(|_, _, cx| {
-        view.read(cx)
-            .editor
-            .clone()
-            .update(cx, |e, cx| e.set_text(text.clone(), cx));
+        view.update(cx, |v, cx| v.put_text(text, cx));
     })?;
     // A scan with no replacements yet disables Copy and explains why.
     d.resize(600., 480.)?;
@@ -71,12 +72,7 @@ pub(super) fn scenes(
     d.resize(WIDTH, HEIGHT)?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            v.pii
-                .review_mut()
-                .ingest(&text, detections.to_vec())
-                .expect("fixture review");
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
+            v.scan_found(detections.to_vec(), cx);
             v.toggle_replacements_panel(window, cx);
         })
     })?;
@@ -146,12 +142,7 @@ pub(super) fn scenes(
     })?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            let variant = &v.pii.review().variants()[0];
-            let id = v
-                .pii
-                .review()
-                .annotation_id(variant.id, &variant.mentions[0])
-                .unwrap();
+            let id = v.pii.shown().places[0].id;
             v.activate_annotation(id, window, cx);
         })
     })?;
@@ -209,13 +200,9 @@ pub(super) fn scenes(
 fn card_category_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     let last = d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            let review = v.pii.review();
-            let email = review
-                .variants()
-                .iter()
-                .find(|v| v.category == mdoc_pii::Category::Email)
-                .expect("fixture email");
-            let id = review.annotation_id(email.id, &email.mentions[0]).unwrap();
+            let email =
+                (v.pii.shown().places.iter()).find(|place| place.category == Category::Email);
+            let id = email.expect("fixture email").id;
             v.activate_annotation(id, window, cx);
             v.render_category_menu_end(window, cx)
         })
@@ -310,19 +297,15 @@ fn copy_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
         view.update(cx, |v, cx| {
             let text = v.editor.read(cx).text().to_owned();
             // From the first proposal to its line's end.
-            let start = (v.pii.review().candidates().iter())
-                .map(|c| c.range.start)
-                .min()
+            let start = (v.pii.shown().all(Kind::Asked).next())
+                .map(|place| place.range.start)
                 .expect("the fixture's proposals");
             let end = text[start..].find('\n').map_or(text.len(), |n| start + n);
-            // The fixture's detections stand for a scan, for this scene.
-            let scanned = std::mem::replace(&mut v.session.document.scanned, true);
             window.focus(&v.editor.read(cx).focus_handle(cx), cx);
             v.editor.update(cx, |e, cx| e.set_selection(start..end, cx));
-            (v.editor.read(cx).history_id(), scanned)
+            v.editor.read(cx).history_id()
         })
     })?;
-    let (before, scanned) = before;
     d.settle()?;
     let at = d.change(|_, _, cx| view.read(cx).editor.read(cx).caret_bounds())?;
     let at = at.ok_or("the selection is painted")?.center();
@@ -337,13 +320,12 @@ fn copy_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     }
     d.capture("copy-menu-replace")?;
     d.key("escape")?;
-    undo_to(d, view, before)?;
-    d.change(|_, _, cx| view.update(cx, |v, _| v.session.document.scanned = scanned))
+    undo_to(d, view, before)
 }
 
 /// A capture's Tab walk indents in the editor; undo takes it back to
 /// `before`.
-fn undo_to(d: &mut Driver, view: &Entity<DocumentView>, before: u64) -> Result<()> {
+pub(super) fn undo_to(d: &mut Driver, view: &Entity<DocumentView>, before: u64) -> Result<()> {
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             for _ in 0..8 {
@@ -448,8 +430,6 @@ pub(super) fn before_after(d: &mut Driver, view: &Entity<DocumentView>) -> Resul
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             v.pii.set_decision_clock(|| "14:02".into());
-            // The finds stand for a scan's (#1821).
-            v.pii.add_scan(Default::default());
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.toggle_compare(window, cx);
         })
@@ -585,13 +565,16 @@ pub(super) fn applied_alias(d: &mut Driver, view: &Entity<DocumentView>) -> Resu
     d.resize(720., 480.)?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            let applied = v.pii.review().applied();
-            let shrunk = applied
-                .iter()
-                .max_by_key(|a| (a.step.before.len() - a.range.len(), std::cmp::Reverse(a.id)))
-                .expect("Apply all left aliases");
-            assert!(shrunk.range.len() < shrunk.step.before.len());
-            v.activate_annotation(APPLIED_ID | shrunk.id, window, cx);
+            let shorter = |place: &Place| {
+                let words = place.words.as_ref().map_or(0, |words| words.len());
+                words.saturating_sub(place.range.len())
+            };
+            let shrunk = (v.pii.shown().all(Kind::Replaced))
+                .max_by_key(|place| (shorter(place), std::cmp::Reverse(place.id)))
+                .expect("Replace all left aliases");
+            assert!(shorter(shrunk) > 0);
+            let id = shrunk.id;
+            v.activate_annotation(id, window, cx);
         })
     })?;
     d.capture_with("applied-alias-selected", json!({"viewport": [720., 480.]}))?;
@@ -607,33 +590,18 @@ pub(super) fn merge_hint(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| {
-                e.set_text("Maya Bennett signed. Maya Benett agreed.", cx)
-            });
+            v.put_text("Maya Bennett signed. Maya Benett agreed.".into(), cx);
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            let text = v.editor.read(cx).text().to_string();
-            v.pii
-                .review_mut()
-                .ingest(
-                    &text,
-                    // A slip the hint offers to merge; a short form of
-                    // the name would join it by propagation.
-                    [0..12, 21..32]
-                        .map(|range| mdoc_pii::Detection {
-                            range,
-                            category: mdoc_pii::Category::Person,
-                            score: 1.,
-                            recognizer: mdoc_pii::Recognizer::Model,
-                        })
-                        .to_vec(),
-                )
-                .expect("merge hint fixture");
-            assert_eq!(v.pii.review().merge_hints().len(), 1);
-            v.review_changed(cx);
+            // A slip that the hint offers to combine; a short form of the
+            // name would be the same person's anyway.
+            let names = ["Maya Bennett", "Maya Benett"].map(|name| (name, Category::Person));
+            v.scan_names(&names, cx);
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.inspector = crate::document::Inspector::Review;
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
@@ -652,24 +620,13 @@ pub(super) fn place_list(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(text, cx));
+            v.put_text(text.into(), cx);
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            let at = text.find("Northbridge Legal Ltd").expect("fixture firm");
-            let firm = mdoc_pii::Detection {
-                range: at..at + "Northbridge Legal Ltd".len(),
-                category: mdoc_pii::Category::Organization,
-                score: 1.,
-                recognizer: mdoc_pii::Recognizer::Model,
-            };
-            v.pii
-                .review_mut()
-                .ingest(text, vec![firm])
-                .expect("place list fixture");
-            v.review_changed(cx);
+            v.scan_names(&[("Northbridge Legal Ltd", Category::Organization)], cx);
             v.replace_from_source("Dana Fox", window, cx);
         });
     })?;
@@ -716,33 +673,18 @@ pub(super) fn long_counts(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(text.clone(), cx));
+            v.put_text(text.clone(), cx);
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            let detections = [
-                ("Ms Bennett", mdoc_pii::Category::Person),
-                ("Harrow & Finch Ltd", mdoc_pii::Category::Organization),
-                ("Northbridge Legal Ltd", mdoc_pii::Category::Organization),
-            ]
-            .into_iter()
-            .flat_map(|(name, category)| {
-                text.match_indices(name)
-                    .map(move |(at, _)| mdoc_pii::Detection {
-                        range: at..at + name.len(),
-                        category,
-                        score: 1.,
-                        recognizer: mdoc_pii::Recognizer::Model,
-                    })
-            })
-            .collect();
-            v.pii
-                .review_mut()
-                .ingest(&text, detections)
-                .expect("long counts fixture");
-            v.review_changed(cx);
+            let names = [
+                ("Ms Bennett", Category::Person),
+                ("Harrow & Finch Ltd", Category::Organization),
+                ("Northbridge Legal Ltd", Category::Organization),
+            ];
+            v.scan_names(&names, cx);
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
@@ -750,51 +692,21 @@ pub(super) fn long_counts(d: &mut Driver) -> Result<()> {
         });
     })?;
     d.capture("review-long-counts")?;
-    let source = "Maya Bennett signed. Ms Bennett agreed. Her husband, Daniel Bennett, objected.";
-    d.change(|w, window, cx| {
-        w.new_tab(window, cx);
-        w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(source, cx));
-        });
-    })?;
-    d.settle()?;
-    d.change(|w, window, cx| {
-        w.active_view().unwrap().update(cx, |v, cx| {
-            v.pii.set_reviewing(true);
-            v.pii
-                .review_mut()
-                .add_manual(source, 0.."Maya Bennett".len(), mdoc_pii::Category::Person)
-                .unwrap();
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
-            v.go_to_names(window, cx);
-            v.set_all_identities_expanded(true, cx);
-        });
-    })?;
-    d.capture("review-possible-match")?;
     let source = "1. Write to [mail](mailto:anna@northwind.example).\n2. See ![Anna Petrova](anna-petrova.png) below.";
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(source, cx));
+            v.put_text(source.into(), cx);
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.pii.set_reviewing(true);
-            for (name, category) in [
-                ("anna@northwind.example", mdoc_pii::Category::Email),
-                ("Anna Petrova", mdoc_pii::Category::Person),
-            ] {
-                let at = source.find(name).unwrap();
-                v.pii
-                    .review_mut()
-                    .add_manual(source, at..at + name.len(), category)
-                    .unwrap();
-            }
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
+            let names = [
+                ("anna@northwind.example", Category::Email),
+                ("Anna Petrova", Category::Person),
+            ];
+            v.scan_names(&names, cx);
             v.go_to_names(window, cx);
             v.set_all_identities_expanded(true, cx);
         });
@@ -818,14 +730,13 @@ pub(super) fn scanning(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| {
-                e.set_text(
-                    "# Services Agreement
+            v.put_text(
+                "# Services Agreement
 
-Maya Bennett and Northbridge Legal Ltd agree.",
-                    cx,
-                )
-            });
+Maya Bennett and Northbridge Legal Ltd agree."
+                    .into(),
+                cx,
+            );
         });
     })?;
     d.settle()?;

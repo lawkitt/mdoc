@@ -29,7 +29,6 @@ review-applied-text-open
 review-applied-ai-closed
 review-applied-ai-open
 review-table-formatted
-review-possible-match
 review-links
 review-links-ai
 name-card-only-here
@@ -102,9 +101,8 @@ document-notes
 share-leftover
 copy-refused-replace
 copy-refused-find-names
-copy-refused-known-name
-copy-refused-changed
-copy-refused-not-reviewed
+copy-refused-kept
+copy-refused-unreadable
 copy-refused-formatting
 copy-refused-footnote
 copy-refused-excluded
@@ -144,7 +142,7 @@ project-names-unused
 project-names-duplicate
 project-names-merge-category
 project-names-merged
-project-names-alias-held
+project-names-no-label
 confirm-forget-project-name
 project-page-menu
 rename-project

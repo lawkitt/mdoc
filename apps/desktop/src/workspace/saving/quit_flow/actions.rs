@@ -5,7 +5,7 @@ use super::QuitEffect;
 use crate::document::comparison_ui;
 use crate::workspace::saving::text;
 use crate::workspace::{
-    Workspace, replies, saving, saving::session_writer::SessionEffect, sidebar::navigation::Arrival,
+    Workspace, saving, saving::session_writer::SessionEffect, sidebar::navigation::Arrival,
 };
 use gpui::{App, Context, Window};
 use mdoc_store::session_store;
@@ -129,9 +129,9 @@ impl Workspace {
         for view in self.tabs.iter().filter_map(|tab| tab.view().cloned()) {
             view.update(cx, |view, _| view.cancel_autosave());
         }
-        if let Some(vault) = self.vault.vault().cloned() {
+        if self.vault.vault().is_some() {
             for id in ids {
-                if let Err(error) = self.quit_writes(id, &vault, window, cx) {
+                if let Err(error) = self.quit_writes(id, window, cx) {
                     self.tabs.unsaved.insert(id);
                     let name = (self.tab_view(id)).map(|view| view.read(cx).display_name());
                     self.notices
@@ -176,15 +176,14 @@ impl Workspace {
     pub(in crate::workspace) fn quit_writes(
         &mut self,
         id: u64,
-        vault: &mdoc_vault::Vault,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if self.tab_document(id, cx).is_none() {
-            self.create_tab_now(id, vault, cx)?;
+            self.create_tab_now(id, cx)?;
         } else {
-            self.write_tab_now(id, vault, cx)
-                .map_err(|error| error.to_string())?;
+            self.write_tab_now(id, cx)
+                .map_err(|error| text::text_not_saved(&error))?;
         }
         let Some(document) = self.tab_document(id, cx) else {
             return Ok(());
@@ -195,12 +194,9 @@ impl Workspace {
         if view.read(cx).notes.needs_write() {
             self.run_notes_save(&document, window, cx);
         }
-        if self.quit_flow.finishing() && view.read(cx).reply.unsaved().is_some() {
-            let save = replies::ReplySave::Box {
-                tab: id,
-                open: false,
-            };
-            self.run_reply_save(save, window, cx);
+        if self.quit_flow.finishing() {
+            self.save_box(id, cx)
+                .map_err(crate::workspace::replies::text::could_not_save)?;
         }
         Ok(())
     }

@@ -26,7 +26,7 @@ mdoc-editor-core = { path = "../mdoc-editor-core" }
 mdoc-import = { path = "../mdoc-import" }
 mdoc-markdown = { path = "../mdoc-markdown" }
 # The application core these bindings expose.
-mdoc-session = { path = "../mdoc-session", features = ["bindings"] }
+mdoc-session = { path = "../mdoc-session" }
 uniffi = "0.33"
 
 [dev-dependencies]

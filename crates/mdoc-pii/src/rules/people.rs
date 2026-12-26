@@ -1,7 +1,7 @@
 //! What the user does with a name, and a document that moves.
 use super::{
     Document, Number, Project, Refused,
-    open::{Open, Span, What},
+    open::{Open, Span, What, overlap, shown},
     records::{Held, Left, Name, Reply, Source, Summary},
     whose::{Seen, Wordings},
     words::{Text, Words, latin},
@@ -9,6 +9,7 @@ use super::{
 use crate::Category;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ops::Range,
     rc::Rc,
 };
 
@@ -93,19 +94,26 @@ impl Project<'_> {
         }
     }
 
-    /// Which name in `d` shows a label that says a known name. A
-    /// category's own, such as `BANK`, says nobody.
-    pub(super) fn label_says(&self, d: &Document) -> Option<Number> {
-        let shown: BTreeSet<Number> = (d.state.places.iter())
-            .map(|place| self.names.root(place.number))
+    /// Which name in `part` of `d` shows a label that says a known name, also
+    /// one that was forgotten. A category's own, such as `BANK`, says nobody.
+    pub fn label_says(&self, d: &Document, part: &Range<usize>) -> Option<Number> {
+        let own = |label: &str| Category::ALL.iter().any(|c| c.token() == label);
+        let shown: BTreeSet<(Number, &str)> = (d.state.places.iter())
+            .filter(|place| place.range.start < part.end && part.start < place.range.end)
+            .filter_map(|place| {
+                let (label, _) = d.state.text[place.range.clone()].rsplit_once('_')?;
+                Some((self.names.root(place.number), label))
+            })
+            .filter(|(_, label)| !own(label))
             .collect();
-        let mut typed = (shown.into_iter())
-            .filter_map(|number| Some((number, self.names.get(number)?)))
-            .filter(|(_, name)| name.label != name.category.token())
-            .peekable();
-        typed.peek()?;
+        if shown.is_empty() {
+            return None;
+        }
         let known = self.seen(&d.id, &Open::of(&d.state)).decided();
-        (typed.find(|(_, name)| says_name(&name.label, &known))).map(|(number, _)| number)
+        (shown
+            .into_iter()
+            .find(|(_, label)| says_name(label, &known)))
+        .map(|(number, _)| number)
     }
 
     /// The number stays the person's.
@@ -152,63 +160,23 @@ impl Project<'_> {
     /// that had one of them goes. `documents` and `replies` are all of the
     /// Project's.
     pub fn forget(&mut self, number: Number, documents: &mut [Document], replies: &mut [Reply]) {
-        let group = self.names.group(number);
+        let group: BTreeSet<Number> = self.names.group(number).into_iter().collect();
         let person = self.names.is_person(number);
         let mut said: BTreeSet<String> = (group.iter())
             .filter_map(|number| self.names.get(*number))
             .flat_map(|name| name.words.iter().map(|held| held.words.clone()))
             .collect();
-        for state in documents.iter().flat_map(|d| d.states()) {
-            let open = Open::of(state);
+        // An Undo is no more than what one window remembers.
+        for d in documents.iter() {
+            let open = Open::of(&d.state);
             let held = open.held().filter(|one| group.contains(&one.number));
             said.extend(held.map(|one| one.words));
         }
         for d in documents.iter_mut() {
-            let mut open = Open::of(&d.state);
-            // What it only proposed stays a proposal, also beside her words.
-            self.note_asked(&d.id, &mut open);
-            let marks: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
-            let rest: Vec<Span> = {
-                let text = Text::of(&open.text, &open.cuts());
-                let rest = |find: &Span| {
-                    let category = find.category;
-                    let runs = text.runs(&find.range, &marks).into_iter();
-                    runs.map(move |range| Span { range, category })
-                };
-                open.finds.iter().flat_map(rest).collect()
-            };
-            for Span { range, category } in rest {
-                open.add_find(range, category);
-            }
-            let hers = |n: Number| group.contains(&n);
-            if d.states().any(|state| {
-                let mut places = state.places.iter().filter(|p| p.words.is_some());
-                places.any(|p| hers(p.number)) || state.once.iter().any(|o| hers(o.number))
-            }) {
-                d.undo.clear();
-                d.redo.clear();
-            }
-            open.once.retain(|once| !hers(once.number));
-            for at in 0..open.marks.len() {
-                let What::Name { number, id, .. } = open.marks[at].what else {
-                    continue;
-                };
-                if let Some(alias) = self.names.own_alias(number).filter(|_| hers(number)) {
-                    let range = open.marks[at].range.clone();
-                    open.finds
-                        .retain(|f| f.range.end <= range.start || range.end <= f.range.start);
-                    open.rewrite(at, &alias, What::Gone { number, id });
-                }
-            }
-            d.state = open.state(self.names);
+            self.forget_in(&group, d);
         }
         for reply in replies {
-            let hers = |(_, n): &(_, Number)| group.contains(n);
-            if reply.states().any(|state| state.names.iter().any(hers)) {
-                reply.undo.clear();
-                reply.redo.clear();
-            }
-            reply.state.names.retain(|name| !hers(name));
+            reply.forget(&group);
         }
         self.names.0.retain(|number, _| !group.contains(number));
         // Nor does an answer say her in somebody else's words.
@@ -218,23 +186,72 @@ impl Project<'_> {
         let said: Vec<&Words> = said.iter().filter(|words| !short(words)).collect();
         let hers = |held: &Held| {
             let text = Text::of(&held.words, &[]);
-            said.iter().any(|words| !text.occurrences(words).is_empty())
+            said.iter()
+                .any(|words| !text.occurrences(words, person).is_empty())
         };
         for name in self.names.0.values_mut() {
             (name.words).retain(|held| held.from != Source::Copies || !hers(held));
         }
     }
+
+    /// `gone`, all that are one, go from `d`, which may be what a window has
+    /// of it: a name that is no more keeps the alias it shows there.
+    pub fn forget_in(&self, gone: &BTreeSet<Number>, d: &mut Document) {
+        let mut open = Open::of(&d.state);
+        // What it only proposed stays a proposal, also beside her words.
+        self.note_asked(&d.id, &mut open);
+        let marks: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
+        let rest: Vec<Span> = {
+            let text = Text::of(&open.text, &open.cuts());
+            let rest = |find: &Span| {
+                let category = find.category;
+                let runs = text.runs(&find.range, &marks).into_iter();
+                runs.map(move |range| Span::new(range, category))
+            };
+            open.finds.iter().flat_map(rest).collect()
+        };
+        for Span {
+            range, category, ..
+        } in rest
+        {
+            open.add_find(range, category);
+        }
+        let hers = |n: Number| gone.contains(&n);
+        if d.states().any(|state| {
+            let mut places = state.places.iter().filter(|p| p.words.is_some());
+            places.any(|p| hers(p.number)) || state.once.iter().any(|o| hers(o.number))
+        }) {
+            d.undo.clear();
+            d.redo.clear();
+        }
+        open.once.retain(|once| !hers(once.number));
+        (d.belongs).retain(|contact, person| !hers(*contact) && !hers(*person));
+        for at in 0..open.marks.len() {
+            let What::Name { number, id, .. } = open.marks[at].what else {
+                continue;
+            };
+            if hers(number) {
+                let range = open.marks[at].range.clone();
+                open.finds.retain(|find| !overlap(&find.range, &range));
+                let alias = self.names.own_alias(number);
+                let alias = alias.unwrap_or_else(|| shown(&d.state, number, id));
+                open.rewrite(at, &alias, What::Gone { number, id });
+            }
+        }
+        d.state = open.state(self.names, Some(&d.state));
+    }
 }
 
 impl Project<'_> {
-    /// `d` goes from this Project, deleted or moved: its words stay known.
-    pub fn remove(&mut self, d: &Document) {
-        for one in Open::of(&d.state).held() {
-            if let Some(name) = self.names.0.get_mut(&one.number) {
+    /// The document of `d` goes from this Project, deleted or moved: its words
+    /// stay known.
+    pub fn remove(&mut self, d: &Summary) {
+        for one in &d.places {
+            if let (Some(words), Some(name)) = (&one.words, self.names.0.get_mut(&one.number)) {
                 name.hold(Held {
-                    words: one.words,
+                    words: words.clone(),
                     by_hand: one.by_hand,
-                    from: Source::Gone(d.id.clone()),
+                    from: Source::Gone(d.document.clone()),
                 });
             }
         }
@@ -282,7 +299,7 @@ impl Project<'_> {
             let mut words = name.words.clone();
             if from.id.is_some() {
                 if !here.contains(number) && !kept.contains(number) {
-                    words.extend(stood(from.documents, *number));
+                    words.extend(stood(&from.documents, *number));
                 } else {
                     words.retain(|held| held.from == Source::Copies);
                 }
@@ -306,12 +323,15 @@ impl Project<'_> {
         match from.id {
             // Its own names went with it.
             None => from.names.0.clear(),
-            Some(_) => from.remove(d),
+            Some(_) => from.remove(&from.summary(d)),
         }
         if to.id.is_some() {
             let mut asks = Vec::new();
             open.marks.retain(|mark| match mark.what {
-                What::Left(Left::Keep(category)) => {
+                What::Left {
+                    how: Left::Keep(category),
+                    ..
+                } => {
                     asks.push((mark.range.clone(), category));
                     false
                 }
@@ -321,7 +341,7 @@ impl Project<'_> {
                 open.add_find(range, category);
             }
         }
-        d.state = open.state(to.names);
+        d.state = open.state(to.names, Some(&d.state));
     }
 }
 
@@ -382,9 +402,9 @@ fn meeting(
     open: &Open,
     groups: &BTreeMap<Number, Vec<Number>>,
 ) -> BTreeMap<Number, Number> {
-    let here = Seen::of(from.names, from.documents, &d.id, open);
+    let here = Seen::of(from.names, &from.documents, &d.id, open);
     let nothing = Open::default();
-    let there = Seen::of(to.names, to.documents, &d.id, &nothing);
+    let there = Seen::of(to.names, &to.documents, &d.id, &nothing);
     let been: BTreeSet<Number> = (groups.values().flatten().copied())
         .filter(|number| to.names.get(*number).is_some())
         .collect();

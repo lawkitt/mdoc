@@ -219,7 +219,7 @@ pub(super) fn recovery_key(d: &mut Driver) -> Result<()> {
     d.capture("vault-recovery-nudge")?;
     d.change(move |w, window, cx| {
         let (vault, id) = project;
-        let _ = vault.delete_project(&id, mdoc_vault::ProjectDocuments::MoveToUnfiled);
+        let _ = vault.discard_project(&id, mdoc_vault::ProjectDocuments::MoveToUnfiled, None);
         w.projects.remove(&id);
         let _ = w.update_general(|g| g.recovery_key_nudge_dismissed = true, cx);
         w.close_notices(window, cx);

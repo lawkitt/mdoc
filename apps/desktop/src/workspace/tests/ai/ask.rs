@@ -24,9 +24,9 @@ fn more_documents(fixture: &Fixture) -> More {
         (
             Some(fixture.lease.clone()),
             "Maria Lopez lease",
-            "# Lease of PERSON_1's flat\n\nPERSON_1 rents.",
+            "# Lease of Anna Petrova's flat\n\nAnna Petrova rents.",
         ),
-        (None, "Loose note", "PERSON_1 called."),
+        (None, "Loose note", "Anna Petrova called."),
     ] {
         let document = vault
             .create_document(mdoc_vault::NewDocument {
@@ -37,12 +37,8 @@ fn more_documents(fixture: &Fixture) -> More {
                 markdown: text.into(),
             })
             .unwrap();
-        vault
-            .update_document(&document.id, |d| {
-                d.scanned = true;
-                d.set_ready(true);
-            })
-            .unwrap();
+        let people = ["Anna Petrova"];
+        mdoc_vault::test_support::replace_all(&vault, &document.id, &people).unwrap();
         made.push(document.id);
     }
     vault.flush().unwrap();
@@ -200,7 +196,7 @@ fn copy_for_ai_from_ask_copies_and_shares_nothing(cx: &mut TestAppContext) {
     assert!(
         copied
             .as_deref()
-            .is_some_and(|text| text.contains("PERSON_1 called.") && !text.contains("Anna")),
+            .is_some_and(|text| text.contains("PERSON_3 called.") && !text.contains("Anna")),
         "{copied:?}"
     );
     // The wide toolbar has its direct Copy action.
@@ -213,7 +209,7 @@ fn copy_for_ai_from_ask_copies_and_shares_nothing(cx: &mut TestAppContext) {
     assert!(
         copied
             .as_deref()
-            .is_some_and(|text| text.contains("PERSON_1 called.")),
+            .is_some_and(|text| text.contains("PERSON_3 called.")),
         "{copied:?}"
     );
     // The Project page offers the apps only, Claude first.

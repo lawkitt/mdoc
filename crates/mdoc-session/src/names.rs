@@ -1,0 +1,95 @@
+//! A Project's names list, as every app shows it, and what the user does in
+//! it. An action is refused with [`VaultError::Changed`] once a name it is
+//! about is another than the list showed.
+use mdoc_pii::{
+    Category,
+    rules::{self, Number, Refused},
+};
+use mdoc_vault::{Known, Owner, Project, Vault, VaultError};
+use std::collections::BTreeSet;
+
+/// One name of the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub number: Number,
+    /// Its own, also while it shows as the one it was combined into.
+    pub alias: String,
+    pub category: Category,
+    /// Its words in the Project's documents, the fullest first.
+    pub words: Vec<String>,
+    /// The name it was combined into, which it shows as.
+    pub into: Option<Number>,
+    /// It stands in a document, as that was last saved.
+    pub used: bool,
+}
+
+/// All names of `known`, in the order they were made.
+pub fn list(known: &mut Known) -> Vec<Listed> {
+    let project = known.project();
+    let places = project.documents.iter().flat_map(|one| &one.places);
+    let used: BTreeSet<Number> = (places.filter(|used| !used.ids.is_empty()))
+        .map(|used| used.number)
+        .collect();
+    let name = |(number, name): (Number, &rules::Name)| Listed {
+        number,
+        alias: format!("{}_{number}", name.label),
+        category: name.category,
+        words: project.words_of(&[number]),
+        into: name.into,
+        used: used.contains(&number),
+    };
+    project.names.iter().map(name).collect()
+}
+
+/// `action` on the names of `owner`; `seen`: those it is about, each with all
+/// that it was one with.
+pub fn act<T>(
+    vault: &Vault,
+    owner: &Owner,
+    seen: &[Listed],
+    action: impl FnOnce(&mut rules::Project<'_>) -> Result<T, Refused>,
+) -> Result<T, VaultError> {
+    let known = as_seen(vault, owner, seen)?;
+    Ok(vault.act_on_names(owner, Some(&known), action)?.0)
+}
+
+/// The words of name `number` of `project`, and of all it is one with, go for
+/// good, also from the Project's lists. `seen`: all of these names, as Forget
+/// asked about them, with their words. The Project as it is stored now.
+pub fn forget(
+    vault: &Vault,
+    project: &str,
+    number: Number,
+    seen: &[Listed],
+) -> Result<Project, VaultError> {
+    let owner = Owner::Project(project.to_owned());
+    let mut known = as_seen(vault, &owner, seen)?;
+    let project_names = known.project();
+    if (seen.iter()).any(|one| project_names.words_of(&[one.number]) != one.words) {
+        return Err(VaultError::Changed);
+    }
+    vault.forget(&owner, number, Some(&known))?;
+    vault.project(project)
+}
+
+/// What `owner` knows now, where each of `seen` is still as it was shown, and
+/// is one with nobody else.
+fn as_seen(vault: &Vault, owner: &Owner, seen: &[Listed]) -> Result<Known, VaultError> {
+    let known = vault.known(owner)?;
+    let same = |shown: &Listed| {
+        (known.names().get(shown.number)).is_some_and(|name| {
+            format!("{}_{}", name.label, shown.number) == shown.alias
+                && name.category == shown.category
+                && name.into == shown.into
+        })
+    };
+    let shown: BTreeSet<_> = seen.iter().map(|one| one.number).collect();
+    let whole = |one: &Listed| {
+        let group = known.names().group(one.number);
+        group.iter().all(|number| shown.contains(number))
+    };
+    match !seen.is_empty() && seen.iter().all(|one| same(one) && whole(one)) {
+        true => Ok(known),
+        false => Err(VaultError::Changed),
+    }
+}

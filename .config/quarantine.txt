@@ -15,7 +15,3 @@
 
 # Flaked twice on unrelated changes, 2026-11-07/08: the job service race
 # crashes the process in the next test (#689).
-
-# Dropped #1556 (macOS, 2026-12-03 08:38 UTC) and #1578 (the PC's Windows job,
-# 2026-12-03 18:02 UTC) from the queue; about 3% on main (#1573).
-test(=workspace::tests::ordering::the_interleavings_catch_a_move_that_reads_its_tab_too_late)  #1573  2027-01-31

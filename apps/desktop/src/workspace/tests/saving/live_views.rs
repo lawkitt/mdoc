@@ -75,12 +75,12 @@ fn new_switch_and_close_preserve_live_editor_state(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn pseudonymization_mappings_survive_switches_and_end_with_the_tab(cx: &mut TestAppContext) {
+fn a_review_survives_switches_and_ends_with_the_tab(cx: &mut TestAppContext) {
     use mdoc_pii::Category;
     let dir = tempfile::tempdir().unwrap();
     let first_path = dir.path().join("first.md");
     let second_path = dir.path().join("second.md");
-    std::fs::write(&first_path, "Alice Alice").unwrap();
+    std::fs::write(&first_path, "Alice met Alice").unwrap();
     std::fs::write(&second_path, "Bob").unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     tabs.update_in(cx, |tabs, window, cx| {
@@ -90,28 +90,18 @@ fn pseudonymization_mappings_survive_switches_and_end_with_the_tab(cx: &mut Test
     let first = active(&tabs, cx);
     let first_id = cx.update(|_, cx| tabs.read(cx).tabs.active());
     first.update(cx, |view, cx| {
-        view.pii.set_reviewing(true);
-        let id = view
-            .pii
-            .review_mut()
-            .add_manual("Alice Alice", 0..5, Category::Person)
-            .unwrap();
-        view.pii.review_mut().keep(id, None);
-        view.review_changed(cx);
+        view.scan_names(&[("Alice", Category::Person)], cx);
+        view.keep_shown("Alice", cx);
     });
     tabs.update_in(cx, |tabs, window, cx| tabs.show_next_recent(window, cx));
     cx.run_until_parked();
     let second = active(&tabs, cx);
-    cx.update(|_, cx| assert!(second.read(cx).pii.review().variants().is_empty()));
+    cx.update(|_, cx| assert!(second.read(cx).pii.shown().names.is_empty()));
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(first_id, window, cx));
-    cx.update(|_, cx| {
-        let view = first.read(cx);
-        let group = &view.pii.review().variants()[0];
-        assert_eq!(
-            (group.original.as_ref(), group.replacement.as_str()),
-            ("Alice", "PERSON_1")
-        );
-        assert_eq!(view.pii.review().remaining(), 0);
+    first.read_with(cx, |view, _| {
+        let place = view.place_of("Alice", 1);
+        assert_eq!(place.kind, crate::review::shown::Kind::Kept);
+        assert_eq!(view.pii.shown().asked(), 0);
     });
     let weak = first.downgrade();
     drop(first);

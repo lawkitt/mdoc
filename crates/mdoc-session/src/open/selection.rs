@@ -1,0 +1,84 @@
+//! What the user selects in an open document: the words that a mark takes
+//! there, and what a copy of them holds.
+use super::{Is, OpenDocument};
+use mdoc_pii::rules::Proposal;
+use std::ops::Range;
+
+/// What a selection holds: its copy menu, and whether its copy is marked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionCheck {
+    /// Scanned and unchanged since, and nothing in it is asked about: Copy,
+    /// unmarked.
+    Clean,
+    /// Scanned, not clean; its copy is marked. With `proposals`, "Replace
+    /// N and copy" (N = `proposals`), then "Copy with names"; without,
+    /// "Copy with names" alone.
+    NotClean {
+        /// Proposals in it or across its edges that Replace all takes.
+        proposals: u64,
+        /// A paragraph it touches changed since it was scanned.
+        changed_since_scan: bool,
+        /// Names still written out once those are replaced: a proposal the
+        /// user decides alone, or in a Project a Keep.
+        known_names: u64,
+    },
+    /// Nobody looked through the document: "Copy with names" alone, marked.
+    NeverScanned,
+}
+
+fn meet(a: &Range<usize>, b: &Range<usize>) -> bool {
+    a.start < b.end && b.start < a.end
+}
+
+impl OpenDocument {
+    /// The words that a mark of `selection` takes: whole words, trimmed; or why
+    /// it takes none.
+    pub fn words_to_mark(&self, selection: Range<usize>) -> Result<Range<usize>, String> {
+        let places = self.state().places.iter();
+        let aliases: Vec<_> = places.map(|place| place.range.clone()).collect();
+        mdoc_pii::selection::words_target(self.text(), selection, &aliases)
+    }
+
+    /// What `range` of the text holds. One cutting into a word is checked as
+    /// the whole word.
+    pub fn check_selection(&self, range: Range<usize>) -> SelectionCheck {
+        if !self.is_looked_through() {
+            return SelectionCheck::NeverScanned;
+        }
+        let range = mdoc_pii::selection::whole_words(self.text(), range);
+        let mut asked = match self.is_asked() {
+            true => self.last_asked().to_vec(),
+            false => self.look().ask().proposals,
+        };
+        asked.retain(|one| meet(&one.range, &range));
+        let all = asked.len();
+        let proposals = Proposal::for_all(asked).len();
+        let kept = match self.project() {
+            Some(_) => (self.mentions().iter())
+                .filter(|one| one.is == Is::Kept && meet(&one.range, &range))
+                .count(),
+            None => 0,
+        };
+        let known_names = all - proposals + kept + usize::from(self.label_says(&range));
+        let changed_since_scan = self.is_unscanned(&range);
+        match proposals + known_names > 0 || changed_since_scan {
+            true => SelectionCheck::NotClean {
+                proposals: proposals as u64,
+                changed_since_scan,
+                known_names: known_names as u64,
+            },
+            false => SelectionCheck::Clean,
+        }
+    }
+
+    /// `range` with the whole of each proposal across its edges that Replace all
+    /// takes.
+    pub fn with_whole_proposals(&mut self, mut range: Range<usize>) -> Range<usize> {
+        for one in Proposal::for_all(self.asks().to_vec()) {
+            if meet(&one.range, &range) {
+                range = range.start.min(one.range.start)..range.end.max(one.range.end);
+            }
+        }
+        range
+    }
+}

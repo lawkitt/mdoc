@@ -1,8 +1,8 @@
 //! A selection the user copies by hand: the user's own copy, never
-//! blocked, but recorded as an exit (`Workspace::record_left`). A copy
+//! blocked, but recorded as it leaves (`DocumentView::left_by_hand`). A copy
 //! of the document's text, in Edit, Original, Pseudonymized or Side by
 //! side, is marked as a restored reply's copy is (`crate::review::restored_clipboard`)
-//! unless the core finds it clean (`mdoc_pii::Review::check_selection`):
+//! unless the core finds it clean (`OpenDocument::check_selection`):
 //! the document was reviewed and that text has not changed since its scan,
 //! nothing is pending in it, and no name the tab knows is written out in
 //! it. ⌘C stays silent. When proposals are pending in it, the right-click
@@ -13,16 +13,12 @@
 //! are clean wherever they stand there, and the Markdown holds them as often
 //! as the source does; a name the Markdown replaced can't be found there, so
 //! it is marked. No "Replace N and Copy" there.
-use super::text;
+use super::{shown::Kind, text};
 use crate::document::DocumentView;
+use crate::review::decision_log::{Decision, Mentions};
 use gpui::{App, ClipboardItem, Context, WeakEntity};
 use mdoc_editor::CopyCheck;
-use mdoc_pii::{
-    decisions::{Decision, Mentions},
-    restore::{Restorable, RestoreMap},
-    selection::SelectionCheck,
-};
-use mdoc_session::leaving::InTextCause;
+use mdoc_session::open::{SelectionCheck, Spot};
 use std::ops::Range;
 
 /// The text a copy is taken from.
@@ -95,7 +91,7 @@ impl DocumentView {
             CopyFrom::Pseudonymized => None,
             CopyFrom::Original => {
                 let editor = self.editor.read(cx);
-                let now = (editor.revision(), self.pii.review.revision());
+                let now = (editor.revision(), self.pii.shown.revision);
                 // A restored name in it is written out: always marked.
                 let Some(range) = (self.compare.as_ref())
                     .and_then(|state| state.original_in_editor(text, range, now))
@@ -110,9 +106,11 @@ impl DocumentView {
         };
         match check {
             Some(SelectionCheck::Clean) if !drawn => CopyCheck::default(),
-            Some(SelectionCheck::NotClean(not)) if not.proposals > 0 && self.can_replace() => {
+            Some(SelectionCheck::NotClean { proposals, .. })
+                if proposals > 0 && self.can_replace() =>
+            {
                 CopyCheck {
-                    action: Some(text::replace_and_copy_selection(not.proposals).into()),
+                    action: Some(text::replace_and_copy_selection(proposals as usize).into()),
                     ..marked()
                 }
             }
@@ -126,12 +124,8 @@ impl DocumentView {
         if !self.lifecycle.ready() || self.pii.scanning() {
             return None;
         }
-        let review = &self.pii.review;
-        // Reviewed as the shelf reads a tab (`shelf_source::open_tab`), so
-        // a Ready document copies clean.
-        let reviewed = self.names_looked_for();
-        let known = RestoreMap::from_restorable(self.known_identities());
-        review.check_selection(text, range, reviewed, &known).ok()
+        // The editor may be a key ahead.
+        (self.pii.open.text() == text).then(|| self.pii.open.check_selection(range))
     }
 
     /// The clipboard item for a copy from the source pane: plain only when
@@ -146,12 +140,10 @@ impl DocumentView {
     pub(crate) fn source_copy_item(&self, copy: &gpui_pdf::SourceCopy, cx: &App) -> ClipboardItem {
         const MAX_PLACES: usize = 64;
         let text = self.editor.read(cx).text();
-        let known = RestoreMap::from_restorable(flat_wordings_too(self.known_identities()));
         let clean = !copy.uncertain
             && self.review_settled()
-            && !self.pii.review.edits_unscanned()
-            && known.known_names(&copy.text) == 0
-            && known.known_names(&flat(&copy.text)) == 0
+            && !self.pii.open.needs_scan()
+            && self.pii.open.masked(&copy.text).as_ref() == Some(&copy.text)
             && {
                 let found = places(text, &copy.text, MAX_PLACES + 1);
                 !found.is_empty()
@@ -211,71 +203,52 @@ impl DocumentView {
     }
 
     /// "Replace N and Copy" on `range` of the editor's text: its proposals
-    /// replaced as Replace all replaces them (`Review::selection_plans`),
-    /// with the aliases there whose identity was renamed since, as one
-    /// undo step, then that selection, widened over a proposal across its
-    /// edge, copied and marked unless now clean. Silent, as ⌘C is.
+    /// replaced as Replace all replaces them, as one undo step, then that
+    /// selection, widened over a proposal across its edge, copied and marked
+    /// unless now clean. Silent, as ⌘C is.
     fn replace_and_copy(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        if !self.can_replace() || !self.follow_stored_in_place(cx) {
+        if !self.can_replace() {
             return;
         }
-        let editor = self.editor.read(cx);
-        let (source, revision, before) = (
-            editor.text().to_owned(),
-            editor.revision(),
-            editor.history_id(),
-        );
-        let planned = match (self.pii.review).selection_plans(&source, range.clone()) {
-            Ok(planned) => planned,
-            Err(error) => {
-                let left = self.pii.review.selected_run_on(&source, &range);
-                let why = left.map(|left| text::change_in_text(left, InTextCause::RunsOn));
-                self.pii.error = why.or(Some(error));
-                cx.notify();
-                return;
-            }
+        let range = self.pii.open.with_whole_proposals(range);
+        let words: Vec<_> = (self.pii.shown.all(Kind::Asked))
+            .filter(|place| place.range.start < range.end && range.start < place.range.end)
+            .map(|place| (place.at, place.label()))
+            .collect();
+        // The real words stay where they are.
+        let real = self.pii.open.real(&range);
+        let did = self.act(cx, |open, vault| open.replace_all(vault, Some(range)));
+        // Refused, nothing is copied: the clipboard keeps what it had.
+        let Some(did) = did else {
+            return;
         };
-        if !planned.plans.is_empty() {
-            let review = &self.pii.review;
-            // A proposal's own wording; a corrected alias's original.
-            let originals: Vec<_> = (planned.plans.iter())
-                .map(|plan| {
-                    (review.applied().iter())
-                        .find(|applied| applied.range == plan.range)
-                        .map_or_else(
-                            || plan.before.clone(),
-                            |applied| review.applied_wording(applied),
-                        )
-                })
-                .collect();
-            let count = originals.len();
-            let Some(after) = self.commit_plans(revision, &planned.plans, None, cx) else {
-                return;
+        if did.answer > 0 {
+            let replaced = |at: &Spot| {
+                (self.pii.shown.at(*at)).is_some_and(|place| place.kind == Kind::Replaced)
             };
-            self.record_decision(before, Decision::Apply(Mentions::of(originals)), cx);
+            let words = words.into_iter().filter(|(at, _)| replaced(at));
+            let words: Vec<_> = words.map(|(_, words)| words).collect();
+            let count = words.len();
+            self.record_decision(did.before, Decision::Apply(Mentions::of(words)), cx);
+            let after = self.editor.read(cx).history_id();
             self.pii.mapping.record_applied(count, after);
             self.flash_notice(cx);
             self.pii.reviewing = true;
-            self.pii.review.refresh(self.editor.read(cx).text());
-            self.review_changed(cx);
+            self.sync_annotations(cx);
         }
+        let selected = self.pii.open.shown(&real);
         self.editor
-            .update(cx, |editor, cx| editor.set_selection(planned.after, cx));
+            .update(cx, |editor, cx| editor.set_selection(selected, cx));
         // The point of the item: a copy safe to share, so the aliases as
         // written, never the wording Text draws over them.
         let range = self.editor.read(cx).copy_selection_range();
-        let text = self.editor.read(cx).text();
-        let copy = text[range.clone()].to_owned();
-        let item = match self.selection_check(text, range) {
+        let copy = self.editor.read(cx).text()[range.clone()].to_owned();
+        let item = match self.selection_check(self.editor.read(cx).text(), range.clone()) {
             Some(SelectionCheck::Clean) => ClipboardItem::new_string(copy.clone()),
-            _ => match marked().metadata {
-                Some(metadata) => ClipboardItem::new_string_with_metadata(copy.clone(), metadata),
-                None => ClipboardItem::new_string(copy.clone()),
-            },
+            _ => crate::review::restored_clipboard::item(copy.clone()),
         };
         crate::app::clipboard::write(cx, item);
-        // Its aliases left: the window records them.
-        cx.emit(crate::workspace::TabEvent::Left(copy));
+        self.left_by_hand(range, &copy, cx);
         cx.notify();
     }
 }
@@ -283,27 +256,6 @@ impl DocumentView {
 /// `text` with every run of whitespace read as one space, none at its ends.
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// `known` with each wording also read as [`flat`] reads it: a name split
-/// over lines is still that name.
-fn flat_wordings_too(mut known: Restorable) -> Restorable {
-    for name in &mut known.names {
-        let flats: Vec<_> = (name.wordings.iter())
-            .filter(|(_, wording)| flat(wording) != **wording)
-            .map(|(id, wording)| (id.clone(), flat(wording).into()))
-            .collect();
-        name.wordings.extend(flats);
-    }
-    let flats: Vec<_> = (known.pending.iter())
-        .filter(|pending| flat(&pending.wording) != *pending.wording)
-        .map(|pending| mdoc_pii::restore::Pending {
-            wording: flat(&pending.wording).into(),
-            ..pending.clone()
-        })
-        .collect();
-    known.pending.extend(flats);
-    known
 }
 
 /// Where `needle` stands in `text` as whole words, with every run of

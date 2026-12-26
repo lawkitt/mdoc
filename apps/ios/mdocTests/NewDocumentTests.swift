@@ -42,8 +42,8 @@ final class NewDocumentTests: XCTestCase {
     }
 
     private func type(_ text: String, in model: DocumentViewModel) {
-        let end = model.coreText().utf8.count
-        XCTAssertNotNil(model.typed(SourceRange(start: end, end: end), text))
+        let end = model.coreText().text.utf8.count
+        XCTAssertNotNil(model.typed(SourceRange(start: end, end: end), text, model.coreText().revision))
     }
 
     // MARK: New document
@@ -54,7 +54,7 @@ final class NewDocumentTests: XCTestCase {
         let app = try app()
         let model = try newDocument(app)
         // What the text view's flush does with marked text.
-        model.typing.flush = { _ = model.typed(SourceRange(start: 0, end: 0), "日本語") }
+        model.typing.flush = { _ = model.typed(SourceRange(start: 0, end: 0), "日本語", model.coreText().revision) }
         app.showStart()
         XCTAssertEqual(app.library.document(model.id)?.title, "日本語")
     }

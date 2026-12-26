@@ -171,7 +171,7 @@ final class LibraryModel {
     /// After each name action here: the open documents follow it (#1696).
     @ObservationIgnored var namesChangedHere: (@MainActor () -> Void)?
 
-    /// A Project's names, through the door.
+    /// A Project's names.
     func names(of project: ProjectID) -> any ProjectNames {
         _ = snapshot
         _ = namesChanged
@@ -187,8 +187,7 @@ final class LibraryModel {
     private var unreadNames: [ProjectID: NameRefusal] = [:]
 
     /// A Project's names read again as stored, for the list as it shows:
-    /// the Restore extension or another window may have changed them
-    /// (Decision 35).
+    /// the Restore extension or another window may have changed them.
     func reloadNames(of project: ProjectID) {
         namesShown = project
         reread(names(of: project), of: project)
@@ -198,11 +197,12 @@ final class LibraryModel {
     /// changed, and shows the error when they couldn't be read.
     private func reread(_ names: any ProjectNames, of project: ProjectID) {
         do {
-            let changed = try names.reload()
-            if unreadNames.removeValue(forKey: project) != nil || changed { namesChanged += 1 }
+            _ = try names.names()
+            unreadNames[project] = nil
         } catch {
             unreadNames[project] = error as? NameRefusal ?? .storage(error.localizedDescription)
         }
+        namesChanged += 1
     }
 
     /// The names list shown last, read again as stored when mdoc comes
@@ -227,12 +227,11 @@ final class LibraryModel {
 
     /// One name action on a Project's names: its refusal, else nil.
     /// The names read again as stored first: a refusal for a change made
-    /// elsewhere then shows the names it refused against (Decision 35).
+    /// elsewhere then shows the names it refused against.
     func changeNames(of project: ProjectID, _ action: (any ProjectNames) throws -> Void) -> NameRefusal? {
         let names = names(of: project)
         defer {
             reread(names, of: project)
-            namesChanged += 1
             namesChangedHere?()
         }
         do {
@@ -265,6 +264,9 @@ final class LibraryModel {
         defer { refresh() }
         return try library.promoteReply(reply)
     }
+
+    /// Those whose record of what left was damaged or gone, each told once.
+    func lostCopies() -> [String] { library.lostCopies() }
 
     // MARK: Changes
 
@@ -300,8 +302,10 @@ final class LibraryModel {
 
     /// What the lists show Project `id` holds now.
     func contents(of id: ProjectID) -> ProjectContents {
-        ProjectContents(
-            documents: Set(documents(in: id).map(\.id)), replies: library.ownReplies(of: id))
+        let unreadable = library.unreadableDocuments(in: id)
+        return ProjectContents(
+            documents: Set((documents(in: id) + unreadable).map(\.id)), replies: library.ownReplies(of: id),
+            unreadable: unreadable.map(\.title))
     }
 
     /// Takes a wording off the Project's Always or Never list.
@@ -348,7 +352,7 @@ final class LibraryModel {
     /// Move to Project. A new Project is named as every new Project is (#677):
     /// trimmed, never blank (nil, nothing moves), and numbered when a Project
     /// has the name already.
-    func move(_ id: DocumentID, to target: ProjectChoice, agreed: [String] = []) throws -> MoveOutcome? {
+    func move(_ id: DocumentID, to target: ProjectChoice) throws -> ProjectMove? {
         var target = target
         if case .newProject(let name) = target {
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -356,12 +360,12 @@ final class LibraryModel {
             target = .newProject(name: Self.unusedName(name, among: projects.map(\.name)))
         }
         defer { refresh() }
-        return try library.moveDocument(id, to: target, agreed: agreed)
+        return try library.moveDocument(id, to: target)
     }
 
-    func undoMove(_ move: ProjectMove, agreed: [String] = []) throws -> MoveOutcome {
+    func undoMove(_ move: ProjectMove) throws -> ProjectMove {
         defer { refresh() }
-        return try library.undoMove(move, agreed: agreed)
+        return try library.undoMove(move)
     }
 
     /// A new document left empty goes, with the Project made for it

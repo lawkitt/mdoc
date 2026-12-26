@@ -143,21 +143,11 @@ fn a_quit_right_after_an_edit_writes_it_and_asks_nothing(cx: &mut TestAppContext
 #[gpui::test]
 fn a_review_comes_back_after_a_restart_and_its_mapping_asks_nothing(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let (session, markdown) = vault_with_lease(dir.path());
+    let (session, _) = vault_with_lease(dir.path());
     let (tabs, cx) = boot_on(cx, dir.path(), session);
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
-        let start = markdown.find("tenant").unwrap();
-        view.pii
-            .review_mut()
-            .add_manual(
-                &markdown,
-                start..start + "tenant".len(),
-                mdoc_pii::Category::Person,
-            )
-            .unwrap();
-        view.pii.set_reviewing(true);
-        view.review_changed(cx);
+        view.scan_names(&[("tenant", mdoc_pii::Category::Person)], cx);
         view.toggle_replacements_panel(window, cx);
         view.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
     });
@@ -168,7 +158,6 @@ fn a_review_comes_back_after_a_restart_and_its_mapping_asks_nothing(cx: &mut Tes
         .document(&documents(dir.path())[0].id)
         .unwrap();
     assert_eq!(stored.markdown, text);
-    assert!(stored.review.is_some(), "the review is saved with its text");
     // A Vault document keeps its own mapping: closing asks nothing.
     let session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
@@ -179,8 +168,8 @@ fn a_review_comes_back_after_a_restart_and_its_mapping_asks_nothing(cx: &mut Tes
     let (restored, cx) = boot_on(&mut cx.cx, dir.path(), session);
     assert_eq!(text_of(&restored, cx), text);
     active(&restored, cx).read_with(cx, |view, _| {
-        assert_eq!(view.pii.review().applied().len(), 1);
-        assert!(view.pii.reviewing());
+        let place = view.place_of("tenant", 0);
+        assert_eq!(place.kind, crate::review::shown::Kind::Replaced);
     });
 }
 
@@ -354,8 +343,9 @@ fn a_converted_text_emptied_by_its_user_stays_empty_after_a_restart(cx: &mut Tes
     let view = active(&tabs, cx);
     view.update(cx, |view, cx| {
         assert!(!view.editor.read(cx).text().is_empty());
-        view.editor
-            .update(cx, |editor, cx| editor.set_text(String::new(), cx));
+        view.editor.update(cx, |editor, cx| {
+            editor.replace_range(0..editor.text().len(), "", cx)
+        });
     });
     wait(cx, 1000);
     let session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
@@ -377,9 +367,10 @@ fn a_missing_original_leaves_the_saved_markdown_open(cx: &mut TestAppContext) {
     open(&tabs, vec![docx], cx);
     let view = active(&tabs, cx);
     view.update(cx, |view, cx| {
-        let edited = format!("{} Edited.", view.editor.read(cx).text());
-        view.editor
-            .update(cx, |editor, cx| editor.set_text(edited, cx));
+        view.editor.update(cx, |editor, cx| {
+            let end = editor.text().len();
+            editor.replace_range(end..end, " Edited.", cx)
+        });
     });
     wait(cx, 1000);
     let id = cx.update(|_, cx| tabs.read(cx).tab_document(tabs.read(cx).tabs.active(), cx));
@@ -489,55 +480,8 @@ fn an_unconverted_member_moved_to_unfiled_by_a_delete_still_converts(cx: &mut Te
     assert!(!converted.unconverted);
 }
 
-/// A stored review that no longer fits its text does not open, and it is
-/// the only record of what the document's aliases stand for: no save
-/// replaces it, also once its text is edited (names-saved.md, `restore`).
-#[gpui::test]
-fn a_stored_review_that_did_not_open_is_not_saved_over(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    let text = "Anna Petrova wrote.";
-    let id = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "letter.md",
-        text,
-        &[("Anna Petrova", mdoc_pii::Category::Person)],
-    );
-    wait(cx, 800);
-    wait(cx, 800);
-    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
-    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
-    wait(cx, 800);
-    let vault = vault(&tabs, cx);
-    let stored = vault.document(document.as_str()).unwrap().review;
-    assert!(stored.is_some(), "its review is stored");
-    // Its alias is no longer where the review says it is.
-    (vault.update_document(document.as_str(), |d| d.markdown = "Someone wrote.".into())).unwrap();
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_vault_document(document.clone(), window, cx)
-    });
-    cx.run_until_parked();
-    wait(cx, 800);
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.editor.update(cx, |editor, cx| {
-            let end = editor.text().len();
-            editor.set_cursor(end, cx);
-        });
-        let handle = view.editor.focus_handle(cx);
-        window.focus(&handle, cx);
-    });
-    cx.simulate_input(" Later.");
-    wait(cx, 800);
-    wait(cx, 800);
-    let after = vault.document(document.as_str()).unwrap();
-    assert_eq!(after.review, stored, "the review that did not open stays");
-}
-
-/// Review of #1705: a document admitted unconverted names through its
-/// owner's table once it converts, so the review made on it saves.
+/// Review of #1705: a document that converts when it opens saves the review
+/// made on it.
 #[gpui::test]
 fn a_review_of_a_document_converted_on_open_saves(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -568,69 +512,17 @@ fn a_review_of_a_document_converted_on_open_saves(cx: &mut TestAppContext) {
     wait(cx, 1000);
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
-        let text = view.editor.read(cx).text().to_string();
-        let start = text.find(char::is_alphabetic).expect("converted text");
-        let end = start + text[start..].find(|c: char| !c.is_alphabetic()).unwrap();
-        view.pii.set_reviewing(true);
-        (view.pii.review_mut())
-            .add_manual(&text, start..end, mdoc_pii::Category::Person)
-            .unwrap();
+        let text = view.editor.read(cx).text().to_owned();
+        let mut words = text.split(|c: char| !c.is_alphabetic());
+        let word = words.find(|word| word.len() > 4).expect("converted text");
+        view.scan_names(&[(word, mdoc_pii::Category::Person)], cx);
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
     wait(cx, 1000);
     let saved = open_vault(dir.path()).document(&id).unwrap();
     assert!(!saved.unconverted);
-    assert!(saved.review.is_some_and(|review| review.applied.len() == 1));
-}
-
-/// Review of #1705: a review whose names did not join its new document's
-/// table names in memory; the next write joins them, and it saves.
-#[gpui::test]
-fn names_that_did_not_join_join_at_the_next_write(cx: &mut TestAppContext) {
-    names_join_at_the_next_write(cx, false);
-}
-
-/// The same once a New alias on the replaced mention is undone: the name
-/// Undo took back joins too.
-#[gpui::test]
-fn names_join_at_the_next_write_after_an_undone_new_alias(cx: &mut TestAppContext) {
-    names_join_at_the_next_write(cx, true);
-}
-
-fn names_join_at_the_next_write(cx: &mut TestAppContext, undone: bool) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot_on(cx, dir.path(), Session::default());
-    cx.dispatch_action(New);
-    cx.run_until_parked();
-    cx.simulate_input("Anna Petrova wrote.");
-    wait(cx, 1000);
-    let listed = documents(dir.path());
-    assert_eq!(listed.len(), 1);
-    let view = active(&tabs, cx);
-    // As a failed first join leaves it: its names in memory.
-    view.update_in(cx, |view, window, cx| {
-        let memory = mdoc_pii::local_names::LocalNames::new();
-        view.pii.set_door(crate::review::ReviewDoor::Memory(memory));
-        view.pii.replace_review(mdoc_pii::Review::default());
-        let text = view.editor.read(cx).text().to_string();
-        view.pii.set_reviewing(true);
-        (view.pii.review_mut())
-            .add_manual(&text, 0..12, mdoc_pii::Category::Person)
-            .unwrap();
-        view.apply_all_pii(&PiiApplyAll, window, cx);
-        if undone {
-            let replaced = view.pii.review().applied()[0].id;
-            view.assign_mention(replaced, None, cx).unwrap();
-            view.editor
-                .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
-        }
-    });
-    cx.run_until_parked();
-    wait(cx, 1000);
-    let saved = open_vault(dir.path()).document(&listed[0].id).unwrap();
-    assert!(saved.review.is_some_and(|review| review.applied.len() == 1));
-    view.read_with(cx, |view, _| assert!(view.pii.vault_names().is_some()));
+    assert!(saved.markdown.contains("PERSON_1"), "{}", saved.markdown);
 }
 
 fn settle(cx: &mut VisualTestContext) {
@@ -659,11 +551,7 @@ fn a_write_after_another_handle_moved_its_document_is_refused(cx: &mut TestAppCo
         .create_project(mdoc_vault::NewProject::default())
         .unwrap())
     .id;
-    other
-        .move_document(&id, Some(&brief), &[])
-        .unwrap()
-        .done()
-        .unwrap();
+    other.file_document(&id, None, Some(&brief)).unwrap();
     let before = other.document(&id).unwrap();
 
     cx.simulate_input("my edit ");
@@ -687,7 +575,7 @@ fn a_write_after_another_handle_moved_its_document_is_refused(cx: &mut TestAppCo
 
 /// Another handle's write of the document in the same place leaves an
 /// older tab's autosave refused (#1732): the tab stays unsaved, and the
-/// newer Markdown and review stay as written.
+/// newer text stays as written.
 #[gpui::test]
 fn an_older_tab_never_writes_over_a_newer_save(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -700,11 +588,9 @@ fn an_older_tab_never_writes_over_a_newer_save(cx: &mut TestAppContext) {
     });
     let root = vault(&tabs, cx).root().to_path_buf();
     let other = Vault::open(&root, &[3; 32]).unwrap();
-    let opened = other.document(&id).unwrap();
     let newer = other
-        .update_document_at(&id, opened.project.as_deref(), opened.revision, |d| {
+        .update_document(&id, |d| {
             d.markdown = "Their newer text.".into();
-            d.review = None;
         })
         .unwrap();
 
@@ -721,65 +607,8 @@ fn an_older_tab_never_writes_over_a_newer_save(cx: &mut TestAppContext) {
     assert!(text_of(&tabs, cx).contains("my edit"));
     let after = other.document(&id).unwrap();
     assert_eq!(
-        (
-            after.revision,
-            after.markdown.as_str(),
-            after.review.is_none()
-        ),
-        (newer.revision, "Their newer text.", true)
-    );
-}
-
-/// Two tabs of one document, one showing other text, as a create that
-/// binds its tab after the sidebar opened its row leaves them: a save
-/// from one never hands the other its revision, so the other's next
-/// autosave is refused, not written over the first's (#1732).
-#[gpui::test]
-fn a_save_never_gives_its_revision_to_a_tab_with_other_text(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (session, _) = vault_with_lease(dir.path());
-    let root = dir.path().to_path_buf();
-    let (tabs, cx) = boot_home_with(cx, session, move |tabs, _, _| {
-        tabs.use_vault(open_vault(&root))
-    });
-    settle(cx);
-    let lease = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let (id, opened) =
-        active(&tabs, cx).read_with(cx, |view, _| match view.session.document.id() {
-            Some(DocumentId::Vault(id)) => (id, view.session.document.revision),
-            other => panic!("not in the Vault: {other:?}"),
-        });
-    // The late tab: its own older text, bound to the Lease as it opened.
-    tabs.update_in(cx, |tabs, window, cx| tabs.new_tab(window, cx));
-    cx.simulate_input("Older text.");
-    settle(cx);
-    let late = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    active(&tabs, cx).update(cx, |view, cx| {
-        let text = view.editor.read(cx).text().to_string();
-        view.session.document = mdoc_store::document::Document::in_vault(id.clone(), text, opened);
-    });
-
-    tabs.update_in(cx, |tabs, window, cx| tabs.activate(lease, window, cx));
-    settle(cx);
-    cx.simulate_input("newer ");
-    settle(cx);
-    let written = vault(&tabs, cx).document(id.as_str()).unwrap();
-    assert!(written.markdown.contains("newer "), "{}", written.markdown);
-
-    tabs.update_in(cx, |tabs, window, cx| tabs.activate(late, window, cx));
-    settle(cx);
-    cx.simulate_input(" stale");
-    settle(cx);
-    cx.update(|_, cx| {
-        let tabs = tabs.read(cx);
-        let notice = tabs.notices.message().unwrap();
-        assert!(notice.contains("changed the document"), "{notice}");
-        assert!(tabs.tabs.unsaved.contains(&late), "its edit is in no file");
-    });
-    let after = vault(&tabs, cx).document(id.as_str()).unwrap();
-    assert_eq!(
         (after.revision, after.markdown.as_str()),
-        (written.revision, written.markdown.as_str())
+        (newer.revision, "Their newer text.")
     );
 }
 
@@ -800,38 +629,19 @@ fn a_reopen_never_writes_its_render_over_a_newer_save(cx: &mut TestAppContext) {
     let root = vault(&tabs, cx).root().to_path_buf();
     let other = Vault::open(&root, &[3; 32]).unwrap();
     let owner = mdoc_vault::Owner::Document(id.as_str().to_string());
-    let door = other.names_of(id.as_str(), &owner).unwrap();
-    let person = (door.names().into_iter())
-        .find(|name| name.alias == "PERSON_1")
-        .unwrap();
-    door.rename(&person.id, "CLIENT").unwrap();
+    let client = |names: &mut mdoc_pii::rules::Project<'_>| names.rename(1, "CLIENT");
+    other.act_on_names(&owner, None, client).unwrap();
 
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_vault_document(id.clone(), window, cx)
     });
     cx.run_until_parked();
-    assert_eq!(text_of(&tabs, cx), "CLIENT met ORG_1.");
-    let opened = other.document(id.as_str()).unwrap();
+    assert_eq!(text_of(&tabs, cx), "CLIENT_1 met ORG_2.");
     let newer = other
-        .update_document_at(
-            id.as_str(),
-            opened.project.as_deref(),
-            opened.revision,
-            |d| d.markdown = "Their newer text.".into(),
-        )
+        .update_document(id.as_str(), |d| d.markdown = "Their newer text.".into())
         .unwrap();
     settle(cx);
 
-    let reopened = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    cx.update(|_, cx| {
-        let tabs = tabs.read(cx);
-        let notice = tabs.notices.message().unwrap();
-        assert!(notice.contains("changed the document"), "{notice}");
-        assert!(
-            tabs.tabs.unsaved.contains(&reopened),
-            "its render is in no file"
-        );
-    });
     let after = other.document(id.as_str()).unwrap();
     assert_eq!(
         (after.revision, after.markdown.as_str()),
@@ -916,27 +726,19 @@ fn an_unfiled_document_reopens_with_a_name_renamed_elsewhere(cx: &mut TestAppCon
     settle(cx);
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     let id = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
-    assert_eq!(text_of(&tabs, cx), "PERSON_1 met ORG_1.");
+    assert_eq!(text_of(&tabs, cx), "PERSON_1 met ORG_2.");
     tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
     cx.run_until_parked();
 
     let root = vault(&tabs, cx).root().to_path_buf();
     let other = Vault::open(&root, &[3; 32]).unwrap();
     let owner = mdoc_vault::Owner::Document(id.as_str().to_string());
-    let door = other.names_of(id.as_str(), &owner).unwrap();
-    let person = (door.names().into_iter())
-        .find(|name| name.alias == "PERSON_1")
-        .unwrap();
-    door.rename(&person.id, "CLIENT").unwrap();
+    let client = |names: &mut mdoc_pii::rules::Project<'_>| names.rename(1, "CLIENT");
+    other.act_on_names(&owner, None, client).unwrap();
 
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_vault_document(id.clone(), window, cx)
     });
     cx.run_until_parked();
-    assert_eq!(text_of(&tabs, cx), "CLIENT met ORG_1.");
-    settle(cx);
-    assert_eq!(
-        other.document(id.as_str()).unwrap().markdown,
-        "CLIENT met ORG_1."
-    );
+    assert_eq!(text_of(&tabs, cx), "CLIENT_1 met ORG_2.");
 }

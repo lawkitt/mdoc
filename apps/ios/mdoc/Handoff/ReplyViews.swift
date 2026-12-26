@@ -77,7 +77,7 @@ struct ReplyPane: View {
     var onPromote: (() -> Void)? = nil
     let onClear: () -> Void
     /// The names an unrecognized alias may be given in a saved reply.
-    var choices: (ReplyID, String) -> [AliasChoice] = { _, _ in [] }
+    var choices: (ReplyID) -> [AliasChoice] = { _ in [] }
     /// A name chosen: the reply asked about, the alias, the name's id.
     var onAssign: (ReplyID, String, String) -> Void = { _, _, _ in }
     @State private var confirmsRemove = false
@@ -174,7 +174,7 @@ struct ReplyPane: View {
 
     private func ask(_ alias: String) {
         guard let id = reply.id else { return }
-        asking = (id, alias, choices(id, alias))
+        asking = (id, alias, choices(id))
     }
 
     /// The saved replies, newest first: the shown one is checked.

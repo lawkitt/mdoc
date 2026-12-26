@@ -12,12 +12,10 @@
 //!
 //! An entry a later build adds a kind of, or that does not parse, is
 //! passed over when read and kept as it was when the file is rewritten.
-use super::{ReadAt, Vault, WriteLock};
+use super::Vault;
 use crate::{
     ObjectKind, VaultError,
-    clock::now,
     manifest::activity_path,
-    records::{Document, Project},
     seal::{Unseal, read_limited},
 };
 use serde::{Deserialize, Serialize};
@@ -26,15 +24,12 @@ use std::{fs::File, io};
 /// The newest entries a Project's activity keeps.
 pub const ACTIVITY_KEPT: usize = 1000;
 
-/// The most characters of an app's name kept.
-const APP_CHARS: usize = 64;
-
 /// One line of a Project's AI activity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiActivity {
     /// Seconds since the Unix epoch.
     pub at: u64,
-    /// The AI app, as it named itself ([`app_name`]); empty: it did not.
+    /// The AI app, as it named itself ([`mdoc_pii::rules::Grant`]); empty: it did not.
     #[serde(default)]
     pub app: String,
     #[serde(flatten)]
@@ -66,23 +61,9 @@ pub enum AiEvent {
 /// The file: entries oldest first, each as stored, so one a later build
 /// wrote survives a rewrite by this one.
 #[derive(Default, Serialize, Deserialize)]
-struct ActivityFile {
+pub(super) struct ActivityFile {
     #[serde(default)]
     entries: Vec<serde_json::Value>,
-}
-
-/// `app` as the activity and a delivered reply keep it: one line, no
-/// control characters, at most [`APP_CHARS`] characters, trimmed.
-pub(super) fn app_name(app: &str) -> String {
-    let line: String = (app.chars())
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    line.trim()
-        .chars()
-        .take(APP_CHARS)
-        .collect::<String>()
-        .trim_end()
-        .to_string()
 }
 
 impl Vault {
@@ -99,65 +80,19 @@ impl Vault {
         Ok(entries)
     }
 
-    /// Note that `app` read Document `document` of Project `project` now,
-    /// or its part `part`, as [`Vault::text_for_ai_in`] checked it `at`
-    /// ([`AiRead::at`](super::AiRead)): only while neither record nor the
-    /// Project's table changed since, under the write lock `lock`, so no
-    /// edit, move, exclusion or new name lands between the check and the
-    /// line. `Ok(None)`: one did, or the Document is gone; nothing is
-    /// written, and the caller reads again. `NotFound` once the Project is
-    /// gone. The connector's exit ([`super::Exit::Connector`]).
-    pub(super) fn read_noted(
+    /// The activity file of `project` with `entry` added, keeping the newest
+    /// [`ACTIVITY_KEPT`].
+    pub(super) fn activity_with(
         &self,
-        lock: &WriteLock<'_>,
-        project: &str,
-        app: &str,
-        document: &str,
-        part: Option<usize>,
-        at: ReadAt,
-    ) -> Result<Option<AiActivity>, VaultError> {
-        let stored = self.load_record::<Project>(project)?;
-        let read = match self.load_record::<Document>(document) {
-            Err(VaultError::NotFound { .. }) => return Ok(None),
-            read => read?,
-        };
-        let now_at = ReadAt {
-            document: read.revision,
-            project: stored.revision,
-            names: self.names_revision(project)?,
-        };
-        if read.project.as_deref() != Some(project) || read.exclude_from_ai || now_at != at {
-            return Ok(None);
-        }
-        let entry = AiActivity {
-            at: now(),
-            app: app_name(app),
-            event: AiEvent::Read {
-                document: document.to_string(),
-                part,
-            },
-        };
-        self.record_locked(lock, project, &entry)?;
-        Ok(Some(entry))
-    }
-
-    /// Add `entry` to Project `project`'s activity, which the caller
-    /// checked is there, keeping the newest [`ACTIVITY_KEPT`].
-    pub(super) fn record_locked(
-        &self,
-        _lock: &WriteLock<'_>,
         project: &str,
         entry: &AiActivity,
-    ) -> Result<(), VaultError> {
+    ) -> Result<ActivityFile, VaultError> {
         let mut file = self.activity_file(project)?;
         file.entries
             .push(serde_json::to_value(entry).map_err(io::Error::from)?);
         let over = file.entries.len().saturating_sub(ACTIVITY_KEPT);
         file.entries.drain(..over);
-        let json = serde_json::to_vec(&file).map_err(io::Error::from)?;
-        let path = activity_path(&self.root, project);
-        self.write_object(ObjectKind::Activity, project, &path, &json)?;
-        Ok(())
+        Ok(file)
     }
 
     /// The activity file of `project` as stored; an empty one when there
@@ -181,61 +116,5 @@ impl Vault {
             .open(ObjectKind::Activity, project, &bytes)
             .map_err(|_| damaged())?;
         serde_json::from_slice(&plain).map_err(|_| damaged())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::NewProject;
-
-    fn vault() -> (tempfile::TempDir, Vault, String) {
-        let temp = tempfile::tempdir().unwrap();
-        let vault = Vault::open(temp.path().join("vault"), &[7; 32]).unwrap();
-        let project = (vault.create_project(NewProject::default()).unwrap()).id;
-        (temp, vault, project)
-    }
-
-    /// A name made in the Project between the connector's check and its
-    /// line bumps neither the Document's revision nor the Project's: the
-    /// table's does, and the line is refused, so the text is read again
-    /// (docs/specs/names-commit.md, One moment).
-    #[test]
-    fn a_name_made_after_the_check_refuses_the_line() {
-        use crate::{DocumentOrigin, NewDocument, Owner, SourceKind};
-        use mdoc_pii::{Category, names::Names};
-        let (_temp, vault, project) = vault();
-        let new = NewDocument {
-            project: Some(project.clone()),
-            title: "Letter".into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: "A letter.".into(),
-        };
-        let letter = vault.create_document(new).unwrap().id;
-        let at = vault.text_for_ai_in(&project, &letter).unwrap().at;
-        let door = vault.names(&Owner::Project(project.clone())).unwrap();
-        door.name_wordings(&[(Category::Person, "Anna Petrova")])
-            .unwrap();
-        let read = |at| {
-            let exit = crate::Exit::Connector {
-                project: &project,
-                app: "Claude",
-                document: &letter,
-                part: None,
-                at,
-                text: "A letter.",
-                request: None,
-            };
-            vault
-                .exit(exit)
-                .map(|exited| exited.and_then(|exited| exited.read))
-        };
-        let line = read(at);
-        assert_eq!(line.unwrap(), None, "a name came between check and line");
-        let again = vault.text_for_ai_in(&project, &letter).unwrap().at;
-        assert_ne!(again, at);
-        let line = read(again);
-        assert!(line.unwrap().is_some());
     }
 }

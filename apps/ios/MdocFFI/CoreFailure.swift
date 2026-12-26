@@ -30,20 +30,24 @@ public enum CoreFailure: Error, Equatable, Sendable {
     case setup(String)
     /// An argument the core does not accept.
     case invalid(String)
+    /// An edit made in a text that is another by now.
+    case anotherText
     /// Reading or writing a file.
     case io(String)
 
     // MARK: `ReviewError`
 
-    /// Copy for AI and Share wait until every proposal is replaced or kept.
-    case pendingProposals(count: UInt64)
-    /// Rename to an alias another identity has: Same as is the way to it.
-    case aliasTaken(alias: String, identity: String)
-    /// Rename to an alias a name of the Project holds or held, and no
-    /// identity of the document has: the name's id.
-    case aliasHeld(alias: String, by: String)
+    /// Copy for AI and Share wait, for this.
+    case notReady(NotReady)
+    /// An alias is made of Latin letters.
+    case noLabel
+    /// An alias may not be a word of a known name.
+    case knownWord
     /// The mention or identity named is not in the review now.
     case nameNotFound
+    /// Another window or app changed the document meanwhile, so nothing was
+    /// done.
+    case changedElsewhere
     /// The core refused the change, in its own words.
     case refused(String)
     /// Reading or writing the document or its Project failed.
@@ -67,14 +71,16 @@ public enum CoreFailure: Error, Equatable, Sendable {
             case .Project(let message): .project(message)
             case .Setup(let message): .setup(message)
             case .Invalid(let message): .invalid(message)
+            case .AnotherText: .anotherText
             case .Io(let message): .io(message)
             }
         case let error as ReviewError:
             self = switch error {
-            case .PendingProposals(let count): .pendingProposals(count: count)
-            case .AliasTaken(let alias, let identity): .aliasTaken(alias: alias, identity: identity)
-            case .AliasHeld(let alias, let by): .aliasHeld(alias: alias, by: by)
+            case .NotReady(let why): .notReady(why)
+            case .NoLabel: .noLabel
+            case .KnownWord: .knownWord
             case .NotFound: .nameNotFound
+            case .ChangedElsewhere: .changedElsewhere
             case .Refused(let message): .refused(message)
             case .Storage(let message): .storage(message)
             }

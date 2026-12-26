@@ -20,54 +20,29 @@ extension DocumentViewModel {
     /// marked. Tests pass their own.
     typealias CopyWriter = @MainActor (String, Bool) -> Void
 
-    /// The core's check of `range`, made for a copy of `text`: nil unless
-    /// the core's text there is `text` both before and after the check, so
-    /// the answer is about the bytes copied (edit mode's typing moves the
-    /// text on without a new snapshot here).
-    private func checkCopy(_ text: String, at range: SourceRange) async -> SelectionCheck? {
-        let session = session
-        return await Task.detached(priority: .userInitiated) {
-            let holds = { SelectionCopy.text(range, in: session.snapshot().markdown) == text }
-            guard holds(), let check = try? session.checkSelection(range), holds() else { return nil }
-            return check
-        }.value
-    }
-
     /// Copy, Copy with names, ⌘C and VoiceOver's Copy: `text`, the
-    /// selection as written, at `range` of the text. It is marked unless a
-    /// check made now finds `range` clean; nil `range` (a selection not of
-    /// the text the core holds) copies marked with no check. A newer copy,
-    /// or anything else put on the clipboard meanwhile, wins: this one is
-    /// then not written.
-    @discardableResult
+    /// selection as written, at `range` of the text. The core records what
+    /// leaves and says whether it is clean; nil `range` (a selection not of
+    /// the text the core holds), or another text there by now, copies marked.
     func copySelection(
         _ text: String, at range: SourceRange?, write: @escaping CopyWriter = { SelectionCopy.write($0, marked: $1) }
-    ) -> Task<Void, Never> {
-        let request = SelectionCopy.Request()
-        // What leaves is recorded, as every exit is (#1955 decision 7): read
-        // now, with the text, as the document may change before it is written.
-        let record = session.readCopy(text)
-        return Task { [weak self] in
-            let check: SelectionCheck? = if let range, let self { await self.checkCopy(text, at: range) } else { nil }
-            guard request.isLatest else { return }
-            write(text, SelectionCopy.marked(check))
-            if let record { await Task.detached(priority: .utility) { record() }.value }
-        }
+    ) {
+        let copy = range.flatMap { session.copyByHand($0, text) }
+        write(copy?.text ?? text, SelectionCopy.marked(copy?.check))
     }
 
     /// Replace N and copy: the proposals in `range` replaced as the
     /// review's Replace does, one undo step, then the replaced text copied,
     /// widened so each alias is whole, and marked unless it is clean now.
     /// `revision` is the text the selection was made in: a change since
-    /// replaces nothing. Returns the copy's work, nil when nothing copied.
-    @discardableResult
+    /// replaces nothing.
     func replaceAndCopy(
         _ range: SourceRange, in revision: UInt64?, write: @escaping CopyWriter = { SelectionCopy.write($0, marked: $1) }
-    ) -> Task<Void, Never>? {
-        guard !reviewWaitsForJob() else { return nil }
+    ) {
+        guard !reviewWaitsForJob() else { return }
         guard revision == snapshot.textRevision else {
             errorMessage = String(localized: "The document changed. Select the text again.")
-            return nil
+            return
         }
         var replacement: SelectionReplacement?
         guard perform({
@@ -75,8 +50,8 @@ extension DocumentViewModel {
             replacement = replaced
             return replaced.snapshot
         }), let replacement, let text = SelectionCopy.text(replacement.range, in: replacement.snapshot.markdown)
-        else { return nil }
-        return copySelection(text, at: replacement.range, write: write)
+        else { return }
+        copySelection(text, at: replacement.range, write: write)
     }
 }
 

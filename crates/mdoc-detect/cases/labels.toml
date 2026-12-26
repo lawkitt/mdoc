@@ -304,8 +304,9 @@ case = [
   # entry number beside it stays outside.
   { text = "АПЕЛЛЯЦИОННОЕ ОПРЕДЕЛЕНИЕ № 33А-2090/2031\n\nпо делу № 33а-2090/2031", expect = [["33А-2090/2031", "CASE"], ["33а-2090/2031", "CASE"]] },
   { text = "CIVIL ACTION NO.: 4:31-cv-2999\n\n4:31-cv-2999 12\n\nCase 4:31-CV-2999 Document 5 Page 3 of 9", expect = [["4:31-cv-2999", "CASE"], ["4:31-cv-2999", "CASE"], ["4:31-CV-2999", "CASE"]] },
-  # Not inside a longer number, nor where a precedent cites it.
-  { text = "Civil Action No. 31-2999\n\nexhibit 31-2999-7 and 131-2999", expect = [["31-2999", "CASE"]] },
+  # Before a hyphen it stands whole; not inside a longer number, nor where a
+  # precedent cites it.
+  { text = "Civil Action No. 31-2999\n\nexhibit 31-2999-7 and 131-2999", expect = [["31-2999", "CASE"], ["31-2999-7", "CASE"]] },
 
   # A case number's repeat in another letter case never takes a part of an
   # email, an account or an address, which keep their values, the model's or
@@ -315,9 +316,10 @@ case = [
   { text = "Case No. KL-31-0042\n\nContact kl-31-0042@harrow-law.example.", model = [["email", "kl-31-0042@harrow-law.example"]], expect = [["KL-31-0042", "CASE"], ["kl-31-0042@harrow-law.example", "EMAIL"]] },
   { text = "Claim No. GB-2031-4471\n\nPay to account gb-2031-4471-0098 at Brindle Bank.", model = [["bank_account", "gb-2031-4471-0098"]], expect = [["GB-2031-4471", "CASE"], ["gb-2031-4471-0098", "BANK"]] },
   { text = "Case No. 2A-1234\n\nThe office is at Suite 2a-1234, 12 Harbour Road, Brindle, BR1 4QQ.", model = [["address", "Suite 2a-1234, 12 Harbour Road, Brindle, BR1 4QQ"]], expect = [["2A-1234", "CASE"], ["Suite 2a-1234, 12 Harbour Road, Brindle, BR1 4QQ", "ADDRESS"]] },
-  # Nor a web address's path or an email's local part.
+  # Nor a web address's path. In an email that nothing found whole, the number
+  # is asked about.
   { text = "Claim No. CL-2026-000123\n\nSee https://portal.insurer.example/claims/cl-2026-000123/status for updates.", only = ["CASE"], expect = [["CL-2026-000123", "CASE"]] },
-  { text = "по делу № 33а-2090/2031\n\nE-mail: 33А-2090/2031@sud.example", only = ["CASE"], expect = [["33а-2090/2031", "CASE"]] },
+  { text = "по делу № 33а-2090/2031\n\nE-mail: 33А-2090/2031@sud.example", only = ["CASE"], expect = [["33а-2090/2031", "CASE"], ["33А-2090", "CASE"]] },
   # The model reading the repeat itself as TAX makes it no other value: the
   # repeat on exactly that span is CASE.
   { text = "по делу № 33а-9999/2031\n\nДело № 33А-9999/2031 рассмотрено.", model = [["tax_id", "33А-9999/2031"]], expect = [["33а-9999/2031", "CASE"], ["33А-9999/2031", "CASE"]] },
@@ -405,9 +407,9 @@ case = [
   { text = "Род деятельности: 2026 год", expect = [] },
   { text = "Adobe 14 March 1988", expect = [] },
 
-  # A birth date's repeat elsewhere is another date and stays, like any other
-  # date (#466 option 1, GUIDE rule 4); a labelled repeat counts.
-  { text = "DOB: 14/03/1988. Signed 14/03/1988, due 01/04/2026. DOB 14/03/1988.", expect = [["14/03/1988", "DATE"], ["14/03/1988", "DATE"]] },
+  # A birth date is asked about wherever it stands, labelled or not (#2183):
+  # nothing known may leave unasked.
+  { text = "DOB: 14/03/1988. Signed 14/03/1988, due 01/04/2026. DOB 14/03/1988.", expect = [["14/03/1988", "DATE"], ["14/03/1988", "DATE"], ["14/03/1988", "DATE"]] },
 
   # A two-digit year after DOB, and a date before "birth date", "date of
   # birth", «года рождения» or «г.р.», wrapped at a line break or not, are
@@ -478,15 +480,14 @@ case = [
   { text = "Passport AB-12/04/1979 date of birth unknown", expect = [] },
   { text = "Passport No. 12/04/1979 date of birth", expect = [] },
 
-  # #363 review P1-1: a date before its label marks its repeats only before
-  # the same label; the date of a hearing, a decision or a contract that
-  # repeats it stays, and so does one at a paragraph's start. Each source's
-  # DATE spans, by where they start.
+  # A date before its label is asked about wherever else it stands, also as the
+  # date of a hearing, a decision or a contract (#2183). Each source's DATE
+  # spans, by where they start.
   { text = "Решение от 12.03.2026 вынесено. Заседание 12.03.2026 окончено.\n\n12.03.2026 г.     Р.А. Иванов", expect = [] },
   { text = "The hearing of 3 June 1961 was adjourned to 3 June 1961 at noon.\n\n3 June 1961 date of birth", expect = [] },
   { text = "по договору от 12.03.2026 г. Р.А. Иванов передал. Иск подан по договору от 12.03.2026 и принят.", expect = [] },
-  { text = "He gave a 12 March 1984 birth date. He gave a 12 March 1984 address too.", only = ["DATE"], expect = [["12 March 1984", "DATE"]] },
-  { text = "Иванов И. И., 01.01.1980 года рождения. Договор займа от 01.01.1980 подписан.\n\n01.01.1980 г. Иванов", only = ["DATE"], expect = [["01.01.1980", "DATE"]] },
+  { text = "He gave a 12 March 1984 birth date. He gave a 12 March 1984 address too.", only = ["DATE"], expect = [["12 March 1984", "DATE"], ["12 March 1984", "DATE"]] },
+  { text = "Иванов И. И., 01.01.1980 года рождения. Договор займа от 01.01.1980 подписан.\n\n01.01.1980 г. Иванов", only = ["DATE"], expect = [["01.01.1980", "DATE"], ["01.01.1980", "DATE"], ["01.01.1980", "DATE"]] },
   # The same label after a repeat: the same date of birth, even where the rule
   # itself would not take it (no article before it).
   { text = "He gave a 12 March 1984 birth date. 12 March 1984 birth date, he said.", only = ["DATE"], expect = [["12 March 1984", "DATE"], ["12 March 1984", "DATE", 1]] },
@@ -1600,9 +1601,8 @@ case = [
   # number under both labels takes the first one's category everywhere.
   { text = "UTR T20418893 was registered. Indictment T20418893 was preferred.", model = [["tax_id", "T20418893"]], expect = [["T20418893", "TAX"], ["T20418893", "TAX"]] },
   { text = "Indictment T20418893 was preferred. UTR T20418893 was registered.", model = [["tax_id", "T20418893", 1]], expect = [["T20418893", "CASE"], ["T20418893", "CASE"]] },
-  # A repeat in another letter case is a wording of its own: after its own
-  # label it keeps its category, and unlabelled it is the number.
-  { text = "UTR t20418893 was registered.\n\nThe appellant was convicted by HHJ Pellam [T20418893].", model = [["tax_id", "t20418893"]], expect = [["t20418893", "TAX"], ["T20418893", "CASE"]] },
+  # A repeat in another letter case is the same number, of the same category.
+  { text = "UTR t20418893 was registered.\n\nThe appellant was convicted by HHJ Pellam [T20418893].", model = [["tax_id", "t20418893"]], expect = [["t20418893", "TAX"], ["T20418893", "TAX"]] },
   { text = "Number t20418893 was registered.\n\nThe appellant was convicted by HHJ Pellam [T20418893].", model = [["tax_id", "t20418893"]], expect = [["t20418893", "CASE"], ["T20418893", "CASE"]] },
   { text = "Account T20418893-0098 was opened. Indictment T20418893 was preferred.", model = [["bank_account", "T20418893-0098"]], expect = [["T20418893-0098", "BANK"], ["T20418893", "CASE"]] },
 

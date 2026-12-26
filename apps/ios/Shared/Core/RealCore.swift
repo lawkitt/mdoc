@@ -84,9 +84,10 @@ extension CoreError {
         case .setup(let message): .setupFailed(message)
         case .invalid(let message): .invalid(message)
         case .io(let message): .fileFailed(message)
-        case .pendingProposals(let count): .pendingReview(Int(count))
-        case .aliasTaken(let alias, let identity): .aliasTaken(alias: alias, by: IdentityID(rawValue: identity))
-        case .aliasHeld(let alias, let by): .aliasHeld(alias: alias, by: by)
+        case .notReady(let why): .handOffRefused(HandOffRefusal(why, scanned: false) { _ in nil })
+        case .noLabel: .noLabel
+        case .knownWord: .knownWord
+        case .changedElsewhere, .anotherText: .changedElsewhere
         case .nameNotFound: .nameNotFound
         case .refused(let message): .refused(message)
         case .storage(let message): .saveFailed(message)
@@ -318,6 +319,8 @@ final class RealLibrary: Library, @unchecked Sendable {
         return changed
     }
 
+    func lostCopies() -> [String] { vault.lostCopies() }
+
     /// The Vault changed: what the names restore is read again.
     fileprivate func noteChange() {
         lock.withLock { changes += 1 }
@@ -384,7 +387,7 @@ final class RealLibrary: Library, @unchecked Sendable {
         saveChangesReporting()
         let session = RealSession(
             id: DocumentID(rawValue: vaultID), library: self, source: nil, title: info.title, projectID: nil)
-        try session.reopen(vaultID: vaultID, kind: SourceKind(info.sourceKind))
+        try session.open(vaultID: vaultID, kind: SourceKind(info.sourceKind))
         lock.withLock {
             sessions[session.id] = session
             ids[vaultID] = session.id
@@ -469,53 +472,42 @@ final class RealLibrary: Library, @unchecked Sendable {
         lock.withLock { _ = projectNames.removeValue(forKey: projectID.rawValue) }
     }
 
-    func moveDocument(_ document: DocumentID, to target: ProjectChoice, agreed: [String]) throws -> MoveOutcome {
-        try move(document) { session, id in
+    func moveDocument(_ document: DocumentID, to target: ProjectChoice) throws -> ProjectMove {
+        try move(document) { session in
             switch target {
-            case .existing(let project): try vault.moveDocument(id: id, projectId: project.rawValue, agreed: agreed)
-            // The session's dismissed merge hints go with it (#1704).
-            case .newProject(let name): .done(moved: try session.moveToNewProject(named: name))
+            case .existing(let project): (try session.move(to: project.rawValue), nil)
+            case .newProject(let name):
+                { move in (move, move.project.map { ProjectID(rawValue: $0.id) }) }(try session.moveToNewProject(named: name))
             }
         }
     }
 
-    func undoMove(_ move: ProjectMove, agreed: [String]) throws -> MoveOutcome {
-        try self.move(move.document) { _, _ in try vault.undoMove(undo: move.undo, agreed: agreed) }
+    func undoMove(_ move: ProjectMove) throws -> ProjectMove {
+        let back = try self.move(move.document) { session in (try session.move(to: move.from?.rawValue), nil) }
+        if let made = move.made?.rawValue, lock.withLock({ sessions.values.allSatisfy { !$0.joins(made) } }) {
+            // The core keeps it when it holds anything by now. One that can't
+            // go stays, empty.
+            _ = try? vault.deleteProjectWith(id: made, documents: .delete, members: [], replies: [])
+        }
+        return back
     }
 
-    /// A saved document's move through the Vault. The move has happened
-    /// once the core returns, so the result stands even if the session
-    /// cannot open the changed document at once: it opens it on its next
-    /// use.
+    /// Moves a saved document through its session. `made`: the Project the
+    /// move made.
     private func move(
-        _ document: DocumentID, _ call: (RealSession, String) throws -> MoveAnswer
-    ) throws -> MoveOutcome {
+        _ document: DocumentID, _ call: (RealSession) throws -> (DocumentMove, made: ProjectID?)
+    ) throws -> ProjectMove {
         guard let session = try session(for: document) as? RealSession else { throw CoreError.notFound }
-        guard let vaultID = session.vaultID else {
+        guard session.vaultID != nil else {
             throw CoreError.refused(String(localized: "Move the document once it is read."))
         }
-        // The move rewrites the document and the session opens it again:
-        // what the taps changed is saved first.
         try session.saveChanges()
-        let moved: DocumentMove
-        switch try core({ try call(session, vaultID) }) {
-        case .done(let done): moved = done
-        case .asks(let names): return .asks(names.map { ForgottenName(id: $0.id, text: $0.text) })
-        }
+        let (moved, made) = try call(session)
         lock.withLock { projectNames.removeAll() }
         noteChange()
-        // Its text and Project changed in the Vault: the session opens it
-        // again.
-        do {
-            try session.reopen(vaultID: vaultID, kind: nil)
-        } catch {
-            session.reopenLater()
-        }
-        return .moved(
-            ProjectMove(
-                document: document, to: moved.project.map(ProjectSummary.init),
-                from: moved.left.map { ProjectID(rawValue: $0.id) }, undo: moved.undo,
-                title: moved.document.title, apart: moved.apart))
+        return ProjectMove(
+            document: document, to: moved.project.map(ProjectSummary.init),
+            from: moved.left.map { ProjectID(rawValue: $0.id) }, made: made)
     }
 
     func createProject(named name: String) throws -> ProjectSummary {
@@ -524,7 +516,7 @@ final class RealLibrary: Library, @unchecked Sendable {
 
     /// A Project's names, on the Vault's table (#1642).
     func projectNames(_ projectID: ProjectID) -> any ProjectNames {
-        CoreNames(vault: vault, project: projectID)
+        CoreNames(vault: vault, project: projectID) { [weak self] in self?.noteChange() }
     }
 
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails {
@@ -543,13 +535,25 @@ final class RealLibrary: Library, @unchecked Sendable {
         return lock.withLock { found.map { ids[$0.id] ?? DocumentID(rawValue: $0.id) } }
     }
 
+    func unreadableDocuments(in projectID: ProjectID) -> [LibraryDocument] {
+        vault.unreadableDocuments(id: projectID.rawValue).map { info in
+            LibraryDocument(info, id: lock.withLock { ids[info.id] } ?? DocumentID(rawValue: info.id))
+        }
+    }
+
+    /// The title of Vault document `vaultID`, also of one that doesn't open.
+    fileprivate func title(of vaultID: String, in projectID: String?) -> String? {
+        let unreadable = projectID.map { vault.unreadableDocuments(id: $0) } ?? []
+        return (unreadable.first { $0.id == vaultID } ?? (try? vault.document(id: vaultID)))?.title
+    }
+
     func ownReplies(of projectID: ProjectID) -> Set<ReplyID> {
         Set(vault.repliesOfProject(id: projectID.rawValue).map(ReplyID.init))
     }
 
-    /// Delete Project. Its documents' sessions follow as a move's and a
-    /// delete's do: a moved one saves what its taps changed first and opens
-    /// again in Unfiled; a deleted one ends, so nothing saves it again. An
+    /// Delete Project. Its documents' sessions follow: a moved one saves
+    /// what was typed first and goes on in Unfiled; a deleted one ends, so
+    /// nothing saves it again. An
     /// import not read yet that was to join the Project lands in Unfiled,
     /// or is deleted with the rest.
     ///
@@ -609,12 +613,6 @@ final class RealLibrary: Library, @unchecked Sendable {
                 // in Unfiled, or saved in the Project since it was listed,
                 // moves with the rest.
                 try holdingSaves(imports[...]) {
-                    // One read already may have joined the Project before a
-                    // first save that failed (#2040): saved in it now, it
-                    // moves with the rest, or refuses the delete.
-                    for session in imports where session.isRead {
-                        try session.savePendingHeld()
-                    }
                     let leaving = imports.filter { $0.leaveProject(id) }
                     open += imports.filter { session in !leaving.contains { $0 === session } }
                         .compactMap { session in session.vaultID.map { ($0, session) } }
@@ -634,14 +632,15 @@ final class RealLibrary: Library, @unchecked Sendable {
                 // A delete that failed part way moved some to Unfiled: they
                 // show it before the error does.
                 let staying = Set(vault.documents().filter { $0.projectId == id }.map(\.id))
-                reopen(open.filter { !staying.contains($0.0) })
+                open.filter { !staying.contains($0.0) }.forEach { $0.1.follow() }
                 throw error
             }
-            reopen(open)
+            open.forEach { $0.1.follow() }
         }
     }
 
-    /// A Project's saved documents, by Vault id with this run's id, and the
+    /// A Project's saved documents, those that don't open too, by Vault id
+    /// with this run's id, and the
     /// imports not saved yet that are to join it, listed while none of
     /// those imports saves: a first save lands it in one list, never
     /// between the two.
@@ -649,24 +648,12 @@ final class RealLibrary: Library, @unchecked Sendable {
         let joining = lock.withLock { sessions.values.filter { $0.joins(id) } }
         listingProject?()
         return holdingSaves(joining[...]) {
-            let stored = vault.documents().filter { $0.projectId == id }.map(\.id)
+            let stored = (vault.documents().filter { $0.projectId == id } + vault.unreadableDocuments(id: id)).map(\.id)
             return lock.withLock {
                 (
                     stored.map { vaultID in (vaultID, ids[vaultID] ?? DocumentID(rawValue: vaultID)) },
                     sessions.values.filter { $0.joins(id) }
                 )
-            }
-        }
-    }
-
-    /// Moved documents' sessions, by Vault id, open them again; one that
-    /// fails opens it on its next use.
-    private func reopen(_ moved: [(String, RealSession)]) {
-        for (vaultID, session) in moved {
-            do {
-                try session.reopen(vaultID: vaultID, kind: nil)
-            } catch {
-                session.reopenLater()
             }
         }
     }
@@ -712,11 +699,6 @@ final class RealLibrary: Library, @unchecked Sendable {
                 unsaved[id] = save
             }
         }
-    }
-
-    /// Whether a save of `id` waits for the phone to unlock.
-    fileprivate func holdsSave(of id: DocumentID) -> Bool {
-        lock.withLock { unsaved[id] != nil }
     }
 
     /// Every document's taps saved now; the first failure is thrown once
@@ -910,15 +892,13 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// An import whose text no save has written yet: its received files
     /// stay until one does.
     private var firstSaveOwed: Bool
-    /// The import could not join its Project: the save that joins it tells
-    /// the app.
-    private var joinFailed = false
+    /// The first save failed: the one that lands tells the app.
+    private var firstSaveFailed = false
+    /// Taps stored since the app was last told of a save.
+    private var tapped = false
     /// OCR began on this import and has not finished: the core keeps its
     /// finished pages, so recognition resumes with the rest.
     private var ocrStarted: Bool
-    /// A move changed the saved document and opening it again failed: the
-    /// next use opens it.
-    private var reopenPending = false
     /// The Markdown styling of the text with this revision: a snapshot whose
     /// `text_revision` is the same reuses it instead of parsing again.
     private var styled: (revision: UInt64, styling: MarkdownStyling)?
@@ -951,7 +931,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     ) {
         self.id = id
         self.library = library
-        ffi = MdocFFI.DocumentSession.inVault(vault: library.vault)
+        ffi = MdocFFI.DocumentSession(vault: library.vault)
         self.source = source
         chosenPlace = (title, projectID)
         self.ocrStarted = ocrStarted
@@ -966,27 +946,17 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// The core's title, Project and phase; nil before the import is read.
     var info: MdocFFI.SessionInfo? { ffi.info() }
 
-    /// Its import is read: the core holds its text.
-    fileprivate var isRead: Bool { lock.withLock { source == nil } }
-
     /// Its Vault id, once its first save made its record.
     var vaultID: String? { lock.withLock { savedID } }
 
-    /// Opens a saved document from the Vault: its review as saved, its
-    /// names lined up with its Project's as they are now. `kind` nil keeps
-    /// the one it has.
-    fileprivate func reopen(vaultID: String, kind: SourceKind?) throws {
-        _ = try core { try ffi.openFromVault(vault: library.vault, id: vaultID) }
+    /// Opens a saved document from the Vault, as it was saved.
+    fileprivate func open(vaultID: String, kind: SourceKind) throws {
+        _ = try core { try ffi.openFromVault(id: vaultID) }
         let stored = library.storedOriginal(vaultID)
         lock.withLock {
             savedID = vaultID
-            // The core holds its Project now; the one chosen at import
-            // would show it in that Project after a move to Unfiled.
-            chosenPlace.projectID = nil
-            if let kind { self.kind = kind }
-            original.close()
+            self.kind = kind
             original = stored
-            reopenPending = false
         }
     }
 
@@ -1001,20 +971,24 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         guard ffi.info() != nil else {
             throw CoreError.refused(String(localized: "Rename the document once it is read."))
         }
-        _ = try saving.withLock { try core { try ffi.renameInVault(vault: library.vault, title: title) } }
+        _ = try saving.withLock { try core { try ffi.renameInVault(title: title) } }
     }
 
-    /// Move to New Project through the core, which carries the merge
-    /// hints dismissed here into the new Project.
+    /// Move to Project, `nil` Unfiled: the document goes as it is, and what
+    /// the user did stays to be undone.
+    fileprivate func move(to projectID: String?) throws -> DocumentMove {
+        try saving.withLock { try core { try ffi.moveInVault(projectId: projectID) } }
+    }
+
     fileprivate func moveToNewProject(named name: String) throws -> DocumentMove {
-        try saving.withLock { try ffi.moveToNewProjectInVault(vault: library.vault, name: name) }
+        try saving.withLock { try core { try ffi.moveToNewProjectInVault(name: name) } }
     }
 
     /// `RealLibrary.discardIfEmpty`: the core removes the document, with no
     /// save or rename running; nil when it was not empty. Ended (`end`)
     /// once discarded, with the Vault id it had.
     fileprivate func discardIfEmpty() throws -> String?? {
-        try end { [self] _ in try core { try ffi.discardIfEmptyInVault(vault: library.vault) } }
+        try end { [self] _ in try core { try ffi.discardIfEmptyInVault() } }
     }
 
     /// `RealLibrary.deleteDocument`: `remove` deletes the document by its
@@ -1048,7 +1022,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     }
 
     func followFirstLine() throws -> String? {
-        try saving.withLock { try core { try ffi.followFirstLineInVault(vault: library.vault) } }
+        try saving.withLock { try core { try ffi.followFirstLineInVault() } }
     }
 
     /// What an import not yet read reads.
@@ -1080,11 +1054,13 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// documents moved to Unfiled: the import lands there too. True when it
     /// was to join `projectID`.
     fileprivate func leaveProject(_ projectID: String) -> Bool {
-        lock.withLock {
+        let leaves = lock.withLock {
             guard savedID == nil, chosenPlace.projectID == projectID else { return false }
             chosenPlace.projectID = nil
             return true
         }
+        if leaves { try? join() }
+        return leaves
     }
 
     /// Undoes `leaveProject` when the Project's delete failed.
@@ -1092,6 +1068,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         lock.withLock {
             if savedID == nil { chosenPlace.projectID = projectID }
         }
+        try? join()
     }
 
     /// Whether this import, not yet saved, was to join `projectID`.
@@ -1099,19 +1076,13 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         lock.withLock { savedID == nil && chosenPlace.projectID == projectID }
     }
 
-    fileprivate func reopenLater() {
-        lock.withLock { reopenPending = true }
-    }
-
-    /// Opens the document again when a move left that for later; a failure
-    /// leaves it pending for the next try.
-    private func reopenIfPending() {
-        guard let vaultID = lock.withLock({ reopenPending ? savedID : nil }) else { return }
-        try? reopen(vaultID: vaultID, kind: nil)
+    /// Another act of the Vault moved the document or changed its names. One
+    /// that can't be read now follows the next time.
+    fileprivate func follow() {
+        _ = try? ffi.followNames()
     }
 
     func snapshot() -> DocumentSnapshot {
-        reopenIfPending()
         guard let review = try? ffi.snapshot() else {
             let (kind, original, ocrStarted, source) = lock.withLock { (self.kind, self.original, self.ocrStarted, self.source) }
             // Before it is read, its origin is the import's.
@@ -1134,10 +1105,9 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         let candidates = review.mentions.map { mention in
             Candidate(
                 id: CandidateID(rawValue: String(mention.id)),
-                identityID: IdentityID(rawValue: mention.identity ?? Self.noIdentity + String(mention.id)),
+                identityID: IdentityID(rawValue: mention.identity),
                 range: SourceRange(mention.range), original: mention.original, alias: mention.alias ?? "",
-                category: mention.category, state: mention.state,
-                doubt: mention.doubt.map { Doubt(name: $0.name, known: $0.known, joins: $0.joins) })
+                category: mention.category, state: mention.state, joined: mention.joined)
         }
         // Names kept everywhere follow the active identities, under Kept
         // (ADR 0098's Show filter).
@@ -1145,8 +1115,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             Identity(
                 id: IdentityID(rawValue: row.id), alias: row.alias, category: row.category,
                 primaryWording: row.originals.first ?? row.alias, variants: row.originals,
-                mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) },
-                doubts: Int(row.doubts), joinable: row.joinable)
+                mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) })
         }
         let replies = savedReplies(projectID: projectID)
         let reply = reply(of: replies)
@@ -1157,8 +1126,11 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             candidates: candidates, identities: identities, original: original,
             reply: reply, replies: replies, notice: review.notice, leftOut: review.leftOut,
             mergeHints: review.linkHints, canUndo: review.canUndo, canRedo: review.canRedo,
-            undoStep: review.undoStep, redoStep: review.redoStep, refused: review.refused,
-            counts: MentionCounts(proposed: Int(review.proposed), replaced: Int(review.replaced), kept: Int(review.kept)),
+            undoStep: review.undoStep, redoStep: review.redoStep,
+            refused: review.refused.map { HandOffRefusal.changeInText(wording: $0.wording, cause: $0.cause).detail },
+            counts: MentionCounts(
+                proposed: Int(review.proposed), replaceable: Int(review.replaceable), replaced: Int(review.replaced),
+                kept: Int(review.kept)),
             origin: ffi.info()?.origin ?? .ordinary, promotedFrom: promotedFrom())
     }
 
@@ -1277,6 +1249,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             self.source = nil
             ocrStarted = false
         }
+        try join()
         try saveAfterJob { [self] in try save() }
         return snapshot()
     }
@@ -1355,22 +1328,21 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try review(.replaceAll)
     }
 
-    /// Copy for AI and Share (#1091 Decision 19): saved first, then the
-    /// session refuses while proposals are pending, the Vault gives the
-    /// file a neutral name, nothing of the title (#1205),
-    /// and the text comes from the Vault, which checks the document is Ready
-    /// against its Project's names as they are now. The Vault also records
-    /// the aliases it carried: what a reply reads by, and why no Undo hands
-    /// their names back.
-    /// A refusal is thrown as `CoreError.handOffRefused`, in the app's own
-    /// words: never the core's (#1209).
-    func copyForAI() throws -> HandOff {
+    /// Copy for AI and Share (#1091 Decision 19): the core gives the text as
+    /// it leaves now, by the names as they are now, and records what it
+    /// carries, which a reply is read by. The file has a neutral name, nothing
+    /// of the title (#1205). A refusal is thrown as
+    /// `CoreError.handOffRefused`, in the app's own words: never the core's
+    /// (#1209).
+    func copyForAI() throws -> HandOff { try handOff { try ffi.handOff() } }
+    func copyToShare() throws -> HandOff { try handOff { try ffi.share() } }
+
+    private func handOff(_ leave: () throws -> MdocFFI.HandOff) throws -> HandOff {
         // A tap right after Done can come before Done's work has run off
         // the main thread: run it now, as Done does, so the hand-off sees
         // the state Done leaves. The edit scan runs discovery first, then
-        // scans the paragraphs edited: a new name is proposed, and the save
-        // records the edited text as reviewed only once it was scanned
-        // (#1209 decision 15, item 44). It cancels Done's scan if that runs.
+        // scans the paragraphs edited: a new name is proposed (#1209
+        // decision 15, item 44). It cancels Done's scan if that runs.
         _ = try? scanEdits()
         do {
             try saveChanges()
@@ -1378,55 +1350,46 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             // The save's own words name the Vault's records: not on screen.
             throw CoreError.handOffRefused(.failed)
         }
-        let handOff: MdocFFI.HandOff
         do {
-            handOff = try core { try ffi.handOff(vault: library.vault) }
-        } catch CoreError.pendingReview(let count) {
-            let names = snapshot().identities.filter { $0.state == .proposed }.count
-            throw CoreError.handOffRefused(.namesToDecide(names: names, proposals: count))
+            let handOff = try leave()
+            return HandOff(text: handOff.text, fileName: handOff.fileName)
         } catch {
-            // Not saved into the Vault yet, or its file name unreadable.
-            throw CoreError.handOffRefused(vaultID == nil ? .notRead : .failed)
+            switch CoreFailure(error) {
+            case .notReady(let why): throw CoreError.handOffRefused(refusal(why, asking: true))
+            case .changedElsewhere: throw CoreError.changedElsewhere
+            default: throw CoreError.handOffRefused(.failed)
+            }
         }
-        guard let vaultID else { throw CoreError.handOffRefused(.notRead) }
-        // Below the floor names are decided by hand, and the text leaves
-        // only once the user said they checked them (item 48): asked after
-        // any other refusal the Vault can tell now, before its "not
-        // reviewed", which is what an unchecked record reads as.
-        let readiness = savedReadiness()
-        if readiness != .notReviewed, let refusal = readiness.flatMap(HandOffRefusal.init) {
-            throw CoreError.handOffRefused(refusal)
-        }
-        if let asked = textOwingNamesCheck() {
-            lock.withLock { namesAskedOf = asked }
-            throw CoreError.handOffRefused(.namesNotChecked)
-        }
-        if let refusal = readiness.flatMap(HandOffRefusal.init) {
-            throw CoreError.handOffRefused(refusal)
-        }
-        let text: String
-        do {
-            text = try core { try library.vault.textForAi(id: vaultID) }
-        } catch {
-            // A change between the check and the read: why, as it is now.
-            throw CoreError.handOffRefused(savedReadiness().flatMap(HandOffRefusal.init) ?? .failed)
-        }
-        return HandOff(text: text, fileName: handOff.fileName)
     }
 
-    /// Below the floor, the text of a document never scanned that nobody
-    /// said was checked, as it is now: Copy for AI and Share ask first. A
-    /// scanned one needs no check, nor does any above the floor.
-    private func textOwingNamesCheck() -> String? {
-        guard library.findsNoNames, !ffi.namesChecked(), let review = try? ffi.snapshot(),
-              review.phase == .unscanned else { return nil }
-        return review.text
+    /// The core's refusal in the app's words. Below the floor names are
+    /// decided by hand, and the text leaves only once the user said that they
+    /// checked them (item 48), which a tap asks (`asking`) once nothing is
+    /// left to decide.
+    private func refusal(_ why: NotReady, asking: Bool) -> HandOffRefusal {
+        let review = try? ffi.snapshot()
+        if case .notScanned = why, library.findsNoNames, let review {
+            guard review.proposed == 0 else {
+                let names = review.identities.filter { $0.state == .proposed }.count
+                return .namesToDecide(names: names, proposals: Int(review.replaceable))
+            }
+            if asking { lock.withLock { namesAskedOf = review.text } }
+            return .namesNotChecked
+        }
+        return HandOffRefusal(why, scanned: review?.scanned == true) { [library] id in
+            library.title(of: id, in: review?.projectId)
+        }
+    }
+
+    func handOffRefusal() -> HandOffRefusal? {
+        guard let why = ffi.notReady() else { return nil }
+        let refusal = refusal(why, asking: false)
+        return refusal == .namesNotChecked ? nil : refusal
     }
 
     /// The text last asked of counts as checked, and the save that makes
-    /// owed runs now, so the Vault records it Ready once no proposals are
-    /// left. False, with nothing checked, when the text changed since it
-    /// was asked (a join or a move meanwhile): the exit asks again.
+    /// owed runs now. False, with nothing checked, when the text changed since
+    /// it was asked: the exit asks again.
     func confirmNamesChecked() throws -> Bool {
         guard let asked = lock.withLock({ namesAskedOf }) else { return false }
         guard try core({ try ffi.confirmNamesChecked(text: asked) }) else { return false }
@@ -1435,45 +1398,10 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return true
     }
 
-    /// Saves, then opens the document again from the Vault: its names
-    /// lined up with its Project's as they are now, so a name another
-    /// document added since is proposed. Undo starts afresh. Not while a
-    /// save waits for the phone to unlock: the Vault's text is the older
-    /// one, or none yet (#2040).
-    func lineUpWithProject() throws -> DocumentSnapshot {
-        try saveChanges()
-        guard let vaultID, !library.holdsSave(of: id) else { return snapshot() }
-        try holdingSave { try reopen(vaultID: vaultID, kind: nil) }
-        return snapshot()
-    }
-
-    /// The core reads the names through the door this session acts
-    /// through; what it changed saves as a tap's change does.
+    /// The names and the document as others left them.
     func followNames() throws -> DocumentSnapshot? {
-        reopenIfPending()
         guard let followed = try core({ try ffi.followNames() }) else { return nil }
-        scheduleSave()
         return snapshot(of: followed)
-    }
-
-    func savedReadiness() -> SavedReadiness? {
-        guard let vaultID else { return nil }
-        if (try? library.vault.document(id: vaultID))?.excludeFromAi == true { return .excludedFromAI }
-        return switch try? library.vault.readiness(id: vaultID) {
-        case .ready?: .ready
-        case .notReviewed?: .notReviewed
-        case .changedSinceReview?: .changedSinceReview
-        case .namesNotReplaced(let count)?: switch ffi.writtenOutRemedy(vault: library.vault) {
-            // A known name hidden in part that the review shows nothing
-            // of: Fix the words clears it (#1961). Review opens the
-            // document again, which proposes one written out whole.
-            case .fixWords(let wording, let alias)?: .partlyHidden(wording: wording, alias: alias)
-            case .otherAlias(let alias)?: .aliasIsAName(alias: alias)
-            case .editText(let wording, let cause)?: .changeInText(wording: wording, cause: InTextReason(cause))
-            case .reopen?, nil: .namesNotReplaced(Int(count))
-            }
-        case nil: nil
-        }
     }
 
     /// Saves `reply` in the Vault as an AI Reply to text shared from this
@@ -1510,9 +1438,10 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return snapshot()
     }
 
-    /// The names `alias` may be given in saved reply `reply`.
-    func replyChoices(_ reply: ReplyID, alias: String) throws -> [AliasChoice] {
-        let choices = try core { try library.vault.replyChoices(id: reply.rawValue, alias: alias) }
+    /// The names that an unrecognized alias of saved reply `reply` may be
+    /// given.
+    func replyChoices(_ reply: ReplyID) throws -> [AliasChoice] {
+        let choices = try core { try library.vault.replyChoices(id: reply.rawValue) }
         return choices.map { AliasChoice(id: $0.name, wording: $0.wording) }
     }
 
@@ -1527,14 +1456,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     // MARK: Notes (#1091 Decision 3)
 
     func notes() -> String {
-        reopenIfPending()
-        return ffi.notes()
+        ffi.notes()
     }
 
     /// The core holds the notes with the document; they save once typing
     /// pauses, as a typed edit does.
     func setNotes(_ notes: String) throws {
-        reopenIfPending()
         try core { try ffi.setNotes(notes: notes) }
         scheduleSave(pause: library.typingPause)
     }
@@ -1574,10 +1501,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     }
 
     func proposeRules() throws -> DocumentSnapshot {
-        reopenIfPending()
-        // Saved as a tap is. It stays unscanned: Ready only below the floor
-        // (`findsNoNames`), as for names marked by hand.
-        defer { scheduleSave() }
+        // It stays unscanned, as for names marked by hand.
+        defer { savedByTap() }
         return snapshot(of: try core { try ffi.proposeRules() })
     }
 
@@ -1591,23 +1516,16 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return try review(.mark(range: range.textRange, category: category))
     }
 
-    /// Off the main thread: the core reads the Vault for the names the
-    /// document's Project knows.
     func checkSelection(_ range: SourceRange) throws -> SelectionCheck {
-        try core { try ffi.checkSelection(vault: library.vault, range: range.textRange) }
+        try core { try ffi.checkSelection(range: range.textRange) }
     }
 
-    func readCopy(_ text: String) -> (@Sendable () -> Void)? {
-        // The text leaves all the same: a record that can't be read or
-        // written leaves its aliases restoring no one.
-        let (ffi, vault) = (ffi, library.vault)
-        guard let copy = try? core({ try ffi.readCopy(vault: vault, text: text) }) else { return nil }
-        return { try? ffi.writeCopy(vault: vault, copy: copy) }
+    func copyByHand(_ range: SourceRange, _ text: String) -> HandCopy? {
+        ffi.copyByHand(range: range.textRange, text: text)
     }
 
     func replaceSelection(_ range: SourceRange) throws -> SelectionReplacement {
-        reopenIfPending()
-        defer { scheduleSave() }
+        defer { savedByTap() }
         let replaced = try core { try ffi.replaceSelection(range: range.textRange) }
         return SelectionReplacement(
             snapshot: snapshot(of: replaced.snapshot), range: SourceRange(replaced.range),
@@ -1629,12 +1547,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try review(.fixWords(mention: Self.mention(candidate), words: words.textRange))
     }
 
-    func rename(_ candidate: CandidateID, scope: Scope, to alias: String) throws -> DocumentSnapshot {
-        try review(.rename(mention: Self.mention(candidate), scope: scope, alias: alias))
+    func rename(_ candidate: CandidateID, scope: Scope, to label: String) throws -> DocumentSnapshot {
+        try review(.rename(mention: Self.mention(candidate), scope: scope, label: label))
     }
 
     func categoryChoices(for candidate: Candidate, scope: Scope) throws -> [CategoryChoice] {
-        try core { try ffi.categoryChoices(range: candidate.range.textRange, scope: scope) }
+        try core { try ffi.categoryChoices(mention: Self.mention(candidate.id), scope: scope) }
     }
 
     func setCategory(_ candidate: CandidateID, scope: Scope, to category: Category) throws -> DocumentSnapshot {
@@ -1642,23 +1560,23 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     }
 
     func sameAs(_ candidate: CandidateID, scope: Scope, target: IdentityID) throws -> DocumentSnapshot {
-        try review(.sameAs(mention: Self.mention(candidate), scope: scope, target: Self.identity(target)))
+        try review(.sameAs(mention: Self.mention(candidate), scope: scope, target: target.rawValue))
     }
 
-    func link(_ identity: IdentityID, into target: IdentityID) throws -> DocumentSnapshot {
-        try review(.link(from: Self.identity(identity), into: Self.identity(target)))
+    func link(_ identities: [IdentityID], into target: IdentityID) throws -> DocumentSnapshot {
+        try review(.link(from: identities.map(\.rawValue), into: target.rawValue))
+    }
+
+    func separate(_ candidate: CandidateID) throws -> DocumentSnapshot {
+        try review(.separate(mention: Self.mention(candidate)))
     }
 
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot {
         try review(.newAlias(mention: Self.mention(candidate)))
     }
 
-    func answerDoubt(_ candidate: CandidateID, same: Bool) throws -> DocumentSnapshot {
-        try review(.answerDoubt(mention: Self.mention(candidate), same: same))
-    }
-
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot {
-        try review(.setOwner(identity: Self.identity(identity), owner: owner.map(Self.identity)))
+        try review(.setOwner(identity: identity.rawValue, owner: owner?.rawValue))
     }
 
     func dismissHint(_ hint: LinkHint) throws -> DocumentSnapshot {
@@ -1671,22 +1589,11 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return value
     }
 
-    /// What the id of a mention without an identity starts with; no core id does.
-    private static let noIdentity = "mention-"
-
-    /// The core's id of an identity; a mention without one has none.
-    private static func identity(_ id: IdentityID) throws -> String {
-        guard !id.rawValue.hasPrefix(noIdentity) else { throw CoreError.nameNotFound }
-        return id.rawValue
-    }
-
     /// A review tap in one core call (ADR 0104): the action by mention or
-    /// identity id, and the snapshot after it. The change is saved into
-    /// the library and its Project right after, off the main thread, as a
-    /// Project member autosaves on desktop.
+    /// identity id, and the snapshot after it. The core stored the change
+    /// when this returns.
     private func review(_ action: ReviewAction) throws -> DocumentSnapshot {
-        reopenIfPending()
-        defer { scheduleSave() }
+        defer { savedByTap() }
         return try tap(action)
     }
 
@@ -1700,17 +1607,17 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     // MARK: Edit mode (ADR 0109)
 
-    func type(_ range: SourceRange, _ text: String) throws -> Typed {
+    func type(_ range: SourceRange, _ text: String, in revision: UInt64) throws -> Typed {
         let interval = typingSignposter.beginInterval("Typing", id: typingSignposter.makeSignpostID())
         defer { typingSignposter.endInterval("Typing", interval) }
-        let typed = try core { try ffi.typeText(range: range.textRange, text: text) }
+        let typed = try core { try ffi.typeText(range: range.textRange, text: text, revision: revision) }
         // Typing saves once it pauses, as taps do, only later (ADR 0109).
         scheduleSave(pause: library.typingPause)
         return typed
     }
 
-    func format(_ edits: [EditorEdit]) throws -> Typed {
-        let typed = try core { try ffi.formatText(edits: edits) }
+    func format(_ edits: [EditorEdit], in revision: UInt64) throws -> Typed {
+        let typed = try core { try ffi.formatText(edits: edits, revision: revision) }
         scheduleSave(pause: library.typingPause)
         return typed
     }
@@ -1739,13 +1646,24 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return snapshot(of: review)
     }
 
-    /// The taps' save, once they pause (`SaveScheduler`). Told to the app:
-    /// a failure shows as "could not save this change" and stays to save.
+    /// A tap stored itself: the app hears of it once the taps pause.
+    private func savedByTap() {
+        lock.withLock { tapped = true }
+        // The other documents' replies restore from these names now.
+        library.noteChange()
+        scheduleSave()
+    }
+
+    /// The save of what was typed, once that pauses (`SaveScheduler`). Told to
+    /// the app: a failure shows as "could not save this change" and stays to
+    /// save.
     private func scheduleSave(pause: DispatchTimeInterval? = nil) {
         saver.schedule(pause: pause ?? library.savePause) { [weak self] in
             guard let self else { return }
             do {
                 try saveChanges()
+            } catch CoreError.fileFailed(let reason) {
+                library.report(.failed(id, .saveFailed(reason)))
             } catch {
                 library.report(.failed(id, CoreError(error)))
             }
@@ -1773,18 +1691,28 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     }
 
     private func savePendingNow() throws {
-        if try saving.withLock({ try savePendingHeld() }) {
-            library.report(.saved(id))
+        let saved = try saving.withLock { try savePendingHeld() }
+        let tapped = lock.withLock {
+            defer { self.tapped = false }
+            return self.tapped
         }
+        guard saved || tapped else { return }
+        if tapped {
+            knowRecord()
+            library.noteChange()
+        }
+        library.report(.saved(id))
     }
 
     /// What is unsaved, saved for a caller that holds `saving`; false when
-    /// nothing was.
-    @discardableResult
-    fileprivate func savePendingHeld() throws -> Bool {
-        guard !lock.withLock({ ended }),
-              let saved = try writing({ try ffi.savePendingIntoVault(vault: library.vault) }) else { return false }
+    /// nothing was. A first save that failed is made again here.
+    private func savePendingHeld() throws -> Bool {
+        let (ended, owesFirst) = lock.withLock { (self.ended, source == nil && firstSaveOwed) }
+        guard !ended else { return false }
+        let saved = try writing { owesFirst ? try ffi.saveIntoVault() : try ffi.savePendingIntoVault() }
+        guard let saved else { return false }
         recordSaved(vaultID: saved.id)
+        if saved.changedText { library.report(.joined(id)) }
         return true
     }
 
@@ -1793,40 +1721,40 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     private func save() throws {
         try saving.withLock {
             guard !lock.withLock({ ended }) else { return }
-            let saved = try writing { try ffi.saveIntoVault(vault: library.vault) }
+            let saved = try writing { try ffi.saveIntoVault() }
             recordSaved(vaultID: saved.id)
         }
     }
 
     /// Runs `save`, a core save, for a caller that holds `saving`. An
-    /// import started from a Project joins it first, whichever save is its
-    /// first (#2040): one step under the save lock, so a Project deleted
-    /// meanwhile (`leaveProject`) goes either before it, which leaves the
-    /// import Unfiled, or after. A first save that fails may have made the
+    /// import joins the Project it was started from with its first save,
+    /// whichever that is (#2040). One that fails may have made the
     /// document's record: the document is known by it from then on, so the
     /// lists show it once and Delete removes that record too.
     private func writing<T>(_ save: () throws -> T) throws -> T {
-        let joining = lock.withLock { source == nil && savedID == nil ? chosenPlace.projectID : nil }
-        if let joining {
-            do {
-                _ = try core { try ffi.joinProject(vault: library.vault, projectId: joining) }
-            } catch {
-                lock.withLock { joinFailed = true }
-                throw error
-            }
-            let late = lock.withLock {
-                defer { joinFailed = false }
-                return joinFailed
-            }
-            if late { library.report(.joined(id)) }
-        }
+        let first = lock.withLock { source == nil && firstSaveOwed }
         ffi.setNoNameFinder(noNameFinder: library.findsNoNames)
         do {
-            return try core(save)
+            if first { try join() }
+            let saved = try core(save)
+            let late = lock.withLock {
+                defer { firstSaveFailed = false }
+                return firstSaveFailed
+            }
+            if late { library.report(.joined(id)) }
+            return saved
         } catch {
+            if first { lock.withLock { firstSaveFailed = true } }
             knowRecord()
             throw error
         }
+    }
+
+    /// The Project chosen at import goes to the core, which puts the document
+    /// there when it makes its record.
+    private func join() throws {
+        guard let info = ffi.info(), info.vaultId == nil else { return }
+        try core { try ffi.joinProject(projectId: chosen.projectID) }
     }
 
     /// The record a first save made, known also while that save still runs.
@@ -2233,17 +2161,5 @@ final class PendingImports: @unchecked Sendable {
         values.isExcludedFromBackup = true
         var excluded = url
         try? excluded.setResourceValues(values)
-    }
-}
-
-extension InTextReason {
-    init(_ cause: InTextCause) {
-        self = switch cause {
-        case .formatting: .formatting
-        case .link: .link
-        case .footnoteLabel: .footnoteLabel
-        case .runsOn: .runsOn
-        case .other: .other
-        }
     }
 }

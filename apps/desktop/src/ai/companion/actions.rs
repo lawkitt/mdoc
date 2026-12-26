@@ -160,7 +160,9 @@ impl CompanionView {
             return;
         };
         let text = (self.workspace.read(cx).ok()).and_then(|w| w.companion_reply_text(&reply.id));
+        self.not_copied = text.is_none().then(|| reply.id.clone());
         let Some(text) = text else {
+            cx.notify();
             return;
         };
         crate::app::clipboard::write(cx, crate::review::restored_clipboard::item(text));
@@ -176,12 +178,10 @@ impl CompanionView {
 
     /// Save as document: the reply becomes a Document in its place, once.
     pub(crate) fn save_reply(&mut self, cx: &mut Context<Self>) {
-        let Some(reply) = (self.content.reply.as_mut()).filter(|r| !r.saved && !r.saving) else {
+        let Some(reply) = (self.content.reply.as_mut()).filter(|r| !r.saved) else {
             return;
         };
-        // Saved only once the promotion succeeds; the companion reads it
-        // again when it ends.
-        reply.saving = true;
+        // The companion reads how it went when it ends.
         reply.failed = false;
         let id = reply.id.clone();
         self.in_window(cx, move |workspace, window, cx| {

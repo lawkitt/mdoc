@@ -1,120 +1,166 @@
 # Names
 
-One table of names per Project and one door to it
-([ADR 0134](../adr/0134-names-belong-to-the-project.md);
-[#1527](https://github.com/lawkitt/mdoc/issues/1527), Decisions 24 to 77;
-45 to 77 settle what the earlier ones left open).
-This file has the table and the door. The rest of the spec:
+Whose each replaced place is, what mdoc asks about, what leaves and how an
+answer reads ([#2170](https://github.com/lawkitt/mdoc/issues/2170);
+[ADR 0135](../adr/0135-a-place-keeps-its-words-and-a-number.md)). Where a rule turns
+out wrong, it changes here, with the maintainer; it gets no exception.
 
-- [names-actions.md](names-actions.md): transactions, ordering, unused
-  names, Unfiled and Undo;
-- [names-saved.md](names-saved.md): what a document stores;
-- [names-replies.md](names-replies.md): what a reply stores;
-- [names-moves.md](names-moves.md): a move, `admit` and the move's Undo;
-- [names-commit.md](names-commit.md): its commit, reads of one moment
-  and a review begun before the Vault;
-- [names-wordings.md](names-wordings.md): whose a wording is.
+The rules are plain functions in `crates/mdoc-pii/src/rules`. The Vault runs
+each under its lock (`crates/mdoc-vault/src/vault/acts.rs`). The apps and the
+connector call the same ones.
 
-A *name* is [CONTEXT.md](../../CONTEXT.md)'s Identity.
+## What is stored
 
-## The table
+The types are in `rules/records.rs`.
 
-The types are `NamesTable`, `Name` and `Wording` in
-`crates/mdoc-pii/src/names/table.rs`, and `Owner` in
-`crates/mdoc-vault/src/names.rs`.
+- **Name**: a number, a label, a category and the number it is combined into.
+  A Project has one set of names, an Unfiled document its own. A name holds
+  words only from Add name, of a document deleted or moved away, and, for
+  answers alone, words taken back after a copy with them had left.
+- **Document**: one value with one version: the text with aliases, its
+  *places* (number, the words that stand there, chosen by hand, words
+  corrected), the words once replaced there, what is left as is, and its
+  finds. One function changes them, and Undo brings back all of it.
+- **Reply**: the text as received, what it answers, and the number each alias
+  read. Never a restored text.
+- **Copy**: written once when a text leaves: the document, its Project then,
+  the way out, and who really stood under each alias, at which places. No
+  name's words. A connected app is its share and the name it gives itself.
+- Names, documents and replies count their changes by device, so that a
+  transfer ([ADR 0127](../adr/0127-cross-device-p2p-vault-transfer.md)) can
+  tell which side changed.
 
-- A table is a record of its own, sealed at `names/<owner id>.enc`,
-  outside the manifest, so a name action does
-  not bump the revision an open Unfiled document saves against
-  (Decision 45). Deleting its Project or Document removes it.
-- A missing names record is an empty table; one that does not open is
-  `VaultError::Damaged`, never empty.
-- Only the door and `admit` ([names-moves.md](names-moves.md)) change a
-  table.
-- A name is never removed, and its id never changes.
-- An alias, current or earlier, belongs to one name of its table for good
-  (Decision 27).
-- A wording has an id of its own, the same in every table its name goes
-  to, and is never removed but by a Forget.
-- A wording holds its text or, once corrected, the wording of its name it
-  stands for now. Every place that refers to it reads that one.
-- A place that refers to a wording its name lacks reads the name's own
-  fullest wording, never another name's; with none, its alias.
-- *Forgotten* is stored, beside an empty list of wordings. A name that is
-  live with no wording holds an alias and a link only.
-- An alias is never stored as a wording.
-- A name *shows as* the name at the end of its `merged_into` links, and
-  its occurrences show that name's alias. A forgotten name shows as
-  itself whatever its link: nothing of it is sent or restored under a
-  live name's alias.
-- A *reserved* alias is one only mdoc gives: a generated alias, or a
-  Personal document's ([ADR 0129](../adr/0129-personal-documents-restore-only-aliases.md)),
-  any word, `_P` and a number (`SURNAME_P1`); alone or inside a longer
-  alias, in any spelling a reply reads as one (`person-7`,
-  `ACME-ORG_3`). A reply could not tell it from one mdoc gave.
-- No name takes a generated alias its document's text holds, in any of
-  those spellings, or shows for a find of no name. The door skips them
-  (`avoid`, set by the review), and so does `admit` (`Incoming::avoid`).
+## Aliases
 
-## Numbers
+- An alias is a label, `_` and a number: `PERSON_7`, `TENANT_7`. There is one
+  series for the whole Vault. A number is one person's for good, also after a
+  Forget. Each device has a block of its own, counted
+  in `device.enc`; a lost one takes a new block.
+- The user types a label: Latin letters, words joined by `_`. mdoc drops
+  digits and adds the number. Two people may share a label. A new label or
+  category keeps the number.
+- A label may say no known name and no single word of a known person's. Where
+  such a name becomes known later, the text does not leave until the user
+  gives another label.
 
-`Numbers` in `crates/mdoc-pii/src/names/numbers.rs` counts; `device.enc`
-(`crates/mdoc-vault/src/device.rs`) keeps what a device gave (decision 6 of
-[#1955](https://github.com/lawkitt/mdoc/issues/1955)).
+## Whose a place is
 
-- A generated alias is `<TOKEN>_<n>`. Each category has one counter for the
-  whole Vault, so no two names of a Vault get one alias, and a move, a filing
-  or a Project's delete renumbers none. A new Project's first person may be
-  `PERSON_47`.
-- No number is given twice. Each device has a block of its own.
-- `device.enc` holds the device's id and its counters. It is read and written
-  under `.lock`, before what uses a number. A scan keeps the numbers
-  it may need in one write and hands back the rest; a crash leaves a gap.
-- A `device.enc` that is missing or does not open is made again with the
-  next number, under a new device id, its counters above every alias a table
-  or exit record names.
-- Two names still meet under one alias where a table is not the Vault's: a
-  custom alias two tables gave, and a letter begun before the Vault
-  ([names-commit.md](names-commit.md), Before the Vault). There the one that
-  comes takes a new number ([names-moves.md](names-moves.md), Admitting).
+It is decided once, when a find is accepted. Only the user changes it.
 
-## The door
+- **The same words in one Project** are one person, in any case form or in
+  capitals, and with initials before or after the surname. The first category
+  counts for all of them.
+- **A shorter form in one document** is the only full name there that it
+  fits; a person's is never a firm's. A surname with initials counts as a
+  full name. Where it fits two, or somebody forgotten there, it joins nobody.
+  A joined short form says nothing about other documents.
+- **What fits:** a form that a full name's patronymic rules out does not. A
+  lone word that stands letter for letter in one full name is that one's
+  before another's that it fits only as a case form whose basic form stands
+  nowhere in the document. If the word can itself be the other name's basic
+  form, it goes to nobody.
+- **A case form that can be another person's own name** is not joined:
+  "Александра Петрова" beside "Александр Петров". No list of first names
+  decides it. The very same words still join.
+- **One word of a known person beside another capitalized word** may be half
+  of somebody else's name: "Daniel Bennett" is asked about whole. At a
+  sentence start only the known word is taken. Words that recognition cuts
+  off a name ("Judge", "Ltd") are no half of one. What mdoc adds to a find
+  never runs past the end of bold, a link or a tag.
+- **Up to two initials beside a known surname** belong to it, on either side.
+  "Daniel A Hart" is "Daniel A. Hart"; "A Hart" is Hart.
+- **A choice by hand** counts for its place. If it is somebody else than mdoc
+  would say, new finds of a full name in the Project, or of a single word in
+  that document, get an alias of their own.
+- **Belongs to** (an address, a phone) is one field of the document and
+  decides nothing.
 
-The trait `Names` and its types are in `crates/mdoc-pii/src/names.rs`.
-`Vault::names` answers the names list, which acts for no document;
-`Vault::names_of` answers a review, each action also checking that its
-document is still the owner's ([names-commit.md](names-commit.md)).
+Everything else gets its own alias; the user combines it once per Project. "Possible match" only suggests a Combine.
 
-- A review keeps no list of names: every alias, category, wording and link
-  it shows is read through the door.
-- The door refuses a merge of two names of different categories, and so
-  does a review (Decision 48); Same as for one mention stays allowed.
-- Two names that show apart and hold one wording are a duplicate
-  (Decision 25): the names list marks each, and only the user merges them.
-- `name_wordings` makes no name for a wording that two names showing apart
-  hold (`Several`, Decision 46), unless the user chose one of them for it
-  ([names-wordings.md](names-wordings.md)): the mention stays a proposal
-  under no name until the user picks one or New alias.
-- An occurrence whose mark Undo took back is not asked: its name comes
-  back ([names-actions.md](names-actions.md), Undo; Decision 71).
-- The review, not the table, decides that a wording is a form of a known
-  name.
-- `rename` takes back an earlier alias of the name's own, never one of
-  another name's, nor a reserved one the name never held (decision 6 of
-  #1955).
-- A group's live names share one category, so `set_category` changes the
-  whole group and its Undo carries the whole group back (Decisions 47, 72).
-- `forget` removes every wording of `name` and of each name whose links
-  pass through it (Decision 16) and marks them forgotten; ids, aliases and
-  links stay. A name merged into another and forgotten alone then shows its
-  own alias, not the group's.
-- A name only proposed when it is forgotten stays proposed
-  ([names-wordings.md](names-wordings.md#a-find-still-to-decide)).
-- Every action takes the name given, linked or not. The names list's row
-  is a group and acts on the name it shows as: its Rename, category,
-  Merge and Forget pass that name, its Unmerge one linked name
-  (Decision 48).
-- Not a name, Keep, an occurrence's assignment and a name's owner are the
-  document's marks, by id, and change no table. Not a name leaves the
-  table alone: marking the wording again finds the same name, and in
-  other documents it stays that name's (Decision 49).
+## What the user does
+
+- **Fix the words** changes only its document, as if mdoc had found them
+  right. Whose the place is, is decided again, with the document's other
+  places that mdoc had put under that number; a choice by hand stays. No
+  longer name reaches over the corrected words. What a correction cuts off is
+  asked about: capitalized words, and any where the place was corrected
+  before.
+- **Typing into an alias** drops the place; its words stay known.
+  **Not a name** on a replaced place takes it back, and nothing asks because
+  of it.
+- **Rename**, **category**, **Combine** and **Separate** write only the
+  names; a document brings its aliases up to date when it is read. Combine
+  (*Merge* in the apps) links two names of one category and moves no number.
+  Separate, at the joined name, unlinks them. None is in a document's Undo.
+- **Forget** removes the person's words from every document, name, list and
+  Undo of the Project, in one commit. Places stay as bare aliases, and saved
+  replies read nobody there. A document outside the Project then still has
+  the person and brings them back when filed.
+- **A move** asks nothing and keeps numbers and links. Then the rules apply
+  as if the document were scanned there: who has the same words there is
+  combined, and Separate undoes it. A Keep asks again in a Project. Undo Move
+  is a move back.
+
+## What a Project knows
+
+The words of its documents' places and finds, words once replaced there, and
+those its names hold; of a person also each single word of three letters or
+more. Not known from it: words the user corrected away or called no name.
+
+## What leaves
+
+One function (`let_out`) lets a text out and writes its copy.
+
+- Copy for AI, Share, the shelf, the connector and Ask's label are refused
+  while a known name stands undecided, a Keep stands in a Project's document,
+  or a scan is due.
+- A known name counts in its case forms, across formatting, and where Latin
+  and Cyrillic letters meet. Other scripts are not covered
+  ([#2082](https://github.com/lawkitt/mdoc/issues/2082)).
+- An ordinary word at a sentence start ("Grant of a room") and a known number
+  that stands as an amount are asked about, but Replace all leaves them.
+- Copy text, Export and a copy by hand are the user's own: never refused, but
+  recorded. Replace Known Names in Clipboard replaces all that is known.
+
+## Answers
+
+- An answer is matched when it arrives, by number: with the copies of the
+  document it answers, then with its Project's. What a connected app delivers
+  reads only what that app got of the documents it names.
+- It shows the words of the document it answers, the person's first
+  place with the most words; only without any, the Project's.
+- An alias that stood for two people who are apart now reads nobody, and mdoc
+  asks who is meant. The user's answer counts for that reply.
+- `Person 1` and `person-1` are read as `PERSON_1`. A digit
+  after the number, or a letter before the label, makes it another word. What
+  the document itself said that way reads as its own words.
+- An edit reads only the aliases it touches again.
+
+## The commit
+
+- One action is one commit of every record it changes. They are staged in
+  `commit/`, then published by the rename of `commit.enc`. Whoever takes
+  `.lock` next finishes one that a crash left; without `commit.enc`, what is
+  staged never happened.
+- An action on an outdated version writes nothing.
+
+## Damaged files
+
+- A damaged document stops only itself. Its names stay known from its last
+  summary in the manifest; without one, only the user's own copies leave a
+  Project.
+- A damaged or missing file of names is never read as empty
+  ([#2064](https://github.com/lawkitt/mdoc/issues/2064) rebuilds it). One of
+  copies is set aside at the next copy, and mdoc says so: answers to the lost
+  copies read nobody until the user says who is meant.
+- A place whose number has no name is refused; its words never go out
+  instead.
+
+## Known limits
+
+- A full name that comes after its short form was replaced gets its own
+  alias. Two windows that decide the same words at once can give two aliases.
+  One Combine fixes each.
+- Two people taken for one name in two documents share an alias until they
+  are separated.
+- An answer to an older copy can repeat or miss a word after a correction.

@@ -7,10 +7,10 @@
 use super::mapping::PanelFilter;
 use super::refusal::Step;
 use crate::i18n::{localized, phrase, t};
-use crate::shelf::Readiness;
-use mdoc_pii::Category;
-use mdoc_session::leaving::InTextCause;
+use mdoc_pii::{Category, wordings::InTextCause};
+use mdoc_session::open::NotReady;
 use mdoc_store::settings;
+use mdoc_vault::{ObjectKind, VaultError};
 use std::fmt::Display;
 
 // ---- The toolbar's scan -------------------------------------------------------
@@ -61,7 +61,6 @@ pub(super) fn source_all(count: usize) -> String {
     })
 }
 pub(super) const SOURCE_TEXT_CHANGED: &str = "The text changed. Select it again.";
-pub(super) const SOURCE_ONLY_REFUSED: &str = "This place can't be marked alone without changing another. Choose All, or mark it in the text.";
 
 // ---- The crash report's description of the tab ----------------------------------
 
@@ -187,18 +186,15 @@ pub(super) const UNDO: &str = "Undo";
 pub(super) const DROP_FOR_A_NEW_ALIAS: &str = "Drop to give it a new alias";
 pub(super) const NO_MATCHING_REPLACEMENTS: &str = "No matching replacements.";
 pub(super) const NOTHING_FOUND: &str = "Nothing found. Select text to add it by hand.";
-pub(super) const UPDATE_ALIASES: &str = "Update aliases";
 pub(super) const RESCAN: &str = "↻ Find names again";
 pub(super) const REVIEW_FOR_MISSED_IDENTIFIERS: &str = "Check for anything missed before sharing.";
 
-/// Each status counts just its own items and places. Possible matches
-/// have their own decision and never enter the replacement total.
+/// Each status counts just its own items and places.
 pub(super) fn replacement_summary(
     scanning: bool,
     pending: (usize, usize),
     applied: (Option<usize>, usize),
     kept: usize,
-    doubts: usize,
 ) -> String {
     if scanning {
         return t("Scanning…").into();
@@ -223,16 +219,6 @@ pub(super) fn replacement_summary(
     let mut parts = Vec::new();
     if pending.1 > 0 {
         parts.push(count(pending, false));
-    }
-    if doubts > 0 {
-        parts.push(localized(
-            "{n} possible matches",
-            &[("n", &doubts)],
-            || match doubts {
-                1 => "1 possible match".into(),
-                n => format!("{n} possible matches"),
-            },
-        ));
     }
     if applied.1 > 0 {
         parts.push(match applied {
@@ -313,8 +299,6 @@ pub(super) const MERGE: &str = "Merge";
 pub(super) fn merge_with(wording: impl Display) -> String {
     format!("Merge with {wording}")
 }
-pub(super) const COULD_NOT_PROPOSE_AGAIN: &str =
-    "Couldn't propose it again; select the text to add it.";
 
 // ---- The replacement popup ------------------------------------------------------------------
 
@@ -380,50 +364,6 @@ pub(super) fn all_mentions_of(mentions: usize, alias: impl Display) -> String {
 }
 
 // ---- The popup's and the panel's refusals -----------------------------------------------------
-
-pub(super) const CHOOSE_EXISTING_ENTITY: &str =
-    "Choose the existing entity below to use its alias.";
-pub(super) const REVIEW_THE_REPLACEMENT_AGAIN: &str =
-    "Document changed. Review the replacement again.";
-pub(super) const REVIEW_THE_MAPPING_AGAIN: &str = "Document changed. Review the mapping again.";
-pub(super) const ENTITY_NO_LONGER_AVAILABLE: &str = "Entity is no longer available.";
-pub(super) const CANDIDATE_CHANGED: &str = "Candidate changed. Review it again.";
-pub(super) const IDENTITY_NO_LONGER_AVAILABLE: &str = "Identity is no longer available.";
-pub(super) const REPLACEMENT_NO_LONGER_AVAILABLE: &str = "Replacement is no longer available.";
-pub(super) const REPLACEMENT_CHANGED: &str = "Replacement changed. Review it again.";
-pub(super) const CANDIDATES_OVERLAP: &str = "Candidates overlap. Review them again.";
-/// Decision 27: another name holds the alias, or held it before. No "Use
-/// it anyway": the user chooses another alias.
-pub(super) fn alias_held(alias: impl Display) -> String {
-    phrase(
-        "{alias} is another name's alias, given to it or used before. Choose another alias.",
-        &[("alias", &alias)],
-    )
-}
-/// The core's refusal of an alias another identity has, in Decision 27's
-/// words; any other refusal as it is.
-pub(super) fn held_or(error: String, alias: &str) -> String {
-    match error.starts_with("That alias belongs to another identity") {
-        true => alias_held(alias),
-        false => error,
-    }
-}
-
-/// Why a mapping change was refused.
-pub(super) fn mapping_refused(error: mdoc_session::review::MappingError) -> String {
-    use mdoc_session::review::MappingError as E;
-    match error {
-        E::EntityGone => ENTITY_NO_LONGER_AVAILABLE.into(),
-        E::OnlyAsked => mdoc_session::review::ONLY_ASKED.into(),
-        E::IdentityGone => IDENTITY_NO_LONGER_AVAILABLE.into(),
-        E::CandidateChanged => CANDIDATE_CHANGED.into(),
-        E::ReplacementChanged => REPLACEMENT_CHANGED.into(),
-        E::ReplacementGone => REPLACEMENT_NO_LONGER_AVAILABLE.into(),
-        E::AliasHeld(alias) => alias_held(alias),
-        E::Alias { alias, why } => held_or(why, &alias),
-        E::Refused(why) => why,
-    }
-}
 
 // ---- The Inspector's tabs and Replies ------------------------------------------------------------
 
@@ -497,8 +437,14 @@ pub(super) const NO_REPLY_ALIASES: &str =
     "There are no aliases to restore. Mark any missed names in the document.";
 pub(super) const AI_REPLY_HEADING: &str = "Paste AI reply";
 pub(super) const AI_REPLY: &str = "AI reply";
-pub(super) const NOTHING_CAN_BE_RESTORED: &str =
-    "No aliases are applied, so nothing can be restored.";
+/// Under a reply that restores nothing; `first`: no alias left the document or
+/// its Project yet.
+pub(super) fn nothing_restored(first: bool) -> &'static str {
+    t(match first {
+        true => "No alias from this document was copied for AI yet, so nothing can be restored.",
+        false => "No alias in this reply could be matched to a name, so nothing can be restored.",
+    })
+}
 pub(super) const PASTE_THE_AIS_ANSWER: &str = "Names are restored as you paste.";
 pub(super) const COPY_REPLY: &str = "Copy reply";
 pub(super) const OPEN_REPLY: &str = "Open reply";
@@ -517,12 +463,14 @@ pub(super) fn reply_summary(restored: usize, unresolved: usize) -> String {
 // ---- The Project's names ------------------------------------------------------------------------
 
 pub(super) const DOCUMENT_CHANGED_TRY_AGAIN: &str = "The document changed. Try again.";
-pub(super) fn could_not_follow(error: impl Display) -> String {
-    phrase(
-        "Could not follow a change to the Project: {error}",
-        &[("error", &error)],
-    )
-}
+pub(super) const CHANGED_ELSEWHERE: &str =
+    "The document changed in another window, so nothing was done. Check it and try again.";
+pub(super) const NOT_IN_VAULT: &str =
+    "This document isn't in mdoc yet, so its names can't get aliases.";
+pub(crate) const NO_LABEL: &str = "Write the alias in Latin letters.";
+pub(crate) const KNOWN_WORD: &str = "That is a word of a name mdoc knows. Choose another one.";
+pub(super) const NOT_TWO_ALIKE: &str = "Only names of the same category can be one.";
+pub(super) const NO_NUMBER: &str = "mdoc has no number left for a new alias.";
 /// The names section's toggle when the Project has no name to list.
 pub(super) fn add_a_name_to(chevron: &str, project: impl Display) -> String {
     format!("{} Add a name to “{}”", chevron, project)
@@ -535,7 +483,7 @@ pub(super) fn in_project_not_here(chevron: &str, project: impl Display, absent: 
     )
 }
 pub(super) const ADD_A_NAME_TO_THE_PROJECT: &str = "Add a name to the Project…";
-/// A Project's name no document of it refers to (Decision 34).
+/// A Project's name no document of it refers to.
 pub(super) const UNUSED: &str = "Unused";
 
 // ---- Refusals ---------------------------------------------------------------------------------
@@ -555,68 +503,55 @@ impl Step {
     }
 }
 
-/// `in_project`: the document is in a Project, whose other documents may
-/// have added the names it still writes out.
-pub(crate) fn reason(
-    readiness: Readiness,
-    scanned: bool,
-    failed: bool,
-    in_project: bool,
-) -> String {
+/// Why a document may not leave for an AI. `title`: of the document that doesn't
+/// open.
+pub(crate) fn not_ready(why: &NotReady, title: Option<&str>) -> String {
     // Translated counts use a single label with a number, including for one.
     let english = crate::i18n::Language::active() == Default::default();
-    match readiness {
-        Readiness::LeftToReview(1) if english => "1 proposal is left to review.".into(),
-        Readiness::LeftToReview(n) => phrase("{n} proposals are left to review.", &[("n", &n)]),
-        Readiness::NamesNotReplaced(1) if english && in_project => {
-            "1 known name is still written out in the text. \
-             It may be a name another document added to the Project."
-                .into()
+    match why {
+        NotReady::NotScanned => t("Its names haven't been found yet.").into(),
+        NotReady::Undecided {
+            names: 1,
+            proposals: 0,
+        } if english => "1 name is left to decide.".into(),
+        NotReady::Undecided {
+            names,
+            proposals: 0,
+        } => phrase("{n} names are left to decide.", &[("n", names)]),
+        NotReady::Undecided { proposals: 1, .. } if english => {
+            "1 proposal is left to review.".into()
         }
-        Readiness::NamesNotReplaced(1) if english => {
-            "1 known name is still written out in the text.".into()
+        NotReady::Undecided { proposals, .. } => {
+            phrase("{n} proposals are left to review.", &[("n", proposals)])
         }
-        Readiness::NamesNotReplaced(n) if in_project => phrase(
-            "{n} known names are still written out in the text. They may be names another \
-             document added to the Project.",
-            &[("n", &n)],
+        NotReady::ChangeInText { wording, cause } => change_in_text(wording, *cause),
+        NotReady::Kept { wording } => phrase(
+            "“{wording}” was kept. A document in a Project leaves only with its names replaced.",
+            &[("wording", wording)],
         ),
-        Readiness::NamesNotReplaced(n) => phrase(
-            "{n} known names are still written out in the text.",
-            &[("n", &n)],
-        ),
-        Readiness::ChangedSinceReview => t("The text changed since its review.").into(),
-        Readiness::NotReviewed if scanned => t("It hasn't been reviewed.").into(),
-        Readiness::NotReviewed => t("Its names haven't been found yet.").into(),
-        Readiness::Checking if failed => {
-            t("Its last change could not be saved, so its names can't be checked.").into()
+        NotReady::AliasIsAName { alias } => alias_is_a_name(alias),
+        NotReady::NameLost => {
+            t("One of this document's names can't be read, so its text can't be checked.").into()
         }
-        Readiness::Checking => t("mdoc is still checking its names. Try again in a moment.").into(),
-        Readiness::Ready => t("Try again in a moment.").into(),
+        NotReady::ExcludedFromAi => t(EXCLUDED_FROM_AI).into(),
+        NotReady::Unreadable { .. } => match title {
+            Some(title) => phrase(
+                "mdoc can't open “{title}”, so nobody knows which names are in it. Nothing leaves \
+                 this Project until that document opens again.",
+                &[("title", &title)],
+            ),
+            None => t(
+                "mdoc can't open a document and doesn't know which Project it belongs to, so \
+                 nobody knows which names are in it. Nothing leaves a Project for an AI until that \
+                 document opens again. Your own copies still work.",
+            )
+            .into(),
+        },
     }
 }
+pub(super) const STILL_CHECKING: &str = "mdoc is still checking its names. Try again in a moment.";
 
 pub(super) const EXCLUDED_FROM_AI: &str = "This document is excluded from AI.";
-/// Copy for AI withheld because its exit could not be recorded (#1776).
-pub(super) const HANDOFF_UNRECORDED: &str =
-    "mdoc could not save a record of this copy, so nothing was copied. Try again.";
-pub(super) const NO_NAMES_REPLACED: &str = "No names in this document are replaced.";
-/// Copy for AI refused for a known name written out that the review shows
-/// nothing of: opened again, it proposes the name (#1961).
-pub(super) const REOPEN_TO_REVIEW: &str = "A name its Project knows is still written out. \
-     Close and reopen the document to review it.";
-
-/// Copy for AI refused for `wording`, a known name, left with only `alias`
-/// replaced inside it (#1961): Review again takes the replacement back,
-/// and a mark over the whole wording hides all of it.
-pub(super) fn partly_hidden(wording: &str, alias: &str) -> String {
-    phrase(
-        "“{wording}” is only partly hidden. Choose Review again on {alias}, then select all \
-         of it and replace it.",
-        &[("wording", &wording), ("alias", &alias)],
-    )
-}
-
 /// Copy for AI refused for an alias that spells a known name, which the text
 /// would send written out (#2016).
 pub(super) fn alias_is_a_name(alias: &str) -> String {
@@ -692,25 +627,33 @@ pub(super) fn pseudonymized_clipboard(count: usize, source: &str) -> String {
     }
 }
 
-/// Pseudonymize Clipboard refused (#1955 Q3): `left` names mdoc knows from
+/// Why a clipboard command changed nothing (#1955 Q3): `left` names mdoc knows from
 /// `source` would stay written out where no replacement covers them, as a
 /// lone part of a name.
-pub(super) fn clipboard_left_names(left: usize, source: &str) -> String {
-    localized(
-        "Names from {source} would remain visible in the clipboard as parts of names: {left}. Nothing was replaced.",
-        &[("source", &source), ("left", &left)],
-        || {
-            format!(
-                "{left} {} from {source} would stay written out in the clipboard, as part of a \
-                 name. Nothing was replaced; the clipboard is unchanged.",
-                if left == 1 { "name" } else { "names" }
-            )
-        },
-    )
+pub(super) fn clipboard_refused(
+    error: &VaultError,
+    source: &str,
+    title_of: impl Fn(&str) -> Option<String>,
+) -> String {
+    match error {
+        VaultError::Refused(_) => phrase(
+            "A name from {source} would stay visible in the clipboard. Nothing was replaced; the \
+             clipboard is unchanged.",
+            &[("source", &source)],
+        ),
+        VaultError::Damaged {
+            kind: ObjectKind::Document,
+            id,
+        } => not_ready(
+            &NotReady::Unreadable { id: id.clone() },
+            title_of(id).as_deref(),
+        ),
+        _ => t(CLIPBOARD_NOT_RECORDED).into(),
+    }
 }
-/// Pseudonymize Clipboard could not record what it would send.
-pub(super) const CLIPBOARD_NOT_RECORDED: &str =
-    "mdoc couldn't record the names this would send, so the clipboard is unchanged. Try again.";
+/// Replace Known Names in Clipboard could not record what it would send.
+const CLIPBOARD_NOT_RECORDED: &str =
+    "mdoc couldn't read or record its names, so the clipboard is unchanged. Try again.";
 
 /// Restore Clipboard's notice: names restored and aliases left unrecognized.
 pub(super) fn restored_clipboard(restored: usize, unrecognised: usize, source: &str) -> String {
@@ -757,19 +700,6 @@ pub(super) fn needs_aliases(action: &str) -> String {
         &[("action", &action)],
     )
 }
-
-/// A new document's review whose names couldn't join its table in the
-/// Vault: its review isn't written until they do.
-pub(crate) fn names_not_in_vault(error: impl Display) -> String {
-    crate::i18n::phrase(
-        "Its names could not be saved: {error}",
-        &[("error", &crate::i18n::message(error.to_string()))],
-    )
-}
-pub(crate) const ALIASES_CHANGED: &str = "its aliases changed on joining the Vault";
-pub(crate) const NAMES_IN_MEMORY: &str = "they are not in the Vault yet";
-pub(crate) const REVIEW_DID_NOT_OPEN: &str =
-    "its saved review did not open, and only it records what its aliases stand for";
 
 // ---- The name card ------------------------------------------------------------------------------
 
@@ -837,32 +767,3 @@ pub(super) fn category_group(category: Category) -> &'static str {
 }
 
 // ---- An uncertain mention's card (#1880) ----------------------------------
-
-/// The question an uncertain mention's card asks.
-pub(super) fn same_person_as(name: &str, known: &str) -> String {
-    format!("Is {name} the same person as {known}?")
-}
-pub(super) const SAME_PERSON: &str = "Same person";
-pub(super) const NO_LONGER_IN_DOUBT: &str = "This place changed. Open it again to decide.";
-pub(super) const DIFFERENT_PERSON: &str = "Different person";
-/// What Same person does: the whole name joins the known person.
-pub(super) fn becomes_alias(name: &str, alias: &str) -> String {
-    format!("“{name}” becomes {alias} too")
-}
-/// What Different person does.
-pub(super) fn gets_own_alias(name: &str) -> String {
-    format!("“{name}” gets an alias of its own")
-}
-/// A name's card, when some of its places may be someone else.
-/// A doubt's row in the panel, and what a screen reader says for it.
-pub(super) const POSSIBLE_MATCH_ROW: &str = "Possible match · Review →";
-pub(super) fn possible_match_of(word: &str) -> String {
-    format!("{word}: possible match, review on its card")
-}
-
-pub(super) fn possible_matches(n: usize) -> String {
-    match n {
-        1 => "1 possible match · Review →".into(),
-        n => format!("{n} possible matches · Review →"),
-    }
-}

@@ -8,7 +8,7 @@ mod search;
 mod world;
 
 use mdoc_pii::Category;
-use mdoc_pii::rules::{Document, Find, Names, Numbers, Project, Way};
+use mdoc_pii::rules::{Document, Documents, Find, Names, Numbers, Project, Way};
 use world::World;
 
 const CASES: &str = include_str!("rules/cases.txt");
@@ -40,7 +40,7 @@ fn every_fixed_case_holds() {
             }
         }
     }
-    assert_eq!(cases, 149 + 86);
+    assert_eq!(cases, 149 + 249);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -66,15 +66,12 @@ fn a_text_with_an_old_alias_is_read_as_it_is() {
         names: &mut names,
         numbers: &mut numbers,
         id: Some("1"),
-        documents: &[],
+        documents: Documents::of(&[]),
         copies: &[],
     };
     let chain = ["Ивана"; 40].join("-");
     let mut d = Document::new("a", format!("Ann Lee met Bob. {chain}"));
-    let find = |start: usize, end: usize| Find {
-        range: start.into()..end.into(),
-        category: Category::Person,
-    };
+    let find = |start: usize, end: usize| Find::new(start.into()..end.into(), Category::Person);
     project.scanned(&mut d, &[find(0, 7)]);
     let asked = project.proposals(&d);
     project.accept(&mut d, &asked).expect("Ann Lee");
@@ -86,4 +83,34 @@ fn a_text_with_an_old_alias_is_read_as_it_is() {
         .let_out(&mut d, Way::CopyForAi, None)
         .expect("all decided");
     assert_eq!(text, format!("MANAGING_DIRECTOR_1 met PERSON_2. {chain}"));
+}
+
+/// A paragraph moved, and one duplicated: whoever stood there stands there.
+#[test]
+fn a_moved_paragraph_keeps_its_names() {
+    let (mut names, mut numbers) = (Names::default(), Numbers::default());
+    let mut project = Project {
+        names: &mut names,
+        numbers: &mut numbers,
+        id: Some("1"),
+        documents: Documents::of(&[]),
+        copies: &[],
+    };
+    let mut d = Document::new("a", "Ann Lee paid.\n\nThe end.");
+    project.scanned(&mut d, &[Find::new(0.into()..7.into(), Category::Person)]);
+    let asked = project.proposals(&d);
+    project.accept(&mut d, &asked).expect("Ann Lee");
+    // Down past "The end.", then a second time below itself.
+    let down = [(0..16, ""), (24..24, "\n\nPERSON_1 paid.")];
+    project
+        .edit_all(&mut d, &down, &[(0..14, 10)])
+        .expect("moved");
+    let again = [(24..24, "\n\nPERSON_1 paid.")];
+    project
+        .edit_all(&mut d, &again, &[(10..24, 26)])
+        .expect("again");
+    assert_eq!(d.state.text, "The end.\n\nPERSON_1 paid.\n\nPERSON_1 paid.");
+    assert_eq!(d.real_text(), "The end.\n\nAnn Lee paid.\n\nAnn Lee paid.");
+    let ids: Vec<_> = d.state.places.iter().map(|place| place.id).collect();
+    assert!(ids[0] != ids[1] && d.state.once.is_empty(), "{:?}", d.state);
 }

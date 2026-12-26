@@ -1,5 +1,4 @@
-//! Forget from the Project page: a forgotten name and its alias never come
-//! back to a member, open or opened later.
+//! What the Project page changes is stored, and leaves its documents' text.
 use crate::workspace::tests::*;
 use mdoc_vault::Colour;
 
@@ -14,100 +13,6 @@ fn in_project<'a>(
     let id = new_project(&tabs, cx, tab);
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
     (tabs, cx, tab, id)
-}
-
-#[gpui::test]
-fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _, id) = in_project(cx, dir.path());
-    tabs.update(cx, |tabs, cx| {
-        tabs.add_project_name(&id, "Forgotten Bluebird", cx)
-    });
-    let (key, alias) = (project_rows(&tabs, cx, &id).last())
-        .map(|i| (i.id.clone(), i.alias.clone()))
-        .unwrap();
-    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&id, &key, cx));
-    let view = active(&tabs, cx);
-    view.update(cx, |view, cx| {
-        let source = format!("{} Forgotten Bluebird", view.editor.read(cx).text());
-        view.editor
-            .update(cx, |editor, cx| editor.set_text(source.clone(), cx));
-        view.pii.review_mut().refresh(&source);
-        assert!(
-            !(crate::names::held(view.pii.review()).iter()).any(|identity| identity.alias == alias)
-        );
-    });
-}
-
-/// Rollup #1630, finding 2 (#1633): Forget on the Project page reaches
-/// the Project's names with no member open: no member opened later is
-/// handed the wording under the forgotten name.
-#[gpui::test]
-fn forget_with_no_member_open_reaches_the_projects_names(cx: &mut TestAppContext) {
-    use mdoc_pii::names::{Named, Names};
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, tab, id) = in_project(cx, dir.path());
-    tabs.update(cx, |tabs, cx| tabs.add_project_name(&id, "Bluebird", cx));
-    let key = (project_rows(&tabs, cx, &id).last())
-        .map(|i| i.id.clone())
-        .unwrap();
-    let door = tabs.update(cx, |tabs, _| {
-        let vault = tabs.opened_vault().unwrap();
-        vault
-            .names(&mdoc_vault::Owner::Project(id.clone()))
-            .unwrap()
-    });
-    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
-    cx.run_until_parked();
-    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&id, &key, cx));
-    assert!(door.name(&key).unwrap().forgotten);
-    let named = door
-        .name_wordings(&[(mdoc_pii::Category::Person, "Bluebird")])
-        .unwrap();
-    assert!(
-        matches!(&named[0], Named::One(n) if n.name != key),
-        "{named:?}"
-    );
-}
-
-#[gpui::test]
-fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _, id) = in_project(cx, dir.path());
-    tabs.update(cx, |tabs, cx| {
-        tabs.add_project_name(&id, "Bob", cx);
-        let bob = table_identities(
-            &tabs.opened_vault().unwrap(),
-            mdoc_vault::Owner::Project(id.clone()),
-        )
-        .pop()
-        .unwrap();
-        assert_eq!(bob.alias, "PERSON_2");
-        tabs.forget_project_group(&id, &bob.id, cx);
-    });
-    cx.run_until_parked();
-    let member = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "second.md",
-        "Carol",
-        &[("Carol", mdoc_pii::Category::Person)],
-    );
-    move_tab(&tabs, cx, member, Some(&id));
-    let view = active(&tabs, cx);
-    cx.update(|_, cx| {
-        assert_eq!(view.read(cx).editor.read(cx).text(), "PERSON_3");
-        let identities = crate::names::held(view.read(cx).pii.review());
-        assert!(
-            (identities.iter())
-                .any(|identity| identity.alias == "PERSON_3" && &*identity.originals[0] == "Carol")
-        );
-    });
-    assert!(
-        (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
-            .any(|identity| identity.alias == "PERSON_3" && &*identity.originals[0] == "Carol")
-    );
 }
 
 #[gpui::test]
@@ -130,37 +35,28 @@ fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppCo
         tabs.add_project_name(&id, "Project Bluebird", cx)
     });
     cx.run_until_parked();
-    let (key, alias) = (project_rows(&tabs, cx, &id).into_iter())
-        .find(|i| i.originals == ["Project Bluebird"])
-        .map(|i| (i.id.clone(), i.alias.clone()))
-        .unwrap();
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.confirm_forget_project_name(&id, &key, &alias, window, cx)
-    });
-    cx.simulate_prompt_answer("Cancel");
-    cx.run_until_parked();
-    assert!(
-        (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
-            .any(|i| i.alias == alias)
-    );
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.confirm_forget_project_name(&id, &key, &alias, window, cx)
-    });
-    cx.simulate_prompt_answer("Forget Identity");
-    cx.run_until_parked();
+    let words = |cx: &mut VisualTestContext| {
+        let names = project_names(&tabs, cx, &id).into_iter();
+        names.flat_map(|name| name.words).collect::<Vec<_>>()
+    };
+    let bluebird = project_names(&tabs, cx, &id).last().unwrap().number;
+    for (answer, known) in [("Cancel", true), ("Forget Identity", false)] {
+        tabs.update_in(cx, |tabs, window, cx| {
+            tabs.ask_forget_project_name(&id, bluebird, false, window, cx)
+        });
+        cx.simulate_prompt_answer(answer);
+        cx.run_until_parked();
+        assert_eq!(words(cx).contains(&"Project Bluebird".into()), known);
+    }
     let saved = vault(&tabs, cx).project(&id).unwrap();
     assert_eq!(saved.name, "Petrova v Northwind");
-    assert!(
-        !(table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
-            .any(|i| i.alias == alias)
-    );
     // The member's text never changes for any of it.
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
     let text = vault(&tabs, cx)
         .document(document.as_str())
         .unwrap()
         .markdown;
-    assert_eq!(text, "PERSON_1 met ORG_1.");
+    assert_eq!(text, "PERSON_1 met ORG_2.");
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.delete_project(id.clone(), window, cx)
     });
@@ -177,17 +73,17 @@ fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppCo
         assert!(w.tabs.contains(tab));
         let view = w.tabs.get(tab).unwrap().view().unwrap().read(cx);
         assert!(view.project.link().is_none());
-        assert!(!crate::names::held(view.pii.review()).is_empty());
+        assert_eq!(view.pii.shown().names.len(), 2);
     });
     assert!(vault(&tabs, cx).project(&id).is_err());
     let text = vault(&tabs, cx)
         .document(document.as_str())
         .unwrap()
         .markdown;
-    assert_eq!(text, "PERSON_1 met ORG_1.");
+    assert_eq!(text, "PERSON_1 met ORG_2.");
 }
 
-/// names-actions.md, Ordering: each change to a Project is its own write,
+/// Each change to a Project is its own write,
 /// made to the record the Vault holds when it runs. A rename here keeps a
 /// change another handle made meanwhile.
 #[gpui::test]
@@ -320,19 +216,19 @@ fn a_member_opens_and_leaves_from_its_row(cx: &mut TestAppContext) {
 /// was given elsewhere since the field opened.
 #[gpui::test]
 fn a_rename_left_as_it_was_renames_nothing(cx: &mut TestAppContext) {
-    use mdoc_pii::names::Names;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = in_project(cx, dir.path());
-    let (key, alias) = (project_rows(&tabs, cx, &id).first())
-        .map(|row| (row.id.clone(), row.alias.clone()))
-        .unwrap();
+    let name = project_names(&tabs, cx, &id).swap_remove(0);
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_project(&id, window, cx);
-        tabs.start_name_rename(&id, &key, &alias, window, cx);
-        let names = tabs.project_names(&id).unwrap();
-        names.rename(&key, "BUYER").unwrap();
+        tabs.start_name_rename(&id, name.number, &name.alias, window, cx);
+    });
+    let owner = mdoc_vault::Owner::Project(id.clone());
+    let rename = |names: &mut mdoc_pii::rules::Project<'_>| names.rename(name.number, "BUYER");
+    (vault(&tabs, cx).act_on_names(&owner, None, rename)).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
         tabs.project_names_changed(&id, cx);
         tabs.commit_name_rename(&id, window, cx);
-        assert_eq!(names.name(&key).unwrap().alias, "BUYER");
     });
+    assert_eq!(project_names(&tabs, cx, &id)[0].alias, "BUYER_1");
 }

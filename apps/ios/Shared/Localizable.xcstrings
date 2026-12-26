@@ -1,13 +1,46 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A document can't be read" : {
+
+    },
+    "A kept name is written out" : {
+
+    },
+    "A name can't be read" : {
+
+    },
+    "Adjust Words" : {
+
+    },
     "Choose another place" : {
 
     },
     "Leave empty to confirm the Project the text seems to come from." : {
 
     },
+    "mdoc can't open %@. While that is so, the Project's documents can't move to Unfiled, only be deleted with it." : {
+
+    },
+    "mdoc can't open a document and doesn't know which Project it belongs to, so nobody knows which names are in it. Nothing leaves a Project for an AI until that document opens again. Your own copies still work." : {
+
+    },
+    "mdoc can't open “%@”, so nobody knows which names are in it. Nothing leaves this Project until that document opens again." : {
+
+    },
+    "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document outside this Project keeps them and brings them back when you move it here." : {
+
+    },
+    "mdoc permanently forgets this identity's originals in this Project. In document text, its alias stays. A document outside this Project keeps them and brings them back when you move it here." : {
+
+    },
     "Nothing was restored: mdoc needs you to confirm the Project this text seems to come from." : {
+
+    },
+    "One of this document's names can't be read, so its text can't be checked." : {
+
+    },
+    "Puts handles on the name's words in the text." : {
 
     },
     "Restore with the names of the Project “%@”? It has %lld documents and was created %@." : {
@@ -41,7 +74,25 @@
     "Restores an AI reply with the real names, using a Project's names. With no Project chosen, mdoc asks you to confirm the one the text seems to come from. Nothing is saved; the restored text goes wherever the shortcut sends it next." : {
 
     },
+    "Separate" : {
+
+    },
+    "Separated: %@" : {
+
+    },
     "That document is no longer in Unfiled." : {
+
+    },
+    "That is a word of a name mdoc knows. Choose another one." : {
+
+    },
+    "The document changed in another window, so nothing was done. Check it and try again." : {
+
+    },
+    "The record of texts shared from %@ was lost. In an answer to them, choose yourself who an alias means." : {
+
+    },
+    "The text leaves once every name is decided." : {
 
     },
     "This text seems to come from" : {
@@ -63,15 +114,6 @@
 
     },
     "Unfiled · changed %@ · Word" : {
-
-    },
-    "You forgot %@ in “%@”." : {
-
-    },
-    "If you move this document there, mdoc can't restore the name in it or in its replies. You can move the document back to restore it." : {
-
-    },
-    "If you move this document there, mdoc can't restore these names in it or in its replies. You can move the document back to restore them." : {
 
     },
     "Only this reply changes. The names stay as they are." : {
@@ -121,16 +163,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ %2$lld"
-          }
-        }
-      }
-    },
-    "%@ is %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ is %2$@"
           }
         }
       }
@@ -496,9 +528,6 @@
 
     },
     "There is no text to pseudonymize." : {
-
-    },
-    "Names merged where “%@” came from are apart here. You can merge them again." : {
 
     },
     "Turn on AI connector (preview) in Settings" : {
@@ -1591,28 +1620,6 @@
     "Review" : {
 
     },
-    "Review %lld proposals before sharing." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Review %lld proposal before sharing."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Review %lld proposals before sharing."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Review next proposal" : {
 
     },
@@ -1737,9 +1744,6 @@
 
     },
     "Speed" : {
-
-    },
-    "Split off as %@" : {
 
     },
     "Start again" : {
@@ -1934,7 +1938,10 @@
     "working" : {
 
     },
-    "You edited an alias: that mention no longer restores." : {
+    "Write the alias in Latin letters." : {
+
+    },
+    "You edited an alias, so all of it was removed." : {
 
     },
     "Your carrier may charge for the data." : {
@@ -1946,34 +1953,13 @@
     "“%@” is already in mdoc" : {
 
     },
-    "1 possible match" : {
-
-    },
-    "Different person" : {
-
-    },
-    "Opens its question." : {
-
-    },
     "Review 1 name" : {
 
     },
     "Review %lld names" : {
 
     },
-    "Review possible match" : {
-
-    },
-    "Same person" : {
-
-    },
-    "%lld possible matches" : {
-
-    },
     "The Project's documents or AI replies changed before it was deleted, so nothing was deleted. Choose again for them as they are now." : {
-
-    },
-    "“%@” gets an alias of its own." : {
 
     },
     "1 saved AI reply will be permanently deleted." : {
@@ -1997,27 +1983,10 @@
     "“%@” has no documents. Its names are deleted with it." : {
 
     },
-    "Is %@ the same person as %@?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Is %1$@ the same person as %2$@?"
-          }
-        }
-      }
-    },
-    "“%@” becomes %@ too." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” becomes %2$@ too."
-          }
-        }
-      }
-    },
     "1 saved AI reply will be permanently deleted, even if you move the document to Unfiled." : {
+
+    },
+    "“%@” was kept. A document in a Project leaves only with its names replaced." : {
 
     },
     "%lld saved AI replies will be permanently deleted, even if you move the document to Unfiled." : {

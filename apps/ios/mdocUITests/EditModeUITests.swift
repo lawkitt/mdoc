@@ -64,12 +64,18 @@ final class EditModeUITests: XCTestCase {
             }, "mdoc is in the background")
         app.terminate()
 
-        // The same library, as the last launch left it.
+        // The same library, as the last launch left it. Below the detector's
+        // floor what was typed waits to be read again, so the document isn't
+        // among those to review.
         let again = XCUIApplication()
         again.launchArguments = ["-mdoc-ui-testing"]
         again.launchEnvironment["MDOC_KEEP_LIBRARY"] = "1"
         again.launch()
-        let row = MdocUITest.documentRow(again)
+        MdocUITest.revealSidebar(again)
+        again.buttons["sidebar-documents"].firstMatch.tap()
+        let row = again.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'document-row' AND label BEGINSWITH %@", MdocUITest.title))
+            .firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         row.tap()
         let reopened = again.textViews["document-text"]

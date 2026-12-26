@@ -42,8 +42,9 @@ fn proposed(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> Vec<(Str
     cx.update(|_, cx| {
         let view = view.read(cx);
         let text = view.editor.read(cx).text();
-        let mut found: Vec<_> = (view.pii.review().candidates().iter())
-            .map(|c| (text[c.range.clone()].to_owned(), c.range.start))
+        let shown = view.pii.shown();
+        let mut found: Vec<_> = (shown.all(crate::review::shown::Kind::Asked))
+            .map(|place| (text[place.range.clone()].to_owned(), place.range.start))
             .collect();
         found.sort_by_key(|(_, at)| *at);
         found
@@ -162,9 +163,7 @@ fn repeats_are_marked_once_or_all_only_by_choice(cx: &mut TestAppContext) {
     // through the popup's assignment to a new identity.
     replace(&view, cx);
     assert_eq!(proposed(&view, cx), [("Ann Lee".into(), first)]);
-    view.update(cx, |view, cx| {
-        view.split_mention(first..first + "Ann Lee".len(), cx)
-    });
+    view.update(cx, |view, cx| view.new_alias_shown("Ann Lee", cx));
     apply(&view, cx);
     let after = markdown(&view, cx);
     assert!(
@@ -189,9 +188,8 @@ fn repeats_are_marked_once_or_all_only_by_choice(cx: &mut TestAppContext) {
     assert_eq!(found, ["Bo Park", "Bo  Park"]);
 }
 
-/// Done when: picking one place never changes another, so where marking
-/// it alone would supersede a proposal made elsewhere before, nothing is
-/// marked; and the wording a mark takes is what the places are counted by.
+/// Done when: picking one place leaves the other to be asked about where it
+/// already was; and the wording a mark takes is what the places are counted by.
 #[gpui::test]
 fn one_place_keeps_earlier_proposals_and_counts_what_is_marked(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -210,13 +208,8 @@ fn one_place_keeps_earlier_proposals_and_counts_what_is_marked(cx: &mut TestAppC
     assert_eq!(before.len(), 2, "{before:?}");
     replace(&view, cx);
     choose(cx, Some(1));
-    assert_eq!(proposed(&view, cx), before, "the review is as it was");
-    apply(&view, cx);
-    let after = markdown(&view, cx);
-    assert!(
-        after.trim_end().ends_with("Ann PERSON_1 met Ann PERSON_1."),
-        "{after:?}"
-    );
+    let after: Vec<_> = proposed(&view, cx).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(after, ["Ann Lee", "Ann Lee"], "none is kept unasked");
 
     // "Ann." marks "Ann", which stands twice: the user picks.
     let view = document(&tabs, cx, dir.path(), "ann.pdf", "Ann.", " Ann arrived.");
@@ -321,9 +314,7 @@ fn text_inside_a_kept_mention_offers_nothing(cx: &mut TestAppContext) {
     cx.run_until_parked();
     find_names(&view, cx, &[(Person, "Ann Lee")]);
     view.update(cx, |view, cx| {
-        let candidate = view.pii.review().candidates()[0].clone();
-        (view.pii.review_mut()).keep_mentions([(candidate.variant, candidate.range)]);
-        view.review_changed(cx);
+        view.keep_shown("Ann Lee", cx);
     });
     cx.run_until_parked();
     assert!(proposed(&view, cx).is_empty(), "kept as written");

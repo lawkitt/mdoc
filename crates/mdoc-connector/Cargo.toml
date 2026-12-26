@@ -7,12 +7,6 @@ license = "GPL-3.0-or-later"
 publish = false
 repository = "https://github.com/lawkitt/mdoc"
 
-[features]
-# The exits suite's switch that takes the connector's check out
-# (`mdoc_connector::exits`); the app's dev-dependencies turn it on, as they
-# do mdoc-store's deny-os-services.
-exits-suite = []
-
 [dependencies]
 thiserror = "2"
 serde_json = "1"
@@ -20,11 +14,11 @@ serde_json = "1"
 mdoc-mcp = { path = "../mdoc-mcp" }
 # Headings for labels and parts (`lines::heading_level`).
 mdoc-markdown = { path = "../mdoc-markdown" }
-# The note before a text for AI (`handoff`).
+# The note before a text for AI (`handoff`), and why one may not leave.
 mdoc-pii = { path = "../mdoc-pii" }
 # The "AI connector (preview)" setting.
 mdoc-store = { path = "../mdoc-store" }
-# Every read is the Vault's checked text (`Vault::text_for_ai_in`).
+# Every text leaves by the Vault.
 mdoc-vault = { path = "../mdoc-vault" }
 
 [dev-dependencies]

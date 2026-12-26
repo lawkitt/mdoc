@@ -1,11 +1,12 @@
 //! Reviewing a document's identities and correcting them by hand. All
 //! mutation uses editor history.
 use super::Popup;
-use crate::review::text;
+use crate::review::{shown::Kind, text};
 use crate::{document::DocumentView, ui::text_field};
 use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, px};
-use mdoc_pii::{Category, names::NameId};
-use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
+use mdoc_pii::rules::Number;
+use mdoc_session::open::Spot;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 mod actions;
 mod checklist;
@@ -17,26 +18,8 @@ mod panel_rows;
 mod popup;
 mod selection_menu;
 mod share;
-pub(super) use mdoc_session::review::{Applying, MappingAction, Reach as Scope};
+pub(super) use mdoc_session::open::Reach as Scope;
 mod popup_render;
-
-/// What the workspace popup edits: a whole entity after a mapping change, or
-/// one exact pending or applied occurrence.
-#[derive(Clone)]
-pub(super) enum Selection {
-    Entity(u64),
-    Candidate {
-        variant: u64,
-        range: Range<usize>,
-    },
-    Applied(u64),
-    /// A kept mention: its entity, range and wording.
-    Kept {
-        identity: u64,
-        range: Range<usize>,
-        original: Arc<str>,
-    },
-}
 
 /// Inline popup pickers. Several may be open at once.
 /// A Keep waiting for its confirmation: the card's mention, the scope the
@@ -74,7 +57,7 @@ pub(super) struct Added {
 pub(super) enum PanelDrag {
     Mention {
         identity: u64,
-        range: Range<usize>,
+        at: Spot,
         original: Arc<str>,
     },
     Entity {
@@ -102,24 +85,16 @@ pub(super) enum PanelFilter {
 }
 impl PanelFilter {
     pub(super) const ALL: [Self; 4] = [Self::All, Self::Proposed, Self::Applied, Self::Kept];
-    pub(super) fn shows(self, applied: bool) -> bool {
+    pub(super) fn shows(self, kind: Kind) -> bool {
         match self {
             Self::All => true,
-            Self::Proposed => !applied,
-            Self::Applied => applied,
-            Self::Kept => false,
+            Self::Proposed => kind == Kind::Asked,
+            Self::Applied => kind == Kind::Replaced,
+            Self::Kept => kind == Kind::Kept,
         }
     }
 }
 
-/// The entity a kept wording belonged to, recorded when it was unticked,
-/// for when the review no longer links the two.
-#[derive(Clone, Debug)]
-pub(super) struct KeptName {
-    pub identity: u64,
-    pub alias: String,
-    pub category: Category,
-}
 /// The keyboard row in the panel list: a group header or a mention.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum PanelCursor {
@@ -138,8 +113,6 @@ pub(super) enum DropTarget {
     NewEntity,
 }
 
-#[cfg(test)]
-mod decision_tests;
 #[cfg(test)]
 mod tests;
 /// Replacements panel and word-popup state. Every transition is a method here.
@@ -165,9 +138,6 @@ pub(super) struct MappingUi {
     /// reaches its rows from the field.
     pub(super) alias_menu_focus: FocusHandle,
     remembered: std::collections::HashMap<u64, usize>,
-    /// The popup's mention as (entity, index among its live and kept
-    /// mentions): undo and redo flip kept and live without reordering them.
-    active_place: Option<(u64, usize)>,
     bounds: Rc<Cell<Option<gpui::Bounds<Pixels>>>>,
     /// The open floating menu, which may hang below the popup card.
     menu_bounds: Rc<Cell<Option<gpui::Bounds<Pixels>>>>,
@@ -190,7 +160,8 @@ pub(super) struct MappingUi {
     cue_generation: u64,
     /// The first detected-mention popup in this tab already played the cue.
     cued_detected: bool,
-    selected: Option<Selection>,
+    /// The place the card is on, whatever is decided there.
+    selected: Option<Spot>,
     search: Entity<text_field::SearchInput>,
     pub(super) alias: Entity<text_field::SearchInput>,
     /// What [`Self::give_alias`] last put there: any other text is typed.
@@ -200,8 +171,6 @@ pub(super) struct MappingUi {
     applied: Option<(usize, u64)>,
     /// Groups expanded in the panel, independent of selection.
     pub(super) expanded: std::collections::HashSet<u64>,
-    /// Kept wordings and their entity, recorded at untick.
-    pub(super) kept_names: std::collections::HashMap<Arc<str>, KeptName>,
     pub(super) filter: PanelFilter,
     pub(super) cursor: Option<PanelCursor>,
     /// The list has the keys and wants a row: the one at the cursor, else
@@ -235,9 +204,9 @@ pub(super) struct MappingUi {
     /// A name's category menu can open over the mention popup.
     category_menu: crate::ui::MenuFocus,
     category_scroll: gpui::ScrollHandle,
-    /// Merge hints dismissed in this tab or its Project, by their names'
-    /// ids, the lesser first (names-actions.md).
-    dismissed_hints: std::collections::HashSet<(NameId, NameId)>,
+    /// Merge hints dismissed in this tab or its Project, the lesser number
+    /// first.
+    dismissed_hints: std::collections::HashSet<(Number, Number)>,
     /// The fuller wording of the last hint Merge and the state it created.
     merged: Option<(Arc<str>, u64)>,
     /// Each shown hint's Merge and × Tab stops, by (from, into) identity.
@@ -287,11 +256,27 @@ impl MappingUi {
         self.pickers.owner = false;
         self.pickers.category = None;
     }
+    pub(super) fn selected(&self) -> Option<Spot> {
+        self.selected
+    }
+    /// Names have other ids now, which `now` gives.
+    pub(super) fn follow(&mut self, now: impl Fn(u64) -> u64) {
+        self.expanded = self.expanded.iter().map(|id| now(*id)).collect();
+        self.remembered = (self.remembered.iter())
+            .map(|(id, start)| (now(*id), *start))
+            .collect();
+        if let Some(PanelCursor::Header(id)) = &mut self.cursor {
+            *id = now(*id);
+        }
+        if let Some((id, _)) = &mut self.header_edit {
+            *id = now(*id);
+        }
+    }
     /// Forget a selection whose occurrence no longer exists.
     pub(super) fn deselect(&mut self) {
         self.selected = None;
     }
-    pub(super) fn select(&mut self, selected: Selection) {
+    pub(super) fn select(&mut self, selected: Spot) {
         self.selected = Some(selected);
         self.pickers = Pickers::default();
         self.target_index = None;
@@ -351,6 +336,8 @@ impl MappingUi {
         self.kept = Some((count, history));
     }
     pub(super) fn record_merged(&mut self, wording: Arc<str>, history: u64) {
+        // No step of the editor: the one before is still the latest.
+        (self.added, self.kept, self.applied) = (None, None, None);
         self.merged = Some((wording, history));
     }
     /// The wording the most recent history step merged into, while current.
@@ -362,28 +349,14 @@ impl MappingUi {
     }
     /// Hide the hint between the names `a` and `b`; false when it was
     /// hidden already.
-    pub(super) fn dismiss_hint(&mut self, a: &str, b: &str) -> bool {
-        self.dismissed_hints.insert(ordered(a, b))
+    pub(super) fn dismiss_hint(&mut self, a: Number, b: Number) -> bool {
+        self.dismissed_hints.insert((a.min(b), a.max(b)))
     }
-    pub(super) fn hint_dismissed(&self, a: &str, b: &str) -> bool {
-        self.dismissed_hints.contains(&ordered(a, b))
+    pub(super) fn hint_dismissed(&self, a: Number, b: Number) -> bool {
+        self.dismissed_hints.contains(&(a.min(b), a.max(b)))
     }
     pub(super) fn dismissed_hint_count(&self) -> usize {
         self.dismissed_hints.len()
-    }
-    /// Irreversible forgetting clears the merge flash and cached rows. A
-    /// dismissed hint names ids, so the Forget leaves no wording in it.
-    pub(super) fn forget_project_originals(&mut self, originals: &[String]) {
-        let forgotten = |wording: &Arc<str>| originals.iter().any(|o| o == wording.as_ref());
-        if self
-            .merged
-            .as_ref()
-            .is_some_and(|(wording, _)| forgotten(wording))
-        {
-            self.merged = None;
-        }
-        self.projection.get_mut().take();
-        self.entries_cache.get_mut().take();
     }
     pub(super) fn record_applied(&mut self, count: usize, history: u64) {
         self.applied = Some((count, history));
@@ -488,7 +461,7 @@ impl MappingUi {
             width: Default::default(),
             projection: Default::default(),
             entries_cache: Default::default(),
-            scope: Scope::Entity,
+            scope: Scope::All,
             pickers: Pickers::default(),
             confirm_keep: None,
             list_keep: None,
@@ -496,7 +469,6 @@ impl MappingUi {
             target_scroll: gpui::UniformListScrollHandle::new(),
             field_error: None,
             remembered: Default::default(),
-            active_place: None,
             bounds: Rc::new(Cell::new(None)),
             menu_bounds: Rc::new(Cell::new(None)),
             popup_revision: None,
@@ -517,7 +489,6 @@ impl MappingUi {
             target: input(text::FIND_AN_IDENTITY),
             applied: None,
             expanded: Default::default(),
-            kept_names: Default::default(),
             filter: PanelFilter::All,
             cursor: None,
             landing: None,
@@ -544,13 +515,5 @@ impl MappingUi {
             merged: None,
             hint_focus: Default::default(),
         }
-    }
-}
-/// The pair of ids `a` and `b`, the lesser first.
-fn ordered(a: &str, b: &str) -> (NameId, NameId) {
-    if a <= b {
-        (a.to_string(), b.to_string())
-    } else {
-        (b.to_string(), a.to_string())
     }
 }

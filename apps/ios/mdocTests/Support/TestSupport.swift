@@ -119,7 +119,16 @@ enum Fixture {
     /// The text a document has saved in the Vault, read through a session
     /// of its own.
     static func savedText(_ vaultID: String, in library: RealLibrary) throws -> String {
-        try MdocFFI.DocumentSession().openFromVault(vault: library.vault, id: vaultID).text
+        try MdocFFI.DocumentSession(vault: library.vault).openFromVault(id: vaultID).text
+    }
+
+    /// Why document `session` would not leave as it is saved, read through a
+    /// session of its own; nil when it would.
+    static func savedRefusal(_ session: any mdoc.DocumentSession, in library: any mdoc.Library) throws -> NotReady? {
+        let id = try XCTUnwrap((session as? RealSession)?.vaultID)
+        let saved = MdocFFI.DocumentSession(vault: try XCTUnwrap(library as? RealLibrary).vault)
+        _ = try saved.openFromVault(id: id)
+        return saved.notReady()
     }
 
     /// A Project made in the Vault, as the Project page will make one:

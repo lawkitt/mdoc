@@ -61,7 +61,6 @@ fn notes_save_reload_and_never_leave_for_an_ai(cx: &mut TestAppContext) {
     let document = active_document(&tabs, cx);
     // More › Notes opens the tab and puts the caret in it.
     more(cx, "more-notes");
-    let view = active(&tabs, cx);
     cx.simulate_input(NOTES);
     wait(cx, 800);
     assert_eq!(
@@ -78,20 +77,11 @@ fn notes_save_reload_and_never_leave_for_an_ai(cx: &mut TestAppContext) {
         .unwrap_or_default();
     assert!(clipboard.contains("PERSON_1"), "{clipboard}");
     assert!(!clipboard.contains("deposit"), "{clipboard}");
-    let copy = cx.update(|_, cx| view.read(cx).text_for_ai(cx));
-    assert!(copy.contains("PERSON_1"), "{copy}");
-    assert!(!copy.contains("deposit"), "{copy}");
-    let outbound = vault(&tabs, cx).text_for_ai(document.as_str()).unwrap();
-    assert!(!outbound.contains("deposit"));
     let rows = cx.update(|_, cx| tabs.read(cx).shelf_documents(cx));
     assert!(!rows.is_empty());
     for row in &rows {
-        let shown = [
-            row.title.clone(),
-            row.text_for_ai().unwrap_or("").to_string(),
-        ]
-        .into_iter()
-        .chain(row.preview.iter().map(|line| line.text.clone()));
+        let lines = row.preview.iter().map(|line| line.text.clone());
+        let shown = [row.title.clone()].into_iter().chain(lines);
         for text in shown {
             assert!(!text.contains("deposit"), "the shelf shows {text:?}");
         }
@@ -153,7 +143,7 @@ fn promote_creates_opens_and_keeps_the_reply(cx: &mut TestAppContext) {
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     let project = new_project(&tabs, cx, tab);
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-    let reply = paste_reply(&tabs, cx, "PERSON_1 thanks ORG_1.");
+    let reply = paste_reply(&tabs, cx, "PERSON_1 thanks ORG_2.");
     let tabs_before = cx.update(|_, cx| tabs.read(cx).tabs.iter().count());
     let document = promote(&tabs, cx);
     assert_eq!(
@@ -170,10 +160,6 @@ fn promote_creates_opens_and_keeps_the_reply(cx: &mut TestAppContext) {
     assert_eq!(stored.from_reply.as_deref(), Some(reply.as_str()));
     assert_eq!(stored.source_kind, mdoc_vault::SourceKind::Markdown);
     assert!(vault.reply(&reply).is_ok(), "the reply is kept");
-    assert!(matches!(
-        vault.readiness(document.as_str()),
-        Ok(mdoc_vault::Readiness::NotReviewed)
-    ));
     // Review marks the Project's names again, under their aliases.
     let view = active(&tabs, cx);
     cx.update(|_, cx| {
@@ -182,16 +168,9 @@ fn promote_creates_opens_and_keeps_the_reply(cx: &mut TestAppContext) {
             view.editor.read(cx).text(),
             "Anna Petrova thanks Northwind Traders Ltd."
         );
-        let review = view.pii.review();
-        let marked: Vec<(String, String)> = (review.variants().iter())
-            .filter(|v| !v.mentions.is_empty())
-            .map(|v| (v.original.to_string(), v.replacement.clone()))
-            .collect();
-        assert!(
-            marked.contains(&("Anna Petrova".into(), "PERSON_1".into())),
-            "{marked:?}"
-        );
-        assert!(review.remaining() > 0, "proposed, not yet applied");
+        assert_eq!(view.place_of("Anna Petrova", 0).alias, "PERSON_1");
+        assert_eq!(view.pii.shown().asked(), 2, "asked about, not yet replaced");
+        assert!(!view.pii.shown().readiness.is_ready());
     });
 }
 
@@ -221,20 +200,10 @@ fn an_unfiled_reply_promotes_into_unfiled_and_review_marks_its_names(cx: &mut Te
     assert_eq!(stored.from_reply.as_deref(), Some(reply.as_str()));
     assert!(vault.reply(&reply).is_ok());
     let view = active(&tabs, cx);
-    cx.update(|_, cx| {
-        let review = view.read(cx).pii.review();
-        let marked: Vec<(String, String)> = (review.variants().iter())
-            .filter(|v| !v.mentions.is_empty())
-            .map(|v| (v.original.to_string(), v.replacement.clone()))
-            .collect();
-        assert!(
-            marked.contains(&("Anna Petrova".into(), "PERSON_1".into())),
-            "{marked:?}"
-        );
-        assert!(
-            marked.contains(&("Boris Ivanov".into(), "PERSON_2".into())),
-            "{marked:?}"
-        );
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.pii.shown().asked(), 2);
+        view.place_of("Boris Ivanov", 0);
+        view.place_of("Anna Petrova", 0);
     });
 }
 

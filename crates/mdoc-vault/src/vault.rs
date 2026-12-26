@@ -3,34 +3,28 @@
 //! through `.lock`, held only for the write (#1091 Decision 20). A handle
 //! never writes a revision older than the last it wrote.
 mod activity;
+mod acts;
 mod commit;
-mod deliveries;
-mod exits;
 mod export;
-mod moves;
-mod readiness;
 mod replies;
 mod staging;
 
 pub use activity::{ACTIVITY_KEPT, AiActivity, AiEvent};
-pub use deliveries::{Delivered, NewDelivery};
-pub use exits::{Exit, Exited};
+pub use acts::{
+    Acted, Delivered, Filed, Handed, Known, NewDelivery, Offered, ProjectDocuments, Unsaved,
+};
 pub use export::{Exported, ORIGINALS};
-pub use moves::{Move, MoveUndo, Moved, ProjectDocuments};
-pub use readiness::{AiRead, AiText, ReadAt, Readiness, WrittenOut};
-pub use replies::{ReplyChoice, ReplyHandle};
+pub use replies::ReplyHandle;
 pub use staging::StagedImport;
 
 use crate::{
     ObjectKind, VaultError,
     clock::now,
-    device::Ahead,
     is_id,
     manifest::{
-        Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, document_dir, document_path, load,
-        original_path, write_dirs,
+        Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, Table, document_dir, document_path,
+        load, manifest_path, original_path, write_dirs,
     },
-    names::{self, DocumentNames, Owner, VaultNames},
     new_id,
     original::{self, IMPORT_PREFIX, OriginalReader},
     records::{
@@ -39,10 +33,9 @@ use crate::{
     },
     seal::{MAX_FILE, Sealer, TEMP_PREFIX, Unseal, read_limited, temp_beside},
 };
-use mdoc_pii::names::{NameId, Numbers};
 use mdoc_store::lists::Lists;
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     fs::File,
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
@@ -142,10 +135,13 @@ struct State {
     finished: bool,
     /// A scan took in other handles' records since the last refresh.
     seen: bool,
+    /// Whose copies are lost, by the owner's id, with the title until the user
+    /// is told.
+    lost_copies: BTreeMap<String, Option<String>>,
 }
 
-/// What writes an object: shared by the handle and its tables of names,
-/// which write under the same `.lock` and stop with it after a crash.
+/// What writes an object: under one `.lock`, by a handle that writes
+/// nothing more after a crash.
 #[derive(Clone)]
 pub(crate) struct Access {
     pub(crate) root: PathBuf,
@@ -159,23 +155,13 @@ pub(crate) struct Access {
     shared: Arc<Shared>,
 }
 
-/// The handle's summaries and tables of names, which a commit finished
-/// under any of its locks notes (docs/specs/names-commit.md).
+/// The handle's summaries and files of names, which a commit finished
+/// under any of its locks notes (docs/specs/names.md).
 #[derive(Default)]
 struct Shared {
     state: Mutex<State>,
-    /// The tables of names this handle has read, by owner: one each, which
-    /// every window of the process shares.
-    names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
-    /// The numbers given, as this handle last read them.
-    numbers: Mutex<Option<Numbers>>,
-    ahead: Mutex<Ahead>,
     /// The id its writes count for while the device's cannot be read.
     own_id: OnceLock<String>,
-    /// The names each document's reviews bound to its mentions through
-    /// this handle, saved or not, for as long as it is open: an Undo of a
-    /// hand mark hands none of them back (reader P on #2014).
-    used: Mutex<HashMap<String, HashSet<NameId>>>,
 }
 
 /// `.lock`, held: in this process through the mutex, across handles and
@@ -266,17 +252,19 @@ impl Vault {
                 }
             };
             if writes_manifest && !unopened {
-                sweep_orphans(&vault.root);
                 staging::sweep_staging(&vault.root);
                 commit::sweep_unlisted(&vault.root);
             }
-            let (mut manifest, mut opened) =
-                match Manifest::read(&vault.access.sealer, &vault.manifest_path()) {
-                    Ok(Some(manifest)) => (manifest, ManifestCheck::Current),
-                    Ok(None) => (Manifest::default(), ManifestCheck::Missing),
-                    Err(()) => (Manifest::default(), ManifestCheck::Damaged),
-                };
+            let (mut manifest, mut opened) = match Manifest::read(&vault.access.sealer, &vault.root)
+            {
+                Ok(Some(manifest)) => (manifest, ManifestCheck::Current),
+                Ok(None) => (Manifest::default(), ManifestCheck::Missing),
+                Err(_) => (Manifest::default(), ManifestCheck::Damaged),
+            };
             let checked = manifest.check(&vault.access.sealer, &vault.root)?;
+            if writes_manifest && !unopened {
+                sweep_orphans(&vault.root, &manifest.documents);
+            }
             // The user-wide lists are an object too, kept outside the manifest.
             let lists = vault.user_lists_open();
             // A commit that does not open counts with the files it staged,
@@ -433,31 +421,33 @@ impl Vault {
     }
 
     pub fn create_project(&self, new: NewProject) -> Result<Project, VaultError> {
-        let lock = self.write_lock()?;
-        self.create_project_locked(&lock, new, |_| {})
+        self.create_project_with(new, |_| {})
+    }
+
+    /// The id of a new share of a Project, for its [`rules::Grant`]s.
+    pub fn new_share() -> Result<String, VaultError> {
+        Ok(new_id()?)
     }
 
     /// [`Self::create_project`], set up by `setup` (its categories, say)
-    /// before its first write: one write, so nothing can fail after it.
+    /// before its first write, with no names yet: a Project whose names
+    /// are missing is damaged.
     pub fn create_project_with(
         &self,
         new: NewProject,
         setup: impl FnOnce(&mut Project),
     ) -> Result<Project, VaultError> {
         let lock = self.write_lock()?;
-        self.create_project_locked(&lock, new, setup)
-    }
-
-    /// Create a Project from `new`, set up by `setup` before its first
-    /// write.
-    fn create_project_locked(
-        &self,
-        lock: &WriteLock<'_>,
-        new: NewProject,
-        setup: impl FnOnce(&mut Project),
-    ) -> Result<Project, VaultError> {
         let mut project = Self::new_project(new, setup)?;
-        self.write_record(lock, &mut project)?;
+        let entries = vec![
+            commit::Entry::Put {
+                kind: ObjectKind::Project,
+                id: project.id.clone(),
+                plain: self.record_plain(&mut project)?,
+            },
+            acts::no_names(&project.id)?,
+        ];
+        self.commit(&lock, entries)?;
         Ok(project)
     }
 
@@ -477,7 +467,7 @@ impl Vault {
             revision: 1,
             lists: Lists::default(),
             skip: Vec::new(),
-            dismissed_hint_ids: Vec::new(),
+            dismissed: Vec::new(),
         };
         setup(&mut project);
         Ok(project)
@@ -648,105 +638,10 @@ impl Vault {
         self.update(id, change)
     }
 
-    /// [`Self::update_document`] of the document while it is in
-    /// `project` (`None`: Unfiled) and its Markdown and review are as at
-    /// `revision`, the one its writer read or last wrote, checked under
-    /// the write lock (#1706, #1732): `Moved` once another handle moved
-    /// it, `Changed` once another wrote its Markdown or review since, and
-    /// nothing written. A write of only its notes, counts or checks
-    /// since is no conflict.
-    pub fn update_document_at(
-        &self,
-        id: &str,
-        project: Option<&str>,
-        revision: u64,
-        change: impl FnOnce(&mut Document),
-    ) -> Result<Document, VaultError> {
-        if !is_id(id) {
-            return Err(VaultError::InvalidId);
-        }
-        let lock = self.write_lock()?;
-        let stored: Document = self.load_record(id)?;
-        if stored.project.as_deref() != project {
-            return Err(VaultError::Moved);
-        }
-        if stored.content_revision > revision {
-            return Err(VaultError::Changed);
-        }
-        self.update_locked(&lock, id, change)
-    }
-
     /// Replace Document `id`'s private notes (#1091 Decision 3) under the
     /// write lock; its text, review and place stay as stored.
     pub fn set_notes(&self, id: &str, notes: String) -> Result<Document, VaultError> {
         self.update(id, |document: &mut Document| document.notes = notes)
-    }
-
-    /// Delete the Document, everything in its folder and the AI Replies
-    /// saved for it. Later writes of it are refused.
-    pub fn delete_document(&self, id: &str) -> Result<(), VaultError> {
-        if !is_id(id) {
-            return Err(VaultError::InvalidId);
-        }
-        let lock = self.write_lock()?;
-        self.delete_documents_locked(&lock, &[id])
-    }
-
-    /// [`Self::delete_document`] for a writer that read revision
-    /// `revision`: checked under the write lock, so Markdown or a review
-    /// written since by another handle is never deleted (#1732).
-    /// `Ok(false)` when it was, and nothing is deleted.
-    pub fn delete_document_at(&self, id: &str, revision: u64) -> Result<bool, VaultError> {
-        if !is_id(id) {
-            return Err(VaultError::InvalidId);
-        }
-        let lock = self.write_lock()?;
-        self.rescan()?;
-        match self.load_record::<Document>(id) {
-            Ok(stored) if stored.content_revision > revision => return Ok(false),
-            Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
-            _ => {}
-        }
-        self.delete_documents_locked(&lock, &[id])?;
-        Ok(true)
-    }
-
-    /// [`Self::delete_document`] of each of `ids`, only while every one
-    /// that still exists is Unfiled: checked under the write lock, so a
-    /// Document moved into a Project since the user was asked is never
-    /// deleted. `Ok(false)` when one was moved, and nothing is deleted.
-    /// One that can't be read (another key, damaged) was never moved by
-    /// this Vault and is deleted.
-    pub fn delete_unfiled_documents(&self, ids: &[String]) -> Result<bool, VaultError> {
-        if !ids.iter().all(|id| is_id(id)) {
-            return Err(VaultError::InvalidId);
-        }
-        let lock = self.write_lock()?;
-        self.rescan()?;
-        for id in ids {
-            match self.load_record::<Document>(id) {
-                Ok(document) if document.project.is_some() => return Ok(false),
-                Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
-                _ => {}
-            }
-        }
-        let ids: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
-        self.delete_documents_locked(&lock, &ids.into_iter().collect::<Vec<_>>())?;
-        Ok(true)
-    }
-
-    /// Delete each of `documents`, everything in its folder and the replies
-    /// saved for it, in one commit: all or none.
-    fn delete_documents_locked(
-        &self,
-        lock: &WriteLock<'_>,
-        documents: &[&str],
-    ) -> Result<(), VaultError> {
-        let (replies, _) = self.current_replies()?;
-        let entries = (documents.iter())
-            .flat_map(|id| document_removals(id, &replies))
-            .collect();
-        self.commit(lock, entries)
     }
 
     /// Note `id` deleted: later saves of it by this handle are skipped,
@@ -759,80 +654,6 @@ impl Vault {
             state.dirty = true;
         }
         self.write_manifest_debounced(&mut state)
-    }
-
-    /// `owner`'s table of names, for the names list, which acts for no
-    /// document. One door per owner in this handle, which every window
-    /// shares, kept while an Unfiled owner is filed so that unfiling it
-    /// finds the same door. `NotFound` when the owner is gone or filed.
-    pub fn names(&self, owner: &Owner) -> Result<Arc<VaultNames>, VaultError> {
-        self.names_for(owner, None)
-    }
-
-    /// For a review: `owner`'s table, each action also checking that
-    /// `document` is still `owner`'s (docs/specs/names-commit.md).
-    /// `NotFound` when it is not now.
-    pub fn names_of(
-        &self,
-        document: &str,
-        owner: &Owner,
-    ) -> Result<Arc<dyn mdoc_pii::names::Names>, VaultError> {
-        if !is_id(document) {
-            return Err(VaultError::InvalidId);
-        }
-        let names = self.names_for(owner, Some(document))?;
-        Ok(Arc::new(DocumentNames {
-            names,
-            document: document.to_string(),
-            avoided: Default::default(),
-        }))
-    }
-
-    /// The names `owner`'s documents refer to: the union of their
-    /// summaries' `names` (#1527 Decision 34), as the folder has them now,
-    /// another handle's saves included (Decision 77). The host adds its
-    /// open reviews' ids.
-    pub fn names_in_use(&self, owner: &Owner) -> Result<HashSet<NameId>, VaultError> {
-        if !is_id(owner.id()) {
-            return Err(VaultError::InvalidId);
-        }
-        let _lock = self.held_lock()?;
-        self.rescan()?;
-        let state = self.state();
-        let documents = (state.manifest.documents.ok.values()).map(|entry| &entry.summary);
-        Ok(documents
-            .filter(|summary| match owner {
-                Owner::Project(id) => summary.project.as_deref() == Some(id.as_str()),
-                Owner::Document(id) => summary.id == *id && summary.project.is_none(),
-            })
-            .flat_map(|summary| summary.names.iter().cloned())
-            .collect())
-    }
-
-    fn names_for(
-        &self,
-        owner: &Owner,
-        document: Option<&str>,
-    ) -> Result<Arc<VaultNames>, VaultError> {
-        if !is_id(owner.id()) {
-            return Err(VaultError::InvalidId);
-        }
-        let _lock = self.held_lock()?;
-        let mut doors = self.name_doors();
-        // A door stays while its owner cannot act, filed or not: one per
-        // owner for as long as this handle is open. A delete drops it.
-        names::check_owner(&self.access, owner, document)?;
-        if let Some(names) = doors.get(owner) {
-            return Ok(Arc::clone(names));
-        }
-        let table = names::read_table(&self.access, owner)?;
-        let names = Arc::new(VaultNames::new(self.access.clone(), owner.clone(), table));
-        doors.insert(owner.clone(), Arc::clone(&names));
-        Ok(names)
-    }
-
-    fn name_doors(&self) -> MutexGuard<'_, HashMap<Owner, Arc<VaultNames>>> {
-        self.access.name_doors()
     }
 
     /// The user-wide Always and Never lists; empty ones when none were
@@ -1019,6 +840,14 @@ impl Vault {
         }
     }
 
+    /// After a Forget or a delete: `manifest.enc` holds what is gone until it
+    /// is written again. The caller holds the write lock.
+    fn write_manifest_now(&self) -> Result<(), VaultError> {
+        let mut state = self.state();
+        state.manifest_written = None;
+        self.write_manifest_debounced(&mut state)
+    }
+
     /// Check the cache against the folder, taking in other handles' writes,
     /// and seal it to `manifest.enc`. The caller holds the write lock.
     fn write_manifest(&self, state: &mut State) -> Result<(), VaultError> {
@@ -1030,7 +859,7 @@ impl Vault {
         self.write_object(
             ObjectKind::Manifest,
             MANIFEST_ID,
-            &self.manifest_path(),
+            &manifest_path(&self.root),
             &json,
         )?;
         state.dirty = false;
@@ -1052,10 +881,6 @@ impl Vault {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.access.state()
-    }
-
-    fn manifest_path(&self) -> PathBuf {
-        self.root.join("manifest.enc")
     }
 
     fn user_lists_path(&self) -> PathBuf {
@@ -1136,8 +961,10 @@ impl Access {
         if self.fault(kind, id, Stage::AfterRename) {
             return Err(VaultError::Crashed);
         }
-        let metadata = std::fs::metadata(path)?;
-        Ok(Stamp::of(&metadata, bytes).unwrap_or_default())
+        // It is written; without a stamp the next check reads it again.
+        let metadata = std::fs::metadata(path).ok();
+        let stamp = metadata.and_then(|metadata| Stamp::of(&metadata, bytes));
+        Ok(stamp.unwrap_or_default())
     }
 
     /// `true` when the hook makes this step a crash.
@@ -1187,16 +1014,6 @@ impl Access {
         Ok(WriteLock { file, holder })
     }
 
-    /// `.lock` as [`Self::held_lock`] takes it, unless this thread holds
-    /// it already.
-    pub(crate) fn lock_unless_held(&self) -> Result<Option<WriteLock<'_>>, VaultError> {
-        Ok(if self.holds() {
-            None
-        } else {
-            Some(self.held_lock()?)
-        })
-    }
-
     fn holds(&self) -> bool {
         *self.holder.lock().unwrap_or_else(|e| e.into_inner()) == Some(std::thread::current().id())
     }
@@ -1240,105 +1057,17 @@ impl Access {
         &self.shared.own_id
     }
 
-    pub(crate) fn ahead(&self) -> MutexGuard<'_, Ahead> {
-        self.shared.ahead.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    pub(crate) fn shown_numbers(&self) -> MutexGuard<'_, Option<Numbers>> {
-        (self.shared.numbers)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Notes that a review of `document` (`None`: not saved yet) bound
-    /// `names` to its mentions.
-    pub(crate) fn note_used(&self, document: Option<&str>, names: &[&str]) {
-        if names.is_empty() {
-            return;
-        }
-        let mut used = (self.shared.used).lock().unwrap_or_else(|e| e.into_inner());
-        let noted = used
-            .entry(document.unwrap_or_default().to_string())
-            .or_default();
-        noted.extend(names.iter().map(|name| name.to_string()));
-    }
-
-    /// The names something besides document `besides` uses: those `owner`'s
-    /// other documents and its replies refer to, as the folder has them
-    /// now ([`Vault::names_in_use`]), and those other documents' reviews
-    /// bound through this handle, saved or not. For a document not saved
-    /// yet (`None`), every use counts, its own too. Under `.lock`, which
-    /// the caller holds.
-    pub(crate) fn names_used_besides(
-        &self,
-        owner: &Owner,
-        besides: Option<&str>,
-    ) -> Result<HashSet<NameId>, VaultError> {
-        let unsaved: HashSet<NameId> = {
-            let used = (self.shared.used).lock().unwrap_or_else(|e| e.into_inner());
-            (used.iter())
-                .filter(|(document, _)| besides.is_none_or(|besides| *document != besides))
-                .flat_map(|(_, names)| names.iter().cloned())
-                .collect()
-        };
-        let mut state = self.state();
-        state.manifest.check(&self.sealer, &self.root)?;
-        let documents = (state.manifest.documents.ok.values()).map(|entry| &entry.summary);
-        let members: Vec<&DocumentSummary> = (documents)
-            .filter(|summary| match owner {
-                Owner::Project(id) => summary.project.as_deref() == Some(id.as_str()),
-                Owner::Document(id) => summary.id == *id && summary.project.is_none(),
-            })
-            .collect();
-        // Its replies, the acting document's own among them, read what
-        // their tokens bound.
-        let replies = (state.manifest.replies.ok.values())
-            .map(|entry| &entry.summary)
-            .filter(|reply| match &reply.owner {
-                ReplyOwner::Project(id) => *owner == Owner::Project(id.clone()),
-                ReplyOwner::Document(id) => members.iter().any(|member| member.id == *id),
-            });
-        // What an exit carried, the acting document's own exits too: a
-        // reply may still name it (#1955 decision 8).
-        let ids: Vec<String> = members.iter().map(|summary| summary.id.clone()).collect();
-        let replies: Vec<NameId> = replies
-            .flat_map(|reply| reply.names.iter().cloned())
-            .collect();
-        let members: Vec<NameId> = (members.iter())
-            .filter(|summary| besides.is_none_or(|besides| summary.id != besides))
-            .flat_map(|summary| summary.names.iter().cloned())
-            .collect();
-        drop(state);
-        // The names a carried alias was one with too (Decision 107).
-        let carried = (self.owner_records(owner, &ids)?.into_iter())
-            .flat_map(|record| record.aliases)
-            .flat_map(|alias| alias.name.into_iter().chain(alias.with));
-        Ok((members.into_iter())
-            .chain(replies)
-            .chain(unsaved)
-            .chain(carried)
-            .collect())
-    }
-
-    fn name_doors(&self) -> MutexGuard<'_, HashMap<Owner, Arc<VaultNames>>> {
-        (self.shared.names)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
     pub(crate) fn crashed(&self) -> bool {
         self.crashed.load(Ordering::SeqCst)
     }
 }
 
 impl Drop for Vault {
-    /// Write a manifest the debounce held back, and let go of the tables of
-    /// names, which hold the handle's access in turn.
+    /// Write a manifest the debounce held back.
     fn drop(&mut self) {
         if self.writes_manifest && !self.access.crashed() && self.state().dirty {
             let _ = self.flush();
         }
-        self.name_doors().clear();
     }
 }
 
@@ -1386,17 +1115,16 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         updated: now,
         revision: 1,
         content_revision: 1,
+        written_revision: 1,
         markdown: new.markdown,
         unconverted,
         scanned: false,
-        names_checked_by_hand: false,
-        ready_fingerprint: None,
-        review: None,
         original,
         counts: None,
         notes: String::new(),
         from_reply: None,
         version: Default::default(),
+        places: Default::default(),
     }
 }
 
@@ -1441,7 +1169,7 @@ fn remove_sealed(path: &Path) -> io::Result<()> {
 /// Remove the document folders without a record that have not changed for
 /// [`ORPHAN_AGE`]: what an import that died before its record left. An
 /// import still running writes into its folder all the time.
-fn sweep_orphans(root: &Path) {
+fn sweep_orphans(root: &Path, documents: &Table<DocumentSummary>) {
     let Ok(entries) = std::fs::read_dir(root.join("docs")) else {
         return;
     };
@@ -1451,7 +1179,10 @@ fn sweep_orphans(root: &Path) {
             continue;
         };
         let dir = entry.path();
-        if !dir.is_dir() || !matches!(document_path(root, id).try_exists(), Ok(false)) {
+        if documents.damaged.contains_key(id)
+            || !dir.is_dir()
+            || !matches!(document_path(root, id).try_exists(), Ok(false))
+        {
             continue;
         }
         let old =

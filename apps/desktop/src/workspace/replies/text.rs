@@ -12,29 +12,24 @@ pub(crate) const NOT_IN_MDOC_OPEN: &str = "The AI reply could not be saved: its 
 /// The notice when Paste AI Reply runs before its document is in mdoc.
 pub(crate) const NOT_IN_MDOC_PASTE: &str = "The AI reply could not be saved: its document is not \
      in mdoc yet. Type in it first, then paste the reply again.";
-/// The notice when Paste AI Reply runs while its document moves.
-pub(crate) const MOVING: &str = "The AI reply was not saved: its document is moving. Paste the \
-     reply again once the move is done.";
-/// A saved reply's title, from its document's `title`.
-pub(crate) fn reply_to(title: impl Display) -> String {
-    format!("Reply to {title}")
-}
-/// Why a reply waits: its document's names.
-pub(crate) const DOCUMENT_NAMES_UNSAVED: &str = "its document's names are not saved yet";
-/// Why a reply was not saved: its document's write failed with `error`.
-pub(crate) fn document_not_saved_first(error: impl Display) -> String {
-    phrase(
-        "its document could not be saved first: {error}",
-        &[("error", &error)],
-    )
-}
-/// Why a pasted reply was not saved, `why`, and what to do.
-pub(crate) fn paste_it_again(why: impl Display) -> String {
-    phrase("{why}. Paste it again", &[("why", &why)])
+/// A saved reply's title, from the name its document shows.
+pub(crate) fn reply_title(name: &str) -> String {
+    format!("Reply to {}", name.strip_suffix(".md").unwrap_or(name))
 }
 /// The notice when a reply could not be saved, and why (`why`).
 pub(crate) fn could_not_save(why: impl Display) -> String {
     phrase("Could not save the AI reply: {why}.", &[("why", &why)])
+}
+
+/// The notice when the record of what left from Projects and Unfiled
+/// documents `names` was damaged or gone.
+pub(crate) fn copies_lost(names: &[String]) -> String {
+    let names: Vec<_> = names.iter().map(|name| format!("“{name}”")).collect();
+    phrase(
+        "mdoc's record of the texts that left {names} was damaged or gone, so mdoc started a new \
+         one. In an AI's answer to an earlier text, choose yourself who an alias means.",
+        &[("names", &names.join(", "))],
+    )
 }
 
 // Promote to Document.

@@ -21,10 +21,9 @@ fn the_welcome_leads_to_the_samples_restored_reply(cx: &mut TestAppContext) {
     );
     // Ready for Copy for AI with no model (review of #1925, finding 2).
     let sample = (vault(&tabs, cx).documents().into_iter().next()).expect("the sample");
-    assert_eq!(
-        vault(&tabs, cx).readiness(&sample.id).unwrap(),
-        mdoc_vault::Readiness::Ready
-    );
+    let store = vault(&tabs, cx);
+    let mut open = mdoc_session::open::OpenDocument::open(&store, &sample.id).unwrap();
+    assert_eq!(open.ready(), Ok(()));
     let library = cx.update(|_, cx| tabs.read(cx).home_library_now(cx));
     assert_eq!(
         library.expect("the library").need_review,
@@ -71,15 +70,7 @@ fn replacing_again_in_the_sample_highlights_the_right_name(cx: &mut TestAppConte
     tabs.update(cx, |tabs, cx| tabs.run_sample(cx));
     click_toolbar(cx, "home-try-sample");
     let view = active(&tabs, cx);
-    let bennett = |view: &DocumentView| {
-        let review = view.pii.review();
-        let place = review
-            .applied()
-            .iter()
-            .find(|a| review.applied_wording(a).as_ref() == "Ms Maya Bennett")
-            .unwrap();
-        crate::review::APPLIED_ID | place.id
-    };
+    let bennett = |view: &DocumentView| view.place_of("Ms Maya Bennett", 0).id;
     view.update_in(cx, |view, window, cx| {
         view.middle_click_mention(bennett(view), gpui::Modifiers::none(), false, window, cx);
         assert!(view.editor.read(cx).text().contains("Ms Maya Bennett"));
@@ -156,15 +147,9 @@ fn remove_sample_never_takes_a_reply_of_the_users_unasked(cx: &mut TestAppContex
     let (project, mine) = {
         let vault = mdoc_vault::Vault::open(root.path().to_path_buf(), &[3; 32]).unwrap();
         let project = crate::workspace::sample::seed(&vault).unwrap();
-        let mine = (vault.save_reply(mdoc_vault::NewReply {
-            owner: mdoc_vault::ReplyOwner::Project(project.clone()),
-            title: "My answer".into(),
-            source_app: None,
-            markdown: "An answer.".into(),
-        }))
-        .unwrap()
-        .id;
-        (project, mine)
+        let from = mdoc_vault::SharedFrom::Project(project.clone());
+        let mine = vault.receive_reply(&from, "My answer".into(), None, "An answer.");
+        (project, mine.unwrap().0.id)
     };
     let (tabs, cx) = boot_on_vault(cx, Session::default(), root.path());
     draw(cx);

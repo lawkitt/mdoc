@@ -42,6 +42,14 @@ final class SaveAfterTapTests: XCTestCase {
         return snapshot
     }
 
+    /// Typed into the letter, which waits for a save as no tap does.
+    private func typeInLetter() throws -> DocumentSnapshot {
+        library.typingPause = library.savePause
+        let session = try seeded.session(seeded.letter)
+        _ = try session.type(SourceRange(start: 0, end: 0), "Then ")
+        return session.snapshot()
+    }
+
     private func makeDocumentsUnwritable() throws {
         try Fixture.setVault(seeded.storage, writable: false)
     }
@@ -67,10 +75,10 @@ final class SaveAfterTapTests: XCTestCase {
         library.savePause = .seconds(60)
         let app = Fixture.app(seeded)
         app.open(seeded.letter)
-        let tapped = try tapReplace()
-        XCTAssertNotEqual(try onDisk(), tapped.markdown)
+        let typed = try typeInLetter()
+        XCTAssertNotEqual(try onDisk(), typed.markdown)
         app.open(.documents)
-        XCTAssertEqual(try onDisk(), tapped.markdown)
+        XCTAssertEqual(try onDisk(), typed.markdown)
     }
 
     /// A document opened from disk opens in its Project as saved: a name
@@ -101,15 +109,15 @@ final class SaveAfterTapTests: XCTestCase {
         library.savePause = .seconds(60)
         let app = Fixture.app(seeded)
         app.open(seeded.letter)
-        let tapped = try tapReplace()
+        let typed = try typeInLetter()
         app.saveChanges()
-        XCTAssertEqual(try onDisk(), tapped.markdown)
+        XCTAssertEqual(try onDisk(), typed.markdown)
         XCTAssertNil(app.navigator.presentation)
     }
 
     // MARK: Failures
 
-    /// A save after the taps that fails shows on the document as any save
+    /// A save after typing that fails shows on the document as any save
     /// failure does, and the change stays to save.
     func testAFailedSaveShowsOnTheDocument() throws {
         library.savePause = .milliseconds(50)
@@ -117,7 +125,7 @@ final class SaveAfterTapTests: XCTestCase {
         app.open(seeded.letter)
         let model = try XCTUnwrap(app.openModel)
         try makeDocumentsUnwritable()
-        let tapped = try tapReplace()
+        let typed = try typeInLetter()
         let shown = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in MainActor.assumeIsolated { model.errorMessage != nil } }, object: nil)
         wait(for: [shown], timeout: 10)
@@ -125,15 +133,15 @@ final class SaveAfterTapTests: XCTestCase {
         XCTAssertTrue(message.hasPrefix("mdoc could not save this change"), message)
         try makeDocumentsWritable()
         app.saveChanges()
-        XCTAssertEqual(try onDisk(), tapped.markdown)
+        XCTAssertEqual(try onDisk(), typed.markdown)
     }
 
     /// The phone locked before the save: the library's files are
     /// unwritable, so it saves once the phone unlocks, with no error.
-    func testATapLeftWhenThePhoneLocksSavesOnUnlock() throws {
+    func testTypingLeftWhenThePhoneLocksSavesOnUnlock() throws {
         library.savePause = .seconds(60)
         let session = try seeded.session(seeded.letter)
-        let tapped = try tapReplace()
+        let typed = try typeInLetter()
         try makeDocumentsUnwritable()
         ProtectedData.isAvailable = false
         XCTAssertNoThrow(try session.saveChanges())
@@ -141,7 +149,7 @@ final class SaveAfterTapTests: XCTestCase {
         ProtectedData.isAvailable = true
         try makeDocumentsWritable()
         XCTAssertEqual(try library.saveDeferred(), [seeded.letter])
-        XCTAssertEqual(try onDisk(), tapped.markdown)
+        XCTAssertEqual(try onDisk(), typed.markdown)
     }
 
     /// An import read while the phone was locked waits for its first save,
@@ -231,11 +239,14 @@ final class SaveAfterTapTests: XCTestCase {
     /// other documents.
     func testAFailedFirstSaveOutlivesItsProject() throws {
         let session = try importedUnsaved()
+        let projects = seeded.storage.vault.appendingPathComponent("projects")
+        try Fixture.setFolder(projects, writable: false)
         XCTAssertThrowsError(try library.deleteProject(seeded.harbour, documents: .moveToUnfiled))
         XCTAssertTrue(library.vault.projects().contains { $0.id == seeded.harbour.rawValue })
-        try makeDocumentsWritable()
+        try Fixture.setFolder(projects, writable: true)
         library.typingPause = .seconds(60)
         try library.deleteProject(seeded.harbour, documents: .moveToUnfiled)
+        try makeDocumentsWritable()
         _ = try session.type(SourceRange(start: 0, end: 0), "Now. ")
         try session.saveChanges()
         let vaultID = try XCTUnwrap(session.vaultID)
@@ -273,7 +284,7 @@ final class SaveAfterTapTests: XCTestCase {
     }
 
     /// Its Project unreadable at the first try, and joined at the next: the
-    /// open document shows the alias the Project knows the person by.
+    /// open document asks about the person the Project knows.
     func testALateJoinShowsOnTheOpenDocument() throws {
         library.savePause = .seconds(60)
         let other = try library.importDocument(.text("Ann Lee."), title: "Other", into: seeded.harbour)
@@ -290,26 +301,28 @@ final class SaveAfterTapTests: XCTestCase {
         let app = Fixture.app(seeded)
         app.open(session.id)
         let model = try XCTUnwrap(app.openModel)
-        model.perform { try session.markSelection(SourceRange(start: 0, end: 7), as: .person) }
         model.replaceAllPending()
-        XCTAssertNotEqual(model.snapshot.markdown, known, "an alias of its own until it joins")
+        XCTAssertEqual(model.snapshot.markdown, "Ann Lee.", "nobody has a number until it joins")
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: projects)
         app.saveChanges()
         let shown = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { model.snapshot.markdown == known } }, object: nil)
+            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { model.snapshot.pendingCount == 1 } }, object: nil)
         wait(for: [shown], timeout: 10)
+        model.replaceAllPending()
         XCTAssertEqual(session.snapshot().markdown, known)
     }
 
-    /// A file whose first save makes its record, then finds no storage for
-    /// its text. Twice as long in its record, where each quote is escaped,
-    /// as in the original: a file size limit between the two is the full
-    /// disk.
-    private func halfMade() throws -> RealSession {
+    /// A first save that finds no storage for its text leaves nothing in the
+    /// Vault, and the next one makes the document once. Its record is twice as
+    /// long as the original, as each quote is escaped there: a file size limit
+    /// between the two is the full disk.
+    func testAFirstSaveOnAFullDiskLeavesNothingAndLandsOnce() throws {
         let file = seeded.storage.url(.intake).appendingPathComponent("Half.txt")
         try String(repeating: "\"", count: 200_000).write(to: file, atomically: true, encoding: .utf8)
         let session = try XCTUnwrap(
             try library.importDocument(.file(file, .text), title: "Half", into: nil) as? RealSession)
+        let docs = seeded.storage.vault.appendingPathComponent("docs")
+        let before = try FileManager.default.contentsOfDirectory(atPath: docs.path).sorted()
         var limit = rlimit()
         getrlimit(RLIMIT_FSIZE, &limit)
         let ignored = signal(SIGXFSZ, SIG_IGN)
@@ -320,37 +333,11 @@ final class SaveAfterTapTests: XCTestCase {
         let refused = Result { try session.recognize(observer: TestObserver()) }
         setrlimit(RLIMIT_FSIZE, &limit)
         XCTAssertThrowsError(try refused.get())
-        XCTAssertNotNil(session.vaultID, "made, its text not written")
-        return session
-    }
+        XCTAssertNil(session.vaultID)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: docs.path).sorted(), before)
 
-    /// The lists show a half-made document once, and Delete removes its
-    /// record and its original.
-    func testDeletingADocumentItsFirstSaveHalfMadeRemovesItsRecord() throws {
-        let session = try halfMade()
-        let vaultID = try XCTUnwrap(session.vaultID)
-        XCTAssertNotNil(try library.vault.original(id: vaultID))
-        let title = session.snapshot().title
-        XCTAssertEqual(library.snapshot().documents.filter { $0.title == title }.map(\.id), [session.id])
-
-        try library.deleteDocument(session.id)
-        XCTAssertFalse(library.snapshot().documents.contains { $0.title == title })
-        XCTAssertThrowsError(try library.vault.document(id: vaultID))
-        let folder = seeded.storage.vault.appendingPathComponent("docs/\(vaultID)")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "its original is gone")
-    }
-
-    /// Lining a half-made document up on a locked phone never opens its
-    /// empty record over the text. Once it saves, its received files go: the
-    /// next launch lists it once.
-    func testAHalfMadeDocumentKeepsItsTextAndLandsOnce() throws {
-        let session = try halfMade()
         let (title, text) = (session.snapshot().title, session.snapshot().markdown)
-        try makeDocumentsUnwritable()
-        ProtectedData.isAvailable = false
-        XCTAssertEqual(try session.lineUpWithProject().markdown, text)
-        ProtectedData.isAvailable = true
-        try makeDocumentsWritable()
+        XCTAssertEqual(text.count, 200_000)
         try session.saveChanges()
         let relaunched = try RealCore.make(
             storage: seeded.storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor).library

@@ -41,8 +41,8 @@ fn a_keystroke_during_the_quits_last_write_is_written(cx: &mut TestAppContext) {
         let view = tabs.active_view().unwrap();
         view.update(cx, |view, cx| {
             view.editor.update(cx, |editor, cx| {
-                let more = format!("{} third", editor.text());
-                editor.set_text(more, cx);
+                let end = editor.text().len();
+                editor.replace_range(end..end, " third", cx);
             })
         });
         // Notes wait for their pause, and the box's reply for its own.
@@ -116,54 +116,34 @@ fn a_failed_late_notes_write_cancels_the_quit(cx: &mut TestAppContext) {
     });
 }
 
-/// Review of #1152 (P2), under ADR 0130: a reply filled in the box while a
-/// move waits is saved before the window closes, the quit the last job.
-/// Its text stays as written, and the move saves it first, read where it
-/// was pasted: in the Project it moved to it still names Anna, never
-/// Boris, who is CLIENT there (#1781, replacing #1527 Decision 57).
+/// Review of #1152 (P2): a reply filled in the box while a move waits is
+/// saved before the window closes, the quit the last job, and still names
+/// whom it named.
 #[gpui::test]
-fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
-    cx: &mut TestAppContext,
-) {
+fn a_quit_after_a_waiting_move_saves_the_box_reply(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
-    let other = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Boris Ivanov signed.",
-        &[("Boris Ivanov", Person)],
-    );
+    let (boris, anna) = ("Boris Ivanov", "Anna Petrova");
+    let other = open_applied(&tabs, cx, dir.path(), "b.md", boris, &[(boris, Person)]);
     let to = new_project(&tabs, cx, other);
-    rename(&tabs, cx, other, "PERSON_1", "CLIENT");
-    let tab = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "a.md",
-        "Anna Petrova wrote.",
-        &[("Anna Petrova", Person)],
-    );
-    rename(&tabs, cx, tab, "PERSON_2", "CLIENT");
+    let tab = open_applied(&tabs, cx, dir.path(), "a.md", anna, &[(anna, Person)]);
     wait(cx, 1000);
     copy_text(&active(&tabs, cx), cx);
-    let vault = cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap());
+    let vault = vault(&tabs, cx);
     tabs.update_in(cx, |tabs, window, cx| {
         let view = tabs.tabs.get(tab).unwrap().view().unwrap().clone();
         // Its own write runs off the main thread; the move waits behind it.
         view.update(cx, |view, cx| {
             view.editor.update(cx, |editor, cx| {
-                let later = format!("{} Later.", editor.text());
-                editor.set_text(later, cx);
+                let end = editor.text().len();
+                editor.replace_range(end..end, " Later.", cx);
             })
         });
         tabs.autosave(tab, window, cx);
         tabs.move_tab(tab, Some(to.clone()), window, cx);
-        // Written against its Unfiled aliases, where CLIENT is Anna.
         view.update(cx, |view, cx| {
-            view.fill_reply("CLIENT replied.", window, cx)
+            view.fill_reply("PERSON_2 replied.", window, cx)
         });
         tabs.quit(window, cx);
     });
@@ -171,19 +151,9 @@ fn a_quit_after_a_waiting_move_saves_the_box_reply_read_where_it_was_pasted(
     assert!(cx.cx.read(|cx| cx.windows().is_empty()));
     let replies = vault.replies();
     assert_eq!(replies.len(), 1, "the box's reply is saved");
-    let saved = vault.reply(&replies[0].id).unwrap();
-    let names = vault.names(&mdoc_vault::Owner::Project(to)).unwrap();
-    let anna = (crate::names::Names::names(&*names).into_iter())
-        .find(|name| name.wordings.iter().any(|(_, w)| &**w == "Anna Petrova"))
-        .unwrap()
-        .id;
-    assert_eq!(saved.markdown, "CLIENT replied.", "never rewritten");
-    assert_eq!(saved.tokens.len(), 1);
-    assert_eq!(saved.tokens[0].name, Some(anna));
-    assert_eq!(
-        vault.restore_reply(&replies[0].id).unwrap().text,
-        "Anna Petrova replied."
-    );
+    let (saved, restored) = crate::workspace::replies::read(&vault, &replies[0].id).unwrap();
+    assert_eq!(saved.markdown, "PERSON_2 replied.", "never rewritten");
+    assert_eq!(restored.text, "Anna Petrova replied.");
 }
 
 #[gpui::test]

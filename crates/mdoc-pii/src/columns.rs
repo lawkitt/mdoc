@@ -174,19 +174,6 @@ impl TableRows {
             .starts_with('|')
             || self.0.binary_search_by_key(&line, |row| row.0).is_ok()
     }
-
-    /// The header of the column `at` of the `source` is in, as
-    /// [`header_name`] writes it.
-    pub(crate) fn header(&self, source: &str, at: usize) -> Option<String> {
-        let start = source[..at].rfind('\n').map_or(0, |line| line + 1);
-        let row = self.0.binary_search_by_key(&start, |row| row.0).ok()?;
-        let line = |from: usize| source[from..].lines().next().unwrap_or_default();
-        let header = line(self.0[row].1);
-        let column = cells(line(start))
-            .iter()
-            .position(|cell| (cell.start..=cell.end).contains(&(at - start)))?;
-        Some(header_name(&header[cells(header).get(column)?.clone()]))
-    }
 }
 
 /// The range of `cell` within it without its spaces and the emphasis

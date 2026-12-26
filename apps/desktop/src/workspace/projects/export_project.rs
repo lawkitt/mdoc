@@ -21,7 +21,7 @@ pub(in crate::workspace) struct Export {
 #[cfg(test)]
 pub(in crate::workspace) struct ExportSeen {
     pub(in crate::workspace) folder: PathBuf,
-    pub(in crate::workspace) names: Vec<mdoc_pii::names::NameView>,
+    pub(in crate::workspace) names: Vec<mdoc_session::names::Listed>,
     /// Each member's id, title, Markdown and notes.
     pub(in crate::workspace) documents: Vec<(String, String, String, String)>,
 }
@@ -108,7 +108,7 @@ impl Workspace {
             into,
         } = export;
         for tab in self.open_members(&project, cx) {
-            if self.write_tab_now(tab, &vault, cx).is_err() {
+            if self.write_tab_now(tab, cx).is_err() {
                 // Its edit is in no file: the notice below names it.
                 self.tabs.unsaved.insert(tab);
                 continue;
@@ -179,10 +179,8 @@ impl Workspace {
         let unsaved: Vec<String> = (self.open_members(project, cx).into_iter())
             .filter_map(|id| {
                 let view = self.tabs.get(id)?.view()?.read(cx);
-                let behind = self.tabs.unsaved.contains(&id)
-                    || view.unsaved(cx)
-                    || view.notes.unsaved()
-                    || view.saved_review() != view.session.document.review;
+                let behind =
+                    self.tabs.unsaved.contains(&id) || view.unsaved(cx) || view.notes.unsaved();
                 behind.then(|| text::quoted(view.display_name()))
             })
             .collect();
@@ -193,8 +191,8 @@ impl Workspace {
     /// while the job still holds the queue.
     #[cfg(test)]
     fn saw_export(&mut self, vault: &mdoc_vault::Vault, project: &str, folder: PathBuf) {
-        let names = (vault.names(&mdoc_vault::Owner::Project(project.to_string())))
-            .map(|names| names.table().views())
+        let names = (vault.known(&mdoc_vault::Owner::Project(project.to_string())))
+            .map(|mut known| mdoc_session::names::list(&mut known))
             .unwrap_or_default();
         let documents = (vault.documents_in(Some(project)).into_iter())
             .filter_map(|summary| vault.document(&summary.id).ok())

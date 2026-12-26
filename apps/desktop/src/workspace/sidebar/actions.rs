@@ -186,6 +186,7 @@ impl Workspace {
                 || view.lifecycle.loading()
                 || view.lifecycle.prompting()
                 || view.import.password_prompt().is_some()
+                || view.reply.is_unsaved()
                 // Text no document holds yet: a New one before its first
                 // write.
                 || (document.is_none() && !view.editor.read(cx).text().is_empty())
@@ -493,7 +494,8 @@ impl Workspace {
         let ids: Vec<String> = (documents.iter())
             .map(|document| document.as_str().to_string())
             .collect();
-        let failed = match vault.delete_unfiled_documents(&ids) {
+        let unfiled: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let failed = match vault.discard_documents(&unfiled, |one| one.project.is_none()) {
             Ok(false) => {
                 for document in &documents {
                     self.projects.moving.remove(document);

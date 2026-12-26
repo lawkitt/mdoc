@@ -424,15 +424,6 @@ impl Workspace {
         rows
     }
 
-    /// The palette's labels in order, for tests.
-    #[cfg(test)]
-    pub(in crate::workspace) fn palette_labels(&self, cx: &App) -> Vec<String> {
-        self.palette_rows(cx)
-            .into_iter()
-            .map(|row| row.label)
-            .collect()
-    }
-
     pub(in crate::workspace) fn palette_step(&mut self, delta: isize, cx: &mut Context<Self>) {
         let rows = self.palette_rows(cx);
         if let Some(palette) = &mut self.palette.palette

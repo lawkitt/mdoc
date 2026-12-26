@@ -1,9 +1,10 @@
 ---
-status: pass
+status: known-flaw
 flaw: case-number-context-leak
 issue: 447
 kind: tables
 source: hunt-r6
+expect: false hit: CASE "4821" ×2
 ---
 # Сводка частичных платежей для сверки остатка
 

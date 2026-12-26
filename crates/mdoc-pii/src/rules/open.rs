@@ -15,6 +15,7 @@ pub(super) struct Open {
     pub finds: Vec<Span>,
     pub once: Vec<Once>,
     pub needs_scan: bool,
+    pub roles: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +37,10 @@ pub(super) enum What {
         number: Number,
         id: PlaceId,
     },
-    Left(Left),
+    Left {
+        how: Left,
+        corrected: bool,
+    },
 }
 
 /// Words and what they may be.
@@ -44,6 +48,18 @@ pub(super) enum What {
 pub(super) struct Span {
     pub range: Range<usize>,
     pub category: Category,
+    /// The user said that these are the name's words.
+    pub corrected: bool,
+}
+
+impl Span {
+    pub fn new(range: Range<usize>, category: Category) -> Self {
+        Self {
+            range,
+            category,
+            corrected: false,
+        }
+    }
 }
 
 pub(super) fn overlap(a: &Range<usize>, b: &Range<usize>) -> bool {
@@ -60,7 +76,7 @@ impl Mark {
     pub fn id(&self) -> Option<PlaceId> {
         match self.what {
             What::Name { id, .. } | What::Gone { id, .. } => Some(id),
-            What::Left(_) => None,
+            What::Left { .. } => None,
         }
     }
     pub fn by_hand(&self) -> bool {
@@ -72,10 +88,16 @@ impl Mark {
             What::Name {
                 corrected: true,
                 ..
+            } | What::Left {
+                corrected: true,
+                ..
             }
         )
     }
-    pub fn is_gone(&self) -> bool {
+    pub(crate) fn is_left(&self) -> bool {
+        matches!(self.what, What::Left { .. })
+    }
+    pub(crate) fn is_gone(&self) -> bool {
         matches!(self.what, What::Gone { .. })
     }
     pub fn over(&self, range: &Range<usize>) -> bool {
@@ -88,6 +110,7 @@ impl Open {
         let mut open = Self {
             once: state.once.clone(),
             needs_scan: state.needs_scan,
+            roles: state.roles.clone(),
             ..Self::default()
         };
         let mut last = 0;
@@ -121,23 +144,30 @@ impl Open {
         let real = |at| real(state, at);
         open.marks.extend(state.left.iter().map(|left| Mark {
             range: real(left.range.start.into())..real(left.range.end.into()),
-            what: What::Left(left.how),
+            what: What::Left {
+                how: left.how,
+                corrected: left.corrected,
+            },
         }));
         open.sort();
         open.finds = (state.finds.iter())
             .map(|find| Span {
                 range: real(find.range.start)..real(find.range.end),
                 category: find.category,
+                corrected: find.corrected,
             })
             .collect();
         open
     }
 
-    /// As it is stored, with the aliases `names` have now.
-    pub fn state(&self, names: &Names) -> State {
+    /// As it is stored, with the aliases `names` have now. A number without a
+    /// name keeps the alias it had in `was`: the words behind it never go into
+    /// the text instead.
+    pub fn state(&self, names: &Names, was: Option<&State>) -> State {
         let mut state = State {
             once: self.once.clone(),
             needs_scan: self.needs_scan,
+            roles: self.roles.clone(),
             ..State::default()
         };
         let mut last = 0;
@@ -145,11 +175,20 @@ impl Open {
             state.text.push_str(&self.text[last..mark.range.start]);
             let start = state.text.len();
             let words = &self.text[mark.range.clone()];
-            let alias = mark.name().and_then(|number| names.alias(number));
+            let alias = mark.name().map(|number| {
+                let nothing = State::default();
+                let was = was.unwrap_or(&nothing);
+                let kept = || shown(was, number, mark.id().unwrap_or_default());
+                names.alias(number).unwrap_or_else(kept)
+            });
             state.text.push_str(alias.as_deref().unwrap_or(words));
             let range = start..state.text.len();
             match mark.what {
-                What::Left(how) => state.left.push(LeftAsIs { range, how }),
+                What::Left { how, corrected } => state.left.push(LeftAsIs {
+                    range,
+                    how,
+                    corrected,
+                }),
                 What::Name {
                     number,
                     by_hand,
@@ -182,6 +221,7 @@ impl Open {
             .map(|find| Find {
                 range: kept(&state, &find.range),
                 category: find.category,
+                corrected: find.corrected,
             })
             .collect();
         state
@@ -191,13 +231,19 @@ impl Open {
         self.marks.sort_by_key(|mark| mark.range.start);
     }
 
-    pub fn add_find(&mut self, range: Range<usize>, category: Category) {
-        let find = Span { range, category };
-        if !self.finds.contains(&find) {
-            self.finds.push(find);
+    pub(crate) fn add_find(&mut self, range: Range<usize>, category: Category) {
+        let there = |find: &Span| find.range == range && find.category == category;
+        if !self.finds.iter().any(there) {
+            self.finds.push(Span::new(range, category));
             self.finds
                 .sort_by_key(|find| (find.range.start, find.range.end));
         }
+    }
+
+    /// Whether the user said that the words at `at` are the name's.
+    pub fn corrected(&self, at: &Range<usize>) -> bool {
+        (self.marks.iter()).any(|mark| mark.corrected() && mark.range == *at)
+            || (self.finds.iter()).any(|find| find.corrected && find.range == *at)
     }
 
     /// Every edge a decision or a find has.
@@ -229,6 +275,13 @@ impl Open {
             what,
         };
     }
+}
+
+/// The alias of `number`, which has no name, as place `id` of `state` has it.
+pub(super) fn shown(state: &State, number: Number, id: PlaceId) -> String {
+    let place = state.places.iter().find(|place| place.id == id);
+    let there = place.map(|place| state.text[place.range.clone()].to_owned());
+    there.unwrap_or_else(|| format!("{}_{number}", Category::Other.token()))
 }
 
 /// `places` in a text with aliases, each with how long it really is.

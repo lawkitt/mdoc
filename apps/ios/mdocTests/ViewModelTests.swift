@@ -157,9 +157,7 @@ final class DocumentViewModelTests: XCTestCase {
         XCTAssertThrowsError(try session.copyForAI())
         let real = try XCTUnwrap(session as? RealSession)
         try real.saveChanges()
-        let library = try XCTUnwrap(core.library as? RealLibrary)
-        let id = try XCTUnwrap(real.vaultID)
-        XCTAssertNotEqual(try library.vault.readiness(id: id), .ready)
+        XCTAssertNotNil(try Fixture.savedRefusal(real, in: core.library))
     }
 
     /// A locked DOCX asks for its password in place of an error, asks again

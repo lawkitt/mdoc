@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     bind_app_keys,
     document::preview::RetryPreview,
-    document::{DocumentView, OcrState, Save, bind_markdown_search_keys},
+    document::{DocumentView, OcrState, bind_markdown_search_keys},
     review::PiiApplyAll,
     ui,
     ui::text_field,
@@ -233,26 +233,32 @@ fn applied_document<'a>(
     });
     cx.run_until_parked();
     let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.pii.set_reviewing(true);
-        // Found by a scan: an applied alias alone is not reviewed (#1821).
-        (view.pii).add_scan(mdoc_store::settings::PiiConfig::default());
-        view.pii
-            .review_mut()
-            .add_manual(source, 0..12, Category::Person)
-            .unwrap();
-        view.pii
-            .review_mut()
-            .add_manual(source, 17..38, Category::Organization)
-            .unwrap();
-        view.apply_all_pii(&PiiApplyAll, window, cx);
-    });
+    replace(
+        &view,
+        cx,
+        &[
+            ("Anna Petrova", Category::Person),
+            ("Northwind Traders Ltd", Category::Organization),
+        ],
+    );
     cx.run_until_parked();
     (tabs, cx, path)
 }
 
-/// Import `text` as `name` in `dir`, mark `names` as a scan finds them, and
-/// apply them.
+/// As if a scan of `view` had just found `names`, then Replace all.
+fn replace(
+    view: &Entity<DocumentView>,
+    cx: &mut VisualTestContext,
+    names: &[(&str, mdoc_pii::Category)],
+) {
+    view.update_in(cx, |view, window, cx| {
+        view.scan_names(names, cx);
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+/// Import `text` as `name` in `dir`, and replace `names` as a scan finds them.
 fn open_applied(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,
@@ -266,20 +272,7 @@ fn open_applied(
     tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
     cx.run_until_parked();
     let view = active(tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.pii.set_reviewing(true);
-        // Found by a scan: an applied alias alone is not reviewed (#1821).
-        (view.pii).add_scan(mdoc_store::settings::PiiConfig::default());
-        for (original, category) in names {
-            let start = text.find(original).unwrap();
-            view.pii
-                .review_mut()
-                .add_manual(text, start..start + original.len(), *category)
-                .unwrap();
-        }
-        view.apply_all_pii(&PiiApplyAll, window, cx);
-    });
-    cx.run_until_parked();
+    replace(&view, cx, names);
     cx.update(|_, cx| tabs.read(cx).tabs.active())
 }
 
@@ -290,23 +283,6 @@ fn new_project(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: u64) ->
     });
     cx.run_until_parked();
     project_of_tab(tabs, cx, id).expect("the tab moved into a new Project")
-}
-
-/// Renames `alias` to `custom` in tab `id`, as the user would: two tables may
-/// each give a name the same custom alias, where numbers are the Vault's.
-fn rename(
-    tabs: &Entity<Workspace>,
-    cx: &mut VisualTestContext,
-    id: u64,
-    alias: &str,
-    custom: &str,
-) {
-    let view = cx.update(|_, cx| tabs.read(cx).tabs.get(id).unwrap().view().unwrap().clone());
-    view.update(cx, |view, cx| {
-        let name = crate::names::called(view.pii.review(), alias).unwrap();
-        view.rename_identity(name, custom, cx).unwrap();
-    });
-    cx.run_until_parked();
 }
 
 /// Move tab `id`'s document into Project `to`, or Unfiled.
@@ -330,107 +306,26 @@ fn project(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> md
     cx.update(|_, cx| tabs.read(cx).projects.project(id).cloned().unwrap())
 }
 
-use mdoc_session::search::driver::{NameRow, table_rows as table_identities};
-
-/// The names Project `id`'s table holds, as identity rows.
-fn project_rows(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> Vec<NameRow> {
-    table_identities(&vault(tabs, cx), mdoc_vault::Owner::Project(id.to_string()))
+/// The names Project `id` has, as its list shows them.
+fn project_names(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    id: &str,
+) -> Vec<mdoc_session::names::Listed> {
+    let owner = mdoc_vault::Owner::Project(id.to_owned());
+    mdoc_session::names::list(&mut vault(tabs, cx).known(&owner).unwrap())
 }
 
-/// A group of a table as the tests read it: its shown name's id, alias,
-/// category and custom flag, its members' aliases and every earlier one
-/// as `previous`, and every wording of its names not forgotten.
-#[derive(Clone, Debug, PartialEq)]
-struct Group {
-    id: String,
-    alias: String,
-    previous: Vec<String>,
-    category: mdoc_pii::Category,
-    custom: bool,
-    originals: Vec<std::sync::Arc<str>>,
-}
-
-/// The groups `owner`'s table holds, one per shown name with a wording.
-fn table_names(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<Group> {
-    let table = vault.names(&owner).unwrap().table();
-    let mut groups: Vec<Group> = Vec::new();
-    for name in table.names.iter().filter(|name| !name.forgotten) {
-        let Some(root) = (table.shown_id(&name.id)).and_then(|shown| table.name(shown)) else {
-            continue;
-        };
-        let at = match groups.iter().position(|group| group.id == root.id) {
-            Some(at) => at,
-            None => {
-                groups.push(Group {
-                    id: root.id.clone(),
-                    alias: root.alias.clone(),
-                    previous: Vec::new(),
-                    category: root.category,
-                    custom: root.custom,
-                    originals: Vec::new(),
-                });
-                groups.len() - 1
-            }
-        };
-        let group = &mut groups[at];
-        if name.id != root.id {
-            group.previous.push(name.alias.clone());
-        }
-        group.previous.extend(name.earlier.iter().cloned());
-        group
-            .originals
-            .extend(name.texts().map(|(_, text)| text.into()));
-    }
-    groups.retain(|group| !group.originals.is_empty());
-    groups
-}
-
-/// The names `owner`'s table holds, as its door reads them.
-fn table_views(
-    vault: &mdoc_vault::Vault,
-    owner: mdoc_vault::Owner,
-) -> Vec<mdoc_pii::names::NameView> {
-    vault.names(&owner).unwrap().table().views()
-}
-
-/// Give Project `project`'s table a name: `wordings` under `alias`, or
-/// under the next free alias when `alias` is empty. Its id.
-fn seed_name(
+/// Add name in Project `project`: `words` in no document yet. Its number.
+fn add_name(
     vault: &mdoc_vault::Vault,
     project: &str,
     category: mdoc_pii::Category,
-    wordings: &[&str],
-    alias: &str,
-) -> String {
-    use mdoc_pii::names::Names;
-    let owner = mdoc_vault::Owner::Project(project.to_string());
-    if alias.is_empty() {
-        let names = vault.names(&owner).unwrap();
-        return names.new_name(category, wordings, None).unwrap()[0]
-            .name
-            .clone();
-    }
-    seed_alias(vault, &owner, category, wordings, alias)
-}
-
-/// A name of `wordings` under `alias` in `owner`'s table, as a document
-/// brings one.
-fn seed_alias(
-    vault: &mdoc_vault::Vault,
-    owner: &mdoc_vault::Owner,
-    category: mdoc_pii::Category,
-    wordings: &[&str],
-    alias: &str,
-) -> String {
-    use mdoc_vault::names::{Incoming, IncomingName};
-    let name = IncomingName::new(alias, category, wordings);
-    let id = name.id.clone();
-    let incoming = Incoming {
-        names: vec![name],
-        ..Default::default()
-    };
-    vault.admit_new(owner, &incoming).unwrap();
-    id
+    words: &str,
+) -> mdoc_pii::rules::Number {
+    let owner = mdoc_vault::Owner::Project(project.to_owned());
+    let add = |names: &mut mdoc_pii::rules::Project<'_>| names.add_name(category, words);
+    vault.act_on_names(&owner, None, add).unwrap().0
 }
 
 /// The window's Vault.
@@ -457,30 +352,8 @@ fn open_shelf(cx: &mut VisualTestContext) -> gpui::WindowHandle<crate::shelf::sh
     shelf
 }
 
-/// The companion over the workspace, in a window of its own, as the menu
-/// bar item opens it.
-fn open_companion(
-    cx: &mut VisualTestContext,
-) -> gpui::WindowHandle<crate::ai::companion::CompanionView> {
-    use crate::ai::companion::CompanionView;
-    let workspace = cx.window_handle().downcast::<Workspace>().unwrap();
-    let companion = cx.cx.update(|cx| {
-        let content = workspace
-            .read(cx)
-            .map(|workspace| workspace.companion_content(cx))
-            .unwrap();
-        cx.open_window(gpui::WindowOptions::default(), move |window, cx| {
-            cx.new(|cx| CompanionView::new(workspace, content, window, cx))
-        })
-    });
-    cx.run_until_parked();
-    let companion = cx.foreground_executor().block_test(companion).unwrap();
-    cx.run_until_parked();
-    companion
-}
-
-/// A Project to reopen: "Anna Petrova" is PERSON_1, and its one document,
-/// "PERSON_1 met Bob.", in `vault`. Its id and the document's.
+/// A Project to reopen: its one document says "PERSON_1 met Bob.", who is
+/// Anna Petrova, in `vault`. Its id and the document's.
 fn saved_project(vault: &mdoc_vault::Vault) -> (String, String) {
     let project = vault
         .create_project(mdoc_vault::NewProject {
@@ -489,22 +362,17 @@ fn saved_project(vault: &mdoc_vault::Vault) -> (String, String) {
             pinned: false,
         })
         .unwrap();
-    seed_name(
-        vault,
-        &project.id,
-        mdoc_pii::Category::Person,
-        &["Anna Petrova"],
-        "PERSON_1",
-    );
     let document = vault
         .create_document(mdoc_vault::NewDocument {
             project: Some(project.id.clone()),
             title: "contract".into(),
             source_kind: mdoc_vault::SourceKind::Markdown,
             origin: mdoc_vault::DocumentOrigin::Ordinary,
-            markdown: "PERSON_1 met Bob.".into(),
+            markdown: "Anna Petrova met Bob.".into(),
         })
         .unwrap();
+    let people = ["Anna Petrova"];
+    mdoc_vault::test_support::replace_all(vault, &document.id, &people).unwrap();
     (project.id, document.id)
 }
 

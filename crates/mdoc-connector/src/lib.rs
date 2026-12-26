@@ -1,7 +1,6 @@
-//! The AI connector's service over the Vault (ADR 0126; #1164 Decisions
-//! 2-4, 23 and 24; Milestone 2 item 5). A plain interface, no socket and no
-//! MCP: mdoc's listener answers the `mdoc-mcp` shim through [`serve`]
-//! (item 7), which only calls it.
+//! The AI connector's service over the Vault (ADR 0126). A plain interface,
+//! no socket and no MCP: mdoc's listener answers the `mdoc-mcp` shim through
+//! [`serve`], which only calls it.
 //!
 //! - It serves one **AI project**, none until mdoc shares one, and kept in
 //!   memory only: every start begins with nothing shared. Unfiled has no
@@ -9,44 +8,42 @@
 //! - [`Connector::list_documents`] lists the AI project's documents that
 //!   are not excluded from AI, by AI label, size and state;
 //!   [`Connector::get_document`] returns a Ready document's text for AI, or
-//!   its "needs review" state at once (Decision 4), and above [`LONG`]
-//!   characters an outline and numbered parts (Decision 24).
-//! - Every read is the Vault's outbound check, run now
-//!   (`Vault::text_for_ai_in`, #1091 Decision 19): nothing is cached, so a
-//!   name another document adds makes this one need review on the next
-//!   call, and no read reaches another Project or Unfiled.
+//!   that it needs review, and above [`LONG`] characters an outline and
+//!   numbered parts.
+//! - All text leaves by the Vault's one way out, which checks and records it
+//!   in the same moment: nothing is cached, and no read reaches another
+//!   Project or Unfiled.
 //! - Labels never read a stored title: titles come from file names and are
-//!   never reviewed (#1091, "Decided for Milestone 2"); `label.rs` says
-//!   how they are made.
-//! - No response holds an original or a real name: only text that just
-//!   passed the check, labels from it, counts and states.
-//! - [`Connector::deliver`] takes an app's answer back (Decision 8, item
-//!   6): an AI Reply of the AI project, or a new Document promoted from
-//!   one, naming documents read under the current share; it restores only
-//!   inside mdoc and answers with ids and counts.
+//!   never reviewed; `label.rs` says how they are made.
+//! - [`Connector::deliver`] takes an app's answer back: an AI Reply of the
+//!   AI project, or a new Document promoted from one, naming documents read
+//!   under the current share; it restores only inside mdoc and answers with
+//!   ids and counts.
 //! - Every read that hands text out, and every delivery, is a line of the
-//!   Project's AI activity in the Vault, with its app and time (Decision
-//!   25); a read whose line can't be written hands nothing out.
+//!   Project's AI activity, with its app and time; a read whose line can't be
+//!   written hands nothing out.
 //!
 //! It exists only while Settings' "AI connector (preview)" is on
 //! ([`Connector::start`]).
 #![forbid(unsafe_code)]
 
-#[cfg(any(test, feature = "exits-suite"))]
-pub mod exits;
 mod label;
 mod parts;
 pub mod serve;
 
-pub use mdoc_vault::{AiActivity, AiEvent, Delivered, Readiness};
-pub use parts::{Heading, LONG, MAX_OUTLINE_HEADINGS, MAX_PART_HEADINGS, PART_MAX, PartInfo};
+pub use mdoc_pii::rules::Refused;
+pub use mdoc_vault::{AiActivity, AiEvent, Delivered};
+pub use parts::{Heading, LONG, MAX_OUTLINE_HEADINGS, PART_MAX, PartInfo};
 
-use mdoc_store::settings::AiConnectorConfig;
-use mdoc_vault::{
-    AiRead, AiText, DocumentSummary, NewDelivery, ObjectKind, ReadAt, Vault, VaultError,
+use mdoc_pii::{
+    handoff::note_for,
+    rules::{Grant, Way},
 };
+use mdoc_store::settings::AiConnectorConfig;
+use mdoc_vault::{Handed, NewDelivery, ObjectKind, Vault, VaultError};
 use std::{
     collections::HashSet,
+    ops::Range,
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -88,91 +85,45 @@ impl Size {
 pub enum State {
     Ready,
     /// Not Ready now, and why; mdoc asks the user to review it.
-    NeedsReview(Readiness),
+    NeedsReview(Refused),
 }
 
 /// What `get_document` returns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Read {
     /// A Ready document of at most [`LONG`] characters: its text for AI.
-    Text {
-        doc_id: String,
-        label: String,
-        text: String,
-    },
+    Text { doc_id: String, text: String },
     /// A Ready document above [`LONG`] characters: the note before its
     /// text, its size, and its parts; the model reads the parts it needs.
     Outline {
         doc_id: String,
-        label: String,
         note: String,
         size: Size,
         parts: Vec<PartInfo>,
     },
-    /// Part `part` of `of` of a long Ready document: the note, then the
-    /// part's text, with at most [`MAX_PART_HEADINGS`] of its headings.
+    /// Part `part` of `of` of a long Ready document, the note before it.
     Part {
         doc_id: String,
-        label: String,
         part: usize,
         of: usize,
-        headings: Vec<Heading>,
         text: String,
     },
-    /// Not Ready now: no text (Decision 4).
+    /// Not Ready now: no text.
     NeedsReview {
         doc_id: String,
         label: String,
-        readiness: Readiness,
+        why: Refused,
     },
 }
 
-impl Read {
-    /// The document this read handed text of out, if it did: its text, its
-    /// outline or a part; a "needs review" answer hands nothing out.
-    /// With all the text it hands out, a line each: what its exit's
-    /// record reads the aliases of (#1955 decision 7).
-    fn handed_out(&self) -> Option<(&str, Option<usize>, String)> {
-        match self {
-            Self::Text {
-                doc_id,
-                label,
-                text,
-            } => Some((doc_id, None, [label.as_str(), text].join("\n"))),
-            Self::Outline {
-                doc_id,
-                label,
-                note,
-                parts,
-                ..
-            } => {
-                let headings = (parts.iter()).flat_map(|part| &part.headings);
-                let lines: Vec<&str> = [label.as_str(), note]
-                    .into_iter()
-                    .chain(headings.map(|h| h.text.as_str()))
-                    .collect();
-                Some((doc_id, None, lines.join("\n")))
-            }
-            Self::Part {
-                doc_id,
-                label,
-                part,
-                headings,
-                text,
-                ..
-            } => {
-                let lines: Vec<&str> = std::iter::once(label.as_str())
-                    .chain(headings.iter().map(|h| h.text.as_str()))
-                    .chain([text.as_str()])
-                    .collect();
-                Some((doc_id, Some(*part), lines.join("\n")))
-            }
-            Self::NeedsReview { .. } => None,
-        }
-    }
+/// What a read hands out.
+enum Shape {
+    Text,
+    Outline(Size, Vec<parts::Part>),
+    Part { of: usize },
 }
 
-/// An AI app's answer, delivered (Decision 8): pseudonymized Markdown and
+/// An AI app's answer, delivered: pseudonymized Markdown and
 /// the documents it read for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Delivery {
@@ -199,7 +150,7 @@ pub enum DeliveryKind {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectorError {
-    /// No AI project: mdoc asks to share one (Decision 2).
+    /// No AI project: mdoc asks to share one.
     #[error("No Project is shared with AI apps.")]
     NothingShared,
     /// No such document in the AI project: another Project's, Unfiled,
@@ -210,8 +161,8 @@ pub enum ConnectorError {
     /// There is no such part: the document has `of`.
     #[error("The document has {of} parts.")]
     NoSuchPart { of: usize },
-    /// The shared Project kept changing while the read ran; nothing read
-    /// is handed out.
+    /// Another Project was shared while the read ran; nothing read is handed
+    /// out.
     #[error("The shared Project changed; ask again.")]
     ShareChanged,
     /// A delivery that names no document, or one not read since the
@@ -228,32 +179,27 @@ pub enum ConnectorError {
     Vault(#[from] VaultError),
 }
 
-/// A listed document as read now: its summary, what the check found, and
-/// its label.
-struct Entry {
-    summary: DocumentSummary,
-    read: Result<AiRead, VaultError>,
-    label: String,
-}
-
-/// The AI project, a count of every change to it, and what was read
-/// from it since.
+/// The AI project, and what was read from it since it was shared.
 #[derive(Default)]
 struct Share {
-    project: Option<String>,
-    /// Bumped by every share and stop: a read whose share changed while it
-    /// ran is read again, so nothing read after a stop is handed out.
-    generation: u64,
-    /// The documents whose text was handed out under this generation, with
+    now: Option<Shared>,
+    /// The documents whose text was handed out under this share, with
     /// the app each was handed to: an app's delivery names only its own.
-    served: HashSet<(String, String)>,
+    served: HashSet<(Grant, String)>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Shared {
+    project: String,
+    /// Another one each time the user shares, so nothing read is handed out
+    /// once they stopped.
+    id: String,
 }
 
 impl Share {
-    /// Share `project`, or nothing: a new generation, nothing served yet.
-    fn set(&mut self, project: Option<String>) {
-        self.project = project;
-        self.generation += 1;
+    /// Nothing is served yet.
+    fn set(&mut self, now: Option<Shared>) {
+        self.now = now;
         self.served.clear();
     }
 }
@@ -262,11 +208,8 @@ impl Share {
 /// whatever names there are.
 fn looks_generated(token: &str) -> bool {
     let plain = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_' || b == b'-';
-    token.bytes().all(plain) && mdoc_pii::restore::generated_alias(token).is_some()
+    token.bytes().all(plain) && mdoc_pii::wordings::generated_alias(token).is_some()
 }
-
-/// How many times a read starts when the share keeps changing under it.
-const ATTEMPTS: usize = 3;
 
 impl Connector {
     /// The service, while "AI connector (preview)" is on; `None` while it
@@ -280,14 +223,20 @@ impl Connector {
 
     /// The AI project's id; `None`: nothing is shared.
     pub fn ai_project(&self) -> Option<String> {
-        self.share_slot().project.clone()
+        self.share_slot()
+            .now
+            .as_ref()
+            .map(|now| now.project.clone())
     }
 
     /// Share Project `project` with AI apps, in place of any other. It must
     /// open in the Vault.
     pub fn share(&self, project: &str) -> Result<(), ConnectorError> {
-        let project = self.vault.project(project)?;
-        self.share_slot().set(Some(project.id));
+        let shared = Shared {
+            project: self.vault.project(project)?.id,
+            id: Vault::new_share()?,
+        };
+        self.share_slot().set(Some(shared));
         Ok(())
     }
 
@@ -296,78 +245,101 @@ impl Connector {
         self.share_slot().set(None);
     }
 
-    /// `list_documents`: the AI project's documents not excluded from AI,
-    /// oldest first, each checked now.
-    pub fn list_documents(&self) -> Result<Vec<Listed>, ConnectorError> {
-        let keep = |_: &mut Share, _: &str, _: &Vec<Listed>| Ok(true);
-        self.while_shared(keep, |project| {
-            let mut listed = Vec::new();
-            for entry in self.entries(project, None)? {
-                // Moved out, excluded or damaged since the manifest said.
-                let Ok(read) = entry.read else { continue };
-                listed.push(Listed {
-                    doc_id: entry.summary.id,
-                    label: entry.label,
-                    size: Size {
-                        chars: read.chars,
-                        words: read.words,
-                    },
-                    state: match read.checked {
-                        Ok(_) => State::Ready,
-                        Err(readiness) => State::NeedsReview(readiness),
-                    },
-                });
+    /// `list_documents` for AI app `app`: the AI project's documents not
+    /// excluded from AI, oldest first, each checked now.
+    pub fn list_documents(&self, app: &str) -> Result<Vec<Listed>, ConnectorError> {
+        self.list(|shared, _| Some(Way::Connector(Grant::new(&shared.id, app))))
+    }
+
+    /// The same list, for the user to see: nothing leaves.
+    pub fn listed(&self) -> Result<Vec<Listed>, ConnectorError> {
+        self.list(|_, _| None)
+    }
+
+    /// The label of document `doc_id`, for a link that opens an AI app; none
+    /// where it is not listed.
+    pub fn label(&self, doc_id: &str) -> Result<Option<String>, ConnectorError> {
+        let listed = self.list(|_, id| (id == doc_id).then_some(Way::Label))?;
+        let own = listed.into_iter().find(|row| row.doc_id == doc_id);
+        Ok(own.map(|row| row.label))
+    }
+
+    fn list(
+        &self,
+        leaves: impl Fn(&Shared, &str) -> Option<Way>,
+    ) -> Result<Vec<Listed>, ConnectorError> {
+        let shared = self.shared()?;
+        let leaves = |id: &str| leaves(&shared, id);
+        let heading = |text: &str| label::heading(text).into_iter().collect();
+        let offered = self.vault.list_for_apps(&shared.project, leaves, heading);
+        self.still(&shared, None)?;
+        let mut labels = label::Labels::default();
+        let listed = offered?.into_iter().map(|one| {
+            let heading = (one.left.as_ref().ok()).and_then(|texts| texts.first().cloned());
+            Listed {
+                doc_id: one.id,
+                label: labels.next(one.place, heading),
+                size: Size {
+                    chars: one.chars,
+                    words: one.words,
+                },
+                state: match one.left {
+                    Ok(_) => State::Ready,
+                    Err(why) => State::NeedsReview(why),
+                },
             }
-            Ok(listed)
-        })
+        });
+        Ok(listed.collect())
     }
 
     /// `get_document` for AI app `app`: document `doc_id` of the AI
     /// project, checked now. `part`: `None` for its text, or its outline
     /// above [`LONG`] characters; `Some(n)` for part n, from 1. A short
-    /// document has one part, its text. A read that hands text out is a
-    /// line of the Project's AI activity first, written only while the
-    /// Document and its Project are as they were checked (else it is read
-    /// again): when that can't be written, nothing is handed out.
+    /// document has one part, its text.
     pub fn get_document(
         &self,
         app: &str,
         doc_id: &str,
         part: Option<usize>,
     ) -> Result<Read, ConnectorError> {
-        let keep = |share: &mut Share, project: &str, (read, at): &(Read, ReadAt)| {
-            let Some((document, part, text)) = read.handed_out() else {
-                return Ok(true);
-            };
-            let exit = mdoc_vault::Exit::Connector {
-                project,
-                app,
-                document,
-                part,
-                at: *at,
-                text: &text,
-                request: None,
-            };
-            if self.vault.exit(exit)?.is_none() {
-                return Ok(false);
+        let shared = self.shared()?;
+        let grant = Grant::new(&shared.id, app);
+        let project = &shared.project;
+        let mut shape = Shape::Text;
+        let handed = (self.vault).hand_to_app(project, &grant, doc_id, part, |text| {
+            let (picked, ranges) = pick(text, part)?;
+            shape = picked;
+            Ok(ranges)
+        });
+        let served = handed.is_ok().then(|| (grant, doc_id.to_owned()));
+        self.still(&shared, served)?;
+        match handed {
+            Ok(handed) => Ok(read(doc_id.to_owned(), part, shape, handed)),
+            Err(ConnectorError::Vault(VaultError::Refused(why))) => {
+                let at = (self.vault.for_apps(project).iter()).position(|id| id == doc_id);
+                Ok(Read::NeedsReview {
+                    doc_id: doc_id.to_owned(),
+                    label: label::numbered(at.map_or(0, |at| at + 1)),
+                    why,
+                })
             }
-            share.served.insert((app.to_string(), document.to_string()));
-            Ok(true)
-        };
-        let read = self.while_shared(keep, |project| self.read(project, doc_id, part))?;
-        Ok(read.0)
+            Err(ConnectorError::Vault(
+                VaultError::NotFound { .. } | VaultError::ExcludedFromAi | VaultError::InvalidId,
+            )) => Err(ConnectorError::NotShared),
+            Err(error) => Err(error),
+        }
     }
 
-    /// `deliver_reply` for AI app `app` (Decision 8): `delivery` saved as an
-    /// AI Reply of the AI project, each alias read by what `app` and other AI
-    /// apps were handed of the documents it names, and as a Document promoted
-    /// from it for [`DeliveryKind::Document`] (`Vault::deliver_in`). Refused
+    /// `deliver_reply` for AI app `app`: `delivery` saved as an AI Reply of
+    /// the AI project, each alias read by what `app` was handed of the
+    /// documents it names, and as a Document promoted from it for
+    /// [`DeliveryKind::Document`] ([`Vault::deliver`]). Refused
     /// unless each document it names was read by `app` since the Project was
     /// shared ([`ConnectorError::NotRead`]) and is still in it
     /// ([`ConnectorError::NotShared`]). The answer holds ids and counts, and
     /// the aliases no identity answers that look like generated ones:
     /// nothing restored, and no word told to be a custom alias of the
-    /// Project (#2066).
+    /// Project.
     pub fn deliver(&self, app: &str, delivery: Delivery) -> Result<Delivered, ConnectorError> {
         let Delivery {
             kind,
@@ -382,33 +354,30 @@ impl Connector {
         if kind == DeliveryKind::Document && blank {
             return Err(ConnectorError::TitleNeeded);
         }
-        let mut named: Vec<String> = Vec::with_capacity(read.len());
-        for id in read {
-            if !named.contains(&id) {
-                named.push(id);
-            }
-        }
+        let (mut named, mut seen) = (read, HashSet::new());
+        named.retain(|id| seen.insert(id.clone()));
         // Held to the end: the share can't change while the reply is saved.
         let mut share = self.share_slot();
-        let Some(project) = share.project.clone() else {
+        let Some(Shared { project, id }) = share.now.clone() else {
             return Err(ConnectorError::NothingShared);
         };
         if let Err(VaultError::NotFound { .. }) = self.vault.project(&project) {
             share.set(None);
             return Err(ConnectorError::NothingShared);
         }
-        let read_by_app = |id: &String| share.served.contains(&(app.to_string(), id.clone()));
+        let grant = Grant::new(&id, app);
+        let read_by_app = |id: &String| share.served.contains(&(grant.clone(), id.clone()));
         if named.is_empty() || !named.iter().all(read_by_app) {
             return Err(ConnectorError::NotRead);
         }
         let new = NewDelivery {
             read: named,
             title,
-            app: app.to_string(),
+            grant,
             markdown,
             as_document: kind == DeliveryKind::Document,
         };
-        match self.vault.deliver_in(&project, new) {
+        match self.vault.deliver(&project, new) {
             Ok(mut delivered) => {
                 // Any other spelling ("BUYER", "person 2") is a token only
                 // because the Project has that alias.
@@ -429,187 +398,106 @@ impl Connector {
         }
     }
 
-    fn read(
-        &self,
-        project: &str,
-        doc_id: &str,
-        part: Option<usize>,
-    ) -> Result<(Read, ReadAt), ConnectorError> {
-        let entry = (self.entries(project, Some(doc_id))?.pop())
-            .filter(|entry| entry.summary.id == doc_id)
-            .ok_or(ConnectorError::NotShared)?;
-        let doc_id = entry.summary.id;
-        let label = entry.label;
-        let (checked, at) = match entry.read {
-            Ok(read) => (read.checked, read.at),
-            Err(VaultError::NotFound { .. } | VaultError::ExcludedFromAi) => {
-                return Err(ConnectorError::NotShared);
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let AiText { note, markdown } = match checked {
-            Ok(text) => text,
-            Err(readiness) => {
-                let read = Read::NeedsReview {
-                    doc_id,
-                    label,
-                    readiness,
-                };
-                return Ok((read, at));
-            }
-        };
-        let read = Self::text_or_part(doc_id, label, note, &markdown, part)?;
-        Ok((read, at))
-    }
-
-    /// A Ready document's text, or above [`LONG`] characters its outline or
-    /// part `part`.
-    fn text_or_part(
-        doc_id: String,
-        label: String,
-        note: String,
-        markdown: &str,
-        part: Option<usize>,
-    ) -> Result<Read, ConnectorError> {
-        if markdown.chars().count() <= LONG {
-            return match part {
-                None | Some(1) => Ok(Read::Text {
-                    doc_id,
-                    label,
-                    text: note + markdown,
-                }),
-                Some(_) => Err(ConnectorError::NoSuchPart { of: 1 }),
-            };
-        }
-        let parts = parts::parts(markdown);
-        let of = parts.len();
-        match part {
-            None => Ok(Read::Outline {
-                doc_id,
-                label,
-                size: Size::of(markdown),
-                parts: parts::outline(&parts),
-                note,
-            }),
-            Some(n) if (1..=of).contains(&n) => {
-                let chosen = &parts[n - 1];
-                let headings = chosen.headings.iter().take(MAX_PART_HEADINGS);
-                Ok(Read::Part {
-                    doc_id,
-                    label,
-                    part: n,
-                    of,
-                    headings: headings.cloned().collect(),
-                    text: note + chosen.text,
-                })
-            }
-            Some(_) => Err(ConnectorError::NoSuchPart { of }),
-        }
-    }
     fn share_slot(&self) -> MutexGuard<'_, Share> {
         self.share.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// `read` of the AI project, if it still opens, handed back only if the
-    /// share did not change while it ran, and read again if it did; `keep`
-    /// runs on it first, under the share's lock, and may still refuse it,
-    /// or have it read again (`false`: what it read changed since).
-    /// A deleted Project is shared no more, unless the share changed since.
-    fn while_shared<T>(
+    /// The AI project, if it still opens. A deleted Project is shared no more.
+    fn shared(&self) -> Result<Shared, ConnectorError> {
+        let now = self.share_slot().now.clone();
+        let shared = now.ok_or(ConnectorError::NothingShared)?;
+        match self.vault.project(&shared.project) {
+            Ok(_) => Ok(shared),
+            Err(VaultError::NotFound { .. }) => {
+                let mut share = self.share_slot();
+                if share.now == Some(shared) {
+                    share.set(None);
+                }
+                Err(ConnectorError::NothingShared)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Whether what was read under `shared` may still be handed out; `served`
+    /// is noted in the same moment.
+    fn still(
         &self,
-        keep: impl Fn(&mut Share, &str, &T) -> Result<bool, ConnectorError>,
-        read: impl Fn(&str) -> Result<T, ConnectorError>,
-    ) -> Result<T, ConnectorError> {
-        for _ in 0..ATTEMPTS {
-            let (project, generation) = {
-                let share = self.share_slot();
-                (share.project.clone(), share.generation)
-            };
-            let Some(project) = project else {
-                return Err(ConnectorError::NothingShared);
-            };
-            let result = match self.vault.project(&project) {
-                Ok(_) => read(&project),
-                Err(VaultError::NotFound { .. }) => {
-                    let mut share = self.share_slot();
-                    if share.generation == generation {
-                        share.set(None);
-                        return Err(ConnectorError::NothingShared);
-                    }
-                    continue;
-                }
-                Err(error) => Err(error.into()),
-            };
-            #[cfg(test)]
-            tests::after_read(self);
-            let mut share = self.share_slot();
-            if share.generation == generation {
-                let value = result?;
-                if keep(&mut share, &project, &value)? {
-                    return Ok(value);
-                }
+        shared: &Shared,
+        served: Option<(Grant, String)>,
+    ) -> Result<(), ConnectorError> {
+        #[cfg(test)]
+        tests::after_read(self);
+        let mut share = self.share_slot();
+        match &share.now {
+            Some(now) if now == shared => {
+                share.served.extend(served);
+                Ok(())
+            }
+            Some(_) => Err(ConnectorError::ShareChanged),
+            None => Err(ConnectorError::NothingShared),
+        }
+    }
+}
+
+/// What a read of `text`, or of `part` of it, hands out.
+fn pick(text: &str, part: Option<usize>) -> Result<(Shape, Vec<Range<usize>>), ConnectorError> {
+    if text.chars().count() <= LONG {
+        let whole = 0..text.len();
+        return match part {
+            None | Some(1) => Ok((Shape::Text, vec![whole])),
+            Some(_) => Err(ConnectorError::NoSuchPart { of: 1 }),
+        };
+    }
+    let mut parts = parts::parts(text);
+    let of = parts.len();
+    let Some(part) = part else {
+        let mut left = MAX_OUTLINE_HEADINGS;
+        for part in &mut parts {
+            part.headings.truncate(left);
+            left -= part.headings.len();
+        }
+        let headings = parts.iter().flat_map(|part| &part.headings);
+        let ranges = headings.map(|heading| heading.range.clone()).collect();
+        return Ok((Shape::Outline(Size::of(text), parts), ranges));
+    };
+    let chosen = part.checked_sub(1).and_then(|at| parts.get(at));
+    let chosen = chosen.ok_or(ConnectorError::NoSuchPart { of })?;
+    Ok((Shape::Part { of }, vec![chosen.range.clone()]))
+}
+
+fn read(doc_id: String, part: Option<usize>, shape: Shape, handed: Handed) -> Read {
+    let note = note_for(handed.aliases.iter().map(String::as_str));
+    let mut texts = handed.texts.into_iter();
+    match shape {
+        Shape::Text => Read::Text {
+            doc_id,
+            text: note + &texts.collect::<String>(),
+        },
+        Shape::Part { of } => Read::Part {
+            doc_id,
+            part: part.unwrap_or(1),
+            of,
+            text: note + &texts.collect::<String>(),
+        },
+        Shape::Outline(size, parts) => {
+            let parts = parts.into_iter().zip(1..).map(|(one, part)| PartInfo {
+                part,
+                chars: one.chars,
+                headings: (one.headings.iter().zip(&mut texts))
+                    .map(|(heading, text)| Heading {
+                        level: heading.level,
+                        text,
+                    })
+                    .collect(),
+            });
+            Read::Outline {
+                doc_id,
+                note,
+                size,
+                parts: parts.collect(),
             }
         }
-        Err(ConnectorError::ShareChanged)
-    }
-
-    /// The AI project's listed documents in label order, each read through
-    /// the check now, up to and including `until` when given (its label
-    /// needs only the ones before it).
-    fn entries(&self, project: &str, until: Option<&str>) -> Result<Vec<Entry>, ConnectorError> {
-        let mut documents = self.vault.documents_in(Some(project));
-        documents.retain(|document| !document.exclude_from_ai);
-        documents.sort_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id)));
-        if let Some(until) = until {
-            let at = (documents.iter().position(|document| document.id == until))
-                .ok_or(ConnectorError::NotShared)?;
-            documents.truncate(at + 1);
-        }
-        let mut labels = label::Labels::default();
-        Ok(documents
-            .into_iter()
-            .enumerate()
-            .map(|(index, summary)| {
-                let read = self.checked(project, &summary.id);
-                let heading = (read.as_ref().ok())
-                    .and_then(|read| read.checked.as_ref().ok())
-                    .and_then(|text| label::heading(&text.markdown));
-                let label = labels.next(index + 1, heading);
-                Entry {
-                    summary,
-                    read,
-                    label,
-                }
-            })
-            .collect())
-    }
-
-    /// The one check every read goes through: the Vault's text for AI of
-    /// a document of `project`, as it is now.
-    fn checked(&self, project: &str, id: &str) -> Result<AiRead, VaultError> {
-        #[cfg(any(test, feature = "exits-suite"))]
-        if exits::taken_out() {
-            // The exits suite took the check out: the stored text, unchecked.
-            let document = self.vault.document(id)?;
-            let size = Size::of(&document.markdown);
-            let at = ReadAt {
-                document: document.revision,
-                project: self.vault.project(project)?.revision,
-                names: (self.vault)
-                    .names_table(&mdoc_vault::ReplyOwner::Project(project.to_owned()))?
-                    .revision,
-            };
-            return Ok(AiRead {
-                at,
-                checked: Ok(AiText {
-                    note: String::new(),
-                    markdown: document.markdown,
-                }),
-                chars: size.chars,
-                words: size.words,
-            });
-        }
-        self.vault.text_for_ai_in(project, id)
     }
 }
 
@@ -661,11 +549,7 @@ mod tests {
             markdown: "Signed.".into(),
         };
         let letter = vault.create_document(new).unwrap().id;
-        (vault.update_document(&letter, |d| {
-            d.scanned = true;
-            d.set_ready(true);
-        }))
-        .unwrap();
+        mdoc_vault::test_support::replace_all(&vault, &letter, &[]).unwrap();
         let connector = Connector::start(
             vault,
             &AiConnectorConfig {
@@ -691,58 +575,23 @@ mod tests {
         ));
     }
 
-    /// Share another Project while a read is under way: the read starts
-    /// again against the new share.
+    /// Nor is it under another share.
     #[test]
-    fn a_read_under_way_when_the_share_changes_reads_the_new_share() {
+    fn a_read_under_way_when_the_share_changes_hands_out_nothing() {
         let (_temp, connector, other, letter) = shared();
         meanwhile(move |connector| connector.share(&other).unwrap());
         assert!(matches!(
             connector.get_document(CLAUDE, &letter, None),
-            Err(ConnectorError::NotShared)
+            Err(ConnectorError::ShareChanged)
         ));
+        assert!(connector.share_slot().served.is_empty());
+        // Nor is the same Project shared again the share it was read under.
+        let shared = connector.ai_project().unwrap();
+        connector.share(&shared).unwrap();
         meanwhile(Connector::stop_sharing);
         assert!(matches!(
-            connector.list_documents(),
+            connector.list_documents(CLAUDE),
             Err(ConnectorError::NothingShared)
         ));
-    }
-
-    /// Review 2: a write between the check and the activity line (an
-    /// exclusion, a name the Project learns) makes the read start again,
-    /// so the text checked before it is not handed out, nor recorded.
-    #[test]
-    fn a_write_between_the_check_and_its_line_reads_again() {
-        let (_temp, connector, _, letter) = shared();
-        let case = connector.ai_project().unwrap();
-        let exclude = letter.clone();
-        meanwhile(move |connector| {
-            (connector.vault)
-                .update_document(&exclude, |d| d.exclude_from_ai = true)
-                .unwrap();
-        });
-        assert!(matches!(
-            connector.get_document(CLAUDE, &letter, None),
-            Err(ConnectorError::NotShared)
-        ));
-        (connector.vault)
-            .update_document(&letter, |d| {
-                d.exclude_from_ai = false;
-                d.markdown = "Anna Petrova signed.".into();
-                d.set_ready(true);
-            })
-            .unwrap();
-        let project = case.clone();
-        meanwhile(move |connector| {
-            use mdoc_pii::names::Names as _;
-            let door = (connector.vault.names(&mdoc_vault::Owner::Project(project))).unwrap();
-            (door.new_name(mdoc_pii::Category::Person, &["Anna Petrova"], None)).unwrap();
-        });
-        assert!(matches!(
-            connector.get_document(CLAUDE, &letter, None).unwrap(),
-            Read::NeedsReview { .. }
-        ));
-        assert!(connector.vault.ai_activity(&case).unwrap().is_empty());
-        assert!(connector.share_slot().served.is_empty());
     }
 }

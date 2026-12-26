@@ -9,8 +9,6 @@ import UIKit
 extension DocumentViewModel {
     enum RenameOutcome: Equatable {
         case done
-        /// Another identity has the alias: offer Same as.
-        case taken(Identity)
         case invalid(String)
     }
 
@@ -287,28 +285,21 @@ extension DocumentViewModel {
     func setCategory(_ category: Category) {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
         let splits = reviewScope == .this && mentionPosition(of: candidate).count > 1
+        let before = snapshot.undoStep?.id
         guard changeIdentity(of: candidate, { try session.setCategory(candidate.id, scope: reviewScope, to: category) }) else { return }
         if splits, let now = reviewedCandidate {
-            toast = undoToast(String(localized: "Split off as \(now.alias)"))
+            toast = undoToast(String(localized: "Separated: \(now.alias)"), since: before)
         }
     }
 
-    func rename(to alias: String) -> RenameOutcome {
+    /// Rename: `label`, the alias without its number.
+    func rename(to label: String) -> RenameOutcome {
         guard let candidate = reviewedCandidate else { return .done }
-        guard !alias.isEmpty, alias != candidate.alias else { return .done }
+        guard !label.isEmpty, label != candidate.label else { return .done }
         let index = reviewOrder.index(of: candidate.id)
         do {
-            // Rename shows its own errors: an alias taken offers Same as.
-            try change(rethrowing: true) { try session.rename(candidate.id, scope: reviewScope, to: alias) }
-        } catch CoreError.aliasTaken(_, let other) {
-            if let identity = snapshot.identities.first(where: { $0.id == other }) {
-                return .taken(identity)
-            }
-            return .invalid(NameRefusal.aliasHeld(alias: alias, by: other.rawValue).message)
-        } catch CoreError.aliasHeld(_, let name) {
-            // Held now or before by a name not in this document (Decision
-            // 27): Same as can't take it.
-            return .invalid(NameRefusal.aliasHeld(alias: alias, by: name).message)
+            // Rename shows its own errors, under the field.
+            try change(rethrowing: true) { try session.rename(candidate.id, scope: reviewScope, to: label) }
         } catch {
             return .invalid(error.localizedDescription)
         }
@@ -321,45 +312,22 @@ extension DocumentViewModel {
     /// its alias; This one moves only this mention. Nothing is replaced.
     func sameAs(_ target: IdentityID) {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        // Somebody new gets another id with it.
+        let name = snapshot.identities.first { $0.id == target }?.primaryWording ?? ""
+        let before = snapshot.undoStep?.id
         guard changeIdentity(of: candidate, { try session.sameAs(candidate.id, scope: reviewScope, target: target) }) else { return }
         ReviewHint.dragMerge.learn()
-        let name = snapshot.identities.first { $0.id == target }?.primaryWording ?? ""
-        toast = undoToast(String(localized: "Same as \(name)"))
+        toast = undoToast(String(localized: "Same as \(name)"), since: before)
     }
 
     /// New alias: this mention splits off as an identity of its own.
     func newAlias() {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        let before = snapshot.undoStep?.id
         guard changeIdentity(of: candidate, { try session.newAlias(candidate.id) }) else { return }
         if let now = reviewedCandidate {
-            toast = undoToast(String(localized: "Split off as \(now.alias)"))
+            toast = undoToast(String(localized: "Separated: \(now.alias)"), since: before)
         }
-    }
-
-    /// Whose name the mention in doubt is: the whole name joins the known
-    /// person, or gets an alias of its own, and the bar stays on it to be
-    /// replaced or kept.
-    func answerDoubt(same: Bool) {
-        guard let candidate = reviewedCandidate, let doubt = candidate.doubt, !reviewWaitsForJob() else { return }
-        guard perform({ try session.answerDoubt(candidate.id, same: same) }) else { return }
-        Haptics.decision()
-        let range = candidate.range
-        guard let now = snapshot.candidates.first(where: { $0.range.start <= range.start && $0.range.end >= range.end })
-        else { return }
-        updateReview { $0.select(now.id, counts: false) }
-        // With no one left to join, he got an alias of his own (#2083).
-        toast = undoToast(
-            same && doubt.joins ? String(localized: "Same as \(doubt.known)") : String(localized: "Split off as \(now.alias)"))
-    }
-
-    /// The review bar on `identity`'s first mention in doubt, or the
-    /// document's.
-    func openDoubt(of identity: IdentityID? = nil) {
-        guard let doubtful = review.document.candidates.first(where: {
-            $0.doubt != nil && (identity == nil || $0.identityID == identity)
-        }) else { return }
-        open(doubtful.id)
-        revealReviewed()
     }
 
     /// Same as for a whole identity, from Identities (a swipe, a Looks like
@@ -369,20 +337,38 @@ extension DocumentViewModel {
     }
 
     /// The core's link, then a toast `text(from, into)` names, from the two
-    /// identities as they were. One undo step; the drag-merge hint is
-    /// learned.
+    /// identities as they were.
     func link(_ identity: IdentityID, into target: IdentityID, toast text: (Identity, Identity) -> String) {
-        guard !reviewWaitsForJob(),
-              let from = snapshot.identities.first(where: { $0.id == identity }),
+        guard let from = snapshot.identities.first(where: { $0.id == identity }),
               let into = snapshot.identities.first(where: { $0.id == target }) else { return }
+        link([from], into: into) { text(from, into) }
+    }
+
+    /// The core's link of all of `identities`, in one step. Undo is offered
+    /// where it takes all of it back: a name that has a number is combined,
+    /// which Separate takes back. The drag-merge hint is learned.
+    func link(_ identities: [Identity], into target: Identity, toast text: () -> String) {
+        guard !identities.isEmpty, !reviewWaitsForJob() else { return }
         let reviewed = reviewedCandidate
         let reviewedIndex = reviewOrder.index(of: reviewing)
-        guard perform({ try session.link(identity, into: target) }) else { return }
+        let before = snapshot.undoStep?.id
+        guard perform({ try session.link(identities.map(\.id), into: target.id) }) else { return }
         Haptics.decision()
         ReviewHint.dragMerge.learn()
         // The bar stays on the same mention, whose range may have moved.
         if let reviewed { updateReview { $0.reselect(near: reviewed, index: reviewedIndex) } }
-        toast = undoToast(text(from, into))
+        toast = identities.contains(where: \.isKnown)
+            ? ToastMessage(text: text()) : undoToast(text(), since: before)
+    }
+
+    /// Separate: this mention's own name, which was combined into the one it
+    /// shows, is itself again wherever it stands.
+    func separate() {
+        guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        guard changeIdentity(of: candidate, { try session.separate(candidate.id) }) else { return }
+        if let now = reviewedCandidate {
+            toast = ToastMessage(text: String(localized: "Separated: \(now.alias)"))
+        }
     }
 
     /// Belongs to…: the identity's owner, or none.
@@ -413,7 +399,7 @@ extension DocumentViewModel {
     /// The same, for an identity: one picker order everywhere (the card,
     /// the long press and Identities).
     func sameAsTargets(forIdentity id: IdentityID, category: Category) -> SameAsTargets {
-        let others = snapshot.identities.filter { $0.id != id && $0.joinable }
+        let others = snapshot.identities.filter { $0.id != id && $0.state != .kept }
         let hinted = mergeHints(for: id).compactMap { hint in
             others.first { $0.id == (hint.fromID == id ? hint.intoID : hint.fromID) }
         }
@@ -445,6 +431,11 @@ extension DocumentViewModel {
 
     private func firstMention(of identity: IdentityID) -> Int {
         sortedMentions(of: identity).first?.range.start ?? .max
+    }
+
+    /// `text`, with Undo where a step was made since the step `before`.
+    func undoToast(_ text: String, since before: UInt64?) -> ToastMessage {
+        snapshot.undoStep?.id == before ? ToastMessage(text: text) : undoToast(text)
     }
 
     func undoToast(_ text: String) -> ToastMessage {

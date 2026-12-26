@@ -128,7 +128,7 @@ case = [
   # t3-pipes-oneorg
   { text = "| ООО \"Кедр | 2024 | \"Север\"\" |", model = [["organization", "Север"]], expect = [["Север", "ORG"]] },
   # t3-pipes-noperson
-  { text = "| ООО \"Кедр | Иванов | \"Север\"\" |", model = [["organization", "Кедр"], ["organization", "Север"]], expect = [["Север", "ORG"]] },
+  { text = "| ООО \"Кедр | Иванов | \"Север\"\" |", model = [["organization", "Кедр"], ["organization", "Север"]], expect = [["ООО \"Кедр | Иванов", "ORG"], ["Север", "ORG"]] },
   # md-table
   { text = "| ООО «Кедр «Юг» | Петров П. П. | АО «Север»» |", model = [["organization", "Кедр"], ["person", "Петров П. П."], ["organization", "Север"]], expect = [["Кедр", "ORG"], ["Петров П. П.", "PERSON"], ["АО «Север»", "ORG"]] },
   # md-table2

@@ -1,12 +1,12 @@
 //! Decision history at the window boundary.
+use crate::review::decision_log::EntryState;
 use crate::workspace::tests::*;
-use mdoc_pii::decisions::EntryState;
 
 fn lines(view: &DocumentView, cx: &gpui::App) -> Vec<(String, EntryState)> {
     view.pii
         .decisions()
         .rows(&view.editor.read(cx).history_path())
-        .map(|(entry, state)| (entry.line(), state))
+        .map(|(entry, state)| (format!("{} · {}", entry.label(), entry.time()), state))
         .collect()
 }
 
@@ -33,7 +33,7 @@ fn decision_history_restore_from_home_and_session_snapshot_stays_private(cx: &mu
     copy_text(&source, cx);
     click_toolbar(cx, "sidebar-home");
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-        "PERSON_1 owes ORG_1.".into(),
+        "PERSON_1 owes ORG_2.".into(),
     ));
     click_toolbar(cx, "home-add");
     click_toolbar(cx, "home-restore");
@@ -63,8 +63,7 @@ fn decision_history_restore_from_home_and_session_snapshot_stays_private(cx: &mu
 
 fn view_keep_one(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
     view.update_in(cx, |view, window, cx| {
-        let id = view.pii.review().applied()[0].id;
-        view.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+        view.open_card("Anna Petrova", 0, window, cx);
     });
     draw(cx);
     cx.dispatch_action(crate::review::KeepThis);
@@ -99,7 +98,7 @@ fn chrome_history_targets_the_active_tab_and_leaves_home_and_settings_alone(
     key(cx, undo);
     cx.update(|_, cx| {
         assert_eq!(second.read(cx).editor.read(cx).text(), "");
-        assert_eq!(first.read(cx).editor.read(cx).text(), "PERSON_1 met ORG_1.");
+        assert_eq!(first.read(cx).editor.read(cx).text(), "PERSON_1 met ORG_2.");
     });
     key(
         cx,

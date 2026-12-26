@@ -49,12 +49,6 @@ impl DocumentSession {
         self.warning = warning;
     }
 
-    /// Whether `text` differs from what was last written: an autosave is
-    /// due. A document not yet created has nothing written.
-    pub fn unsaved(&self, text: &str) -> bool {
-        self.write_due || text != self.document.saved
-    }
-
     /// Export Markdown's suggested file name: the source's, else the
     /// document's own.
     pub fn suggested_name(&self) -> String {

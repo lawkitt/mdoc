@@ -1,11 +1,10 @@
 //! Inspector tabs, reply entry and saved answers.
-use super::Selection;
 use crate::i18n::{phrase, t};
 use crate::review::text::{self, review_tab_label};
 use crate::review::view::{counted, localized};
 use crate::{
     document::{DocumentView, Inspector},
-    review::{APPLIED_ID, KEPT_ID},
+    review::shown::Kind,
     ui,
     ui::style,
     ui::tokens,
@@ -22,7 +21,7 @@ impl DocumentView {
             ("inspector-notes", Inspector::Notes),
         ];
         let labels = [
-            review_tab_label(self.pending_decision_count(cx)),
+            review_tab_label(self.pending_name_count(cx)),
             t("Replies").into(),
             t(text::NOTES).into(),
         ];
@@ -175,8 +174,8 @@ impl DocumentView {
     /// A due whole-document scan may never run without a model. Only a
     /// completed search can clear this warning, even after replacements.
     fn reply_guidance(&self, aliases: bool, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let pending = self.pending_decision_count(cx);
-        let applied = !self.pii.review.applied().is_empty();
+        let pending = self.pending_name_count(cx);
+        let applied = self.pii.shown.count(Kind::Replaced) > 0;
         let scanning = self.pii.scanning();
         let scanned = self.names_searched();
         let unchecked = applied && !scanned;
@@ -184,8 +183,10 @@ impl DocumentView {
             0
         } else if pending > 0 {
             pending
+        } else if self.project.link().is_some() {
+            self.pii.shown.count(Kind::Kept)
         } else {
-            self.names_not_replaced(cx)
+            0
         };
         let warn = unchecked || left > 0;
         if aliases && !warn {
@@ -386,7 +387,7 @@ impl DocumentView {
                                     "{restored} values restored · {unrecognized} unrecognized",
                                     &[
                                         ("restored", &self.reply.restored().values),
-                                        ("unrecognized", &self.reply.unrecognised()),
+                                        ("unrecognized", &self.reply.restored().unrecognised),
                                     ],
                                     || crate::review::reply::summary(&self.reply),
                                 ))
@@ -402,10 +403,13 @@ impl DocumentView {
                             )
                             .when(!restorable, |v| {
                                 v.child(
-                                    muted(t(text::NOTHING_CAN_BE_RESTORED).into())
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "share-reply-nothing".into())
-                                        }),
+                                    muted(
+                                        text::nothing_restored(self.reply.comes_before_a_copy())
+                                            .into(),
+                                    )
+                                    .when(cfg!(test), |v| {
+                                        v.debug_selector(|| "share-reply-nothing".into())
+                                    }),
                                 )
                             }),
                     )
@@ -497,31 +501,13 @@ impl DocumentView {
         {
             return None;
         }
-        let review = &self.pii.review;
-        let (category, label) = if annotation & KEPT_ID != 0 {
-            let Some(Selection::Kept {
-                identity, original, ..
-            }) = self.kept_selection((annotation & !KEPT_ID) as usize)
-            else {
-                return None;
-            };
-            let category = review.identity(identity).map(|i| i.category).or_else(|| {
-                self.pii
-                    .mapping
-                    .kept_names
-                    .get(&original)
-                    .map(|n| n.category)
-            })?;
-            (category, t(text::KEPT_AS_WRITTEN).to_owned())
-        } else if annotation & APPLIED_ID != 0 {
-            let occurrence = review.applied_occurrence(annotation & !APPLIED_ID)?;
-            let identity = review.identity(occurrence.step.identity)?;
-            if editor.text().get(occurrence.range.clone())? != occurrence.step.after.as_ref() {
-                return None;
-            }
-            // For AI already shows the alias. Use this occurrence's current
-            // wording, never a different spelling or a forgotten name.
-            let label = if self.pii.for_ai() {
+        let place = self.pii.shown.place(annotation)?;
+        let label = match place.kind {
+            Kind::Kept => t(text::KEPT_AS_WRITTEN).to_owned(),
+            Kind::Asked => t(text::NEEDS_REVIEW).to_owned(),
+            // For AI already shows the alias. Use this place's own words, never
+            // a different spelling or a forgotten name.
+            Kind::Replaced if self.pii.for_ai() => {
                 // Only hovering the visible alias may reveal its wording.
                 // A gutter marker can stand for several hidden names.
                 if self.reading_view() != crate::document::ReadingView::ForAi
@@ -531,28 +517,18 @@ impl DocumentView {
                 {
                     return None;
                 }
-                match review.split_wording(occurrence) {
-                    Ok(original) if original.as_ref() != occurrence.step.after.as_ref() => {
-                        phrase("Original: {original}", &[("original", &original)])
-                    }
-                    _ => t("Replaced").to_owned(),
+                match &place.words {
+                    Some(original) => phrase("Original: {original}", &[("original", original)]),
+                    None => t("Replaced").to_owned(),
                 }
-            } else {
-                localized(
-                    "Replaced with {alias}",
-                    &[("alias", &identity.alias)],
-                    || text::replaced_with(&identity.alias),
-                )
-            };
-            (identity.category, label)
-        } else {
-            let candidate = review.candidate(annotation)?;
-            let id = review.occurrence_identity(candidate.variant, &candidate.range)?;
-            (
-                review.identity(id)?.category,
-                t(text::NEEDS_REVIEW).to_owned(),
-            )
+            }
+            Kind::Replaced => {
+                localized("Replaced with {alias}", &[("alias", &place.alias)], || {
+                    text::replaced_with(&place.alias)
+                })
+            }
         };
+        let category = place.category;
         let theme = self.theme.get();
         let p = theme.palette();
         Some(

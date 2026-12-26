@@ -1,0 +1,826 @@
+//! What the user does with names, over the stored records: each action
+//! reads under `.lock`, applies one rule of [`mdoc_pii::rules`] and writes
+//! the documents, names, replies and copies it changed as one commit. What a
+//! rule refuses writes nothing.
+use super::{Vault, WriteLock, commit::Entry};
+use crate::{
+    ObjectKind, VaultError,
+    clock::now,
+    is_id,
+    manifest::{Record, names_path, project_records_path, records_path},
+    records::{Document, DocumentSummary, Owner, Project, Reply},
+    seal::{Unseal, read_limited},
+    vault::Access,
+    version::Version,
+};
+use mdoc_pii::rules::{self, Copy, Names, Number, Numbers, Refused, Summary, Way};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::{
+    collections::BTreeSet,
+    fs::File,
+    io,
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+mod answers;
+mod filing;
+
+pub use answers::{Delivered, Handed, NewDelivery, Offered};
+pub use filing::{Filed, ProjectDocuments};
+
+/// `names/<owner id>.enc`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct NamesFile {
+    pub(crate) names: Names,
+    /// A copy left: without the file of copies, that is lost.
+    pub(super) copied: bool,
+    /// Raised by each write.
+    pub(super) revision: u64,
+    #[serde(default, skip_serializing_if = "Version::is_empty")]
+    pub(super) version: Version,
+}
+
+/// The copies that a Project or a Document keeps.
+#[derive(Default, Serialize, Deserialize)]
+struct CopiesFile {
+    copies: Vec<Copy>,
+}
+
+/// All that a Project, or an Unfiled Document, knows of its names, as it was
+/// read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    owner: Owner,
+    file: NamesFile,
+    numbers: Numbers,
+    documents: Vec<Summary>,
+    copies: Vec<Copy>,
+    /// A Document that doesn't open and may be of this Project, with names
+    /// that nobody can say.
+    unread: Option<String>,
+    read: Read,
+}
+
+/// When it was read, under `.lock`; no part of what is known.
+#[derive(Clone, Copy, Debug, Eq)]
+struct Read(u64);
+
+impl Read {
+    fn now() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+impl PartialEq for Read {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Known {
+    /// Whether it says what `other` said, or later.
+    pub fn follows(&self, other: &Known) -> bool {
+        self.owner == other.owner && self.read.0 >= other.read.0
+    }
+
+    /// Those of Document `id`.
+    fn copies_of(&self, id: &str) -> Vec<Copy> {
+        let own = |copy: &&Copy| copy.document.as_deref() == Some(id);
+        self.copies.iter().filter(own).cloned().collect()
+    }
+
+    /// The Document that keeps every text of its Project here: it doesn't open,
+    /// so nobody can say its names.
+    pub fn unread(&self) -> Option<&str> {
+        self.unread.as_deref()
+    }
+
+    /// Before a text leaves by any way but the user's own copy.
+    fn has_names(&self) -> Result<(), VaultError> {
+        match &self.unread {
+            Some(id) => Err(damaged(ObjectKind::Document, id)),
+            None => Ok(()),
+        }
+    }
+
+    /// Nothing: what a document that the Vault doesn't have knows.
+    pub fn nobody() -> Self {
+        Self {
+            owner: Owner::Document(String::new()),
+            file: NamesFile::default(),
+            numbers: Numbers::default(),
+            documents: Vec::new(),
+            copies: Vec::new(),
+            unread: None,
+            read: Read(0),
+        }
+    }
+
+    pub fn owner(&self) -> &Owner {
+        &self.owner
+    }
+
+    /// Whether a text with an alias ever left here, also where the record of
+    /// it is lost.
+    pub fn any_copied(&self) -> bool {
+        self.file.copied
+    }
+
+    pub fn names(&self) -> &Names {
+        &self.file.names
+    }
+
+    /// For what a rule only reads. What it changes in the names is stored by
+    /// the Vault's own actions only.
+    pub fn project(&mut self) -> rules::Project<'_> {
+        rules::Project {
+            names: &mut self.file.names,
+            numbers: &mut self.numbers,
+            id: match &self.owner {
+                Owner::Project(id) => Some(id),
+                Owner::Document(_) => None,
+            },
+            documents: rules::Documents::of(&self.documents),
+            copies: &self.copies,
+        }
+    }
+
+    /// `summary` in place of the one its Document had.
+    fn learn(&mut self, summary: Summary) {
+        (self.documents).retain(|other| other.document != summary.document);
+        self.documents.push(summary);
+    }
+}
+
+/// A Document as its writer has it, not all of it saved.
+#[derive(Clone, Copy, Debug)]
+pub struct Unsaved<'a> {
+    /// The Project and the revision that the writer read it at.
+    pub project: Option<&'a str>,
+    pub revision: u64,
+    pub document: &'a rules::Document,
+    /// What the writer knows of the names, where the action is made for them:
+    /// it is refused as [`VaultError::Changed`] once they are others.
+    pub known: Option<&'a Known>,
+}
+
+/// What an action in a Document did.
+#[derive(Clone, Debug)]
+pub struct Acted<T> {
+    pub answer: T,
+    /// As stored now.
+    pub record: Document,
+    pub known: Known,
+}
+
+pub(super) fn refused(refused: Refused) -> VaultError {
+    VaultError::Refused(refused)
+}
+
+fn damaged(kind: ObjectKind, id: &str) -> VaultError {
+    VaultError::Damaged {
+        kind,
+        id: id.to_owned(),
+    }
+}
+
+/// The numbers in `document` that no name of `names` has. A file that was
+/// damaged and is back may have some.
+fn lost<'a>(states: impl IntoIterator<Item = &'a rules::State>, names: &Names) -> BTreeSet<Number> {
+    (states.into_iter())
+        .flat_map(|state| {
+            let places = state.places.iter().filter(|place| place.words.is_some());
+            let once = state.once.iter().map(|once| once.number);
+            places.map(|place| place.number).chain(once)
+        })
+        .filter(|number| names.get(*number).is_none())
+        .collect()
+}
+
+/// A Document and its text for an export; none where it is elsewhere by now.
+type ToExport = Result<Option<(Document, String)>, VaultError>;
+
+/// The parts of `stored` that `pick` picks, as `project` lets them leave.
+fn leaving<E: From<VaultError>>(
+    project: &rules::Project<'_>,
+    stored: &Document,
+    way: Way,
+    pick: impl FnOnce(&str) -> Result<Vec<Range<usize>>, E>,
+) -> Result<(Vec<String>, Copy), E> {
+    let mut document = stored.open();
+    project.refresh(&mut document);
+    let parts = pick(&document.state.text)?;
+    let left = project.let_out_parts(&mut document, checked(way), &parts);
+    Ok(left.map_err(refused)?)
+}
+
+fn owner_of(document: &Document) -> Owner {
+    match &document.project {
+        Some(project) => Owner::Project(project.clone()),
+        None => Owner::Document(document.id.clone()),
+    }
+}
+
+/// As `way`, or, where a test took the check out, as the user's own copy,
+/// which is never refused.
+fn checked(way: Way) -> Way {
+    #[cfg(feature = "test-support")]
+    if crate::test_support::check_is_out() {
+        return Way::ByHand;
+    }
+    way
+}
+
+fn copies_path(root: &Path, kind: ObjectKind, id: &str) -> PathBuf {
+    match kind {
+        ObjectKind::ProjectRecords => project_records_path(root, id),
+        _ => records_path(root, id),
+    }
+}
+
+fn copies_of(owner: &Owner) -> (ObjectKind, &str) {
+    match owner {
+        Owner::Project(id) => (ObjectKind::ProjectRecords, id),
+        Owner::Document(id) => (ObjectKind::Records, id),
+    }
+}
+
+fn put<T: Serialize>(kind: ObjectKind, id: &str, record: &T) -> Result<Entry, VaultError> {
+    Ok(Entry::Put {
+        kind,
+        id: id.to_owned(),
+        plain: serde_json::to_vec(record).map_err(io::Error::from)?,
+    })
+}
+
+/// The names of a new Project.
+pub(super) fn no_names(project: &str) -> Result<Entry, VaultError> {
+    put(ObjectKind::Names, project, &NamesFile::default())
+}
+
+impl Access {
+    /// The `T` of `kind` and `id` at `path`; none where there is no file.
+    fn sealed<T: DeserializeOwned>(
+        &self,
+        kind: ObjectKind,
+        id: &str,
+        path: &std::path::Path,
+    ) -> Result<Option<T>, VaultError> {
+        let damaged = || damaged(kind, id);
+        let mut file = match File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let bytes = match read_limited(&mut file) {
+            Ok(bytes) => bytes,
+            Err(Unseal::Io(e)) => return Err(e.into()),
+            Err(_) => return Err(damaged()),
+        };
+        let plain = (self.sealer.open(kind, id, &bytes)).map_err(|_| damaged())?;
+        serde_json::from_slice(&plain)
+            .map(Some)
+            .map_err(|_| damaged())
+    }
+
+    /// The names in the file of `owner`; none where there is no file.
+    pub(crate) fn names_file(&self, owner: &str) -> Result<Option<NamesFile>, VaultError> {
+        let path = names_path(&self.root, owner);
+        self.sealed(ObjectKind::Names, owner, &path)
+    }
+
+    /// The copies in a Document's or a Project's file; none where there is no
+    /// file.
+    pub(crate) fn copies_file(
+        &self,
+        kind: ObjectKind,
+        id: &str,
+    ) -> Result<Option<Vec<Copy>>, VaultError> {
+        let path = copies_path(&self.root, kind, id);
+        let file = self.sealed::<CopiesFile>(kind, id, &path)?;
+        Ok(file.map(|file| file.copies))
+    }
+}
+
+impl Vault {
+    /// What `owner` knows of its names now.
+    pub fn known(&self, owner: &Owner) -> Result<Known, VaultError> {
+        let _lock = self.held_lock()?;
+        self.known_locked(owner)
+    }
+
+    /// Document `id` and all that its Project knows, as of one moment.
+    pub fn open_document(&self, id: &str) -> Result<(Document, Known), VaultError> {
+        let _lock = self.held_lock()?;
+        let document: Document = self.load_record(id)?;
+        let known = self.known_locked(&owner_of(&document))?;
+        Ok((document, known))
+    }
+
+    fn known_locked(&self, owner: &Owner) -> Result<Known, VaultError> {
+        if !is_id(owner.id()) {
+            return Err(VaultError::InvalidId);
+        }
+        self.rescan()?;
+        let (mut documents, unopened) = self.summaries(owner);
+        match owner {
+            Owner::Project(id) => {
+                let projects = &self.state().manifest.projects;
+                if !projects.ok.contains_key(id) && !projects.damaged.contains_key(id) {
+                    return Err(super::not_found::<Project>(id));
+                }
+            }
+            Owner::Document(id) if documents.is_empty() && unopened.is_empty() => {
+                return Err(super::not_found::<Document>(id));
+            }
+            Owner::Document(_) => {}
+        }
+        let file = match self.access.names_file(owner.id())? {
+            Some(file) => file,
+            // A Project has one from its start.
+            None => {
+                let mut places = (documents.iter().chain(&unopened)).flat_map(|d| &d.places);
+                let project = matches!(owner, Owner::Project(_));
+                if project || places.any(|used| used.words.is_some()) {
+                    return Err(damaged(ObjectKind::Names, owner.id()));
+                }
+                NamesFile::default()
+            }
+        };
+        documents.extend(unopened.into_iter().map(|mut summary| {
+            // Forgotten since it last opened.
+            (summary.places).retain(|used| file.names.get(used.number).is_some());
+            summary
+        }));
+        let copies = self.copies(owner, &file)?;
+        Ok(Known {
+            owner: owner.clone(),
+            file,
+            numbers: self.access.device()?.given,
+            documents,
+            copies,
+            unread: match owner {
+                Owner::Project(_) => self.state().manifest.documents.unread(),
+                Owner::Document(_) => None,
+            },
+            read: Read::now(),
+        })
+    }
+
+    /// What the Documents of `owner` say, and what those that don't open now
+    /// said when they last did.
+    fn summaries(&self, owner: &Owner) -> (Vec<Summary>, Vec<Summary>) {
+        let of = |summary: &&DocumentSummary| summary.is_of(owner);
+        let table = &self.state().manifest.documents;
+        let opened = table.ok.values().map(|entry| &entry.summary);
+        let unopened = (table.damaged.values()).filter_map(|unopened| unopened.last.as_ref());
+        (
+            opened.filter(of).map(DocumentSummary::known).collect(),
+            unopened.filter(of).map(DocumentSummary::known).collect(),
+        )
+    }
+
+    /// Every copy of `owner`, whose names are in `file`. Where they are lost,
+    /// it goes on without them: an answer to one reads nobody until the user
+    /// says who is meant.
+    fn copies(&self, owner: &Owner, file: &NamesFile) -> Result<Vec<Copy>, VaultError> {
+        let copies = self.copies_there(owner)?;
+        if copies.is_some() {
+            // Told of already; the next loss is news.
+            let lost = &mut self.state().lost_copies;
+            lost.retain(|id, title| id != owner.id() || title.is_some());
+        } else if file.copied {
+            let title = match owner {
+                Owner::Project(id) => self.project(id).map(|project| project.name),
+                Owner::Document(id) => self.document(id).map(|document| document.title),
+            };
+            let lost = &mut self.state().lost_copies;
+            lost.entry(owner.id().to_owned()).or_insert(title.ok());
+        }
+        Ok(copies.unwrap_or_default())
+    }
+
+    /// The copies in the file of `owner`; none where there is none, or a
+    /// damaged one.
+    fn copies_there(&self, owner: &Owner) -> Result<Option<Vec<Copy>>, VaultError> {
+        let (kind, id) = copies_of(owner);
+        match self.access.copies_file(kind, id) {
+            Err(VaultError::Damaged { .. }) => Ok(None),
+            copies => copies,
+        }
+    }
+
+    /// The copies `stored` in the file of `owner` with those of `new`, and the
+    /// write that adds those it lacks. A damaged file is kept under another
+    /// name.
+    fn with_copies(
+        &self,
+        owner: &Owner,
+        stored: Option<Vec<Copy>>,
+        new: Vec<Copy>,
+    ) -> Result<(Vec<Copy>, Option<Entry>), VaultError> {
+        let mut copies = stored.unwrap_or_default();
+        let before = copies.len();
+        for copy in new {
+            if !copies.contains(&copy) {
+                copies.push(copy);
+            }
+        }
+        if copies.len() == before {
+            return Ok((copies, None));
+        }
+        let (kind, id) = copies_of(owner);
+        let damaged = || {
+            let file = self.access.copies_file(kind, id);
+            matches!(file, Err(VaultError::Damaged { .. }))
+        };
+        if before == 0 && damaged() {
+            self.check_alive()?;
+            let path = copies_path(&self.root, kind, id);
+            super::commit::rename(&path, &path.with_extension("damaged"))?;
+        }
+        let file = CopiesFile { copies };
+        let entry = put(kind, id, &file)?;
+        Ok((file.copies, Some(entry)))
+    }
+
+    /// The names of the Projects and Unfiled Documents whose copies are lost,
+    /// each once, for the user to be told.
+    pub fn lost_copies(&self) -> Vec<String> {
+        (self.state().lost_copies.values_mut())
+            .filter_map(Option::take)
+            .collect()
+    }
+
+    /// `stored`, or what its writer has of it: not one that somebody moved or
+    /// changed since, or that has a person who was forgotten meanwhile.
+    fn current(
+        &self,
+        stored: &Document,
+        unsaved: Option<Unsaved<'_>>,
+        names: &Names,
+    ) -> Result<rules::Document, VaultError> {
+        let Some(unsaved) = unsaved else {
+            return Ok(stored.open());
+        };
+        if stored.project.as_deref() != unsaved.project {
+            return Err(VaultError::Moved);
+        }
+        let (document, was) = (unsaved.document, stored.open());
+        let gone = !lost([&document.state], names).is_subset(&lost([&was.state], names));
+        if stored.content_revision > unsaved.revision || gone {
+            return Err(VaultError::Changed);
+        }
+        Ok(rules::Document {
+            id: stored.id.clone(),
+            state: document.state.clone(),
+            given: document.given.max(was.given),
+            belongs: document.belongs.clone(),
+            ..rules::Document::default()
+        })
+    }
+
+    /// Applies `action` to Document `id`, or to what its writer has of it,
+    /// and stores the Document with its names. With an `action` that does
+    /// nothing it is a save.
+    pub fn act<T>(
+        &self,
+        id: &str,
+        unsaved: Option<Unsaved<'_>>,
+        action: impl FnOnce(&mut rules::Project<'_>, &mut rules::Document) -> Result<T, Refused>,
+    ) -> Result<Acted<T>, VaultError> {
+        if !is_id(id) {
+            return Err(VaultError::InvalidId);
+        }
+        let lock = self.write_lock()?;
+        let stored: Document = self.load_record(id)?;
+        let mut known = self.known_locked(&owner_of(&stored))?;
+        let expected = unsaved.and_then(|unsaved| unsaved.known);
+        if expected.is_some_and(|expected| expected.names() != known.names()) {
+            return Err(VaultError::Changed);
+        }
+        let mut document = self.current(&stored, unsaved, known.names())?;
+        known.project().keep_ids(&mut document);
+        let before = known.file.clone();
+        let was = stored.open();
+        let lost_before = lost([&was.state], known.names());
+        let mut project = known.project();
+        if unsaved.is_some() {
+            project.saved(&was, &document);
+        }
+        let answer = action(&mut project, &mut document).map_err(refused)?;
+        if !lost([&document.state], known.names()).is_subset(&lost_before) {
+            return Err(refused(Refused::NameLost));
+        }
+        self.access.keep_given(known.numbers)?;
+        let mut entries = self.names_entry(&mut known, &before)?;
+        let mut record = self.closed(&stored, &document, &mut known)?;
+        if record.content_revision == stored.content_revision && record.counts == stored.counts {
+            record = stored;
+        } else if entries.is_empty() {
+            self.write_record(&lock, &mut record)?;
+        } else {
+            entries.push(self.document_entry(&mut record)?);
+        }
+        self.commit_some(&lock, entries)?;
+        Ok(Acted {
+            answer,
+            record,
+            known,
+        })
+    }
+
+    /// Applies `action` to the names of `owner` alone: a new label, a
+    /// category, Add name, Combine and Separate. `seen`: what the user saw;
+    /// refused as [`VaultError::Changed`] once the names are others.
+    pub fn act_on_names<T>(
+        &self,
+        owner: &Owner,
+        seen: Option<&Known>,
+        action: impl FnOnce(&mut rules::Project<'_>) -> Result<T, Refused>,
+    ) -> Result<(T, Known), VaultError> {
+        let lock = self.write_lock()?;
+        let mut known = self.known_as_seen(owner, seen)?;
+        let before = known.file.clone();
+        let answer = action(&mut known.project()).map_err(refused)?;
+        self.access.keep_given(known.numbers)?;
+        let entries = self.names_entry(&mut known, &before)?;
+        self.commit_some(&lock, entries)?;
+        Ok((answer, known))
+    }
+
+    fn known_as_seen(&self, owner: &Owner, seen: Option<&Known>) -> Result<Known, VaultError> {
+        let known = self.known_locked(owner)?;
+        match seen.is_some_and(|seen| seen.names() != known.names()) {
+            true => Err(VaultError::Changed),
+            false => Ok(known),
+        }
+    }
+
+    /// `stored` with the text and places of `document`, as its next
+    /// revision.
+    fn closed(
+        &self,
+        stored: &Document,
+        document: &rules::Document,
+        known: &mut Known,
+    ) -> Result<Document, VaultError> {
+        let mut record = stored.clone();
+        record.close(document, &known.project());
+        let project = record.project.clone();
+        record.settle(stored, self.next_revision(stored)?, now());
+        record.project = project;
+        known.learn(Summary::clone(record.known()));
+        Ok(record)
+    }
+
+    fn document_entry(&self, record: &mut Document) -> Result<Entry, VaultError> {
+        Ok(Entry::Put {
+            kind: ObjectKind::Document,
+            id: record.id.clone(),
+            plain: self.record_plain(record)?,
+        })
+    }
+
+    fn reply_entry(&self, reply: &mut Reply) -> Result<Entry, VaultError> {
+        Ok(Entry::Put {
+            kind: ObjectKind::Reply,
+            id: reply.id.clone(),
+            plain: self.record_plain(reply)?,
+        })
+    }
+
+    /// The write of the names, where they changed from `before`.
+    fn names_entry(&self, known: &mut Known, before: &NamesFile) -> Result<Vec<Entry>, VaultError> {
+        if known.file.names == before.names && known.file.copied == before.copied {
+            return Ok(Vec::new());
+        }
+        self.names_put(known, before)
+    }
+
+    fn names_put(&self, known: &mut Known, before: &NamesFile) -> Result<Vec<Entry>, VaultError> {
+        known.file.revision = before.revision + 1;
+        (known.file.version).raise(&self.access.device_id()?);
+        Ok(vec![put(ObjectKind::Names, known.owner.id(), &known.file)?])
+    }
+
+    fn commit_some(&self, lock: &WriteLock<'_>, entries: Vec<Entry>) -> Result<(), VaultError> {
+        match entries.is_empty() {
+            true => Ok(()),
+            false => self.commit(lock, entries),
+        }
+    }
+
+    /// The text of Document `id` that leaves by `way`, whole or the part that
+    /// `part` picks of it. What it carried is stored before this answers.
+    pub fn let_out(
+        &self,
+        id: &str,
+        way: Way,
+        part: impl FnOnce(&str) -> Option<Range<usize>>,
+    ) -> Result<String, VaultError> {
+        let lock = self.write_lock()?;
+        let stored: Document = self.load_record(id)?;
+        let part = |text: &str| Ok::<_, VaultError>(vec![part(text).unwrap_or(0..text.len())]);
+        let (texts, _, entries) = self.letting_out(&stored, way, part)?;
+        self.commit_some(&lock, entries)?;
+        Ok(texts.concat())
+    }
+
+    /// Each Document of `ids` and its text for an export of Project `project`,
+    /// let out as a copy made by hand. The user's own copy is never refused:
+    /// where it can't be brought up to date, it is as it was stored.
+    pub(super) fn to_export(
+        &self,
+        ids: &[&str],
+        project: &str,
+    ) -> Result<Vec<ToExport>, VaultError> {
+        let lock = self.held_lock()?;
+        let load = |id: &&str| match self.load_record::<Document>(id) {
+            Ok(one) if one.project.as_deref() == Some(project) => {
+                let text = one.markdown.clone();
+                Ok(Some((one, text)))
+            }
+            one => one.map(|_| None),
+        };
+        let mut documents: Vec<_> = ids.iter().map(load).collect();
+        let mut there: Vec<_> = documents.iter_mut().flatten().flatten().collect();
+        let Some((first, _)) = there.first() else {
+            return Ok(documents);
+        };
+        let whole = |text: &str| {
+            let all = 0..text.len();
+            Ok::<_, VaultError>(vec![all])
+        };
+        let left = self.known_by_hand(first).and_then(|(mut known, named)| {
+            let rules = known.project();
+            let left = there.iter().map(|(stored, _)| {
+                let (texts, copy) = leaving(&rules, stored, Way::ByHand, whole).ok()?;
+                Some((texts.concat(), copy))
+            });
+            let (texts, copies): (Vec<_>, Vec<_>) = left.map(Option::unzip).unzip();
+            let copies = copies.into_iter().flatten().collect();
+            let entries = self.copying(known, named, copies)?;
+            self.commit_some(&lock, entries)?;
+            Ok(texts)
+        });
+        for ((_, text), left) in there.iter_mut().zip(left.unwrap_or_default()) {
+            if let Some(left) = left {
+                *text = left;
+            }
+        }
+        Ok(documents)
+    }
+
+    /// The parts of `stored` that `pick` picks, as they leave, what they
+    /// carry, and the writes that note it.
+    fn letting_out<E: From<VaultError>>(
+        &self,
+        stored: &Document,
+        way: Way,
+        pick: impl FnOnce(&str) -> Result<Vec<Range<usize>>, E>,
+    ) -> Result<(Vec<String>, Copy, Vec<Entry>), E> {
+        if way != Way::ByHand && stored.exclude_from_ai {
+            return Err(VaultError::ExcludedFromAi.into());
+        }
+        let (mut known, named) = match way {
+            Way::ByHand => self.known_by_hand(stored)?,
+            _ => (self.known_locked(&owner_of(stored))?, true),
+        };
+        if way != Way::ByHand {
+            known.has_names()?;
+        }
+        let (texts, copy) = leaving(&known.project(), stored, way, pick)?;
+        let entries = self.copying(known, named, vec![copy.clone()])?;
+        Ok((texts, copy, entries))
+    }
+
+    /// What the owner of `stored` knows, and whether its names are there: the
+    /// user's own copy goes without them, as the text says it.
+    fn known_by_hand(&self, stored: &Document) -> Result<(Known, bool), VaultError> {
+        let owner = owner_of(stored);
+        match self.known_locked(&owner) {
+            Err(VaultError::Damaged { .. }) => {
+                let mut known = self.empty(owner.clone())?;
+                known.copies = self.copies_there(&owner)?.unwrap_or_default();
+                Ok((known, false))
+            }
+            known => Ok((known?, true)),
+        }
+    }
+
+    /// The writes of `copies`; `named`: the names of `known` are the stored
+    /// ones.
+    fn copying(
+        &self,
+        mut known: Known,
+        named: bool,
+        copies: Vec<Copy>,
+    ) -> Result<Vec<Entry>, VaultError> {
+        let before = known.file.clone();
+        let mut entries = self.copy_entries(&mut known, copies)?;
+        if named {
+            entries.extend(self.names_entry(&mut known, &before)?);
+        }
+        Ok(entries)
+    }
+
+    /// Stores a `copy` that the user made by hand of Document `id` as a window
+    /// shows it, saved or not.
+    pub fn copied_by_hand(&self, id: &str, mut copy: Copy) -> Result<(), VaultError> {
+        let lock = self.write_lock()?;
+        let stored: Document = self.load_record(id)?;
+        // Another window may give the id of a place that is not stored to
+        // somebody else.
+        let places = stored.open().state.places;
+        for (number, id) in copy.aliases.iter_mut().flat_map(|sent| &mut sent.stood) {
+            if !(places.iter()).any(|place| (place.id, place.number) == (*id, *number)) {
+                *id = 0;
+            }
+        }
+        let (known, named) = self.known_by_hand(&stored)?;
+        let entries = self.copying(known, named, vec![copy])?;
+        self.commit_some(&lock, entries)
+    }
+
+    /// Replace Known Names in Clipboard: `text` as it leaves, with what `owner`
+    /// knows replaced, and how many names were.
+    /// `roles`: the role words that detection sees in it.
+    pub fn let_out_clipboard(
+        &self,
+        owner: &Owner,
+        text: &str,
+        roles: Vec<String>,
+    ) -> Result<(String, usize), VaultError> {
+        let lock = self.write_lock()?;
+        let mut known = self.known_locked(owner)?;
+        known.has_names()?;
+        let before = known.file.clone();
+        let (text, mut copy) = known.project().clipboard(text, roles).map_err(refused)?;
+        if let Owner::Document(id) = owner {
+            copy.document = Some(id.clone());
+        }
+        let stood = copy.aliases.iter().filter(|sent| !sent.stood.is_empty());
+        let count = stood.count();
+        self.access.keep_given(known.numbers)?;
+        let mut entries = self.copy_entries(&mut known, vec![copy])?;
+        entries.extend(self.names_entry(&mut known, &before)?);
+        self.commit_some(&lock, entries)?;
+        Ok((text, count))
+    }
+
+    /// The writes of `copies`, one at most of each Document, with it and with
+    /// its Project: an answer finds one when the Document is moved away, or
+    /// the other is gone. None where it is there already, or has no alias: no
+    /// answer can be read by it.
+    fn copy_entries(
+        &self,
+        known: &mut Known,
+        mut copies: Vec<Copy>,
+    ) -> Result<Vec<Entry>, VaultError> {
+        copies.retain(|copy| !copy.aliases.is_empty());
+        if copies.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut entries = Vec::new();
+        known.file.copied = true;
+        let stored = std::mem::take(&mut known.copies);
+        let (all, entry) = self.with_copies(&known.owner, Some(stored), copies.clone())?;
+        known.copies = all;
+        entries.extend(entry);
+        for copy in copies {
+            let (Owner::Project(_), Some(id)) = (&known.owner, &copy.document) else {
+                continue;
+            };
+            let own = Owner::Document(id.clone());
+            let (new, stored) = match self.copies_there(&own)? {
+                None => (known.copies_of(id), None),
+                stored => (vec![copy.clone()], stored),
+            };
+            entries.extend(self.with_copies(&own, stored, new)?.1);
+        }
+        Ok(entries)
+    }
+
+    /// The Documents of `owner`, but for those that never open.
+    fn members(&self, owner: &Owner) -> Result<Vec<Document>, VaultError> {
+        let ids: Vec<String> = match owner {
+            Owner::Project(id) => {
+                let documents = self.documents_in(Some(id)).into_iter();
+                documents.map(|summary| summary.id).collect()
+            }
+            Owner::Document(id) => vec![id.clone()],
+        };
+        let mut members = Vec::new();
+        for id in ids {
+            match self.load_record::<Document>(&id) {
+                Err(VaultError::Damaged { .. }) => {}
+                document => members.push(document?),
+            }
+        }
+        Ok(members)
+    }
+}

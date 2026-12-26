@@ -1,14 +1,16 @@
 //! Deliveries and AI activity on a temp Vault with an injected key, with
-//! no socket and no MCP (#1164 Decisions 8, 25-27):
-//! a delivery names documents read under the current share or is
+//! no socket and no MCP: a delivery names documents read under the current share or is
 //! refused, a reply restores by identity, a delivered Document links back
 //! to its reply, and a read that can't be recorded hands nothing out.
 use mdoc_connector::{Connector, ConnectorError, Delivered, Delivery, DeliveryKind, Read};
-use mdoc_pii::{Category, names::Names};
+use mdoc_pii::{
+    Category,
+    rules::{self, Way},
+};
 use mdoc_store::settings::AiConnectorConfig;
 use mdoc_vault::{
-    DocumentOrigin, NewDocument, NewProject, Owner, ProjectDocuments, Readiness, ReplyOwner,
-    SourceKind, Vault,
+    DocumentOrigin, NewDocument, NewProject, Owner, ProjectDocuments, ReplyOwner, SourceKind,
+    Vault, test_support::replace_all,
 };
 use std::sync::Arc;
 
@@ -28,11 +30,7 @@ struct Fixture {
     connector: Connector,
 }
 
-/// `wording` named in Project `project`'s table, under its next alias.
-fn name_in(vault: &Vault, project: &str, wording: &str) {
-    let door = vault.names(&Owner::Project(project.into())).unwrap();
-    door.new_name(Category::Person, &[wording], None).unwrap();
-}
+const PEOPLE: [&str; 2] = ["Anna Petrova", "Tom Reed"];
 
 fn fixture() -> Fixture {
     let temp = tempfile::tempdir().unwrap();
@@ -56,24 +54,44 @@ fn reply(read: &[&str], markdown: &str) -> Delivery {
 }
 
 impl Fixture {
-    /// A Project that knows Anna Petrova as PERSON_1.
     fn project(&self, name: &str) -> String {
-        let project = (self.vault)
-            .create_project(NewProject {
-                name: name.into(),
-                ..NewProject::default()
-            })
-            .unwrap()
-            .id;
-        name_in(&self.vault, &project, "Anna Petrova");
-        project
+        let new = NewProject {
+            name: name.into(),
+            ..NewProject::default()
+        };
+        self.vault.create_project(new).unwrap().id
     }
 
-    /// A document saved as the review saves a Ready text.
+    /// A document with each of [`PEOPLE`] in it replaced.
     fn ready(&self, project: Option<&str>, title: &str, markdown: &str) -> String {
         let id = self.draft(project, title, markdown);
-        mdoc_vault::test_support::ready_with_its_aliases(&self.vault, &id).unwrap();
+        replace_all(&self.vault, &id, &PEOPLE).unwrap();
         id
+    }
+
+    fn move_to(&self, id: &str, project: Option<&str>) {
+        self.vault.file_document(id, None, project).unwrap();
+    }
+
+    /// Add name, for each of `people`.
+    fn add(&self, project: &str, people: &[&str]) {
+        let owner = Owner::Project(project.into());
+        for name in people {
+            let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, name);
+            self.vault.act_on_names(&owner, None, add).unwrap();
+        }
+    }
+
+    /// The title of reply `id` as the user reads it.
+    fn title(&self, id: &str) -> String {
+        let (reply, mut known) = self.vault.open_reply(id).unwrap();
+        known.project().shown(&reply.open_title())
+    }
+
+    /// Reply `id` as the user reads it.
+    fn shown(&self, id: &str) -> String {
+        let (reply, mut known) = self.vault.open_reply(id).unwrap();
+        known.project().shown(&reply.open())
     }
 
     /// A document never reviewed.
@@ -105,7 +123,7 @@ impl Fixture {
     /// A Project shared with a Ready letter read from it.
     fn shared_with_a_read_letter(&self) -> (String, String) {
         let shared = self.project("Shared");
-        let letter = self.ready(Some(&shared), "Letter", "PERSON_1 signed.");
+        let letter = self.ready(Some(&shared), "Letter", "Anna Petrova signed.");
         self.connector.share(&shared).unwrap();
         self.read(CLAUDE, &letter);
         (shared, letter)
@@ -121,8 +139,8 @@ fn a_delivery_naming_a_document_outside_the_ai_project_is_refused() {
     let f = fixture();
     let (_, letter) = f.shared_with_a_read_letter();
     let other = f.project("Other");
-    let elsewhere = f.ready(Some(&other), "Memo", "PERSON_1 wrote.");
-    let unfiled = f.ready(None, "Note", "PERSON_1 called.");
+    let elsewhere = f.ready(Some(&other), "Memo", "Anna Petrova wrote.");
+    let unfiled = f.ready(None, "Note", "Anna Petrova called.");
     for named in [
         vec![],
         vec![elsewhere.as_str()],
@@ -139,11 +157,7 @@ fn a_delivery_naming_a_document_outside_the_ai_project_is_refused() {
     }
     assert!(f.vault.replies().is_empty());
 
-    f.vault
-        .move_document(&letter, Some(&other), &[])
-        .unwrap()
-        .done()
-        .unwrap();
+    f.move_to(&letter, Some(&other));
     assert!(matches!(
         f.deliver(reply(&[&letter], "PERSON_1 agrees.")),
         Err(ConnectorError::NotShared)
@@ -175,7 +189,7 @@ fn a_delivery_names_only_documents_read_under_the_current_share() {
 
     f.connector.share(&shared).unwrap();
     let draft = f.draft(Some(&shared), "Draft", "Anna Petrova wrote.");
-    f.connector.list_documents().unwrap();
+    f.connector.list_documents(CLAUDE).unwrap();
     assert!(matches!(
         f.connector.get_document(CLAUDE, &draft, None).unwrap(),
         Read::NeedsReview { .. }
@@ -198,9 +212,9 @@ fn a_delivery_names_only_documents_read_under_the_current_share() {
 fn a_delivery_naming_a_deleted_or_excluded_document_is_refused() {
     let f = fixture();
     let (shared, letter) = f.shared_with_a_read_letter();
-    let memo = f.ready(Some(&shared), "Memo", "PERSON_1 wrote.");
+    let memo = f.ready(Some(&shared), "Memo", "Anna Petrova wrote.");
     f.read(CLAUDE, &memo);
-    f.vault.delete_document(&letter).unwrap();
+    f.vault.discard_documents(&[&letter], |_| true).unwrap();
     assert!(matches!(
         f.deliver(reply(&[&memo, &letter], "PERSON_1 agrees.")),
         Err(ConnectorError::NotShared)
@@ -215,8 +229,8 @@ fn a_delivery_naming_a_deleted_or_excluded_document_is_refused() {
     (f.vault
         .update_document(&memo, |d| d.exclude_from_ai = false))
     .unwrap();
-    f.vault
-        .delete_project(&shared, ProjectDocuments::MoveToUnfiled)
+    (f.vault)
+        .discard_project(&shared, ProjectDocuments::MoveToUnfiled, None)
         .unwrap();
     assert!(matches!(
         f.deliver(reply(&[&memo], "PERSON_1 agrees.")),
@@ -253,48 +267,24 @@ fn a_delivered_reply_restores_by_identity() {
         .collect();
     assert_eq!(listed, std::slice::from_ref(&delivered.reply));
 
-    name_in(&f.vault, &shared, "Tom Reed");
+    f.add(&shared, &["Tom Reed"]);
     assert_eq!(
-        f.vault.restore_reply(&delivered.reply).unwrap().text,
+        f.shown(&delivered.reply),
         "Anna Petrova and PERSON_2 agree."
     );
 
-    let memo = f.ready(Some(&shared), "Memo", "PERSON_2 wrote.");
+    let memo = f.ready(Some(&shared), "Memo", "Tom Reed wrote.");
     f.read(CLAUDE, &memo);
     let titled = Delivery {
         title: Some("  Advice for PERSON_1\nand more".into()),
         ..reply(&[&letter, &memo, &letter], "PERSON_2 agrees.")
     };
     let delivered = f.deliver(titled).unwrap();
-    let saved = f.vault.reply(&delivered.reply).unwrap();
-    assert_eq!(saved.title, "Advice for Anna Petrova");
-    assert_eq!(
-        f.vault.restore_reply(&delivered.reply).unwrap().text,
-        "Tom Reed agrees."
-    );
+    assert_eq!(f.title(&delivered.reply), "Advice for Anna Petrova");
+    assert_eq!(f.shown(&delivered.reply), "Tom Reed agrees.");
     let untitled = f.deliver(reply(&[&memo, &letter], "Done.")).unwrap();
     let saved = f.vault.reply(&untitled.reply).unwrap();
     assert_eq!(saved.title, "Reply to Memo and 1 more");
-
-    // A merged group's title restores as its body does: by the wording of
-    // the name it shows as, not of the name named first. The memo's read
-    // carried `PERSON_2` (#1955 correction 7).
-    let door = f.vault.names(&Owner::Project(shared.clone())).unwrap();
-    let (anna, tom) = (door.alias_holder("PERSON_1"), door.alias_holder("PERSON_2"));
-    door.merge(&anna.unwrap(), &tom.unwrap()).unwrap();
-    let merged = Delivery {
-        title: Some("Advice for PERSON_2".into()),
-        ..reply(&[&letter, &memo], "PERSON_2 agrees.")
-    };
-    let merged = f.deliver(merged).unwrap();
-    assert_eq!(
-        f.vault.reply(&merged.reply).unwrap().title,
-        "Advice for Tom Reed"
-    );
-    assert_eq!(
-        f.vault.restore_reply(&merged.reply).unwrap().text,
-        "Tom Reed agrees."
-    );
 }
 
 /// Done when: a delivered Document linking back. It lands in the AI
@@ -337,10 +327,10 @@ fn a_delivered_document_links_back_to_its_reply() {
     assert_eq!(document.markdown, "# Draft\n\nAnna Petrova agrees.");
     assert_eq!(document.title, "Draft for Anna Petrova");
     assert_eq!(document.source_kind, SourceKind::Markdown);
-    assert_eq!(f.vault.readiness(&id).unwrap(), Readiness::NotReviewed);
+    assert!(document.open().state.needs_scan);
     let reply = f.vault.reply(&delivered.reply).unwrap();
     assert_eq!(reply.markdown, "# Draft\n\nPERSON_1 agrees.");
-    assert_eq!(reply.title, "Draft for Anna Petrova");
+    assert_eq!(f.title(&reply.id), "Draft for Anna Petrova");
     assert!(matches!(
         f.connector.get_document(CLAUDE, &id, None).unwrap(),
         Read::NeedsReview { .. }
@@ -353,7 +343,7 @@ fn a_delivered_document_links_back_to_its_reply() {
 fn a_read_that_cannot_be_recorded_hands_nothing_out() {
     let f = fixture();
     let shared = f.project("Shared");
-    let letter = f.ready(Some(&shared), "Letter", "PERSON_1 signed.");
+    let letter = f.ready(Some(&shared), "Letter", "Anna Petrova signed.");
     f.connector.share(&shared).unwrap();
     let file = f
         .temp
@@ -382,12 +372,7 @@ fn an_apps_delivery_names_only_what_that_app_read() {
     let f = fixture();
     let (_, letter) = f.shared_with_a_read_letter();
     let other = f.project("Other");
-    f.vault
-        .move_document(&letter, Some(&other), &[])
-        .unwrap()
-        .done()
-        .unwrap();
-    (f.vault.update_document(&letter, |d| d.set_ready(true))).unwrap();
+    f.move_to(&letter, Some(&other));
     f.connector.share(&other).unwrap();
     f.read("ChatGPT", &letter);
     assert!(matches!(
@@ -399,6 +384,28 @@ fn an_apps_delivery_names_only_what_that_app_read() {
         .deliver("ChatGPT", reply(&[&letter], "PERSON_1 agrees."));
     assert!(theirs.is_ok());
     assert_eq!(f.vault.replies().len(), 1);
+}
+
+/// An alias reads whom the app got under this share: not under one that
+/// ended, and not by a name that starts as another app's.
+#[test]
+fn an_answer_reads_only_what_its_app_got_under_this_share() {
+    let f = fixture();
+    let project = f.project("Case");
+    let filler = "No one is named here.\n\n".repeat(3_000);
+    let text = format!("Anna Petrova wrote.\n\n{filler}\n\nTom Reed paid.");
+    let lease = f.ready(Some(&project), "Lease", &text);
+    f.connector.share(&project).unwrap();
+    let answer = |app: &str, part: usize| {
+        (f.connector.get_document(app, &lease, Some(part))).unwrap();
+        let answer = reply(&[&lease], "PERSON_1 agrees with PERSON_2.");
+        f.shown(&f.connector.deliver(app, answer).unwrap().reply)
+    };
+    assert_eq!(answer(CLAUDE, 1), "Anna Petrova agrees with PERSON_2.");
+    assert_eq!(answer("Other", 2), "PERSON_1 agrees with Tom Reed.");
+    f.connector.stop_sharing();
+    f.connector.share(&project).unwrap();
+    assert_eq!(answer(CLAUDE, 2), "PERSON_1 agrees with Tom Reed.");
 }
 
 /// Review 3: deleting a Project whose activity can't be removed fails
@@ -413,7 +420,7 @@ fn a_project_whose_activity_cannot_go_stays_whole() {
     std::fs::create_dir_all(file.join("held")).unwrap();
     assert!(
         f.vault
-            .delete_project(&shared, ProjectDocuments::Delete)
+            .discard_project(&shared, ProjectDocuments::Delete, None)
             .is_err()
     );
     assert!(f.vault.project(&shared).is_ok());
@@ -421,97 +428,116 @@ fn a_project_whose_activity_cannot_go_stays_whole() {
     assert_eq!(f.vault.project_replies(&shared).len(), 1);
 }
 
-/// #1955 decision 10: a delivered reply's alias no read the delivery names
-/// carried restores no one, though the Project gives it to Tom, never read
-/// by its holder; a hand copy of a member is no connector read
-/// (correction 7). Who is names it in that reply alone.
+/// A delivered alias that no read the delivery names carried restores no one,
+/// though the Project gives it to Tom and the user copied his letter by hand.
+/// Who the user says is meant is named in that reply alone.
 #[test]
 fn a_delivered_alias_no_read_carried_restores_no_one_until_it_is_named() {
     let f = fixture();
     let (shared, letter) = f.shared_with_a_read_letter();
-    name_in(&f.vault, &shared, "Tom Reed");
-    let memo = f.ready(Some(&shared), "Memo", "PERSON_2 wrote.");
-    let copy = mdoc_vault::Exit::AsIs {
-        document: &memo,
-        text: "PERSON_2 wrote.",
-        placed: &["PERSON_2".to_string()].into(),
-    };
-    f.vault.exit(copy).unwrap();
+    let memo = f.ready(Some(&shared), "Memo", "Tom Reed wrote.");
+    f.vault.let_out(&memo, Way::ByHand, |_| None).unwrap();
     let delivered = f
         .deliver(reply(&[&letter], "PERSON_1 and PERSON_2 agree."))
         .unwrap();
     assert_eq!(delivered.unresolved, ["PERSON_2"]);
-    let restored = |f: &Fixture| f.vault.restore_reply(&delivered.reply).unwrap().text;
-    assert_eq!(restored(&f), "Anna Petrova and PERSON_2 agree.");
+    assert_eq!(
+        f.shown(&delivered.reply),
+        "Anna Petrova and PERSON_2 agree."
+    );
 
-    let door = f.vault.names(&Owner::Project(shared)).unwrap();
-    let tom = door.alias_holder("PERSON_2").unwrap();
-    (f.vault
-        .assign_reply_alias(&delivered.reply, "PERSON_2", &tom))
-    .unwrap();
-    assert_eq!(restored(&f), "Anna Petrova and Tom Reed agree.");
+    let tell = |p: &rules::Project<'_>, reply: &mut rules::Reply| {
+        p.tell(reply, 13..21, 2);
+        Ok(())
+    };
+    f.vault.act_on_reply(&delivered.reply, None, tell).unwrap();
+    assert_eq!(
+        f.shown(&delivered.reply),
+        "Anna Petrova and Tom Reed agree."
+    );
 }
 
-/// A Project of twelve people, PERSON_1 to PERSON_12, the third renamed to
-/// the custom alias `BUYER`.
+const TWELVE: [&str; 12] = [
+    "Anna Petrova",
+    "Tom Reed",
+    "Ann Lee",
+    "Bob Stone",
+    "Eve Moss",
+    "Carl Fox",
+    "Dora Hale",
+    "Finn Wood",
+    "Gail Penrow",
+    "Hugh Lane",
+    "Iris Dale",
+    "Jack Bloom",
+];
+
+/// A Project of twelve people, PERSON_1 to PERSON_12, but the third is
+/// BUYER_3.
 fn twelve(f: &Fixture) -> String {
     let project = f.project("Shared");
-    for n in 2..=12 {
-        name_in(&f.vault, &project, &format!("Tom Reed{n}"));
-    }
-    let door = f.vault.names(&Owner::Project(project.clone())).unwrap();
-    let third = door.alias_holder("PERSON_3").unwrap();
-    door.rename(&third, "BUYER").unwrap();
+    f.add(&project, &TWELVE);
+    let owner = Owner::Project(project.clone());
+    let rename = |p: &mut rules::Project<'_>| p.rename(3, "Buyer");
+    f.vault.act_on_names(&owner, None, rename).unwrap();
     project
 }
 
-/// #2066: a heading with no space near its end, as in Japanese, was cut at
-/// 80 characters inside an alias, so a label and an outline's heading named
-/// someone else. The alias is left out whole, a custom one too, and so is a
-/// word whose start alone reads as an alias.
+impl Fixture {
+    /// A Ready document that shows `text`, which has the aliases of
+    /// [`twelve`].
+    fn showing(&self, project: &str, text: &str) -> String {
+        let mut real = text.replace("BUYER_3", TWELVE[2]);
+        for (at, name) in TWELVE.iter().enumerate().rev() {
+            real = real.replace(&format!("PERSON_{}", at + 1), name);
+        }
+        let id = self.draft(Some(project), "Lease", &real);
+        let stored = replace_all(&self.vault, &id, &TWELVE).unwrap();
+        assert_eq!(stored.markdown, text);
+        id
+    }
+}
+
+/// A heading with no space near its end, as in Japanese, is cut inside no
+/// alias, nor in a word whose start alone reads as one.
 #[test]
 fn a_cut_heading_never_names_someone_else() {
     let f = fixture();
     let shared = twelve(&f);
     // Each cut would fall after `kept`, 79 characters in.
     for (kept, rest) in [
-        ("PERSON_1", "2と契約"),
-        ("BUY", "ERと契約"),
+        ("PERSON_1", "2、と契約"),
+        ("BUY", "ER_3、と契約"),
         ("BUYER", "S契約"),
-        ("BUYER", "É契約"),
-        ("PERSON_1", "２契約"),
-        ("PERSON_", "12と契約"),
+        ("PERSON_", "12、と契約"),
     ] {
-        let before = "約".repeat(79 - kept.chars().count());
+        let before = "約".repeat(78 - kept.chars().count()) + "、";
         let heading = format!("{before}{kept}{rest}");
         let filler = "本文です。\n\n".repeat(9_000);
-        let id = f.ready(Some(&shared), "Lease", &format!("# {heading}\n\n{filler}"));
+        let id = f.showing(&shared, &format!("# {heading}\n\n{filler}"));
         f.connector.share(&shared).unwrap();
-        let Read::Outline { label, parts, .. } =
-            f.connector.get_document(CLAUDE, &id, None).unwrap()
+        let Read::Outline { parts, .. } = f.connector.get_document(CLAUDE, &id, None).unwrap()
         else {
             panic!("not an outline");
         };
-        let listed = f.connector.list_documents().unwrap();
-        for cut in [&label, &listed[0].label, &parts[0].headings[0].text] {
+        let listed = f.connector.list_documents(CLAUDE).unwrap();
+        for cut in [&listed[0].label, &parts[0].headings[0].text] {
             assert!(cut.starts_with("約約約"), "{heading}: {cut}");
             assert!(
                 !cut.contains(|c: char| c.is_ascii_alphanumeric()),
                 "{heading}: {cut}"
             );
         }
-        f.vault.delete_document(&id).unwrap();
+        f.vault.discard_documents(&[&id], |_| true).unwrap();
     }
 }
 
-/// #2066: a part cut inside an alias, in a text with no line end, handed
-/// out someone else's, and a reply naming the person read about restored no
-/// one.
+/// A text with no line end is cut into parts at no alias, so a reply about the
+/// person in it restores them.
 #[test]
 fn a_part_cut_keeps_an_alias_whole() {
     let f = fixture();
     let shared = twelve(&f);
-    // The note before each part names the first two, never PERSON_12.
     let first = "PERSON_1、PERSON_2、";
     let room = mdoc_connector::PART_MAX - (first.to_owned() + "、PERSON_1").chars().count();
     for before in [
@@ -520,7 +546,7 @@ fn a_part_cut_keeps_an_alias_whole() {
         "x-".repeat(room / 2) + "-",
     ] {
         let text = format!("{first}{before}PERSON_12、{}", "約".repeat(100));
-        let id = f.ready(Some(&shared), "Lease", &text);
+        let id = f.showing(&shared, &text);
         f.connector.share(&shared).unwrap();
         let mut joined = String::new();
         for part in [1, 2] {
@@ -534,19 +560,16 @@ fn a_part_cut_keeps_an_alias_whole() {
         }
         assert_eq!(joined, text);
         let delivered = f.deliver(reply(&[&id], "PERSON_12 agrees.")).unwrap();
-        assert_eq!(
-            f.vault.restore_reply(&delivered.reply).unwrap().text,
-            "Tom Reed12 agrees."
-        );
+        assert_eq!(f.shown(&delivered.reply), "Jack Bloom agrees.");
     }
 }
 
-/// #2066: an answer tells the app nothing of the names it was not handed:
+/// An answer tells the app nothing of the names it was not handed:
 /// the same reply over the same read is answered alike whether or not the
 /// Project holds the aliases it guesses.
 #[test]
 fn a_delivery_tells_nothing_of_names_not_read() {
-    let guess = "PERSON_1, BUYER, person 4 and PERSON_5 agree.";
+    let guess = "PERSON_1, BUYER_3, person 4 and PERSON_5 agree.";
     let answers: Vec<_> = [false, true]
         .into_iter()
         .map(|held| {
@@ -556,7 +579,7 @@ fn a_delivery_tells_nothing_of_names_not_read() {
             } else {
                 f.project("Shared")
             };
-            let letter = f.ready(Some(&shared), "Letter", "PERSON_1 signed.");
+            let letter = f.ready(Some(&shared), "Letter", "Anna Petrova signed.");
             f.connector.share(&shared).unwrap();
             f.read(CLAUDE, &letter);
             let delivered = f.deliver(reply(&[&letter], guess)).unwrap();

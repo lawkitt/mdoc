@@ -5,9 +5,9 @@ pub(super) mod edited_text;
 pub(super) mod hand_copies;
 mod moved_text;
 pub(super) mod restore_in_place;
+mod shared_answers;
 pub(super) mod source_aliases;
 pub(super) mod source_copies;
-mod wordings;
 use super::*;
 
 /// #1209: a document never scanned is refused with its step, not a dead
@@ -33,8 +33,39 @@ fn copy_for_ai_before_a_scan_offers_find_names(cx: &mut TestAppContext) {
             Some("kept")
         );
         let refusal = view.read(cx).copy_refusal.clone().expect("refused");
-        assert_eq!(refusal.step, Some(crate::review::refusal::Step::FindNames));
+        assert_eq!(
+            refusal.step(),
+            Some(crate::review::refusal::Step::FindNames)
+        );
     });
+}
+
+/// A merge changes only the names: Undo in its notice would take back the
+/// step before it.
+#[gpui::test]
+fn the_notice_of_a_merge_offers_no_undo(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Person;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Maya Bennett", Person), ("Maya Benett", Person)];
+    let text = "Maya Bennett met Maya Benett.";
+    open_applied(&tabs, cx, dir.path(), "a.md", text, &names);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.inspector = crate::document::Inspector::Review;
+        if !view.replacements_open() {
+            view.toggle_replacements_panel(window, cx);
+        }
+    });
+    wait(cx, 500);
+    let merge = cx.debug_bounds("merge-hint-merge-2").unwrap().center();
+    cx.simulate_click(merge, Default::default());
+    cx.run_until_parked();
+    draw(cx);
+    let text = view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string());
+    assert_eq!(text, "PERSON_1 met PERSON_1.");
+    assert!(cx.debug_bounds("replacement-notice-undo").is_none());
 }
 
 /// Local headers can identify people. The excerpts beside them must not.
@@ -54,20 +85,8 @@ fn review_excerpts_for_ai_never_announce_originals(cx: &mut TestAppContext) {
     );
     cx.simulate_accessibility_activation();
     active(&tabs, cx).update_in(cx, |view, window, cx| {
-        let editor = view.editor.read(cx);
-        let source = editor.text();
-        let review = view.pii.review_mut();
-        let maya = source.find("Maya Bennett").unwrap();
-        review
-            .add_manual(source, maya..maya + "Maya Bennett".len(), Person)
-            .unwrap();
-        let acme = source.find("Acme Ltd").unwrap();
-        let range = acme..acme + "Acme Ltd".len();
-        let kept = review
-            .add_manual(source, range.clone(), Organization)
-            .unwrap();
-        review.keep_mentions([(kept, range)]);
-        view.review_changed(cx);
+        view.scan_names(&[("Maya Bennett", Person), ("Acme Ltd", Organization)], cx);
+        view.keep_shown("Acme Ltd", cx);
         view.show_for_ai(true, window, cx);
         view.go_to_names(window, cx);
         view.set_all_identities_expanded(true, cx);

@@ -103,8 +103,8 @@ pub(crate) struct ShelfRows {
     press: Option<(usize, Point<Pixels>)>,
     /// The row whose Copy for AI just ran.
     copied: Option<usize>,
-    /// The row whose Copy for AI was refused: its meta line says so.
-    refused: Option<usize>,
+    /// The row whose text could not leave, and why: its meta line says so.
+    refused: Option<(usize, String)>,
     /// The running drag was dropped on the host itself: not a drop.
     dropped_here: bool,
     /// A drag of a row runs: a drop on the host is that drag coming back.
@@ -222,7 +222,7 @@ impl ShelfRows {
         any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn refused(&self) -> Option<usize> {
-        self.refused
+        self.refused.as_ref().map(|(row, _)| *row)
     }
 
     /// Show "Copied" on `index` without copying, for renders.

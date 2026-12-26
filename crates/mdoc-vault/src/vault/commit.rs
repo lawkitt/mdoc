@@ -1,4 +1,4 @@
-//! A commit of several records, all or nothing (docs/specs/names-commit.md,
+//! A commit of several records, all or nothing (docs/specs/names.md,
 //! #1527 Decision 38). The Vault replaces one sealed file at a time, so the
 //! records are staged in `commit/`, then published by `commit.enc`, one
 //! small record whose rename is the commit point. Whoever takes `.lock`
@@ -11,7 +11,6 @@ use crate::{
         Entry as Summarized, Record, activity_path, document_dir, document_path, load, names_path,
         original_path, project_path, project_records_path, records_path, reply_path,
     },
-    names::{Owner, read_table},
     records::{Document, Project, Reply},
     seal::{Unseal, read_limited, temp_beside},
 };
@@ -59,7 +58,7 @@ impl Vault {
     /// limits the records' bytes. The listing is one sealed record, so
     /// past about a million entries it is `TooLarge` for `commit.enc`
     /// (#1527 Decision 103). Each object once; a Project, Document, Reply
-    /// or table of names.
+    /// or file of names.
     pub(crate) fn commit(
         &self,
         lock: &WriteLock<'_>,
@@ -137,8 +136,12 @@ impl Vault {
         {
             return Err(VaultError::Crashed);
         }
-        finish(&self.access, lock, &listed, false)?;
-        self.write_manifest_debounced(&mut self.state())
+        match finish(&self.access, lock, &listed, false) {
+            // It has happened: whoever takes `.lock` next publishes the rest,
+            // before anything is read.
+            Err(error) if !matches!(error, VaultError::Crashed) => Ok(()),
+            done => done.and_then(|()| self.write_manifest_debounced(&mut self.state())),
+        }
     }
 }
 
@@ -209,6 +212,10 @@ fn finish(
             durable::rename(&from, &to)?;
             Stage::AfterRename
         } else {
+            if matches!(item.kind, ObjectKind::Records | ObjectKind::ProjectRecords) {
+                // A damaged one that was set aside.
+                retire(&to.with_extension("damaged"))?;
+            }
             retire(&to)?;
             Stage::Removed
         };
@@ -322,33 +329,9 @@ fn note(access: &Access, listed: &[Listed], found: bool) {
             (ObjectKind::Project, false) => note_removed::<Project>(&mut state, id),
             (ObjectKind::Document, false) => note_removed::<Document>(&mut state, id),
             (ObjectKind::Reply, false) => note_removed::<Reply>(&mut state, id),
-            (ObjectKind::Names, put) => {
-                let mut doors = access.name_doors();
-                let Some(owner) = doors.keys().find(|owner| owner.id() == id).cloned() else {
-                    continue;
-                };
-                // A table removed with its owner goes with the door; one
-                // removed while the owner stays reads as the empty table it
-                // now is, in the door every open review holds.
-                if !put && !owner_stays(&access.root, &owner) {
-                    doors.remove(&owner);
-                } else if let (Some(door), Ok(table)) =
-                    (doors.get(&owner), read_table(access, &owner))
-                {
-                    door.took(table, found || !put);
-                }
-            }
             _ => {}
         }
     }
-}
-
-fn owner_stays(root: &Path, owner: &Owner) -> bool {
-    let path = match owner {
-        Owner::Project(id) => project_path(root, id),
-        Owner::Document(id) => document_path(root, id),
-    };
-    path.try_exists().unwrap_or(true)
 }
 
 fn note_put<R: Record>(access: &Access, state: &mut State, id: &str, marks: bool) {

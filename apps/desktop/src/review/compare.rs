@@ -4,8 +4,8 @@
 //! the editor's replacement motion.
 mod actions;
 mod view;
+use super::CopyFrom;
 use super::text;
-use super::{APPLIED_ID, CopyFrom};
 // What the moved bodies reach as `super::` from `actions`.
 use super::{check_hand_copies, restore};
 use crate::ui::style;
@@ -146,10 +146,6 @@ impl CompareState {
     #[cfg(test)]
     pub(crate) fn original_text(&self) -> &str {
         &self.before
-    }
-    /// The Reply view's text.
-    pub(crate) fn reply_text(&self, cx: &gpui::App) -> String {
-        self.reply.read(cx).text().to_owned()
     }
     /// The Original and Pseudonymized columns' editors.
     pub(crate) fn columns(

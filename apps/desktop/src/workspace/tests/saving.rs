@@ -18,19 +18,12 @@ fn saving_with_pending_proposals_writes_the_text_and_keeps_them(cx: &mut TestApp
     });
     cx.run_until_parked();
     let view = active(&tabs, cx);
-    let pending = view.update_in(cx, |view, _, cx| {
-        view.pii.set_reviewing(true);
-        view.pii
-            .review_mut()
-            .add_manual(source, 0..12, mdoc_pii::Category::Person)
-            .unwrap();
-        let pending = view.pii.review().remaining();
-        assert!(pending > 0);
+    view.update(cx, |view, cx| {
+        view.scan_names(&[("Anna Petrova", mdoc_pii::Category::Person)], cx);
         view.editor.update(cx, |editor, cx| {
             editor.replace_range(source.len()..source.len(), "\n\nA note.", cx)
         });
         view.save_now(cx);
-        pending
     });
     cx.run_until_parked();
     let document = view.read_with(cx, |view, _| view.session.document.vault.clone().unwrap());
@@ -39,9 +32,5 @@ fn saving_with_pending_proposals_writes_the_text_and_keeps_them(cx: &mut TestApp
         vault.document(document.as_str()).unwrap().markdown,
         format!("{source}\n\nA note.")
     );
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        assert_eq!(view.pii.review().remaining(), pending);
-        assert!(view.pii.review().applied().is_empty());
-    });
+    view.read_with(cx, |view, _| assert_eq!(view.pii.shown().asked(), 1));
 }

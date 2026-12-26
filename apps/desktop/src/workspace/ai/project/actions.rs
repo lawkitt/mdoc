@@ -350,12 +350,12 @@ impl Workspace {
             .filter_map(|tab| Some((tab.id(), tab.view()?.clone())))
             .collect();
         for (tab, view) in views {
-            let (document, project, restored) = {
+            let (document, project, scanned) = {
                 let view = view.read(cx);
                 (
                     view.session.document.vault.clone(),
                     view.project.link().map(|link| link.id.clone()),
-                    view.session.document.review.is_some(),
+                    view.pii.open().was_scanned(),
                 )
             };
             let Some(document) = document else {
@@ -365,7 +365,7 @@ impl Workspace {
                 self.ai.project.left(tab, document.as_str());
                 continue;
             }
-            if restored || excluded.contains(document.as_str()) {
+            if scanned || excluded.contains(document.as_str()) {
                 continue;
             }
             if !self.ai.project.entering(tab, document.as_str()) {

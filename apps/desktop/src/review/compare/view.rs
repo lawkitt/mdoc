@@ -104,7 +104,7 @@ impl DocumentView {
             .last
             .set((state.left.offset().y, state.right.offset().y));
         // For AI shows all that is copied, its note too.
-        let note = self.handoff_note(cx);
+        let note = self.handoff_note();
         if note.is_none() {
             state.note_height.set(px(0.));
         }

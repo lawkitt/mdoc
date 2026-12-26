@@ -36,6 +36,9 @@ protocol Library: AnyObject, Sendable {
     /// anything changed.
     @discardableResult
     func takeInChanges() -> Bool
+    /// The names of the Projects and Unfiled documents whose record of what
+    /// left was damaged or gone, each told once.
+    func lostCopies() -> [String]
     /// Saved reply `id` restored with the people it named when saved, as
     /// they are now (#1091 Decision 18).
     func restoreSavedReply(_ id: ReplyID) throws -> RestoreResult
@@ -60,19 +63,15 @@ protocol Library: AnyObject, Sendable {
     func renameDocument(_ document: DocumentID, to title: String) throws
     /// Renames a Project; its documents keep their titles.
     func renameProject(_ projectID: ProjectID, to name: String) throws
-    /// Move to Project (#1091 Decision 9): the document joins `target`, its
-    /// names taking that Project's aliases (a name the Project knows takes
-    /// its alias, a clashing alias the next free number) and its text
-    /// rewritten with them. The Project it left keeps its names, so replies
-    /// to what was sent still restore. Refused for the Project it is in
-    /// already, and for an import not read yet. It asks while the Project
-    /// forgot a name the document restores that is not in `agreed`, the ids
-    /// the user was told of.
-    func moveDocument(_ document: DocumentID, to target: ProjectChoice, agreed: [String]) throws -> MoveOutcome
-    /// Undo of Move to Project: the document moves back and its names take
-    /// their old aliases there. The names the move added stay. It asks as
-    /// `moveDocument` does.
-    func undoMove(_ move: ProjectMove, agreed: [String]) throws -> MoveOutcome
+    /// Move to Project (#1091 Decision 9): the document joins `target` as it
+    /// is, its names and its Undo with it, its text in that Project's aliases.
+    /// The Project it left keeps its names, so replies to what was sent still
+    /// restore. Refused for the Project it is in already, and for an import
+    /// not read yet.
+    func moveDocument(_ document: DocumentID, to target: ProjectChoice) throws -> ProjectMove
+    /// Undo of Move to Project: one more move, back, and a Project the move
+    /// made goes while it is empty.
+    func undoMove(_ move: ProjectMove) throws -> ProjectMove
     /// New Project: an empty Project named `name`, trimmed; a blank name is
     /// refused.
     func createProject(named name: String) throws -> ProjectSummary
@@ -84,10 +83,12 @@ protocol Library: AnyObject, Sendable {
     /// A Project's own AI replies, not its documents': they are deleted
     /// with it either way.
     func ownReplies(of projectID: ProjectID) -> Set<ReplyID>
+    /// A Project's documents that don't open, as they were last read: no list
+    /// shows them, and they are deleted with it.
+    func unreadableDocuments(in projectID: ProjectID) -> [LibraryDocument]
     /// Deletes a Project with its own AI replies; its documents go to
     /// Unfiled or are deleted, as `documents` says. A document open in
-    /// this run follows: moved, it opens again in Unfiled; deleted, nothing
-    /// saves it again. False, with nothing deleted, when the Project no
+    /// this run follows; deleted, nothing saves it again. False, with nothing deleted, when the Project no
     /// longer holds just what was `asked` about.
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool
     /// Unfiled's multi-select delete. A failure stops it, and the documents
@@ -108,13 +109,14 @@ enum SaveEvent: Sendable {
     case saved(DocumentID)
     /// Not saved, and still to save.
     case failed(DocumentID, CoreError)
-    /// A save joined the import to its Project after an earlier try could
-    /// not: its names may show the Project's aliases now.
+    /// The first save landed after an earlier try could not: its names may
+    /// show the Project's aliases now.
     case joined(DocumentID)
 }
 
 extension Library {
     func takeInChanges() -> Bool { false }
+    func lostCopies() -> [String] { [] }
     func restoreSavedReply(_ id: ReplyID) throws -> RestoreResult { throw CoreError.notFound }
     func savedReply(_ id: ReplyID) -> SavedReply? { nil }
     func promoteReply(_ id: ReplyID) throws -> DocumentID { throw CoreError.notFound }
@@ -123,13 +125,14 @@ extension Library {
     func observeSaves(_ observer: @escaping @MainActor @Sendable (SaveEvent) -> Void) {}
     func renameDocument(_ document: DocumentID, to title: String) throws { throw CoreError.notFound }
     func renameProject(_ projectID: ProjectID, to name: String) throws { throw CoreError.noProject }
-    func moveDocument(_ document: DocumentID, to target: ProjectChoice, agreed: [String]) throws -> MoveOutcome { throw CoreError.notFound }
-    func undoMove(_ move: ProjectMove, agreed: [String]) throws -> MoveOutcome { throw CoreError.noProject }
+    func moveDocument(_ document: DocumentID, to target: ProjectChoice) throws -> ProjectMove { throw CoreError.notFound }
+    func undoMove(_ move: ProjectMove) throws -> ProjectMove { throw CoreError.noProject }
     func discardIfEmpty(_ document: DocumentID) throws -> Bool { false }
     func createProject(named name: String) throws -> ProjectSummary { throw CoreError.noProject }
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails { throw CoreError.noProject }
     func projectNames(_ projectID: ProjectID) -> any ProjectNames { NoNames() }
     func ownReplies(of projectID: ProjectID) -> Set<ReplyID> { [] }
+    func unreadableDocuments(in projectID: ProjectID) -> [LibraryDocument] { [] }
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion, asked: ProjectContents) throws -> Bool {
         throw CoreError.noProject
     }
@@ -168,26 +171,23 @@ protocol DocumentSession: AnyObject, Sendable {
     /// last. Saves the document first, so the Project the Restore extension
     /// reads has every alias the text has.
     func copyForAI() throws -> HandOff
+    /// Share's text: as `copyForAI`, recorded as shared.
+    func copyToShare() throws -> HandOff
     /// "I checked the names myself" (item 48): below the floor, the user
     /// says so of the text `copyForAI` last refused with `namesNotChecked`,
     /// and it is saved; it refuses so until then, and again once the text
     /// changes. False, with nothing checked, when the text changed since
     /// that refusal: ask again.
     func confirmNamesChecked() throws -> Bool
-    /// What the Vault says of the document as last saved: whether it may
-    /// leave for an AI now, checked against its Project's names as they
-    /// are now. Nil before its first save. Reads the record: call it off
-    /// the main thread.
-    func savedReadiness() -> SavedReadiness?
-    /// Saves, then opens the document again from the Vault, its names lined
-    /// up with its Project's as they are now: a name another document added
-    /// since is proposed. Undo starts afresh.
-    func lineUpWithProject() throws -> DocumentSnapshot
+    /// Why Copy for AI would refuse now, as far as the document can tell; nil
+    /// where only a tap finds out. Reads the Vault: call it off the main
+    /// thread.
+    func handOffRefusal() -> HandOffRefusal?
     /// Saves now what review taps left for their save (ADR 0104): before
     /// the document is left for another, or mdoc leaves the foreground.
     func saveChanges() throws
     /// The open document follows its Project's names as stored now: a
-    /// rename, merge, Unmerge or Forget made since, here or through another
+    /// rename, merge, Separate or Forget made since, here or through another
     /// handle such as the Restore extension, shows in its text as one edit
     /// outside Undo; its edits, Undo and what it leaves off stay (#1696).
     /// Nil when the names didn't change.
@@ -201,10 +201,9 @@ protocol DocumentSession: AnyObject, Sendable {
     func showReply(_ id: ReplyID) -> DocumentSnapshot
     /// Remove reply: deletes the reply the pane shows from the Vault.
     func clearReply() throws -> DocumentSnapshot
-    /// The names `alias`, unrecognized in saved reply `reply`, may be
-    /// given there (#1785): none forgotten, merged away or another
-    /// Project's.
-    func replyChoices(_ reply: ReplyID, alias: String) throws -> [AliasChoice]
+    /// The names that an unrecognized alias of saved reply `reply` may be
+    /// given there (#1785).
+    func replyChoices(_ reply: ReplyID) throws -> [AliasChoice]
     /// Gives `alias` the name `name` in saved reply `reply`, the one its
     /// dialog was opened for, and in no other; the names and other replies
     /// stay as they are.
@@ -221,10 +220,10 @@ protocol DocumentSession: AnyObject, Sendable {
     // MARK: Review bar (ADR 0098)
     //
     // Each change below, and `decide`, `replaceAllPending` and the marks, is
-    // one undo step, held in memory while the session lives (256 steps).
-    // Copy for AI, Restore reply and Clear reply are not steps. Each returns
-    // at once; its change is saved shortly after, on a utility queue,
-    // several taps in one save (ADR 0104).
+    // one undo step, held in memory while the session lives (256 steps), but
+    // for a change of names alone (a label, a category, Same as for a name
+    // that is known, Belongs to). Copy for AI, Restore reply and Clear reply
+    // are not steps. Each is stored when it returns.
 
     /// Undoes the last step. The snapshot's `redoStep` names what it undid
     /// and where, for the toast and to move the bar back.
@@ -246,12 +245,11 @@ protocol DocumentSession: AnyObject, Sendable {
     /// with proposals in it, and its copy is marked. Reads the Vault: call
     /// it off the main thread.
     func checkSelection(_ range: SourceRange) throws -> SelectionCheck
-    /// A hand copy of `text`, just taken from the document: reads the aliases
-    /// it carries now, so a reply restores them (#1955 decision 7). Call what
-    /// it returns once the copy is made, off the main thread: it records them,
-    /// in the Vault or, before the first save, with that save. A copy never
-    /// made is no exit: call nothing. Never refuses.
-    func readCopy(_ text: String) -> (@Sendable () -> Void)?
+    /// The user copies `text`, which stands at `range`, by hand: what to put
+    /// on the clipboard. What it carries is recorded first, so a reply to it
+    /// restores; it goes also where that fails. Nil where the text there is
+    /// another by now.
+    func copyByHand(_ range: SourceRange, _ text: String) -> HandCopy?
     /// Replace N and copy: the proposals in `range` or across its edges
     /// replaced as the review's Replace does, one "Replace in selection"
     /// undo step (none when nothing was replaced). Its `range` is the one
@@ -278,26 +276,25 @@ protocol DocumentSession: AnyObject, Sendable {
     /// the name finder's download (#1153). The document stays unscanned:
     /// no names were looked for, so Find names is still offered.
     func proposeRules() throws -> DocumentSnapshot
-    /// Rename…: the alias of this mention (`.this` splits it off under the
-    /// alias) or of its identity. Throws `.aliasTaken` with the
-    /// identity that has the alias already: Same as is the way to it.
-    func rename(_ candidate: CandidateID, scope: Scope, to alias: String) throws -> DocumentSnapshot
+    /// Rename…: the label before the number, of this mention's alias (`.this`
+    /// splits it off) or of its name.
+    func rename(_ candidate: CandidateID, scope: Scope, to label: String) throws -> DocumentSnapshot
     /// The category menu: each category with the alias choosing it gives.
     func categoryChoices(for candidate: Candidate, scope: Scope) throws -> [CategoryChoice]
     /// The category of this mention (split off in it) or of its identity.
     func setCategory(_ candidate: CandidateID, scope: Scope, to category: Category) throws -> DocumentSnapshot
     /// Same as…: `.all` links the mention's identity into `target`, which
-    /// keeps its alias and restore wording; `.this` moves only this mention.
+    /// keeps its alias; `.this` moves only this mention.
     /// Replaces nothing by itself.
     func sameAs(_ candidate: CandidateID, scope: Scope, target: IdentityID) throws -> DocumentSnapshot
-    /// Same as… for a whole identity: an Identities row, or a merge hint.
-    func link(_ identity: IdentityID, into target: IdentityID) throws -> DocumentSnapshot
+    /// Same as… for whole identities, in one step: Identities rows, or a
+    /// merge hint.
+    func link(_ identities: [IdentityID], into target: IdentityID) throws -> DocumentSnapshot
+    /// Takes this mention's own name out of the one it was combined into
+    /// (`Candidate.joined`). Not a step.
+    func separate(_ candidate: CandidateID) throws -> DocumentSnapshot
     /// New alias: this mention split off as an identity of its own.
     func newAlias(_ candidate: CandidateID) throws -> DocumentSnapshot
-    /// Whose name a mention in doubt is (`Candidate.doubt`): the known
-    /// person's, or another's, with an alias of its own. Either way the
-    /// whole name becomes the mention.
-    func answerDoubt(_ candidate: CandidateID, same: Bool) throws -> DocumentSnapshot
     /// Belongs to…: a contact's or identifier's owner, a person or an
     /// organization; nil clears it.
     func setOwner(_ identity: IdentityID, to owner: IdentityID?) throws -> DocumentSnapshot
@@ -310,13 +307,14 @@ protocol DocumentSession: AnyObject, Sendable {
     /// text at `range` becomes `text`. Typing joins the undo line beside
     /// review decisions, a run of keystrokes as one "Typing" step; the
     /// change saves once typing pauses. Returns at once with what the edit
-    /// view needs, not a snapshot.
-    func type(_ range: SourceRange, _ text: String) throws -> Typed
+    /// view needs, not a snapshot. `revision`: that of the text it was made
+    /// in, as others may have changed an alias since.
+    func type(_ range: SourceRange, _ text: String, in revision: UInt64) throws -> Typed
     /// One edit-mode command (a toolbar or formatting-keyboard button, ⌘B,
     /// the link sheet), as the view applied the editor core's edits: one
     /// "Formatting" undo step of its own. The edits are sorted, in UTF-8
-    /// offsets of the text before any of them.
-    func format(_ edits: [EditorEdit]) throws -> Typed
+    /// offsets of the text before any of them, which has `revision`.
+    func format(_ edits: [EditorEdit], in revision: UInt64) throws -> Typed
     /// The next typed edit starts a step of its own: the caret moved.
     func endTyping()
     /// After a typing pause: the names under review found again in what
@@ -331,6 +329,13 @@ protocol DocumentSession: AnyObject, Sendable {
     /// renames it (ADR 0109): the title it took, or nil when nothing
     /// changed. Safe off the main thread.
     func followFirstLine() throws -> String?
+}
+
+extension DocumentSession {
+    /// Typed in the text as it is now.
+    func type(_ range: SourceRange, _ text: String) throws -> Typed {
+        try type(range, text, in: snapshot().textRevision ?? 0)
+    }
 }
 
 /// Models that fit the device, and verifying and installing downloads.
@@ -373,9 +378,7 @@ extension DocumentSession {
 
     func scanEstimate() -> Int? { nil }
 
-    func savedReadiness() -> SavedReadiness? { nil }
-
-    func lineUpWithProject() throws -> DocumentSnapshot { snapshot() }
+    func handOffRefusal() -> HandOffRefusal? { nil }
 
     /// Hide name in the core's guessed category.
     func markSelection(_ range: SourceRange) throws -> DocumentSnapshot {

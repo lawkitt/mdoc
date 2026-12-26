@@ -1,51 +1,128 @@
-//! A Project's names as the names list reads and changes them: through the
-//! door (`mdoc_pii::names`, docs/specs/names.md, The door), the Project's
-//! table in the Vault behind it, and the list's rows, computed from the
-//! door's names: unused (Decision 34), duplicates (Decisions 25, 75) and
-//! merged names with Unmerge (Decision 48).
-pub(crate) mod list;
-#[cfg(test)]
-mod tests;
+//! A Project's names as the names list shows them ([`mdoc_session::names`]):
+//! one row for each that shows, with those combined into it, whether a
+//! document uses it, and the others that have the same words.
 
-pub(crate) use mdoc_pii::names::{NameError, NameId, Names};
+pub(crate) use mdoc_session::names::Listed;
 
-/// `names` one per group, as a door gives them: each shown name not
-/// forgotten, its wordings followed by those of the names merged into it.
-/// A group with no wording is none.
-pub(crate) fn groups(names: &[mdoc_pii::names::NameView]) -> Vec<mdoc_pii::names::NameView> {
-    let shown = |name: &mdoc_pii::names::NameView| {
-        let mut at = name;
-        for _ in 0..names.len() {
-            match (at.merged_into.as_deref()).and_then(|id| names.iter().find(|n| n.id == id)) {
-                Some(into) => at = into,
-                None => break,
-            }
-        }
-        at.id.clone()
-    };
-    let mut groups: Vec<_> = (names.iter())
-        .filter(|name| name.merged_into.is_none() && !name.forgotten)
-        .cloned()
-        .collect();
-    for name in names.iter().filter(|name| name.merged_into.is_some()) {
-        let root = shown(name);
-        if let Some(group) = groups.iter_mut().find(|group| group.id == root) {
-            group.wordings.extend(name.wordings.iter().cloned());
-        }
-    }
-    groups.retain(|group| !group.wordings.is_empty());
-    groups
+use mdoc_pii::rules::Number;
+use mdoc_vault::Known;
+use std::collections::BTreeMap;
+
+/// What the window shows of a Project's names.
+pub(crate) struct Names {
+    known: Known,
+    pub(crate) rows: Vec<Row>,
 }
 
-#[cfg(test)]
-pub(crate) use mdoc_session::search::driver::{Held, called, held};
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Row {
+    /// The name they all show as; the row's actions are about it.
+    pub(crate) name: Listed,
+    /// The names combined into it, each with its Separate.
+    pub(crate) members: Vec<Listed>,
+    /// No document of the Project has any of them.
+    pub(crate) unused: bool,
+    pub(crate) duplicates: Vec<Duplicate>,
+}
 
-/// The identity of `review` that shows name `id`: its door keys each
-/// identity by the name it shows. It searches the active identities first,
-/// then the identities of the mentions kept as written, so a name whose
-/// every mention is kept is still found.
-pub(crate) fn identity_of(review: &mdoc_pii::Review, id: &str) -> Option<u64> {
-    let kept = (review.kept_mentions().into_iter()).filter_map(|(_, _, identity)| identity);
-    (review.active_identities().into_iter().chain(kept))
-        .find(|&identity| review.identity(identity).is_some_and(|i| i.key == id))
+/// Another row that has `words` too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Duplicate {
+    pub(crate) other: Listed,
+    pub(crate) words: String,
+}
+
+impl Names {
+    pub(crate) fn of(mut known: Known) -> Self {
+        let rows = rows(mdoc_session::names::list(&mut known), known.names());
+        Self { known, rows }
+    }
+
+    /// Whether `known` has the same names in the same documents.
+    pub(crate) fn is(&self, known: &Known) -> bool {
+        self.known == *known
+    }
+
+    /// `line`, such as the Project's name, with the names replaced; none where
+    /// that can't be done.
+    pub(crate) fn masked(&self, line: &str) -> Option<String> {
+        let mut known = self.known.clone();
+        let replaced = known
+            .project()
+            .clipboard(line, mdoc_detect::role_words(line));
+        replaced.ok().map(|(line, _)| line)
+    }
+
+    /// The row of name `number`, also of one combined into another.
+    pub(crate) fn row(&self, number: Number) -> Option<&Row> {
+        (self.rows.iter()).find(|row| row.ids().any(|one| one == number))
+    }
+}
+
+impl Row {
+    fn all(&self) -> impl Iterator<Item = &Listed> {
+        std::iter::once(&self.name).chain(&self.members)
+    }
+
+    /// Its words, those of the name it shows as first.
+    pub(crate) fn words(&self) -> impl Iterator<Item = &str> {
+        self.all().flat_map(|one| &one.words).map(String::as_str)
+    }
+
+    pub(crate) fn ids(&self) -> impl Iterator<Item = Number> + '_ {
+        self.all().map(|one| one.number)
+    }
+
+    /// All its names, as the list shows them.
+    pub(crate) fn listed(&self) -> Vec<Listed> {
+        self.all().cloned().collect()
+    }
+}
+
+/// In the order in which the names they show as were made. One without words
+/// has no row.
+fn rows(list: Vec<Listed>, names: &mdoc_pii::rules::Names) -> Vec<Row> {
+    let mut groups: BTreeMap<Number, (Vec<Listed>, Vec<Listed>)> = BTreeMap::new();
+    for name in list {
+        let root = names.root(name.number);
+        let (shown, members) = groups.entry(root).or_default();
+        match name.number == root {
+            true => shown.push(name),
+            false => members.push(name),
+        }
+    }
+    let rows = groups.into_values().filter_map(|(shown, members)| {
+        let row = Row {
+            name: shown.into_iter().next()?,
+            members,
+            unused: false,
+            duplicates: Vec::new(),
+        };
+        let unused = !row.all().any(|one| one.used);
+        let has_words = row.words().next().is_some();
+        has_words.then_some(Row { unused, ..row })
+    });
+    let mut rows: Vec<Row> = rows.collect();
+    let mut having: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (at, row) in rows.iter().enumerate() {
+        for words in row.words() {
+            let rows = having.entry(words.to_owned()).or_default();
+            if rows.last() != Some(&at) {
+                rows.push(at);
+            }
+        }
+    }
+    for (words, having) in having.iter().filter(|(_, having)| having.len() > 1) {
+        for at in having {
+            for other in having.iter().filter(|other| *other != at) {
+                let other = rows[*other].name.clone();
+                let duplicates = &mut rows[*at].duplicates;
+                if !duplicates.iter().any(|one| one.other == other) {
+                    let words = words.clone();
+                    duplicates.push(Duplicate { other, words });
+                }
+            }
+        }
+    }
+    rows
 }

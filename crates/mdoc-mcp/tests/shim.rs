@@ -14,9 +14,8 @@
 #![cfg(any(debug_assertions, not(any(target_os = "macos", target_os = "windows"))))]
 use mdoc_connector::Connector;
 use mdoc_mcp::ipc::{self, Endpoint, Listening};
-use mdoc_pii::{Category, names::Names};
 use mdoc_store::settings::AiConnectorConfig;
-use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
+use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, SourceKind, Vault};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -49,16 +48,12 @@ struct App {
 impl App {
     fn start(profile: &Path, vault_dir: &Path) -> Self {
         let vault = Arc::new(Vault::open(vault_dir.join("vault"), &[9; 32]).unwrap());
-        // One person as PERSON_1 in a new Project, through its names door.
-        let project = |name: &str, original: &str| {
-            let project = (vault.create_project(NewProject {
+        let project = |name: &str| {
+            let new = NewProject {
                 name: name.into(),
                 ..NewProject::default()
-            }))
-            .unwrap();
-            let names = vault.names(&Owner::Project(project.id.clone())).unwrap();
-            (names.new_name(Category::Person, &[original], None)).unwrap();
-            project.id
+            };
+            vault.create_project(new).unwrap().id
         };
         let document = |project: &str, title: &str, markdown: &str, ready: bool| {
             let id = (vault.create_document(NewDocument {
@@ -71,33 +66,35 @@ impl App {
             .unwrap()
             .id;
             if ready {
-                mdoc_vault::test_support::ready_with_its_aliases(&vault, &id).unwrap();
+                let people = ["Anna Petrova", "Boris Ivanov"];
+                mdoc_vault::test_support::replace_all(&vault, &id, &people).unwrap();
             }
             id
         };
-        let shared = project("Petrova v. Ivanov", "Anna Petrova");
-        let other = project("Ivanov estate", "Boris Ivanov");
+        let shared = project("Petrova v. Ivanov");
+        let other = project("Ivanov estate");
         let letter = document(
             &shared,
             "Anna Petrova's letter",
-            "# Lease\n\nPERSON_1 signed.",
+            "# Lease\n\nAnna Petrova signed.",
             true,
         );
-        let memo = document(&shared, "Memo to Anna Petrova", "PERSON_1 paid.", true);
+        let memo = document(&shared, "Memo to Anna Petrova", "Anna Petrova paid.", true);
         let draft = document(&shared, "Draft", "Anna Petrova called.", false);
-        let elsewhere = document(&other, "Boris Ivanov", "PERSON_1 wrote.", true);
+        let elsewhere = document(&other, "Boris Ivanov", "Boris Ivanov wrote.", true);
         let mut text = String::from(
-            "# PERSON_1's lease
+            "# Anna Petrova's lease
 
 ",
         );
         for section in 1..=40 {
             text.push_str(&format!(
-                "## Term {section} for PERSON_1
+                "## Term {section} for Anna Petrova
 
 "
             ));
-            text.push_str(&"PERSON_1 pays the rent on time. ".repeat(60));
+            text.push_str("Anna Petrova pays the rent on time. ");
+            text.push_str(&"Nobody else pays it. ".repeat(100));
             text.push_str(
                 "
 
@@ -339,8 +336,9 @@ fn session(era: Era) {
     );
     let replies = app.vault.replies();
     assert_eq!(replies.len(), 1);
-    let restored = app.vault.restore_reply(&replies[0].id).unwrap();
-    assert!(format!("{restored:?}").contains("Anna Petrova"));
+    let (reply, mut known) = app.vault.open_reply(&replies[0].id).unwrap();
+    let shown = known.project().shown(&reply.open());
+    assert_eq!(shown, "Anna Petrova must sign by Friday.");
 
     shim.assert_no_original();
 }

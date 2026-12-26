@@ -1,8 +1,8 @@
 //! Resumable OCR (#1109's notes for Vault & Projects item 9): a Vault
 //! document's import keeps its finished OCR pages in a folder the app
 //! names, beside its intake files, so the old mobile library's `imports`
-//! folder stays untouched (Decision 2). The app picks the folder, as it
-//! picks the Vault's (Decision 21); the core never does.
+//! folder stays untouched. The app picks the folder, as it
+//! picks the Vault's; the core never does.
 use super::{DocumentSession, ImportOptions, JobProgress, ReviewSnapshot, intake};
 use crate::CoreError;
 use mdoc_import::resume::KeptPages;
@@ -32,7 +32,7 @@ impl DocumentSession {
             progress.as_deref(),
             Some(&KeptPages::new(kept.into())),
         )?;
-        self.open(imported, &cancel, None)
+        self.open(imported, &cancel, super::DocumentOrigin::Ordinary, None)
     }
 
     /// Photos or camera pages picked together, as one document titled
@@ -58,7 +58,7 @@ impl DocumentSession {
             progress.as_deref(),
             Some(&KeptPages::new(kept.into())),
         )?;
-        self.open(imported, &cancel, None)
+        self.open(imported, &cancel, super::DocumentOrigin::Ordinary, None)
     }
 }
 
@@ -93,6 +93,8 @@ mod tests {
         use crate::{setup::OcrPaths, test_support::Scratch};
         use std::sync::atomic::{AtomicBool, Ordering};
         let scratch = Scratch::new();
+        let vault = scratch.path().join("vault").display().to_string();
+        let vault = crate::Vault::open(vault, vec![3; 32]).unwrap();
         let models = scratch.path().join("models");
         let installed = mdoc_import::ocr::install_config_in(
             &models,
@@ -119,7 +121,7 @@ mod tests {
             .join("../../tests/fixtures/import/handmade-partly-scanned.pdf")
             .display()
             .to_string();
-        let uninterrupted = DocumentSession::new()
+        let uninterrupted = DocumentSession::new(vault.clone())
             .import_file(pdf.clone(), options.clone(), None)
             .unwrap();
         let kept_pages = || std::fs::read_dir(&kept).map_or(0, |dir| dir.count());
@@ -146,7 +148,7 @@ mod tests {
             assert_eq!(kept_pages(), 1);
         };
         stop();
-        let resumed = DocumentSession::new()
+        let resumed = DocumentSession::new(vault)
             .import_file_resuming(folder.clone(), pdf.clone(), options, None)
             .unwrap();
         assert_eq!(resumed, uninterrupted);

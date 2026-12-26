@@ -1,4 +1,5 @@
 //! The bindings of the core's errors.
+use crate::document_session::NotReady;
 pub use mdoc_session::{CoreError, ReviewError};
 /// Why a core call failed, in the words of the crate that failed.
 #[uniffi::remote(Error)]
@@ -41,6 +42,8 @@ pub enum CoreError {
     Invalid {
         message: String,
     },
+    /// An edit made in a text that is another by now.
+    AnotherText,
     Io {
         message: String,
     },
@@ -50,17 +53,19 @@ pub enum CoreError {
 /// apply, typed so each shows its own message.
 #[uniffi::remote(Error)]
 pub enum ReviewError {
-    /// Copy for AI and Share wait until every proposal is replaced or kept.
-    PendingProposals { count: u64 },
-    /// Rename to an alias another identity has: Same as is the way to it.
-    AliasTaken { alias: String, identity: String },
-    /// Rename to an alias a name of its door holds or held that no
-    /// identity of the document has (Decision 27): `by`, that name's id.
-    AliasHeld { alias: String, by: String },
+    /// Copy for AI and Share wait, for `why`.
+    NotReady { why: NotReady },
+    /// A label is made of Latin letters.
+    NoLabel,
+    /// A label may not be a word of a known name.
+    KnownWord,
     /// The mention or identity named is not in the review now.
     NotFound,
-    /// The core refused the change (a retired or malformed alias, a
-    /// mention that moved, no document), in its own words.
+    /// Another window or app changed what it was made for: the snapshot shows
+    /// that now, and the user may do it again.
+    ChangedElsewhere,
+    /// The core refused the change (two names of different
+    /// categories, no document), in its own words.
     Refused { message: String },
     /// Reading or writing the document or its Project failed.
     Storage { message: String },

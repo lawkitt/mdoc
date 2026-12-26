@@ -9,6 +9,7 @@
 //! On [`Refused`], nothing that was passed in may be stored.
 mod answers;
 mod decide;
+mod intake;
 mod open;
 mod out;
 mod people;
@@ -18,11 +19,14 @@ mod words;
 
 pub use answers::Voice;
 pub use records::{
-    At, BLOCK, Copy, Document, DocumentId, Find, Held, Left, LeftAsIs, Name, Names, Number,
+    At, BLOCK, Copy, Document, DocumentId, Find, Grant, Held, Left, LeftAsIs, Name, Names, Number,
     Numbers, Once, Place, PlaceId, Reply, ReplyState, Sent, Source, State, Summary, Used, Way,
 };
 
-use crate::{Category, restore::InTextCause};
+pub use whose::Documents;
+pub use words::no_name;
+
+use crate::{Category, wordings::InTextCause};
 use std::ops::Range;
 
 /// Why something can't be done.
@@ -39,7 +43,8 @@ pub enum Refused {
     /// A label may not be a word of a known name.
     KnownWord,
     /// The label that this name shows in the document is a word of a name that
-    /// became known since: the user gives it another.
+    /// became known since: the user gives it another. Where the name was
+    /// forgotten, the user changes the text.
     LabelSaysName(Number),
     /// Two names are combined already, or are of two categories.
     NotTwoAlike,
@@ -47,6 +52,10 @@ pub enum Refused {
     NoNumber,
     /// The name, place or words asked for are not there.
     Missing,
+    /// No alias can stand there.
+    InText(InTextCause),
+    /// A place has a number that no name has: a file with it is lost.
+    NameLost,
 }
 
 /// A Project, or an Unfiled document alone, as an action reads it.
@@ -57,7 +66,7 @@ pub struct Project<'a> {
     pub id: Option<&'a str>,
     /// Of each document in it. An action on one document never reads that
     /// one's own.
-    pub documents: &'a [Summary],
+    pub documents: Documents<'a>,
     /// What was sent of the documents that are in it, and what was sent from
     /// it. An answer that a connected app delivers gets only what that app
     /// was sent.
@@ -69,6 +78,8 @@ pub struct Project<'a> {
 pub struct Proposal {
     /// Where it is in the document's text, an alias inside it whole.
     pub range: Range<usize>,
+    /// Where its own words are: a corrected one may start inside an alias.
+    pub at: Range<At>,
     /// The words that stand there.
     pub words: String,
     pub category: Category,
@@ -76,6 +87,19 @@ pub struct Proposal {
     /// Why no alias can take its place: the user changes the text there, or
     /// leaves it as is.
     pub blocked: Option<InTextCause>,
+    /// It may be nothing known: an ordinary word at the start of a sentence
+    /// ("Grant of a room"), or an amount ("7316 рублей").
+    ordinary: bool,
+}
+
+impl Proposal {
+    /// Those of `proposals` that Replace all takes. The user decides alone
+    /// on a known word that may be an ordinary one there, on a known number
+    /// that is an amount, and on what no alias can replace.
+    pub fn for_all(mut proposals: Vec<Self>) -> Vec<Self> {
+        proposals.retain(|proposal| !proposal.ordinary && proposal.blocked.is_none());
+        proposals
+    }
 }
 
 /// Whose a proposal is.

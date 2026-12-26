@@ -1,32 +1,26 @@
 //! Changes to a Project's own fields: its name, its lists, the categories it
 //! skips and the merge hints dismissed in it.
-use mdoc_store::lists::ListChanges;
+use mdoc_pii::rules::Number;
 use mdoc_vault::{Project, Vault, VaultError};
 
 /// One change an app makes to a Project. Each is its own write, made
 /// to the record as the Vault holds it under its write lock: a change
-/// another window wrote meanwhile stays, though the record is written whole
-/// (names-actions.md, Ordering).
+/// another window wrote meanwhile stays, though the record is written whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectChange {
     Name(String),
-    /// A member's Keeps and marks since its last save.
-    Lists(ListChanges),
     /// The Project page's Remove on an Always (`always`) or Never entry.
     Unlist {
         always: bool,
         wording: String,
     },
-    /// Forget's wordings leave the Always and Never lists too (#1743
-    /// item 7).
-    Forget(Vec<String>),
     /// A category switched off (`skipped`), or back on.
     Skip {
         token: String,
         skipped: bool,
     },
-    /// A merge hint a member dismissed, by its two names' ids.
-    DismissHint(String, String),
+    /// A merge hint a member dismissed, by its two names.
+    DismissHint(Number, Number),
 }
 
 impl ProjectChange {
@@ -38,7 +32,6 @@ impl ProjectChange {
                 project.name.clone_from(name);
                 changed
             }
-            Self::Lists(changes) => project.lists.apply(changes),
             Self::Unlist {
                 always: true,
                 wording,
@@ -47,10 +40,6 @@ impl ProjectChange {
                 always: false,
                 wording,
             } => project.lists.remove_never(wording),
-            Self::Forget(wordings) => wordings.iter().fold(false, |changed, wording| {
-                let always = project.lists.remove_always(wording);
-                project.lists.remove_never(wording) | always | changed
-            }),
             Self::Skip { token, skipped } => {
                 if project.skip.contains(token) == *skipped {
                     return false;
@@ -61,7 +50,7 @@ impl ProjectChange {
                 }
                 true
             }
-            Self::DismissHint(from, into) => project.dismiss_hint(from, into),
+            Self::DismissHint(from, into) => project.dismiss(*from, *into),
         }
     }
 }

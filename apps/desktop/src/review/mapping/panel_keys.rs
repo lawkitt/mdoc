@@ -1,10 +1,7 @@
 //! The Replacements panel's keys: moving and selecting in it, and the
 //! decision keys it shares with the replacement popup.
 use super::{DropTarget, PanelCursor, PanelDrag, PanelMenu, Scope, panel::PanelItem};
-use crate::{
-    document::DocumentView,
-    review::{APPLIED_ID, KEPT_ID},
-};
+use crate::{document::DocumentView, review::shown::Kind};
 use gpui::{App, Context, Focusable, Window, prelude::*};
 
 impl DocumentView {
@@ -15,15 +12,7 @@ impl DocumentView {
         annotation: u64,
         cx: &mut Context<Self>,
     ) {
-        let review = &self.pii.review;
-        let start = if annotation & APPLIED_ID != 0 {
-            review
-                .applied_occurrence(annotation & !APPLIED_ID)
-                .map(|a| a.range.start)
-        } else {
-            review.candidate(annotation).map(|c| c.range.start)
-        };
-        let Some(start) = start else {
+        let Some(start) = self.pii.shown.place(annotation).map(|one| one.range.start) else {
             return;
         };
         self.pii.dismiss_popup();
@@ -63,8 +52,6 @@ impl DocumentView {
             PanelItem::Category { .. }
             | PanelItem::KeepQuestion(_)
             | PanelItem::KeepAnswers(_)
-            | PanelItem::Kept(..)
-            | PanelItem::Doubt(..)
             | PanelItem::Hint(_) => None,
         }
     }
@@ -199,33 +186,25 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(annotation) = self.active_annotation() else {
+        let kind = self.active_place().map(|place| place.kind);
+        let Some((kind, choice)) = kind.zip(self.choice_in(scope)) else {
             return false;
         };
-        if annotation & KEPT_ID != 0 {
-            return false;
+        match kind {
+            Kind::Kept => return false,
+            Kind::Replaced => self.ask_again(choice, cx),
+            Kind::Asked => self.keep(choice, cx),
+        };
+        if self.pii.popup.is_none() {
+            window.focus(&self.editor.read(cx).focus_handle(cx), cx);
         }
-        let previous = self.pii.mapping.scope;
-        self.pii.mapping.set_scope(scope);
-        if annotation & APPLIED_ID != 0 {
-            let (_, applied) = self.scoped_mentions();
-            self.undo_replacements(applied.into_iter().collect(), cx);
-        } else {
-            self.keep_originals(window, cx);
-        }
-        // The key names its own scope; the segment keeps showing the chosen
-        // one.
-        self.pii.mapping.set_scope(previous);
         true
     }
 
     /// A Keep key in the card: a replaced name goes back to review as
     /// before; a proposal keeps through the card's question (#1432 review).
     fn popup_keep_key(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .active_annotation()
-            .is_some_and(|a| a & APPLIED_ID != 0)
-        {
+        if (self.active_place()).is_some_and(|place| place.kind == Kind::Replaced) {
             self.decide(scope, window, cx);
         } else {
             self.keep_asking(scope, window, cx);
@@ -322,8 +301,8 @@ impl DocumentView {
                 (identity, false)
             }
             // A header takes only the whole-entity keys.
-            Some(PanelCursor::Header(id)) if scope == Scope::Entity => {
-                let Some((annotation, _)) = self.identity_occurrences(id).into_iter().next() else {
+            Some(PanelCursor::Header(id)) if scope == Scope::All => {
+                let Some(annotation) = self.pii.shown.of_name(id).next().map(|one| one.id) else {
                     return;
                 };
                 self.panel_select_mention(annotation, cx);
@@ -332,28 +311,27 @@ impl DocumentView {
             }
             _ => return,
         };
-        let before = self.identity_occurrences(identity);
-        let Some(annotation) = self.active_annotation() else {
+        let Some(place_was) = self.active_place().cloned() else {
             return;
         };
-        let index = before.iter().position(|(a, _)| *a == annotation);
-        let kept = annotation & APPLIED_ID == 0;
         if !self.decide(scope, window, cx) {
             return;
         }
         // Keep hands focus to the editor for the popup; the panel keeps it.
         window.focus(&self.pii.mapping.focus, cx);
-        let after = self.identity_occurrences(identity);
+        let now = self.pii.shown.at(place_was.at).map(|one| one.id);
         // Only rows the panel's filter still shows can hold the cursor.
         let shown = self.names_rows(cx);
-        match index.and_then(|i| after.get(i)) {
-            // Apply and Undo leave the mention in place under a new id.
-            Some((annotation, _))
-                if !kept && !on_header && shown.contains(&PanelCursor::Mention(*annotation)) =>
+        match now {
+            // Review again leaves the mention in place under a new id.
+            Some(annotation)
+                if place_was.kind == Kind::Replaced
+                    && !on_header
+                    && shown.contains(&PanelCursor::Mention(annotation)) =>
             {
-                self.panel_select_mention(*annotation, cx)
+                self.panel_select_mention(annotation, cx)
             }
-            _ if !after.is_empty() && shown.contains(&PanelCursor::Header(identity)) => {
+            _ if shown.contains(&PanelCursor::Header(identity)) => {
                 self.pii.mapping.expanded.insert(identity);
                 self.pii.mapping.cursor = Some(PanelCursor::Header(identity));
                 self.pii.mapping.panel_selected = false;
@@ -460,21 +438,17 @@ impl DocumentView {
                     let place = match cursor {
                         Some(PanelCursor::Header(id)) => {
                             // The place last shown, else the first.
-                            let places = this.identity_occurrences(id);
+                            let shown = &this.pii.shown;
                             let last = this.pii.mapping.remembered.get(&id);
-                            (places.iter().find(|(_, range)| Some(&range.start) == last))
-                                .or(places.first())
-                                .map(|(annotation, _)| *annotation)
+                            (shown.of_name(id).find(|one| Some(&one.range.start) == last))
+                                .or(shown.of_name(id).next())
+                                .map(|one| one.id)
                         }
                         Some(PanelCursor::Mention(annotation)) => Some(annotation),
                         None => None,
                     };
                     if let Some(annotation) = place {
                         this.open_from_panel(annotation, window, cx);
-                    } else if let Some(PanelCursor::Header(id)) = cursor
-                        && let Some((range, _)) = this.kept_of(id).into_iter().next()
-                    {
-                        this.open_kept_row(range.start, window, cx);
                     }
                     this.pii.mapping.cursor = cursor;
                     cx.notify();
@@ -519,18 +493,18 @@ impl DocumentView {
             )
             .on_action(
                 cx.listener(|this, _: &crate::review::KeepThis, window, cx| {
-                    this.popup_keep_key(Scope::Mention, window, cx);
+                    this.popup_keep_key(Scope::This, window, cx);
                     cx.stop_propagation();
                 }),
             )
             .on_action(
                 cx.listener(|this, _: &crate::review::KeepSame, window, cx| {
-                    this.popup_keep_key(Scope::Wording, window, cx);
+                    this.popup_keep_key(Scope::Words, window, cx);
                     cx.stop_propagation();
                 }),
             )
             .on_action(cx.listener(|this, _: &crate::review::KeepAll, window, cx| {
-                this.popup_keep_key(Scope::Entity, window, cx);
+                this.popup_keep_key(Scope::All, window, cx);
                 cx.stop_propagation();
             }))
             // Space toggles the bar's ☑ Replace, in the selected scope.
@@ -566,22 +540,11 @@ impl DocumentView {
                 })
             }
             PanelCursor::Mention(annotation) => {
-                let review = &self.pii.review;
-                let (identity, range, original) = if annotation & APPLIED_ID != 0 {
-                    let a = review.applied_occurrence(annotation & !APPLIED_ID)?;
-                    (a.step.identity, a.range.clone(), review.applied_wording(a))
-                } else {
-                    let c = review.candidate(annotation)?;
-                    (
-                        review.occurrence_identity(c.variant, &c.range)?,
-                        c.range.clone(),
-                        review.variant(c.variant)?.original.clone(),
-                    )
-                };
-                Some(PanelDrag::Mention {
-                    identity,
-                    range,
-                    original,
+                let place = self.pii.shown.place(annotation)?;
+                (place.kind != Kind::Kept).then(|| PanelDrag::Mention {
+                    identity: place.name,
+                    at: place.at,
+                    original: place.label(),
                 })
             }
         }
@@ -610,9 +573,7 @@ impl DocumentView {
             .filter(|(_, (_, item))| matches!(item, PanelItem::Header))
             .map(|(index, (row, _))| (DropTarget::Entity(row.id), Some(index)))
             .collect();
-        if matches!(drag, PanelDrag::Mention { .. })
-            && self.pii.review.identity_count(drag.identity()) > 1
-        {
+        if matches!(drag, PanelDrag::Mention { .. }) && self.places_to_keep(drag.identity()) > 1 {
             targets.push((DropTarget::NewEntity, None));
         }
         let current = targets
@@ -661,11 +622,13 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         let scope = match (modifiers.secondary(cx), modifiers.shift) {
-            (true, true) => Scope::Entity,
-            (true, false) => Scope::Wording,
-            _ => Scope::Mention,
+            (true, true) => Scope::All,
+            (true, false) => Scope::Words,
+            _ => Scope::This,
         };
-        let at_once = annotation & APPLIED_ID != 0 || scope == Scope::Mention;
+        let replaced =
+            (self.pii.shown.place(annotation)).is_some_and(|place| place.kind == Kind::Replaced);
+        let at_once = replaced || scope == Scope::This;
         if panel && at_once {
             self.panel_select_mention(annotation, cx);
             self.panel_decide(scope, window, cx);

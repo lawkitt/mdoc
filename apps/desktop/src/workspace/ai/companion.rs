@@ -19,12 +19,14 @@ use super::text;
 use crate::workspace::{
     Workspace,
     ai::project::{Arrived, Replace},
-    saving::autosave::Write,
 };
-use crate::{document::DocumentView, shelf::ShelfDocument};
+use crate::{
+    document::DocumentView,
+    review::shown::{Kind, Shown},
+    shelf::ShelfDocument,
+};
 use gpui::{App, Context, Window};
-use mdoc_pii::Review;
-use mdoc_session::writer::Target;
+use mdoc_session::open::OpenDocument;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use std::time::Duration;
 
@@ -78,8 +80,6 @@ pub(crate) struct CompanionReply {
     pub(crate) restored: String,
     /// It is a Document already: saved from here, or delivered as one.
     pub(crate) saved: bool,
-    /// Save as document is on its way.
-    pub(crate) saving: bool,
     /// The last Save as document failed; it may run again.
     pub(crate) failed: bool,
 }
@@ -119,59 +119,29 @@ pub(crate) struct CompanionProposal {
     pub(crate) mentions: usize,
 }
 
-/// `review`'s pending proposals, by wording and alias in the order they
-/// first appear, each with what Replace all writes for it.
-pub(crate) fn proposals_of(review: &Review) -> Vec<CompanionProposal> {
+/// What Replace all replaces in a document, by wording and alias in the order
+/// they first appear, and whether it leaves nothing else to decide, so an AI
+/// app can read it straight after: no Keep, which a Project's document never
+/// counts as done (#1429), and nothing the user decides alone.
+pub(crate) fn proposals_of(shown: &Shown) -> (Vec<CompanionProposal>, bool) {
     let mut proposals: Vec<CompanionProposal> = Vec::new();
-    // A mention that may be someone else is the window's to decide: Replace
-    // all leaves it pending (#1880).
-    let uncertain = review.uncertain_mentions();
-    for candidate in review.candidates() {
-        if uncertain
-            .iter()
-            .any(|u| u.variant == candidate.variant && u.range == candidate.range)
+    let mut places = 0;
+    for place in shown.for_all() {
+        places += 1;
+        let original = place.label().to_string();
+        match (proposals.iter_mut())
+            .find(|one| one.original == original && one.alias == place.alias)
         {
-            continue;
-        }
-        let Some(variant) = review.variant(candidate.variant) else {
-            continue;
-        };
-        let alias = (review.occurrence_identity(candidate.variant, &candidate.range))
-            .and_then(|id| review.identity(id))
-            .map(|identity| identity.alias.clone());
-        let Some(alias) = alias else {
-            continue;
-        };
-        let original = variant.original.to_string();
-        match (proposals.iter_mut()).find(|p| p.original == original && p.alias == alias) {
             Some(proposal) => proposal.mentions += 1,
             None => proposals.push(CompanionProposal {
                 original,
-                alias,
+                alias: place.alias.clone(),
                 mentions: 1,
             }),
         }
     }
-    proposals
-}
-
-/// What Replace all may replace in `review`: its proposals, or `None`
-/// when it would also rewrite what no proposal shows (an applied alias
-/// corrected since), which only the window can show.
-pub(crate) fn replaceable(review: &Review) -> Option<Vec<CompanionProposal>> {
-    let corrected = review.applied().iter().any(|applied| {
-        (review.identity(applied.step.identity))
-            .is_some_and(|identity| applied.step.after.as_ref() != identity.alias)
-    });
-    (!corrected).then(|| proposals_of(review))
-}
-
-/// Whether Replace all leaves `review` with nothing pending, so an AI app
-/// can read its document straight after: no mention that may be someone
-/// else, and no Keep, which a Project's document never counts as done
-/// (#1429).
-pub(crate) fn replace_opens(review: &Review) -> bool {
-    review.uncertain_mentions().is_empty() && review.kept_mentions().is_empty()
+    let opens = places == shown.asked() && shown.count(Kind::Kept) == 0;
+    (proposals, opens)
 }
 
 /// What the companion last saw of the requested document's tab: its
@@ -187,17 +157,10 @@ enum Look {
 
 /// A listed document's state in words.
 fn state(state: mdoc_connector::State) -> (bool, String) {
-    use crate::shelf::Readiness as Row;
-    use mdoc_connector::Readiness;
     match state {
         mdoc_connector::State::Ready => (true, crate::i18n::t(text::READY).into()),
-        mdoc_connector::State::NeedsReview(readiness) => {
-            let row = match readiness {
-                Readiness::NamesNotReplaced(n) => Row::NamesNotReplaced(n),
-                Readiness::ChangedSinceReview => Row::ChangedSinceReview,
-                Readiness::Ready | Readiness::NotReviewed => Row::NotReviewed,
-            };
-            (false, text::needs_review(row.label()))
+        mdoc_connector::State::NeedsReview(why) => {
+            (false, text::needs_review(crate::shelf::text::refused(why)))
         }
     }
 }
@@ -216,7 +179,7 @@ impl Workspace {
         let documents = match (running, &shared) {
             (Some(running), Some(_)) => running
                 .connector
-                .list_documents()
+                .listed()
                 .map(|listed| {
                     (listed.into_iter())
                         .map(|listed| {
@@ -275,35 +238,20 @@ impl Workspace {
         }
     }
 
-    /// What Replace all may replace in document `document`
-    /// ([`replaceable`]), and whether it would leave the document ready
-    /// ([`replace_opens`]): as the tab that has it loaded holds its review,
-    /// else as its review was saved.
+    /// [`proposals_of`] document `document`: as the tab that has it loaded
+    /// shows it, else as it is stored.
     fn companion_proposals(
         &self,
         document: &str,
         cx: &App,
     ) -> Option<(Vec<CompanionProposal>, bool)> {
-        let with_opens = |review: &Review| Some((replaceable(review)?, replace_opens(review)));
         let tab = (self.companion_tab(document, cx)).and_then(|tab| self.tab_view(tab));
         if let Some(view) = tab.filter(|view| view.read(cx).lifecycle.ready()) {
-            return with_opens(view.read(cx).pii.review());
+            return Some(proposals_of(view.read(cx).pii.shown()));
         }
-        // A closed one's, back over its text through its owner's table as it
-        // is: looking names nobody. A document never reviewed proposes nothing.
-        let vault = self.vault.vault()?;
-        let stored = vault.document(document).ok()?;
-        let Some(saved) = stored.review else {
-            return Some((Vec::new(), false));
-        };
-        let owner = match stored.project {
-            Some(project) => mdoc_vault::Owner::Project(project),
-            None => mdoc_vault::Owner::Document(document.to_string()),
-        };
-        let names =
-            mdoc_vault::names::MemoryNames::of((*vault.names(&owner).ok()?.table()).clone());
-        let review = mdoc_pii::Review::restore_names(saved, &stored.markdown, names, 0).ok()?;
-        with_opens(&review)
+        let mut open = OpenDocument::open(self.vault.vault()?, document).ok()?;
+        open.asks();
+        Some(proposals_of(&Shown::of(&mut open, 0)))
     }
 
     /// The tab that has Vault document `document`, if one does.
@@ -318,7 +266,7 @@ impl Workspace {
     pub(crate) fn companion_marks(&self, cx: &App) -> (Option<String>, Option<String>, ReviewMark) {
         let mark = self.companion_review_view(cx).map(|view| {
             let view = view.read(cx);
-            (view.pii.review().remaining(), view.review_settled())
+            (view.pii.shown().asked(), view.review_settled())
         });
         (
             self.ai_shared(),
@@ -342,7 +290,6 @@ impl Workspace {
             from: crate::ai::connector::display_name(&latest.app),
             restored: self.companion_reply_text(&latest.reply)?,
             saved: latest.saved,
-            saving: latest.saving,
             failed: latest.failed,
         })
     }
@@ -350,11 +297,7 @@ impl Workspace {
     /// Reply `id` restored as the Reply page restores it, read from the
     /// Vault now: what the companion's Copy puts on the clipboard.
     pub(crate) fn companion_reply_text(&self, id: &str) -> Option<String> {
-        let reply = self.vault.vault()?.reply(id).ok()?;
-        let restored = (self.restored_reply(&reply))
-            .map(|(_, restored)| restored)
-            // Its owner is gone: nothing restores.
-            .unwrap_or_else(|_| crate::workspace::replies::unrestored(&reply.markdown));
+        let (_, restored) = crate::workspace::replies::read(self.vault.vault()?, id).ok()?;
         Some(restored.text)
     }
 
@@ -376,15 +319,10 @@ impl Workspace {
         if self.vault.vault().is_none() || latest.is_none_or(|latest| latest.reply != id) {
             return;
         }
-        if latest.is_some_and(|latest| latest.saved || latest.saving) {
+        if latest.is_some_and(|latest| latest.saved) {
             return;
         }
-        self.ai.project.reply_saving(id);
-        self.document_writer.next_op += 1;
-        let target = Target::Op(self.document_writer.next_op);
-        self.queue_write(target, Write::Promote(id.to_string()), window, cx);
-        crate::shelf::menu_bar::companion_changed(cx);
-        cx.notify();
+        self.promote_reply(id.to_string(), window, cx);
     }
 
     /// Files dropped on the companion: imported into the AI project, or
@@ -511,17 +449,9 @@ impl Workspace {
             if !view.read(cx).review_settled() {
                 return Look::Again;
             }
-            match replaceable(view.read(cx).pii.review()) {
-                Some(now) if now == listed => {}
-                // A correction no proposal shows: the window's to decide.
-                None => {
-                    self.companion_replace_ended(document, true, cx);
-                    return Look::Done;
-                }
-                Some(_) => {
-                    self.companion_replace_ended(document, false, cx);
-                    return Look::Done;
-                }
+            if proposals_of(view.read(cx).pii.shown()).0 != listed {
+                self.companion_replace_ended(document, false, cx);
+                return Look::Done;
             }
             if !view.update(cx, |view, cx| view.replace_all_from_companion(window, cx)) {
                 self.companion_replace_ended(document, true, cx);
@@ -531,9 +461,7 @@ impl Workspace {
             self.autosave(tab, window, cx);
             return Look::Again;
         }
-        if self.write_pending_for(tab, cx)
-            || crate::workspace::saving::autosave::ready_unwritten(view.read(cx), cx)
-        {
+        if self.write_pending_for(tab, cx) || view.read(cx).unsaved(cx) {
             return Look::Again;
         }
         self.companion_replace_ended(document, true, cx);

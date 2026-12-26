@@ -1,50 +1,80 @@
-//! A selection the user copies by hand (#1209, ADR 0109 as amended): what
-//! it holds, and its proposals accepted as the review accepts them. A
-//! selection is clean when the document was scanned and its text has not
-//! changed since (the paragraphs of `edited`), no proposal is pending in
-//! it, and no name the Project knows is written out in it. The hosts make
-//! the accept one undo step and copy the range it returns.
-use super::{Review, overlaps, tracking::ReplacementPlan};
-use crate::restore::RestoreMap;
+//! What a selection by hand takes: whole words, inside one paragraph or cell,
+//! with each piece of formatting it touches whole.
+use crate::{
+    generated_alias, overlaps,
+    reading::Reading,
+    structure::Structure,
+    syntax::{self, protected_syntax},
+    view,
+};
 use std::ops::Range;
 
-/// What a selection holds, for its copy menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SelectionCheck {
-    /// Scanned, unchanged since, nothing pending, no known name: Copy.
-    Clean,
-    /// Not clean. With `proposals`, "Replace N and copy" takes them; it
-    /// copies clean only when nothing else is set.
-    NotClean(NotClean),
-    /// The document was never scanned: "Copy with names" alone.
-    NeverScanned,
+/// Brackets and quotes that stay when both halves are inside the span.
+const PAIRS: [(char, char); 7] = [
+    ('(', ')'),
+    ('«', '»'),
+    ('“', '”'),
+    ('„', '“'),
+    ('‘', '’'),
+    ('"', '"'),
+    ('\'', '\''),
+];
+
+/// Abbreviations whose final period belongs to a name ("Acme Ltd.").
+const ABBREVIATIONS: [&str; 8] = ["ltd", "inc", "co", "corp", "jr", "sr", "plc", "bros"];
+
+fn edge(c: char) -> bool {
+    c.is_whitespace() || (c.is_ascii_punctuation() && c != '+') || "«»“”„‘’…–—".contains(c)
 }
 
-/// Why a scanned selection is not clean.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NotClean {
-    /// Pending proposals in it, or across its edges: the N of "Replace N
-    /// and copy".
-    pub proposals: usize,
-    /// A paragraph it touches changed since it was scanned.
-    pub changed_since_scan: bool,
-    /// Names its Project knows still written out in it once its proposals
-    /// are replaced (a Keep, a name another document added): replacing
-    /// them leaves these.
-    pub known_names: usize,
+/// Keep a final period that ends an initial ("М.С."), an abbreviation or a
+/// dotted token; a sentence period after a full word is trimmed.
+fn abbreviation(text: &str) -> bool {
+    let Some(body) = text.strip_suffix('.') else {
+        return false;
+    };
+    let token = body.rsplit(char::is_whitespace).next().unwrap_or(body);
+    token.contains('.')
+        || (token.chars().count() == 1 && token.chars().all(char::is_alphabetic))
+        || ABBREVIATIONS.contains(&token.to_lowercase().as_str())
 }
 
-/// A selection's proposals, planned as Replace all plans them.
-#[derive(Clone, Debug)]
-pub struct SelectionPlans {
-    /// Sorted, not overlapping: its pending proposals and the applied
-    /// aliases its identities renamed since, in the text's offsets.
-    pub plans: Vec<ReplacementPlan>,
-    /// How many of `plans` are proposals.
-    pub proposals: usize,
-    /// The selection once `plans` are made: widened to whole words and over
-    /// a proposal across its edge, so the copy holds that alias whole.
-    pub after: Range<usize>,
+/// Trim whitespace, punctuation, wrapping quotes/brackets and Markdown
+/// delimiters from both edges, keeping balanced pairs and a leading `+`.
+fn trim_selection(source: &str, range: Range<usize>) -> Option<Range<usize>> {
+    let (mut start, mut end) = (range.start, range.end);
+    loop {
+        let text = source.get(start..end)?;
+        let (Some(first), Some(last)) = (text.chars().next(), text.chars().next_back()) else {
+            return None;
+        };
+        if text.len() > first.len_utf8()
+            && PAIRS
+                .iter()
+                .any(|&(open, close)| first == open && last == close)
+        {
+            start += first.len_utf8();
+            end -= last.len_utf8();
+            continue;
+        }
+        let rest = &text[first.len_utf8()..];
+        let opens_pair = PAIRS
+            .iter()
+            .any(|&(open, close)| first == open && open != close && rest.contains(close));
+        if edge(first) && !opens_pair {
+            start += first.len_utf8();
+            continue;
+        }
+        let head = &text[..text.len() - last.len_utf8()];
+        let closes_pair = PAIRS
+            .iter()
+            .any(|&(open, close)| last == close && open != close && head.contains(open));
+        if edge(last) && !closes_pair && !(last == '.' && abbreviation(text)) {
+            end -= last.len_utf8();
+            continue;
+        }
+        return Some(start..end);
+    }
 }
 
 /// `range` widened to whole words as detection reads them: a selection
@@ -73,158 +103,223 @@ pub fn whole_words(source: &str, range: Range<usize>) -> Range<usize> {
     start..end
 }
 
-impl Review {
-    /// What `range` of `source` (this review's text) holds. `scanned`: the
-    /// document was scanned, or below the phones' floor its names were
-    /// decided by hand. `known` holds the names its Project knows. Refuses
-    /// a range outside the text or inside a character.
-    pub fn check_selection(
-        &self,
-        source: &str,
-        range: Range<usize>,
-        scanned: bool,
-        known: &RestoreMap,
-    ) -> Result<SelectionCheck, String> {
-        checked(source, &range)?;
-        if !scanned {
-            return Ok(SelectionCheck::NeverScanned);
-        }
-        let planned = self.selection_plans(source, range.clone())?;
-        // The words as "Replace N and copy" would leave them.
-        let reach = planned.reach(whole_words(source, range));
-        let mut after = source[reach.clone()].to_owned();
-        for plan in planned.plans.iter().rev() {
-            let at = plan.range.start - reach.start..plan.range.end - reach.start;
-            after.replace_range(at, &plan.after);
-        }
-        // Where each alias stands in it, with the wording it stands for:
-        // the plans' and the occurrences already replaced, so a lone word
-        // is never read in one, and a wording one covers in part counts
-        // (#1955, decision 11).
-        let applied_at = |r: &Range<usize>| (self.applied().iter()).find(|a| a.range == *r);
-        let planned_at = |r: &Range<usize>| planned.plans.iter().any(|p| p.range == *r);
-        let mut aliases: Vec<(Range<usize>, usize, &str)> = (self.applied().iter())
-            .filter(|a| reach.start <= a.range.start && a.range.end <= reach.end)
-            .filter(|a| !planned_at(&a.range))
-            .map(|a| (a.range.clone(), a.range.len(), a.step.original()))
-            .chain((planned.plans.iter()).map(|p| {
-                let original = applied_at(&p.range).map_or(&*p.before, |a| a.step.original());
-                (p.range.clone(), p.after.len(), original)
-            }))
-            .collect();
-        aliases.sort_by_key(|(range, ..)| range.start);
-        let mut shift = 0isize;
-        let replaced: Vec<(Range<usize>, &str)> = (aliases.into_iter())
-            .map(|(range, len, original)| {
-                let start = (range.start as isize - reach.start as isize + shift) as usize;
-                shift += len as isize - range.len() as isize;
-                (start..start + len, original)
-            })
-            .collect();
-        let marks = crate::restore::Marks {
-            replaced,
-            excused: Vec::new(),
-        };
-        let not = NotClean {
-            proposals: planned.proposals,
-            // Text the review does not hold counts as changed, as does an
-            // edit whose proposals wait for discovery: a pasted paragraph
-            // can drop a proposal its scanned hash still covers.
-            changed_since_scan: *self.source != *source
-                || self.awaiting_discovery()
-                || self.unscanned_in(&reach),
-            known_names: crate::restore::unmarked(&after, known, &marks),
-        };
-        Ok(if not == NotClean::default() {
-            SelectionCheck::Clean
-        } else {
-            SelectionCheck::NotClean(not)
-        })
-    }
-
-    /// The plans that accept `range`'s proposals as Replace all would:
-    /// every pending proposal in its whole words ([`whole_words`], as
-    /// [`Self::check_selection`] counts them) or across their edges, with
-    /// the applied aliases there whose identity was renamed since. Refuses
-    /// a range outside the text, inside a character, or plans that overlap,
-    /// and one with a proposal it would leave ([`Self::run_on`]): the copy
-    /// would hold it as written.
-    pub fn selection_plans(
-        &self,
-        source: &str,
-        range: Range<usize>,
-    ) -> Result<SelectionPlans, String> {
-        checked(source, &range)?;
-        let range = whole_words(source, range);
-        let touches = |plan: &ReplacementPlan| {
-            overlaps(&plan.range, &range) || (range.is_empty() && plan.range.contains(&range.start))
-        };
-        if let Some(left) = self.selected_run_on(source, &range) {
-            return Err(runs_on_reason(left));
-        }
-        let mut plans: Vec<_> = (self.pending_plans(source, &Default::default())?)
-            .into_iter()
-            .filter(touches)
-            .collect();
-        let proposals = plans.len();
-        plans.extend(
-            (self.alias_corrections(source)?)
-                .into_iter()
-                .filter(touches),
-        );
-        plans.sort_by_key(|p| p.range.start);
-        if plans.windows(2).any(|p| p[0].range.end > p[1].range.start) {
-            return Err("Candidates overlap. Review them again.".into());
-        }
-        let mut planned = SelectionPlans {
-            plans,
-            proposals,
-            after: range.clone(),
-        };
-        let reach = planned.reach(range);
-        let grown: isize = (planned.plans.iter())
-            .map(|p| p.after.len() as isize - p.range.len() as isize)
-            .sum();
-        planned.after = reach.start..reach.end.saturating_add_signed(grown);
-        Ok(planned)
-    }
+/// The mark of a note after a word is none of it: "Ann¹".
+fn word(c: char) -> bool {
+    c.is_alphanumeric() && !view::note_marker(c)
 }
 
-impl Review {
-    /// [`Self::run_on`] among the proposals a selection takes in.
-    pub fn selected_run_on<'s>(&self, source: &'s str, range: &Range<usize>) -> Option<&'s str> {
-        source.get(range.clone())?;
-        let range = whole_words(source, range.clone());
-        self.run_on(source, |at| {
-            overlaps(at, &range) || (range.is_empty() && at.contains(&range.start))
-        })
-    }
+/// The word `at` falls inside, when it is inside one rather than at an edge.
+fn word_around(source: &str, at: usize) -> Option<Range<usize>> {
+    let before = source[..at].chars().next_back().filter(|c| word(*c))?;
+    source[at..].chars().next().filter(|c| word(*c))?;
+    let start = source[..at]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| word(*c))
+        .last()
+        .map_or(at - before.len_utf8(), |(i, _)| i);
+    let end = source[at..]
+        .char_indices()
+        .find(|(_, c)| !word(*c))
+        .map_or(source.len(), |(i, _)| at + i);
+    Some(start..end)
 }
 
-impl SelectionPlans {
-    /// `range` widened over the plans across its edges.
-    fn reach(&self, range: Range<usize>) -> Range<usize> {
-        (self.plans.iter()).fold(range, |r, p| {
-            r.start.min(p.range.start)..r.end.max(p.range.end)
-        })
+/// `range` with each end that falls inside a word moved out to that
+/// word's edge: a word the selection reaches into counts whole, so a handle
+/// lands between words, never inside one.
+fn snap_to_words(source: &str, range: Range<usize>) -> Range<usize> {
+    let (mut start, mut end) = (range.start.min(source.len()), range.end.min(source.len()));
+    while !source.is_char_boundary(start) {
+        start -= 1;
     }
+    while !source.is_char_boundary(end) {
+        end += 1;
+    }
+    let end = end.max(start);
+    let start = word_around(source, start).map_or(start, |w| w.start);
+    let end = word_around(source, end).map_or(end, |w| w.end);
+    start..end
 }
 
-/// Why Replace left `wording` ([`Review::run_on`]).
-pub fn runs_on_reason(wording: &str) -> String {
-    format!(
-        "“{wording}” can't be replaced, because a letter or digit comes right after it. Put a \
-         space after it."
-    )
+/// Whether `range` of `source` reads as an alias the review made: a
+/// category token, `_`, digits.
+fn holds_alias(source: &str, range: &Range<usize>) -> bool {
+    source[range.clone()]
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+        .any(generated_alias)
 }
 
-fn checked(source: &str, range: &Range<usize>) -> Result<(), String> {
-    if source.get(range.clone()).is_none() {
-        return Err("The selection is not in the text.".into());
+/// The words a name's handles select in `source`, `selection` snapped to
+/// whole words and trimmed; refused when nothing
+/// but spaces and punctuation is left, when it crosses Markdown formatting,
+/// a paragraph or a cell, or when it takes in
+/// one of `blocked`, another name's alias.
+pub fn words_target(
+    source: &str,
+    selection: Range<usize>,
+    blocked: &[Range<usize>],
+) -> Result<Range<usize>, String> {
+    let range = trim_selection(source, snap_to_words(source, selection))
+        .filter(|r| source[r.clone()].chars().any(char::is_alphanumeric))
+        .ok_or("Select identifying text.")?;
+    let range = marked_range(source, range)?;
+    if blocked.iter().any(|b| overlaps(b, &range)) || holds_alias(source, &range) {
+        return Err("Already replaced.".into());
     }
-    Ok(())
+    Ok(range)
+}
+
+/// How far a name's handles reach around `wording` in `source`: whole
+/// steps (a word, or one character between words) for as long as the span
+/// stays in its paragraph or cell, crosses no Markdown formatting and
+/// takes in none of `blocked`. A handle stops where a drag would break it.
+pub fn words_bounds(source: &str, wording: Range<usize>, blocked: &[Range<usize>]) -> Range<usize> {
+    let protected = protected_syntax(source);
+    let markup = view::inline_markup(source);
+    let structure = Structure::new(source);
+    let fits = |range: &Range<usize>| {
+        let value = &source[range.clone()];
+        !blocked.iter().any(|b| overlaps(b, range))
+            && (super::marked_span(value)
+                && !protected.iter().any(|p| overlaps(p, range))
+                && syntax::plain_text_span(&structure, &markup, range.clone())
+                || !value.contains(['|', '$'])
+                    && syntax::whole_formatting(&structure, range.clone()))
+    };
+    // A step that cuts into formatting or a wrapped line takes all of it.
+    let folds = syntax::folded_breaks(source);
+    let step = |range: Range<usize>| {
+        if fits(&range) {
+            return Some(range);
+        }
+        let whole = syntax::around_formatting(&structure, range, &folds);
+        fits(&whole).then_some(whole)
+    };
+    let mut bounds = wording;
+    while let Some(c) = source[..bounds.start].chars().next_back() {
+        let mut start = bounds.start - c.len_utf8();
+        if word(c) {
+            start = source[..bounds.start]
+                .char_indices()
+                .rev()
+                .take_while(|(_, c)| word(*c))
+                .last()
+                .map_or(start, |(i, _)| i);
+        }
+        let Some(wider) = step(start..bounds.end) else {
+            break;
+        };
+        bounds = wider;
+    }
+    while let Some(c) = source[bounds.end..].chars().next() {
+        let mut end = bounds.end + c.len_utf8();
+        if word(c) {
+            end = source[bounds.end..]
+                .char_indices()
+                .find(|(_, c)| !word(*c))
+                .map_or(source.len(), |(i, _)| bounds.end + i);
+        }
+        let Some(wider) = step(bounds.start..end) else {
+            break;
+        };
+        bounds = wider;
+    }
+    // A wrapped line's break is no end of the words.
+    for fold in &folds {
+        if fold.end == bounds.end {
+            bounds.end = fold.start;
+        }
+        if fold.start == bounds.start {
+            bounds.start = fold.end;
+        }
+    }
+    bounds
+}
+
+/// Whether `range` of `source` can be marked by hand: text in one
+/// paragraph or cell, with each piece of formatting it touches wholly
+/// inside it. Returns the wording.
+fn validate(source: &str, range: Range<usize>) -> Result<&str, String> {
+    let protected = protected_syntax(source);
+    let markup = view::inline_markup(source);
+    let structure = Structure::new(source);
+    source
+        .get(range.clone())
+        .filter(|_| syntax::takes_mark(&protected, &markup, &structure, &range))
+        .ok_or_else(|| "Selection crosses Markdown formatting.".into())
+}
+
+/// `range` as a mark by hand takes it: widened over the formatting
+/// at its edges where only that makes it whole.
+fn marked_range(source: &str, range: Range<usize>) -> Result<Range<usize>, String> {
+    match validate(source, range.clone()) {
+        Ok(_) => Ok(range),
+        Err(refused) => {
+            let whole = (source.get(range.clone()).is_some())
+                .then(|| Reading::of(source).replaceable(source, &range))
+                .flatten()
+                .ok_or(refused)?;
+            validate(source, whole.clone())?;
+            Ok(whole)
+        }
+    }
 }
 
 #[cfg(test)]
-#[path = "selection_tests.rs"]
-mod tests;
+mod tests {
+    use super::*;
+
+    fn at(source: &str, words: &str) -> Range<usize> {
+        let start = source.find(words).unwrap();
+        start..start + words.len()
+    }
+
+    #[test]
+    fn the_words_are_trimmed_and_never_only_punctuation() {
+        let text = "Signed: «Ann Lee», (witness).";
+        assert_eq!(
+            words_target(text, at(text, "«Ann Lee», "), &[]),
+            Ok(at(text, "Ann Lee"))
+        );
+        assert!(words_target(text, at(text, "», ("), &[]).is_err());
+        let gap = text.find("», ").unwrap() + "»".len();
+        assert!(words_target(text, gap..gap, &[]).is_err());
+    }
+
+    #[test]
+    fn the_words_stay_in_one_paragraph_or_cell_and_out_of_formatting() {
+        let text = "Ann **Lee** and Bob Hart\n\nnext | cell\n";
+        assert_eq!(
+            words_target(text, at(text, "Ann **Lee"), &[]),
+            Ok(at(text, "Ann **Lee**"))
+        );
+        assert!(words_target(text, at(text, "Hart\n\nnext"), &[]).is_err());
+        assert!(words_target(text, at(text, "next | cell"), &[]).is_err());
+        // Another name's alias is no part of these words.
+        let text = "Bob Hart and PERSON_2 met.";
+        assert!(words_target(text, at(text, "Hart and PERSON_2"), &[]).is_err());
+    }
+
+    /// Widening to whole words never shrinks a selection nor adds a line break.
+    #[test]
+    fn whole_words_never_shrink_nor_cross_a_line() {
+        let source = "Ann Lee\n\nBob-Hart  Jos\u{0065}\u{0301} paid.\nМарина";
+        let bounds: Vec<usize> = (0..=source.len())
+            .filter(|&i| source.is_char_boundary(i))
+            .collect();
+        for (i, &start) in bounds.iter().enumerate() {
+            for &end in &bounds[i..] {
+                let words = whole_words(source, start..end);
+                assert!(words.start <= start && end <= words.end, "{start}..{end}");
+                let added = [&source[words.start..start], &source[end..words.end]];
+                assert!(!added.iter().any(|a| a.contains('\n')), "{start}..{end}");
+                assert!(!added.iter().any(|a| a.contains(' ')), "{start}..{end}");
+            }
+        }
+        let cut = at(source, "ee\n\nBo");
+        assert_eq!(&source[whole_words(source, cut)], "Lee\n\nBob");
+        let mark = source.find('\u{0301}').unwrap();
+        assert_eq!(&source[whole_words(source, mark..mark)], "Jose\u{0301}");
+    }
+}

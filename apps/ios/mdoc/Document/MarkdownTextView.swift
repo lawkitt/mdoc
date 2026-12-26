@@ -526,7 +526,8 @@ struct MarkdownTextView: UIViewRepresentable {
                     return
                 }
                 livePreview.reset(candidates: snapshot.candidates)
-                showEditing(document.text, tables: parent.rendered ? document.tables : [], in: view)
+                showEditing(
+                    document.text, revision: snapshot.textRevision, tables: parent.rendered ? document.tables : [], in: view)
                 livePreview.selectionChanged(in: view, look: look(view), force: true)
                 if let anchor { view.scroll(to: anchor) }
                 return

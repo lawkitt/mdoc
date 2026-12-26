@@ -4,11 +4,10 @@
 //! something only the user can do.
 
 use crate::ui;
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, projects::MoveBack};
 use gpui::{
     AnyElement, Context, FocusHandle, Focusable, MouseButton, Task, Window, div, prelude::*, px,
 };
-use mdoc_vault::MoveUndo;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -21,7 +20,7 @@ const MOST: usize = 3;
 pub(in crate::workspace) enum Undo {
     /// Move the document back; a Project the move created goes with it
     /// once empty.
-    Move(MoveUndo, Option<String>),
+    Move(MoveBack),
 }
 
 struct Toast {
@@ -77,13 +76,13 @@ impl Toasts {
             any(target_os = "macos", target_os = "windows")
         )
     ))]
-    pub(in crate::workspace) fn take_move_undo(&mut self) -> Option<(MoveUndo, Option<String>)> {
+    pub(in crate::workspace) fn take_move_undo(&mut self) -> Option<MoveBack> {
         let index = self
             .shown
             .iter()
-            .rposition(|toast| matches!(toast.undo, Some(Undo::Move(..))))?;
+            .rposition(|toast| matches!(toast.undo, Some(Undo::Move(_))))?;
         match self.shown.remove(index)?.undo? {
-            Undo::Move(undo, made) => Some((undo, made)),
+            Undo::Move(undo) => Some(undo),
         }
     }
 
@@ -278,10 +277,8 @@ impl Workspace {
                         })
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
-                                if let Some(Undo::Move(undo, made)) =
-                                    this.close_toast(id, window, cx)
-                                {
-                                    this.undo_move_with(undo, made, window, cx);
+                                if let Some(Undo::Move(undo)) = this.close_toast(id, window, cx) {
+                                    this.undo_move_with(undo, window, cx);
                                 }
                             },
                         )),

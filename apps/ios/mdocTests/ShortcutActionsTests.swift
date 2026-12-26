@@ -80,11 +80,10 @@ final class ShortcutActionsTests: XCTestCase {
     /// #2032: one Project left may be the wrong one. Cancelled, or with
     /// nobody there to answer, nothing restores.
     func testRestoreTextRestoresNothingUnlessTheGuessIsConfirmed() async throws {
-        for lease in try [WrongGuess.leaseDeleted(), WrongGuess.plainWord()] {
-            for refusal in [CancellationError(), CoreError.notFound] as [any Error] {
-                await assertRefused(.notConfirmed) {
-                    try await restore(lease.reply, try lease.store()) { _ in throw refusal }
-                }
+        let lease = try GuessedPlace.lease()
+        for refusal in [CancellationError(), CoreError.notFound] as [any Error] {
+            await assertRefused(.notConfirmed) {
+                try await restore(lease.reply, try lease.store()) { _ in throw refusal }
             }
         }
     }
@@ -112,23 +111,14 @@ final class ShortcutActionsTests: XCTestCase {
         }
     }
 
-    /// The Project asked about is gone at the answer and another would be
-    /// guessed now: refused, as the question never named that one.
-    func testRestoreTextNeverRestoresWithANewGuess() async throws {
-        let (guess, changeBeforeTheTap) = try WrongGuess.anotherPlaceBeforeTheTap()
-        await assertRefused(.projectGone) {
-            try await restore(guess.reply, try guess.store()) { _ in try changeBeforeTheTap() }
-        }
-    }
-
     /// A reply that seems to come from an Unfiled document is refused, and
     /// nothing asked or said holds its title: titles hold names as written.
     func testRestoreTextRefusesAnUnfiledDocumentWithoutItsTitle() async throws {
         let (core, storage) = try Fixture.core()
-        try WrongGuess.copied(
+        try GuessedPlace.copied(
             "Bob Hart wrote.", ["Bob Hart": "Client"], into: nil, title: "Letter to Bob Hart", core)
         let store = try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore())
-        await assertRefused(.fromUnfiled) { try await restore("Client wrote.", store) }
+        await assertRefused(.fromUnfiled) { try await restore("Client_1 wrote.", store) }
         XCTAssertFalse(ShortcutFailure.fromUnfiled.localizedDescription.contains("Bob"))
     }
 

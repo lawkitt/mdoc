@@ -28,23 +28,20 @@ impl DocumentView {
             editor
         });
         let subscription = cx.subscribe_in(&editor, window, |this, editor, event, window, cx| {
-            match event {
-                // A paste over all of it is a new reply's text (decision 9.5).
-                mdoc_editor::EditorEvent::Transaction(transaction) => {
-                    let all = 0..this.reply.text().len();
-                    let over = (transaction.changes.iter())
-                        .flat_map(|change| &change.edits)
-                        .any(|edit| edit.range == all && edit.new_len > 0);
-                    if over && !all.is_empty() {
-                        this.reply.pasted_over();
-                    }
-                }
-                mdoc_editor::EditorEvent::Changed => {
-                    let text = editor.read(cx).text().to_owned();
-                    let effects = this.reply.edited(&text, this.showing_reply());
-                    this.carry_out_reply(effects, window, cx);
-                }
-                _ => {}
+            if let mdoc_editor::EditorEvent::Changed = event {
+                let editor = editor.read(cx);
+                let text = editor.text().to_owned();
+                let all = 0..this.reply.text().len();
+                // None for an Undo or a Redo.
+                let edits = match editor.last_transaction().map(|one| &*one.changes) {
+                    Some([change]) => &*change.edits,
+                    _ => &[],
+                };
+                // A paste over all of it is a new reply's text.
+                let over = edits.iter().any(|edit| edit.range == all);
+                let (showing, vault) = (this.showing_reply(), this.pii.vault());
+                let effects = (this.reply).edited(&text, edits, over, showing, vault.map(|v| &**v));
+                this.carry_out_reply(effects, window, cx);
             }
         });
         self.reply_box = Some((editor, subscription));
@@ -68,10 +65,8 @@ impl DocumentView {
         if let Some(editor) = self.reply_box().cloned() {
             editor.update(cx, |editor, cx| editor.set_text(text.to_owned(), cx));
         }
-        if self.reply.exists() {
-            self.reply.pasted_over();
-        }
-        let effects = self.reply.edited(text, self.showing_reply());
+        let (showing, vault) = (self.showing_reply(), self.pii.vault());
+        let effects = (self.reply).edited(text, &[], true, showing, vault.map(|v| &**v));
         self.carry_out_reply(effects, window, cx);
     }
 
@@ -81,7 +76,7 @@ impl DocumentView {
         if let Some(editor) = self.reply_box().cloned() {
             editor.update(cx, |editor, cx| editor.set_text(String::new(), cx));
         }
-        let effects = self.reply.edited("", self.showing_reply());
+        let effects = (self.reply).edited("", &[], true, self.showing_reply(), None);
         self.carry_out_reply(effects, window, cx);
     }
 
@@ -121,25 +116,52 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// Bring the reply's restoration up to date with the reply and the
-    /// names its door gives now.
+    /// Reads the reply anew where it or its names changed.
     pub(crate) fn refresh_reply(&mut self) -> bool {
-        let names = self.pii.review.names().names();
-        self.reply.refresh(names)
+        let vault = self.pii.vault().cloned();
+        let document = self.pii.open().id().map(str::to_owned);
+        self.reply.refresh(vault.as_deref(), document.as_deref())
     }
 
-    /// The box's saved reply as the Vault holds it now, read with its
-    /// owner's `table` as of one moment (`Vault::reply_names`): restored
-    /// from the door while that is the same table as read, else from
-    /// `table`; an edit keeps it while its owner is where the document is.
-    pub(crate) fn reread_reply(
-        &mut self,
-        reply: mdoc_vault::Reply,
-        table: &mdoc_vault::NamesTable,
-    ) {
-        let door = self.pii.review.names();
-        let project = self.project.link().map(|link| link.id.as_str());
-        (self.reply).reread_with(reply, table, door.as_ref(), project);
+    /// Its reply, its names or its document's place may have changed: the box
+    /// shows them so. False where it is to be emptied ([`Self::empty_reply`]).
+    pub(crate) fn follow_reply(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(vault) = self.pii.vault().cloned() else {
+            return true;
+        };
+        let project = self.pii.open().project().map(str::to_owned);
+        let stays = self.reply.follow(&vault, project.as_deref());
+        if let Some(editor) = self.reply_box().cloned()
+            && editor.read(cx).text() != self.reply.text()
+        {
+            let text = self.reply.text().to_owned();
+            editor.update(cx, |editor, cx| editor.set_text(text, cx));
+        }
+        cx.notify();
+        stays
+    }
+
+    /// Saves the box's reply, where it is not, as the answer to this document
+    /// that it is. The id of the reply it holds.
+    pub(crate) fn save_reply(&mut self, cx: &mut Context<Self>) -> Result<Option<String>, String> {
+        self.reply_save = None;
+        if !self.reply.is_unsaved() {
+            return Ok(self.reply.saved_id().map(str::to_owned));
+        }
+        self.make_record(cx)?;
+        let title = crate::workspace::reply_title(&self.display_name());
+        let (Some(vault), Some(id)) = (self.pii.vault().cloned(), self.pii.open().id()) else {
+            return Ok(None);
+        };
+        let id = id.to_owned();
+        cx.notify();
+        (self.reply.save(&vault, &id, title)).map_err(|error| error.to_string())
+    }
+
+    /// What a copy that just left says of the names is read here too.
+    pub(crate) fn reply_outdated(&mut self, cx: &mut Context<Self>) {
+        self.reply.outdated();
+        cx.notify();
     }
 
     /// Copy reply: the restored text.
@@ -172,7 +194,7 @@ impl DocumentView {
     /// Once the box's text settles, the workspace saves it; a cleared box
     /// saves nothing.
     fn save_reply_soon(&mut self, cx: &mut Context<Self>) {
-        if self.reply.unsaved().is_none() {
+        if !self.reply.is_unsaved() {
             self.reply_save = None;
             return;
         }

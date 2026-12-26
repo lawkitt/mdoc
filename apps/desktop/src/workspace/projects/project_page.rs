@@ -9,6 +9,7 @@ mod view;
 
 use crate::ui::text_field::SearchInput;
 use gpui::{Entity, FocusHandle, Subscription};
+use mdoc_pii::rules::Number;
 pub(crate) use state::Segment;
 pub(in crate::workspace) use state::{Place, created_date, kind_label};
 pub(in crate::workspace) const SCAN_LABEL: &str = super::text::SCAN;
@@ -34,11 +35,11 @@ pub(in crate::workspace) struct ProjectPage {
     /// The documents grid's width at its last frame, for its columns.
     grid_width: std::rc::Rc<std::cell::Cell<f32>>,
     /// The names list's Rename, while its field shows.
-    renaming: Option<(crate::names::NameId, Entity<SearchInput>)>,
+    renaming: Option<(Number, Entity<SearchInput>)>,
     /// The alias that field was opened with.
     renaming_from: String,
     /// What the last action on a names row refused, under that row.
-    refusal: Option<(crate::names::NameId, names::Refusal)>,
+    refusal: Option<(Number, names::Refusal)>,
     _filter_changes: Subscription,
 }
 

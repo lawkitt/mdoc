@@ -1110,8 +1110,8 @@ case = [
   { text = "Суд Н. О.", model = [["person", "Суд Н. О."]], expect = [["Суд Н. О.", "PERSON"]] },
   { text = "Иван Судов", model = [["person", "Иван Судов"]], expect = [["Иван Судов", "PERSON"]] },
   { text = "ГУ МВД России: Иван Ветлин", model = [["person", "Иван Ветлин"]], expect = [["Иван Ветлин", "PERSON"]] },
-  { text = "Police met Orrin Quill (“Orrin Q”).", model = [["person", "Orrin Q"]], expect = [["Orrin Q", "PERSON"]] },
-  { text = "Brindle County Police Pension System; Brindle Paper Partners (“Brindle P&P”).", model = [["person", "Brindle P&P"]], expect = [["Brindle P&P", "PERSON"]] },
+  { text = "Police met Orrin Quill (“Orrin Q”).", model = [["person", "Orrin Q"]], expect = [["Orrin Quill", "PERSON"], ["Orrin Q", "PERSON"]] },
+  { text = "Brindle County Police Pension System; Brindle Paper Partners (“Brindle P&P”).", model = [["person", "Brindle P&P"]], expect = [["Brindle", "PERSON"], ["Brindle Paper", "PERSON"], ["Brindle P&P", "PERSON"]] },
   # The same short name also defined for a company is ambiguous.
   { text = "Brindle County Police Pension System (“Brindle P&P”); Brindle Paper Partners LLC (“Brindle P&P”).", model = [["organization", "Brindle P&P"]], present = [["Brindle P&P", "ORG"]] },
   # A line wrap is context; a paragraph break or a sentence is not.

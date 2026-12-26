@@ -506,6 +506,10 @@ impl CompanionView {
             )
         };
         let copied = self.copied.is_some();
+        let copy = match self.not_copied.as_ref() == Some(&reply.id) {
+            true => text::NOT_COPIED,
+            false => text::COPY,
+        };
         let buttons = div()
             .min_h(px(BUTTONS))
             .flex_wrap()
@@ -516,7 +520,7 @@ impl CompanionView {
             .child(
                 ui::action_control(
                     "companion-reply-copy",
-                    crate::i18n::t(ui::copy_label(copied, text::COPY)),
+                    crate::i18n::t(ui::copy_label(copied, copy)),
                     theme,
                     true,
                 )
@@ -526,14 +530,13 @@ impl CompanionView {
             .child(
                 ui::action_control(
                     "companion-reply-save",
-                    match (reply.saved, reply.saving, reply.failed) {
-                        (true, _, _) => crate::i18n::t(text::SAVED_AS_DOCUMENT),
-                        (false, true, _) => crate::i18n::t(text::SAVING),
-                        (false, false, true) => crate::i18n::t(text::NOT_SAVED),
-                        (false, false, false) => crate::i18n::t(text::SAVE_AS_DOCUMENT),
-                    },
+                    crate::i18n::t(match (reply.saved, reply.failed) {
+                        (true, _) => text::SAVED_AS_DOCUMENT,
+                        (false, true) => text::NOT_SAVED,
+                        (false, false) => text::SAVE_AS_DOCUMENT,
+                    }),
                     theme,
-                    !reply.saved && !reply.saving,
+                    !reply.saved,
                 )
                 .whitespace_nowrap()
                 .on_click(cx.listener(|this, _, _, cx| this.save_reply(cx))),

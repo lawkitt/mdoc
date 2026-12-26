@@ -3,17 +3,18 @@ import XCTest
 @testable import mdoc
 
 /// An open document follows its Project's names (#1696): a rename, merge,
-/// Unmerge or Forget made since, here or through another handle of the
+/// Separate or Forget made since, here or through another handle of the
 /// Vault, shows in its text, with Undo and its edits as they were.
 @MainActor
-final class FollowNamesTests: XCTestCase {
+final class FollowNamesTests: XCTestCase, TextViewHarnessTests {
     /// The names check's letter (`UITestSeed.reviewNames`), saved into its
     /// Project and open on the app: PERSON_1 Ann Lee, PERSON_2 Bob Roe and
-    /// B. Roe with PERSON_3 Dee merged into it, ORG_1 Acme, ORG_2 the
+    /// B. Roe with PERSON_3 Dee merged into it, ORG_4 Acme, ORG_5 the
     /// second Ann Lee.
     @MainActor
     private struct Open {
         let app: AppModel
+        let library: RealLibrary
         let project: ProjectID
         let names: CoreNames
         let storage: MdocStorage
@@ -22,6 +23,8 @@ final class FollowNamesTests: XCTestCase {
         func id(_ alias: String) throws -> String {
             try XCTUnwrap(names.names().first { $0.alias == alias }?.id, alias)
         }
+
+        func views(_ ids: [String]) throws -> [NameView] { try names.names().filter { ids.contains($0.id) } }
 
         /// Another handle of the Vault, as the Restore extension's.
         func elsewhere() throws -> CoreNames {
@@ -54,7 +57,7 @@ final class FollowNamesTests: XCTestCase {
             background: NoBackgroundContinuation(), downloader: FakeModelDownloader(seconds: 0),
             network: FakeNetwork(.wifi), preferences: Fixture.preferences())
         let model = try app.documents.open(session.id)
-        return Open(app: app, project: project, names: CoreNames(vault: library.vault, project: project),
+        return Open(app: app, library: library, project: project, names: CoreNames(vault: library.vault, project: project),
                     storage: storage, model: model)
     }
 
@@ -70,18 +73,18 @@ final class FollowNamesTests: XCTestCase {
         session.endTyping()
         open.model.refresh()
         let typed = try XCTUnwrap(open.model.snapshot.undoStep)
-        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT")
+        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT", seen: open.views([open.id("PERSON_1")]))
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not followed yet")
         open.app.takeInChanges()
         let followed = open.model.snapshot
-        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
-        XCTAssertTrue(followed.markdown.hasPrefix("CLIENT met"), followed.markdown)
+        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT_1")
+        XCTAssertTrue(followed.markdown.hasPrefix("CLIENT_1 met"), followed.markdown)
         XCTAssertTrue(followed.markdown.hasSuffix(" Noted."), "the typing stays: \(followed.markdown)")
         XCTAssertEqual(followed.undoStep?.kind, typed.kind, "a follow is no step")
         XCTAssertEqual(followed.undoStep?.label, typed.label)
         let undone = try session.undo()
         XCTAssertFalse(undone.markdown.contains("Noted"), "Undo undid the typing: \(undone.markdown)")
-        XCTAssertTrue(undone.markdown.hasPrefix("CLIENT met"), "across the follow too: \(undone.markdown)")
+        XCTAssertTrue(undone.markdown.hasPrefix("CLIENT_1 met"), "across the follow too: \(undone.markdown)")
     }
 
     /// A Forget elsewhere of a group (its root, as the names list asks it)
@@ -93,7 +96,7 @@ final class FollowNamesTests: XCTestCase {
         let open = try open()
         XCTAssertEqual(open.alias(of: "Dee"), "PERSON_2")
         let (bob, dee) = (try open.id("PERSON_2"), try open.id("PERSON_3"))
-        try open.elsewhere().forget(bob, seen: [bob, dee])
+        try open.elsewhere().forget(bob, seen: open.views([bob, dee]))
         open.app.takeInChanges()
         XCTAssertEqual(open.alias(of: "PERSON_3"), "PERSON_3")
         XCTAssertEqual(open.alias(of: "PERSON_2"), "PERSON_2")
@@ -105,15 +108,55 @@ final class FollowNamesTests: XCTestCase {
         for wording in ["Dee", "Bob Roe", "B. Roe"] {
             XCTAssertFalse(text.contains(wording), text)
         }
-        let acme = try open.id("ORG_1")
-        try open.elsewhere().forget(acme, seen: [acme])
+        let acme = try open.id("ORG_4")
+        try open.elsewhere().forget(acme, seen: open.views([acme]))
         open.app.takeInChanges()
         XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
     }
 
+    /// A save that takes a Forget over changes an alias under the typing: the
+    /// next keys land where the user sees them, in emoji and Cyrillic too, and
+    /// words pasted over the alias stay.
+    func testTypingLandsWhereItIsSeenAfterASaveChangedAnAlias() throws {
+        for across in [false, true] {
+            let open = try open()
+            let (bob, dee) = (try open.id("PERSON_2"), try open.id("PERSON_3"))
+            try open.elsewhere().rename(bob, to: "LANDLORD", seen: open.views([bob, dee]))
+            open.app.takeInChanges()
+            let harness = textViewHarness(
+                of: open.model, session: open.model.session, library: open.library, rendered: false, editing: true)
+            let end = harness.string.length
+            change(harness, NSRange(location: end, length: 0), "👩‍⚖️ Ёж.")
+            let before = harness.shown
+            XCTAssertTrue(before.contains(" and LANDLORD_2 at "), before)
+            try open.elsewhere().forget(bob, seen: open.views([bob, dee]))
+            try open.model.session.saveChanges()
+            XCTAssertEqual(harness.shown, before, "the view has not heard of it")
+            XCTAssertNotEqual(coreText(harness), before)
+            if across {
+                change(harness, harness.string.range(of: "and LANDLORD_2 at"), "pasted")
+                XCTAssertTrue(harness.shown.contains(" pasted ORG_4"), harness.shown)
+            } else {
+                // Two edits in one change of the view.
+                let view = harness.view
+                for text in ["и", "👍"] {
+                    let range = harness.string.range(of: "Ёж")
+                    XCTAssertTrue(harness.coordinator.textView(view, shouldChangeTextIn: range, replacementText: "Ёж" + text))
+                    view.textStorage.replaceCharacters(in: range, with: "Ёж" + text)
+                }
+                harness.coordinator.textViewDidChange(view)
+                XCTAssertTrue(harness.shown.hasSuffix("👩‍⚖️ Ёж👍и."), harness.shown)
+                XCTAssertTrue(harness.shown.contains(" and PERSON_3 at "), harness.shown)
+            }
+            XCTAssertEqual(coreText(harness), harness.shown)
+            XCTAssertNil(open.model.errorMessage)
+            open.model.doneEditing()
+        }
+    }
+
     /// A Forget elsewhere that leaves the text as it is still ends Adjust
     /// Words on that name, whose draft held its wording; its menu offers
-    /// it no more: a forgotten name has no words to adjust (#1732).
+    /// nothing more, and review passes it by (#1732).
     func testAForgetElsewhereEndsAdjustWordsOnThatName() throws {
         let open = try open()
         let acme = try XCTUnwrap(open.model.snapshot.candidates.first { $0.original == "Acme" })
@@ -121,15 +164,54 @@ final class FollowNamesTests: XCTestCase {
         open.model.beginFixWords(acme.id)
         XCTAssertNotNil(open.model.wordsFix)
         let text = open.model.snapshot.markdown
-        let org = try open.id("ORG_1")
-        try open.elsewhere().forget(org, seen: [org])
+        let org = try open.id("ORG_4")
+        try open.elsewhere().forget(org, seen: open.views([org]))
         open.app.takeInChanges()
         XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
         XCTAssertNil(open.model.wordsFix)
         XCTAssertFalse(open.model.shownSnapshot.markdown.contains("Acme"))
-        let forgotten = try XCTUnwrap(open.model.snapshot.candidate(acme.id))
-        XCTAssertEqual(forgotten.original, "ORG_1")
-        XCTAssertFalse(open.model.actions(for: forgotten).contains(.fixWords))
+        let forgotten = try XCTUnwrap(open.model.snapshot.candidates.first { $0.original == "ORG_4" })
+        XCTAssertEqual(open.model.actions(for: forgotten), [])
+        XCTAssertNil(open.model.reviewOrder.candidate(forgotten.id))
+    }
+
+    /// A Forget in the Project's names list also reaches the reply shown here,
+    /// which names somebody whose alias the text keeps.
+    func testAForgottenNameLeavesTheReplyToo() throws {
+        let open = try open()
+        _ = try open.model.session.copyForAI()
+        XCTAssertTrue(open.model.perform { try open.model.session.restoreReply("ORG_4 agreed.") })
+        XCTAssertEqual(open.model.snapshot.reply?.restored.text, "Acme agreed.")
+        let acme = try open.id("ORG_4")
+        XCTAssertNil(open.app.library.changeNames(of: open.project) { try $0.forget(acme, seen: open.views([acme])) })
+        XCTAssertEqual(open.model.snapshot.reply?.restored.text, "ORG_4 agreed.")
+    }
+
+    /// Replace N and copy, of a document that another handle wrote meanwhile:
+    /// it shows that text and copies nothing.
+    func testNothingIsCopiedOfATextNobodySaw() throws {
+        let (core, storage) = try Fixture.core()
+        self.storage = storage
+        let session = try core.library.importDocument(.text("Ann Lee met Bob Roe."), title: "Letter", into: nil)
+        _ = try session.recognize(observer: TestObserver())
+        _ = try session.propose(["Ann Lee", "Bob Roe"].map { .init(wording: $0, category: .person) })
+        try core.library.saveChanges()
+        let app = AppModel(
+            core: core, storage: storage,
+            background: NoBackgroundContinuation(), downloader: FakeModelDownloader(seconds: 0),
+            network: FakeNetwork(.wifi), preferences: Fixture.preferences())
+        let model = try app.documents.open(session.id)
+        XCTAssertEqual(model.snapshot.pendingCount, 2)
+        let other = try RealCore.make(storage: storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
+        let same = try other.library.session(for: XCTUnwrap(other.library.snapshot().documents.first).id)
+        for mention in same.snapshot().candidates {
+            _ = try same.decide(mention.id, .keep, scope: .all)
+        }
+        UIPasteboard.general.string = ""
+        model.take(.replaceAndCopy(2))
+        XCTAssertEqual(UIPasteboard.general.string ?? "", "")
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(model.snapshot.pendingCount, 0, "it shows the other's text")
     }
 
     /// In edit mode a follow waits for Done: the keyboard and the link
@@ -138,10 +220,10 @@ final class FollowNamesTests: XCTestCase {
         let open = try open()
         open.model.enterEditMode()
         XCTAssertTrue(open.model.isEditing)
-        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT")
+        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT", seen: open.views([open.id("PERSON_1")]))
         open.app.takeInChanges()
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not while editing")
         open.model.doneEditing()
-        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
+        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT_1")
     }
 }

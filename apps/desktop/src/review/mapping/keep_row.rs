@@ -21,7 +21,7 @@ pub(super) struct ListKeep {
 impl DocumentView {
     /// The question the list shows now.
     pub(super) fn list_keep(&self, cx: &App) -> Option<ListKeep> {
-        let revision = (self.pii.review.revision(), self.editor.read(cx).revision());
+        let revision = (self.pii.shown.revision, self.editor.read(cx).revision());
         (self.pii.mapping.list_keep).filter(|ask| ask.revision == revision)
     }
 
@@ -35,13 +35,13 @@ impl DocumentView {
         }
         let places = self.places_to_keep(name);
         if places < 2 {
-            self.untick(name, None, cx);
+            self.untick(name, cx);
             return;
         }
         self.pii.mapping.list_keep = Some(ListKeep {
             name,
             places,
-            revision: (self.pii.review.revision(), self.editor.read(cx).revision()),
+            revision: (self.pii.shown.revision, self.editor.read(cx).revision()),
         });
         self.pii.mapping.cursor = Some(PanelCursor::Header(name));
         window.focus(&self.pii.popup_control_focus(CANCEL, cx), cx);
@@ -67,7 +67,7 @@ impl DocumentView {
         if self.close_list_keep(window, cx)
             && let Some(ask) = asked
         {
-            self.untick(ask.name, None, cx);
+            self.untick(ask.name, cx);
         }
     }
 

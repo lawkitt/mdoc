@@ -1,6 +1,6 @@
 # A place keeps its own words and a person's number
 
-Status: Accepted, 2026-12-24 ([#2170](https://github.com/lawkitt/mdoc/issues/2170)). Replaces [ADR 0133](0133-an-identity-carries-one-id-everywhere.md) and [ADR 0134](0134-names-belong-to-the-project.md) once [#2172](https://github.com/lawkitt/mdoc/issues/2172) lands; until then those describe what runs.
+Status: Accepted, 2026-12-24 ([#2170](https://github.com/lawkitt/mdoc/issues/2170)). Replaces ADR 0133 and ADR 0134. The rules are in [names.md](../specs/names.md).
 
 ## Why
 

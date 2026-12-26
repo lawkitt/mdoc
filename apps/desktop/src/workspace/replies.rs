@@ -1,50 +1,32 @@
 //! Saved AI Replies: a reply pasted into a document's reply box, or by
 //! Paste AI Reply, is saved through the Vault as received
-//! (`save_shared_reply`: a Project's document gives the Project's reply, an
+//! (`receive_reply`: a Project's document gives the Project's reply, an
 //! Unfiled one its own), and the Reply page shows a saved reply restored
-//! from the identities it was bound to as they are now. The page is rebuilt
+//! from the names it was read with as they are now. The page is rebuilt
 //! from the Vault each time it shows; no restored text is kept.
 //!
 //! Its actions, its view and its words each have their file.
 use gpui::{Entity, FocusHandle};
-use mdoc_pii::restore::{RestoreMap, RestoredText};
-use mdoc_store::document_id::VaultId;
-use mdoc_vault::Reply;
+use mdoc_session::text::RestoredReply;
+use mdoc_vault::{Reply, Vault, VaultError};
 
 mod actions;
 mod assign;
 pub(super) mod text;
 mod view;
 
-pub(super) use assign::{AliasMenu, Assign, BoxMenu};
+pub(super) use assign::AliasMenu;
 
 pub(super) use view::reply_detail;
-
-/// A reply on its way into the Vault.
-pub(super) enum ReplySave {
-    /// The reply in tab `tab`'s box, as the box holds it when the save
-    /// runs; it replaces the reply the box saved before. Shown once saved
-    /// when `open`.
-    Box { tab: u64, open: bool },
-    /// Paste AI Reply in tab `tab`: `markdown` as pasted, aliases and all,
-    /// to Document `document`. Saved even if the tab closes meanwhile, and
-    /// shown once saved.
-    Pasted {
-        tab: u64,
-        document: VaultId,
-        title: String,
-        markdown: String,
-    },
-}
 
 /// View state only: never serialized, cleared on any other destination.
 pub(super) struct ReplyPage {
     id: String,
     loaded: Result<Reply, String>,
     editor: Entity<mdoc_editor::EditorState>,
-    restored: RestoredText,
-    /// What the page last restored, to skip a refresh that changes nothing.
-    made_from: Option<RestoredText>,
+    restored: RestoredReply,
+    /// The editor shows `restored`.
+    drawn: bool,
     /// The unresolved token Next unrecognized moves to after the last.
     next: usize,
     /// "Copied" shows on Copy reply until this ends; leaving the page
@@ -70,22 +52,23 @@ impl ReplyPage {
 
     /// The restored text as the page shows it.
     #[cfg(test)]
-    pub(super) fn restored(&self) -> &RestoredText {
+    pub(super) fn restored(&self) -> &RestoredReply {
         &self.restored
     }
 
     /// "N values restored · M unrecognized", as the reply box counts.
     pub(super) fn summary(&self) -> String {
-        let text = &self.restored.text;
-        let unresolved: std::collections::HashSet<_> = (self.restored.unresolved.iter())
-            .filter_map(|range| text.get(range.clone()))
-            .collect();
-        text::restored(self.restored.values, unresolved.len())
+        let restored = &self.restored;
+        text::restored(restored.values as usize, restored.unrecognised as usize)
     }
 }
 
-/// `markdown` with nothing restored, its alias-shaped tokens unresolved:
-/// a reply whose owner is gone.
-pub(in crate::workspace) fn unrestored(markdown: &str) -> RestoredText {
-    RestoreMap::default().restore_in_place(markdown)
+/// Reply `id` as stored now, and as the user reads it.
+pub(in crate::workspace) fn read(
+    vault: &Vault,
+    id: &str,
+) -> Result<(Reply, RestoredReply), VaultError> {
+    let (reply, mut known) = vault.open_reply(id)?;
+    let restored = RestoredReply::of(&mut known, &reply.open());
+    Ok((reply, restored))
 }

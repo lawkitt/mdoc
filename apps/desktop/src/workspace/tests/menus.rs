@@ -79,14 +79,9 @@ fn a_documents_projects_and_replys_two_menus_match(cx: &mut TestAppContext) {
     let (project, document) = {
         let vault = mdoc_vault::Vault::open(root.path().to_path_buf(), &[3; 32]).unwrap();
         let (project, document) = saved_project(&vault);
-        vault
-            .save_reply(mdoc_vault::NewReply {
-                owner: mdoc_vault::ReplyOwner::Project(project.clone()),
-                title: "Reply".into(),
-                source_app: None,
-                markdown: "PERSON_1 agreed.".into(),
-            })
-            .unwrap();
+        let from = mdoc_vault::SharedFrom::Project(project.clone());
+        let reply = vault.receive_reply(&from, "Reply".into(), None, "PERSON_1 agreed.");
+        reply.unwrap();
         (project, document)
     };
     let (tabs, cx) = boot_on_vault(cx, session_of(&document), root.path());

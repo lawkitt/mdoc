@@ -53,8 +53,8 @@ pub use links::Link;
 use mdoc_editor_core::history::{EditKind, History};
 pub use mdoc_editor_core::turn_into::TurnKind;
 use mdoc_editor_core::{Blocks, TAB_INDENT, hidden, text, turn_into, words};
-use mdoc_history::{Copied, SourceEdit};
-pub use mdoc_history::{EditorTransaction, HistoryPath};
+use mdoc_history::Copied;
+pub use mdoc_history::{EditorTransaction, HistoryChange, HistoryPath, SourceEdit, inverse_edits};
 pub use table_menu::{EditTable, TableAction};
 mod transactions;
 
@@ -550,7 +550,7 @@ pub enum EditorEvent {
     SelectionAction,
     /// A copy or cut wrote this text to the clipboard: the host may record
     /// what left.
-    Copied(String),
+    Copied { range: Range<usize>, text: String },
     /// The host's [`CopyCheck::action`] `label` was chosen from the
     /// right-click menu, for the copy `range` it was offered on. Sent only
     /// while that is still the selection and the text has not changed; the

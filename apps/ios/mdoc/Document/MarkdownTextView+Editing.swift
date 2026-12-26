@@ -6,16 +6,16 @@ import UIKit
 @MainActor
 struct EditActions {
     /// One committed edit; nil when the core refused it.
-    var typed: (SourceRange, String) -> Typed?
+    var typed: (SourceRange, String, UInt64) -> Typed?
     /// One editor command's edits, one "Formatting" step; nil when the core
     /// refused them.
-    var formatted: ([EditorEdit]) -> Typed? = { _ in nil }
+    var formatted: ([EditorEdit], UInt64) -> Typed? = { _, _ in nil }
     /// The link sheet, for the Link key, ⌘K or the link chip's Edit.
     var editLink: (LinkDraft) -> Void = { _ in }
     /// The caret moved away from where typing left it.
     var caretMoved: () -> Void
     /// The core's text now, when the view's has drifted from it.
-    var coreText: () -> String
+    var coreText: () -> (text: String, revision: UInt64)
     var undo: () -> Void
     var redo: () -> Void
     var canUndo: () -> Bool
@@ -36,11 +36,11 @@ struct EditActions {
 extension EditActions {
     init(_ model: DocumentViewModel) {
         self.init(
-            typed: { [weak model] in model?.typed($0, $1) },
-            formatted: { [weak model] in model?.formatted($0) },
+            typed: { [weak model] in model?.typed($0, $1, $2) },
+            formatted: { [weak model] in model?.formatted($0, $1) },
             editLink: { [weak model] in model?.linkDraft = $0 },
             caretMoved: { [weak model] in model?.caretMoved() },
-            coreText: { [weak model] in model?.coreText() ?? "" },
+            coreText: { [weak model] in model?.coreText() ?? ("", 0) },
             undo: { [weak model] in model?.undoTapped() },
             redo: { [weak model] in model?.redoTapped() },
             canUndo: { [weak model] in model?.canUndo ?? false },
@@ -98,8 +98,8 @@ extension MarkdownTextView.Coordinator {
             guard let self, let view else { return }
             self.bridge.storageEdited(storage, in: view)
         }
-        bridge.send = { [weak self] range, text in self?.parent.edit?.typed(range, text) }
-        bridge.sendCommand = { [weak self] edits in self?.parent.edit?.formatted(edits) }
+        bridge.send = { [weak self] range, text, revision in self?.parent.edit?.typed(range, text, revision) }
+        bridge.sendCommand = { [weak self] edits, revision in self?.parent.edit?.formatted(edits, revision) }
         bridge.endTyping = { [weak self] in self?.parent.edit?.caretMoved() }
         parent.edit?.setFlush { [weak self, weak view] in
             guard let self, let view else { return }
@@ -184,7 +184,9 @@ extension MarkdownTextView.Coordinator {
     /// only the attributes that differ change; when the core changed the
     /// text (undo, redo, a Project rejoined), the stretch that differs is
     /// replaced and the caret kept beside it. Waits while text is marked.
-    func showEditing(_ styled: NSAttributedString, tables: [RenderedTable]? = nil, in view: CandidateTextView) {
+    func showEditing(
+        _ styled: NSAttributedString, revision: UInt64? = nil, tables: [RenderedTable]? = nil, in view: CandidateTextView
+    ) {
         guard view.markedTextRange == nil else {
             restyleAfterComposing = true
             return
@@ -209,7 +211,7 @@ extension MarkdownTextView.Coordinator {
         let location = min(selection.location, storage.length)
         view.selectedRange = NSRange(location: location, length: min(selection.length, storage.length - location))
         lastSelection = view.selectedRange
-        bridge.reset(to: styled.string)
+        bridge.reset(to: styled.string, revision: revision)
         view.invalidateSpoken()
         updateTypingAttributes(view)
     }
@@ -258,12 +260,13 @@ extension MarkdownTextView.Coordinator {
     }
 
     /// The view's text drifted from the core's: the one edit between them
-    /// goes to the core, or, refused, the view shows the core's text.
-    func resync(_ view: CandidateTextView, core: String) {
-        if !bridge.resync(core: core, view: view.textStorage.string) {
+    /// goes to the core, or the view shows the text the core has then.
+    func resync(_ view: CandidateTextView, core: (text: String, revision: UInt64)) {
+        if !bridge.resync(core: core.text, revision: core.revision, view: view.textStorage.string) {
             let restored = NSMutableAttributedString(attributedString: view.textStorage)
-            restored.replaceCharacters(in: NSRange(location: 0, length: restored.length), with: core)
-            showEditing(restored, in: view)
+            let now = parent.edit?.coreText() ?? core
+            restored.replaceCharacters(in: NSRange(location: 0, length: restored.length), with: now.text)
+            showEditing(restored, revision: now.revision, in: view)
         }
         // Where the text changed is not known: all of it restyles.
         restyleWhole(view)

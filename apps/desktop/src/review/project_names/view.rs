@@ -6,23 +6,23 @@ use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 impl DocumentView {
-    /// The names its door holds, one per group: a name merged into another
-    /// shows as that one, its wordings after the shown name's own. A group
-    /// with no wording is none.
-    pub(crate) fn name_groups(&self) -> Vec<mdoc_pii::names::NameView> {
-        crate::names::groups(&self.pii.review.names().names())
-    }
-
     /// Project names this document doesn't mention, folded under the panel
     /// footer, with a field to add a name to the Project.
     pub(crate) fn project_names_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let link = self.project.link()?;
         let theme = self.theme.get();
         let palette = theme.pdf_style();
-        let absent: Vec<_> = (self.name_groups().into_iter())
-            .filter(|c| !self.project_alias_is_present(&c.alias, cx))
+        let here: std::collections::HashSet<_> = (self
+            .pii
+            .shown()
+            .names
+            .iter()
+            .filter_map(|name| name.number()))
+        .collect();
+        let absent: Vec<_> = (self.project.names().iter())
+            .filter(|row| !row.ids().any(|id| here.contains(&id)))
+            .filter_map(|row| Some((row, row.words().next()?)))
             .collect();
-        let unused = self.project.unused();
         let open = self.project_names_open;
         Some(
             div()
@@ -84,7 +84,7 @@ impl DocumentView {
                                 .overflow_y_scroll()
                                 .flex()
                                 .flex_col()
-                                .children(absent.iter().map(|c| {
+                                .children(absent.iter().map(|(row, words)| {
                                     div()
                                         .flex()
                                         .gap_2()
@@ -97,17 +97,17 @@ impl DocumentView {
                                                 .flex_1()
                                                 .min_w_0()
                                                 .truncate()
-                                                .child(c.wordings[0].1.to_string()),
+                                                .child(words.to_string()),
                                         )
-                                        .when(unused.contains(&c.id), |v| {
+                                        .when(row.unused, |v| {
                                             v.child(
                                                 div()
                                                     .id(SharedString::from(format!(
                                                         "project-name-unused-{}",
-                                                        c.alias
+                                                        row.name.alias
                                                     )))
                                                     .when(cfg!(test), {
-                                                        let alias = c.alias.clone();
+                                                        let alias = row.name.alias.clone();
                                                         move |v| {
                                                             v.debug_selector(move || {
                                                                 format!(
@@ -125,7 +125,7 @@ impl DocumentView {
                                             div()
                                                 .flex_shrink_0()
                                                 .text_color(theme.applied())
-                                                .child(c.alias.clone()),
+                                                .child(row.name.alias.clone()),
                                         )
                                 })),
                         )

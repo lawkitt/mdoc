@@ -16,7 +16,7 @@ case = [
   { text = "Defendant C1, Inc called C1.", model = [["organization", "C1"]], present = ["C1, Inc"] },
   # "C1, Inc" with its legal form (#502).
   { text = "Claimant C1 called C1.", model = [["organization", "C1"]], expect = [] },
-  { text = "Mrs Penrow (C1). D1 met R2; C100 and C1A attended with C1 Penrow. Staff ID: C123. C1's trustee Ivo Penrow replied.\nМ1. О1.", model = [["person", "D1"], ["organization", "R2"], ["organization", "C100"], ["organization", "C1A"], ["person", "C1 Penrow"], ["person", "C1's trustee Ivo Penrow"], ["person", "М1"], ["person", "О1"]], expect = [["D1", "PERSON"], ["R2", "ORG"], ["C100", "ORG"], ["C1A", "ORG"], ["C1 Penrow", "PERSON"], ["C123", "IDENTITY"], ["C1's trustee Ivo Penrow", "PERSON"], ["М1", "PERSON"], ["О1", "PERSON"]] },
+  { text = "Mrs Penrow (C1). D1 met R2; C100 and C1A attended with C1 Penrow. Staff ID: C123. C1's trustee Ivo Penrow replied.\nМ1. О1.", model = [["person", "D1"], ["organization", "R2"], ["organization", "C100"], ["organization", "C1A"], ["person", "C1 Penrow"], ["person", "C1's trustee Ivo Penrow"], ["person", "М1"], ["person", "О1"]], expect = [["Penrow", "PERSON"], ["D1", "PERSON"], ["R2", "ORG"], ["C100", "ORG"], ["C1A", "ORG"], ["C1 Penrow", "PERSON"], ["C123", "IDENTITY"], ["C1's trustee Ivo Penrow", "PERSON"], ["М1", "PERSON"], ["О1", "PERSON"]] },
   # A range with a series that was never established is uncertain.
   { text = "Claimant C1: C3 – R5.", model = [["organization", "C3 – R5"]], expect = [["C3 – R5", "ORG"]] },
 
@@ -182,12 +182,12 @@ case = [
   # company's short name; uncertainty keeps it (g1 finding 3).
   { text = "CHAPTER 11 LTD supplied the books. Chapter 11 refused a refund.", model = [["organization", "CHAPTER 11 LTD"], ["organization", "Chapter 11"]], expect = [["CHAPTER 11 LTD", "ORG"], ["Chapter 11", "ORG"]] },
   { text = "Chapter 11 Books supplied the books. Chapter 11 refused a refund.", model = [["organization", "Chapter 11 Books"], ["organization", "Chapter 11", 1]], expect = [["Chapter 11 Books", "ORG"], ["Chapter 11", "ORG"]] },
-  { text = "Chapter 11\nLtd supplied the books. Chapter 11 refused a refund.", model = [["organization", "Chapter 11\nLtd"], ["organization", "Chapter 11", 1]], expect = [["Chapter 11", "ORG"], ["Chapter 11", "ORG"]] },
+  { text = "Chapter 11\nLtd supplied the books. Chapter 11 refused a refund.", model = [["organization", "Chapter 11\nLtd"], ["organization", "Chapter 11", 1]], expect = [["Chapter 11\nLtd", "ORG"], ["Chapter 11", "ORG"]] },
   { text = "Chapter 11 LLC supplied the books. Chapter 11 refused repayment.", model = [["organization", "Chapter 11 LLC"], ["organization", "Chapter 11", 1]], expect = [["Chapter 11 LLC", "ORG"], ["Chapter 11", "ORG"]] },
   # Affirmative reference cues still defer to independent company evidence,
   # including a later model-only trading name.
   { text = "CHAPTER 11 LTD supplied the books. See Chapter 11.", model = [["organization", "CHAPTER 11 LTD"], ["organization", "Chapter 11"]], expect = [["CHAPTER 11 LTD", "ORG"], ["Chapter 11", "ORG"]] },
-  { text = "Chapter 11\nLtd supplied the books. See Chapter 11.", model = [["organization", "Chapter 11\nLtd"], ["organization", "Chapter 11", 1]], expect = [["Chapter 11", "ORG"], ["Chapter 11", "ORG"]] },
+  { text = "Chapter 11\nLtd supplied the books. See Chapter 11.", model = [["organization", "Chapter 11\nLtd"], ["organization", "Chapter 11", 1]], expect = [["Chapter 11\nLtd", "ORG"], ["Chapter 11", "ORG"]] },
   { text = "Chapter 11 Books supplied the books. See Chapter 11.", model = [["organization", "Chapter 11 Books"], ["organization", "Chapter 11", 1]], expect = [["Chapter 11 Books", "ORG"], ["Chapter 11", "ORG"]] },
   { text = "The books were supplied by Chapter 11. Chapter 11 refused a refund.", model = [["organization", "Chapter 11"]], expect = [["Chapter 11", "ORG"], ["Chapter 11", "ORG"]] },
   { text = "The applicant trades as Section IV.", model = [["organization", "Section IV"]], expect = [["Section IV", "ORG"]] },

@@ -6,10 +6,6 @@ use crate::i18n::phrase;
 
 // ---- Autosave ---------------------------------------------------------------
 
-/// Why a tab's write failed, after "Could not save …: ".
-pub(crate) fn names_not_kept(error: impl std::fmt::Display) -> String {
-    phrase("its names could not be kept. {error}", &[("error", &error)])
-}
 pub(crate) fn text_not_saved(error: impl std::fmt::Display) -> String {
     phrase("its text could not be saved. {error}", &[("error", &error)])
 }

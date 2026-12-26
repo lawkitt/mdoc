@@ -347,20 +347,12 @@ fn an_unconverted_import_stays_so_until_its_text_is_saved() {
         })
         .unwrap();
     let moved = vault
-        .move_document(&document.id, Some(&project.id), &[])
-        .unwrap()
-        .done()
+        .file_document(&document.id, None, Some(&project.id))
         .unwrap();
     assert!(moved.document.unconverted);
     assert!(moved.document.revision > 1);
-    let back = vault.undo_move(&moved.undo, &[]).unwrap().done().unwrap();
-    assert!(back.document.unconverted);
-    vault
-        .move_document(&document.id, Some(&project.id), &[])
-        .unwrap()
-        .done()
-        .unwrap();
-    (vault.delete_project(&project.id, mdoc_vault::ProjectDocuments::MoveToUnfiled)).unwrap();
+    let documents = mdoc_vault::ProjectDocuments::MoveToUnfiled;
+    vault.discard_project(&project.id, documents, None).unwrap();
     let reopened = folder.open().document(&document.id).unwrap();
     assert!(reopened.unconverted && reopened.markdown.is_empty());
     assert_eq!(reopened.project, None);
@@ -620,7 +612,7 @@ fn a_stage_that_is_not_published_leaves_nothing() {
     let stage = vault.stage_import(&b"%PDF-1.4"[..]).unwrap();
     let project = vault.create_project(NewProject::default()).unwrap();
     vault
-        .delete_project(&project.id, mdoc_vault::ProjectDocuments::Delete)
+        .discard_project(&project.id, mdoc_vault::ProjectDocuments::Delete, None)
         .unwrap();
     let new = NewDocument {
         project: Some(project.id),

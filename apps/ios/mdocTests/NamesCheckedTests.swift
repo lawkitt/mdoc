@@ -1,4 +1,4 @@
-import enum MdocFFI.Readiness
+import enum MdocFFI.NotReady
 import UIKit
 import XCTest
 @testable import mdoc
@@ -35,10 +35,8 @@ final class NamesCheckedTests: XCTestCase {
         Exit(name: "Ask AI", tap: { model, _ in model.askAI() }, handed: { model, _ in model.askAIShare != nil }),
     ]
 
-    private func readiness(_ model: DocumentViewModel, _ seeded: Seeded) throws -> Readiness {
-        let library = try XCTUnwrap(seeded.library as? RealLibrary)
-        let id = try XCTUnwrap((model.session as? RealSession)?.vaultID)
-        return try library.vault.readiness(id: id)
+    private func savedRefusal(_ model: DocumentViewModel, _ seeded: Seeded) throws -> NotReady? {
+        try Fixture.savedRefusal(model.session, in: seeded.library)
     }
 
     /// Each exit asks, with I checked the names myself and Cancel, and
@@ -51,7 +49,7 @@ final class NamesCheckedTests: XCTestCase {
             exit.tap(model) { copied = $0 }
             XCTAssertEqual(model.refusal, .namesNotChecked, exit.name)
             XCTAssertFalse(exit.handed(model, copied), "\(exit.name): handed out unchecked")
-            XCTAssertEqual(try readiness(model, seeded), .notReviewed, exit.name)
+            XCTAssertEqual(try savedRefusal(model, seeded), .notScanned, exit.name)
             let refusal = try XCTUnwrap(model.refusal)
             XCTAssertEqual(model.step(for: refusal), .namesChecked)
             XCTAssertEqual(HandOffRefusal.Step.namesChecked.title, "I checked the names myself")
@@ -60,7 +58,7 @@ final class NamesCheckedTests: XCTestCase {
             model.take(.namesChecked)
             XCTAssertNil(model.refusal, exit.name)
             XCTAssertTrue(exit.handed(model, copied), "\(exit.name): did not go on")
-            XCTAssertEqual(try readiness(model, seeded), .ready, exit.name)
+            XCTAssertNil(try savedRefusal(model, seeded), exit.name)
             if exit.name == "Copy for AI" { XCTAssertEqual(copied, Self.text) }
         }
     }
@@ -73,7 +71,7 @@ final class NamesCheckedTests: XCTestCase {
         XCTAssertEqual(model.refusal, .namesNotChecked)
         model.refusal = nil  // Cancel
         XCTAssertNil(copied)
-        XCTAssertEqual(try readiness(model, seeded), .notReviewed)
+        XCTAssertEqual(try savedRefusal(model, seeded), .notScanned)
 
         model.copyForAI { copied = $0 }
         XCTAssertEqual(model.refusal, .namesNotChecked, "asks again")
@@ -81,7 +79,7 @@ final class NamesCheckedTests: XCTestCase {
     }
 
     /// Once checked it goes at once; a typed edit asks again, Undo back to
-    /// the checked text does not, and a Replace asks again.
+    /// the checked text does not, nor does a Replace.
     func testAnEditAsksAgain() throws {
         let (model, _) = try pasted()
         var copied: String?
@@ -115,8 +113,8 @@ final class NamesCheckedTests: XCTestCase {
         XCTAssertFalse(model.snapshot.markdown.contains("park"))
         copied = nil
         model.copyForAI { copied = $0 }
-        XCTAssertEqual(model.refusal, .namesNotChecked, "the replaced text goes unchecked")
-        XCTAssertNil(copied)
+        XCTAssertNil(model.refusal, "a Replace adds no text to look through")
+        XCTAssertEqual(copied?.contains("park"), false)
     }
 
     /// The text changed while the question was up: the answer checks
@@ -134,7 +132,7 @@ final class NamesCheckedTests: XCTestCase {
         model.take(.namesChecked)
         XCTAssertNil(copied, "copied text nobody was asked of")
         XCTAssertEqual(model.refusal, .namesNotChecked, "no new question")
-        XCTAssertEqual(try readiness(model, seeded), .notReviewed)
+        XCTAssertEqual(try savedRefusal(model, seeded), .notScanned)
 
         model.take(.namesChecked)
         XCTAssertNil(model.refusal)

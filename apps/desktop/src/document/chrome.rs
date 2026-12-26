@@ -5,6 +5,7 @@ use crate::commands::table;
 use crate::document::text;
 use crate::document::{Inspector, ReadingView};
 use crate::i18n::t;
+use crate::review::shown::Kind;
 use crate::{
     document::spelling::ToggleDocumentSpelling,
     review::PiiApplyAll,
@@ -155,8 +156,7 @@ impl DocumentView {
         if self.pii.scanning() {
             return Primary::Scanning;
         }
-        let remaining = self.pii.review().remaining();
-        if self.pii.reviewing() && remaining > 0 {
+        if self.pii.reviewing() && self.pii.shown().asked() > 0 {
             // Names, as the Review tab counts, never the places (#1314).
             return Primary::Apply(self.pending_name_count(cx));
         }
@@ -221,12 +221,10 @@ impl DocumentView {
                     .into_any_element()
             }
             Primary::Apply(n) => {
-                // Only doubts left: the places still to decide, which a name's
-                // row no longer counts (#1880).
-                let label = if self.only_uncertain_left() {
-                    text::review_names_label(self.pii.review().uncertain_mentions().len())
-                } else {
-                    text::replace_names_label(n, self.pending_place_count(cx))
+                let label = match self.pii.shown().for_all().next() {
+                    // Only what the user decides alone is left.
+                    None => text::review_names_label(self.pending_place_count()),
+                    Some(_) => text::replace_names_label(n, self.pending_place_count()),
                 };
                 ui::control("primary-action", "", theme, true)
                     .aria_label(label.clone())
@@ -261,7 +259,7 @@ impl DocumentView {
             }
             Primary::Replaced => {
                 let names = self.applied_name_count(cx);
-                let places = self.pii.review().applied().len();
+                let places = self.pii.shown().count(Kind::Replaced);
                 let count = crate::i18n::localized(
                     "{names} names in {places} places",
                     &[("names", &names), ("places", &places)],
@@ -770,9 +768,9 @@ impl DocumentView {
             Some(t(text::AVAILABLE_ONCE_LOADED))
         } else if self.has_applied_aliases() {
             None
-        } else if self.pii.review().variants().is_empty() {
+        } else if self.pii.shown().is_empty() {
             Some(t(text::PSEUDONYMIZE_FIRST))
-        } else if self.pii.review().remaining() > 0 {
+        } else if self.pii.shown().asked() > 0 {
             Some(t(text::APPLY_REPLACEMENTS_FIRST))
         } else {
             // Every proposal was kept as the original.
@@ -785,7 +783,7 @@ impl DocumentView {
     /// Vault's check passes.
     pub(crate) fn copy_for_ai_reason(&self) -> Option<&'static str> {
         let reason = self.alias_actions_reason()?;
-        let scanned = !self.pii.scans().is_empty() || self.session.document.scanned;
+        let scanned = self.pii.open().was_scanned();
         (self.lifecycle.source_only() || !self.can_copy_markdown() || !scanned).then_some(reason)
     }
 

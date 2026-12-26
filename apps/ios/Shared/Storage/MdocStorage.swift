@@ -8,14 +8,16 @@ import MdocFFI
 ///   Share writes. It is also the old library's folder: its `documents/`,
 ///   `cases/`, `imports/` and `originals/` stay untouched (#1091 Decision 2):
 ///   nothing reads or writes them.
-/// - `vault` (`vault/`, `vault-dev/` for UI tests) is the core's encrypted
-///   Vault, a sibling of the old folder, never inside it.
-/// - `intake` (`vault-intake/`, `vault-dev-intake/`) holds what an import
+/// - `vault` (`vault-2/`, `vault-dev/` for UI tests) is the core's encrypted
+///   Vault, a sibling of the old folder, never inside it. `vault/` holds the
+///   records of earlier builds: nothing reads or writes it.
+/// - `intake` (`vault-2-intake/`, `vault-dev-intake/`) holds what an import
 ///   reads until its first save keeps it in the Vault: the received files,
 ///   the record of imports not yet read, and OCR's finished pages.
 /// - `viewing` is the app's own cache (not the App Group's) for viewing a
 ///   Vault document's original: a decrypted copy, wiped when the document
-///   closes and at launch (#1091 Decision 24).
+///   closes and at launch (#1091 Decision 24). It is `vault-original-view/`,
+///   as in earlier builds, so that what those left is wiped too.
 ///
 /// All of it is excluded from iCloud and device backups, and everything but
 /// models and their downloads uses Data Protection Complete. Models keep the
@@ -73,7 +75,7 @@ struct MdocStorage: Sendable {
     /// the group is unavailable, with the Vault `vaultFolder` beside it,
     /// never inside `folder`, the old library's.
     static func shared(
-        folder: String = "mdoc", vaultFolder: String = "vault", fileManager: FileManager = .default
+        folder: String = "mdoc", vaultFolder: String = "vault-2", fileManager: FileManager = .default
     ) throws -> MdocStorage {
         let base: URL
         if let group = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
@@ -83,11 +85,12 @@ struct MdocStorage: Sendable {
                 for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         }
         let caches = try fileManager.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let viewing = vaultFolder == "vault-2" ? "vault" : vaultFolder
         return MdocStorage(
             root: base.appendingPathComponent(folder, isDirectory: true),
             vault: base.appendingPathComponent(vaultFolder, isDirectory: true),
             intake: base.appendingPathComponent("\(vaultFolder)-intake", isDirectory: true),
-            viewing: caches.appendingPathComponent("\(vaultFolder)-original-view", isDirectory: true))
+            viewing: caches.appendingPathComponent("\(viewing)-original-view", isDirectory: true))
     }
 
     func url(_ area: Area) -> URL {

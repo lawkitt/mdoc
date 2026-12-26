@@ -15,7 +15,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
     throw 'Installed desktop smoke requires a GitHub-hosted Windows runner.'
 }
 $profilePath = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'mdoc'
-$vaultPath = Join-Path $profilePath 'vault'
+$vaultPath = Join-Path $profilePath 'vault-2'
 $oldKey = Join-Path $profilePath 'cases/key.dpapi'
 $recoveredKey = Join-Path $profilePath 'vault-key.dpapi'
 $installDir = Join-Path $env:RUNNER_TEMP 'mdoc-installed-smoke'
@@ -425,7 +425,7 @@ try {
     # recovery key opens it and goes to vault-key.dpapi beside it.
     Remove-Item -LiteralPath $vaultPath -Recurse
     Remove-Item -LiteralPath (Join-Path $profilePath 'session.json') -ErrorAction SilentlyContinue
-    Copy-Item -LiteralPath (Join-Path $earlier 'vault') -Destination $vaultPath -Recurse
+    Copy-Item -LiteralPath (Join-Path $earlier 'vault-2') -Destination $vaultPath -Recurse
     Start-Mdoc
     $field = Wait-For 'recovery key field' { Find-Control '^Recovery key$' ([System.Windows.Automation.ControlType]::Edit) }
     Save-Screen 'recovery'

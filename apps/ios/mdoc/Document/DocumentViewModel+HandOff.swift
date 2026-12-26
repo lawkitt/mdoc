@@ -11,27 +11,19 @@ extension DocumentViewModel {
     /// state first, then what the Vault says of the document as saved:
     /// changed since its review, a known name written out, excluded from AI.
     var handOffRefusal: HandOffRefusal? {
-        switch snapshot.phase {
-        case .ready?:
-            break
-        case .reviewing?:
+        guard let phase = snapshot.phase else { return .notRead }
+        if phase == .unscanned && findsNames { return .notScanned }
+        // Below the floor names are decided by hand: with none left the bar
+        // offers Share (#1091 Q4), and its tap asks whether the user checked
+        // them (item 48).
+        if snapshot.pendingCount > 0 {
             return .namesToDecide(names: identityCounts.toReview, proposals: snapshot.replaceableCount)
-        case .unscanned?:
-            if findsNames { return .notScanned }
-            // Below the floor names are decided by hand: with none left the
-            // bar offers Share (#1091 Q4), and its tap asks whether the
-            // user checked them (item 48).
-            if snapshot.pendingCount > 0 {
-                return .namesToDecide(names: identityCounts.toReview, proposals: snapshot.replaceableCount)
-            }
-        case nil:
-            return .notRead
         }
-        // A record not saved Ready while the session is done is one the
-        // tap's save brings up to date (a phone fallen below the floor
-        // since); where it can't, the tap says why.
-        guard let saved = savedReadiness, saved != .notReviewed else { return nil }
-        return HandOffRefusal(saved)
+        // A scan that is still to come is the tap's own work.
+        switch savedRefusal {
+        case .notScanned?, .notChecked?: return nil
+        case let saved: return saved
+        }
     }
 
     /// Under Copy for AI and Share in the document's menu (ADR 0115).
@@ -51,10 +43,10 @@ extension DocumentViewModel {
         let revision = (snapshot.textRevision, snapshot.undoStep, snapshot.phase)
         savedCheck?.cancel()
         let check = Task { [weak self] in
-            let readiness = await Task.detached(priority: .userInitiated) { session.savedReadiness() }.value
+            let refusal = await Task.detached(priority: .userInitiated) { session.handOffRefusal() }.value
             guard let self, !Task.isCancelled,
                   (snapshot.textRevision, snapshot.undoStep, snapshot.phase) == revision else { return }
-            savedReadiness = readiness
+            savedRefusal = refusal
         }
         savedCheck = check
         return check
@@ -74,6 +66,8 @@ extension DocumentViewModel {
             // What the tap found, the bar and the menu show too.
             checkSaved()
         } else {
+            // Another window may have changed the document: it shows that.
+            if !isEditing { applyReview(session.snapshot()) }
             errorMessage = error.localizedDescription
         }
     }
@@ -108,10 +102,10 @@ extension DocumentViewModel {
             guard confirmNamesChecked() else { return }
             exit?()
         case .replaceAndCopy:
-            replaceAllPending()
-            // A name in doubt was left: its question comes first, and
-            // nothing is copied.
-            guard snapshot.pendingCount == 0 else { return openDoubt() }
+            // Refused, the text may be another window's: nobody asked for it.
+            guard replaceAllPending() else { return }
+            // The user decides on what is left first, and nothing is copied.
+            guard snapshot.pendingCount == 0 else { return beginReview() }
             copyForAI { UIPasteboard.general.string = $0 }
         case .review:
             if snapshot.pendingCount > 0 {
@@ -119,13 +113,6 @@ extension DocumentViewModel {
             } else if let kept = snapshot.candidates.first(where: { $0.state == .kept }) {
                 // A known name written out: a mention kept as written.
                 open(kept.id)
-            } else if perform(undoable: false, { try session.lineUpWithProject() }) {
-                // Opened again, its history starts afresh: so does the window's.
-                systemUndo?.removeAllActions(withTarget: self)
-                systemUndoSteps = 0
-                // A name another document added to the Project since this
-                // review began is proposed now.
-                if snapshot.pendingCount > 0 { beginReview() } else { showIdentities(true) }
             } else {
                 showIdentities(true)
             }

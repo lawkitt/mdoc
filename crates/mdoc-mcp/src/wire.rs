@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The wire's version; mdoc refuses any other ([`Refusal::Version`]).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The longest line either side reads.
 pub const MAX_LINE: u64 = 16 << 20;
@@ -61,12 +61,10 @@ pub enum Done {
     },
     Text {
         doc_id: String,
-        label: String,
         text: String,
     },
     Outline {
         doc_id: String,
-        label: String,
         note: String,
         chars: usize,
         words: usize,
@@ -74,10 +72,8 @@ pub enum Done {
     },
     Part {
         doc_id: String,
-        label: String,
         part: usize,
         of: usize,
-        headings: Vec<Heading>,
         text: String,
     },
     NeedsReview {
@@ -122,9 +118,14 @@ pub struct Heading {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "why", rename_all = "snake_case")]
 pub enum Why {
+    /// Not all of it was looked through for names.
     NotReviewed,
-    ChangedSinceReview,
-    NamesNotReplaced { count: usize },
+    /// A known name stands in it.
+    NamesNotReplaced,
+    /// The label of an alias is a word of a known name.
+    AliasIsAName,
+    /// mdoc can't read one of its names.
+    NameLost,
 }
 
 /// A call mdoc refused, by code alone: the shim words it.

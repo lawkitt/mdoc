@@ -99,11 +99,11 @@ final class SelectionCopyTests: XCTestCase {
 
         // Copy with names: as written, marked.
         let written = Written()
-        await model.copySelection("Write to ann.ba", at: cut, write: written.write).value
+        model.copySelection("Write to ann.ba", at: cut, write: written.write)
         XCTAssertEqual(written.copies.last?.marked, true)
 
         let undoBefore = model.snapshot.undoStep
-        await model.replaceAndCopy(cut, in: model.snapshot.textRevision, write: written.write)?.value
+        model.replaceAndCopy(cut, in: model.snapshot.textRevision, write: written.write)
         XCTAssertEqual(model.snapshot.pendingCount, 0, "the email replaced")
         XCTAssertNotEqual(model.snapshot.undoStep, undoBefore, "one undo step")
         XCTAssertFalse(model.snapshot.markdown.contains(Self.email))
@@ -120,22 +120,9 @@ final class SelectionCopyTests: XCTestCase {
         model.replaceAllPending()
         XCTAssertNotEqual(model.snapshot.textRevision, revision)
         let written = Written()
-        XCTAssertNil(model.replaceAndCopy(cut, in: revision, write: written.write))
+        model.replaceAndCopy(cut, in: revision, write: written.write)
         XCTAssertEqual(model.errorMessage, "The document changed. Select the text again.")
         XCTAssertTrue(written.copies.isEmpty)
-    }
-
-    func testAKeptNameCopiesWithNamesMarked() async throws {
-        let model = try model()
-        let email = try XCTUnwrap(model.snapshot.candidates.first)
-        XCTAssertTrue(model.decide(email.id, .keep, scope: .all))
-        let line = try range(of: "Write to \(Self.email)", in: model)
-        let check = await model.checkSelection(line)
-        XCTAssertEqual(check, .notClean(proposals: 0, changedSinceScan: false, knownNames: 1))
-        XCTAssertEqual(SelectionCopy.items(for: check), [.copyWithNames])
-        let written = Written()
-        await model.copySelection("Write to \(Self.email)", at: line, write: written.write).value
-        XCTAssertEqual(written.copies.last?.marked, true)
     }
 
     func testADocumentNeverScannedCopiesWithNamesMarked() async throws {
@@ -145,21 +132,19 @@ final class SelectionCopyTests: XCTestCase {
         XCTAssertEqual(check, .neverScanned)
         XCTAssertEqual(SelectionCopy.items(for: check), [.copyWithNames])
         let written = Written()
-        await model.copySelection("Two tiles", at: tiles, write: written.write).value
+        model.copySelection("Two tiles", at: tiles, write: written.write)
         XCTAssertEqual(written.copies.last?.marked, true)
     }
 
-    /// Reader AA on #2027, AA1: a copy carries the names its text had, though
-    /// the document changed before the copy was recorded.
+    /// A copy carries the names its text had, though the document changed since.
     func testACopyCarriesTheNamesItsTextHadWhenItWasTaken() async throws {
         let model = try model()
         model.replaceAllPending()
         let copied = "Write to EMAIL_1"
         let line = try range(of: copied, in: model)
-        let copy = model.copySelection(copied, at: line, write: Written().write)
+        model.copySelection(copied, at: line, write: Written().write)
         model.undo()
         XCTAssertTrue(model.snapshot.markdown.contains(Self.email))
-        await copy.value
         let reply = try model.session.restoreReply("EMAIL_1 bounced.")
         XCTAssertEqual(reply.reply?.restored.text, "\(Self.email) bounced.")
     }
@@ -170,27 +155,14 @@ final class SelectionCopyTests: XCTestCase {
         let model = try model()
         let tiles = try range(of: "Two tiles are cracked.", in: model)
         let written = Written()
-        await model.copySelection("Two tales are cracked.", at: tiles, write: written.write).value
+        model.copySelection("Two tales are cracked.", at: tiles, write: written.write)
         XCTAssertEqual(written.copies.last?.marked, true)
-    }
-
-    /// Anything else on the clipboard meanwhile (a Cut) wins too.
-    func testAClipboardChangeWinsOverACopyBeingChecked() throws {
-        let pasteboard = try XCTUnwrap(UIPasteboard(name: UIPasteboard.Name("mdoc-tests-\(UUID().uuidString)"), create: true))
-        defer { UIPasteboard.remove(withName: pasteboard.name) }
-        let first = SelectionCopy.Request(pasteboard: pasteboard)
-        XCTAssertTrue(first.isLatest)
-        let second = SelectionCopy.Request(pasteboard: pasteboard)
-        XCTAssertFalse(first.isLatest, "a later copy")
-        XCTAssertTrue(second.isLatest)
-        pasteboard.string = "cut"
-        XCTAssertFalse(second.isLatest, "a cut meanwhile")
     }
 
     func testACopyWithNoRangeIsMarkedUnchecked() async throws {
         let model = try model()
         let written = Written()
-        await model.copySelection("Two tiles", at: nil, write: written.write).value
+        model.copySelection("Two tiles", at: nil, write: written.write)
         XCTAssertEqual(written.copies.last?.marked, true)
     }
 

@@ -3,7 +3,8 @@
 //! AI their aliases. Every name is invented.
 use super::{Driver, HEIGHT, Result, WIDTH};
 use crate::review::PiiApplyAll;
-use mdoc_pii::{Category, Detection, Recognizer};
+use crate::review::shown::Kind;
+use mdoc_pii::Category;
 use serde_json::json;
 
 const TEXT: &str = "# Parties and representatives
@@ -24,7 +25,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(TEXT, cx));
+            v.put_text(TEXT.into(), cx);
         });
     })?;
     d.settle()?;
@@ -39,21 +40,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
                 ("https://example.com/wisp", Category::Url),
                 ("Northwind Traders Ltd", Category::Organization),
             ];
-            let mut found: Vec<Detection> = (names.iter())
-                .flat_map(|(name, category)| {
-                    TEXT.match_indices(name).map(|(at, _)| Detection {
-                        range: at..at + name.len(),
-                        category: *category,
-                        score: 1.,
-                        recognizer: Recognizer::Model,
-                    })
-                })
-                .collect();
-            found.sort_by_key(|d| d.range.start);
-            v.pii.set_reviewing(true);
-            (v.pii.review_mut().ingest(TEXT, found)).expect("the names");
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
+            v.scan_names(&names, cx);
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.close_replacements(window, cx);
         });
@@ -62,8 +49,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     // A press on a name's first row opens that name's card.
     let names = d.change(|w, _, cx| {
         let view = w.active_view().unwrap().read(cx);
-        (view.pii.review().applied().iter())
-            .map(|name| crate::review::APPLIED_ID | name.id)
+        (view.pii.shown().all(Kind::Replaced))
+            .map(|place| place.id)
             .collect::<Vec<_>>()
     })?;
     for id in names {
@@ -203,11 +190,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             let row = v.editor.read(cx).text().find("| Adviser").expect("the row");
-            let id = (v.pii.review().applied().iter())
-                .find(|a| a.range.start > row && a.step.original() == "Northwind Traders Ltd")
+            let id = (v.pii.shown().all(Kind::Replaced))
+                .find(|place| place.range.start > row && *place.label() == *"Northwind Traders Ltd")
                 .expect("the name")
                 .id;
-            v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+            v.activate_annotation(id, window, cx);
         });
     })?;
     d.settle()?;
@@ -259,7 +246,7 @@ fn aliases_after_a_sign(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(text, cx));
+            v.put_text(text.into(), cx);
         });
     })?;
     d.settle()?;
@@ -271,19 +258,7 @@ fn aliases_after_a_sign(d: &mut Driver) -> Result<()> {
                 ("750", Category::Other),
                 ("9 Elm Row", Category::Address),
             ];
-            let found = found.map(|(name, category)| {
-                let at = text.find(name).expect("the name");
-                Detection {
-                    range: at..at + name.len(),
-                    category,
-                    score: 1.,
-                    recognizer: Recognizer::Model,
-                }
-            });
-            v.pii.set_reviewing(true);
-            (v.pii.review_mut().ingest(text, found.into())).expect("the names");
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
+            v.scan_names(&found, cx);
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.close_replacements(window, cx);
         });
@@ -297,8 +272,8 @@ fn aliases_after_a_sign(d: &mut Driver) -> Result<()> {
         d.change(|w, _, cx| {
             let view = w.active_view().unwrap().read(cx);
             let editor = view.editor.read(cx);
-            (view.pii.review().applied().iter())
-                .map(|a| editor.annotation_bounds(crate::review::APPLIED_ID | a.id))
+            (view.pii.shown().all(Kind::Replaced))
+                .map(|place| editor.annotation_bounds(place.id))
                 .collect::<Option<Vec<_>>>()
         })?
         .ok_or_else(|| "a name isn't drawn".to_string())
@@ -325,7 +300,7 @@ fn menu_from_afar(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(&text, cx));
+            v.put_text(text.clone(), cx);
         });
     })?;
     d.settle()?;
@@ -403,31 +378,21 @@ fn undecided_beside_the_panel(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(text, cx));
+            v.put_text(text.into(), cx);
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            let found = (text.match_indices("Anna Petrova"))
-                .map(|(at, name)| Detection {
-                    range: at..at + name.len(),
-                    category: Category::Person,
-                    score: 1.,
-                    recognizer: Recognizer::Model,
-                })
-                .collect();
-            v.pii.set_reviewing(true);
-            (v.pii.review_mut().ingest(text, found)).expect("the names");
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
+            v.scan_names(&[("Anna Petrova", Category::Person)], cx);
             v.go_to_names(window, cx);
         });
     })?;
     d.settle()?;
     let second = d.change(|w, _, cx| {
         let view = w.active_view().unwrap().read(cx);
-        let id = view.pii.review().candidates()[1].id;
+        let second = view.pii.shown().all(Kind::Asked).nth(1);
+        let id = second.expect("the second place").id;
         let name = view.editor.read(cx).annotation_bounds(id);
         name.expect("drawn").center()
     })?;
@@ -457,30 +422,19 @@ fn step_past_the_edge(d: &mut Driver, text: &str) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(&text, cx));
+            v.put_text(text, cx);
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            let found = (text.match_indices("Anna Petrova"))
-                .map(|(at, name)| Detection {
-                    range: at..at + name.len(),
-                    category: Category::Person,
-                    score: 1.,
-                    recognizer: Recognizer::Model,
-                })
-                .collect();
-            v.pii.set_reviewing(true);
-            (v.pii.review_mut().ingest(&text, found)).expect("the names");
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
+            v.scan_names(&[("Anna Petrova", Category::Person)], cx);
             v.apply_all_pii(&PiiApplyAll, window, cx);
             v.close_replacements(window, cx);
-            let first = &v.pii.review().applied()[0];
-            let (id, at) = (first.id, first.range.start);
+            let first = v.pii.shown().all(Kind::Replaced).next();
+            let (id, at) = first.map(|one| (one.id, one.range.start)).expect("a name");
             v.editor.update(cx, |e, cx| e.set_cursor(at, cx));
-            v.activate_annotation(crate::review::APPLIED_ID | id, window, cx);
+            v.activate_annotation(id, window, cx);
         });
     })?;
     d.settle()?;
@@ -505,38 +459,21 @@ const LINKED: &str = "Maya Bennett signed the agreement on 4 May. Bennett pays t
 Ms Kaur wrote to Mia the same day. Bennett answered for Mia.
 ";
 
-/// The Names list of a document that followed links made elsewhere: one
-/// row for the person three wordings stand for.
+/// The Names list with one row for the person that three wordings stand for.
 pub(super) fn linked(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(LINKED, cx));
+            v.put_text(LINKED.into(), cx);
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            let review = v.pii.review_mut();
-            let names = ["Maya Bennett", "Bennett pays", "Mia", "Ms Kaur"].map(|name| {
-                let at = LINKED.find(name).expect("the name");
-                let wording = name.strip_suffix(" pays").unwrap_or(name);
-                let range = at..at + wording.len();
-                let made = review.add_manual(LINKED, range, Category::Person);
-                let id = review.variant_identity(made.expect("a name")).unwrap();
-                review.identity(id).unwrap().key.clone()
-            });
-            v.pii.set_reviewing(true);
-            v.pii.add_scan(Default::default());
-            v.review_changed(cx);
+            let names = ["Maya Bennett", "Mia", "Ms Kaur"].map(|name| (name, Category::Person));
+            v.scan_names(&names, cx);
             v.apply_all_pii(&PiiApplyAll, window, cx);
-            let table = v.pii.review().names();
-            for name in &names[1..3] {
-                if table.shown(name).is_some_and(|shown| shown.id == *name) && *name != names[0] {
-                    table.merge(name, &names[0]).expect("linked");
-                }
-            }
-            v.follow_names(cx);
+            super::focus::same_person(v, &["Mia"], "Maya Bennett", cx);
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }

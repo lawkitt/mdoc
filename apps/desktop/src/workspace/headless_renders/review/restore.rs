@@ -2,8 +2,14 @@
 //! with a name left after Apply and a saved reply reopened from the
 //! public Claude fixture.
 use crate::workspace::headless_renders::{Driver, Result};
-use crate::{document::DocumentView, review::PiiApplyAll};
+use crate::{
+    document::DocumentView,
+    review::{scan::finds, shown::Kind},
+};
 use gpui::Entity;
+use mdoc_pii::{Category, rules::Way};
+use mdoc_session::open::{Choice, Looked, Mention, OpenDocument, Reach};
+use mdoc_vault::{SharedFrom, Vault};
 use serde_json::{Value, json};
 
 /// A reply with one invented alias, in the Reply view beside Replies, then
@@ -35,12 +41,8 @@ pub(in crate::workspace::headless_renders) fn reply_view(
     d.settle()?;
     let alias = d.change(|_, _, cx| {
         let v = view.read(cx);
-        let names = v.pii.review().names().names();
-        names
-            .into_iter()
-            .find(|n| !n.forgotten && !n.wordings.is_empty())
-            .expect("a name with a wording")
-            .alias
+        let first = v.pii.shown().all(Kind::Replaced).next();
+        first.expect("a replaced name").alias.clone()
     })?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
@@ -152,63 +154,32 @@ fn compact(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
     d.resize(WIDTH, HEIGHT)
 }
 
-/// #301: after Apply, a lone first name of a replaced full name is left
-/// (its proposal kept), and Replies counts it instead of saying the names are
-/// aliases now.
+/// #301: Replies of a document nobody looked through for names, and of one
+/// whose user kept a lone first name.
 pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> Result<()> {
     let text = "Павлова Марина Сергеевна работала аналитиком. Марина обратилась в суд.";
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.editor.update(cx, |e, cx| e.set_text(text, cx));
+            v.put_text(text.into(), cx);
         });
     })?;
     d.settle()?;
+    // Replaced without a scan, as by hand.
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            let name = "Павлова Марина Сергеевна";
-            v.pii
-                .review_mut()
-                .ingest(
-                    text,
-                    vec![mdoc_pii::Detection {
-                        range: 0..name.len(),
-                        category: mdoc_pii::Category::Person,
-                        score: 1.,
-                        recognizer: mdoc_pii::Recognizer::Model,
-                    }],
-                )
-                .expect("leftover fixture");
-            // Propagation proposes "Марина" under her alias; keep it.
-            let lone = v
-                .pii
-                .review()
-                .variants()
-                .iter()
-                .find(|variant| variant.original.as_ref() == "Марина")
-                .expect("propagated first name")
-                .id;
-            v.pii.review_mut().keep(lone, None);
-            v.review_changed(cx);
+            let name = 0.."Павлова Марина Сергеевна".len();
+            v.act(cx, |open, vault| open.hide(vault, name, Category::Person))
+                .expect("replaced");
+            v.pii.set_reviewing(true);
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
             }
-            v.apply_all_pii(&PiiApplyAll, window, cx);
             v.inspector = crate::document::Inspector::Share;
             window.focus(&v.replacements_focus(), cx);
         });
     })?;
     d.settle()?;
-    d.change(|w, _, cx| {
-        let view = w.active_view().unwrap().read(cx);
-        let text = view.editor.read(cx).text();
-        assert!(
-            text.contains("Марина обратилась") && !text.contains("Павлова"),
-            "{text}"
-        );
-        assert_eq!(view.names_not_replaced(cx), 1, "{text}");
-    })?;
-    // Replacements without a scan, as with a name marked by hand.
     let view = d.change(|w, _, _| w.active_view().unwrap())?;
     let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
     d.capture("replies-unchecked")?;
@@ -227,12 +198,23 @@ pub(in crate::workspace::headless_renders) fn share_leftover(d: &mut Driver) -> 
     crate::ui::tokens::set_interface_size(InterfaceSize::Default);
     languages::select(d, "en")?;
     d.resize(WIDTH, HEIGHT)?;
-    // A completed scan clears just the unchecked warning.
+    // A scan clears that warning, and the user keeps "Марина", which was
+    // replaced with her full name.
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            v.pii.add_scan(Default::default());
+            v.scan_found(Vec::new(), cx);
+            let second = v.pii.shown().all(Kind::Replaced).nth(1);
+            let (at, reach) = (second.expect("her first name").at, Reach::This);
+            v.act(cx, |open, vault| {
+                open.leave(vault, Choice { at, reach }, false)
+            })
+            .expect("kept");
+            let text = v.editor.read(cx).text();
+            assert!(
+                text.contains("Марина обратилась") && !text.contains("Павлова"),
+                "{text}"
+            );
             window.focus(&v.replacements_focus(), cx);
-            cx.notify();
         })
     })?;
     d.capture("share-leftover")
@@ -247,20 +229,21 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
     .map_err(|e| e.to_string())?;
     let names = (mapping.iter())
         .map(|identity| {
-            let category = mdoc_pii::Category::ALL
+            let category = Category::ALL
                 .into_iter()
                 .find(|c| Some(c.token()) == identity["category"].as_str())
                 .ok_or("fixture category")?;
             let alias = identity["alias"].as_str().ok_or("fixture alias")?;
-            let originals = (identity["originals"].as_array())
+            let words = (identity["originals"].as_array())
                 .ok_or("fixture originals")?
                 .iter()
-                .map(|v| v.as_str().map(str::to_string).ok_or("fixture original"))
+                .map(|v| v.as_str().ok_or("fixture original"))
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            Ok((category, alias.to_string(), originals))
+            Ok((category, alias, words))
         })
         .collect::<Result<Vec<_>>>()?;
     let markdown = include_str!("../../../../../../tests/fixtures/restore/claude-en/reply.md");
+    let agreement = super::super::focus::AGREEMENT;
     d.change(|w, window, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
         let project = vault
@@ -270,48 +253,66 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
                 pinned: false,
             })
             .map_err(|e| e.to_string())?;
-        // Come as a new document's names do, with the aliases a scan gave
-        // them there: the user gives no one a generated one.
-        let incoming = mdoc_vault::names::Incoming {
-            names: (names.iter())
-                .map(|(category, alias, originals)| {
-                    let words: Vec<&str> = originals.iter().map(String::as_str).collect();
-                    mdoc_vault::names::IncomingName::new(alias, *category, &words)
-                })
-                .collect(),
-            ..Default::default()
-        };
-        let owner = mdoc_vault::Owner::Project(project.id.clone());
-        (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
-        // The text sent, copied by hand: its aliases are the ones a reply
-        // restores (#1955 decision 9).
-        let sent = include_str!("../../../../../../tests/fixtures/restore/claude-en/sent.md");
         let document = vault
             .create_document(mdoc_vault::NewDocument {
                 project: Some(project.id.clone()),
                 title: "Settlement agreement".into(),
                 source_kind: mdoc_vault::SourceKind::Markdown,
                 origin: mdoc_vault::DocumentOrigin::Ordinary,
-                markdown: sent.into(),
+                markdown: agreement.into(),
             })
             .map_err(|e| e.to_string())?;
-        let copy = mdoc_vault::Exit::AsIs {
-            document: &document.id,
-            text: sent,
-            placed: &mdoc_pii::restore::aliases_in(sent),
-        };
-        vault.exit(copy).map_err(|e| e.to_string())?;
-        let reply = vault
-            .save_reply(mdoc_vault::NewReply {
-                owner: mdoc_vault::ReplyOwner::Project(project.id),
-                title: "Reply to Claude public EN fixture".into(),
-                source_app: Some("Claude".into()),
-                markdown: markdown.into(),
-            })
+        // The agreement as it was sent, with the aliases it has here.
+        let mut open = replaced(&vault, &document.id, &names)?;
+        (open.let_out(&vault, &Way::CopyForAi, None)).map_err(|e| format!("{:?}", e.why))?;
+        let mut reply = markdown.to_owned();
+        let mut aliases: Vec<_> = names
+            .iter()
+            .map(|(_, alias, words)| (*alias, words))
+            .collect();
+        aliases.sort_by_key(|(alias, _)| std::cmp::Reverse(alias.len()));
+        let mentions = open.mentions();
+        for (n, (alias, _)) in aliases.iter().enumerate() {
+            reply = reply.replace(alias, &format!("\u{1}{n}\u{1}"));
+        }
+        for (n, (_, words)) in aliases.iter().enumerate() {
+            let theirs = |one: &&Mention| one.words.as_deref().is_some_and(|w| words.contains(&w));
+            let alias = mentions.iter().find(theirs).map_or("", |one| &one.alias);
+            reply = reply.replace(&format!("\u{1}{n}\u{1}"), alias);
+        }
+        let from = SharedFrom::Project(project.id);
+        let title = "Reply to Claude public EN fixture".to_owned();
+        let (reply, _) = (vault.receive_reply(&from, title, Some("Claude".into()), &reply))
             .map_err(|e| e.to_string())?;
         w.open_reply(&reply.id, window, cx);
         w.fix_reply_date(1791763200);
         Ok(())
     })??;
     d.capture("saved-reply")
+}
+
+/// Document `id` with `names` replaced in it, as a scan would find them.
+pub(in crate::workspace::headless_renders) fn replaced(
+    vault: &Vault,
+    id: &str,
+    names: &[(Category, &str, Vec<&str>)],
+) -> Result<OpenDocument> {
+    let mut open = OpenDocument::open(vault, id).map_err(|e| e.to_string())?;
+    let found: Vec<_> = (names.iter())
+        .flat_map(|(category, _, words)| words.iter().map(|words| (*words, *category)))
+        .collect();
+    let (scan, found) = (open.whole(), finds(open.text(), &found));
+    let scanned = (open.look())
+        .read(
+            &scan,
+            found,
+            Looked::Through,
+            &Default::default(),
+            &Default::default(),
+        )
+        .ok_or("the text is the scanned one")?;
+    open.take_scan(scanned);
+    (open.replace_all(Some(vault), None)).map_err(|e| format!("{:?}", e.why))?;
+    open.save(vault).map_err(|e| format!("{:?}", e.why))?;
+    Ok(open)
 }

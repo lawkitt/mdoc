@@ -1,20 +1,16 @@
 //! What the replacement popup changes: the mentions its scope reaches (This
 //! mention, Same wording or Entire entity), the alias it picks, and its
 //! draft until the change lands.
-use super::{Applying, KeepAsk, MappingAction, Scope, Selection};
-use crate::review::text;
-use crate::{
-    document::DocumentView,
-    review::{APPLIED_ID, KEPT_ID, PiiClosePopup},
+use super::{KeepAsk, Scope};
+use crate::review::{
+    decision_log::{Decision, Mentions},
+    shown::{Kind, Name, Place},
+    text,
 };
+use crate::{document::DocumentView, review::PiiClosePopup};
 use gpui::{App, Context, Focusable, Window, px};
-use mdoc_pii::{
-    Category,
-    decisions::{Decision, Mentions},
-};
-use mdoc_session::review::{
-    Reverted, Reverting, carried, keep_shifted, not_a_name_shifted, occurrences,
-};
+use mdoc_pii::{Category, rules::Number};
+use mdoc_session::open::Choice;
 use std::{ops::Range, sync::Arc};
 
 /// Where ‹ › and ← → move the popup among an entity's mentions.
@@ -36,59 +32,28 @@ pub(super) struct AliasTarget {
 }
 impl DocumentView {
     fn all_alias_targets(&self, query: &str, owner: bool, cx: &App) -> Vec<AliasTarget> {
-        let review = &self.pii.review;
-        let names = self.replacement_projection(cx);
         let active = self.selected_entity();
-        let original = self.active_original();
-        let suggestions: std::collections::HashSet<_> = original
-            .as_ref()
-            .and_then(|original| review.variants().iter().find(|g| &g.original == original))
-            .map(|g| review.suggestions(g.id).into_iter().collect())
-            .unwrap_or_default();
-        let mut representatives = std::collections::BTreeMap::<u64, (Arc<str>, bool)>::new();
-        let mut add = |id, value: Arc<str>| {
-            let matches = query.is_empty() || value.to_lowercase().contains(query);
-            let row = representatives.entry(id).or_insert((value.clone(), false));
-            // Its fullest wording stands for it: "Maya Bennett", not "Ms Bennett".
-            if value.chars().count() > row.0.chars().count() {
-                row.0 = value;
-            }
-            row.1 |= matches;
-        };
-        for c in review.candidates() {
-            if let (Some(id), Some(group)) = (
-                review.occurrence_identity(c.variant, &c.range),
-                review.variant(c.variant),
-            ) {
-                add(id, group.original.clone());
-            }
-        }
-        for a in review.applied() {
-            add(a.step.identity, review.applied_wording(a));
-        }
-        let mut targets: Vec<_> = representatives
-            .into_iter()
-            .filter_map(|(id, (original, matches))| {
-                let i = review.identity(id)?;
-                if Some(id) == active
-                    || (!owner && names.only_asked.contains(&id))
-                    || (owner && !matches!(i.category, Category::Person | Category::Organization))
-                    || (!matches && !i.alias.to_lowercase().contains(query))
-                {
-                    return None;
-                }
-                Some(AliasTarget {
-                    id,
-                    alias: i.alias.clone(),
-                    original: original.to_string(),
-                    category: i.category,
-                    suggested: suggestions.contains(&id),
-                })
+        let category = self.own_category();
+        let alike = active.map_or_else(Vec::new, |id| self.names_like(id, cx));
+        let mut targets: Vec<_> = (self.pii.shown.names.iter())
+            .filter(|name| Some(name.id) != active && name.asked + name.replaced > 0)
+            .filter(|name| {
+                let owns = matches!(name.category, Category::Person | Category::Organization);
+                !owner || owns && name.number().is_some()
+            })
+            .filter(|name| {
+                query.is_empty()
+                    || name.alias.to_lowercase().contains(query)
+                    || (name.words.iter()).any(|words| words.to_lowercase().contains(query))
+            })
+            .map(|name| AliasTarget {
+                id: name.id,
+                alias: name.alias.clone(),
+                original: name.words().to_string(),
+                category: name.category,
+                suggested: alike.contains(&name.id),
             })
             .collect();
-        let category = active
-            .and_then(|id| review.identity(id))
-            .map(|i| i.category);
         targets.sort_by_key(|t| (!t.suggested, Some(t.category) != category));
         targets
     }
@@ -113,9 +78,7 @@ impl DocumentView {
             .count()
     }
     fn own_category(&self) -> Option<Category> {
-        (self.selected_entity())
-            .and_then(|id| self.pii.review.identity(id))
-            .map(|i| i.category)
+        self.selected_name().map(|(_, category)| category)
     }
     pub(super) fn step_alias_choice(&mut self, backwards: bool, cx: &mut Context<Self>) {
         let query = self.alias_query(cx);
@@ -138,11 +101,7 @@ impl DocumentView {
     }
     pub(super) fn alias_query(&self, cx: &App) -> String {
         let draft = self.pii.mapping.alias.read(cx).value().trim();
-        if self
-            .selected_entity()
-            .and_then(|id| self.pii.review.identity(id))
-            .is_some_and(|i| i.alias == draft)
-        {
+        if !self.alias_draft_changed(cx) {
             String::new()
         } else {
             draft.to_lowercase()
@@ -164,143 +123,77 @@ impl DocumentView {
         if let Some(target) = self.pii.mapping.target_index.and_then(|i| targets.get(i)) {
             self.link_to_entity(target.id, cx);
         } else {
-            self.confirm_alias(false, Applying::Nothing, cx);
+            self.confirm_alias(cx);
         }
         window.focus(&self.pii.focus, cx);
         cx.notify();
     }
+    /// What is to decide or replaced of name `id`.
     pub(super) fn identity_occurrences(&self, id: u64) -> Vec<(u64, Range<usize>)> {
-        let review = &self.pii.review;
-        let mut result: Vec<_> = review
-            .candidates()
-            .iter()
-            .filter(|c| review.occurrence_identity(c.variant, &c.range) == Some(id))
-            .map(|c| (c.id, c.range.clone()))
-            .collect();
-        result.extend(
-            review
-                .applied()
-                .iter()
-                .filter(|a| a.step.identity == id)
-                .map(|a| (APPLIED_ID | a.id, a.range.clone())),
-        );
-        result.sort_by_key(|(_, range)| range.start);
-        result
+        (self.pii.shown.of_name(id))
+            .filter(|place| place.kind != Kind::Kept)
+            .map(|place| (place.id, place.range.clone()))
+            .collect()
+    }
+    /// The place that the card is on.
+    pub(in crate::review) fn active_place(&self) -> Option<&Place> {
+        self.pii.shown.at(self.pii.mapping.selected?)
+    }
+    pub(in crate::review) fn active_name(&self) -> Option<&Name> {
+        self.pii.shown.name(self.selected_entity()?)
     }
     pub(in crate::review) fn active_replacement_range(&self) -> Option<Range<usize>> {
-        match self.pii.mapping.selected.as_ref()? {
-            Selection::Candidate { range, .. } => Some(range.clone()),
-            Selection::Applied(id) => self
-                .pii
-                .review
-                .applied_occurrence(*id)
-                .map(|a| a.range.clone()),
-            Selection::Kept { range, .. } => Some(range.clone()),
-            Selection::Entity(_) => None,
-        }
+        self.active_place().map(|place| place.range.clone())
     }
     pub(super) fn active_original(&self) -> Option<Arc<str>> {
-        match self.pii.mapping.selected.as_ref()? {
-            Selection::Candidate { variant: group, .. } => {
-                self.pii.review.variant(*group).map(|g| g.original.clone())
-            }
-            Selection::Applied(id) => {
-                let review = &self.pii.review;
-                review
-                    .applied_occurrence(*id)
-                    .map(|a| review.applied_wording(a))
-            }
-            Selection::Kept { original, .. } => Some(original.clone()),
-            Selection::Entity(_) => None,
-        }
+        self.active_place().map(Place::label)
     }
     pub(in crate::review) fn active_annotation(&self) -> Option<u64> {
-        match self.pii.mapping.selected.as_ref()? {
-            Selection::Candidate {
-                variant: group,
-                range,
-            } => self.pii.review.annotation_id(*group, range),
-            Selection::Applied(id) => Some(APPLIED_ID | id),
-            Selection::Kept { range, .. } => Some(KEPT_ID | range.start as u64),
-            Selection::Entity(_) => None,
-        }
+        self.active_place().map(|place| place.id)
     }
     /// Whether the popup's mention is a kept original (Replace unticked).
     pub(in crate::review) fn active_is_kept(&self) -> bool {
-        matches!(self.pii.mapping.selected, Some(Selection::Kept { .. }))
+        (self.active_place()).is_some_and(|place| place.kind == Kind::Kept)
     }
-    /// What the popup steps through and counts: the entity's live mentions
-    /// and its kept ones, in document order.
+    pub(in crate::review) fn active_is_asked(&self) -> bool {
+        (self.active_place()).is_some_and(|place| place.kind == Kind::Asked)
+    }
+    /// What the popup steps through and counts: every place of the name.
     pub(super) fn popup_occurrences(&self, id: u64) -> Vec<(u64, Range<usize>)> {
-        // A doubt is reached through its own link, so stepping and the
-        // count match the places a decision covers (#1880).
-        let active = self.active_replacement_range();
-        let doubts: Vec<_> = (self.pii.review.uncertain_mentions().into_iter())
-            .map(|m| m.range)
-            .filter(|r| Some(r) != active.as_ref())
-            .collect();
-        let mut result = self.identity_occurrences(id);
-        result.retain(|(_, range)| !doubts.contains(range));
-        result.extend(
-            self.kept_of(id)
-                .into_iter()
-                .map(|(range, _)| (KEPT_ID | range.start as u64, range)),
-        );
-        result.sort_by_key(|(_, range)| range.start);
-        result
+        (self.pii.shown.of_name(id))
+            .map(|place| (place.id, place.range.clone()))
+            .collect()
     }
-    /// Kept mentions of the selected entity inside `scope`.
-    pub(super) fn scoped_kept(&self, scope: Scope) -> Vec<Range<usize>> {
+    /// The places that `scope` covers from the card's.
+    pub(in crate::review) fn scoped(&self, scope: Scope) -> Vec<&Place> {
         let Some(id) = self.selected_entity() else {
             return Vec::new();
         };
-        let active = self.active_replacement_range();
-        let original = self.active_original();
-        self.kept_of(id)
-            .into_iter()
-            .filter(|(range, wording)| match scope {
-                Scope::Mention => Some(range) == active.as_ref(),
-                Scope::Wording => Some(wording) == original.as_ref(),
-                Scope::Entity => true,
+        let active = self.active_place();
+        (self.pii.shown.of_name(id))
+            .filter(|place| match scope {
+                Scope::This => active.is_some_and(|active| active.at == place.at),
+                Scope::Words => active.is_some_and(|active| active.words == place.words),
+                Scope::All => true,
             })
-            .map(|(range, _)| range)
             .collect()
     }
     pub(super) fn scoped_ranges(&self, scope: Scope) -> Vec<Range<usize>> {
-        let Some(id) = self.selected_entity() else {
-            return Vec::new();
-        };
-        if scope == Scope::Mention {
-            return self.active_replacement_range().into_iter().collect();
-        }
-        // Same wording groups an applied mention by the spelling it was
-        // applied with, as the step that rewrites it does.
-        let review = &self.pii.review;
-        let original = match self.pii.mapping.selected.as_ref() {
-            Some(Selection::Applied(id)) => {
-                (review.applied_occurrence(*id)).map(|a| a.step.original_shared().clone())
-            }
-            _ => self.active_original(),
-        };
-        self.identity_occurrences(id)
-            .into_iter()
-            .filter(|(annotation, _)| {
-                if scope == Scope::Entity {
-                    return true;
-                }
-                if *annotation & APPLIED_ID != 0 {
-                    review
-                        .applied_occurrence(*annotation & !APPLIED_ID)
-                        .is_some_and(|a| Some(a.step.original()) == original.as_deref())
-                } else {
-                    review
-                        .candidate(*annotation)
-                        .and_then(|c| review.variant(c.variant))
-                        .is_some_and(|g| Some(g.original.as_ref()) == original.as_deref())
-                }
-            })
-            .map(|(_, range)| range)
-            .collect()
+        let places = self.scoped(scope).into_iter();
+        places.map(|place| place.range.clone()).collect()
+    }
+    /// How many places in the shown scope are `kind`.
+    pub(in crate::review) fn scoped_count(&self, scope: Scope, kind: Kind) -> usize {
+        let places = self.scoped(scope).into_iter();
+        places.filter(|place| place.kind == kind).count()
+    }
+    /// What an action in the shown scope is for.
+    pub(in crate::review) fn selected_choice(&self) -> Option<Choice> {
+        self.choice_in(self.pii.mapping.scope)
+    }
+    pub(super) fn choice_in(&self, reach: Scope) -> Option<Choice> {
+        let at = self.pii.mapping.selected?;
+        Some(Choice { at, reach })
     }
     pub(in crate::review) fn remember_active_replacement(&mut self, cx: &mut Context<Self>) {
         let revision = self.editor.read(cx).revision();
@@ -309,77 +202,9 @@ impl DocumentView {
             self.pii.mapping.remembered.insert(id, range.start);
         }
         let annotation = self.active_annotation();
-        self.pii.mapping.active_place = self.selected_entity().and_then(|id| {
-            let index = self
-                .popup_occurrences(id)
-                .iter()
-                .position(|(a, _)| Some(*a) == annotation)?;
-            Some((id, index))
-        });
         self.editor
             .update(cx, |e, cx| e.set_active_annotation(annotation, cx));
         self.reveal_active_row(cx);
-    }
-    pub(super) fn restore_active_replacement(
-        &mut self,
-        before: Option<Range<usize>>,
-        edits: &[(Range<usize>, String)],
-        cx: &mut Context<Self>,
-    ) {
-        let Some(range) = before else {
-            return;
-        };
-        let shift: isize = edits
-            .iter()
-            .filter(|(r, _)| r.end <= range.start)
-            .map(|(r, text)| text.len() as isize - r.len() as isize)
-            .sum();
-        let offset = range.start.saturating_add_signed(shift);
-        let entity = self.selected_entity();
-        let review = &self.pii.review;
-        // Several mentions can start here (a kept name and a shorter one
-        // inside it): stay with the same entity when it is among them.
-        let mut found: Vec<(Selection, Option<u64>)> = review
-            .applied()
-            .iter()
-            .filter(|a| a.range.start == offset)
-            .map(|a| (Selection::Applied(a.id), Some(a.step.identity)))
-            .chain(
-                review
-                    .candidates()
-                    .iter()
-                    .filter(|c| c.range.start == offset)
-                    .map(|c| {
-                        let identity = review.occurrence_identity(c.variant, &c.range);
-                        let selection = Selection::Candidate {
-                            variant: c.variant,
-                            range: c.range.clone(),
-                        };
-                        (selection, identity)
-                    }),
-            )
-            .collect();
-        if let Some(kept) = self.kept_selection(offset) {
-            let identity = match &kept {
-                Selection::Kept { identity, .. } => Some(*identity),
-                _ => None,
-            };
-            found.push((kept, identity));
-        }
-        let index = found
-            .iter()
-            .position(|(_, identity)| entity.is_some() && *identity == entity)
-            .unwrap_or(0);
-        let selection = (!found.is_empty()).then(|| found.swap_remove(index).0);
-        if let Some(selection) = selection {
-            self.select_occurrence(selection, cx);
-            self.pii.keep_selection_popup();
-            self.remember_active_replacement(cx);
-        } else {
-            self.pii.dismiss_popup();
-            self.editor
-                .update(cx, |e, cx| e.set_active_annotation(None, cx));
-        }
     }
     pub(in crate::review) fn step_identity_occurrence(
         &mut self,
@@ -410,98 +235,36 @@ impl DocumentView {
         }
         self.navigate_identity_mention(mentions[index].0, mentions[index].1.start, window, cx);
     }
-    pub(super) fn scoped_mapping_action(
-        &self,
-        target: Option<u64>,
-        alias: Option<String>,
-        category: Option<Category>,
-    ) -> Option<MappingAction> {
-        if self.pii.mapping.scope == Scope::Mention && alias.is_none() && category.is_none() {
-            return match self.pii.mapping.selected.as_ref()? {
-                Selection::Candidate {
-                    variant: group,
-                    range,
-                } => Some(MappingAction::AssignCandidate(
-                    *group,
-                    range.clone(),
-                    target,
-                )),
-                Selection::Applied(id) => Some(MappingAction::AssignApplied(*id, target)),
-                _ => None,
-            };
-        }
-        Some(MappingAction::Scoped {
-            identity: self.selected_entity()?,
-            ranges: self.scoped_ranges(self.pii.mapping.scope),
-            target,
-            alias,
-            category,
-            scope: self.pii.mapping.scope,
-        })
-    }
     pub(in crate::review) fn link_to_entity(&mut self, target: u64, cx: &mut Context<Self>) {
         self.assign_selected_identity(target, cx);
     }
     pub(super) fn separate_with_new_alias(&mut self, cx: &mut Context<Self>) {
-        self.separate_selected_identity(cx);
+        if let Some(choice) = self.selected_choice() {
+            self.split_off(choice, None, cx);
+        }
     }
-    pub(in crate::review) fn confirm_alias(
-        &mut self,
-        whole: bool,
-        apply: Applying,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(id) = self.selected_entity() else {
+    /// Gives the places in scope the alias typed in the field, if one is.
+    /// Whether nothing is left to confirm.
+    pub(in crate::review) fn confirm_alias(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.alias_draft_changed(cx) {
+            return true;
+        }
+        let Some(choice) = self.selected_choice() else {
             return true;
         };
         let value = self.pii.mapping.alias.read(cx).value().trim().to_owned();
-        let review = &self.pii.review;
-        if review.identity(id).is_some_and(|i| i.alias == value) {
-            return true;
-        }
-        if let Some(other) = (review.active_identities().into_iter())
-            .find(|other| *other != id && review.identity(*other).is_some_and(|i| i.alias == value))
-        {
-            // Not in the choices below while only possible matches are left.
-            let why = match self.replacement_projection(cx).only_asked.contains(&other) {
-                true => mdoc_session::review::ONLY_ASKED,
-                false => text::CHOOSE_EXISTING_ENTITY,
-            };
-            self.pii.mapping.show_alias_choices();
-            self.pii.mapping.set_field_error(Some(why.into()));
-            cx.notify();
-            return false;
-        }
-        let action = if whole {
-            Some(MappingAction::Rename(id, value))
-        } else {
-            self.scoped_mapping_action(None, Some(value), None)
-        };
-        if let Some(action) = action {
-            self.change_mapping_with_apply(action, apply, cx);
-            let error = self.pii.error.take();
-            let confirmed = error.is_none();
-            self.pii.mapping.set_field_error(error);
-            confirmed
-        } else {
-            false
-        }
-    }
-    /// The scope covers all of the selected entity's mentions, so a
-    /// category choice recategorizes it rather than splitting them off.
-    fn scope_is_whole_entity(&self, id: u64) -> bool {
-        self.scoped_ranges(self.pii.mapping.scope).len() == self.pii.review.identity_count(id)
+        self.rename_in(choice, &value, cx)
     }
     pub(super) fn correct_category(&mut self, category: Category, cx: &mut Context<Self>) {
-        if let Some(id) = self.selected_entity() {
-            if self.scope_is_whole_entity(id) {
-                self.change_mapping(MappingAction::Category(id, category), cx);
-            } else if let Some(action) = self.scoped_mapping_action(None, None, Some(category)) {
-                self.change_mapping(action, cx);
-            }
+        if let Some(choice) = self.selected_choice() {
+            self.set_category_in(choice, category, cx);
         }
     }
-    /// Pending candidates and applied occurrence ids inside the selected scope.
+    /// The name `name` was combined into this one: the card offers to take
+    /// that back.
+    pub(in crate::review) fn joined_here(&self) -> Option<Number> {
+        self.active_place()?.joined
+    }
     /// Outline what the popup's scope (or a hovered chip) covers, or the
     /// selected panel group's mentions. Display only.
     pub(crate) fn sync_scope_outlines(&mut self, cx: &mut Context<Self>) {
@@ -521,11 +284,7 @@ impl DocumentView {
                     .mapping
                     .scope_hover
                     .unwrap_or(self.pii.mapping.scope);
-                let mut ranges = self.scoped_ranges(scope);
-                if scope != Scope::Mention {
-                    ranges.extend(self.scoped_kept(scope));
-                }
-                ranges
+                self.scoped_ranges(scope)
             }
             Some(id) => self
                 .identity_occurrences(id)
@@ -534,12 +293,8 @@ impl DocumentView {
                 .collect(),
             None => Vec::new(),
         };
-        let applied_ranges: std::collections::HashSet<_> = self
-            .pii
-            .review
-            .applied()
-            .iter()
-            .map(|a| (a.range.start, a.range.end))
+        let applied_ranges: std::collections::HashSet<_> = (self.pii.shown.all(Kind::Replaced))
+            .map(|place| (place.range.start, place.range.end))
             .collect();
         let outlines = ranges
             .into_iter()
@@ -556,102 +311,45 @@ impl DocumentView {
             editor.set_outlines(editor.revision(), outlines, cx)
         });
     }
-    pub(super) fn scoped_mentions(&self) -> (Vec<(u64, Range<usize>)>, Vec<u64>) {
-        let ranges: std::collections::HashSet<_> = self
-            .scoped_ranges(self.pii.mapping.scope)
-            .into_iter()
-            .map(|r| (r.start, r.end))
-            .collect();
-        let review = &self.pii.review;
-        // An uncertain mention is decided in its own card, never with the
-        // places of a name (#1880).
-        let uncertain: Vec<_> = (review.uncertain_mentions().into_iter())
-            .map(|m| m.range)
-            .collect();
-        let candidates = review
-            .candidates()
-            .iter()
-            .filter(|c| ranges.contains(&(c.range.start, c.range.end)))
-            .filter(|c| !uncertain.contains(&c.range))
-            .map(|c| (c.variant, c.range.clone()))
-            .collect();
-        let applied = review
-            .applied()
-            .iter()
-            .filter(|a| ranges.contains(&(a.range.start, a.range.end)))
-            .map(|a| a.id)
-            .collect();
-        (candidates, applied)
-    }
     pub(in crate::review) fn alias_draft_changed(&self, cx: &App) -> bool {
-        self.selected_entity()
-            .and_then(|id| self.pii.review.identity(id))
-            .is_some_and(|i| i.alias != self.pii.mapping.alias.read(cx).value().trim())
+        (self.selected_name())
+            .is_some_and(|(alias, _)| alias != self.pii.mapping.alias.read(cx).value().trim())
     }
-    /// Apply the pending mentions in scope as one undo step, keeping the popup
-    /// on the active mention. A visible alias draft is confirmed in the same step.
-    pub(in crate::review) fn apply_scope(&mut self, cx: &mut Context<Self>) {
-        if self.pii.scanning() || !self.can_copy_markdown() || !self.follow_stored(cx) {
-            return;
-        }
-        if self.active_doubt().is_some() {
-            return;
-        }
-        let (candidates, _) = self.scoped_mentions();
-        let ranges: std::collections::HashSet<_> =
-            candidates.iter().map(|(_, r)| (r.start, r.end)).collect();
-        if ranges.is_empty() {
-            return;
-        }
-        if self.alias_draft_changed(cx) {
-            // The alias and the apply are one step, which Cancel addition
-            // undoes like a plain apply.
-            let before = self.editor.read(cx).history_id();
-            self.confirm_alias(false, Applying::Ranges(ranges), cx);
-            let after = self.editor.read(cx).history_id();
-            if after != before {
-                self.pii.mapping.record_apply(before, after);
-            }
-            return;
-        }
-        let active = self.active_replacement_range();
-        let revision = self.editor.read(cx).revision();
-        let source = self.editor.read(cx).text().to_owned();
-        let plans: Vec<_> = match self.pii.review.pending_plans(&source, &Default::default()) {
-            Ok(plans) => plans
-                .into_iter()
-                .filter(|p| ranges.contains(&(p.range.start, p.range.end)))
-                .collect(),
-            Err(error) => {
-                self.pii.error = Some(error);
-                cx.notify();
-                return;
-            }
+    /// Replace in the shown scope, what was kept there too, as one undo step;
+    /// the popup stays on its mention. An alias typed in its field counts.
+    /// Whether it was done.
+    pub(in crate::review) fn apply_scope(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(choice) = self.selected_choice() else {
+            return false;
         };
-        let left = self.left_running_on(cx, |r| ranges.contains(&(r.start, r.end)));
-        if plans.is_empty() && left.is_some() {
-            self.pii.error = left;
-            cx.notify();
-            return;
-        }
-        let edits: Vec<_> = plans
-            .iter()
-            .map(|p| (p.range.clone(), p.after.to_string()))
-            .collect();
-        let before = self.editor.read(cx).history_id();
-        let Some(after) = self.commit_plans(revision, &plans, None, cx) else {
-            self.pii.error = Some(text::REVIEW_THE_REPLACEMENT_AGAIN.into());
-            cx.notify();
-            return;
+        let start = self.editor.read(cx).history_id();
+        let words = |this: &Self| -> Vec<Arc<str>> {
+            let places = this.scoped(choice.reach).into_iter();
+            let places = places.filter(|place| place.kind != Kind::Replaced);
+            places.map(Place::label).collect()
         };
-        let applied = Mentions::of(plans.iter().map(|p| p.before.clone()));
-        self.record_decision(before, Decision::Apply(applied), cx);
-        self.pii.mapping.record_apply(before, after);
-        self.pii.review.refresh(self.editor.read(cx).text());
-        self.pii.error = left;
-        self.review_changed(cx);
-        self.restore_active_replacement(active, &edits, cx);
+        let replaced = words(self);
+        if replaced.is_empty() || !self.confirm_alias(cx) {
+            return false;
+        }
+        // New names are replaced along with the alias they get.
+        if !words(self).is_empty() {
+            let choice = self.choice_in(choice.reach).unwrap_or(choice);
+            if (self.act(cx, |open, vault| open.replace(vault, choice))).is_none() {
+                return false;
+            }
+        }
+        self.pii.error = self.left_in_text(|place| place.at == choice.at);
+        self.record_decision(start, Decision::Apply(Mentions::of(replaced)), cx);
+        let now = self.editor.read(cx).history_id();
+        self.pii.mapping.record_apply(start, now);
         cx.notify();
+        true
+    }
+    /// Why Replace leaves one of `these` as it is.
+    pub(in crate::review) fn left_in_text(&self, these: impl Fn(&Place) -> bool) -> Option<String> {
+        let mut asked = self.pii.shown.all(Kind::Asked).filter(|place| these(place));
+        asked.find_map(|place| Some(text::change_in_text(&place.label(), place.blocked?)))
     }
     /// Popup Enter: apply the proposals in the shown scope, then
     /// open the next proposal (this entity's next one under This one, else the
@@ -662,20 +360,16 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(annotation) = self.active_annotation() else {
+        let Some(entity) = self.selected_entity().filter(|_| self.active_is_asked()) else {
             return;
         };
-        let Some(entity) = self.selected_entity() else {
-            return;
-        };
-        if annotation & (APPLIED_ID | KEPT_ID) != 0 {
-            return;
-        }
         let scope = self.pii.mapping.scope;
         let manual = self.pii.enter_applies;
-        let before = self.editor.read(cx).history_id();
-        self.replace_in_scope(cx);
-        if self.editor.read(cx).history_id() == before || self.pii.popup.is_none() {
+        // Afterwards its names may have other ids.
+        let order: Vec<_> = (self.panel_entity_order(cx).into_iter())
+            .filter_map(|id| Some((id, self.pii.shown.of_name(id).next()?.at)))
+            .collect();
+        if !self.apply_scope(cx) || self.pii.popup.is_none() {
             return;
         }
         if manual {
@@ -683,15 +377,16 @@ impl DocumentView {
             self.pii.enter_applies = true;
             return;
         }
-        let proposals = |this: &Self, id| -> Vec<(u64, Range<usize>)> {
-            this.identity_occurrences(id)
-                .into_iter()
-                .filter(|(a, _)| a & APPLIED_ID == 0)
+        let proposals = |this: &Self, id: u64| -> Vec<(u64, Range<usize>)> {
+            let places = this.pii.shown.of_name(id);
+            (places.filter(|place| place.kind == Kind::Asked))
+                .map(|place| (place.id, place.range.clone()))
                 .collect()
         };
-        if scope == Scope::Mention {
+        if scope == Scope::This {
             let here = self.active_replacement_range().map_or(0, |r| r.start);
-            let mentions = proposals(self, entity);
+            let now = self.selected_entity().unwrap_or(entity);
+            let mentions = proposals(self, now);
             if let Some((a, r)) = mentions
                 .iter()
                 .find(|(_, r)| r.start >= here)
@@ -700,20 +395,22 @@ impl DocumentView {
                 self.navigate_identity_mention(*a, r.start, window, cx);
                 // A scoped alias split this mention off; back on its entity
                 // the segment stays This one.
-                self.pii.mapping.set_scope(Scope::Mention);
+                self.pii.mapping.set_scope(Scope::This);
                 return;
             }
         }
-        let order = self.panel_entity_order(cx);
         let after = order
             .iter()
-            .position(|id| *id == entity)
+            .position(|(id, _)| *id == entity)
             .map_or(0, |i| i + 1);
         let next = order[after..]
             .iter()
             .chain(&order[..after])
-            .filter(|id| **id != entity)
-            .find_map(|id| proposals(self, *id).into_iter().next());
+            .filter(|(id, _)| *id != entity)
+            .find_map(|(_, at)| {
+                let name = self.pii.shown.at(*at)?.name;
+                proposals(self, name).into_iter().next()
+            });
         match next {
             Some((a, r)) => self.navigate_identity_mention(a, r.start, window, cx),
             None => self.close_pii_popup(&PiiClosePopup, window, cx),
@@ -738,309 +435,100 @@ impl DocumentView {
         }
         cx.notify();
     }
-    /// Return applied occurrences to their prior text as one undo step. `keep`
-    /// records Keep decisions; otherwise they become proposals again.
-    fn revert_applied(
-        &mut self,
-        ids: &std::collections::HashSet<u64>,
-        keep: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<Vec<(Range<usize>, String)>> {
-        self.revert_applied_as(
-            ids,
-            if keep {
-                Reverted::Kept
-            } else {
-                Reverted::Proposed
-            },
-            cx,
-        )
-    }
-    fn revert_applied_as(
-        &mut self,
-        ids: &std::collections::HashSet<u64>,
-        reverted: Reverted,
-        cx: &mut Context<Self>,
-    ) -> Option<Vec<(Range<usize>, String)>> {
-        let editor = self.editor.read(cx);
-        let revision = editor.revision();
-        if !self.pii.review.matches_history(editor.history_id()) {
-            self.pii.error = Some(text::REVIEW_THE_REPLACEMENT_AGAIN.into());
-            cx.notify();
-            return None;
-        }
-        let review = &mut self.pii.review;
-        let reverting = match Reverting::new(review, editor.text(), ids, reverted) {
-            Ok(reverting) => reverting,
-            Err(error) => {
-                self.pii.error = Some(error);
-                cx.notify();
-                return None;
-            }
+    /// Review again: what is replaced or kept in `choice` is asked about once
+    /// more.
+    pub(in crate::review) fn ask_again(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
+        let of = |this: &Self, kind| this.labels(choice, |place| place.kind == kind);
+        let (replaced, kept) = (of(self, Kind::Replaced), of(self, Kind::Kept));
+        let Some(did) = self.act(cx, |open, vault| open.ask_again(vault, choice)) else {
+            return false;
         };
-        let before = editor.text().to_owned();
-        if !self.editor.update(cx, |e, cx| {
-            e.replace_ranges(revision, reverting.edits(), cx)
-        }) {
-            return None;
-        }
-        let transaction = self.editor.read(cx).last_transaction().cloned().unwrap();
-        self.pii_transaction(&transaction, cx);
-        self.roll_replaced(reverting.edits(), &before, cx);
-        let history = self.editor.read(cx).history_id();
-        let review = &mut self.pii.review;
-        let edits = reverting.settle(review, history);
-        review.refresh(self.editor.read(cx).text());
-        self.pii.error = None;
-        Some(edits)
+        let decision = match replaced.is_empty() {
+            true => Decision::Repropose(Mentions::of(kept)),
+            false => Decision::UndoReplacement(Mentions::of(replaced)),
+        };
+        self.record_decision(did.before, decision, cx);
+        self.pii.reviewing = true;
+        true
     }
-    /// Where `edits` (old range → new text) landed in the edited source.
-    fn edited_ranges(edits: &[(Range<usize>, String)]) -> Vec<Range<usize>> {
-        let mut sorted: Vec<_> = edits.iter().collect();
-        sorted.sort_by_key(|(r, _)| r.start);
-        let mut shift = 0isize;
-        sorted
-            .into_iter()
-            .map(|(r, text)| {
-                let start = r.start.saturating_add_signed(shift);
-                shift += text.len() as isize - r.len() as isize;
-                start..start + text.len()
+    /// The words at the places of `choice` that are `these`.
+    fn labels(&self, choice: Choice, these: impl Fn(&Place) -> bool) -> Vec<Arc<str>> {
+        let Some(first) = self.pii.shown.at(choice.at) else {
+            return Vec::new();
+        };
+        (self.pii.shown.of_name(first.name))
+            .filter(|place| match choice.reach {
+                Scope::This => place.at == first.at,
+                Scope::Words => place.words == first.words,
+                Scope::All => true,
             })
+            .filter(|place| these(place))
+            .map(Place::label)
             .collect()
-    }
-    /// Return applied occurrences to proposals with their aliases, keeping the
-    /// popup on the active mention when it was among them.
-    pub(in crate::review) fn undo_replacements(
-        &mut self,
-        ids: std::collections::HashSet<u64>,
-        cx: &mut Context<Self>,
-    ) {
-        if ids.is_empty() || self.pii.scanning() || !self.can_copy_markdown() {
-            return;
-        }
-        let active = self.active_replacement_range();
-        let before = self.editor.read(cx).history_id();
-        let undone = Mentions::of(self.applied_originals(&ids));
-        let Some(edits) = self.revert_applied(&ids, false, cx) else {
-            return;
-        };
-        self.record_decision(before, Decision::UndoReplacement(undone), cx);
-        self.review_changed(cx);
-        let restored: std::collections::HashSet<_> = Self::edited_ranges(&edits)
-            .into_iter()
-            .map(|r| (r.start, r.end))
-            .collect();
-        let proposals = self
-            .pii
-            .review
-            .candidates()
-            .iter()
-            .filter(|c| restored.contains(&(c.range.start, c.range.end)))
-            .map(|c| c.id)
-            .collect();
-        self.flash_unapplied(proposals, cx);
-        if self.pii.popup.is_some() {
-            self.restore_active_replacement(active, &edits, cx);
-        } else {
-            self.remember_active_replacement(cx);
-        }
-        cx.notify();
     }
     /// Keep every original in scope: pending mentions stop being proposed and
     /// applied ones return to their originals, as one undo step.
-    /// The active mention, when it is an uncertain one (#1880): its card
-    /// asks whose it is, and nothing made for the person reaches it.
-    pub(in crate::review) fn active_doubt(&self) -> Option<mdoc_pii::UncertainMention> {
-        if self.active_is_kept() || self.active_annotation().is_none_or(|a| a & APPLIED_ID != 0) {
-            return None;
-        }
-        let range = self.active_replacement_range()?;
-        (self.pii.review.uncertain_mentions().into_iter()).find(|m| m.range == range)
-    }
     pub(in crate::review) fn keep_originals(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.active_doubt().is_some() {
-            return;
-        }
-        let (candidates, applied) = self.scoped_mentions();
-        if self.keep_mentions_now(candidates, applied, cx) && self.pii.popup.is_none() {
+        if let Some(choice) = self.selected_choice()
+            && self.keep(choice, cx)
+            && self.pii.popup.is_none()
+        {
             window.focus(&self.editor.read(cx).focus_handle(cx), cx);
         }
     }
-    /// Keep exactly these mentions (pending by variant and range, applied by
-    /// id) as one undo step. Returns whether anything was kept.
-    pub(in crate::review) fn keep_mentions_now(
-        &mut self,
-        candidates: Vec<(u64, Range<usize>)>,
-        applied: Vec<u64>,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    /// Keep the places of `choice` as written. Whether any was.
+    pub(in crate::review) fn keep(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
         // A Project has no Keep (#1429): its key, its untick and its button
         // keep nothing there.
-        if self.pii.scanning() || !self.can_copy_markdown() || self.project.link().is_some() {
+        if self.project.link().is_some() {
             return false;
         }
-        let count = candidates.len() + applied.len();
-        if count == 0 {
+        let kept = self.labels(choice, |place| place.kind != Kind::Kept);
+        if kept.is_empty() {
             return false;
         }
-        let active = self.active_replacement_range();
-        let before = self.editor.read(cx).history_id();
-        let kept = {
-            let review = &self.pii.review;
-            let proposed = candidates
-                .iter()
-                .filter_map(|(group, _)| review.variant(*group).map(|v| v.original.clone()));
-            let applied = self.applied_originals(&applied.iter().copied().collect());
-            Mentions::of(proposed.chain(applied).collect::<Vec<_>>())
+        let Some(did) = self.act(cx, |open, vault| open.leave(vault, choice, false)) else {
+            return false;
         };
-        let mut moved = Vec::new();
-        let mut faded: Vec<(Range<usize>, bool)> = Vec::new();
-        if applied.is_empty() {
-            faded.extend(candidates.iter().map(|(_, r)| (r.clone(), false)));
-            if self
-                .checkpoint_review(cx, |review| review.keep_mentions(candidates))
-                .is_none()
-            {
-                return false;
-            }
-        } else {
-            let Some(edits) = self.revert_applied(&applied.into_iter().collect(), true, cx) else {
-                return false;
-            };
-            faded.extend(Self::edited_ranges(&edits).into_iter().map(|r| (r, true)));
-            moved = edits.clone();
-            faded.extend((candidates.iter()).map(|(_, r)| (carried(&edits, r), false)));
-            keep_shifted(&mut self.pii.review, candidates, &edits);
-        }
-        self.record_decision(before, Decision::Keep(kept), cx);
+        let count = kept.len();
+        self.record_decision(did.before, Decision::Keep(Mentions::of(kept)), cx);
         let history = self.editor.read(cx).history_id();
         self.pii.mapping.record_kept(count, history);
         self.flash_notice(cx);
-        self.review_changed(cx);
-        self.fade_out_kept(faded, cx);
-        // The popup stays on its mention, now kept.
-        if self.pii.popup.is_some() {
-            self.restore_active_replacement(active, &moved, cx);
-        } else {
-            self.editor
-                .update(cx, |e, cx| e.set_active_annotation(None, cx));
-        }
-        cx.notify();
         true
     }
-    /// Not a name for the popup's mention in its scope: proposed,
-    /// applied and kept mentions all come off with no trace, applied ones
-    /// back to their first originals, as one undo step. The mark is gone,
-    /// so the popup closes.
+    /// Not a name for the popup's mention in its scope: they all come off with
+    /// no trace, replaced ones back to their words, as one undo step. The mark
+    /// is gone, so the popup closes.
     pub(in crate::review) fn not_a_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_entity() else {
-            return;
-        };
-        let scope = self.pii.mapping.scope;
-        // All and the wording reach the identity's other marks whichever
-        // state the popup opened on; This one on a kept mention, none.
-        let (candidates, applied) = self.scoped_mentions();
-        let original = self.active_original();
-        let kept: Vec<Range<usize>> = match scope {
-            Scope::Mention if self.active_is_kept() => {
-                self.active_replacement_range().into_iter().collect()
-            }
-            Scope::Mention => Vec::new(),
-            Scope::Wording => self
-                .kept_of(id)
-                .into_iter()
-                .filter(|(_, wording)| Some(wording.as_ref()) == original.as_deref())
-                .map(|(range, _)| range)
-                .collect(),
-            Scope::Entity => self
-                .kept_of(id)
-                .into_iter()
-                .map(|(range, _)| range)
-                .collect(),
-        };
-        if self.not_a_name_now(candidates, applied, kept, cx) {
+        if let Some(choice) = self.selected_choice()
+            && self.leave_out(choice, cx)
+        {
             self.close_pii_popup(&PiiClosePopup, window, cx);
             window.focus(&self.editor.read(cx).focus_handle(cx), cx);
         }
     }
-    /// Not a name for every mention of identity `id`: the
-    /// Replacements panel's row menu.
+    /// Not a name for every mention of name `id`: the list's row menu.
     pub(crate) fn not_a_name_identity(&mut self, id: u64, cx: &mut Context<Self>) {
-        // Its possible matches stay questions of their own.
-        let (candidates, applied) = occurrences(&self.pii.review, id);
-        let kept = self
-            .kept_of(id)
-            .into_iter()
-            .map(|(range, _)| range)
-            .collect();
-        if self.not_a_name_now(candidates, applied, kept, cx) && self.pii.popup.is_some() {
+        if let Some(choice) = self.all_of(id)
+            && self.leave_out(choice, cx)
+            && self.pii.popup.is_some()
+        {
             self.pii.close_popup();
         }
     }
-    /// Not a name for exactly these mentions (pending by variant and range,
-    /// applied by id, kept by range) as one undo step. Returns whether
-    /// anything came off.
-    pub(in crate::review) fn not_a_name_now(
-        &mut self,
-        candidates: Vec<(u64, Range<usize>)>,
-        applied: Vec<u64>,
-        kept: Vec<Range<usize>>,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.pii.scanning() || !self.can_copy_markdown() {
+    /// Not a name for the places of `choice`. Whether anything came off.
+    fn leave_out(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
+        let words = self.labels(choice, |_| true);
+        let Some(did) = self.act(cx, |open, vault| open.leave(vault, choice, true)) else {
             return false;
-        }
-        if candidates.is_empty() && applied.is_empty() && kept.is_empty() {
-            return false;
-        }
-        let before = self.editor.read(cx).history_id();
-        let mentions = {
-            let review = &self.pii.review;
-            let proposed = candidates
-                .iter()
-                .filter_map(|(group, _)| review.variant(*group).map(|v| v.original.clone()));
-            let applied = self.applied_originals(&applied.iter().copied().collect());
-            let kept_wordings: Vec<_> = review
-                .kept_mentions()
-                .into_iter()
-                .filter(|(range, _, _)| kept.contains(range))
-                .map(|(_, original, _)| original)
-                .collect();
-            Mentions::of(
-                proposed
-                    .chain(applied)
-                    .chain(kept_wordings)
-                    .collect::<Vec<_>>(),
-            )
         };
-        let ranges = |kept: &[Range<usize>]| -> std::collections::HashSet<(usize, usize)> {
-            kept.iter().map(|r| (r.start, r.end)).collect()
-        };
-        if applied.is_empty() {
-            let kept = ranges(&kept);
-            if self
-                .checkpoint_review(cx, |review| review.not_a_name_mentions(candidates, &kept))
-                .is_none()
-            {
-                return false;
-            }
-        } else {
-            let Some(edits) =
-                self.revert_applied_as(&applied.into_iter().collect(), Reverted::NotAName, cx)
-            else {
-                return false;
-            };
-            not_a_name_shifted(&mut self.pii.review, candidates, &ranges(&kept), &edits);
-        }
-        self.record_decision(before, Decision::NotAName(mentions), cx);
-        self.review_changed(cx);
-        self.editor
-            .update(cx, |e, cx| e.set_active_annotation(None, cx));
-        cx.notify();
+        self.record_decision(did.before, Decision::NotAName(Mentions::of(words)), cx);
+        (self.editor).update(cx, |e, cx| e.set_active_annotation(None, cx));
         true
     }
     /// The popup's Replace checkbox and Space: untick keeps the originals in
@@ -1051,17 +539,10 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.active_doubt().is_some() {
-            return;
-        }
         if !self.active_is_kept() {
             self.keep_originals(window, cx);
-            return;
-        }
-        let ranges = self.scoped_kept(self.pii.mapping.scope);
-        let active = self.active_replacement_range();
-        if self.propose_kept(ranges, cx) && self.pii.popup.is_some() {
-            self.restore_active_replacement(active, &[], cx);
+        } else if let Some(choice) = self.selected_choice() {
+            self.ask_again(choice, cx);
         }
     }
     /// Renders work the card as clicks would: "alias" opens its alias
@@ -1111,17 +592,12 @@ impl DocumentView {
             return;
         };
         // A Project has no Keep (#1429): nothing to ask about.
-        if self.active_is_kept() || self.active_doubt().is_some() || self.project.link().is_some() {
+        if self.active_is_kept() || self.project.link().is_some() {
             return;
         }
-        // Counting in `scope` moves the scope, which drops a question:
-        // read the one asked first.
         let asked = self.pii.mapping.confirm_keep;
         let shown = self.pii.mapping.scope;
-        self.pii.mapping.set_scope(scope);
-        let (pending, applied) = self.scoped_mentions();
-        let places = pending.len() + applied.len();
-        self.pii.mapping.set_scope(shown);
+        let places = self.scoped(scope).len();
         let ask = KeepAsk {
             annotation,
             scope,
@@ -1140,10 +616,11 @@ impl DocumentView {
         self.pii.mapping.set_scope(shown);
         self.focus_card(window, cx);
     }
-    /// How many places Replace changes in the shown scope: its proposals
-    /// and the kept places it proposes again.
-    pub(in crate::review) fn replace_count(&self, pending: usize) -> usize {
-        pending + self.scoped_kept(self.pii.mapping.scope).len()
+    /// How many places Replace changes in the shown scope: what is asked
+    /// about or kept.
+    pub(in crate::review) fn replace_count(&self) -> usize {
+        let places = self.scoped(self.pii.mapping.scope).into_iter();
+        (places.filter(|place| place.kind != Kind::Replaced)).count()
     }
     /// The confirmation's Keep: the Keep it asked about, in its scope.
     pub(in crate::review) fn confirm_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1151,87 +628,30 @@ impl DocumentView {
             self.keep_asking(ask.scope, window, cx);
         }
     }
-    /// Replace in the shown scope, kept places too: "All N places" counts
-    /// them, so none keeps its original in the AI copy (#1432 review).
-    pub(in crate::review) fn replace_in_scope(&mut self, cx: &mut Context<Self>) {
-        let kept = self.scoped_kept(self.pii.mapping.scope);
-        if !kept.is_empty() {
-            // Proposing again reselects the mention, which resets the
-            // field: a typed alias must survive into the apply.
-            let draft = self.pii.mapping.alias.read(cx).value().to_string();
-            let active = self.active_replacement_range();
-            if self.propose_kept(kept, cx) && self.pii.popup.is_some() {
-                self.restore_active_replacement(active, &[], cx);
-            }
-            self.pii
-                .mapping
-                .alias
-                .update(cx, |input, cx| input.set_value(draft, cx));
+    /// Replace all. Whether it was done.
+    pub(in crate::review) fn apply_replacements(&mut self, cx: &mut Context<Self>) -> bool {
+        let start = self.editor.read(cx).history_id();
+        if self.pii.scanning() || !self.can_copy_markdown() || !self.confirm_alias(cx) {
+            return false;
         }
-        self.apply_scope(cx);
-    }
-    /// A kept name's Replace: proposed again in scope, then replaced, as
-    /// two steps Undo takes back one at a time.
-    pub(in crate::review) fn replace_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.active_is_kept() {
-            return;
-        }
-        self.toggle_replace(window, cx);
-        if !self.active_is_kept() {
-            self.apply_scope(cx);
-        }
-    }
-    pub(in crate::review) fn apply_replacements(&mut self, cx: &mut Context<Self>) {
-        if self.pii.scanning() || !self.can_copy_markdown() {
-            return;
-        }
-        if self.alias_draft_changed(cx) {
-            self.confirm_alias(false, Applying::All, cx);
-            return;
-        }
-        if !self.follow_stored(cx) {
-            return;
-        }
-        let active = self.active_replacement_range();
-        let review = &self.pii.review;
-        // Each edit with the original it replaces: proposals, and applied
-        // mentions whose alias is corrected. Both count as applied.
-        let mut edits = Vec::new();
-        let mut applied = Vec::new();
-        // An uncertain mention waits for the user's choice (#1880).
-        let uncertain: Vec<_> = (review.uncertain_mentions().into_iter())
-            .map(|m| m.range)
-            .collect();
-        for c in review.candidates() {
-            if uncertain.contains(&c.range) {
-                continue;
-            }
-            let Some(id) = review.occurrence_identity(c.variant, &c.range) else {
-                continue;
+        let words: Vec<_> = self.pii.shown.all(Kind::Asked).map(Place::label).collect();
+        let Some(did) = self.act(cx, |open, vault| open.replace_all(vault, None)) else {
+            return false;
+        };
+        self.pii.reviewing = true;
+        self.pii.error = self.left_in_text(|_| true);
+        if did.answer > 0 {
+            let mentions = match words.len() {
+                1 => Mentions::of(words),
+                _ => Mentions::Many(did.answer),
             };
-            if let Some(identity) = review.identity(id) {
-                edits.push((c.range.clone(), identity.alias.clone()));
-            }
-            applied.extend(review.variant(c.variant).map(|v| v.original.clone()));
-        }
-        for a in review.applied() {
-            if let Some(identity) = review.identity(a.step.identity)
-                && a.step.after.as_ref() != identity.alias
-            {
-                edits.push((a.range.clone(), identity.alias.clone()));
-                applied.push(review.applied_wording(a));
-            }
-        }
-        edits.sort_by_key(|(r, _)| r.start);
-        let before = self.editor.read(cx).history_id();
-        self.apply_aliases(cx);
-        self.record_decision(before, Decision::Apply(Mentions::of(applied)), cx);
-        let after = self.editor.read(cx).history_id();
-        if after != before {
-            self.pii.mapping.record_applied(edits.len(), after);
+            self.record_decision(start, Decision::Apply(mentions), cx);
+            let after = self.editor.read(cx).history_id();
+            self.pii.mapping.record_applied(did.answer, after);
             self.flash_notice(cx);
         }
-        self.restore_active_replacement(active, &edits, cx);
+        cx.notify();
+        true
     }
     /// The card takes the focus back from a button its own action replaced:
     /// left on that button, no key would reach the card.
@@ -1250,18 +670,9 @@ impl DocumentView {
         let alias_field = self.pii.mapping.alias.read(cx).focus_handle(cx);
         if self.pii.mapping.close_pickers() {
             window.focus(&self.pii.focus, cx);
-        } else if self
-            .selected_entity()
-            .and_then(|id| self.pii.review.identity(id))
-            .is_some_and(|i| i.alias != self.pii.mapping.alias.read(cx).value())
+        } else if let Some((alias, _)) = (self.selected_name())
+            .filter(|(alias, _)| *alias != self.pii.mapping.alias.read(cx).value())
         {
-            let alias = self
-                .pii
-                .review
-                .identity(self.selected_entity().unwrap())
-                .unwrap()
-                .alias
-                .clone();
             self.pii.mapping.give_alias(alias, cx);
             self.pii.mapping.set_field_error(None);
             window.focus(&self.pii.focus, cx);
@@ -1300,13 +711,9 @@ impl DocumentView {
             .is_focused(window)
         {
             self.open_alias_choice(window, cx);
-        } else if self.pii.enter_applies
-            && self
-                .active_annotation()
-                .is_some_and(|a| a & (APPLIED_ID | KEPT_ID) == 0)
-        {
+        } else if self.pii.enter_applies && self.active_is_asked() {
             // After a manual addition, Apply is the default action.
-            self.replace_in_scope(cx);
+            self.apply_scope(cx);
         }
         cx.stop_propagation();
     }

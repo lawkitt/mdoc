@@ -5,18 +5,13 @@
 use super::text;
 use crate::{
     document::{DocumentView, Inspector},
-    review::refusal::{Refusal, Step},
-    review::{CopyForAi, KEPT_ID, PiiApplyAll},
-    shelf::Readiness,
+    review::refusal::{Readiness, Refusal, Step},
+    review::{CopyForAi, shown::Kind},
     workspace::{PasteAiResponse, PseudonymizeClipboard, RestoreClipboard},
 };
 use gpui::{App, Context, Window};
-use mdoc_pii::{
-    restore::{Pending, Restorable, RestoreMap},
-    view::as_read,
-};
-use mdoc_session::leaving::{ClipboardRefused, InTextCause, WrittenOutRemedy};
-use std::sync::Arc;
+use mdoc_session::{open::NotReady, text::RestoredReply};
+use mdoc_vault::{Owner, SharedFrom, VaultError};
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
 pub(crate) const UNRESOLVED_ID: u64 = 1 << 62;
@@ -48,117 +43,23 @@ impl DocumentView {
     /// Applied aliases are in the text, so Copy for AI and Paste AI Response apply.
     pub(crate) fn has_applied_aliases(&self) -> bool {
         // A forgotten name's occurrences stay replaced, but restore nothing.
-        let review = &self.pii.review;
-        (review.applied().iter()).any(|applied| review.identity(applied.step.identity).is_some())
+        (self.pii.shown.all(Kind::Replaced)).any(|place| place.words.is_some())
     }
-    /// Its door's names, the tab's Project's or its own: what Restore and
-    /// Pseudonymize Clipboard use.
-    pub(crate) fn door_names(&self) -> Restorable {
-        Restorable {
-            names: self.pii.review.names().names(),
-            pending: Vec::new(),
-        }
+    /// Whose names it reads: its Project's, or its own. None before the Vault
+    /// has it.
+    pub(crate) fn names_owner(&self) -> Option<Owner> {
+        let open = &self.pii.open;
+        Some(match open.project() {
+            Some(project) => Owner::Project(project.to_owned()),
+            None => Owner::Document(open.id()?.to_owned()),
+        })
     }
-    /// Every name the tab knows: its door's and every variant, pending and
-    /// kept ones included, but not a mark taken back (#1451), nor a wording
-    /// marked Not a name here. Any of them left in the text keeps the tab
-    /// from being ready.
-    pub(crate) fn known_identities(&self) -> Restorable {
-        let review = &self.pii.review;
-        let off = self.not_names();
-        let mut names = review.names().names();
-        for name in &mut names {
-            let id = name.id.clone();
-            name.wordings.retain(|(_, wording)| !off(&id, wording));
-        }
-        let pending = (review.known_variants())
-            .filter(|variant| {
-                let key = review.identity(variant.identity).map(|i| i.key.as_str());
-                !key.is_some_and(|key| off(key, &variant.original))
-            })
-            .map(|variant| Pending {
-                alias: variant.replacement.clone(),
-                category: variant.category,
-                wording: variant.original.clone(),
-            })
-            .collect();
-        Restorable { names, pending }
-    }
-    /// Pending mentions as readiness counts them: a wording marked Not a
-    /// name here is excused.
-    pub(crate) fn pending(&self) -> usize {
-        let review = &self.pii.review;
-        let off = self.not_names();
-        (review.variants().iter())
-            .filter(|variant| {
-                let key = review.identity(variant.identity).map(|i| i.key.as_str());
-                !key.is_some_and(|key| off(key, &variant.original))
-            })
-            .map(|variant| variant.mentions.len())
-            .sum()
-    }
-    /// Whether a name's wording is one this document took off as Not a
-    /// name, by the name's group and the wording.
-    fn not_names(&self) -> impl Fn(&str, &str) -> bool {
-        let review = &self.pii.review;
-        let door = review.names();
-        let group = {
-            let door = door.clone();
-            move |key: &str| door.shown(key).map(|root| root.id)
-        };
-        // Not a name is the document's own mark: its wording is not
-        // counted, whatever other documents do (names-saved.md).
-        let marked: Vec<(String, Arc<str>)> = (review.not_a_name_pairs().into_iter())
-            .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(as_read(&wording)))))
-            .collect();
-        move |key: &str, wording: &str| {
-            !marked.is_empty()
-                && group(key).is_some_and(|shown| {
-                    (marked.iter()).any(|(g, w)| *g == shown && **w == *as_read(wording))
-                })
-        }
-    }
-    /// How many known names the text still holds as written, less its
-    /// Not a name marks and, while Unfiled, its Keeps (#1429), as the Vault
-    /// excuses them. Replies warns before the Vault's outbound check.
-    pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
-        let review = &self.pii.review;
-        let mut excused = review.not_a_name_ranges();
-        if self.project.link().is_none() {
-            excused.extend(review.kept_mentions().into_iter().map(|(range, ..)| range));
-        }
-        // Its replaced occurrences hold aliases: a lone word is never read
-        // in one, nor anywhere else by an alias's spelling (#1958); a
-        // wording one covers in part counts (#1955, decision 11).
-        let marks = mdoc_pii::restore::Marks {
-            replaced: (review.applied().iter())
-                .map(|applied| (applied.range.clone(), applied.step.original()))
-                .collect(),
-            excused,
-        };
-        let names = RestoreMap::from_restorable(self.known_identities());
-        mdoc_pii::restore::unmarked(self.editor.read(cx).text(), &names, &marks)
-    }
-    /// Whether the review shows nothing to act on: no proposal and no Keep.
-    pub(crate) fn shows_nothing(&self) -> bool {
-        self.pii.review.remaining() == 0 && self.kept_entries().is_empty()
-    }
-    /// The current text after the placeholder note: what Copy for AI, the
-    /// shelf and a drag hand out once the Vault's check of it passes.
-    #[cfg(test)]
-    pub(crate) fn text_for_ai(&self, cx: &App) -> String {
-        let aliases = self
-            .pii
-            .review
-            .applied()
-            .iter()
-            .map(|applied| applied.step.after.as_ref());
-        mdoc_pii::handoff::for_ai(self.editor.read(cx).text(), aliases)
+    fn knows_a_name(&self) -> bool {
+        self.pii.open.names().iter().next().is_some()
     }
     /// Copy for AI (the header, the menu, the shortcut): the window
-    /// checks the text as the shelf does, against the names its Project
-    /// holds now, and copies only what the Vault's outbound check passes
-    /// (#1091 Decision 19). Copy Markdown stays the deliberate raw copy.
+    /// asks [`Self::hand_out`] once nothing is looked for any more. Copy
+    /// Markdown stays the deliberate raw copy.
     pub(crate) fn copy_for_ai(&mut self, _: &CopyForAi, _: &mut Window, cx: &mut Context<Self>) {
         if !self.can_copy_markdown() {
             return;
@@ -175,27 +76,29 @@ impl DocumentView {
         self.copied_reply = false;
         self.show_copy_feedback(cx);
     }
-    /// The outbound check refused it: nothing is copied, and the "Not
-    /// copied" notice says why, with the step that resolves it.
+    /// It may not leave: nothing is copied, and the "Not copied" notice says
+    /// why, with the step that resolves it.
     pub(crate) fn copy_for_ai_refused(&mut self, refusal: Refusal, cx: &mut Context<Self>) {
-        // Replacing again would change nothing: the words to change instead.
-        let left = match refusal.step {
-            Some(Step::ReplaceAndCopy(_)) => self.only_run_on_left(cx),
-            _ => None,
-        };
-        self.copy_refusal = Some(refusal.naming(left));
+        self.copy_refusal = Some(refusal);
         self.copied_for_ai = false;
         cx.notify();
     }
-    /// The words to change when Replace can take none of the proposals
-    /// left, because an alias would run on into the text after one.
-    fn only_run_on_left(&self, cx: &App) -> Option<WrittenOutRemedy> {
-        let (review, text) = (&self.pii.review, self.editor.read(cx).text());
-        let wording = review.run_on(text, |_| true)?.to_owned();
-        let plans = review.pending_plans(text, &Default::default());
-        let cause = InTextCause::RunsOn;
-        (plans.is_ok_and(|plans| plans.is_empty()))
-            .then_some(WrittenOutRemedy::EditText { wording, cause })
+    /// Why it may not leave, as [`Why`](mdoc_session::open::Why) says.
+    pub(crate) fn refusal(&mut self, why: &mdoc_session::open::Why) -> Refusal {
+        match self.pii.open.not_ready(why) {
+            Some(why) => self.refusal_of(why),
+            None => Refusal::Failed(self.why_not(why)),
+        }
+    }
+    pub(crate) fn refusal_of(&self, why: NotReady) -> Refusal {
+        if why == NotReady::NotScanned && self.pii.scanning() {
+            return Refusal::Checking;
+        }
+        let title = match &why {
+            NotReady::Unreadable { id } => self.title_of(id),
+            _ => None,
+        };
+        Refusal::NotReady { why, title }
     }
     /// The step Copy for AI needs first. `None` when it copies (the Vault's
     /// check still decides) or can't run yet.
@@ -207,52 +110,13 @@ impl DocumentView {
         {
             return None;
         }
-        let review = &self.pii.review;
-        // An applied alias alone, such as a mark by hand, is no scan: find
-        // names before replacing any (#1821).
-        let scanned = self.names_looked_for();
-        if review.remaining() > 0 {
-            return Some(match scanned {
-                // Only a doubt is left: replacing can't settle it, so the
-                // step opens it (#1891 item 7).
-                true if self.only_uncertain_left() => Step::Review,
-                // The copy itself says which words to change.
-                true if self.only_run_on_left(cx).is_some() => return None,
-                true => Step::ReplaceAndCopy(review.remaining()),
-                false => Step::FindNames,
-            });
-        }
-        if review.applied().is_empty() {
-            // Every proposal kept as written: nothing to replace, nothing to
-            // find (Vault & Projects item 39).
-            // Scanned with nothing found, it may leave as it is.
-            return (review.known_variants().next().is_none() && !scanned)
-                .then_some(Step::FindNames);
-        }
-        if !scanned {
-            return Some(Step::FindNames);
-        }
-        (self.names_not_replaced(cx) > 0).then_some(Step::Review)
-    }
-    /// Why Copy for AI refuses a tab the shelf reads no row of: no applied
-    /// alias, or names never looked for (#1821).
-    pub(crate) fn no_alias_refusal(&self) -> Refusal {
-        if self.pii.scanning() {
-            return Refusal::of(Readiness::Checking, true, false);
-        }
-        let review = &self.pii.review;
-        let unscanned = review.remaining() > 0 || !review.applied().is_empty();
-        if unscanned && !self.names_looked_for() {
-            return Refusal::of(Readiness::NotReviewed, false, false);
-        }
-        Refusal::nothing_applied(review.remaining(), review.known_variants().next().is_some())
+        self.pii.shown.readiness.step()
     }
     /// Run a refusal's step. "Replace N and copy" replaces the pending names
     /// as Apply does, then asks Copy for AI, whose check decides what
     /// leaves; "Review" opens the review at its first proposal; "Find names"
     /// scans as Pseudonymize does. Returns whether the step found what it
-    /// shows: "Review" with no proposal yet (a document still loading its
-    /// Project's names) may be asked again.
+    /// shows: one still being read may be asked again.
     pub(crate) fn run_copy_step(
         &mut self,
         step: Step,
@@ -260,25 +124,23 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> bool {
         self.copy_refusal = None;
-        // Only a doubt is left, whatever the notice's step says: open its
-        // card in Text, and copy nothing until it is settled (#1891 item 7).
-        if self.only_uncertain_left() && matches!(step, Step::ReplaceAndCopy(_) | Step::Review) {
-            self.review_first_pending(window, cx);
-            return true;
-        }
         let shown = match step {
             // A button drawn for another count (a notice shown before more
             // names were marked) replaces nothing: it shows the count now.
-            Step::ReplaceAndCopy(shown) if shown != self.pii.review.remaining() => {
-                let pending = self.pii.review.remaining();
-                self.copy_refusal =
-                    Some(Refusal::of(Readiness::LeftToReview(pending), true, false));
+            Step::ReplaceAndCopy(_) if self.pii.shown.readiness.step() != Some(step) => {
+                self.copy_refusal = match self.pii.shown.readiness.clone() {
+                    Readiness::Ready => None,
+                    Readiness::Checking => Some(Refusal::Checking),
+                    Readiness::Not(why) => Some(self.refusal_of(why)),
+                };
                 true
             }
             Step::ReplaceAndCopy(_) => {
                 self.pii.reviewing = true;
-                self.apply_all_pii(&PiiApplyAll, window, cx);
-                self.copy_for_ai(&CopyForAi, window, cx);
+                // Where that was not done, the panel says why.
+                if self.replace_all(window, cx) {
+                    self.copy_for_ai(&CopyForAi, window, cx);
+                }
                 true
             }
             Step::Review => {
@@ -302,16 +164,14 @@ impl DocumentView {
     /// Returns whether there was one.
     fn select_first_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.pii.reviewing = true;
-        let Some(start) = (self.kept_entries().into_iter())
-            .filter(|(_, _, identity)| identity.is_some())
-            .map(|(range, _, _)| range.start)
-            .min()
+        let Some((id, start)) =
+            (self.pii.shown.all(Kind::Kept).next()).map(|place| (place.id, place.range.start))
         else {
             return false;
         };
         self.editor
             .update(cx, |editor, cx| editor.set_cursor(start, cx));
-        self.activate_annotation(KEPT_ID | start as u64, window, cx);
+        self.activate_annotation(id, window, cx);
         self.active_is_kept()
     }
     /// The Inspector open on Review.
@@ -327,66 +187,44 @@ impl DocumentView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let names = self.door_names();
-        if !knows_a_wording(&names.names) {
-            self.show_clipboard_notice(text::NO_NAMES_TO_REPLACE.into(), cx);
-            cx.emit(crate::workspace::TabEvent::Project(
-                crate::workspace::ProjectEvent::MappingMissing,
-            ));
-            return;
-        }
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        // The window runs the exit: the Vault's for a saved document.
-        cx.emit(crate::workspace::TabEvent::ReplaceClipboard(text));
-    }
-    /// Replace Known Names in Clipboard for a document not saved yet: over
-    /// its own table, the record kept for its first save. `None` when it
-    /// has no table of its own.
-    pub(crate) fn replace_clipboard_unsaved(
-        &mut self,
-        text: &str,
-    ) -> Option<Result<mdoc_vault::exits::Replaced, usize>> {
-        let table = self.pii.memory_names()?.table();
-        let placed = self.pii.review.placed_aliases();
-        let exits = &mut self.pii.unsaved_exits;
-        Some(exits.replace_clipboard(&table, text, &placed))
-    }
-    /// `text` left a document not saved yet as it is: the aliases it
-    /// carried over its table in memory, kept for its first save.
-    pub(crate) fn keep_left(&mut self, text: &str) {
-        if let Some(names) = self.pii.memory_names() {
-            let placed = self.pii.review.placed_aliases();
-            let exits = &mut self.pii.unsaved_exits;
-            // In no Project: a document is filed once it is saved.
-            let left = exits.read(None, &names.table(), text, &placed);
-            exits.keep(left);
-        }
-    }
-    /// What came of Replace Known Names in Clipboard: the text written, or
-    /// why nothing was (#1955 Q3).
-    pub(crate) fn clipboard_replaced(
-        &mut self,
-        replaced: Result<(String, usize), ClipboardRefused>,
-        cx: &mut Context<Self>,
-    ) {
-        let source = self.project.link().map_or_else(
-            || crate::i18n::t(text::THIS_DOCUMENT).to_string(),
-            |l| format!("“{}”", l.name),
-        );
+        let replaced = self.replaced_names(&text);
+        let source = self.names_source();
         let notice = match replaced {
+            Ok((_, 0)) if !self.knows_a_name() => {
+                cx.emit(crate::workspace::TabEvent::Project(
+                    crate::workspace::ProjectEvent::MappingMissing,
+                ));
+                text::NO_NAMES_TO_REPLACE.into()
+            }
             Ok((replaced, count)) => {
                 if count > 0 {
                     crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(replaced));
                 }
                 text::pseudonymized_clipboard(count, &source)
             }
-            Err(ClipboardRefused::Left(left)) => text::clipboard_left_names(left, &source),
-            Err(ClipboardRefused::Unrecorded) => text::CLIPBOARD_NOT_RECORDED.into(),
+            Err(error) => text::clipboard_refused(&error, &source, |id| self.title_of(id)),
         };
         self.show_clipboard_notice(notice, cx);
+    }
+    /// `text` with the names it knows replaced, recorded as it leaves, and how
+    /// many there were.
+    pub(crate) fn replaced_names(&self, text: &str) -> Result<(String, usize), VaultError> {
+        match (&self.pii.vault, self.names_owner()) {
+            (Some(vault), Some(owner)) => {
+                vault.let_out_clipboard(&owner, text, mdoc_detect::role_words(text))
+            }
+            _ => Ok((text.to_owned(), 0)),
+        }
+    }
+    fn names_source(&self) -> String {
+        self.project.link().map_or_else(
+            || crate::i18n::t(text::THIS_DOCUMENT).to_string(),
+            |l| format!("“{}”", l.name),
+        )
     }
     /// Edit › Restore Clipboard: the shelf's Restore with this
     /// tab's names, its Project's or its live mapping's.
@@ -396,8 +234,7 @@ impl DocumentView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let names = self.door_names();
-        if !knows_a_wording(&names.names) {
+        if !self.knows_a_name() {
             self.show_clipboard_notice(text::NO_NAMES_TO_RESTORE.into(), cx);
             cx.emit(crate::workspace::TabEvent::Project(
                 crate::workspace::ProjectEvent::MappingMissing,
@@ -408,29 +245,30 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        // The window reads it as a reply to this document (correction 6).
-        cx.emit(crate::workspace::TabEvent::RestoreClipboard(text));
-    }
-    /// What came of Restore Clipboard over the clipboard's `text`.
-    pub(crate) fn clipboard_restored(
-        &mut self,
-        text: &str,
-        restored: mdoc_pii::restore::RestoredText,
-        cx: &mut Context<Self>,
-    ) {
-        let restored = crate::shelf::ClipboardRestore::of(restored);
+        let source = self.names_source();
+        let restored = match self.read_as_reply(&text) {
+            Ok(restored) => restored,
+            Err(error) => {
+                let why = text::clipboard_refused(&error, &source, |id| self.title_of(id));
+                return self.show_clipboard_notice(why, cx);
+            }
+        };
         if restored.text != text {
             crate::app::clipboard::write(
                 cx,
                 crate::review::restored_clipboard::item(restored.text.clone()),
             );
         }
-        let source = self.project.link().map_or_else(
-            || crate::i18n::t(text::THIS_DOCUMENT).to_string(),
-            |l| format!("“{}”", l.name),
-        );
-        let notice = text::restored_clipboard(restored.restored, restored.unrecognised, &source);
+        let (values, unread) = (restored.values as usize, restored.unrecognised as usize);
+        let notice = text::restored_clipboard(values, unread, &source);
         self.show_clipboard_notice(notice, cx);
+    }
+    /// `text` read as a reply to this document is: by the copies that left.
+    pub(crate) fn read_as_reply(&self, text: &str) -> Result<RestoredReply, VaultError> {
+        let (Some(vault), Some(id)) = (&self.pii.vault, self.pii.open.id()) else {
+            return Err(VaultError::InvalidId);
+        };
+        read_as_reply(vault, &SharedFrom::Document(id.to_owned()), text)
     }
     /// Show `text` as the clipboard notice; showing another restarts the timeout.
     fn show_clipboard_notice(&mut self, text: String, cx: &mut Context<Self>) {
@@ -480,7 +318,7 @@ impl DocumentView {
         action: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        if knows_a_wording(&self.pii.review.names().names()) {
+        if self.knows_a_name() {
             return true;
         }
         self.error = Some(text::needs_aliases(action));
@@ -492,7 +330,12 @@ impl DocumentView {
     }
 }
 
-/// Some name of `names` holds a wording: one a restore map takes.
-pub(crate) fn knows_a_wording(names: &[mdoc_pii::names::NameView]) -> bool {
-    names.iter().any(|name| !name.wordings.is_empty())
+/// `text` read as a reply to what left from `from` is.
+pub(crate) fn read_as_reply(
+    vault: &mdoc_vault::Vault,
+    from: &SharedFrom,
+    text: &str,
+) -> Result<RestoredReply, VaultError> {
+    let (reply, mut known) = vault.read_answer(from, text)?;
+    Ok(RestoredReply::of(&mut known, &reply))
 }

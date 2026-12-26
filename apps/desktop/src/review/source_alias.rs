@@ -62,8 +62,7 @@ impl DocumentView {
             return Vec::new();
         }
         let source = self.editor.read(cx).text();
-        let review = &self.pii.review;
-        let exact = |place: &Range<usize>| review.manual_target(source, place.clone()).ok();
+        let exact = |place: &Range<usize>| self.words_to_mark(place.clone(), cx).ok();
         // The wording a mark takes, trimmed as Replace trims it ("Ann." is
         // "Ann"): its places are what the user picks among.
         let found = super::hand_copy::places(source, text, MOST + 1);
@@ -79,8 +78,8 @@ impl DocumentView {
         }
         // A kept mention holds what is inside it: no mark goes there (one
         // on the kept mention itself takes it back).
-        let kept: Vec<Range<usize>> = (review.kept_mentions().into_iter())
-            .map(|(range, ..)| range)
+        let kept: Vec<Range<usize>> = (self.pii.shown().all(super::shown::Kind::Kept))
+            .map(|place| place.range.clone())
             .collect();
         found
             .into_iter()

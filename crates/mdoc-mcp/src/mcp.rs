@@ -356,11 +356,7 @@ fn result(answer: Answer) -> Value {
         }
         Done::Text { text: body, .. } => text(body, false),
         Done::Outline {
-            label,
-            note,
-            chars,
-            parts,
-            ..
+            note, chars, parts, ..
         } => {
             let of = parts.len();
             let mut out = note;
@@ -368,7 +364,7 @@ fn result(answer: Answer) -> Value {
                 out.push_str(if out.ends_with('\n') { "\n" } else { "\n\n" });
             }
             out.push_str(&format!(
-                "\"{label}\" is too long to read at once ({chars} characters). Read the parts you need with get_document and part:\n"
+                "This document is too long to read at once ({chars} characters). Read the parts you need with get_document and part:\n"
             ));
             for row in parts {
                 let headings: Vec<&str> = row.headings.iter().map(|h| h.text.as_str()).collect();
@@ -427,14 +423,12 @@ fn result(answer: Answer) -> Value {
     }
 }
 
-fn why_text(why: Why) -> String {
+fn why_text(why: Why) -> &'static str {
     match why {
-        Why::NotReviewed => "it hasn't been reviewed".into(),
-        Why::ChangedSinceReview => "it changed since it was reviewed".into(),
-        Why::NamesNotReplaced { count: 1 } => "it still has a name that isn't replaced".into(),
-        Why::NamesNotReplaced { count } => {
-            format!("it still has {count} names that aren't replaced")
-        }
+        Why::NotReviewed => "it hasn't been reviewed",
+        Why::NamesNotReplaced => "it still has names that aren't replaced",
+        Why::AliasIsAName => "an alias in it needs another label",
+        Why::NameLost => "mdoc can't read one of its names",
     }
 }
 

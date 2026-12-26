@@ -2,7 +2,7 @@
 //! menu they open and Ask's Unfiled card with no Project, one and a shared
 //! one, a move into a Project with its toast,
 //! the Project page's three segments and its ⋯ menu,
-//! its names list with an unused name, a duplicate, Unmerge, the alias
+//! its names list with an unused name, a duplicate, Separate, the alias
 //! refusal and Forget's question,
 //! the Project page with its rename, categories and lists, the Keychain
 //! explainer, and the delete question.
@@ -11,7 +11,9 @@ pub(super) mod names_list;
 pub(super) mod new_project;
 use super::{Driver, Result, expect::ensure};
 use crate::workspace::projects::project_page::{Place, Segment};
+use mdoc_pii::rules::Way;
 use mdoc_store::settings::AskWith;
+use mdoc_vault::SharedFrom;
 use serde_json::{Value, json};
 
 /// Moves the fixture document into the fixture Project; returns the
@@ -79,27 +81,20 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     // Its saved replies: one of the Project's, from ChatGPT.
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
-        let alias = (w.project_exported(&id).first())
-            .map(|i| i.alias.clone())
-            .ok_or("a fixture name")?;
-        // A member copied by hand with that alias, so the reply restores it
-        // (#1955 decision 9).
-        let member = (vault.documents().into_iter())
-            .find(|d| d.project.as_deref() == Some(id.as_str()))
-            .ok_or("a fixture member")?;
-        let copy = mdoc_vault::Exit::AsIs {
-            document: &member.id,
-            text: &alias,
-            placed: &[alias.clone()].into(),
-        };
-        vault.exit(copy).map_err(|e| e.to_string())?;
-        vault
-            .save_reply(mdoc_vault::NewReply {
-                owner: mdoc_vault::ReplyOwner::Project(id.clone()),
-                title: "Reply to Public fixture".into(),
-                source_app: Some("ChatGPT".into()),
-                markdown: format!("{alias} keeps the deposit."),
-            })
+        // Of the member shared by hand, whose aliases a reply restores.
+        let member = (vault.documents_in(Some(&id)).into_iter())
+            .find(|d| d.counts.is_some_and(|counts| counts.replaced > 0))
+            .ok_or("a fixture member with names")?;
+        let copy = (vault.let_out(&member.id, Way::ByHand, |_| None)).map_err(|e| e.to_string())?;
+        let names = w.project_names(&id).ok_or("the fixture Project's names")?;
+        let alias = (names.rows.iter())
+            .map(|row| &row.name.alias)
+            .find(|alias| copy.contains(*alias))
+            .ok_or("an alias in it")?;
+        let from = SharedFrom::Project(id.clone());
+        let title = "Reply to Public fixture".to_owned();
+        let markdown = format!("{alias} keeps the deposit.");
+        (vault.receive_reply(&from, title, Some("ChatGPT".into()), &markdown))
             .map_err(|e| e.to_string())?;
         w.show_project_segment(Segment::Replies, cx);
         Ok(())
@@ -184,7 +179,7 @@ fn notices(d: &mut Driver) -> Result<()> {
     use mdoc_store::settings::InterfaceSize;
 
     let view = d.change(|w, _, _| w.active_view().unwrap())?;
-    let (undo, made) = d
+    let undo = d
         .change(|w, _, _| w.toasts.take_move_undo())?
         .ok_or("move Undo")?;
     let title =
@@ -215,13 +210,13 @@ fn notices(d: &mut Driver) -> Result<()> {
         ("notice-temporary-library", "en"),
     ] {
         super::languages::select(d, language)?;
-        let message = text::moved(title, &text::quoted_name("Public fixture"), 2);
+        let message = text::moved(title, &text::quoted_name("Public fixture"));
         d.change(|w, window, cx| {
             w.dismiss_toast(cx);
             w.show_toast(
                 "contract",
                 message.clone(),
-                Some(Undo::Move(undo.clone(), made.clone())),
+                Some(Undo::Move(undo.clone())),
                 window,
                 cx,
             );
@@ -254,11 +249,7 @@ fn notices(d: &mut Driver) -> Result<()> {
     let message = text::moved_back("Witness statement", crate::i18n::t(text::UNFILED));
     d.change(|w, window, cx| w.show_toast("witness", message.clone(), None, window, cx))?;
     d.capture_with("notice-document", json!({"move_toast": message}))?;
-    let moved = text::moved(
-        "Services Agreement",
-        &text::quoted_name("Public fixture"),
-        0,
-    );
+    let moved = text::moved("Services Agreement", &text::quoted_name("Public fixture"));
     d.change(|w, window, cx| {
         view.update(cx, |v, cx| {
             v.show_pair(crate::document::comparing::Pair::ForAi, window, cx);
@@ -267,7 +258,7 @@ fn notices(d: &mut Driver) -> Result<()> {
         w.show_toast(
             "contract",
             moved.clone(),
-            Some(Undo::Move(undo, made)),
+            Some(Undo::Move(undo)),
             window,
             cx,
         );
@@ -282,9 +273,7 @@ fn notices(d: &mut Driver) -> Result<()> {
         w.dismiss_toast(cx);
         view.update(cx, |v, cx| {
             v.show_reading_view(crate::document::ReadingView::Text, window, cx);
-            let checking =
-                crate::review::refusal::Refusal::of(crate::shelf::Readiness::Checking, true, false);
-            v.copy_for_ai_refused(checking, cx);
+            v.copy_for_ai_refused(crate::review::refusal::Refusal::Checking, cx);
         });
         w.show_toast("witness", message.clone(), None, window, cx);
     })?;
@@ -461,9 +450,7 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
                 .map_err(|e| e.to_string())?
                 .id;
             if ready {
-                vault
-                    .update_document(&created, |document| document.scanned = true)
-                    .map_err(|e| e.to_string())?;
+                super::review::restore::replaced(&vault, &created, &[])?;
             }
             added.push(created);
         }
@@ -517,7 +504,9 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
         for document in &added {
-            vault.delete_document(document).map_err(|e| e.to_string())?;
+            vault
+                .discard_documents(&[document], |_| true)
+                .map_err(|e| e.to_string())?;
         }
         cx.notify();
         Ok(())

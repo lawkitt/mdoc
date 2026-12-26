@@ -1,10 +1,10 @@
 //! A small Vault in memory for the rules, and a player of written steps. A
 //! step is `<letter>: <what the user does>` or `<letter>: <what it must show>`.
 use mdoc_pii::{
-    Category,
+    Category, Detection, Recognizer,
     rules::{
-        At, Copy, Document, Find, Left, Name, Names, Number, Numbers, Project, Proposal, Refused,
-        Reply, Way, Whose,
+        At, Copy, Document, Documents, Find, Grant, Left, Name, Names, Number, Numbers, Project,
+        Proposal, Refused, Reply, Way, Whose,
     },
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -49,6 +49,9 @@ pub struct World {
     pub replies: Vec<(Option<u32>, Reply)>,
 }
 
+/// Proposals, by the real words.
+type Looked = Vec<(Range<usize>, Proposal)>;
+
 #[derive(Clone, Default)]
 pub struct Letter {
     pub d: Document,
@@ -57,6 +60,9 @@ pub struct Letter {
     pub found: Vec<String>,
     /// Whether the last typing or Undo waited for a scan.
     pub waits: bool,
+    /// What another window still asks about, by the real words, and of which
+    /// text.
+    pub looked: Option<(String, Looked)>,
 }
 
 /// A place, words left as is, or a proposal, by its real words.
@@ -110,6 +116,56 @@ pub fn real(d: &Document, x: usize) -> usize {
     })
 }
 
+/// What may have a name of several words.
+pub fn named(category: Category) -> bool {
+    use Category::{Address, Organization, Person};
+    matches!(category, Person | Organization | Address)
+}
+
+/// Whether `text` has two letters in a row, or is a number.
+pub fn says_more(text: &str) -> bool {
+    let mut runs = text.split(|c: char| !c.is_alphabetic());
+    runs.any(|run| run.chars().count() > 1)
+        || !text.contains(char::is_alphabetic) && text.contains(char::is_numeric)
+}
+
+/// The words of `text` in `range` that begin with a capital, without those of
+/// a tag, a link's address or a comment.
+pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
+    tokens(text)
+        .into_iter()
+        .filter(|at| range.start <= at.start && at.end <= range.end)
+        .filter(|at| text[at.clone()].starts_with(char::is_uppercase))
+        .filter(|at| !["Mr", "Ms", "Mx", "Miss"].contains(&&text[at.clone()]))
+        // A lone letter would be asked about in every other document.
+        .filter(|at| says_more(&text[at.clone()]))
+        .collect()
+}
+
+/// The words of `text` as its reader sees them, whole ones with their hyphens.
+pub fn tokens(text: &str) -> Vec<Range<usize>> {
+    let part = |c: char| {
+        c.is_alphanumeric() || is_combining_mark(c) || "-'.&@+_\u{2019}\u{200e}".contains(c)
+    };
+    let (mut all, mut at, mut hidden) = (Vec::new(), 0, 0);
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at..];
+        for (open, close) in [("](", ")"), ("<", ">")] {
+            if at >= hidden && rest.starts_with(open) {
+                hidden = at + rest.find(close).map_or(0, |end| end + close.len());
+            }
+        }
+        let len = rest.find(|c| !part(c)).unwrap_or(rest.len());
+        let word = rest[..len].trim_matches(|c| !char::is_alphanumeric(c) && !is_combining_mark(c));
+        if len > 0 && at >= hidden && !word.is_empty() {
+            let start = at + rest.find(word).unwrap_or(0);
+            all.push(start..start + word.len());
+        }
+        at += len.max(c.len_utf8());
+    }
+    all
+}
+
 /// What a finder would call these words.
 pub fn category(words: &str) -> Category {
     let has = |any: &[&str]| any.iter().any(|w| words.contains(w));
@@ -117,7 +173,7 @@ pub fn category(words: &str) -> Category {
         _ if has(&["@"]) => Category::Email,
         _ if words.chars().all(|c| c.is_ascii_digit()) => Category::CaseNumber,
         _ if has(&["Harbour", "Leeds"]) => Category::Address,
-        _ if has(&["Elm", "Corp", "Ltd", "Finch"]) => Category::Organization,
+        _ if has(&["Elm", "Corp", "Ltd", "Finch", "Кедр"]) => Category::Organization,
         _ => Category::Person,
     }
 }
@@ -182,7 +238,7 @@ impl World {
             names: &mut names,
             numbers: &mut numbers,
             id: id.as_deref(),
-            documents: &[],
+            documents: Documents::of(&[]),
             copies: &copies,
         };
         let documents: Vec<_> = letters
@@ -190,7 +246,7 @@ impl World {
             .map(|letter| empty.summary(&self.letters[letter].d))
             .collect();
         let mut project = Project {
-            documents: &documents,
+            documents: Documents::of(&documents),
             ..empty
         };
         let done = act(&mut project, self);
@@ -293,8 +349,12 @@ impl World {
             )
             .collect();
         for p in asked {
-            let (range, words) = (p.range.clone(), p.words.clone());
-            all.push(of(&range, Some(&words), Is::Asked(Box::new(p))));
+            all.push(Mention {
+                range: p.range.clone(),
+                real: d.state.real(p.at.start)..d.state.real(p.at.end),
+                words: p.words.clone(),
+                is: Is::Asked(Box::new(p)),
+            });
         }
         all.sort_by_key(|m| (m.real.start, m.real.end));
         all
@@ -368,7 +428,12 @@ impl World {
 
     pub fn receive(&mut self, to: &str, text: &str, reads: impl Fn(&Copy) -> bool) -> Reply {
         let (owner, answers) = self.answered(to);
-        self.reading(&owner, reads, |project, _| project.receive(text, answers))
+        self.reading(&owner, reads, |project, _| {
+            let reply = project.receive(text, answers);
+            let read = |at: &Range<usize>| reply.state.names.iter().any(|(is, _)| is == at);
+            assert!(!project.unread(&reply).iter().any(read));
+            reply
+        })
     }
 
     /// An answer in which `new` was typed over `range`, and back and again,
@@ -502,6 +567,7 @@ impl World {
                 .and_then(|names| names.get(names.root(*number)))
                 .map_or(Category::Person, |name| name.category),
             Is::Asked(p) => p.category,
+            Is::Left(Left::Keep(category)) => *category,
             _ => category(&m.words),
         }
     }
@@ -580,6 +646,7 @@ impl World {
                 | "keep-one"
                 | "not"
                 | "not-one"
+                | "ask"
                 | "new"
                 | "same"
                 | "merge"
@@ -590,6 +657,7 @@ impl World {
                 | "type"
                 | "give"
                 | "leave"
+                | "late"
         );
         if let Some(held) = self.letters.get_mut(letter).filter(|_| decides) {
             held.d.step();
@@ -646,7 +714,7 @@ impl World {
     }
 
     /// Words that a scan found in a letter and that nothing is said of.
-    fn bare(&mut self, letter: &str) -> Option<String> {
+    pub fn bare(&mut self, letter: &str) -> Option<String> {
         if self.letters.get(letter)?.found.is_empty() {
             return None;
         }
@@ -661,6 +729,68 @@ impl World {
             })
         };
         self.letters[letter].found.iter().find(bare).cloned()
+    }
+
+    /// A name over a line end of `text` is no more names there than on one line.
+    fn one_over_lines(&mut self, letter: &str, text: &str, found: Vec<Detection>) -> Played {
+        let owner = self.owner(letter);
+        for one in found {
+            let words = &text[one.range.clone()];
+            // "Ann Lee\nBob Hart" may be two.
+            let people = one.category == Category::Person && words.split_whitespace().count() > 3;
+            let marks = ['*', '_', '~', '`', '=', '|', '[', '<', '-'];
+            // "Lee A. M." of "Ann\nLee A. M. Lee" is a name too.
+            let (before, after) = (&text[..one.range.start], &text[one.range.end..]);
+            let beside = [
+                before.split_whitespace().next_back(),
+                after.split_whitespace().next(),
+            ];
+            let initial = beside.into_iter().flatten().any(|word| !says_more(word));
+            let line = text[..one.range.start].rsplit('\n').next();
+            if !named(one.category)
+                || initial
+                || people
+                || !words.contains('\n')
+                || words.contains("\n\n")
+                || words.contains(marks)
+                || line.is_some_and(|line| line.starts_with('#'))
+            {
+                continue;
+            }
+            let flat = words.replace('\n', " ");
+            let flat = [&text[..one.range.start], &flat, &text[one.range.end..]].concat();
+            let [over, on] = [text, &flat].map(|text| {
+                let mut d = Document::new("new", text);
+                self.within(&owner, |project, _| {
+                    let finds = project.finds(&d, vec![one.clone()]);
+                    project.found(&mut d, &finds.expect("they are of its text"));
+                    let mut asked = project.proposals(&d);
+                    asked
+                        .retain(|p| p.range.start < one.range.end && one.range.start < p.range.end);
+                    asked.len()
+                })
+            });
+            if over > on {
+                return Err(Stop::Broken(format!("{words:?} is {over} names, not {on}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Nothing at `cut`, which a correction cut off, stands there unsaid.
+    fn all_asked(&mut self, letter: &str, cut: &[Range<usize>]) -> Played {
+        let (text, all) = (self.letters[letter].d.real_text(), self.mentions(letter));
+        let said = |at: &&Range<usize>| {
+            let mut all = all.iter();
+            all.any(|m| m.real.start < at.end && at.start < m.real.end)
+        };
+        match cut.iter().find(|at| !said(at)) {
+            Some(at) => Err(Stop::Broken(format!(
+                "nobody asks about {:?}",
+                &text[at.clone()]
+            ))),
+            None => Ok(()),
+        }
     }
 
     fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
@@ -683,20 +813,16 @@ impl World {
                         return missing(words);
                     };
                     let real = *start..start + first.len();
-                    let part = |c: char| c.is_alphanumeric() || "-'\u{200e}".contains(c);
+                    let part = |c: char| {
+                        c.is_alphanumeric() || is_combining_mark(c) || "-'\u{200e}".contains(c)
+                    };
                     let whole = !text[..real.start].ends_with(part)
                         && !text[real.end..].starts_with(part)
                         && words.contains(char::is_alphanumeric);
                     self.on(letter, |project, d| {
                         let range = span(d, real);
                         match verb {
-                            "scan" => project.found(
-                                d,
-                                &[Find {
-                                    range,
-                                    category: kind,
-                                }],
-                            ),
+                            "scan" => project.found(d, &[Find::new(range, kind)]),
                             _ => project.point(d, range, kind),
                         }
                         Ok(())
@@ -708,9 +834,96 @@ impl World {
                 }
                 Ok(())
             }
-            "all" => {
-                let asked = self.mentions(letter);
-                self.accept(letter, &asked)
+            // What a recognizer read, before the rules take it in. "¦" is the
+            // bar of a table.
+            "detect" => {
+                let mut detected: Vec<Detection> = Vec::new();
+                for words in rest.split('|') {
+                    let (words, category) = match words.split_once('=') {
+                        Some((words, "org")) => (words, Category::Organization),
+                        Some((words, "bank")) => (words, Category::Bank),
+                        _ => (words, category(words)),
+                    };
+                    let words = words.replace("\\n", "\n").replace('¦', "|");
+                    let state = &self.letters[letter].d.state;
+                    // "§" is the alias that stands there, whatever its number.
+                    let mut there = state.places.iter().map(|place| &place.range);
+                    let words = match words.split_once('§') {
+                        Some((before, after)) => there.find_map(|at| {
+                            let start = state.text[..at.start].strip_suffix(before)?.len();
+                            let rest = &state.text[at.end..];
+                            // No finder ends in the middle of a word.
+                            let next = rest.strip_prefix(after)?;
+                            (!next.starts_with(char::is_alphanumeric))
+                                .then(|| state.text[start..at.end + after.len()].to_owned())
+                        }),
+                        None => Some(words),
+                    };
+                    let Some((start, words)) =
+                        words.and_then(|words| Some((state.text.find(&words)?, words)))
+                    else {
+                        return missing(rest);
+                    };
+                    detected.push(Detection {
+                        range: start..start + words.len(),
+                        category,
+                        score: 1.,
+                        recognizer: Recognizer::Model,
+                    });
+                }
+                let whole = detected.clone();
+                let state = self.letters[letter].d.state.clone();
+                let read: Vec<_> = (detected.iter())
+                    .filter(|one| named(one.category))
+                    .flat_map(|one| capitals(&state.text, &one.range))
+                    .map(|at| state.real(at.start.into())..state.real(at.end.into()))
+                    .collect();
+                self.on(letter, |project, d| {
+                    let finds = project.finds(d, detected).expect("they are of its text");
+                    project.found(d, &finds);
+                    Ok(())
+                })?;
+                self.all_asked(letter, &read)?;
+                self.one_over_lines(letter, &state.text, whole)
+            }
+            "all" => self.on(letter, |project, d| {
+                let asked = Proposal::for_all(project.proposals(d));
+                project.accept(d, &asked)
+            }),
+            // Another window shows what is asked, and takes all of it later.
+            "look" => {
+                let asked = Proposal::for_all(self.proposals(letter));
+                let held = self.letters.get_mut(letter).expect("it is there");
+                let state = &held.d.state;
+                let real = |p: &Proposal| state.real(p.at.start)..state.real(p.at.end);
+                let asked = asked.into_iter().map(|p| (real(&p), p)).collect();
+                held.looked = Some((held.d.real_text(), asked));
+                Ok(())
+            }
+            "late" => {
+                let held = &self.letters[letter];
+                let Some((text, asked)) = held.looked.clone() else {
+                    return missing("nothing was asked");
+                };
+                if text != held.d.real_text() {
+                    return missing("it was typed in");
+                }
+                self.on(letter, |project, d| {
+                    let there = |(real, mut asked): (_, Proposal)| {
+                        asked.at = span(d, real);
+                        asked.range = d.state.shown(&asked.at);
+                        asked
+                    };
+                    let asked: Vec<_> = asked.into_iter().map(there).collect();
+                    project.accept(d, &asked)
+                })
+            }
+            // The role words that detection saw.
+            "roles" => {
+                let held = self.letters.get_mut(letter).expect("it is there");
+                let roles = rest.split('|').map(str::to_owned).collect();
+                held.d.saw_roles(roles, true);
+                Ok(())
             }
             "replace" | "replace-one" => {
                 let m = self.mention(letter, one)?;
@@ -730,13 +943,40 @@ impl World {
                 };
                 let how = match verb.starts_with("keep") {
                     true => Left::Keep(self.category_of(letter, &m)),
-                    false => Left::NotAName,
+                    false => Left::NotAName(self.category_of(letter, &m)),
                 };
                 let ranges: Vec<_> = (which.iter())
                     .filter(|m| matches!(m.is, Is::Replaced(..) | Is::Asked(_)))
                     .map(|m| m.range.clone())
                     .collect();
                 self.on(letter, |project, d| project.leave(d, &ranges, how))
+            }
+            // Review again: a place that was replaced or kept.
+            "ask" => {
+                let m = self.mention(letter, one)?;
+                if !matches!(m.is, Is::Replaced(..) | Is::Left(Left::Keep(_))) {
+                    return missing(one);
+                }
+                let category = self.category_of(letter, &m);
+                self.on(letter, |project, d| {
+                    project.leave(d, std::slice::from_ref(&m.range), Left::Keep(category))?;
+                    let there = d.state.of_real(&m.real);
+                    project.point(d, there, category);
+                    Ok(())
+                })?;
+                let all = self.mentions(letter);
+                let asked = |one: &&Mention| {
+                    matches!(one.is, Is::Asked(_))
+                        && one.real.start < m.real.end
+                        && m.real.start < one.real.end
+                };
+                match all.iter().any(|one| asked(&one)) {
+                    true => Ok(()),
+                    false => Err(Stop::Broken(format!(
+                        "nobody asks about {:?} again",
+                        m.words
+                    ))),
+                }
             }
             "new" => {
                 let m = self.mention(letter, one)?;
@@ -746,7 +986,7 @@ impl World {
                 let kind = self.category_of(letter, &m);
                 self.on(letter, |project, d| {
                     let number = project.new_name(kind, None)?;
-                    project.assign(d, m.range, number)
+                    project.assign(d, &[m.range], number)
                 })
             }
             "same" => {
@@ -759,13 +999,15 @@ impl World {
                     .d
                     .state
                     .shown(&span(&self.letters[letter].d, m.real));
-                self.on(letter, |project, d| project.assign(d, range, number))
+                self.on(letter, |project, d| project.assign(d, &[range], number))
             }
             "merge" => {
                 let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
                 let number = self.named(letter, &m)?;
+                // The one itself, or the longer one that it is in by now.
                 let again = (self.mentions(letter).into_iter())
-                    .find(|x| x.real.start <= to.real.start && to.real.end <= x.real.end);
+                    .filter(|x| x.real.start <= to.real.start && to.real.end <= x.real.end)
+                    .min_by_key(|x| x.real.len());
                 let into = match again {
                     Some(to) => self.named(letter, &to)?,
                     None => return missing(other),
@@ -793,7 +1035,6 @@ impl World {
             }),
             "fix" => {
                 let m = self.mention(letter, one)?;
-                self.named(letter, &m)?;
                 let text = self.letters[letter].d.real_text();
                 let other = other.replace("\\n", "\n");
                 let to = (text
@@ -803,6 +1044,15 @@ impl World {
                 let Some(to) = to.filter(|to| *to != m.real) else {
                     return missing(&other);
                 };
+                let roles = &self.letters[letter].d.state.roles;
+                let cut = cut_off(&text, &m.real, &to, roles);
+                if let Is::Asked(asked) = &m.is {
+                    self.on(letter, |project, d| {
+                        project.correct_proposal(d, asked, span(d, to))
+                    })?;
+                    return self.all_asked(letter, &cut);
+                }
+                self.named(letter, &m)?;
                 let id = self.mentions(letter).into_iter().find_map(|x| match x.is {
                     Is::Replaced(_, id, _)
                         if x.real.start <= m.real.start && m.real.end <= x.real.end =>
@@ -812,7 +1062,8 @@ impl World {
                     _ => None,
                 });
                 let Some(id) = id else { return missing(one) };
-                self.on(letter, |project, d| project.correct(d, id, span(d, to)))
+                self.on(letter, |project, d| project.correct(d, id, span(d, to)))?;
+                self.all_asked(letter, &cut)
             }
             "over" | "after" | "type" => {
                 let real = match verb {
@@ -820,7 +1071,13 @@ impl World {
                         let end = self.letters[letter].d.real_text().len();
                         end..end
                     }
-                    "over" => self.where_is(letter, one)?,
+                    // The caret stands before no accent of its own.
+                    "over" => {
+                        let (at, text) = (self.where_is(letter, one)?, &self.letters[letter].d);
+                        let text = text.real_text();
+                        let after = text[at.end..].trim_start_matches(is_combining_mark);
+                        at.start..text.len() - after.len()
+                    }
                     _ => {
                         let at = self.where_is(letter, one)?.end;
                         at..at
@@ -879,7 +1136,7 @@ impl World {
             "delete" => {
                 let d = self.letters[letter].d.clone();
                 self.on(letter, |project, _| {
-                    project.remove(&d);
+                    project.remove(&project.summary(&d));
                     Ok(())
                 })?;
                 self.letters.remove(letter);
@@ -893,7 +1150,8 @@ impl World {
                 let to = other
                     .split_once('-')
                     .and_then(|(a, b)| Some(a.parse().ok()?..b.parse().ok()?));
-                self.out(letter, Way::Connector(one.into()), to).map(drop)
+                self.out(letter, Way::Connector(Grant::new("", one)), to)
+                    .map(drop)
             }
             "save" => {
                 let reply = self.receive(letter, rest, |_| true);
@@ -903,14 +1161,14 @@ impl World {
             // Whose a place is, by the list of names.
             "give" => {
                 let (m, number) = (self.mention(letter, one)?, self.listed(letter, other)?);
-                self.on(letter, |project, d| project.assign(d, m.range, number))
+                self.on(letter, |project, d| project.assign(d, &[m.range], number))
             }
             // Words left as they are, whatever is in them.
             "leave" => {
                 let real = self.where_is(letter, rest)?;
                 self.on(letter, |project, d| {
                     let range = d.state.shown(&span(d, real));
-                    project.leave(d, &[range], Left::NotAName)
+                    project.leave(d, &[range], Left::NotAName(Category::Other))
                 })
             }
             "tell" | "answer-over" | "answer-undo" => {
@@ -976,7 +1234,7 @@ impl World {
             "clip" => {
                 let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
                 let owner = self.owner(letter);
-                let left = self.within(&owner, |project, _| project.clipboard(text));
+                let left = self.within(&owner, |project, _| project.clipboard(text, Vec::new()));
                 same(
                     left.map_or_else(|why| format!("{why:?}"), |(text, _)| text),
                     want,
@@ -996,6 +1254,15 @@ impl World {
                     rest,
                 )
             }
+            // What an answer asks about.
+            "unread" => {
+                let (text, want) = rest.split_once(" => ").unwrap_or((rest, ""));
+                let reply = self.receive(letter, text, |_| true);
+                let owner = self.answered(letter).0;
+                let asked = self.within(&owner, |project, _| project.unread(&reply));
+                let asked: Vec<_> = asked.into_iter().map(|at| &text[at]).collect();
+                same(asked.join("|"), want)
+            }
             // An answer, and how it reads.
             "reads" | "app-reads" => {
                 let (app, rest) = match verb {
@@ -1003,7 +1270,7 @@ impl World {
                     _ => ("", rest),
                 };
                 let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
-                let only = Way::Connector(app.into());
+                let only = Way::Connector(Grant::new("", app));
                 let reply = self.receive(letter, text, |copy| app.is_empty() || copy.way == only);
                 same(self.show(letter, &reply), want)
             }
@@ -1038,4 +1305,34 @@ impl World {
             _ => missing(verb),
         }
     }
+}
+
+/// Whether `words` are in lower case, a role or a title: cut off a name they
+/// are none.
+pub fn no_name(words: &str, roles: &[String]) -> bool {
+    let lower = words.to_lowercase();
+    let letter = |c: char| c.is_lowercase() || is_combining_mark(c) || "-'’‑".contains(c);
+    words.chars().all(letter)
+        || roles.contains(&lower)
+        || ["mr", "mrs", "ms", "miss", "mx", "dr", "prof"].contains(&&lower[..])
+}
+
+/// What is between two blanks of `was` in `text`, beside `to`, and may be a
+/// name.
+fn cut_off(
+    text: &str,
+    was: &Range<usize>,
+    to: &Range<usize>,
+    roles: &[String],
+) -> Vec<Range<usize>> {
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    let words = text[was.clone()].split_whitespace().filter_map(|word| {
+        let start = word.as_ptr() as usize - text.as_ptr() as usize;
+        let bare = word.trim_matches(|c| !part(c));
+        let from = start + word.find(bare)?;
+        let at = from..from + bare.len();
+        let beside = start + word.len() <= to.start || to.end <= start;
+        (beside && !bare.is_empty() && !no_name(bare, roles)).then_some(at)
+    });
+    words.collect()
 }

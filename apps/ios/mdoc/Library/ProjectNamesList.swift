@@ -1,11 +1,10 @@
 import SwiftUI
 
 /// A Project page's names list (#1599): one row per group of names. A row
-/// shows Unused when no document refers to it (Decision 34), its merged
-/// names with Unmerge (Decision 48), the names apart from it that hold one
-/// of its wordings with Merge (Decisions 25 and 75), Rename, refused for an
-/// alias another name holds or held (Decision 27), and Forget, which asks
-/// first (Decision 39). The names are the Vault's table's (#1642).
+/// shows Unused when no document refers to it, its merged
+/// names with Separate, the names apart from it that hold one
+/// of its wordings with Merge, Rename, and Forget,
+/// which asks first. The names are the Vault's table's (#1642).
 struct ProjectNamesList: View {
     let names: NamesListModel
     /// The rows matching the search, read once by the page.
@@ -28,8 +27,8 @@ struct ProjectNamesList: View {
     @ViewBuilder
     private func menu(_ row: NameRow) -> some View {
         Button("Rename…", systemImage: "pencil") {
-            names.newAlias = row.name.alias
-            names.renaming = row.name
+            names.newAlias = row.name.alias.aliasLabel
+            names.renaming = row
         }
         // The group as it shows now: Forget erases it, or nothing when
         // another window changed it before the answer (ADR 0130).
@@ -52,7 +51,7 @@ final class NamesListModel {
     /// page: the row it was for may be merged, forgotten or gone since
     /// (ADR 0130).
     var changedMeanwhile = false
-    var renaming: NameView?
+    var renaming: NameRow?
     var newAlias = ""
     /// The group Forget asks about, as it showed when asked.
     var forgetting: NameRow?
@@ -76,24 +75,24 @@ final class NamesListModel {
     func act(on row: NameRow, _ action: ProjectNameRowView.Action) {
         switch action {
         case .merge(let other):
-            act(on: row.id) { try $0.merge(row.name.id, into: other.id) }
-        case .unmerge(let member):
-            act(on: row.id) { try $0.unmerge(member.id) }
+            act(on: row.id) { try $0.merge(row.name.id, into: other.other.id, seen: row.names + other.names) }
+        case .separate(let member):
+            act(on: row.id) { try $0.separate(member.id, seen: row.names) }
         case .changeCategory(let category):
-            act(on: row.id) { try $0.setCategory(row.name.id, to: category) }
+            act(on: row.id) { try $0.setCategory(row.name.id, to: category, seen: row.names) }
         }
     }
 
-    /// Rename's Save: the alias typed, trimmed.
+    /// Rename's Save: what was typed stands before the name's number.
     func rename() {
-        guard let name = renaming else { return }
+        guard let row = renaming else { return }
         let alias = newAlias.trimmingCharacters(in: .whitespaces)
-        act(on: name.id) { try $0.rename(name.id, to: alias) }
+        act(on: row.id) { try $0.rename(row.name.id, to: alias, seen: row.names) }
     }
 
     func forget() {
         guard let row = forgetting else { return }
-        act(on: row.id) { try $0.forget(row.name.id, seen: [row.name.id] + row.members.map(\.id)) }
+        act(on: row.id) { try $0.forget(row.name.id, seen: row.names) }
     }
 
     /// A refusal stays under its row until an action is done: then every
@@ -142,7 +141,7 @@ struct NamesListDialogs: ViewModifier {
     /// Forget's question, naming the group's alias and each merged
     /// name's, as the desktop's does.
     static func forgetQuestion(_ row: NameRow) -> String {
-        let quoted = ([row.name] + row.members).map { "“\($0.alias)”" }
+        let quoted = row.names.map { "“\($0.alias)”" }
         guard let last = quoted.last, quoted.count > 1 else {
             return String(localized: "Forget identity \(quoted.first ?? "")?")
         }
@@ -151,11 +150,11 @@ struct NamesListDialogs: ViewModifier {
     }
 
     /// Forget's detail: a merged name shows as itself once forgotten, so
-    /// the text of a group changes (names.md, forget).
+    /// the text of a group changes.
     static func forgetDetail(_ row: NameRow) -> String {
         row.members.isEmpty
-            ? String(localized: "mdoc permanently forgets this identity's originals in this Project. Document text is untouched. A document that came from Unfiled or another Project can show the originals again once it is back there.")
-            : String(localized: "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document that came from Unfiled or another Project can show the originals again once it is back there.")
+            ? String(localized: "mdoc permanently forgets this identity's originals in this Project. In document text, its alias stays. A document outside this Project keeps them and brings them back when you move it here.")
+            : String(localized: "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document outside this Project keeps them and brings them back when you move it here.")
     }
 
     private func present<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
@@ -164,12 +163,12 @@ struct NamesListDialogs: ViewModifier {
 }
 
 /// One group of a Project's names: the alias it shows as and its wordings,
-/// Unused, each merged name with Unmerge, each duplicate with Merge, and
+/// Unused, each merged name with Separate, each duplicate with Merge, and
 /// the last refusal.
 struct ProjectNameRowView: View {
     enum Action {
-        case merge(NameView)
-        case unmerge(NameView)
+        case merge(NameRow.Duplicate)
+        case separate(NameView)
         case changeCategory(Category)
     }
 
@@ -195,12 +194,12 @@ struct ProjectNameRowView: View {
             ForEach(row.members) { member in
                 line(
                     String(localized: "Merged: \(member.alias) · \(member.wordings.first ?? "")"),
-                    button: "Unmerge", id: "project-name-unmerge"
-                ) { act(.unmerge(member)) }
+                    button: "Separate", id: "project-name-separate"
+                ) { act(.separate(member)) }
             }
             ForEach(row.duplicates, id: \.other.id) { duplicate in
                 line(sameNameAs(duplicate.other), button: "Merge", id: "project-name-merge") {
-                    act(.merge(duplicate.other))
+                    act(.merge(duplicate))
                 }
             }
             if let refusal {
@@ -223,8 +222,7 @@ struct ProjectNameRowView: View {
         .accessibilityIdentifier("project-name-row")
     }
 
-    /// "Same name as PERSON_7", with its category when that differs
-    /// (Decision 75).
+    /// "Same name as PERSON_7", with its category when that differs.
     private func sameNameAs(_ other: NameView) -> String {
         other.category == row.name.category
             ? String(localized: "Same name as \(other.alias)")

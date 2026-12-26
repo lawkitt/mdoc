@@ -12,16 +12,10 @@ the device, and crash reports. Keep the user-facing summary,
 - Never offer realistic fake names: they are harder to restore and collide
   with real names.
 - Detection never changes text: applying proposals is explicit and
-  undoable, and linking two wordings needs a user action unless the form is
-  a unique propagated one.
-- An identity is matched by its id, never by alias or wording
-  ([ADR 0133](../adr/0133-an-identity-carries-one-id-everywhere.md)); a
-  wording joins an existing identity by itself only when exactly one holds it.
-- A generated alias keeps its identity for good, even when its mark is undone
-  before a save, so numbering has gaps. A custom alias another name holds or
-  held moves only by the user's confirmed choice.
-- Forms of one name share an alias. A document restores each occurrence as it
-  was written, through a move too; a reply restores one wording per identity.
+  undoable.
+- Whose a replaced place is, what leaves and how a reply reads:
+  [names.md](names.md). A document restores each place as it was written, a
+  reply one wording per name.
 - 2 MiB with 20,000 occurrences is the stress benchmark, not a cap.
 
 ## Projects and Vault
@@ -43,11 +37,11 @@ the device, and crash reports. Keep the user-facing summary,
   (`vault-key`), read before the old key, which is never rewritten.
 - mdoc keeps every import, with its original and mapping, until the user
   deletes it; [privacy.md](../privacy.md) says so in those words.
-- A build that introduces the Vault leaves the old cases folder and key
-  untouched.
-- The Vault folder sits beside the key's folder, never inside it (`vault`
-  beside `cases`, `vault-dev` beside `cases-dev`), so a dev build never opens
-  the release Vault.
+- A build whose records earlier ones can't have opens a new, empty Vault and
+  leaves the old folders (`cases`, `vault`) and the key untouched.
+- The Vault folder sits beside the key's folder, never inside it (`vault-2`
+  beside `cases`, `vault-2-dev` beside `cases-dev`), so a dev build never
+  opens the release Vault.
 - Text leaves (Copy for AI, Share, shelf, MCP) only after a fresh check
   against the Project's names; a stored copy of AI-ready text is never served.
 - A selection the user copies by hand is their own copy, on every platform:
@@ -55,41 +49,22 @@ the device, and crash reports. Keep the user-facing summary,
   copy is unless the core finds it clean
   ([#1209](https://github.com/lawkitt/mdoc/issues/1209)). "Excluded from AI"
   does not stop it.
-- A saved AI reply restores by the identities its aliases meant when saved,
-  whatever a later move or merge did to the aliases.
-- Each exit's record keeps, sealed, only the aliases sent and ids: of their
-  names, names merged with those, its document, its Project then and a
-  connected app's request; only a delete removes it
-  ([names-replies.md](names-replies.md#what-was-handed-out)).
+- A saved AI reply restores the names its aliases meant when it arrived,
+  whatever a later move did.
+- The record of a copy keeps, sealed, only the aliases sent and ids: of
+  their names and places, the document, its Project then and a connected app's
+  share; only a delete removes it.
 - Mobile decrypts an original for viewing into a cache wiped on close and at
   launch. On iOS, encryption at rest adds little beyond Data Protection and
   exists to keep one storage path; do not present it as extra security.
 - Desktop `session.json` stores opaque Vault ids only, never Project or
   Document titles.
-- Moving a document into a Project reconciles matching originals to the target
-  Project's aliases, keeps its review and updates the document text undoably;
-  deleting a non-empty Project always asks whether to move documents to
-  Unfiled or delete them.
-- A move's Undo is refused, with a notice, once names changed where the
-  document went or where it left, so no alias comes back naming two people.
+- Moving a document asks nothing and keeps its review; deleting a non-empty
+  Project always asks whether to move documents to Unfiled or delete them.
 - Deleting a Project deletes its own AI replies whichever way its documents
   go; a document's replies go with the document.
-- There is no project-wide undo: a change reaches other open members as an edit
-  in each one's own history.
-- A move adds names to the place the document joins and never links two
-  names held there or changes one. A merged group whose held names lie in
-  one group there joins it: its other names arrive as new names linked into
-  that group. One whose names two or more groups hold comes apart in the
-  document, with a notice
-  ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 21).
-- A forgotten name a moving document still shows takes its alias where it goes
-  if known there, and restores; else its alias stays reserved and restores
-  nothing, rewritten to one never given there when another name has it
-  ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
-  Decision 22).
-- A document's Undo of a merge unmerges it in the Project's table, and every
-  member follows ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
-  Decision 39; Decision 19 is superseded).
+- There is no project-wide undo: a rename, category, Combine or Separate has
+  its own way back, and Forget has none.
 - Encryption at rest protects against other people and casual inspection,
   not against malware running as the same user.
 - Pseudonymized text is still personal data; never call a Project or its output
@@ -130,8 +105,7 @@ the device, and crash reports. Keep the user-facing summary,
   sends a bundle sealed under a one-time pairing key, over a direct connection
   on the local network or as a file the user moves; it contacts no relay or
   third party.
-- A transfer never rewrites aliases: a Project whose aliases clash with the
-  local one arrives as a separate copy.
+- A transfer never rewrites aliases: no number is given twice.
 - The desktop MCP connector ([ADR 0126](../adr/0126-local-mcp-ai-connector.md))
   serves one AI project, chosen and always shown in mdoc, plus the Personal
   documents the user allowed: only `Ready` documents, labelled from their

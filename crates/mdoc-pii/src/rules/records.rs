@@ -2,7 +2,10 @@
 use super::{Refused, open::Open};
 use crate::Category;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 /// What is after the label of an alias, given once in the whole Vault and one
 /// person's for good.
@@ -88,6 +91,13 @@ impl Names {
         self.own_alias(self.root(number))
     }
 
+    /// What the user sees of `number`: the name it shows as, its alias and its
+    /// category.
+    pub fn seen(&self, number: Number) -> Option<(Number, String, Category)> {
+        let root = self.root(number);
+        Some((root, self.own_alias(root)?, self.category(root)?))
+    }
+
     pub(super) fn own_alias(&self, number: Number) -> Option<String> {
         Some(format!("{}_{number}", self.0.get(&number)?.label))
     }
@@ -148,6 +158,9 @@ pub struct State {
     /// Not all of its text was looked through for names yet: what the user
     /// points at says nothing of the rest.
     pub needs_scan: bool,
+    /// Its words that a scan takes for a role or a title ("Judge", "Decl"),
+    /// in lower case: beside a name they are no half of it.
+    pub roles: Vec<String>,
 }
 
 /// A replaced place.
@@ -177,13 +190,16 @@ pub struct Once {
 pub struct LeftAsIs {
     pub range: Range<usize>,
     pub how: Left,
+    /// The user said which words are the name's.
+    pub corrected: bool,
 }
 
 /// How the user left words as they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Left {
     Keep(Category),
-    NotAName,
+    /// It was asked about as one of these.
+    NotAName(Category),
 }
 
 /// Words still to decide.
@@ -191,6 +207,18 @@ pub enum Left {
 pub struct Find {
     pub range: Range<At>,
     pub category: Category,
+    /// The user said which words are the name's.
+    pub corrected: bool,
+}
+
+impl Find {
+    pub fn new(range: Range<At>, category: Category) -> Self {
+        Self {
+            range,
+            category,
+            corrected: false,
+        }
+    }
 }
 
 /// A position in a document's real words.
@@ -216,6 +244,8 @@ pub struct Document {
     pub redo: Vec<State>,
     /// The last place id given. Undo doesn't take it back.
     pub given: PlaceId,
+    /// Belongs to: whose an address, a phone or another contact is.
+    pub belongs: BTreeMap<Number, Number>,
 }
 
 impl Document {
@@ -236,6 +266,27 @@ impl Document {
     pub fn step(&mut self) {
         self.undo.push(self.state.clone());
         self.redo.clear();
+    }
+
+    /// The role words that a scan saw in it, `whole` or in a part.
+    pub fn saw_roles(&mut self, roles: Vec<String>, whole: bool) {
+        if whole {
+            self.state.roles.clear();
+        }
+        for role in roles {
+            if !self.state.roles.contains(&role) {
+                self.state.roles.push(role);
+            }
+        }
+    }
+
+    /// Finds of `categories` are not asked about, also after an Undo: the
+    /// user turned them off.
+    pub fn drop_finds(&mut self, categories: &[Category]) {
+        let states = (self.undo.iter_mut().chain(&mut self.redo)).chain([&mut self.state]);
+        for state in states {
+            (state.finds).retain(|find| !categories.contains(&find.category));
+        }
     }
 
     /// Its text with the real words.
@@ -291,7 +342,17 @@ impl Reply {
         true
     }
 
-    pub(super) fn states(&self) -> impl Iterator<Item = &ReplyState> {
+    /// `gone` are read no more, nor after an Undo.
+    pub fn forget(&mut self, gone: &BTreeSet<Number>) {
+        let hers = |(_, number): &(_, Number)| gone.contains(number);
+        if self.states().any(|state| state.names.iter().any(hers)) {
+            self.undo.clear();
+            self.redo.clear();
+        }
+        self.state.names.retain(|name| !hers(name));
+    }
+
+    pub fn states(&self) -> impl Iterator<Item = &ReplyState> {
         std::iter::once(&self.state)
             .chain(&self.undo)
             .chain(&self.redo)
@@ -316,7 +377,8 @@ pub struct Sent {
     /// word may be a name, so it is empty and stands for each typed label.
     pub label: String,
     pub number: Number,
-    /// The numbers that really stood under it, and at which places.
+    /// The numbers that really stood under it, and at which places; at 0
+    /// where the document has no such place.
     pub stood: Vec<(Number, PlaceId)>,
     /// The document's own words say it too.
     pub own: bool,
@@ -330,14 +392,36 @@ pub enum Way {
     CopyForAi,
     Share,
     Shelf,
-    /// A connected app, by its grant.
-    Connector(String),
+    Connector(Grant),
     /// The label in a link Ask opens.
     Label,
     /// Replace Known Names in Clipboard.
     Clipboard,
     /// The user's own: Copy text, Export text and Export Project.
     ByHand,
+}
+
+/// What lets a connected app read: one share of a Project, which ends when the
+/// user stops it, and the app.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Grant {
+    pub share: String,
+    /// As it names itself, in one line of at most 64 characters: two that say
+    /// the same are one app.
+    pub app: String,
+}
+
+impl Grant {
+    pub fn new(share: &str, app: &str) -> Self {
+        let line: String = (app.chars())
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let short: String = line.trim().chars().take(64).collect();
+        Self {
+            share: share.to_owned(),
+            app: short.trim_end().to_owned(),
+        }
+    }
 }
 
 /// What a Project's other documents read of one.

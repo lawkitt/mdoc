@@ -2,8 +2,8 @@
 use super::{
     Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
     open::{Mark, Open, Span, What, kept, overlap, real},
-    records::{At, Find, Held, Left, Once, Place, PlaceId, Source, State, Used},
-    whose::{Asked, Seen},
+    records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used},
+    whose::{Asked, Documents, Seen},
     words::{self, Text, Words},
 };
 use crate::Category;
@@ -69,9 +69,25 @@ impl Open {
     }
 }
 
+impl Open {
+    /// Where an alias can take the place of each of `ranges`, which may be one
+    /// already, or why none can.
+    fn take_alias(&self, ranges: Vec<Range<usize>>) -> Vec<Result<Range<usize>, Refused>> {
+        let text = Text::of(&self.text, &self.cuts());
+        let taken = ranges.into_iter().map(|range| {
+            let there = |mark: &Mark| mark.name().is_some() && mark.range == range;
+            match self.marks.iter().any(there) {
+                true => Ok(range),
+                false => text.takes_alias(&range).map_err(Refused::InText),
+            }
+        });
+        taken.collect()
+    }
+}
+
 impl Project<'_> {
     pub(super) fn seen<'s>(&'s self, id: &str, open: &'s Open) -> Seen<'s> {
-        Seen::of(self.names, self.documents, id, open)
+        Seen::of(self.names, &self.documents, id, open)
     }
 
     /// One commit in a document. `change` returns what the user rejects.
@@ -85,7 +101,7 @@ impl Project<'_> {
         let rejected = change(self, d, &mut open)?;
         open.keep(&was, &rejected, self.names);
         self.answers_keep(&was, &open);
-        d.state = open.state(self.names);
+        d.state = open.state(self.names, Some(&d.state));
         Ok(())
     }
 
@@ -109,13 +125,20 @@ impl Project<'_> {
         }
     }
 
+    /// `d` was stored as `was` and is stored again: words that went from it
+    /// meanwhile, by an Undo, stay with their name for the answers.
+    pub fn saved(&mut self, was: &Document, d: &Document) {
+        self.answers_keep(&Open::of(&was.state), &Open::of(&d.state));
+    }
+
     /// What `d` asks about: all that stands in the way of
     /// [`Self::let_out`], too.
     pub fn proposals(&self, d: &Document) -> Vec<Proposal> {
         let open = Open::of(&d.state);
         let mut asked = self.seen(&d.id, &open).proposals();
         for proposal in &mut asked {
-            proposal.range = d.state.shown(&kept(&d.state, &proposal.range));
+            proposal.at = kept(&d.state, &proposal.range);
+            proposal.range = d.state.shown(&proposal.at);
         }
         asked
     }
@@ -130,15 +153,15 @@ impl Project<'_> {
                 other.needs_scan = true;
             }
         }
-        for Find { range, category } in finds {
-            find(
-                &mut open,
-                real(&d.state, range.start)..real(&d.state, range.end),
-                *category,
-            );
+        for Find {
+            range, category, ..
+        } in finds
+        {
+            let at = real(&d.state, range.start)..real(&d.state, range.end);
+            find(&mut open, at, *category, words::widened);
         }
         self.note_asked(&d.id, &mut open);
-        d.state = open.state(self.names);
+        d.state = open.state(self.names, Some(&d.state));
     }
 
     /// All of `d` was looked through, and `finds` are the names in it.
@@ -148,27 +171,46 @@ impl Project<'_> {
     }
 
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
-        let asked = self.seen(id, open).asked();
-        for (Span { range, category }, _) in asked {
-            open.add_find(range, category);
+        let asked: Vec<Span> = {
+            let seen = self.seen(id, open);
+            let asked = seen.asked().into_iter().map(|(find, _)| find);
+            asked.filter(|find| !seen.ordinary(find)).collect()
+        };
+        for find in asked {
+            open.finds.retain(|f| f.range != find.range);
+            open.finds.push(find);
         }
         decided(open);
     }
 
     /// The user points at words of `d`: they are asked about, also where they
-    /// were left as is, or corrected, before.
+    /// were left as is, or others were the name's, before.
     pub fn point(&self, d: &mut Document, range: Range<At>, category: Category) {
         let mut open = Open::of(&d.state);
         let at = real(&d.state, range.start)..real(&d.state, range.end);
+        let same = open.corrected(&at).then(|| at.clone());
         for mark in open.marks.iter_mut().filter(|mark| mark.over(&at)) {
-            if let What::Name { corrected, .. } = &mut mark.what {
+            if let What::Name { corrected, .. } | What::Left { corrected, .. } = &mut mark.what {
                 *corrected = false;
             }
         }
+        for find in open.finds.iter_mut().filter(|f| overlap(&f.range, &at)) {
+            find.corrected = false;
+        }
+        // It is what the user says wherever these words are asked about.
+        let words = Words::named(&open.text[at.clone()], Some(category));
+        for find in &mut open.finds {
+            if words.same(&Words::of(&open.text[find.range.clone()])) {
+                find.category = category;
+            }
+        }
         decide_anew(&mut open, &at);
-        find(&mut open, at, category);
+        find(&mut open, at, category, words::whole);
+        for find in &mut open.finds {
+            find.corrected |= Some(&find.range) == same.as_ref();
+        }
         self.note_asked(&d.id, &mut open);
-        d.state = open.state(self.names);
+        d.state = open.state(self.names, Some(&d.state));
     }
 
     /// The user accepts `proposals`, which [`Self::proposals`] gave for `d`
@@ -177,14 +219,18 @@ impl Project<'_> {
         self.commit(d, |project, d, open| {
             let mut made: HashMap<&str, Number> = HashMap::new();
             let places: Vec<Range<usize>> = (proposals.iter())
-                .map(|p| real(&d.state, p.range.start.into())..real(&d.state, p.range.end.into()))
+                .map(|p| real(&d.state, p.at.start)..real(&d.state, p.at.end))
                 .collect();
             for (p, range) in proposals.iter().zip(places) {
                 if p.blocked.is_some() {
                     continue;
                 }
                 let number = match &p.whose {
-                    Whose::Known(number) => *number,
+                    // Somebody may have forgotten them since it was asked.
+                    Whose::Known(number) => {
+                        project.names.get(*number).ok_or(Refused::Missing)?;
+                        *number
+                    }
                     Whose::New(key) => match made.get(key.as_str()) {
                         Some(number) => *number,
                         None => {
@@ -203,19 +249,28 @@ impl Project<'_> {
         })
     }
 
-    /// The user says whose the words at `range` are, for this place only: an
-    /// alias or a proposal. A new alias is [`Self::new_name`]'s first.
+    /// The user says whose the words at `ranges` are, for these places only:
+    /// aliases or proposals. A new alias is [`Self::new_name`]'s first. As in
+    /// [`Self::accept`], one that no alias can replace stays; where that is
+    /// all of them, it is refused.
     pub fn assign(
         &mut self,
         d: &mut Document,
-        range: Range<usize>,
+        ranges: &[Range<usize>],
         number: Number,
     ) -> Result<(), Refused> {
         self.names.get(number).ok_or(Refused::Missing)?;
         self.commit(d, |project, d, open| {
-            let range = d.state.whole(range);
-            let range = real(&d.state, range.start.into())..real(&d.state, range.end.into());
-            put(d, open, project.names, range, number, true);
+            let ranges = (ranges.iter())
+                .map(|range| d.state.whole(range.clone()))
+                .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()));
+            let taken: Vec<_> = open.take_alias(ranges.collect());
+            if let Some(Err(why)) = taken.iter().min_by_key(|one| one.is_err()) {
+                return Err(*why);
+            }
+            for range in taken.into_iter().flatten() {
+                put(d, open, project.names, range, number, true);
+            }
             decided(open);
             Ok(Vec::new())
         })
@@ -240,15 +295,16 @@ impl Project<'_> {
             let text = Text::of(&open.text, &cuts);
             let mut rejected = Vec::new();
             for at in ranges {
+                let corrected = open.corrected(&at);
                 open.marks.retain(|mark| mark.range != at);
-                if how == Left::NotAName {
+                if matches!(how, Left::NotAName(_)) {
                     rejected.push(Rejected::NoName(Words::of(&open.text[at.clone()])));
                 }
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
                 let runs = text.runs(&at, &over);
                 open.marks.extend(runs.into_iter().map(|range| Mark {
                     range,
-                    what: What::Left(how),
+                    what: What::Left { how, corrected },
                 }));
                 open.marks.sort_by_key(|mark| mark.range.start);
             }
@@ -284,10 +340,12 @@ impl Project<'_> {
             };
             let was = open.text[mark.range.clone()].to_owned();
             let was = vec![Rejected::Of(number, was)];
-            open.finds
-                .retain(|f| !(mark.range.start <= f.range.start && f.range.end <= mark.range.end));
+            range = (open.take_alias(vec![range]).pop()).ok_or(Refused::Missing)??;
             meet(open, project.names, &mut range);
-            let words = Words::of(&open.text[range.clone()]);
+            if let Some(category) = project.names.category(number) {
+                cut_off(open, &mark.range, &range, category, mark.corrected());
+            }
+            let words = Words::named(&open.text[range.clone()], project.names.category(number));
             let what = What::Name {
                 number,
                 by_hand,
@@ -317,6 +375,63 @@ impl Project<'_> {
         })
     }
 
+    /// The user says which words of `proposal` are the name's. It stays a
+    /// proposal, of those words, and nothing else changes: the same words
+    /// elsewhere are asked about as they were.
+    pub fn correct_proposal(
+        &self,
+        d: &mut Document,
+        proposal: &Proposal,
+        range: Range<At>,
+    ) -> Result<(), Refused> {
+        let mut open = Open::of(&d.state);
+        let was = real(&d.state, proposal.at.start)..real(&d.state, proposal.at.end);
+        let range = real(&d.state, range.start)..real(&d.state, range.end);
+        let range = words::whole(&open.text, range, &[]);
+        if Words::of(&open.text[range.clone()]).is_empty() || !overlap(&was, &range) {
+            return Err(Refused::Missing);
+        }
+        let corrected = open.corrected(&was);
+        decide_anew(&mut open, &range);
+        // Another name in it that the user lets go of is still asked about.
+        let inside = |at: &Range<usize>| was.start <= at.start && at.end <= was.end;
+        (open.finds).retain(|f| !(inside(&f.range) && overlap(&f.range, &range)));
+        cut_off(&mut open, &was, &range, proposal.category, corrected);
+        // Other words that were corrected are cut, too.
+        let (cut, kept): (Vec<_>, Vec<_>) =
+            (open.finds.drain(..)).partition(|f| f.corrected && overlap(&f.range, &range));
+        open.finds = kept;
+        for find in cut {
+            cut_off(&mut open, &find.range, &range, find.category, true);
+        }
+        open.finds.push(Span {
+            range,
+            category: proposal.category,
+            corrected: true,
+        });
+        self.note_asked(&d.id, &mut open);
+        d.state = open.state(self.names, Some(&d.state));
+        Ok(())
+    }
+
+    /// Belongs to: `contact` is `person`'s in `d`, or nobody's.
+    pub fn set_belongs(
+        &self,
+        d: &mut Document,
+        contact: Number,
+        person: Option<Number>,
+    ) -> Result<(), Refused> {
+        let numbers = person.iter().chain([&contact]);
+        if numbers.into_iter().any(|n| self.names.get(*n).is_none()) {
+            return Err(Refused::Missing);
+        }
+        match person {
+            Some(person) => d.belongs.insert(contact, person),
+            None => d.belongs.remove(&contact),
+        };
+        Ok(())
+    }
+
     /// Whose each of `places` is now, the corrected one first. It keeps the
     /// number, while that stands in no other document for somebody else.
     fn decide_again(
@@ -337,10 +452,11 @@ impl Project<'_> {
                     .iter()
                     .any(|place| overlap(&place.range, &find.range))
             })
-            .chain(places.iter().map(|place| Span {
-                range: place.range.clone(),
-                category,
-            }))
+            .chain(
+                places
+                    .iter()
+                    .map(|place| Span::new(place.range.clone(), category)),
+            )
             .collect();
         spans.sort_by_key(|find| find.range.start);
         let cut: Vec<Range<usize>> = (places.iter().filter(|place| place.corrected()))
@@ -398,25 +514,44 @@ impl Project<'_> {
         range: Range<usize>,
         new: &str,
     ) -> Result<(), Refused> {
-        self.commit(d, |_, d, open| {
-            let (mut start, mut end) = (range.start, range.end);
-            let cut = |p: &Range<usize>, start: usize, end: usize| match start < end {
-                true => p.start < end && start < p.end,
-                false => p.start < start && start < p.end,
-            };
-            for place in &d.state.places {
-                if cut(&place.range, start, end) {
-                    (start, end) = (start.min(place.range.start), end.max(place.range.end));
+        self.edit_all(d, &[(range, new)], &[])
+    }
+
+    /// [`Self::edit`] at several ranges, in order and apart, as one change.
+    /// `copied`: text that was in the document before, and where it is again
+    /// now, such as a moved paragraph. What stood there stands here too.
+    pub fn edit_all(
+        &mut self,
+        d: &mut Document,
+        edits: &[(Range<usize>, &str)],
+        copied: &[(Range<usize>, usize)],
+    ) -> Result<(), Refused> {
+        let was = d.state.clone();
+        let mut whole: Vec<(Range<usize>, String)> = Vec::new();
+        for (range, new) in edits {
+            let range = d.state.touched(range.clone());
+            match whole.last_mut().filter(|last| range.start < last.0.end) {
+                Some((last, text)) => {
+                    last.end = last.end.max(range.end);
+                    text.push_str(new);
                 }
+                None => whole.push((range, (*new).to_owned())),
             }
-            open.needs_scan |= d.state.text.get(start..end) != Some(new);
-            write(
-                open,
-                real(&d.state, start.into())..real(&d.state, end.into()),
-                new,
-            );
+        }
+        // Typed again as it was: what stands there stays.
+        whole.retain(|(range, new)| d.state.text.get(range.clone()) != Some(new));
+        self.commit(d, |_, d, open| {
+            for (Range { start, end }, new) in whole.iter().rev() {
+                open.needs_scan = true;
+                let start = real(&d.state, (*start).into());
+                write(open, start..real(&d.state, (*end).into()), new);
+            }
             Ok(Vec::new())
-        })
+        })?;
+        for (from, to) in copied {
+            carry(d, &was, from, *to);
+        }
+        Ok(())
     }
 
     /// False when there is nothing to undo.
@@ -439,14 +574,24 @@ impl Project<'_> {
         to.push(d.state.clone());
         let then = Open::of(&state);
         self.answers_keep(&Open::of(&d.state), &then);
-        d.state = then.state(self.names);
+        d.state = then.state(self.names, Some(&state));
         true
+    }
+
+    /// No new place of `d` gets the id of one that a copy tells of, which may
+    /// never have been stored.
+    pub fn keep_ids(&self, d: &mut Document) {
+        let of_it = |copy: &&super::Copy| copy.document.as_ref() == Some(&d.id);
+        let sent = self.copies.iter().filter(of_it).flat_map(|c| &c.aliases);
+        let ids = sent.flat_map(|sent| &sent.stood).map(|(_, id)| *id);
+        d.given = d.given.max(ids.max().unwrap_or_default());
     }
 
     /// The aliases in `d` as the names have them now; whether any changed. A
     /// rename, a category, Combine and Separate write only the names.
     pub fn refresh(&self, d: &mut Document) -> bool {
-        let state = Open::of(&d.state).state(self.names);
+        self.keep_ids(d);
+        let state = Open::of(&d.state).state(self.names, Some(&d.state));
         let changed = state != d.state;
         d.state = state;
         changed
@@ -455,16 +600,17 @@ impl Project<'_> {
     /// What the Project's other documents read of `d`.
     pub fn summary(&self, d: &Document) -> Summary {
         let open = Open::of(&d.state);
+        let nobody = Documents::of(&[]);
         let mut places: Vec<Used> = Vec::new();
         {
-            let seen = Seen::of(self.names, &[], &d.id, &open);
+            let seen = Seen::of(self.names, &nobody, &d.id, &open);
             for (at, mark) in open.marks.iter().enumerate() {
                 let (number, words, id) = match mark.what {
                     What::Name { number, id, .. } => {
                         (number, Some(open.text[mark.range.clone()].to_owned()), id)
                     }
                     What::Gone { number, id } => (number, None, id),
-                    What::Left(_) => continue,
+                    What::Left { .. } => continue,
                 };
                 let (by_hand, teaches) = (mark.by_hand(), seen.teaches[at]);
                 let used = Used {
@@ -511,9 +657,14 @@ impl Project<'_> {
 }
 
 /// A find, widened to whole words.
-fn find(open: &mut Open, range: Range<usize>, category: Category) {
+fn find(
+    open: &mut Open,
+    range: Range<usize>,
+    category: Category,
+    whole: fn(&str, Range<usize>, &[usize]) -> Range<usize>,
+) {
     let edges = (open.marks.iter()).flat_map(|mark| [mark.range.start, mark.range.end]);
-    let whole = words::whole(&open.text, range, &edges.collect::<Vec<_>>());
+    let whole = whole(&open.text, range, &edges.collect::<Vec<_>>());
     if !Words::of(&open.text[whole.clone()]).is_empty() {
         open.add_find(whole, category);
     }
@@ -544,7 +695,7 @@ fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mar
 
 /// Words left as is are no longer, where they are at `at`.
 fn decide_anew(open: &mut Open, at: &Range<usize>) {
-    let (_, rest) = cut(open, at, |mark| matches!(mark.what, What::Left(_)));
+    let (_, rest) = cut(open, at, Mark::is_left);
     open.marks.extend(rest);
     open.sort();
 }
@@ -561,7 +712,9 @@ fn meet(open: &mut Open, names: &Names, range: &mut Range<usize>) -> Vec<PlaceId
     let (met, rest) = cut(open, range, |_| true);
     for mark in rest {
         match mark.name().and_then(|number| names.category(number)) {
-            Some(category) if !Words::of(&open.text[mark.range.clone()]).nobody() => {
+            Some(category)
+                if mark.corrected() || !Words::of(&open.text[mark.range.clone()]).nobody() =>
+            {
                 open.add_find(mark.range, category);
             }
             Some(_) => {}
@@ -576,6 +729,34 @@ fn meet(open: &mut Open, names: &Names, range: &mut Range<usize>) -> Vec<PlaceId
     met.iter().filter_map(id).collect()
 }
 
+/// The name at `was` is at `range` now: what was cut off may be another one.
+/// `all`: the user took words into it before, which may be any word.
+fn cut_off(
+    open: &mut Open,
+    was: &Range<usize>,
+    range: &Range<usize>,
+    category: Category,
+    all: bool,
+) {
+    let mut over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
+    over.push(range.clone());
+    let mut cuts = open.cuts();
+    cuts.extend([was.start, was.end, range.start, range.end]);
+    let names = {
+        let mut text = Text::of(&open.text, &cuts);
+        text.roles = &open.roles;
+        match all {
+            true => text.runs(was, &over),
+            false => text.cut_off(was, &over),
+        }
+    };
+    for name in names {
+        if !open.finds.iter().any(|find| find.range == name) {
+            open.add_find(name, category);
+        }
+    }
+}
+
 /// One decision over a place.
 fn put(
     d: &mut Document,
@@ -585,6 +766,7 @@ fn put(
     number: Number,
     by_hand: bool,
 ) {
+    let corrected = open.corrected(&range);
     // One place stays that place, whoever is there now.
     let id = match meet(open, names, &mut range)[..] {
         [id] => id,
@@ -596,7 +778,7 @@ fn put(
     let what = What::Name {
         number,
         by_hand,
-        corrected: false,
+        corrected,
         id,
     };
     open.marks.push(Mark { range, what });
@@ -611,7 +793,7 @@ fn decided(open: &mut Open) {
     let over: Vec<_> = (open.marks.iter())
         .map(|mark| words::Over {
             range: mark.range.clone(),
-            replaced: !matches!(mark.what, What::Left(_)),
+            replaced: !mark.is_left(),
         })
         .collect();
     let left: Vec<Span> = {
@@ -623,6 +805,77 @@ fn decided(open: &mut Open) {
             .collect()
     };
     open.finds = left;
+}
+
+/// What `was` had at `from` is at `to` in `d` too, where the same text is.
+fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
+    let state = &mut d.state;
+    let there = to..to + from.len();
+    if state.text.get(there.clone()) != was.text.get(from.clone())
+        || (state.places.iter()).any(|place| overlap(&place.range, &there))
+    {
+        return;
+    }
+    let inside = |at: &Range<usize>| from.start <= at.start && at.end <= from.end;
+    let moved = |at: usize| at - from.start + to;
+    let moved_range = |at: &Range<usize>| moved(at.start)..moved(at.end);
+    for place in was.places.iter().filter(|place| inside(&place.range)) {
+        let mut id = place.id;
+        if state.places.iter().any(|other| other.id == id) {
+            d.given += 1;
+            id = d.given;
+        }
+        let same =
+            |once: &Once| once.number == place.number && Some(&once.words) == place.words.as_ref();
+        if !was.once.iter().any(same) {
+            state.once.retain(|once| !same(once));
+        }
+        state.places.push(Place {
+            range: moved_range(&place.range),
+            id,
+            ..place.clone()
+        });
+    }
+    state.places.sort_by_key(|place| place.range.start);
+    // Moved, words stay as they are; doubled, the user has not said so of both.
+    let as_often = |left: &LeftAsIs| {
+        let of = |state: &State| {
+            let same = |other: &&LeftAsIs| {
+                state.text.get(other.range.clone()) == was.text.get(left.range.clone())
+            };
+            state.left.iter().filter(same).count()
+        };
+        of(state) >= of(was)
+    };
+    let carried: Vec<_> = (was.left.iter())
+        .filter(|left| inside(&left.range) && !as_often(left))
+        .collect();
+    for left in carried {
+        let range = moved_range(&left.range);
+        (state.left).retain(|other| !overlap(&other.range, &range));
+        state.left.push(LeftAsIs {
+            range,
+            ..left.clone()
+        });
+    }
+    state.left.sort_by_key(|left| left.range.start);
+    let at = |at: At| At {
+        offset: moved(at.offset),
+        ..at
+    };
+    for find in &was.finds {
+        if inside(&was.shown(&find.range)) {
+            let range = at(find.range.start)..at(find.range.end);
+            (state.finds).retain(|other| other.range != range);
+            state.finds.push(Find {
+                range,
+                ..find.clone()
+            });
+        }
+    }
+    state
+        .finds
+        .sort_by_key(|find| (find.range.start, find.range.end));
 }
 
 /// `new` over `range` of the real words. No place is cut by it.
@@ -653,7 +906,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             // "Ann" left as is that grew into "Annette".
             let grew = mark.range.end == start && word(text[now.end..].chars().next())
                 || mark.range.start == end && word(text[..now.start].chars().next_back());
-            !matches!(mark.what, What::Left(_)) || !grew
+            !mark.is_left() || !grew
         })
         .map(|(mark, range)| Mark {
             range,
@@ -667,9 +920,14 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         let Some(range) = moved(&find.range).filter(|range| !range.is_empty()) else {
             continue;
         };
-        let whole = words::whole(&open.text, range, &edges);
+        let whole = words::widened(&open.text, range, &edges);
         if open.text[whole.clone()].contains(char::is_alphanumeric) {
-            open.add_find(whole, find.category);
+            let corrected = find.corrected && !cuts(&find.range);
+            open.finds.push(Span {
+                range: whole,
+                corrected,
+                ..find
+            });
         }
     }
     decided(open);
@@ -677,13 +935,39 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
 
 impl State {
     /// `range` of the text, with each alias it touches whole.
-    pub(super) fn whole(&self, mut range: Range<usize>) -> Range<usize> {
+    pub fn whole(&self, mut range: Range<usize>) -> Range<usize> {
         for Place { range: at, .. } in &self.places {
             if overlap(at, &range) {
                 range = range.start.min(at.start)..range.end.max(at.end);
             }
         }
         range
+    }
+
+    /// `range` of the text as an edit of it takes it: what it cuts, or is
+    /// inside, whole.
+    fn touched(&self, Range { mut start, mut end }: Range<usize>) -> Range<usize> {
+        for Place { range: at, .. } in &self.places {
+            let cut = match start < end {
+                true => at.start < end && start < at.end,
+                false => at.start < start && start < at.end,
+            };
+            if cut {
+                (start, end) = (start.min(at.start), end.max(at.end));
+            }
+        }
+        start..end
+    }
+
+    /// Where `at` is in the document's text with the real words, which no
+    /// decision changes.
+    pub fn real(&self, at: At) -> usize {
+        real(self, at)
+    }
+
+    /// Where `range` of the real words is.
+    pub fn of_real(&self, range: &Range<usize>) -> Range<At> {
+        kept(self, range)
     }
 
     /// `range` in the text, an alias it touches inside whole.

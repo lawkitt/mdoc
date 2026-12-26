@@ -79,8 +79,6 @@ pub(in crate::workspace) struct LatestReply {
     /// It is a Document already: Save as document ran on it, or it was
     /// delivered as one.
     pub(in crate::workspace) saved: bool,
-    /// Save as document is queued and has not ended yet.
-    pub(in crate::workspace) saving: bool,
     /// The last Save as document failed (mdoc's notice says why).
     pub(in crate::workspace) failed: bool,
 }
@@ -258,7 +256,6 @@ impl AiProject {
             reply,
             app,
             saved: as_document,
-            saving: false,
             failed: false,
         });
     }
@@ -335,18 +332,9 @@ impl AiProject {
         (self.latest_reply.as_mut()).filter(|latest| latest.reply == reply)
     }
 
-    /// Save as document was queued for reply `reply`.
-    pub(in crate::workspace) fn reply_saving(&mut self, reply: &str) {
-        if let Some(latest) = self.latest_mut(reply) {
-            latest.saving = true;
-            latest.failed = false;
-        }
-    }
-
     /// The promotion of reply `reply` ended without a Document.
     pub(in crate::workspace) fn reply_not_saved(&mut self, reply: &str) {
-        if let Some(latest) = self.latest_mut(reply).filter(|latest| latest.saving) {
-            latest.saving = false;
+        if let Some(latest) = self.latest_mut(reply) {
             latest.failed = true;
         }
     }
@@ -355,7 +343,6 @@ impl AiProject {
     pub(in crate::workspace) fn reply_saved(&mut self, reply: &str) {
         if let Some(latest) = self.latest_mut(reply) {
             latest.saved = true;
-            latest.saving = false;
             latest.failed = false;
         }
     }

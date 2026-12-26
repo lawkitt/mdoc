@@ -11,6 +11,7 @@ mod delete;
 pub(super) mod export_project;
 pub(super) mod folder_sheet;
 mod moves;
+pub(super) use moves::MoveBack;
 pub(super) mod new_project;
 pub(super) mod project_page;
 mod state;
@@ -20,7 +21,6 @@ mod view;
 use crate::ui::text_field;
 use gpui::{App, Entity};
 pub(super) use mdoc_session::projects::ProjectChange;
-use mdoc_store::document_id::VaultId;
 pub(crate) use state::ProjectLink;
 pub(super) use state::Projects;
 pub(in crate::workspace) use text::MOVE_TO_UNFILED;
@@ -48,9 +48,6 @@ pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) renaming: Option<(String, Entity<text_field::SearchInput>)>,
     /// Saves the rename when focus leaves its field.
     rename_blur: Option<gpui::Subscription>,
-    /// Each document Move to New Project moved, and the Project it made:
-    /// its name is ready to edit once the document's tab has loaded again.
-    naming: std::collections::HashMap<VaultId, String>,
     pub(in crate::workspace) list_open: bool,
     /// The Project page shows documents as a list, not cards (#1434).
     pub(in crate::workspace) as_list: bool,
@@ -77,7 +74,6 @@ impl ProjectsState {
             ask_menu: None,
             renaming: None,
             rename_blur: None,
-            naming: Default::default(),
             list_open: false,
             as_list: false,
             #[cfg(test)]

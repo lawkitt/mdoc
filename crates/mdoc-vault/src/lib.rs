@@ -11,11 +11,11 @@
 //!   projects/<id>.enc        Project record
 //!   docs/<id>/doc.enc        Document record
 //!   docs/<id>/original.enc   the Document's Source Original, as imported
-//!   docs/<id>/records.enc    its exits' records: the aliases each carried, by name id
+//!   docs/<id>/records.enc    the copies that left it: the aliases in each and whose they were
 //!   replies/<id>.enc         AI Reply record
 //!   activity/<id>.enc        a Project's AI activity, by the Project's id
-//!   names/<id>.enc           a table of names, by its Project's or Unfiled Document's id
-//!   records/<id>.enc         the exit records made under a Project, by its id
+//!   names/<id>.enc           the names of a Project or an Unfiled Document, by its id
+//!   records/<id>.enc         the copies that left a Project, by its id
 //!   commit.enc               a commit of several records, until it is finished
 //!   commit/<kind>-<id>.enc   a record a commit stages, until it is published
 //!   staging/.import-*        an import sealed, not yet published
@@ -23,44 +23,40 @@
 //!
 //! The caller supplies the key; this crate never asks the OS for one.
 //!
-//! No AI text is stored: [`Vault::text_for_ai`] computes it from a
-//! Document's Markdown on every outbound read, after checking it against
-//! its Project's names as they are then ([`Readiness`]).
+//! No AI text is stored: [`Vault::let_out`] makes it of a Document's Markdown
+//! each time, checked by its Project's names as they are then.
 // Windows writes the commit through `MoveFileExW` (vault::commit::durable).
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 mod clock;
 mod device;
 mod disk;
-pub mod exits;
 mod manifest;
-pub mod names;
 mod original;
 mod records;
 pub mod recovery;
-pub mod replies;
 mod seal;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 mod vault;
+mod version;
 
 #[cfg(all(debug_assertions, feature = "headless-renders"))]
 pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
 #[cfg(feature = "test-support")]
 pub use disk::skip_disk_sync;
-pub use names::{MemoryNames, NamesTable, Owner, TableReplies, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{
-    Colour, Document, DocumentOrigin, DocumentSummary, ExitRecord, HandedAlias, NameToken,
-    NewDocument, NewProject, NewReply, Original, OriginalInfo, Project, ProjectSummary, Reply,
-    ReplyOwner, ReplySummary, ReviewCounts, SharedFrom, SourceKind, UserLists,
+    Colour, Document, DocumentOrigin, DocumentSummary, Given, NewDocument, NewProject, Original,
+    OriginalInfo, Owner, Project, ProjectSummary, Reply, ReplyOwner, ReplySummary, ReviewCounts,
+    SharedFrom, SourceKind, UserLists,
 };
-pub use replies::{ReplyChange, Votes};
 pub use vault::{
-    ACTIVITY_KEPT, AiActivity, AiEvent, AiRead, AiText, Delivered, Exit, Exited, Exported, Fault,
-    FaultHook, ManifestCheck, Move, MoveUndo, Moved, NewDelivery, ORIGINALS, ProjectDocuments,
-    ReadAt, Readiness, ReplyChoice, ReplyHandle, Stage, StagedImport, Vault, WriteStep, WrittenOut,
+    ACTIVITY_KEPT, Acted, AiActivity, AiEvent, Delivered, Exported, Fault, FaultHook, Filed,
+    Handed, Known, ManifestCheck, NewDelivery, ORIGINALS, Offered, ProjectDocuments, ReplyHandle,
+    Stage, StagedImport, Unsaved, Vault, WriteStep,
 };
+pub use version::Version;
 
 use std::io;
 
@@ -76,7 +72,7 @@ pub enum ObjectKind {
     Original,
     /// A Project's AI activity (`activity/<project id>.enc`).
     Activity,
-    /// A table of names (`names/<owner id>.enc`).
+    /// A file of names (`names/<owner id>.enc`).
     Names,
     /// What a commit of several records publishes (`commit.enc`).
     Commit,
@@ -148,17 +144,10 @@ pub enum VaultError {
     /// A move into the Project, or into Unfiled, the document is in.
     #[error("The document is there already.")]
     AlreadyThere,
-    /// A move could not line the document's names up with its new
-    /// table; nothing was written.
-    #[error("The document's names could not be lined up: {0}")]
-    Names(String),
     /// Copy for AI, Share, the shelf or MCP asked for a Document marked
     /// "exclude from AI".
     #[error("The document is excluded from AI.")]
     ExcludedFromAi,
-    /// An outbound read of a Document that is not Ready now.
-    #[error("The document is not ready for AI ({0:?}).")]
-    NotReady(Readiness),
     /// A viewing copy's name is not a bare file name, or its folder is
     /// inside the Vault's.
     #[error("A copy of an original needs a bare file name in a folder outside the Vault.")]
@@ -177,11 +166,9 @@ pub enum VaultError {
     /// since, by another handle or app; nothing was written (#1706).
     #[error("Another window or app changed the document since it opened.")]
     Changed,
-    /// A name a reply was not offered for an alias, or an alias that
-    /// restores someone in every place the reply has it (#1785); nothing
-    /// was written.
-    #[error("That name can't be given to this alias in this reply.")]
-    NotAChoice,
+    /// The rules of names refuse it; nothing was written.
+    #[error("The rules of names refuse it: {0:?}.")]
+    Refused(mdoc_pii::rules::Refused),
     /// A fault hook stopped a write; the handle writes nothing more.
     #[error("The Vault handle stopped at an injected fault.")]
     Crashed,

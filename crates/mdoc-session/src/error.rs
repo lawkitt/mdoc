@@ -33,6 +33,10 @@ pub enum CoreError {
     /// An argument the platform passed is not one the core accepts.
     #[error("{message}")]
     Invalid { message: String },
+    /// An edit made in a text that is another by now: the view reads the text
+    /// again, and the user need not hear of it.
+    #[error("The edit is of another text.")]
+    AnotherText,
     #[error("{message}")]
     Io { message: String },
 }
@@ -41,21 +45,26 @@ pub enum CoreError {
 /// apply, typed so each shows its own message.
 #[derive(Debug, thiserror::Error)]
 pub enum ReviewError {
-    /// Copy for AI and Share wait until every proposal is replaced or kept.
-    #[error("Review the {count} proposals left first.")]
-    PendingProposals { count: u64 },
-    /// Rename to an alias another identity has: Same as is the way to it.
-    #[error("{alias} is another name's alias.")]
-    AliasTaken { alias: String, identity: String },
-    /// Rename to an alias a name of its door holds or held that no
-    /// identity of the document has (Decision 27): `by`, that name's id.
-    #[error("{alias} is another name's alias, given to it or used before.")]
-    AliasHeld { alias: String, by: String },
+    /// Copy for AI and Share wait, for `why`.
+    #[error("The document may not leave for an AI yet.")]
+    NotReady {
+        why: crate::document_session::NotReady,
+    },
+    /// A label is made of Latin letters.
+    #[error("Write the alias in Latin letters.")]
+    NoLabel,
+    /// A label may not be a word of a known name.
+    #[error("That is a word of a name mdoc knows. Choose another one.")]
+    KnownWord,
     /// The mention or identity named is not in the review now.
     #[error("That name is no longer in the document.")]
     NotFound,
-    /// The core refused the change (a retired or malformed alias, a
-    /// mention that moved, no document), in its own words.
+    /// Another window or app changed what it was made for: the snapshot shows
+    /// that now, and the user may do it again.
+    #[error("The document changed in another window, so nothing was done. Check it and try again.")]
+    ChangedElsewhere,
+    /// The core refused the change (two names of different
+    /// categories, no document), in its own words.
     #[error("{message}")]
     Refused { message: String },
     /// Reading or writing the document or its Project failed.
@@ -70,6 +79,15 @@ impl From<CoreError> for ReviewError {
             error => Self::Refused {
                 message: error.to_string(),
             },
+        }
+    }
+}
+
+impl From<ReviewError> for CoreError {
+    fn from(error: ReviewError) -> Self {
+        match error {
+            ReviewError::Storage { message } => Self::Io { message },
+            error => Self::review(error.to_string()),
         }
     }
 }

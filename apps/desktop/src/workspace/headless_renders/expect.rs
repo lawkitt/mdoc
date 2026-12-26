@@ -79,20 +79,13 @@ impl Driver {
         if self.window.downcast::<Workspace>().is_some() {
             self.change(|w, _, cx| {
                 let project = w.project_ui.page.as_ref().and_then(|page| w.projects.project(page.id()));
-                let names = project.map(|project| w.project_exported(&project.id)).unwrap_or_default();
+                let names = project.and_then(|project| w.project_names(&project.id));
+                let names: Vec<_> = names.iter().flat_map(|names| &names.rows).map(|row| row.name.number).collect();
                 let members = project.map(|project| w.members(&project.id).into_iter().map(|(document, _)| {
                         let tab = w.find_document(&mdoc_store::document_id::DocumentId::Vault(document), None, cx);
                         let mentions = tab.and_then(|tab| w.tabs.get(tab)?.view()).map(|view| {
-                            let review = view.read(cx).pii.review();
-                            names.iter().map(|identity| {
-                                // Kept as written counts: a move keeps a Keep.
-                                crate::names::identity_of(review, &identity.id).map_or(0, |id| {
-                                    review.identity_count(id)
-                                        + (review.kept_mentions().iter())
-                                            .filter(|(_, _, kept)| *kept == Some(id))
-                                            .count()
-                                })
-                            }).collect::<Vec<_>>()
+                            let shown = view.read(cx).pii.shown();
+                            names.iter().map(|name| shown.of_name(*name).count()).collect::<Vec<_>>()
                         });
                         json!({"open": tab.is_some(), "mentions": mentions})
                     }).collect::<Vec<_>>());
@@ -135,7 +128,7 @@ impl Driver {
                     // Counts only: labels name originals, which What you
                     // did never writes to disk.
                     "decisions": w.active_view().map(|v| {
-                        use mdoc_pii::decisions::EntryState;
+                        use crate::review::decision_log::EntryState;
                         let v = v.read(cx);
                         let path = v.editor.read(cx).history_path();
                         let count = |wanted: EntryState| {
@@ -147,7 +140,10 @@ impl Driver {
                             "past_limit": count(EntryState::PastLimit),
                         })
                     }),
-                    "merge_hints": w.active_view().map_or(0, |v| v.read(cx).pii.review().merge_hints().len()),
+                    "merge_hints": w.active_view().map_or(0, |v| {
+                        let pii = &v.read(cx).pii;
+                        pii.open().hints(&pii.shown().rows, |_, _| false).len()
+                    }),
                     "scanning": w.active_view().is_some_and(|v| v.read(cx).pii.scanning()),
                     "import_note": w.active_view().and_then(|v| v.read(cx).session.warning.clone()),
                     "left_out": w.active_view().and_then(|v| v.read(cx).left_out()),
@@ -170,7 +166,7 @@ impl Driver {
                 // The "Not copied" notice and its step (#1209).
                 state["copy_refusal"] = json!(w.active_view().and_then(|v| v.read(cx).copy_refusal.clone()).map(|refusal| json!({
                     "reason": refusal.reason(),
-                    "step": refusal.step.map(crate::review::refusal::Step::label),
+                    "step": refusal.step().map(crate::review::refusal::Step::label),
                 })));
                 (state, resting())
             })

@@ -1,4 +1,4 @@
-//! Source grammar protection shared by discovery and manual selection.
+//! Source grammar protection shared by detection and marks made by hand.
 use crate::{
     structure::{Inside, Structure},
     view::InlineMarkup,
@@ -575,8 +575,7 @@ pub(super) fn whole_formatting(structure: &Structure<'_>, range: Range<usize>) -
         && value.matches("==").count().is_multiple_of(2)
         && structure.takes(&range, Inside::Own, &[])
 }
-/// Whether `range` can be a manual addition, or a name a question's answer
-/// marks ([`crate::Review::validate_manual`]).
+/// Whether the user can mark `range` by hand.
 pub(super) fn takes_mark(
     protected: &[Range<usize>],
     markup: &[InlineMarkup],
@@ -585,7 +584,7 @@ pub(super) fn takes_mark(
 ) -> bool {
     let value = &structure.source()[range.clone()];
     let first = protected.partition_point(|r| r.end <= range.start);
-    super::manual_span(value)
+    super::marked_span(value)
         && !(protected.get(first)).is_some_and(|r| r.start < range.end)
         && plain_text_span(structure, markup, range.clone())
         || !value.contains(['|', '$']) && whole_formatting(structure, range.clone())

@@ -308,15 +308,11 @@ mod tests {
                 title: "Lease memo".into(),
                 source_kind: mdoc_vault::SourceKind::Markdown,
                 origin: mdoc_vault::DocumentOrigin::Ordinary,
-                markdown: "PERSON_1 rents.".into(),
+                markdown: "Anna Petrova rents.".into(),
             })
             .unwrap();
-        vault
-            .update_document(&document.id, |d| {
-                d.scanned = true;
-                d.set_ready(true);
-            })
-            .unwrap();
+        let people = ["Anna Petrova"];
+        mdoc_vault::test_support::replace_all(&vault, &document.id, &people).unwrap();
         running.connector.share(&project.id).unwrap();
         // The hook: the answer is made, then waits for its release.
         let (made, answered) = channel();

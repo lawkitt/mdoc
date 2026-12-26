@@ -2,8 +2,8 @@
 //! boundary, finished by whoever takes `.lock` next (#1590).
 use super::{Entry, STAGED, commit_path};
 use crate::{
-    DocumentOrigin, Fault, FaultHook, NamesTable, NewDocument, NewProject, NewReply, ObjectKind,
-    Owner, ReplyHandle, ReplyOwner, SourceKind, Stage, Vault, VaultError, WriteStep, new_id,
+    DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, ObjectKind, Owner, ReplyHandle,
+    SharedFrom, SourceKind, Stage, Vault, VaultError, WriteStep, new_id, vault::acts::NamesFile,
 };
 use std::{
     path::Path,
@@ -13,7 +13,7 @@ use std::{
 const KEY: [u8; 32] = [7; 32];
 
 /// The ids of a Vault with a Project, its Document, two replies of that
-/// Document and the Project's table of names.
+/// Document and the Project's file of names.
 #[derive(Clone)]
 struct Ids {
     project: String,
@@ -69,19 +69,15 @@ fn base(root: &Path) -> Ids {
         .unwrap()
         .id;
     let reply = |title: &str| {
-        let new = NewReply {
-            owner: ReplyOwner::Document(document.clone()),
-            title: title.into(),
-            source_app: None,
-            markdown: "An answer.".into(),
-        };
-        vault.save_reply(new).unwrap().id
+        let from = SharedFrom::Document(document.clone());
+        let saved = vault.receive_reply(&from, title.into(), None, "An answer.");
+        saved.unwrap().0.id
     };
     let (reply, gone) = (reply("Answer"), reply("Old answer"));
     let lock = vault.write_lock().unwrap();
-    let table = NamesTable {
+    let table = NamesFile {
         revision: 1,
-        ..NamesTable::default()
+        ..NamesFile::default()
     };
     let entries = vec![put(ObjectKind::Names, &project, &table)];
     vault.commit(&lock, entries).unwrap();
@@ -112,9 +108,9 @@ fn entries(vault: &Vault, ids: &Ids) -> Vec<Entry> {
     document.revision += 1;
     let mut reply = vault.reply(&ids.reply).unwrap();
     reply.title = "Answer 2".into();
-    let table = NamesTable {
+    let table = NamesFile {
         revision: 5,
-        ..NamesTable::default()
+        ..NamesFile::default()
     };
     vec![
         put(ObjectKind::Project, &ids.project, &project),
@@ -132,14 +128,14 @@ fn seen_by(vault: &Vault, ids: &Ids) -> Seen {
     let summary = (vault.documents().into_iter())
         .find(|summary| summary.id == ids.document)
         .unwrap();
-    let names = vault.names(&Owner::Project(ids.project.clone())).unwrap();
+    let names = vault.access.names_file(&ids.project).unwrap().unwrap();
     Seen {
         project: vault.project(&ids.project).unwrap().name,
         document: vault.document(&ids.document).unwrap().title,
         summary: summary.title,
         reply: vault.reply(&ids.reply).unwrap().title,
         gone: vault.reply(&ids.gone).is_ok(),
-        names: names.table().revision,
+        names: names.revision,
     }
 }
 
@@ -281,34 +277,6 @@ fn a_read_finishes_a_commit_another_handle_left() {
     assert_eq!(seen_by(&reader, &ids), seen(AFTER));
 }
 
-/// A table's door that takes `.lock` finishes a commit too, and the
-/// handle's summaries and its other doors take what it published.
-#[test]
-fn a_door_finishes_a_commit_and_the_handle_notes_it() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let ids = base(&root);
-    let reader = Vault::open(&root, &KEY).unwrap();
-    let door = reader.names(&Owner::Project(ids.project.clone())).unwrap();
-    let staged = (ObjectKind::Commit, "commit".to_string(), Stage::AfterRename);
-    drop(crash_at(&root, &ids, &staged));
-    // Taken on finishing, and still reported once to whoever reloads.
-    assert!(door.reload().unwrap());
-    assert!(!door.reload().unwrap());
-    assert_eq!(door.table().revision, 5);
-    let summary = (reader.documents().into_iter())
-        .find(|summary| summary.id == ids.document)
-        .unwrap();
-    assert_eq!(summary.title, "Brief 2");
-    assert!(
-        reader
-            .document_replies(&ids.document)
-            .iter()
-            .all(|reply| reply.id != ids.gone)
-    );
-    assert_clean(&root);
-}
-
 /// `refresh` finishes a commit, the Restore extension's included, so a
 /// scan never lists half of one.
 #[test]
@@ -321,7 +289,7 @@ fn refresh_finishes_a_commit_first() {
     drop(crash_at(&root, &ids, &point));
     assert!(replies.refresh().unwrap());
     assert_clean(&root);
-    let titles: Vec<String> = (replies.document_replies(&ids.document).into_iter())
+    let titles: Vec<String> = (replies.project_replies(&ids.project).into_iter())
         .map(|reply| reply.title)
         .collect();
     assert_eq!(titles, ["Answer 2"]);
@@ -372,9 +340,9 @@ fn open_finishes_a_commit_before_it_sweeps() {
     let mut project = vault.project(&ids.project).unwrap();
     project.id = new_id().unwrap();
     project.name = "New".into();
-    let table = NamesTable {
+    let table = NamesFile {
         revision: 3,
-        ..NamesTable::default()
+        ..NamesFile::default()
     };
     let entries = vec![
         put(ObjectKind::Names, &project.id, &table),
@@ -399,8 +367,8 @@ fn open_finishes_a_commit_before_it_sweeps() {
     drop(crashing);
     let vault = Vault::open(&root, &KEY).unwrap();
     assert_eq!(vault.project(&project.id).unwrap().name, "New");
-    let names = vault.names(&Owner::Project(project.id.clone())).unwrap();
-    assert_eq!(names.table().revision, 3);
+    let names = vault.access.names_file(&project.id).unwrap().unwrap();
+    assert_eq!(names.revision, 3);
     assert_clean(&root);
 }
 
@@ -432,7 +400,7 @@ fn a_finished_removal_refuses_a_late_save() {
     ));
     drop(lock);
     drop(crashing);
-    let late = reader.update_document_at(&old.id, None, old.content_revision, |_| {});
+    let late = reader.update_document(&old.id, |_| {});
     assert!(matches!(late, Err(VaultError::NotFound { .. })));
     assert!(reader.documents().iter().all(|d| d.id != old.id));
     assert!(!crate::manifest::document_path(&root, &ids.document).exists());
@@ -446,42 +414,6 @@ fn crash_where(stage: Stage, kind: ObjectKind) -> FaultHook {
             Fault::Continue
         }
     })
-}
-
-/// A table removed while its Project stays: the door every open review
-/// holds now reads as the empty table, reports it on `reload`, and stays
-/// the Project's one door.
-#[test]
-fn a_removed_table_empties_the_door_its_owner_keeps() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let ids = base(&root);
-    let owner = Owner::Project(ids.project.clone());
-    let reader = Vault::open(&root, &KEY).unwrap();
-    let door = reader.names(&owner).unwrap();
-    assert_eq!(door.table().revision, 1);
-    let crashing = Vault::open_with_hook(
-        &root,
-        &KEY,
-        crash_where(Stage::AfterRename, ObjectKind::Commit),
-    )
-    .unwrap();
-    let lock = crashing.write_lock().unwrap();
-    let remove = Entry::Remove {
-        kind: ObjectKind::Names,
-        id: ids.project.clone(),
-    };
-    assert!(matches!(
-        crashing.commit(&lock, vec![remove]),
-        Err(VaultError::Crashed)
-    ));
-    drop(lock);
-    drop(crashing);
-    reader.refresh().unwrap();
-    assert_eq!(*door.table(), NamesTable::default());
-    assert!(Arc::ptr_eq(&door, &reader.names(&owner).unwrap()));
-    assert!(door.reload().unwrap());
-    assert!(!door.reload().unwrap());
 }
 
 /// A Vault whose only records are staged behind a real `commit.enc`, with
@@ -520,11 +452,10 @@ fn another_key_is_told_from_damage_when_the_records_are_staged() {
     assert_clean(&root);
 }
 
-/// Admitting names takes `.lock` and so finishes a commit another handle
-/// left first: the Project that commit made is there to take them, and
-/// the reads under the lock neither wait on it nor skip the commit.
+/// An action on names takes `.lock` and so finishes a commit another handle
+/// left first: the Project that commit made is there to take them.
 #[test]
-fn admitting_names_finishes_a_commit_first() {
+fn an_action_on_names_finishes_a_commit_first() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("vault");
     base(&root);
@@ -542,7 +473,10 @@ fn admitting_names_finishes_a_commit_first() {
     )
     .unwrap();
     let lock = crashing.write_lock().unwrap();
-    let entries = vec![put(ObjectKind::Project, &project.id, &project)];
+    let entries = vec![
+        put(ObjectKind::Project, &project.id, &project),
+        put(ObjectKind::Names, &project.id, &NamesFile::default()),
+    ];
     assert!(matches!(
         crashing.commit(&lock, entries),
         Err(VaultError::Crashed)
@@ -550,8 +484,10 @@ fn admitting_names_finishes_a_commit_first() {
     drop(lock);
     drop(crashing);
     let to = Owner::Project(project.id.clone());
-    let incoming = crate::names::Incoming::default();
-    reader.admit_new(&to, &incoming).unwrap();
+    let add = |known: &mut mdoc_pii::rules::Project<'_>| {
+        known.add_name(mdoc_pii::Category::Person, "Ann Lee")
+    };
+    reader.act_on_names(&to, None, add).unwrap();
     assert_eq!(reader.project(&project.id).unwrap().name, "Lease 3");
     assert_clean(&root);
 }

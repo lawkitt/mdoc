@@ -96,8 +96,7 @@ enum UITestSeed {
         ])
         var snapshot = try session.replaceAllPending()
         let bob = try mention(snapshot, "Bob Roe").identityID
-        snapshot = try session.sameAs(mention(snapshot, "B. Roe").id, scope: .all, target: bob)
-        snapshot = try session.link(mention(snapshot, "Dee").identityID, into: bob)
+        snapshot = try session.link([mention(snapshot, "Dee").identityID], into: bob)
         snapshot = try session.newAlias(mention(snapshot, "Ann Lee", 1).id)
         _ = try session.setCategory(mention(snapshot, "Ann Lee", 1).id, scope: .this, to: .organization)
     }

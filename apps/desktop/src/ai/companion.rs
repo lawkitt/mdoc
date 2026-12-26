@@ -222,6 +222,8 @@ pub(crate) struct CompanionView {
     review_watch: Option<(EntityId, Subscription)>,
     /// "Copied" shows on the reply's Copy until this ends.
     copied: Option<Task<()>>,
+    /// The reply whose names could not be read for its last Copy.
+    not_copied: Option<String>,
     /// A row's "Copied" shows until this ends.
     row_copied: Option<Task<()>>,
     /// Hide, where focus starts inside the window. The panel never takes
@@ -293,6 +295,7 @@ impl CompanionView {
             _workspace_changes: workspace_changes,
             review_watch: None,
             copied: None,
+            not_copied: None,
             row_copied: None,
             hide_focus,
             fit: None,
@@ -339,13 +342,10 @@ impl CompanionView {
     }
 
     /// Whether the review's proposals show.
-    #[cfg(any(
-        all(test, target_os = "macos"),
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn proposals_shown(&self) -> bool {
         self.shows_proposals()
@@ -362,13 +362,10 @@ impl CompanionView {
     }
 
     /// Whether the restored reply shows (the pointer is over it).
-    #[cfg(any(
-        all(test, target_os = "macos"),
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn reply_shown(&self) -> bool {
         self.shows_reply()
@@ -392,12 +389,6 @@ impl CompanionView {
     ))]
     pub(crate) fn reply_center(&self) -> Option<gpui::Point<Pixels>> {
         self.reply_bounds.get().map(|bounds| bounds.center())
-    }
-
-    /// The rows, for tests.
-    #[cfg(test)]
-    pub(crate) fn shelf_rows(&self) -> &Entity<ShelfRows> {
-        &self.rows
     }
 
     fn set_reply_shown(&mut self, shown: bool, cx: &mut Context<Self>) {

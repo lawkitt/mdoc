@@ -77,8 +77,8 @@ struct ActionBar: View {
                 .accessibilityHint(Text("Each gets its alias. You can still keep any of them."))
             }
         case .review(let count):
-            primary(LocalizedStringKey(Self.review(count)), systemImage: "person.fill.questionmark") {
-                model.openDoubt()
+            primary(LocalizedStringKey(Self.review(count)), systemImage: "list.bullet.rectangle") {
+                model.beginReview()
             }
         case .handOff:
             if let refusal = model.handOffRefusal {

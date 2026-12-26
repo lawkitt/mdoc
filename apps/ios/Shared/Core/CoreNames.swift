@@ -1,16 +1,18 @@
 import Foundation
 import MdocFFI
 
-/// A Project's names on the Vault's table (#1642), through the core's
-/// names exports: each read and action goes to the door every window of
-/// the Vault handle shares, and a refusal comes back as `NameRefusal`.
+/// A Project's names in the Vault (#1642), through the core's names
+/// exports: a refusal comes back as `NameRefusal`.
 final class CoreNames: ProjectNames {
     private let vault: MdocFFI.Vault
     private let project: String
+    /// After each action: saved replies restore from the names as they are.
+    private let changed: () -> Void
 
-    init(vault: MdocFFI.Vault, project: ProjectID) {
+    init(vault: MdocFFI.Vault, project: ProjectID, changed: @escaping () -> Void = {}) {
         self.vault = vault
         self.project = project.rawValue
+        self.changed = changed
     }
 
     /// A failed read throws, so the list shows the error, not an empty or
@@ -18,47 +20,42 @@ final class CoreNames: ProjectNames {
     func names() throws -> [NameView] {
         var read: [TableName] = []
         try refused { read = try vault.projectNames(projectId: project) }
-        return read.map { name in
-            NameView(id: name.id, alias: name.alias, category: name.category, wordings: name.wordings,
-                     mergedInto: name.mergedInto, forgotten: name.forgotten)
-        }
+        return read.map(NameView.init)
     }
 
     /// The names the Project's documents refer to, as their last saves
-    /// recorded them (Decision 34).
+    /// recorded them.
     func namesInUse() throws -> Set<String> {
         var used: [String] = []
         try refused { used = try vault.namesInUse(projectId: project) }
         return Set(used)
     }
 
-    func rename(_ name: String, to alias: String) throws {
-        try refused { try vault.renameName(projectId: project, name: name, alias: alias) }
+    func rename(_ name: String, to label: String, seen: [NameView]) throws {
+        try act { try vault.renameName(projectId: project, name: name, label: label, seen: seen.map(\.shown)) }
     }
 
-    func setCategory(_ name: String, to category: Category) throws {
-        try refused { try vault.setNameCategory(projectId: project, name: name, category: category) }
+    func setCategory(_ name: String, to category: Category, seen: [NameView]) throws {
+        try act {
+            try vault.setNameCategory(projectId: project, name: name, category: category, seen: seen.map(\.shown))
+        }
     }
 
-    func merge(_ name: String, into: String) throws {
-        try refused { try vault.mergeName(projectId: project, name: name, into: into) }
+    func merge(_ name: String, into: String, seen: [NameView]) throws {
+        try act { try vault.mergeName(projectId: project, name: name, into: into, seen: seen.map(\.shown)) }
     }
 
-    func unmerge(_ name: String) throws {
-        try refused { try vault.unmergeName(projectId: project, name: name) }
+    func separate(_ name: String, seen: [NameView]) throws {
+        try act { try vault.separateName(projectId: project, name: name, seen: seen.map(\.shown)) }
     }
 
-    func forget(_ name: String, seen: [String]) throws {
-        try refused { try vault.forgetName(projectId: project, name: name, seen: seen) }
+    func forget(_ name: String, seen: [NameView]) throws {
+        try act { try vault.forgetName(projectId: project, name: name, seen: seen.map(\.shown)) }
     }
 
-    /// Reads the table as stored (Decision 35): true when another handle,
-    /// such as the Restore extension, changed it since. A failed read
-    /// throws, so the list shows the error, not the names read before.
-    func reload() throws -> Bool {
-        var changed = false
-        try refused { changed = try vault.reloadNames(projectId: project) }
-        return changed
+    private func act(_ action: () throws -> Void) throws {
+        defer { changed() }
+        try refused(action)
     }
 
     private func refused(_ action: () throws -> Void) throws {
@@ -70,14 +67,24 @@ final class CoreNames: ProjectNames {
     }
 }
 
+private extension NameView {
+    init(_ name: TableName) {
+        self.init(id: name.id, alias: name.alias, category: name.category, wordings: name.wordings,
+                  mergedInto: name.mergedInto)
+    }
+
+    var shown: TableName {
+        TableName(id: id, alias: alias, category: category, wordings: wordings, mergedInto: mergedInto)
+    }
+}
+
 extension NameRefusal {
     /// The core's refusal as the list shows it. A Project gone under the
     /// list reads as a change: the page closes with it.
     init(_ refusal: TableRefusal) {
         switch refusal {
-        case .AliasHeld(let alias, let by): self = .aliasHeld(alias: alias, by: by)
-        case .InvalidAlias: self = .invalidAlias
-        case .GeneratedAlias: self = .generatedAlias
+        case .NoLabel: self = .noLabel
+        case .KnownWord: self = .knownWord
         case .OtherCategory(let category): self = .otherCategory(category)
         case .Changed, .Gone: self = .changed
         case .Store(let message): self = .storage(message)

@@ -3,7 +3,7 @@ import XCTest
 
 /// A Project's names list (#1599): Forget erases a name's mapping only
 /// once asked, and only the group the list showed (#1642). The core's own
-/// tests keep the table's rules (docs/specs/names.md, The door).
+/// tests keep the rules (docs/specs/names.md).
 @MainActor
 final class ProjectNamesTests: XCTestCase {
 
@@ -25,6 +25,8 @@ final class ProjectNamesTests: XCTestCase {
         func view(_ alias: String) throws -> NameView {
             try XCTUnwrap(names.names().first { $0.alias == alias }, alias)
         }
+
+        func knows(_ alias: String) throws -> Bool { try names.names().contains { $0.alias == alias } }
 
         /// Another handle of the Vault, as the Restore extension's or
         /// another window's.
@@ -59,15 +61,15 @@ final class ProjectNamesTests: XCTestCase {
         let ann = try table.id("PERSON_1")
         let row = try XCTUnwrap(try list.read().get().first { $0.id == ann })
         list.forget()
-        XCTAssertFalse(try table.view("PERSON_1").forgotten, "nothing asked: nothing erased")
+        XCTAssertTrue(try table.knows("PERSON_1"), "nothing asked: nothing erased")
         list.forgetting = row
-        XCTAssertFalse(try table.view("PERSON_1").forgotten, "asked: nothing erased yet")
+        XCTAssertTrue(try table.knows("PERSON_1"), "asked: nothing erased yet")
         list.forgetting = nil
         list.forget()
-        XCTAssertFalse(try table.view("PERSON_1").forgotten, "dismissed: nothing erased")
+        XCTAssertTrue(try table.knows("PERSON_1"), "dismissed: nothing erased")
         list.forgetting = row
         list.forget()
-        XCTAssertTrue(try table.view("PERSON_1").forgotten, "answered: forgotten")
+        XCTAssertFalse(try table.knows("PERSON_1"), "answered: forgotten")
     }
 
     /// Forget erases the group the list showed when it was asked, or
@@ -78,7 +80,7 @@ final class ProjectNamesTests: XCTestCase {
         let list = NamesListModel(library: table.app.library, projectID: table.project)
         let (bob, dee) = try (table.id("PERSON_2"), table.id("PERSON_3"))
         list.forgetting = try XCTUnwrap(try list.read().get().first { $0.id == bob })
-        try table.elsewhere().unmerge(dee)
+        try table.elsewhere().separate(dee, seen: XCTUnwrap(list.forgetting).names)
         list.forget()
         XCTAssertTrue(list.changedMeanwhile, "said on the page")
         XCTAssertTrue(list.refusals.isEmpty)
@@ -91,7 +93,7 @@ final class ProjectNamesTests: XCTestCase {
         list.forgetting = now
         list.forget()
         XCTAssertFalse(list.changedMeanwhile)
-        XCTAssertTrue(try table.view("PERSON_2").forgotten)
-        XCTAssertFalse(try table.view("PERSON_3").forgotten, "apart since: not forgotten")
+        XCTAssertFalse(try table.knows("PERSON_2"))
+        XCTAssertTrue(try table.knows("PERSON_3"), "apart since: not forgotten")
     }
 }

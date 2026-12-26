@@ -50,6 +50,13 @@ extension TextViewHarnessTests {
         try prepare(session)
         let model = DocumentViewModel(
             session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: storage)
+        return textViewHarness(of: model, session: session, library: core.library, rendered: rendered, editing: editing)
+    }
+
+    /// `model`'s document shown, in edit mode when `editing`.
+    func textViewHarness(
+        of model: DocumentViewModel, session: any mdoc.DocumentSession, library: any mdoc.Library, rendered: Bool, editing: Bool
+    ) -> Harness {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         let view = CandidateTextView()
         view.frame = window.bounds
@@ -59,7 +66,7 @@ extension TextViewHarnessTests {
         coordinator.attach(to: view)
         view.delegate = coordinator
         let harness = Harness(
-            library: core.library, session: session, model: model, window: window, view: view, coordinator: coordinator, rendered: rendered)
+            library: library, session: session, model: model, window: window, view: view, coordinator: coordinator, rendered: rendered)
         show(harness)
         if editing {
             model.enterEditMode()

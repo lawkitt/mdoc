@@ -382,7 +382,7 @@ impl<'s> Structure<'s> {
 
     /// Whether one piece of formatting is around all of `range`: "[Ann](url)"
     /// is Ann in a link.
-    pub fn is_one_piece(&self, range: &Range<usize>) -> bool {
+    pub(crate) fn is_one_piece(&self, range: &Range<usize>) -> bool {
         touching(&self.read().halves, range, |half| &half.at)
             .take_while(|half| half.at.start == range.start)
             .any(|half| half.other.end == range.end)
@@ -391,7 +391,7 @@ impl<'s> Structure<'s> {
     }
 
     /// Whether an image starts or ends in `range`.
-    pub fn meets_image(&self, range: &Range<usize>) -> bool {
+    pub(crate) fn meets_image(&self, range: &Range<usize>) -> bool {
         touching(&self.read().halves, range, |half| &half.at).any(|half| half.kind == Kind::Image)
     }
 
@@ -420,17 +420,26 @@ impl<'s> Structure<'s> {
         }
     }
 
-    /// The length of the emphasis delimiters at `at` whose emphasis ends
-    /// after `end`: Markdown around a value there, not its text
-    /// ("_quill@…_" has 1, "___a_@…__" 2, #412, #746).
-    pub fn emphasis_at(&self, at: usize, end: usize) -> usize {
-        let mut inner = at;
-        for half in touching(&self.read().halves, &(at..end), |half| &half.at) {
-            if half.at.start == inner && half.kind == Kind::Emphasis && half.other.start >= end {
-                inner = half.at.end;
+    /// `range` without the marks of emphasis that goes around all of the rest
+    /// of it: "***Maya Hart***".
+    pub(crate) fn inside_emphasis(&self, mut range: Range<usize>) -> Range<usize> {
+        let marks: Vec<&Half> = touching(&self.read().halves, &range, |half| &half.at)
+            .filter(|half| half.kind == Kind::Emphasis)
+            .collect();
+        loop {
+            let was = range.clone();
+            for half in &marks {
+                if half.at.start == range.start && half.other.end >= range.end {
+                    range.start = half.at.end.min(range.end);
+                }
+                if half.at.end == range.end && half.other.end <= range.start {
+                    range.end = half.at.start.max(range.start);
+                }
+            }
+            if range == was {
+                return range;
             }
         }
-        inner - at
     }
 
     /// The marks of its emphasis, those that open it and those that close it.
@@ -474,7 +483,7 @@ impl<'s> Structure<'s> {
     /// Its words without its formatting, where it is one paragraph and has
     /// some or is `changed` already: marks, tags and targets go, an escape is
     /// its character.
-    pub fn unformatted(&self, changed: bool) -> Option<String> {
+    pub(crate) fn unformatted(&self, changed: bool) -> Option<String> {
         let (source, read) = (self.source(), self.read());
         let [part] = read.parts.as_slice() else {
             return None;

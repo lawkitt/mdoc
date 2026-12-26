@@ -11,7 +11,7 @@ use std::{ops::Range, sync::OnceLock};
 /// types, Kosovo, the EU, the United Nations and its agencies, the other
 /// organizations' `X…` codes, and the stateless and unspecified `XX…`. The
 /// rule pack's span patterns list the same codes (a test checks it).
-pub const STATES: &[&str] = &[
+pub(crate) const STATES: &[&str] = &[
     "ABW", "AFG", "AGO", "AIA", "ALA", "ALB", "AND", "ARE", "ARG", "ARM", "ASM", "ATA", "ATF",
     "ATG", "AUS", "AUT", "AZE", "BDI", "BEL", "BEN", "BES", "BFA", "BGD", "BGR", "BHR", "BHS",
     "BIH", "BLM", "BLR", "BLZ", "BMU", "BOL", "BRA", "BRB", "BRN", "BTN", "BVT", "BWA", "CAF",
@@ -58,18 +58,6 @@ fn date() -> String {
         })
         .collect();
     format!("(?:{})", alternatives.join("|"))
-}
-
-/// The digit OCR's letter `c` stands for in a date or a check digit
-/// (`O` 0, `I` and `l` 1, `S` 5, `B` 8), or `c` itself.
-pub(crate) fn ocr_digit(c: char) -> char {
-    match c {
-        'O' => '0',
-        'I' | 'l' => '1',
-        'S' => '5',
-        'B' => '8',
-        other => other,
-    }
 }
 
 /// What may close the line after the zone: an emphasis or code mark, the
@@ -153,78 +141,6 @@ fn card_rest() -> &'static Regex {
     })
 }
 
-/// A TD1 card's second line, from its first line's end: a blank line, what
-/// opens a passport's line, then (`zone`) the birth date and its check
-/// digit, which pin where the opening ends (a table row's cells too).
-fn card_second_line() -> &'static Regex {
-    static LINE: OnceLock<Regex> = OnceLock::new();
-    LINE.get_or_init(|| {
-        let date = date();
-        Regex::new(&format!(
-            r"\A\n(?:[\p{{Zs}}\t]*\r?\n)?{OPENING}(?P<zone>{date}(?:{DIGIT}|{FILLER}))"
-        ))
-        .expect("the card's second line")
-    })
-}
-
-/// A zone line's characters from `at` in `text`, each filler as `<`, up to
-/// the first that is none.
-fn zone_chars(text: &str, mut at: usize) -> String {
-    let mut out = String::new();
-    while let Some(c) = text[at..].chars().next() {
-        if filler_at(text, at) {
-            out.push('<');
-            at += filler_len(text, at);
-        } else if c.is_ascii_uppercase() || c.is_ascii_digit() || c == 'l' {
-            out.push(c);
-            at += 1;
-        } else {
-            break;
-        }
-    }
-    out
-}
-
-/// The length of the filler at `at` in `text`.
-fn filler_len(text: &str, at: usize) -> usize {
-    ["<", "\\<", "&lt;"]
-        .into_iter()
-        .find(|filler| text[at..].starts_with(filler))
-        .map_or(1, str::len)
-}
-
-/// Whether a TD1 card's composite check digit (its second line's last,
-/// ICAO 9303: over the first line's positions 6 to 30 and the second
-/// line's dates and optional data with their check digits) holds with
-/// `value` restored at `range`, its alias's place on the first line: not
-/// when the first line so restored is not of 30 characters; none when the
-/// second line cannot be found or is not of 30 characters, or either holds
-/// a character the check cannot read. The caller decides what none means.
-pub(crate) fn card_composite(text: &str, range: &Range<usize>, value: &str) -> Option<bool> {
-    let mut first: Vec<char> = value.chars().collect();
-    first.extend(zone_chars(text, range.end).chars());
-    if first.len() != 25 {
-        return Some(false);
-    }
-    let end = range.end + text[range.end..].find('\n')?;
-    let zone = card_second_line().captures(&text[end..])?.name("zone")?;
-    let second: Vec<char> = zone_chars(text, end + zone.start()).chars().collect();
-    if second.len() != 30 {
-        return None;
-    }
-    // The document number's check digit, after the nine positions.
-    first[9] = ocr_digit(first[9]);
-    let digits = |range: Range<usize>| second[range].iter().map(|&c| ocr_digit(c));
-    let composite: String = first
-        .iter()
-        .copied()
-        .chain(digits(0..7))
-        .chain(digits(8..15))
-        .chain(second[18..29].iter().copied())
-        .collect();
-    Some(check_digit(&composite)? == ocr_digit(second[29]))
-}
-
 /// Which zone line a document number stands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NumberLine {
@@ -263,23 +179,6 @@ pub(crate) fn number_line_at(text: &str, range: &Range<usize>) -> Option<NumberL
     }
 }
 
-/// A document number's check digit (ICAO 9303 Part 3: weights 7, 3, 1; a
-/// digit its value, `A` to `Z` 10 to 35, a filler 0), or none for a value
-/// with any other character.
-pub(crate) fn check_digit(value: &str) -> Option<char> {
-    let mut sum = 0u32;
-    for (index, c) in value.chars().enumerate() {
-        let worth = match c {
-            '0'..='9' => c as u32 - '0' as u32,
-            'A'..='Z' => c as u32 - 'A' as u32 + 10,
-            '<' => 0,
-            _ => return None,
-        };
-        sum += worth * [7, 3, 1][index % 3];
-    }
-    char::from_digit(sum % 10, 10)
-}
-
 /// The line from a surname on: capitals and fillers alone, then what closes
 /// it.
 fn rest() -> &'static Regex {
@@ -293,14 +192,6 @@ fn rest() -> &'static Regex {
 pub(crate) fn head_before(text: &str, at: usize) -> bool {
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
     head().is_match(&text[start..at])
-}
-
-/// Where the fillers from `at` in `text` end.
-pub(crate) fn after_fillers(text: &str, mut at: usize) -> usize {
-    while filler_at(text, at) {
-        at += filler_len(text, at);
-    }
-    at
 }
 
 /// Whether a filler starts at `at` in `text`.

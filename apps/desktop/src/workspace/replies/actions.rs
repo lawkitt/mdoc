@@ -1,338 +1,130 @@
 //! Saved replies' actions: saving a reply from its box or Paste AI Reply,
 //! showing, refreshing, copying, promoting and deleting it on the Reply page.
-use crate::workspace::replies::{ReplyPage, ReplySave, text, unrestored};
+use crate::workspace::replies::{ReplyPage, read, text};
 use crate::workspace::{
     Workspace,
-    saving::autosave::Write,
     sidebar::navigation::{Arrival, Stop},
 };
 use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
 use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
-use mdoc_pii::restore::RestoredText;
-use mdoc_session::writer::Target;
+use mdoc_session::text::RestoredReply;
 use mdoc_store::document_id::VaultId;
-use mdoc_vault::{Reply, ReplyOwner, SharedFrom, TableReplies, Vault, VaultError};
+use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
 
 impl Workspace {
     /// The reply in tab `tab`'s box settled, or Open reply asked for it:
-    /// save it, and show it when `open`. At the head of the queue its
-    /// document is written first, names and text, so its aliases bind to
-    /// the names the Vault holds (ADR 0130).
-    pub(in crate::workspace) fn queue_box_save(
+    /// save it, and show it when `open`. False where it could not be saved.
+    pub(in crate::workspace) fn settle_box(
         &mut self,
         tab: u64,
         open: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if self.tab_document(tab, cx).is_none() {
-            // A pasted document becomes one at its first write; the box's
-            // reply is saved with the next change after that.
-            if open {
+    ) -> bool {
+        let saved = self.save_box(tab, cx);
+        let kept = saved.is_ok();
+        match saved {
+            Ok(Some(id)) if open => self.open_reply(&id, window, cx),
+            Ok(None) if open => {
                 self.notices
                     .post(crate::i18n::t(text::NOT_IN_MDOC_OPEN).to_string());
-                cx.notify();
             }
-            return;
+            Ok(_) => {}
+            Err(why) => self.reply_failed(Some(tab), why, window, cx),
         }
-        // What it shows until then reads by the document's latest exit records.
-        if let (Some(view), Some(vault)) = (self.tab_view(tab), self.vault.vault().cloned()) {
-            self.read_box_votes(&view, &vault, cx);
-        }
-        // Only the box's latest save waits; it reads the box when it runs.
-        let save = ReplySave::Box { tab, open };
-        self.queue_write(Target::Reply(tab), Write::Reply(save), window, cx);
+        cx.notify();
+        kept
     }
 
-    /// Paste AI Reply in tab `tab`: save `markdown`, its document written
-    /// first at the head of the queue, then show it.
-    pub(in crate::workspace) fn queue_pasted_reply(
+    /// Paste AI Reply in tab `tab`: save `markdown`, then show it.
+    pub(in crate::workspace) fn paste_reply(
         &mut self,
         tab: u64,
-        markdown: String,
+        markdown: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(document) = self.tab_document(tab, cx) else {
-            self.notices
-                .post(crate::i18n::t(text::NOT_IN_MDOC_PASTE).to_string());
-            cx.notify();
+        let (Some(view), Some(vault)) = (self.tab_view(tab), self.vault.vault().cloned()) else {
             return;
         };
-        // Its aliases are the document's as it shows them; a move waiting
-        // to run would read them in another mapping.
-        if self.projects.moving.contains(&document) {
-            self.notices.post(crate::i18n::t(text::MOVING).to_string());
-            cx.notify();
-            return;
-        }
-        let title = self.tab_view(tab).map_or_else(String::new, |view| {
-            let name = view.read(cx).display_name();
-            name.strip_suffix(".md").unwrap_or(&name).to_string()
+        let made = view.update(cx, |view, cx| view.make_record(cx));
+        let (document, title) = view.read_with(cx, |view, _| {
+            let document = view.pii.open().id().map(str::to_owned);
+            (document, text::reply_title(&view.display_name()))
         });
-        let save = ReplySave::Pasted {
-            tab,
-            document,
-            title: text::reply_to(title),
-            markdown,
-        };
-        self.document_writer.next_op += 1;
-        let target = Target::Op(self.document_writer.next_op);
-        self.queue_write(target, Write::Reply(save), window, cx);
-    }
-
-    /// Queue the reply in tab `tab`'s box when it changed since it was last
-    /// saved; it is read when its save runs.
-    pub(in crate::workspace) fn queue_box_reply(
-        &mut self,
-        tab: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(view) = self.tab_view(tab) else {
-            return;
-        };
-        if view.read(cx).reply.unsaved().is_none()
-            // One waiting saves whatever the box holds when it runs.
-            || self.document_writer.has(&Target::Reply(tab))
-            || self.tab_document(tab, cx).is_none()
-            || self.vault.vault().is_none()
-        {
-            return;
-        }
-        let save = ReplySave::Box { tab, open: false };
-        self.queue_write(Target::Reply(tab), Write::Reply(save), window, cx);
-    }
-
-    /// Why tab `tab`'s names are not in the Vault as it shows them, when
-    /// they are not: a reply bound now would miss them.
-    fn names_unsaved(&self, tab: u64, cx: &Context<Self>) -> Option<&'static str> {
-        let view = self.tab_view(tab)?;
-        let view = view.read(cx);
-        view.unsaved(cx)
-            .then_some(crate::i18n::t(text::DOCUMENT_NAMES_UNSAVED))
-    }
-
-    /// Save a reply at the head of the writer's queue, after what its
-    /// document shows: its names, then its text.
-    pub(in crate::workspace) fn run_reply_save(
-        &mut self,
-        save: ReplySave,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(vault) = self.vault.vault().cloned() else {
-            return;
-        };
-        let tab = match &save {
-            ReplySave::Box { tab, .. } | ReplySave::Pasted { tab, .. } => *tab,
-        };
-        let moving =
-            (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d));
-        if !moving && let Err(error) = self.write_tab_now(tab, &vault, cx) {
-            self.tabs.unsaved.insert(tab);
-            let open = match &save {
-                ReplySave::Box { open, .. } => *open,
-                ReplySave::Pasted { .. } => true,
-            };
-            let waits =
-                open || self.tabs.closing_after_write.contains(&tab) || self.quit_flow.quitting();
-            if waits {
-                self.reply_failed(Some(tab), text::document_not_saved_first(error), window, cx);
+        let saved = match (made, document) {
+            (Err(why), _) => Err(why),
+            (Ok(()), None) => {
+                self.notices
+                    .post(crate::i18n::t(text::NOT_IN_MDOC_PASTE).to_string());
+                cx.notify();
+                return;
             }
-            return;
-        }
-        let (id, open) = match save {
-            ReplySave::Box { tab, open } => {
-                // A move of it saved the box first, where it was pasted
-                // (`run_op`); it loads again with its new aliases.
-                if (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d)) {
-                    return;
-                }
-                (
-                    self.save_box(tab, open, &vault, window, cx).ok().flatten(),
-                    open,
-                )
-            }
-            ReplySave::Pasted {
-                tab,
-                document,
-                title,
-                markdown,
-            } => {
-                let from = SharedFrom::Document(document.as_str().to_string());
-                let id = match self.names_unsaved(tab, cx) {
-                    Some(why) => {
-                        self.reply_failed(None, text::paste_it_again(why), window, cx);
-                        None
-                    }
-                    None => match vault.save_shared_reply(&from, title, None, markdown) {
-                        Ok(reply) => Some(reply.id),
-                        Err(error) => {
-                            self.reply_failed(None, error.to_string(), window, cx);
-                            None
-                        }
-                    },
-                };
-                (id, true)
+            (Ok(()), Some(document)) => {
+                let from = SharedFrom::Document(document);
+                (vault.receive_reply(&from, title, None, markdown)).map_err(|e| e.to_string())
             }
         };
-        self.refresh_saved_replies(cx);
-        if let Some(id) = id
-            && open
-        {
-            self.open_reply(&id, window, cx);
+        match saved {
+            Ok((reply, _)) => {
+                self.refresh_saved_replies(cx);
+                self.open_reply(&reply.id, window, cx);
+            }
+            Err(why) => self.reply_failed(None, why, window, cx),
         }
         cx.notify();
     }
 
-    /// Save tab `tab`'s box reply, unsaved, as a reply to text shared from
-    /// its document where it is now: run as a save comes up, and by a move
-    /// of its document before it moves, so a draft is read where it was
-    /// pasted, never where the move takes it (#1774, #1781). The reply's
-    /// id, saved or kept; why, when a draft the box holds was not saved.
+    /// Saves the reply in tab `tab`'s box where it is not. The id of the reply
+    /// it holds.
     pub(in crate::workspace) fn save_box(
         &mut self,
         tab: u64,
-        open: bool,
-        vault: &Vault,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Option<String>, String> {
-        let (Some(view), Some(document)) = (self.tab_view(tab), self.tab_document(tab, cx)) else {
+        let Some(view) = self.tab_view(tab) else {
             return Ok(None);
         };
-        let (saved, unsaved, title) = view.read_with(cx, |view, _| {
-            let name = view.display_name();
-            let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
-            (
-                view.reply.saved_id(),
-                view.reply.unsaved(),
-                text::reply_to(stem),
-            )
-        });
-        let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
-        match unsaved {
-            None => Ok(saved),
-            Some(_) if unready.is_some() => {
-                // Left unsaved for its next save, unless something
-                // waits on it now.
-                let why = unready.unwrap_or_default().to_string();
-                if open || self.tabs.closing_after_write.contains(&tab) || self.quit_flow.quitting()
-                {
-                    self.reply_failed(Some(tab), why.clone(), window, cx);
-                }
-                Err(why)
-            }
-            Some((markdown, revision)) => {
-                let from = SharedFrom::Document(document.as_str().to_string());
-                let result = {
-                    let reply = &view.read(cx).reply;
-                    mdoc_session::reply_box::save(vault, reply, &from, title, markdown)
-                };
-                match result {
-                    Ok(reply) => {
-                        view.update(cx, |view, _| view.reply.mark_saved(&reply, revision));
-                        // Edited in place: its page shows it as saved,
-                        // which is what Promote takes.
-                        if let Some(page) = self.reply_page.as_mut()
-                            && page.id == reply.id
-                        {
-                            page.loaded = Ok(reply.clone());
-                            page.made_from = None;
-                            self.refresh_reply_page(cx);
-                        }
-                        Ok(Some(reply.id))
-                    }
-                    Err(error) => {
-                        self.reply_failed(Some(tab), error.to_string(), window, cx);
-                        Err(error.to_string())
-                    }
-                }
-            }
+        let unsaved = view.read(cx).reply.is_unsaved();
+        let saved = view.update(cx, |view, cx| view.save_reply(cx))?;
+        if unsaved {
+            // Its page shows it as saved, which is what Promote takes.
+            self.refresh_reply_page(cx);
+            self.refresh_saved_replies(cx);
+        }
+        Ok(saved)
+    }
+
+    /// Tells once whose record of what left was damaged or gone.
+    pub(in crate::workspace) fn tell_of_lost_copies(&mut self, cx: &mut Context<Self>) {
+        let lost = (self.vault.vault()).map_or_else(Vec::new, |vault| vault.lost_copies());
+        if !lost.is_empty() {
+            self.notices.post(text::copies_lost(&lost));
+            cx.notify();
         }
     }
 
-    /// The exit records `view`'s document's place reads a reply by, as
-    /// the Vault holds them now: its box reads a new token by them (#1955
-    /// decision 9). Ones that can't be read restore no new token.
-    fn read_box_votes(&self, view: &Entity<DocumentView>, vault: &Vault, cx: &mut Context<Self>) {
-        let document = view.read_with(cx, |view, _| view.session.document.vault.clone());
-        if let Some(document) = document {
-            let from = SharedFrom::Document(document.as_str().to_string());
-            let votes = vault.reply_votes(&from).unwrap_or_default();
-            view.update(cx, |view, cx| {
-                view.reply.set_votes(votes);
-                cx.notify();
-            });
+    /// Something left for an AI: every open box may read an alias by it.
+    pub(crate) fn text_left(&mut self, cx: &mut Context<Self>) {
+        for (_, view) in self.open_views() {
+            view.update(cx, |view, cx| view.reply_outdated(cx));
         }
     }
 
-    /// Every open box reads its document's votes again: a copy for AI or
-    /// a move changed what a Project's documents handed out (#1781). An
-    /// empty box too: a reply pasted into it reads by those votes until
-    /// its save settles.
-    pub(crate) fn refresh_box_votes(&mut self, cx: &mut Context<Self>) {
-        let Some(vault) = self.vault.vault().cloned() else {
-            return;
-        };
-        let views: Vec<_> = (self.tabs.iter())
-            .filter_map(|tab| tab.view().cloned())
-            .collect();
-        for view in views {
-            self.read_box_votes(&view, &vault, cx);
-        }
-    }
-
-    /// `view`'s box reads its saved reply again, with its owner's table, as
-    /// the Vault holds them now: its document moved, a Who is gave a token
-    /// its name, or another handle changed the table. One deleted since is
-    /// gone from the box as a deletion here takes it.
+    /// `view`'s box shows its reply as it is now, and is empty where that is
+    /// gone.
     pub(in crate::workspace) fn reread_box_reply(
         &mut self,
         view: &Entity<DocumentView>,
         cx: &mut Context<Self>,
     ) {
-        let Some(vault) = self.vault.vault().cloned() else {
-            return;
-        };
-        self.read_box_votes(view, &vault, cx);
-        let Some(saved) = view.read_with(cx, |view, _| view.reply.saved_id()) else {
-            return;
-        };
-        match vault.reply_names(&saved) {
-            Ok((reply, table)) => view.update(cx, |view, cx| {
-                view.reread_reply(reply, &table);
-                cx.notify();
-            }),
-            Err(VaultError::NotFound { .. }) => self.reply_gone(view, &saved, cx),
-            // Its next save says why.
-            Err(_) => view.update(cx, |view, cx| {
-                view.reply.unread();
-                cx.notify();
-            }),
-        }
-    }
-
-    /// Reply `id` is deleted: in `view`'s box its text stays, unsaved, where
-    /// its document's table is the one it came from. Any other box empties:
-    /// its aliases would read as someone else's there (#1892).
-    fn reply_gone(&mut self, view: &Entity<DocumentView>, id: &str, cx: &mut Context<Self>) {
-        if !view.read(cx).reply.read_elsewhere(id) {
-            view.update(cx, |view, cx| {
-                view.reply.forget_saved(id);
-                cx.notify();
-            });
+        if view.update(cx, |view, cx| view.follow_reply(cx)) {
             return;
         }
-        let (view, id, window) = (view.clone(), id.to_owned(), self.window.window_handle);
+        let (view, window) = (view.clone(), self.window.window_handle);
         cx.defer(move |cx| {
             let _ = cx.update_window(window, |_, window, cx| {
-                view.update(cx, |view, cx| {
-                    if view.reply.read_elsewhere(&id) {
-                        view.empty_reply(window, cx);
-                    }
-                });
+                view.update(cx, |view, cx| view.empty_reply(window, cx));
             });
         });
     }
@@ -420,8 +212,8 @@ impl Workspace {
             id: id.to_string(),
             loaded: vault.reply(id).map_err(|error| error.to_string()),
             editor,
-            restored: RestoredText::default(),
-            made_from: None,
+            restored: RestoredReply::default(),
+            drawn: false,
             next: 0,
             copied: None,
             scroll,
@@ -451,44 +243,33 @@ impl Workspace {
         };
         let at = gpui::point(bounds.left(), bounds.bottom() + gpui::px(4.));
         let reply = page.id.clone();
-        self.open_alias_menu(reply, alias, at, window, cx);
+        self.open_alias_menu(&reply, alias, at, window, cx);
     }
 
-    /// Reply `reply` as stored now, restored: its tokens read against its
-    /// owner's table, its Markdown, its tokens and that table as one
-    /// moment's.
-    pub(in crate::workspace) fn restored_reply(
-        &self,
-        reply: &Reply,
-    ) -> Result<(Reply, RestoredText), VaultError> {
-        let Some(vault) = self.vault.vault() else {
-            return Ok((reply.clone(), unrestored(&reply.markdown)));
-        };
-        let (reply, table) = vault.reply_names(&reply.id)?;
-        let restored = table.restore_reply(&reply);
-        Ok((reply, restored))
-    }
-
-    /// Restore the shown reply again when it or the names it binds changed.
+    /// Reads the shown reply again, and draws it where it or the names it has
+    /// changed.
     pub(in crate::workspace) fn refresh_reply_page(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = self.reply_page.as_ref() else {
+        let (Some(page), Some(vault)) = (self.reply_page.as_mut(), self.vault.vault()) else {
             return;
         };
-        let Ok(reply) = &page.loaded else {
-            return;
+        let restored = match read(vault, &page.id) {
+            Ok((reply, restored)) => {
+                page.loaded = Ok(reply);
+                restored
+            }
+            Err(error) => {
+                page.loaded = Err(error.to_string());
+                RestoredReply::default()
+            }
         };
-        let (reply, restored) = match self.restored_reply(reply) {
-            Ok(read) => read,
-            // Its owner is gone: nothing restores.
-            Err(_) => (reply.clone(), unrestored(&reply.markdown)),
-        };
-        if page.made_from.as_ref() == Some(&restored) {
+        if page.drawn && page.restored == restored {
             return;
         }
-        let theme = self.window.theme.get();
-        let marks = crate::review::reply_marks(&restored, theme);
-        let page = self.reply_page.as_mut().unwrap();
-        let text = restored.text.clone();
+        page.drawn = true;
+        page.next = page.next.min(restored.unresolved.len());
+        page.restored = restored;
+        let marks = crate::review::reply_marks(&page.restored, self.window.theme.get());
+        let text = page.restored.text.clone();
         page.editor.update(cx, |editor, cx| {
             if editor.text() != text {
                 editor.set_text(text, cx);
@@ -496,10 +277,6 @@ impl Workspace {
             let revision = editor.revision();
             editor.set_annotations(revision, marks, cx);
         });
-        page.next = page.next.min(restored.unresolved.len());
-        page.made_from = Some(restored.clone());
-        page.restored = restored;
-        page.loaded = Ok(reply);
         cx.notify();
     }
 
@@ -541,7 +318,7 @@ impl Workspace {
         }
         let at = page.next % tokens.len();
         page.next = at + 1;
-        let range = tokens[at].clone();
+        let range = tokens[at].range();
         let id = crate::review::UNRESOLVED_ID | range.start as u64;
         page.editor.update(cx, |editor, cx| {
             editor.set_active_annotation(Some(id), cx);
@@ -551,8 +328,7 @@ impl Workspace {
     }
 
     /// Promote to Document: the shown reply, restored, becomes a new
-    /// document in its place once the window's Project names are written,
-    /// so it restores with the names the page shows; it then opens.
+    /// document in its place, which opens.
     pub(in crate::workspace) fn promote_saved_reply(
         &mut self,
         window: &mut Window,
@@ -566,21 +342,6 @@ impl Workspace {
         }
         let id = page.id.clone();
         self.promote_reply(id, window, cx);
-    }
-
-    /// Promote to Document for saved reply `id`, from its menu or its page.
-    pub(in crate::workspace) fn promote_reply(
-        &mut self,
-        id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.vault.vault().is_none() {
-            return;
-        }
-        self.document_writer.next_op += 1;
-        let target = Target::Op(self.document_writer.next_op);
-        self.queue_write(target, Write::Promote(id), window, cx);
     }
 
     /// A reply's menu (#1431), the same from its row's ⋯ and right-click.
@@ -625,38 +386,26 @@ impl Workspace {
         ]
     }
 
-    /// Promote reply `id` at the head of the writer's queue and open the
-    /// document it made; the reply stays.
-    pub(in crate::workspace) fn run_promote(
+    /// Promote to Document for saved reply `id`: the document it makes opens;
+    /// the reply stays.
+    pub(in crate::workspace) fn promote_reply(
         &mut self,
-        id: &str,
+        id: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The companion's Save as document says how it ended: not saved,
-        // unless the promotion below succeeds.
-        self.ai.project.reply_not_saved(id);
-        crate::shelf::menu_bar::companion_changed(cx);
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        // The page restores with the window's Project: its open members'
-        // names are folded in first, so the document restores the same way
-        // there. Each change to it made before ran first, as its own write.
-        let project = vault.reply(id).ok().and_then(|reply| match reply.owner {
-            ReplyOwner::Project(project) => Some(project),
-            ReplyOwner::Document(document) => vault.document(&document).ok()?.project,
-        });
-        if let Some(project) = project {
-            // Its open members' names still being found count too.
-            self.find_members_names_now(&[Some(project.clone())], cx);
-        }
+        let id = id.as_str();
         let promoted = vault
-            .promote_reply(id)
+            .promote_answer(id)
             .map_err(|error| error.to_string())
             .and_then(|document| {
                 VaultId::parse(&document.id).ok_or_else(|| text::INVALID_ID.to_string())
             });
+        // The companion's Save as document says how it ended.
+        crate::shelf::menu_bar::companion_changed(cx);
         match promoted {
             Ok(document) => {
                 self.ai.project.reply_saved(id);
@@ -666,6 +415,7 @@ impl Workspace {
                 }
             }
             Err(error) => {
+                self.ai.project.reply_not_saved(id);
                 self.notices
                     .post(text::could_not_promote(crate::i18n::message(error)));
             }
@@ -705,23 +455,8 @@ impl Workspace {
         .detach();
     }
 
-    /// Delete saved reply `id` once the jobs before it are done.
+    /// Delete saved reply `id`.
     pub(in crate::workspace) fn delete_saved_reply(
-        &mut self,
-        id: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.vault.vault().is_none() {
-            return;
-        }
-        self.document_writer.next_op += 1;
-        let target = Target::Op(self.document_writer.next_op);
-        self.queue_write(target, Write::DeleteReply(id.to_string()), window, cx);
-    }
-
-    /// Delete saved reply `id` at the head of the writer's queue.
-    pub(in crate::workspace) fn run_delete_reply(
         &mut self,
         id: &str,
         window: &mut Window,
@@ -738,12 +473,10 @@ impl Workspace {
                 return;
             }
         }
-        // A box that saved it starts a new reply with its next change.
-        for view in (self.tabs.iter())
-            .filter_map(|tab| tab.view().cloned())
-            .collect::<Vec<_>>()
-        {
-            self.reply_gone(&view, id, cx);
+        for (_, view) in self.open_views() {
+            if view.read(cx).reply.saved_id() == Some(id) {
+                self.reread_box_reply(&view, cx);
+            }
         }
         self.navigation.forget(&Stop::Reply(id.to_string()));
         if self.reply_page.as_ref().is_some_and(|page| page.id == id) {

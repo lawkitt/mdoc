@@ -98,6 +98,3 @@ fn shortened(words: &str) -> String {
     };
     at_word.trim_end().to_owned()
 }
-
-#[cfg(test)]
-mod tests;

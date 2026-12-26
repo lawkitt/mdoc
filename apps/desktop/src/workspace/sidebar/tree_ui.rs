@@ -2,6 +2,7 @@
 //! document row's menu and the move menu's items; what a click, a drag or a key
 //! on them carries out is in `actions.rs`.
 use super::text::DocumentStatus;
+use crate::review::shown::Kind;
 use crate::workspace::object_menu::MenuOf;
 use crate::workspace::{
     Workspace,
@@ -518,7 +519,7 @@ impl Workspace {
                 || v.import.password_prompt().is_some()
         });
         let replaced = match live {
-            Some(v) if !v.lifecycle.loading() => !v.pii.review().applied().is_empty(),
+            Some(v) if !v.lifecycle.loading() => v.pii.shown().count(Kind::Replaced) > 0,
             _ => document.counts.is_some_and(|counts| counts.replaced > 0),
         };
         let states: Vec<_> = [

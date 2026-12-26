@@ -3,7 +3,7 @@
 //! Keychain, Windows data protection). There is no plaintext fallback. The
 //! OS key keeps the names an earlier build gave it for saved cases
 //! (`case-key`, `cases/key.dpapi`): it is read, never moved or rewritten,
-//! and the old cases folder stays untouched (Decision 2). A dev profile
+//! and the old cases folder stays untouched. A dev profile
 //! (`app_paths::dev_profile`) keeps its Vault key in a plain file there
 //! instead, so it never asks the OS.
 use aes_gcm::aead::Generate;
@@ -75,9 +75,10 @@ fn key_dir() -> Option<PathBuf> {
     crate::app_paths::data_local_dir().map(|p| p.join("mdoc").join(key::folder()))
 }
 
-/// The Vault's folder in app data: `vault` beside the key's folder, or
-/// `vault-dev` beside a dev build's, so a dev build never opens the release
-/// Vault.
+/// The Vault's folder in app data: `vault-2` beside the key's folder, or
+/// `vault-2-dev` beside a dev build's, so a dev build never opens the release
+/// Vault. `vault` holds the records of earlier builds, which nothing reads
+/// or changes.
 pub fn vault_dir() -> Option<PathBuf> {
     crate::app_paths::data_local_dir().map(|p| p.join("mdoc").join(key::vault_folder()))
 }
@@ -351,9 +352,9 @@ mod key {
     /// The Vault's folder name in app data, picked as [`folder`] is.
     pub fn vault_folder() -> &'static str {
         if folder() == "cases-dev" {
-            "vault-dev"
+            "vault-2-dev"
         } else {
-            "vault"
+            "vault-2"
         }
     }
 
@@ -580,7 +581,10 @@ mod key {
     /// carries no key sealed to another computer.
     #[cfg(windows)]
     fn vault_slot_file(mdoc: &Path) -> std::path::PathBuf {
-        mdoc.join(format!("{}-key.dpapi", vault_folder()))
+        mdoc.join(match folder() {
+            "cases-dev" => "vault-dev-key.dpapi",
+            _ => "vault-key.dpapi",
+        })
     }
 
     #[cfg(windows)]

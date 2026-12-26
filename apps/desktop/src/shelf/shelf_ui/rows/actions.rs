@@ -1,10 +1,13 @@
-//! What the shelf's rows carry out: Copy for AI and a drag out, each on a
-//! row checked again as its text leaves, the `.md` file a drag carries,
+//! What the shelf's rows carry out: Copy for AI and a drag out, whose text
+//! the Vault checks as it leaves, the `.md` file a drag carries,
 //! a click's open and a refused row's step for the host, and ↑↓.
 use super::{DRAG_DISTANCE, ROWS_DRAG, ShelfRows, ShelfRowsEvent, row};
-use crate::shelf::{ShelfDocument, ShelfExports};
 #[cfg(all(target_os = "macos", not(test)))]
 use crate::ui::style::Theme;
+use crate::{
+    review::refusal::{Readiness, Refusal},
+    shelf::{ShelfDocument, ShelfExports},
+};
 use gpui::{
     App, ClipboardItem, Context, Global, MouseButton, MouseDownEvent, MouseMoveEvent, Window, px,
 };
@@ -21,12 +24,20 @@ pub(crate) fn clear_exports(cx: &mut App) {
     }
 }
 
-fn export(document: &ShelfDocument, cx: &mut App) -> Option<std::path::PathBuf> {
+fn export(
+    document: &ShelfDocument,
+    text: &str,
+    cx: &mut App,
+) -> std::io::Result<std::path::PathBuf> {
     if cx.try_global::<Exports>().is_none_or(|e| e.0.is_none()) {
-        let exports = ShelfExports::create().ok()?;
+        let exports = ShelfExports::create()?;
         cx.set_global(Exports(Some(exports)));
     }
-    cx.global::<Exports>().0.as_ref()?.export(document).ok()?
+    cx.global::<Exports>()
+        .0
+        .as_ref()
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?
+        .export(document, text)
 }
 
 impl ShelfRows {
@@ -45,34 +56,34 @@ impl ShelfRows {
         window.focus(&self.rows[at], cx);
     }
 
-    /// Row `index`, if listed ready, checked again as its text is about to
-    /// leave: the Vault's outbound check runs now and records the exit
-    /// (`Vault::hand_out`), and a row it refuses shows why and hands out
-    /// nothing.
-    fn checked_again(&mut self, index: usize, window: &mut Window, cx: &App) -> Option<String> {
-        let listed = self.documents.get(index)?;
-        listed.text_for_ai()?;
-        let workspace = self.workspace.read(cx).ok()?;
-        let mut now = (workspace.shelf_row(&listed.key, cx)).filter(|now| now.key == listed.key)?;
-        if now.text_for_ai().is_some() {
-            now.handed_out(workspace.hand_out(&now.key, cx)?);
+    /// Row `index`'s text as it leaves now, recorded; none where it may not,
+    /// which its row then says.
+    fn hand_out(&mut self, index: usize, window: &mut Window, cx: &mut App) -> Option<String> {
+        let key = self.documents.get(index)?.key.clone();
+        let (handed, now) = (self.workspace)
+            .update(cx, |workspace, _, cx| {
+                let handed = workspace.hand_out(&key, cx);
+                (handed, workspace.shelf_row(&key, cx))
+            })
+            .ok()?;
+        if let Some(now) = now {
+            self.fitted[index] = (now.preview.as_ref())
+                .map(|preview| row::fit_preview(preview, row::PREVIEW_WIDTH, window));
+            self.titles[index] = row::fit_title(&now, window);
+            self.documents[index] = now;
         }
-        let text = now.text_for_ai().map(str::to_owned);
-        self.fitted[index] = (now.preview.as_ref())
-            .map(|preview| row::fit_preview(preview, row::PREVIEW_WIDTH, window));
-        self.titles[index] = row::fit_title(&now, window);
-        self.documents[index] = now;
-        text
-    }
-
-    /// A test of the exits suite took `gate`'s check out: row `index`
-    /// hands out what it listed, unchecked.
-    #[cfg(test)]
-    fn unchecked(&self, gate: crate::exits::Gate, index: usize) -> Option<Option<String>> {
-        crate::exits::taken_out(gate).then(|| {
-            let listed = self.documents.get(index)?;
-            listed.text_for_ai().map(str::to_owned)
-        })
+        let refusal = match handed {
+            Ok(text) => return Some(text),
+            Err(refusal) => refusal,
+        };
+        let why = refusal.reason();
+        match refusal {
+            Refusal::NotReady { why, .. } => self.documents[index].readiness = Readiness::Not(why),
+            Refusal::Checking => self.documents[index].readiness = Readiness::Checking,
+            Refusal::Message(_) | Refusal::Failed(_) => {}
+        }
+        self.refused = Some((index, why));
+        None
     }
 
     /// Copy for AI on a ready row: the text a drag carries, then ✓ "Copied".
@@ -80,14 +91,15 @@ impl ShelfRows {
     /// copied: its meta line says "Not copied" with its state, and focus
     /// goes to its step.
     pub(crate) fn copy(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(test)]
-        let text = (self.unchecked(crate::exits::Gate::ShelfCopy, index))
-            .unwrap_or_else(|| self.checked_again(index, window, cx));
-        #[cfg(not(test))]
-        let text = self.checked_again(index, window, cx);
+        let ready = |document: &ShelfDocument| document.readiness.is_ready();
+        let text = (self.documents.get(index).is_some_and(ready))
+            .then(|| self.hand_out(index, window, cx))
+            .flatten();
         let Some(text) = text else {
             if let Some(document) = self.documents.get(index) {
-                self.refused = Some(index);
+                if !ready(document) {
+                    self.refused = Some((index, document.state()));
+                }
                 if document.step().is_some() {
                     window.focus(&self.steps[index], cx);
                 }
@@ -135,12 +147,7 @@ impl ShelfRows {
     /// on one pasteboard item, under a card with its title and preview. The
     /// first drop retires the hint.
     pub(crate) fn drag(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(test)]
-        let text = (self.unchecked(crate::exits::Gate::ShelfDrag, index))
-            .unwrap_or_else(|| self.checked_again(index, window, cx));
-        #[cfg(not(test))]
-        let text = self.checked_again(index, window, cx);
-        let Some(text) = text else {
+        let Some(text) = self.hand_out(index, window, cx) else {
             cx.notify();
             return;
         };
@@ -154,9 +161,15 @@ impl ShelfRows {
         document.set_share_name(name);
         let document = &self.documents[index];
         let card = document.drag_card();
-        let Some(path) = export(document, cx) else {
-            return;
+        let path = match export(document, &text, cx) {
+            Ok(path) => path,
+            Err(error) => {
+                self.refused = Some((index, crate::i18n::message(error.to_string())));
+                cx.notify();
+                return;
+            }
         };
+        self.refused = None;
         self.dropped_here = false;
         self.dragging = true;
         #[cfg(all(target_os = "macos", not(test)))]

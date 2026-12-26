@@ -36,15 +36,11 @@ final class EditsScannedTests: XCTestCase {
         }
         _ = try session.replaceAllPending()
         try session.saveChanges()
-        XCTAssertEqual(try readiness(session, in: library), .ready, "memory \(memory)")
+        XCTAssertNil(try Fixture.savedRefusal(session, in: library), "memory \(memory)")
         let model = DocumentViewModel(
             session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: storage,
             findsNames: memory == Fixture.detectorTier)
         return (model, session, library)
-    }
-
-    private func readiness(_ session: RealSession, in library: RealLibrary) throws -> Readiness {
-        try library.vault.readiness(id: try XCTUnwrap(session.vaultID))
     }
 
     /// `typed` typed at the end of the text in edit mode.
@@ -52,7 +48,14 @@ final class EditsScannedTests: XCTestCase {
         model.enterEditMode()
         XCTAssertTrue(model.isEditing)
         let end = model.snapshot.markdown.utf8.count
-        XCTAssertNotNil(model.typed(SourceRange(start: end, end: end), Self.typed))
+        XCTAssertNotNil(model.typed(SourceRange(start: end, end: end), Self.typed, model.coreText().revision))
+    }
+
+    /// Below the floor the user looks through what was typed.
+    private func checkWhereNoneScans(_ model: DocumentViewModel, _ memory: UInt64) {
+        guard memory == Fixture.belowFloor else { return }
+        XCTAssertEqual(model.refusal, .namesNotChecked)
+        model.take(.namesChecked)
     }
 
     /// Waits for `condition`, which Done's work off the main thread makes
@@ -84,18 +87,19 @@ final class EditsScannedTests: XCTestCase {
             let refusal = HandOffRefusal.namesToDecide(names: 1, proposals: 1)
             XCTAssertEqual(model.handOffRefusal, refusal, "memory \(memory)")
             XCTAssertEqual(model.step(for: refusal), .replaceAndCopy(1), "memory \(memory)")
-            XCTAssertNotEqual(try readiness(session, in: library), .ready, "memory \(memory)")
+            XCTAssertNotNil(try Fixture.savedRefusal(session, in: library), "memory \(memory)")
             XCTAssertThrowsError(try session.copyForAI(), "memory \(memory)") { error in
                 XCTAssertEqual(error as? mdoc.CoreError, .handOffRefused(refusal), "memory \(memory)")
             }
 
             UIPasteboard.general.string = ""
             model.take(.replaceAndCopy(1))
+            checkWhereNoneScans(model, memory)
             let copied = try XCTUnwrap(UIPasteboard.general.string, "memory \(memory)")
             XCTAssertTrue(copied.contains("Copy "), "memory \(memory)")
             XCTAssertFalse(copied.contains(Self.typedName), "memory \(memory)")
             XCTAssertFalse(copied.contains(Self.email), "memory \(memory)")
-            XCTAssertEqual(try readiness(session, in: library), .ready, "memory \(memory)")
+            XCTAssertNil(try Fixture.savedRefusal(session, in: library), "memory \(memory)")
         }
     }
 
@@ -122,6 +126,7 @@ final class EditsScannedTests: XCTestCase {
 
             UIPasteboard.general.string = ""
             model.take(.replaceAndCopy(1))
+            checkWhereNoneScans(model, memory)
             let text = try XCTUnwrap(UIPasteboard.general.string, "memory \(memory)")
             XCTAssertFalse(text.contains(Self.typedName), "memory \(memory)")
             XCTAssertEqual(model.notice, "Copied for AI", "memory \(memory)")
@@ -144,7 +149,7 @@ final class EditsScannedTests: XCTestCase {
         XCTAssertNil(copied)
         XCTAssertEqual(model.refusal, .notChecked)
         XCTAssertEqual(model.step(for: .notChecked), .findNames)
-        XCTAssertEqual(try readiness(session, in: library), .notReviewed)
+        XCTAssertEqual(try Fixture.savedRefusal(session, in: library), .notScanned)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertThrowsError(try session.copyForAI())
     }
@@ -159,10 +164,9 @@ final class EditsScannedTests: XCTestCase {
             try session.saveChanges()
 
             let id = try XCTUnwrap(session.vaultID)
-            XCTAssertNotEqual(try library.vault.readiness(id: id), .ready, "memory \(memory)")
-            let reopened = try MdocFFI.DocumentSession().openFromVault(vault: library.vault, id: id)
+            XCTAssertNotNil(try Fixture.savedRefusal(session, in: library), "memory \(memory)")
+            let reopened = try MdocFFI.DocumentSession(vault: library.vault).openFromVault(id: id)
             XCTAssertFalse(reopened.scanned, "memory \(memory)")
-            XCTAssertTrue(reopened.editsUnscanned, "memory \(memory)")
             XCTAssertEqual(reopened.phase, .unscanned, "memory \(memory)")
         }
     }

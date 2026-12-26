@@ -24,11 +24,11 @@ fn vault(scratch: &Scratch) -> Arc<Vault> {
 
 /// Import `path` and save it into the Vault, Unfiled; its id.
 fn imported(vault: &Arc<Vault>, path: &std::path::Path, options: ImportOptions) -> String {
-    let session = DocumentSession::new();
+    let session = DocumentSession::new(vault.clone());
     session
         .import_file(path.display().to_string(), options, None)
         .unwrap();
-    session.save_into_vault(vault.clone()).unwrap().id
+    session.save_into_vault().unwrap().id
 }
 
 /// An import keeps its file as the original: listed, described, copied for
@@ -78,11 +78,11 @@ fn an_import_keeps_its_file_as_the_original() {
             .is_empty()
     );
 
-    let pasted = DocumentSession::new();
+    let pasted = DocumentSession::new(vault.clone());
     pasted
         .import_text_as("Notes.".into(), "Notes".into(), DocumentOrigin::Ordinary)
         .unwrap();
-    let pasted = pasted.save_into_vault(vault.clone()).unwrap().id;
+    let pasted = pasted.save_into_vault().unwrap().id;
     assert_eq!(vault.original(pasted.clone()).unwrap(), None);
     assert!(!vault.document(pasted.clone()).unwrap().has_original);
     assert!(vault.original_bytes(pasted.clone()).is_err());
@@ -94,11 +94,8 @@ fn an_import_keeps_its_file_as_the_original() {
 
     // A move keeps it; a delete takes it, and the repeat is no longer found.
     let project = vault.create_project("Lease".into()).unwrap();
-    vault
-        .move_document(id.clone(), Some(project.id), vec![])
-        .unwrap()
-        .done()
-        .unwrap();
+    vault.move_document(id.clone(), Some(project.id)).unwrap();
+
     assert_eq!(vault.original_bytes(id.clone()).unwrap(), bytes);
     vault.delete_document(id).unwrap();
     assert!(
@@ -121,7 +118,7 @@ fn a_saved_import_is_never_pending_conversion() {
     assert!(!stored.markdown.is_empty());
     assert!(!stored.unconverted && !stored.pending_conversion());
 
-    let session = DocumentSession::new();
+    let session = DocumentSession::new(vault.clone());
     let text = (session.import_file(docx.display().to_string(), ImportOptions::default(), None))
         .unwrap()
         .text;
@@ -129,8 +126,9 @@ fn a_saved_import_is_never_pending_conversion() {
         start: 0,
         end: text.len() as u64,
     };
-    session.type_text(all, String::new()).unwrap();
-    let emptied = session.save_into_vault(vault.clone()).unwrap().id;
+    let revision = session.snapshot().unwrap().text_revision;
+    session.type_text(all, String::new(), revision).unwrap();
+    let emptied = session.save_into_vault().unwrap().id;
     let stored = vault.store().document(&emptied).unwrap();
     assert!(stored.markdown.is_empty() && stored.original.is_some());
     assert!(!stored.unconverted && !stored.pending_conversion());
@@ -159,9 +157,10 @@ fn an_unfinished_import_saved_from_the_phone_stays_pending() {
         .import_document(new, &b"%PDF-1.4"[..], info)
         .unwrap()
         .id;
-    let session = DocumentSession::new();
-    session.open_from_vault(vault.clone(), id.clone()).unwrap();
-    session.save_into_vault(vault.clone()).unwrap();
+    let session = DocumentSession::new(vault.clone());
+    session.open_from_vault(id.clone()).unwrap();
+    session.set_notes("Call the bank.".into()).unwrap();
+    session.save_into_vault().unwrap();
     let stored = vault.store().document(&id).unwrap();
     assert!(stored.revision > 1, "the phone saved it");
     assert!(stored.unconverted && stored.pending_conversion());
@@ -263,12 +262,12 @@ fn a_source_gone_before_the_first_save_saves_nothing() {
     let vault = vault(&scratch);
     let path = scratch.path().join("Letter.md");
     std::fs::write(&path, "Ann Lee wrote.").unwrap();
-    let session = DocumentSession::new();
+    let session = DocumentSession::new(vault.clone());
     session
         .import_file(path.display().to_string(), ImportOptions::default(), None)
         .unwrap();
     std::fs::remove_file(&path).unwrap();
-    assert!(session.save_into_vault(vault.clone()).is_err());
+    assert!(session.save_into_vault().is_err());
     assert!(vault.documents().is_empty());
 }
 /// A PDF's pages, counted by their page objects: enough for the image
@@ -297,14 +296,14 @@ fn a_three_page_scan_keeps_its_pdf() {
     assert_eq!(built.pages, 3);
     assert_eq!(pdf_pages(&built.pdf), 3);
 
-    let session = DocumentSession::new();
+    let session = DocumentSession::new(vault.clone());
     session
         .import_text_as(String::new(), "Lease".into(), DocumentOrigin::Ordinary)
         .unwrap();
     let shared = mdoc_import::import::Source::new("Lease.pdf".into(), None, built.pdf.clone())
         .shared_bytes();
     session.keep_as_original(crate::document_session::Source::scan(shared, "Lease"));
-    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    let id = session.save_into_vault().unwrap().id;
     let original = vault.original(id.clone()).unwrap().unwrap();
     assert_eq!(original.file_name, "Lease.pdf");
     assert_eq!(original.length, built.pdf.len() as u64);
@@ -331,13 +330,13 @@ fn a_source_gone_at_the_end_of_its_import_keeps_no_original() {
     crate::document_session::BEFORE_KEEPING.with(|hook| {
         *hook.borrow_mut() = Some(Box::new(move || std::fs::remove_file(gone).unwrap()));
     });
-    let session = DocumentSession::new();
+    let session = DocumentSession::new(vault.clone());
     let opened = session
         .import_file(path.display().to_string(), ImportOptions::default(), None)
         .unwrap();
     assert_eq!(opened.text, "Ann Lee wrote.");
     assert!(!path.exists());
-    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    let id = session.save_into_vault().unwrap().id;
     assert_eq!(vault.original(id.clone()).unwrap(), None);
     assert!(!vault.document(id).unwrap().has_original);
 }
