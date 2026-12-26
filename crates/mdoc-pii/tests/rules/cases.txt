@@ -692,7 +692,7 @@ H: doc *Omar **Reed*** sat. / H: detect Omar **Reed / H: all / H: = *PERSON_4* s
 A: doc IBAN 40702810500000012345 **BIC** 044525225 / A: detect 40702810500000012345 **BIC** 044525225=bank / A: asks
 B: doc IBAN 40702810 **5000 0001** 2345 now / B: detect 40702810 **5000 0001** 2345=bank / B: all / B: = IBAN BANK_1 now
 ## where one alias can't stand for a name, its parts are asked about
-A: doc *Maya*\nHart sat. / A: detect Maya*\nHart / A: asks Maya|Hart
+A: doc *Maya*\nHart sat. / A: detect Maya*\nHart / A: asks *Maya*\nHart
 C: doc [*Maya*](https://x.invalid/a) Hart sat. / C: detect Maya*](https://x.invalid/a) Hart / C: asks [*Maya*](https://x.invalid/a) Hart
 D: doc *Maya* <!-- so --> Hart sat. / D: detect Maya* <!-- so --> Hart / D: asks *Maya* <!-- so --> Hart
 E: doc *Dear Maya* Hart agreed. / E: detect Maya* Hart / E: asks Maya|Hart
@@ -719,16 +719,25 @@ A: doc Ann Lee Hart met Bob. / A: mark Lee / A: all / A: = Ann PERSON_1 Hart met
 B: doc Pay 5000 0001 2345 now. / B: mark 0001=org / B: all / B: detect 5000 § 2345=bank / B: asks
 ## nor is the name of a tag beside a known name
 A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B: doc The <b>old Ann</b> Lee pays. / B: asks Ann|Lee / B: all / B: = The <b>old PERSON_2</b> PERSON_3 pays.
-## a person's name wrapped in a letter is asked about
+## a name wrapped in a letter is one name
 A: doc The lease was signed by Ann\nLee on Monday. / A: detect Ann\nLee / A: asks Ann\nLee / A: all
 A: = The lease was signed by PERSON_1 on Monday.
-B: doc Signed by Ann Lee\nBob Hart on Monday. / B: detect Ann Lee\nBob Hart / B: asks Ann Lee|Bob Hart
-## and is hers where she is known
-B: doc Ann Lee came. / B: scan Ann Lee / B: all / A: doc The lease was signed by Ann\nLee on Monday. / A: detect Ann\nLee / A: all
-A: = The lease was signed by PERSON_1 on Monday.
-## and so is an address or a company, but for a number alone in a line
-B: doc They live at 12\nPellin Street in Harrow. / B: detect 12\nPellin Street=org / B: asks Pellin Street
-A: doc Lives at 12 Oak Road\nRoom 2 with Ann. / A: detect 12 Oak Road\nRoom 2=org / A: asks 12 Oak Road|Room 2
+B: doc > Signed by Ann\n> Lee on Monday. / B: detect Ann\n> Lee / B: all / B: = > Signed by PERSON_1 on Monday.
+C: doc Lives at 12\nPellin Street with us. / C: detect 12\nPellin Street=org / C: asks 12\nPellin Street
+D: doc Завод «Кедровый\nбор» закрыт. / D: detect «Кедровый\nбор»=org / D: asks «Кедровый\nбор»
+## of up to three words, and hers where the surname stands alone
+A: doc Мой адвокат Иван Иванович\nПетров пришёл. Потом Петров ушёл. / A: detect Иван Иванович\nПетров / A: all
+A: = Мой адвокат PERSON_1 пришёл. Потом PERSON_1 ушёл.
+## and no word or letter of it is a name in another document
+A: doc Счёт выставило ООО\n«Кедр» в мае. The lease of Hart, J.\nA. on Monday. / A: detect ООО\n«Кедр»=org|Hart, J.\nA. / A: all
+A: = Счёт выставило ORG_1 в мае. The lease of PERSON_2 on Monday. / B: doc ООО «Лес». A lease. The A road. / B: asks
+## a surname before the end of a tag is asked about without it
+B: doc А. И. Петров sat. <b>old Иван Петров</b> А И ПЕТРОВ left. / B: scan А. И. Петров|А И ПЕТРОВ / B: all / B: = PERSON_1 sat. <b>old Иван PERSON_2</b> PERSON_1 left.
+## a longer one may be two people
+A: doc Signed by Ann Lee\nBob Hart on Monday. / A: detect Ann Lee\nBob Hart / A: asks Ann Lee|Bob Hart
+## a company with a footnote or a tag in it can be replaced
+A: doc См. ООО "Северный[^1] мост" подало. / A: detect ООО "Северный[^1] мост"=org / A: all / A: = См. ORG_1 подало.
+B: doc Дано <b>акционерному обществу «Брусничный</b> сбыт». / B: detect акционерному обществу «Брусничный</b> сбыт»=org / B: all / B: = Дано ORG_2.
 ## half a date or a number is nothing to ask about
 A: doc Born 9 **March** 1984 in Rome. / A: detect 9 **March** 1984=bank / A: asks
 B: doc IBAN **no 40702810** 5000 0001 2345 now / B: detect 40702810** 5000 0001 2345=bank / B: asks

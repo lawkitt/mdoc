@@ -11,7 +11,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 24] = [
+const NAMES: [&[&str]; 25] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "Maria"],
@@ -32,6 +32,7 @@ const NAMES: [&[&str]; 24] = [
     &["12 Harbour Street, Leeds", "Leeds"],
     &["Ann Smith-Jones", "Smith-Jones"],
     &["Ann Lee Ltd", "Bob Lee Ltd"],
+    &["Общество «Кедр»", "ООО «Кедр»"],
     &["ann.lee@x.invalid"],
     &["ann@lee.x.invalid"],
     &["ann+lee@x.invalid"],
@@ -144,10 +145,18 @@ pub fn letter(dice: &mut Dice) -> String {
     let few = [dice.below(n), dice.below(n), dice.below(6)];
     while text.contains("{}") {
         let who = *dice.of(&few);
-        let form = *dice.of(NAMES[who]);
-        text = text.replacen("{}", form, 1);
+        let mut form = (*dice.of(NAMES[who])).to_owned();
+        // In a letter with hard line ends; a table has none in a row.
+        let blanks: Vec<_> = form.match_indices(' ').map(|(at, _)| at).collect();
+        if !blanks.is_empty() && !text.contains('|') && dice.below(5) == 0 {
+            let at = *dice.of(&blanks);
+            form.replace_range(at..at + 1, "\\n");
+        }
+        text = text.replacen("{}", &form, 1);
     }
-    text
+    // Nobody has two titles.
+    text = text.replace("Miss Ms ", "Ms ").replace("Miss Mr ", "Mr ");
+    text.replace("Mr Mr ", "Mr ")
 }
 
 /// A step that fits the world as it is, or one that names nothing.
@@ -268,7 +277,9 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
         }
         "detect" => {
             let state = &world.letters[&letter].d.state;
-            match crossing(&state.text, &state.places) {
+            let mut found = crossing(&state.text, &state.places);
+            found.extend(wrapped(&state.text));
+            match found {
                 all if all.is_empty() => "nothing".to_owned(),
                 all => (dice.of(&all).replace('\n', "\\n")).replace('|', "¦"),
             }
@@ -341,6 +352,7 @@ fn crossing(text: &str, places: &[Place]) -> Vec<String> {
     let frame = |at: &Range<usize>| own.contains(&&text[at.clone()]);
     let name = |at: &Range<usize>| capital(at) && !frame(at);
     let pairs = words.windows(2).filter(|two| two.iter().all(name));
+    let pairs = pairs.filter(|two| on_place(&(two[0].end..two[1].start)).is_none());
     pairs
         .filter(
             |two| match (on_place(&two[0]).is_some(), on_place(&two[1]).is_some()) {
@@ -361,6 +373,24 @@ fn crossing(text: &str, places: &[Place]) -> Vec<String> {
             [&words(&two[0]), between, &words(&two[1])].concat()
         })
         .collect()
+}
+
+/// The names that stand over a line end, each whole.
+fn wrapped(text: &str) -> Vec<String> {
+    let forms = NAMES.iter().flat_map(|forms| forms.iter());
+    let forms = forms.filter(|form| !form.starts_with('M') || form.starts_with("Ma"));
+    let over = forms.flat_map(|form| {
+        let blanks = form.match_indices(' ');
+        blanks.map(|(at, _)| format!("{}\n{}", &form[..at], &form[at + 1..]))
+    });
+    // No finder ends in the middle of a word.
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c) || c == '_';
+    over.filter(|form| {
+        (text.find(form.as_str())).is_some_and(|at| {
+            !text[..at].ends_with(part) && !text[at + form.len()..].starts_with(part)
+        })
+    })
+    .collect()
 }
 
 fn any_form(dice: &mut Dice) -> &'static str {
@@ -437,7 +467,7 @@ fn stems(words: &str) -> Vec<String> {
         .replace('\u{200e}', "")
         .chars()
         .map(|c| if "._".contains(c) { ' ' } else { c })
-        .filter(|c| !"*,&?~=".contains(*c))
+        .filter(|c| !"*,&?~=«»`".contains(*c))
     {
         if (bare.chars().next_back())
             .is_some_and(|b| b.is_alphabetic() && c.is_alphabetic() && latin(b) != latin(c))
@@ -859,7 +889,9 @@ impl Judge {
         undone(world, &before, letter, verb)?;
         self.partner |= verb != "doc" && ["Partner", "Monday"].iter().any(|w| act.contains(w));
         // Typing may break the format: "**Mr Ann ** Partner".
-        self.partner |= world.letters[letter].d.real_text().contains(" ** ");
+        self.partner |= (world.letters[letter].d.real_text())
+            .replace('\n', " ")
+            .contains(" ** ");
         let mut asked = world.proposals(letter).into_iter();
         if let Some(p) = asked.find(|p| p.words.contains("Partner") && !self.partner) {
             return Err(format!("{:?} runs past the end of a format", p.words));
@@ -979,7 +1011,8 @@ impl Judge {
         let said = |words: &str, number: Number| {
             let name = names.get(names.root(number));
             let person = name.is_some_and(|name| name.category == Category::Person);
-            labels.iter().any(|label| says(label, words, person))
+            let words = words.replace('\n', " ");
+            labels.iter().any(|label| says(label, &words, person))
         };
         // Also what a label may not say: words that were replaced once.
         let once = letters
@@ -1494,9 +1527,10 @@ fn fits_one(
     let names = (world.names.get(&world.owner(letter)).cloned()).unwrap_or_default();
     let places = &world.letters[letter].d.state.places;
     for p in asked {
-        // "Miss A. L." has no name to be asked about without it.
-        let initials = |rest: &str| stems(rest).iter().all(|w| w.chars().count() == 1);
-        if (p.words.strip_prefix("Miss ")).is_some_and(|rest| !initials(rest)) {
+        // "Miss" taken for a first name: "Miss A. L." and "Miss Ann Lee" are
+        // somebody known, with the title.
+        let lone = |rest: &str| stems(rest).len() == 1 && super::world::says_more(rest);
+        if p.words.strip_prefix("Miss ").is_some_and(lone) {
             return Err(format!("a title is asked about: {:?}", p.words));
         }
         let Whose::Known(number) = p.whose else {

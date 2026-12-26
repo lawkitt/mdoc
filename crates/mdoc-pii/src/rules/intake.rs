@@ -153,23 +153,30 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         finds.push(Find::new(range, one.category));
     }
     // "**Tenant: Ann** Lee": one alias can't take the place of "Ann Lee", nor
-    // of an "Ann PERSON_1", nor of a value that ends in the middle of its
-    // second line.
+    // of an "Ann PERSON_1".
     cut.retain(|one| one.range.len() <= 1024);
     let text = (!cut.is_empty()).then(|| Text::of(source, &[]));
     for (one, text) in cut.iter().zip(text.iter().cycle()) {
-        let mut parts = text.parts(&one.range, &places);
-        if named(one.category) {
-            // "agreed" of "**Hart agreed** to" is no part of a name.
+        // "Ann Lee\nBob Hart" as one name would be one person.
+        let people = one.category == Category::Person
+            && source[one.range.clone()].split_whitespace().count() > 3;
+        let by_line = people || !named(one.category) || interval_conflict(&accepted, &one.range);
+        let mut parts = text.parts(&one.range, &places, by_line);
+        if !named(one.category) {
+            // Half a number would be asked about in every other document.
+            if parts.len() > 1 || has_label(source, one) {
+                continue;
+            }
+        } else if parts != [one.range.clone()] {
+            // "agreed" of "**Hart agreed** to" is no part of a name, nor is
+            // the "12" of "12 PERSON_1" or the "A" of "**Lee, J.** A.".
             let names = parts.iter().flat_map(|part| text.cut_off(part, &[]));
             let names: Vec<_> = names.collect();
             parts = if names.is_empty() { parts } else { names };
-            // Nor is the "12" of "at 12\nPellin Street": it would be asked
-            // about in every other document.
-            parts.retain(|part| source[part.clone()].contains(char::is_alphabetic));
-        } else if parts.len() > 1 || has_label(source, one) {
-            // Nor is half a number.
-            continue;
+            parts.retain(|part| {
+                let letters = source[part.clone()].split(|c: char| !c.is_alphabetic());
+                letters.into_iter().any(|run| run.chars().count() > 1)
+            });
         }
         for part in parts {
             if !interval_conflict(&accepted, &part) {

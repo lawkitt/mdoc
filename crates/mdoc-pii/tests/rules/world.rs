@@ -116,11 +116,17 @@ pub fn real(d: &Document, x: usize) -> usize {
     })
 }
 
-/// What a finder would call these words.
 /// What may have a name of several words.
 pub fn named(category: Category) -> bool {
     use Category::{Address, Organization, Person};
     matches!(category, Person | Organization | Address)
+}
+
+/// Whether `text` has two letters in a row, or is a number.
+pub fn says_more(text: &str) -> bool {
+    let mut runs = text.split(|c: char| !c.is_alphabetic());
+    runs.any(|run| run.chars().count() > 1)
+        || !text.contains(char::is_alphabetic) && text.contains(char::is_numeric)
 }
 
 /// The words of `text` in `range` that begin with a capital, without those of
@@ -131,6 +137,8 @@ pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
         .filter(|at| range.start <= at.start && at.end <= range.end)
         .filter(|at| text[at.clone()].starts_with(char::is_uppercase))
         .filter(|at| !["Mr", "Ms", "Mx", "Miss"].contains(&&text[at.clone()]))
+        // A lone letter would be asked about in every other document.
+        .filter(|at| says_more(&text[at.clone()]))
         .collect()
 }
 
@@ -158,13 +166,14 @@ pub fn tokens(text: &str) -> Vec<Range<usize>> {
     all
 }
 
+/// What a finder would call these words.
 pub fn category(words: &str) -> Category {
     let has = |any: &[&str]| any.iter().any(|w| words.contains(w));
     match words {
         _ if has(&["@"]) => Category::Email,
         _ if words.chars().all(|c| c.is_ascii_digit()) => Category::CaseNumber,
         _ if has(&["Harbour", "Leeds"]) => Category::Address,
-        _ if has(&["Elm", "Corp", "Ltd", "Finch"]) => Category::Organization,
+        _ if has(&["Elm", "Corp", "Ltd", "Finch", "Кедр"]) => Category::Organization,
         _ => Category::Person,
     }
 }
@@ -722,6 +731,52 @@ impl World {
         self.letters[letter].found.iter().find(bare).cloned()
     }
 
+    /// A name over a line end of `text` is no more names there than on one line.
+    fn one_over_lines(&mut self, letter: &str, text: &str, found: Vec<Detection>) -> Played {
+        let owner = self.owner(letter);
+        for one in found {
+            let words = &text[one.range.clone()];
+            // "Ann Lee\nBob Hart" may be two.
+            let people = one.category == Category::Person && words.split_whitespace().count() > 3;
+            let marks = ['*', '_', '~', '`', '=', '|', '[', '<', '-'];
+            // "Lee A. M." of "Ann\nLee A. M. Lee" is a name too.
+            let (before, after) = (&text[..one.range.start], &text[one.range.end..]);
+            let beside = [
+                before.split_whitespace().next_back(),
+                after.split_whitespace().next(),
+            ];
+            let initial = beside.into_iter().flatten().any(|word| !says_more(word));
+            let line = text[..one.range.start].rsplit('\n').next();
+            if !named(one.category)
+                || initial
+                || people
+                || !words.contains('\n')
+                || words.contains("\n\n")
+                || words.contains(marks)
+                || line.is_some_and(|line| line.starts_with('#'))
+            {
+                continue;
+            }
+            let flat = words.replace('\n', " ");
+            let flat = [&text[..one.range.start], &flat, &text[one.range.end..]].concat();
+            let [over, on] = [text, &flat].map(|text| {
+                let mut d = Document::new("new", text);
+                self.within(&owner, |project, _| {
+                    let finds = project.finds(&d, vec![one.clone()]);
+                    project.found(&mut d, &finds.expect("they are of its text"));
+                    let mut asked = project.proposals(&d);
+                    asked
+                        .retain(|p| p.range.start < one.range.end && one.range.start < p.range.end);
+                    asked.len()
+                })
+            });
+            if over > on {
+                return Err(Stop::Broken(format!("{words:?} is {over} names, not {on}")));
+            }
+        }
+        Ok(())
+    }
+
     /// Nothing at `cut`, which a correction cut off, stands there unsaid.
     fn all_asked(&mut self, letter: &str, cut: &[Range<usize>]) -> Played {
         let (text, all) = (self.letters[letter].d.real_text(), self.mentions(letter));
@@ -758,7 +813,9 @@ impl World {
                         return missing(words);
                     };
                     let real = *start..start + first.len();
-                    let part = |c: char| c.is_alphanumeric() || "-'\u{200e}".contains(c);
+                    let part = |c: char| {
+                        c.is_alphanumeric() || is_combining_mark(c) || "-'\u{200e}".contains(c)
+                    };
                     let whole = !text[..real.start].ends_with(part)
                         && !text[real.end..].starts_with(part)
                         && words.contains(char::is_alphanumeric);
@@ -795,7 +852,9 @@ impl World {
                         Some((before, after)) => there.find_map(|at| {
                             let start = state.text[..at.start].strip_suffix(before)?.len();
                             let rest = &state.text[at.end..];
-                            (rest.starts_with(after))
+                            // No finder ends in the middle of a word.
+                            let next = rest.strip_prefix(after)?;
+                            (!next.starts_with(char::is_alphanumeric))
                                 .then(|| state.text[start..at.end + after.len()].to_owned())
                         }),
                         None => Some(words),
@@ -812,6 +871,7 @@ impl World {
                         recognizer: Recognizer::Model,
                     });
                 }
+                let whole = detected.clone();
                 let state = self.letters[letter].d.state.clone();
                 let read: Vec<_> = (detected.iter())
                     .filter(|one| named(one.category))
@@ -823,7 +883,8 @@ impl World {
                     project.found(d, &finds);
                     Ok(())
                 })?;
-                self.all_asked(letter, &read)
+                self.all_asked(letter, &read)?;
+                self.one_over_lines(letter, &state.text, whole)
             }
             "all" => self.on(letter, |project, d| {
                 let asked = Proposal::for_all(project.proposals(d));

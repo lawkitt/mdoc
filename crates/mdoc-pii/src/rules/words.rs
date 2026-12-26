@@ -996,10 +996,12 @@ impl<'s> Text<'s> {
         })
     }
 
-    /// The runs of whole words in `range` that none of `over` touches.
+    /// The runs of whole words in `range` that none of `over` touches. The
+    /// name of a tag begins or ends none.
     pub fn runs(&self, range: &Range<usize>, over: &[Range<usize>]) -> Vec<Range<usize>> {
         let mut words: Vec<Range<usize>> = self
             .touched(range)
+            .filter(|w| !self.is_syntax(&w.at))
             .map(|w| range.start.max(w.at.start)..range.end.min(w.at.end))
             .collect();
         words.sort_by_key(|at| at.start);
@@ -1027,7 +1029,8 @@ impl<'s> Text<'s> {
     pub fn cut_off(&self, range: &Range<usize>, over: &[Range<usize>]) -> Vec<Range<usize>> {
         let runs = self.runs(range, over).into_iter();
         let names = runs.filter_map(|run| {
-            let names = self.touched(&run).filter(|w| !self.is_plain(&w.at, &run));
+            let names = (self.touched(&run))
+                .filter(|w| !self.is_syntax(&w.at) && !self.is_plain(&w.at, &run));
             let name = names.map(|w| run.start.max(w.at.start)..run.end.min(w.at.end));
             name.reduce(|a, b| a.start.min(b.start)..a.end.max(b.end))
         });
@@ -1036,10 +1039,15 @@ impl<'s> Text<'s> {
 
     /// The parts of `found` that are each something to ask about, where no
     /// alias can take the place of all of it: from each word on as many as one
-    /// alias can stand for, in one line if text follows them there, and none
-    /// of `places`, where an alias is already. A word that
+    /// alias can stand for, and none of `places`, where an alias is already.
+    /// `by_line`: over a line end only where no text follows them. A word that
     /// Markdown cuts in two is one of them, though no alias fits.
-    pub(crate) fn parts(&self, found: &Range<usize>, places: &[Range<usize>]) -> Vec<Range<usize>> {
+    pub(crate) fn parts(
+        &self,
+        found: &Range<usize>,
+        places: &[Range<usize>],
+        by_line: bool,
+    ) -> Vec<Range<usize>> {
         let taken = |at: &Range<usize>| places.iter().any(|place| overlap(place, at));
         let mut words: Vec<Range<usize>> = (self.touched(found).map(|w| w.at.clone()))
             .filter(|word| !self.is_syntax(word) && !taken(word))
@@ -1054,7 +1062,7 @@ impl<'s> Text<'s> {
         while let Some(first) = rest.first() {
             let fits = |to: &usize| {
                 let range = first.start..rest[to - 1].end;
-                crate::view::wrapped_value(self.source, &range, false)
+                (!by_line || crate::view::wrapped_value(self.source, &range, false))
                     && self.takes_alias(&range).is_ok()
                     && !taken(&range)
             };
@@ -1062,7 +1070,19 @@ impl<'s> Text<'s> {
             parts.push(first.start..rest[to - 1].end);
             rest = &rest[to..];
         }
-        parts
+        // With the marks that stand at its words: "«Кедр»".
+        let bare = |at: Range<usize>| !self.source[at].contains(char::is_whitespace);
+        match &parts[..] {
+            [one]
+                if bare(found.start.min(one.start)..one.start)
+                    && bare(one.end..found.end.max(one.end))
+                    && self.takes_alias(found).is_ok()
+                    && !taken(found) =>
+            {
+                vec![found.clone()]
+            }
+            _ => parts,
+        }
     }
 
     pub(crate) fn is_syntax(&self, range: &Range<usize>) -> bool {

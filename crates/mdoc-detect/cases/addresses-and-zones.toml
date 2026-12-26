@@ -684,9 +684,9 @@ case = [
   # before a word apart (`mdoc_pii::view::wrapped_value`).
   { text = "Notices to 4410 W. Quarry Parkway, Suite 210\nBrindlecombe, OH 45999, and to Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ\nUK.", expect = [["4410 W. Quarry Parkway, Suite 210\nBrindlecombe, OH 45999", "ADDRESS"], ["Harrow House, 12 Pellin Street\nSlocombe SL9 9ZZ", "ADDRESS"]] },
   # The pattern reads a next field's first word as a town, or stops inside a
-  # room number: the review asks about each line (review of #508).
-  { text = "Lives at 12 Oak Road,\nDate of birth: 14/03/1988.", expect = [["12 Oak Road", "ADDRESS"], ["Date", "ADDRESS"], ["14/03/1988", "DATE"]] },
-  { text = "Lives at 12 Oak Road\nRoom 2/3 with Ann.", expect = [["12 Oak Road", "ADDRESS"], ["Room 2", "ADDRESS"]] },
+  # room number: the review asks about it whole (review of #508).
+  { text = "Lives at 12 Oak Road,\nDate of birth: 14/03/1988.", expect = [["12 Oak Road,\nDate", "ADDRESS"], ["14/03/1988", "DATE"]] },
+  { text = "Lives at 12 Oak Road\nRoom 2/3 with Ann.", expect = [["12 Oak Road\nRoom 2", "ADDRESS"]] },
 
   # #498 on the real model: it reads the building's name before a house number
   # as a company. That company is the address's own part, and the address

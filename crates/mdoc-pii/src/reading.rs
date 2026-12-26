@@ -298,7 +298,9 @@ impl<'s> Reading<'s> {
 
     /// Whether `range` of `source` is Markdown's own: the "b" of "<b>".
     pub(crate) fn is_syntax(&self, source: &str, range: &Range<usize>) -> bool {
-        crate::intersects(self.protected(source), range)
+        let all = self.protected(source);
+        let one = all.get(all.partition_point(|one| one.end <= range.start));
+        one.is_some_and(|one| one.start <= range.start && range.end <= one.end)
     }
 
     /// `found`, then `found` with ever more of the formatting beside it.
