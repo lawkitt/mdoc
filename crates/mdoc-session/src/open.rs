@@ -158,6 +158,8 @@ pub struct OpenDocument {
     shows: Option<State>,
     /// The editor's Undo starts anew, and it doesn't know yet.
     afresh: bool,
+    /// A save changed what its Project's other documents read.
+    news: bool,
 }
 
 /// What a document asked about at one look.
@@ -275,6 +277,7 @@ impl OpenDocument {
             past: undo::Past::default(),
             shows: None,
             afresh: false,
+            news: false,
         }
     }
 
@@ -627,8 +630,14 @@ impl OpenDocument {
     /// Takes what a [`Save`] learned. One that failed as
     /// [`VaultError::Changed`] needs [`Self::follow`] first.
     pub fn saved(&mut self, acted: Acted<()>) -> Followed {
-        self.learn(acted.known);
+        self.news |= self.learn(acted.known);
         self.followed()
+    }
+
+    /// Whether a save since the last call changed what its Project's other
+    /// documents read: who stands in it, what it asks about, or the names.
+    pub fn has_news(&mut self) -> bool {
+        std::mem::take(&mut self.news)
     }
 
     /// Stores what is not stored yet.
@@ -646,7 +655,7 @@ impl OpenDocument {
             match save.write(vault) {
                 Ok(acted) => {
                     if let Some(acted) = acted {
-                        self.learn(acted.known);
+                        self.news |= self.learn(acted.known);
                     }
                     break;
                 }
@@ -661,8 +670,10 @@ impl OpenDocument {
         Ok(())
     }
 
-    fn learn(&mut self, known: Known) {
-        if known != self.known && known.follows(&self.known) {
+    /// Whether it was news.
+    fn learn(&mut self, known: Known) -> bool {
+        let news = known != self.known && known.follows(&self.known);
+        if news {
             self.known = known;
             self.look += 1;
             let before = self.document.state.clone();
@@ -672,6 +683,7 @@ impl OpenDocument {
                 self.shows.get_or_insert(before);
             }
         }
+        news
     }
 
     /// What other windows, documents and lists did since: its names as they

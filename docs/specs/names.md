@@ -6,12 +6,12 @@ answer reads ([#2170](https://github.com/lawkitt/mdoc/issues/2170);
 out wrong, it changes here, with the maintainer; it gets no exception.
 
 The rules are plain functions in `crates/mdoc-pii/src/rules`. The Vault runs
-each under its lock (`crates/mdoc-vault/src/vault/acts.rs`). The apps and the
-connector call the same ones.
+each under its lock (`crates/mdoc-vault/src/vault/acts.rs`), for the apps and
+the connector.
 
 ## What is stored
 
-The types are in `rules/records.rs`.
+Types: `rules/records.rs`.
 
 - **Name**: a number, a label, a category and the number it is combined into.
   A Project has one set of names, an Unfiled document its own. A name holds
@@ -40,8 +40,7 @@ The types are in `rules/records.rs`.
   digits and adds the number. Two people may share a label. A new label or
   category keeps the number.
 - A label may say no known name and no single word of a known person's. Where
-  such a name becomes known later, the text does not leave until the user
-  gives another label.
+  such a name becomes known later, the text stays until the label changes.
 
 ## Whose a place is
 
@@ -57,11 +56,11 @@ It is decided once, when a find is accepted. Only the user changes it.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
-  nowhere in the document. If the word can itself be the other name's basic
+  nowhere in the document. If the word can be the other name's basic
   form, it goes to nobody.
 - **A case form that can be another person's own name** is not joined:
   "Александра Петрова" beside "Александр Петров". No list of first names
-  decides it. The very same words still join.
+  decides it.
 - **One word of a known person beside another capitalized word** may be half
   of somebody else's name: "Daniel Bennett" is asked about whole. At a
   sentence start only the known word is taken. Words that recognition cuts
@@ -93,7 +92,7 @@ Everything else gets its own alias; the user combines it once per Project. "Poss
   (*Merge* in the apps) links two names of one category and moves no number.
   Separate, at the joined name, unlinks them. None is in a document's Undo.
 - **Forget** removes the person's words from every document, name, list and
-  Undo of the Project, in one commit. Places stay as bare aliases, and saved
+  Undo of the Project. Places stay as bare aliases, and saved
   replies read nobody there. A document outside the Project then still has
   the person and brings them back when filed.
 - **A move** asks nothing and keeps numbers and links. Then the rules apply
@@ -133,7 +132,7 @@ One function (`let_out`) lets a text out and writes its copy.
   asks who is meant. The user's answer counts for that reply.
 - `Person 1` and `person-1` are read as `PERSON_1`. A digit
   after the number, or a letter before the label, makes it another word. What
-  the document itself said that way reads as its own words.
+  the document said that way reads as its own words.
 - An edit reads only the aliases it touches again.
 
 ## The commit
@@ -166,3 +165,5 @@ None reads as empty; mdoc says so.
 - An answer to an older copy can repeat or miss a word after a correction.
 - With the copies and the copied document gone, an answer to a Project can
   read one of two people since separated.
+- After an Undo instead of Separate, an answer to an older copy can read the
+  wrong one of two people.

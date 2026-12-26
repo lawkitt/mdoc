@@ -1,0 +1,3 @@
+# Redo brought an alias back in one document, and another open one of the
+# Project was copied with the name before that was saved (#2212).
+(147000004, &[op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Mark, 2, 3, true), op(Apply, 2, 0, true), op(Undo, 2, 0, true), op(Undo, 2, 0, true), op(Save, 0, 0, true), op(Close, 0, 0, true), op(Redo, 2, 0, false), op(Redo, 2, 0, false), op(CopyOut, 0, 0, true), ])

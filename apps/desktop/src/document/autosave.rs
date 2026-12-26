@@ -30,7 +30,8 @@ impl DocumentView {
 
     /// The Vault has all of it, with what [`Self::about`] said.
     pub(crate) fn about_saved(&mut self, about: About, cx: &mut Context<Self>) {
-        self.session.write_due = false;
+        // The text since may be stored already, but not its title.
+        self.session.write_due = about.title != self.about().title;
         if let Some(title) = about.title {
             self.session.name = Some(title);
         }
