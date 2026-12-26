@@ -317,7 +317,7 @@ impl Vault {
                 left,
             });
         }
-        let entries = self.copying(known, true, copies)?;
+        let entries = self.copying(known, copies)?;
         self.commit_some(&lock, entries)?;
         Ok(listed)
     }

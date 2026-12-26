@@ -123,6 +123,8 @@ pub struct Vault {
     writes_manifest: bool,
 }
 
+type Lost = BTreeMap<String, Option<String>>;
+
 #[derive(Default)]
 struct State {
     manifest: Manifest,
@@ -135,9 +137,10 @@ struct State {
     finished: bool,
     /// A scan took in other handles' records since the last refresh.
     seen: bool,
-    /// Whose copies are lost, by the owner's id, with the title until the user
-    /// is told.
-    lost_copies: BTreeMap<String, Option<String>>,
+    /// Whose names and whose copies are lost, by the owner's id, with the
+    /// title until the user is told.
+    lost_names: Lost,
+    lost_copies: Lost,
 }
 
 /// What writes an object: under one `.lock`, by a handle that writes
@@ -1128,6 +1131,7 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         from_reply: None,
         version: Default::default(),
         places: Default::default(),
+        names: Default::default(),
     }
 }
 

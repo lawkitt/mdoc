@@ -4,7 +4,7 @@ mod common;
 
 use common::{Folder, add, new_project, number_of, replace, spoil};
 use mdoc_pii::rules::{Document as Open, Grant, Project as Rules, Refused, Way};
-use mdoc_vault::{NewDelivery, ObjectKind, Owner, SharedFrom, Vault, VaultError};
+use mdoc_vault::{NewDelivery, ObjectKind, Owner, ProjectDocuments, SharedFrom, Vault, VaultError};
 use std::fs;
 
 const SPOILED: Option<&[u8]> = Some(b"spoiled");
@@ -81,7 +81,7 @@ fn a_damaged_activity_file_stops_no_connected_app() {
     // Kept, and gone with its Project.
     let aside = folder.root.join(file).with_extension("damaged");
     assert_eq!(fs::read(&aside).ok().as_deref(), SPOILED);
-    let all = mdoc_vault::ProjectDocuments::Delete;
+    let all = ProjectDocuments::Delete;
     vault.discard_project(&lease, all, None).unwrap();
     assert!(!aside.exists());
 }
@@ -142,4 +142,180 @@ fn forget_reaches_the_replies_of_a_document_that_does_not_open() {
     spoil(&folder.root, &doc_file(&letter), SPOILED);
     vault.forget(&owner, dora, None).unwrap();
     assert!(vault.reply(&reply.id).unwrap().names.is_empty());
+}
+
+/// The text of `id` as it is shown, with its aliases up to date.
+fn shown(vault: &Vault, id: &str) -> String {
+    let (record, mut known) = vault.open_document(id).unwrap();
+    let mut open = record.open();
+    known.project().refresh(&mut open);
+    open.state.text
+}
+
+#[test]
+fn lost_names_are_built_again_from_the_documents() {
+    for bytes in [None, SPOILED] {
+        for unfiled in [true, false] {
+            let folder = Folder::new();
+            let vault = folder.open();
+            let project = (!unfiled).then(|| new_project(&vault, "Lease"));
+            let letter = add(
+                &vault,
+                project.as_deref(),
+                "Letter",
+                "Anna Fox met Boris Lane.",
+            );
+            let owner = match &project {
+                Some(id) => Owner::Project(id.clone()),
+                None => Owner::Document(letter.clone()),
+            };
+            replace(&vault, &letter, &["Anna Fox"]);
+            let anna = number_of(&vault, &owner, "Anna Fox");
+            let rename = |project: &mut Rules<'_>| project.rename(anna, "TENANT");
+            vault.act_on_names(&owner, None, rename).unwrap();
+            replace(&vault, &letter, &["Boris Lane"]);
+            let text = shown(&vault, &letter);
+            assert_eq!(text, "TENANT_1 met PERSON_2.");
+            let file = format!("names/{}.enc", owner.id());
+            spoil(&folder.root, &file, bytes);
+            let aside = folder.root.join(&file).with_extension("damaged");
+            for vault in [&vault, &folder.open()] {
+                assert_eq!(shown(vault, &letter), text);
+                let title = if unfiled { "Letter" } else { "Lease" };
+                assert_eq!(vault.lost_names(), [title]);
+                assert!(vault.lost_names().is_empty());
+                assert!(!aside.exists());
+            }
+            // The next one gets no number of theirs, and the names are stored.
+            let add = |project: &mut Rules<'_>, d: &mut Open| project.edit(d, 0..0, "Carl Reed, ");
+            vault.act(&letter, None, add).unwrap();
+            replace(&vault, &letter, &["Carl Reed"]);
+            assert_eq!(number_of(&vault, &owner, "Carl Reed"), 3);
+            assert_eq!(fs::read(&aside).ok().as_deref(), bytes);
+            let vault = folder.open();
+            assert_eq!(
+                vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap(),
+                "PERSON_3, TENANT_1 met PERSON_2."
+            );
+            assert!(vault.lost_names().is_empty());
+            match &project {
+                Some(id) => {
+                    let all = ProjectDocuments::Delete;
+                    vault.discard_project(id, all, None).unwrap();
+                }
+                None => {
+                    vault.discard_documents(&[&letter], |_| true).unwrap();
+                }
+            }
+            assert!(!aside.exists());
+        }
+    }
+}
+
+/// The names file and a Document at once: what the Document last said is known.
+#[test]
+fn names_are_built_again_also_from_a_document_that_does_not_open() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    let new = scanned(&vault, &lease, "Dora Hill left.");
+    vault.flush().unwrap();
+    spoil(&folder.root, &doc_file(&letter), SPOILED);
+    spoil(&folder.root, &format!("names/{lease}.enc"), SPOILED);
+    for vault in [&vault, &folder.open()] {
+        assert!(is_undecided(vault, &new));
+    }
+    // Also once it is deleted.
+    vault.discard_documents(&[&letter], |_| true).unwrap();
+    assert!(is_undecided(&folder.open(), &new));
+}
+
+#[test]
+fn a_document_that_missed_a_forget_brings_the_person_back() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    let other = add(&vault, Some(&lease), "Other", "Dora Hill left.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    replace(&vault, &other, &["Dora Hill"]);
+    let owner = Owner::Project(lease.clone());
+    let dora = number_of(&vault, &owner, "Dora Hill");
+    let backup = fs::read(folder.root.join(doc_file(&letter))).unwrap();
+    spoil(&folder.root, &doc_file(&letter), SPOILED);
+    vault.forget(&owner, dora, None).unwrap();
+    assert!(vault.known(&owner).unwrap().names().get(dora).is_none());
+    fs::write(folder.root.join(doc_file(&letter)), backup).unwrap();
+    for vault in [&vault, &folder.open()] {
+        assert_eq!(number_of(vault, &owner, "Dora Hill"), dora);
+        let out = vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
+        assert_eq!(out, format!("PERSON_{dora} paid."));
+        assert!(vault.lost_names().is_empty());
+    }
+    // Forgotten again, she stays forgotten.
+    vault.forget(&owner, dora, None).unwrap();
+    assert!(
+        folder
+            .open()
+            .known(&owner)
+            .unwrap()
+            .names()
+            .get(dora)
+            .is_none()
+    );
+}
+
+/// An alias alone, without words, brings nobody back.
+#[test]
+fn a_forgotten_person_stays_forgotten_when_the_names_are_lost() {
+    for bytes in [None, SPOILED] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let lease = new_project(&vault, "Lease");
+        let text = "Dora Hill met Carl Reed.";
+        let letter = add(&vault, Some(&lease), "Letter", text);
+        replace(&vault, &letter, &["Dora Hill", "Carl Reed"]);
+        let owner = Owner::Project(lease.clone());
+        let dora = number_of(&vault, &owner, "Dora Hill");
+        vault.forget(&owner, dora, None).unwrap();
+        let before = shown(&vault, &letter);
+        let sent = vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
+        assert!(sent.contains(&format!("PERSON_{dora}")), "{sent}");
+        spoil(&folder.root, &format!("names/{lease}.enc"), bytes);
+        for vault in [&vault, &folder.open()] {
+            let mut known = vault.known(&owner).unwrap();
+            assert!(known.names().get(dora).is_none());
+            let project = known.project();
+            let words = project.documents.iter().flat_map(|d| &d.places);
+            let words: Vec<_> = words.filter_map(|used| used.words.as_deref()).collect();
+            assert_eq!(words, ["Carl Reed"]);
+            assert_eq!(shown(vault, &letter), before);
+            let out = vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
+            assert_eq!(out, sent);
+        }
+    }
+}
+
+/// Another window's Forget reaches what this one knows of a Document that
+/// doesn't open.
+#[test]
+fn another_windows_forget_stays_when_the_names_are_lost() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    vault.flush().unwrap();
+    let owner = Owner::Project(lease.clone());
+    let dora = number_of(&vault, &owner, "Dora Hill");
+    spoil(&folder.root, &doc_file(&letter), SPOILED);
+    let idle = folder.open();
+    vault.forget(&owner, dora, None).unwrap();
+    spoil(&folder.root, &format!("names/{lease}.enc"), None);
+    for vault in [&vault, &idle, &folder.open()] {
+        assert!(vault.known(&owner).unwrap().names().get(dora).is_none());
+        assert!(!format!("{:?}", vault.unopened_in(&lease)).contains("Dora"));
+    }
 }

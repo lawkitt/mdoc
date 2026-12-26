@@ -13,6 +13,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
+    cmp::Reverse,
     collections::BTreeMap,
     fs::File,
     io::{self, Read, Seek, SeekFrom},
@@ -522,8 +523,12 @@ impl Manifest {
                     Some(entry) => Some(entry.summary),
                     None => stored.damaged.remove(id).and_then(|there| there.last),
                 };
-                let revision = |one: &Option<DocumentSummary>| one.as_ref().map(|one| one.revision);
-                if revision(&there) > revision(last) {
+                // Of one revision, a Forget left fewer.
+                let age = |one: &Option<DocumentSummary>| {
+                    let one = one.as_ref()?;
+                    Some((one.revision, Reverse(one.known.places.len())))
+                };
+                if age(&there) > age(last) {
                     *last = there;
                 }
             }

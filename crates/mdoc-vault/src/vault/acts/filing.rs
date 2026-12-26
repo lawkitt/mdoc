@@ -111,7 +111,9 @@ impl Vault {
             .filter_map(|unopened| unopened.last.as_mut())
             .filter(|last| last.is_of(owner));
         for last in last {
-            (last.known.places).retain(|used| known.names().get(used.number).is_some());
+            let there = |number: Number| known.names().get(number).is_some();
+            (last.known.places).retain(|used| there(used.number));
+            last.names.retain(|number, _| there(*number));
         }
         state.dirty = true;
         drop(state);
@@ -222,6 +224,7 @@ impl Vault {
             documents: Vec::new(),
             copies: Vec::new(),
             unread: None,
+            unstored: false,
             read: super::Read::now(),
         })
     }
@@ -289,13 +292,11 @@ impl Vault {
                 Owner::Document(_) => to.copies = own,
             }
         }
-        // Without a file, a Project is damaged, and so are places that have a
-        // number.
+        // Without a file, the names of a Project are lost, and so are those of
+        // places that have a number.
         let due = matches!(to.owner, Owner::Project(_)) || !document.state.places.is_empty();
-        entries.extend(match self.access.names_file(to.owner.id())? {
-            None if due => self.names_put(to, &was)?,
-            _ => self.names_entry(to, &was)?,
-        });
+        to.unstored |= due && self.access.names_there(to.owner.id())?.is_none();
+        entries.extend(self.names_entry(to, &was)?);
         if stored.project.is_none() {
             entries.push(removal(ObjectKind::Names, &stored.id));
         }
@@ -353,8 +354,7 @@ impl Vault {
         }
         for (project, documents) in projects {
             let mut known = match self.known_locked(&Owner::Project(project)) {
-                // Without its names there is none to keep the words on.
-                Err(VaultError::NotFound { .. } | VaultError::Damaged { .. }) => continue,
+                Err(VaultError::NotFound { .. }) => continue,
                 known => known?,
             };
             let before = known.file.clone();
@@ -392,10 +392,7 @@ impl Vault {
         // One that can't be read only now would stay in a Project that is gone.
         self.retry_unopened::<Document>()?;
         let owner = Owner::Project(id.to_owned());
-        let known = match self.known_locked(&owner) {
-            Err(VaultError::Damaged { .. }) if documents == ProjectDocuments::Delete => None,
-            known => Some(known?),
-        };
+        let mut known = self.known_locked(&owner)?;
         let (replies, _) = self.current_replies()?;
         let unopened = self.unopened_in(id);
         if let Some(document) = unopened.first()
@@ -412,13 +409,13 @@ impl Vault {
             }
         }
         let mut entries = Vec::new();
-        match known.filter(|_| documents == ProjectDocuments::MoveToUnfiled) {
-            None => {
+        match documents {
+            ProjectDocuments::Delete => {
                 for member in &members {
                     entries.extend(document_removals(member, &replies));
                 }
             }
-            Some(mut known) => {
+            ProjectDocuments::MoveToUnfiled => {
                 for stored in self.members(&owner)? {
                     let (mut to, mut open) = (
                         self.empty(Owner::Document(stored.id.clone()))?,
