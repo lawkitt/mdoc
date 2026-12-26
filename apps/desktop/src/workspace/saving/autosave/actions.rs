@@ -2,31 +2,13 @@
 //! documents created by their first write, and the writer's jobs that write
 //! them to the Vault one at a time.
 
-use super::state::{Captured, Job, Op, Ran, Write, Wrote};
+use super::state::{Job, Op, Ran, Write, Wrote};
 use crate::workspace::saving::text;
 use crate::{document::DocumentView, workspace::Workspace};
 use gpui::{AppContext as _, Context, Window};
-use mdoc_session::writer::Target;
+use mdoc_session::{open::Captured, writer::Target};
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::VaultError;
-
-/// Writes `captured`, on any thread.
-fn write_captured(vault: &mdoc_vault::Vault, captured: Box<Captured>) -> Result<Wrote, String> {
-    let write = || {
-        let acted = match &captured.save {
-            Some(save) => save.write(vault)?,
-            None => None,
-        };
-        let record = acted.as_ref().map(|acted| &acted.record);
-        (captured.about).write(vault, captured.document.as_str(), record)?;
-        Ok(acted)
-    };
-    match write() {
-        Ok(acted) => Ok(Wrote::Saved(captured, acted.map(Box::new))),
-        Err(VaultError::Changed) => Ok(Wrote::Changed(captured)),
-        Err(error) => Err(error.to_string()),
-    }
-}
 
 impl Workspace {
     /// Tab `id`'s document changed: save what it shows once the save
@@ -285,7 +267,7 @@ impl Workspace {
                     return Ran::Ended;
                 };
                 match self.capture(tab, cx) {
-                    Some(captured) => Job::Save(Box::new(captured)),
+                    Some(captured) => Job::Save(tab, Box::new(captured)),
                     None => return Ran::Ended,
                 }
             }
@@ -298,7 +280,11 @@ impl Workspace {
                 return Err(no_vault());
             };
             match job {
-                Job::Save(captured) => write_captured(&vault, captured),
+                Job::Save(tab, captured) => match captured.write(&vault) {
+                    Ok(acted) => Ok(Wrote::Saved(tab, captured, acted.map(Box::new))),
+                    Err(VaultError::Changed) => Ok(Wrote::Changed(tab)),
+                    Err(error) => Err(error.to_string()),
+                },
                 // The window takes the record back as written.
                 Job::Project(id, change) => {
                     let (stored, failed) = mdoc_session::projects::change(&vault, &id, &change);
@@ -331,14 +317,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match (target, result) {
-            (_, Ok(Wrote::Saved(captured, acted))) => {
-                self.commit_captured(*captured, acted.map(|acted| *acted), cx)
+            (_, Ok(Wrote::Saved(tab, captured, acted))) => {
+                self.commit_captured(tab, *captured, acted.map(|acted| *acted), cx)
             }
-            (target, Ok(Wrote::Changed(captured))) => {
-                let view = self.tab_view(captured.tab);
+            (target, Ok(Wrote::Changed(tab))) => {
+                let view = self.tab_view(tab);
                 match view.map(|view| view.update(cx, |view, cx| view.follow(cx))) {
                     Some(Err(error)) => self.save_failed(&target, error, window, cx),
-                    _ => self.autosave_document(captured.tab, window, cx),
+                    _ => self.autosave_document(tab, window, cx),
                 }
             }
             (target, Ok(Wrote::Project { stored, failed })) => {
@@ -438,17 +424,17 @@ impl Workspace {
             }
             Some(Captured {
                 document: view.session.document.vault.clone()?,
-                tab: id,
                 save: view.next_save(cx),
                 about: view.about(),
             })
         })
     }
 
-    /// What `captured` wrote is the Vault's now: its tab learns it, and
-    /// another that shows its document follows.
+    /// What `captured` of tab `from` wrote is the Vault's now: the tab learns
+    /// it, and another that shows its document follows.
     fn commit_captured(
         &mut self,
+        from: u64,
         captured: Captured,
         acted: Option<mdoc_vault::Acted<()>>,
         cx: &mut Context<Self>,
@@ -461,7 +447,7 @@ impl Workspace {
             }
             self.tabs.unsaved.remove(&tab);
             view.update(cx, |view, cx| {
-                if tab != captured.tab {
+                if tab != from {
                     let _ = view.follow(cx);
                     return;
                 }
