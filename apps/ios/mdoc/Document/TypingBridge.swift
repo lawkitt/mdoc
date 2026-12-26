@@ -32,8 +32,9 @@ struct AppliedEdit: Equatable {
 
 @MainActor
 final class TypingBridge {
-    /// Sends one edit to the core; nil when the core refused it.
-    var send: (SourceRange, String) -> Typed? = { _, _ in nil }
+    /// Sends one edit to the core, with the revision of the text it was made
+    /// in; nil when the core refused it.
+    var send: (SourceRange, String, UInt64) -> Typed? = { _, _, _ in nil }
     /// The caret moved away from where typing left it: the core starts the
     /// next typing step afresh.
     var endTyping: () -> Void = {}
@@ -42,7 +43,7 @@ final class TypingBridge {
     var onResync: () -> Void = {}
     /// Sends one editor command's edits to the core as one step; nil when
     /// the core refused them.
-    var sendCommand: ([EditorEdit]) -> Typed? = { _ in nil }
+    var sendCommand: ([EditorEdit], UInt64) -> Typed? = { _, _ in nil }
     /// The core took the view's text as `Typed.text_revision`.
     var onTyped: (Typed) -> Void = { _ in }
     /// After a sync sent edits: each, in order, in the offsets of the text
@@ -56,8 +57,11 @@ final class TypingBridge {
     /// cell below): the reveal and toolbar follow it as a reader's move.
     var onMoved: () -> Void = {}
 
-    /// The text as the core has it.
+    /// The text as the core has it, or had it: others may have changed an
+    /// alias since, which the next edit's answer brings.
     private(set) var mirror = NSMutableString()
+    /// `mirror`'s revision: the core places an edit by it.
+    private var revision: UInt64 = 0
     /// What UIKit announced for the change in progress, oldest first.
     private var announced: [(range: NSRange, text: String)] = []
     /// Text was marked in a change since the last sync: the announced edits
@@ -80,14 +84,15 @@ final class TypingBridge {
     /// edit's own, not the reader's.
     var isChanging: Bool { changing || applying || following }
 
-    /// The view shows `text`, which is the core's. A restyle that kept the
-    /// text keeps where typing left the caret, so a move after it still
-    /// ends the typing step.
-    func reset(to text: String) {
+    /// The view shows `text`, which is the core's at `revision`. A restyle
+    /// that kept the text keeps where typing left the caret, so a move after
+    /// it still ends the typing step.
+    func reset(to text: String, revision: UInt64?) {
         let kept = mirror.isEqual(to: text)
         announced.removeAll()
         composing = false
         changing = false
+        if let revision { self.revision = revision }
         if kept { return }
         mirror = NSMutableString(string: text)
         caretAfterEdit = nil
@@ -180,19 +185,16 @@ final class TypingBridge {
         }
         var last: Typed?
         for (at, edit) in edits.enumerated() {
-            guard let typed = send(edit.source, edit.text) else {
+            guard let typed = send(edit.source, edit.text, revision) else {
                 onResync()
                 return
             }
             sent += 1
             last = typed
             onTyped(typed)
-            // The edits after one that the core went on from are of another
-            // text.
-            guard typed.edits.isEmpty || at == edits.count - 1 else {
-                onResync()
-                return
-            }
+            // The view has all of them already, and makes what the core did
+            // beyond them after the last.
+            revision = at == edits.count - 1 ? typed.textRevision : typed.viewRevision
         }
         let followed = last.map { follow($0.edits, in: view) } ?? []
         caretAfterEdit = view.selectedRange
@@ -288,11 +290,12 @@ final class TypingBridge {
         changing = false
         composing = false
         announced.removeAll()
-        guard view.textStorage.string == result, let typed = sendCommand(change.edits) else {
+        guard view.textStorage.string == result, let typed = sendCommand(change.edits, revision) else {
             onResync()
             return false
         }
         sent += 1
+        revision = typed.textRevision
         mirror = NSMutableString(string: result)
         onTyped(typed)
         if NSMaxRange(selection) <= mirror.length { view.selectedRange = selection }
@@ -335,16 +338,19 @@ final class TypingBridge {
         }
     }
 
-    /// After `onResync`: the core has `core`, the view shows `view`. Sends
+    /// After `onResync`: the core has `core`, at `revision`, and the view shows
+    /// `view`. Sends
     /// the one edit between them; false when the core refuses it too, or
     /// made more of it, and the view should show the core's text.
-    func resync(core: String, view: String) -> Bool {
+    func resync(core: String, revision: UInt64, view: String) -> Bool {
         mirror = NSMutableString(string: core)
+        self.revision = revision
         announced.removeAll()
         composing = false
         guard let change = Self.difference(from: mirror, to: view as NSString) else { return true }
         let range = Self.sourceRange(change.range, in: mirror)
-        guard let typed = send(range, change.text) else { return false }
+        guard let typed = send(range, change.text, revision) else { return false }
+        self.revision = typed.textRevision
         onTyped(typed)
         mirror.replaceCharacters(in: change.range, with: change.text)
         return typed.edits.isEmpty && Int(typed.utf16Len) == mirror.length

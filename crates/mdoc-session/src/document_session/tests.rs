@@ -94,9 +94,13 @@ fn replace(session: &DocumentSession, words: &str) -> ReviewSnapshot {
 
 fn type_at_end(session: &DocumentSession, text: &str) {
     let end = session.snapshot().unwrap().text.len();
-    session
-        .type_text(TextRange::of(&(end..end)), text.into())
-        .unwrap();
+    type_at(session, TextRange::of(&(end..end)), text).unwrap();
+}
+
+/// Typed in the text as it is now.
+fn type_at(session: &DocumentSession, range: TextRange, text: &str) -> Result<Typed, CoreError> {
+    let revision = session.snapshot().unwrap().text_revision;
+    session.type_text(range, text.into(), revision)
 }
 
 fn identity(snapshot: &ReviewSnapshot, words: &str) -> String {

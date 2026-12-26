@@ -609,7 +609,9 @@ mod tests {
             assert_eq!(names(&replaced), all);
             let caret = at(&replaced.text, "ORG_2");
             let change = editor_table_command(replaced.text.clone(), caret, command).unwrap();
-            session.format_text(change.edits).unwrap();
+            session
+                .format_text(change.edits, replaced.text_revision)
+                .unwrap();
             let edited = session.discover().unwrap();
             assert!(edited.text.contains(row), "{command:?}: {}", edited.text);
             assert_eq!(names(&edited), left, "{command:?}");

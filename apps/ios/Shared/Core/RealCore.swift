@@ -1334,7 +1334,10 @@ final class RealSession: DocumentSession, @unchecked Sendable {
     /// of the title (#1205). A refusal is thrown as
     /// `CoreError.handOffRefused`, in the app's own words: never the core's
     /// (#1209).
-    func copyForAI() throws -> HandOff {
+    func copyForAI() throws -> HandOff { try handOff { try ffi.handOff() } }
+    func copyToShare() throws -> HandOff { try handOff { try ffi.share() } }
+
+    private func handOff(_ leave: () throws -> MdocFFI.HandOff) throws -> HandOff {
         // A tap right after Done can come before Done's work has run off
         // the main thread: run it now, as Done does, so the hand-off sees
         // the state Done leaves. The edit scan runs discovery first, then
@@ -1348,7 +1351,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             throw CoreError.handOffRefused(.failed)
         }
         do {
-            let handOff = try ffi.handOff()
+            let handOff = try leave()
             return HandOff(text: handOff.text, fileName: handOff.fileName)
         } catch {
             switch CoreFailure(error) {
@@ -1604,17 +1607,17 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     // MARK: Edit mode (ADR 0109)
 
-    func type(_ range: SourceRange, _ text: String) throws -> Typed {
+    func type(_ range: SourceRange, _ text: String, in revision: UInt64) throws -> Typed {
         let interval = typingSignposter.beginInterval("Typing", id: typingSignposter.makeSignpostID())
         defer { typingSignposter.endInterval("Typing", interval) }
-        let typed = try core { try ffi.typeText(range: range.textRange, text: text) }
+        let typed = try core { try ffi.typeText(range: range.textRange, text: text, revision: revision) }
         // Typing saves once it pauses, as taps do, only later (ADR 0109).
         scheduleSave(pause: library.typingPause)
         return typed
     }
 
-    func format(_ edits: [EditorEdit]) throws -> Typed {
-        let typed = try core { try ffi.formatText(edits: edits) }
+    func format(_ edits: [EditorEdit], in revision: UInt64) throws -> Typed {
+        let typed = try core { try ffi.formatText(edits: edits, revision: revision) }
         scheduleSave(pause: library.typingPause)
         return typed
     }

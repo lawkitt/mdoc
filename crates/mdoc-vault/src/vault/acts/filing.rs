@@ -65,6 +65,9 @@ impl Vault {
             .collect();
         let group = known.names().group(number);
         let words = known.project().words_of(&group);
+        if seen.is_some_and(|seen| seen.clone().project().words_of(&group) != words) {
+            return Err(VaultError::Changed);
+        }
         (known.project()).forget(number, &mut documents, &mut answers);
         let mut entries = self.names_entry(&mut known, &before)?;
         if let Owner::Project(id) = owner {

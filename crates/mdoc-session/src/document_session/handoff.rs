@@ -19,14 +19,23 @@ pub struct HandOff {
 }
 
 impl DocumentSession {
-    /// Copy for AI and Share: the document's text as it leaves now, recorded
-    /// first, or why it may not (`ReviewError::NotReady`).
+    /// Copy for AI: the document's text as it leaves now, recorded first, or
+    /// why it may not (`ReviewError::NotReady`).
     pub fn hand_off(&self) -> Result<HandOff, ReviewError> {
+        self.handing(&Way::CopyForAi)
+    }
+
+    /// Share: as [`Self::hand_off`].
+    pub fn share(&self) -> Result<HandOff, ReviewError> {
+        self.handing(&Way::Share)
+    }
+
+    fn handing(&self, way: &Way) -> Result<HandOff, ReviewError> {
         self.make_record()?;
         let mut guard = self.lock_document();
         let document = guard.as_mut().ok_or_else(no_document)?;
         let store = self.vault.store();
-        let body = document.leaves(store, &Way::CopyForAi, None)?;
+        let body = document.leaves(store, way, None)?;
         let text = document.open.note() + &body;
         let id = document.open.id().ok_or(ReviewError::NotFound)?;
         let file_name = store.share_name(id).map_err(crate::CoreError::from)?;

@@ -54,7 +54,7 @@ use mdoc_editor_core::history::{EditKind, History};
 pub use mdoc_editor_core::turn_into::TurnKind;
 use mdoc_editor_core::{Blocks, TAB_INDENT, hidden, text, turn_into, words};
 use mdoc_history::Copied;
-pub use mdoc_history::{EditorTransaction, HistoryChange, HistoryPath, SourceEdit};
+pub use mdoc_history::{EditorTransaction, HistoryChange, HistoryPath, SourceEdit, inverse_edits};
 pub use table_menu::{EditTable, TableAction};
 mod transactions;
 

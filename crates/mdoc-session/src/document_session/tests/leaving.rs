@@ -48,6 +48,21 @@ fn only_a_ready_document_leaves_and_with_aliases_only() {
     refused(NotReady::ExcludedFromAi);
 }
 
+/// The record of a copy says by which way it left.
+#[test]
+fn share_is_recorded_as_share() {
+    let phone = Phone::new();
+    let session = phone.scanned(LETTER, &["Ann Lee"], None);
+    replace(&session, "Ann Lee");
+    let left = session.share().unwrap();
+    let id = session.save_into_vault().unwrap().id;
+    let owner = mdoc_vault::Owner::Document(id);
+    let known = format!("{:?}", phone.vault.store().known(&owner).unwrap());
+    assert!(known.contains("way: Share"), "{known}");
+    assert!(!known.contains("way: CopyForAi"), "{known}");
+    assert_eq!(session.hand_off().unwrap(), left);
+}
+
 /// A name another document gave the Project is asked about in this one before
 /// anything leaves.
 #[test]

@@ -573,7 +573,7 @@ impl OpenDocument {
         }
     }
 
-    fn edits_since(&self, before: &State) -> Vec<Edit> {
+    pub(crate) fn edits_since(&self, before: &State) -> Vec<Edit> {
         edits::between(before, &self.document.state)
     }
 

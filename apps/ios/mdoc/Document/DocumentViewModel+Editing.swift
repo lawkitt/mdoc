@@ -115,15 +115,15 @@ extension DocumentViewModel {
 
     /// One committed edit from the text view: the core's answer, or nil
     /// when it refused (the view then syncs again).
-    func typed(_ range: SourceRange, _ text: String) -> Typed? {
-        edited(label: String(localized: "Typing")) { try session.type(range, text) }
+    func typed(_ range: SourceRange, _ text: String, _ revision: UInt64) -> Typed? {
+        edited(label: String(localized: "Typing")) { try session.type(range, text, in: revision) }
     }
 
     /// One editor command's edits (the toolbar, the formatting keyboard, a
     /// shortcut, the link sheet), as the view made them: one "Formatting"
     /// step. Nil when the core refused them.
-    func formatted(_ edits: [EditorEdit]) -> Typed? {
-        edited(label: String(localized: "Formatting")) { try session.format(edits) }
+    func formatted(_ edits: [EditorEdit], _ revision: UInt64) -> Typed? {
+        edited(label: String(localized: "Formatting")) { try session.format(edits, in: revision) }
     }
 
     /// What follows each edit in edit mode: the undo step mirrored, the
@@ -158,8 +158,9 @@ extension DocumentViewModel {
 
     /// The core's text, for the view to sync to when the two differ. Not
     /// shown as a snapshot: the view is about to change the core's text.
-    func coreText() -> String {
-        session.snapshot().markdown
+    func coreText() -> (text: String, revision: UInt64) {
+        let snapshot = session.snapshot()
+        return (snapshot.markdown, snapshot.textRevision ?? 0)
     }
 
     /// Discovery once typing pauses (ADR 0109); a keystroke before then

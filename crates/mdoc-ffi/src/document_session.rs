@@ -281,8 +281,12 @@ pub enum StepKind {
 #[uniffi::remote(Record)]
 pub struct Typed {
     /// The edits left to make in the view, in order, outside its own Undo: an
-    /// alias that was typed into goes whole.
+    /// alias that was typed into goes whole, and one that others changed is
+    /// another.
     pub edits: Vec<EditorEdit>,
+    /// The revision of the view's text before it makes them: what is typed in
+    /// that is still placed.
+    pub view_revision: u64,
     /// The text's revision after them (`ReviewSnapshot::text_revision`).
     pub text_revision: u64,
     /// Its length in UTF-16 code units after them: the view compares it with
@@ -743,18 +747,24 @@ impl DocumentSession {
 
     /// Replace `range` (UTF-8 offsets into the text) with `text`, as typed
     /// in edit mode: a new "Typing" step, or part of the last one while the
-    /// run of typing goes on. The view then makes `Typed::edits`. The platform sends committed text only, never
-    /// marked (IME) text.
-    pub fn type_text(&self, range: TextRange, text: String) -> Result<Typed, CoreError> {
-        self.0.type_text(range, text)
+    /// run of typing goes on. The view then makes `Typed::edits`. The
+    /// platform sends committed text only, never marked (IME) text.
+    /// `revision`: that of the text it was typed in.
+    pub fn type_text(
+        &self,
+        range: TextRange,
+        text: String,
+        revision: u64,
+    ) -> Result<Typed, CoreError> {
+        self.0.type_text(range, text, revision)
     }
 
     /// Apply one edit-mode command's edits (a toolbar or formatting-keyboard
     /// button, ⌘B, the link sheet: `editor_*`'s answer as the view applied
     /// it) as a "Formatting" undo step of its own. The edits are sorted and
-    /// in UTF-8 offsets of the text before any of them.
-    pub fn format_text(&self, edits: Vec<EditorEdit>) -> Result<Typed, CoreError> {
-        self.0.format_text(edits)
+    /// in UTF-8 offsets of the text before any of them, which has `revision`.
+    pub fn format_text(&self, edits: Vec<EditorEdit>, revision: u64) -> Result<Typed, CoreError> {
+        self.0.format_text(edits, revision)
     }
 
     /// The next typed edit starts an undo step of its own: the caret moved
@@ -846,10 +856,15 @@ impl DocumentSession {
         self.0.category_choices(mention, scope)
     }
 
-    /// Copy for AI and Share: the document's text as it leaves now, recorded
-    /// first, or why it may not (`ReviewError::NotReady`).
+    /// Copy for AI: the document's text as it leaves now, recorded first, or
+    /// why it may not (`ReviewError::NotReady`).
     pub fn hand_off(&self) -> Result<HandOff, ReviewError> {
         self.0.hand_off()
+    }
+
+    /// Share: as [`Self::hand_off`].
+    pub fn share(&self) -> Result<HandOff, ReviewError> {
+        self.0.share()
     }
 
     /// Why [`Self::hand_off`] would refuse now, as far as the document can

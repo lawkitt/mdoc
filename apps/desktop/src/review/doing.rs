@@ -494,17 +494,28 @@ impl DocumentView {
         if range.end > here.len() {
             return;
         }
-        // Text shows the real words, which a copy takes.
+        // Text shows the real words, which a copy takes: then only what is
+        // between them can say an alias, which has a number.
         let places = self.pii.open.state().places.iter();
-        let mut places = (places.map(|place| place.range.clone()))
+        let places: Vec<_> = (places.map(|place| place.range.clone()))
             .filter(|at| at.start < range.end && range.start < at.end)
-            .peekable();
-        if places.peek().is_some() && !places.any(|at| text.contains(&here[at])) {
-            return;
+            .collect();
+        let shows_words = |at: &Range<usize>| !text.contains(&here[at.clone()]);
+        let mut parts = vec![range.clone()];
+        if !places.is_empty() && places.iter().all(shows_words) {
+            let ends = places.iter().map(|at| at.end);
+            let starts = places.iter().map(|at| at.start).chain([range.end]);
+            parts = (std::iter::once(range.start).chain(ends).zip(starts))
+                .filter(|(from, to)| from < to)
+                .map(|(from, to)| from..to)
+                .filter(|part| here[part.clone()].contains(char::is_numeric))
+                .collect();
         }
-        if let Ok(done) = self.pii.open.let_out(&vault, &Way::ByHand, Some(range)) {
-            self.land(&done.edits, false, cx);
-            cx.emit(TabEvent::Left);
+        for part in parts {
+            if let Ok(done) = self.pii.open.let_out(&vault, &Way::ByHand, Some(part)) {
+                self.land(&done.edits, false, cx);
+                cx.emit(TabEvent::Left);
+            }
         }
     }
 

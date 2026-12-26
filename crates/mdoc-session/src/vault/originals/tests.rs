@@ -126,7 +126,8 @@ fn a_saved_import_is_never_pending_conversion() {
         start: 0,
         end: text.len() as u64,
     };
-    session.type_text(all, String::new()).unwrap();
+    let revision = session.snapshot().unwrap().text_revision;
+    session.type_text(all, String::new(), revision).unwrap();
     let emptied = session.save_into_vault().unwrap().id;
     let stored = vault.store().document(&emptied).unwrap();
     assert!(stored.markdown.is_empty() && stored.original.is_some());

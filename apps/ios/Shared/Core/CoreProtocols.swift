@@ -171,6 +171,8 @@ protocol DocumentSession: AnyObject, Sendable {
     /// last. Saves the document first, so the Project the Restore extension
     /// reads has every alias the text has.
     func copyForAI() throws -> HandOff
+    /// Share's text: as `copyForAI`, recorded as shared.
+    func copyToShare() throws -> HandOff
     /// "I checked the names myself" (item 48): below the floor, the user
     /// says so of the text `copyForAI` last refused with `namesNotChecked`,
     /// and it is saved; it refuses so until then, and again once the text
@@ -305,13 +307,14 @@ protocol DocumentSession: AnyObject, Sendable {
     /// text at `range` becomes `text`. Typing joins the undo line beside
     /// review decisions, a run of keystrokes as one "Typing" step; the
     /// change saves once typing pauses. Returns at once with what the edit
-    /// view needs, not a snapshot.
-    func type(_ range: SourceRange, _ text: String) throws -> Typed
+    /// view needs, not a snapshot. `revision`: that of the text it was made
+    /// in, as others may have changed an alias since.
+    func type(_ range: SourceRange, _ text: String, in revision: UInt64) throws -> Typed
     /// One edit-mode command (a toolbar or formatting-keyboard button, ⌘B,
     /// the link sheet), as the view applied the editor core's edits: one
     /// "Formatting" undo step of its own. The edits are sorted, in UTF-8
-    /// offsets of the text before any of them.
-    func format(_ edits: [EditorEdit]) throws -> Typed
+    /// offsets of the text before any of them, which has `revision`.
+    func format(_ edits: [EditorEdit], in revision: UInt64) throws -> Typed
     /// The next typed edit starts a step of its own: the caret moved.
     func endTyping()
     /// After a typing pause: the names under review found again in what
@@ -326,6 +329,13 @@ protocol DocumentSession: AnyObject, Sendable {
     /// renames it (ADR 0109): the title it took, or nil when nothing
     /// changed. Safe off the main thread.
     func followFirstLine() throws -> String?
+}
+
+extension DocumentSession {
+    /// Typed in the text as it is now.
+    func type(_ range: SourceRange, _ text: String) throws -> Typed {
+        try type(range, text, in: snapshot().textRevision ?? 0)
+    }
 }
 
 /// Models that fit the device, and verifying and installing downloads.

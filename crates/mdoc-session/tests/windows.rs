@@ -10,8 +10,9 @@ use common::{Editor, Folder};
 use mdoc_history::{Copied, EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{self, Number, Refused, State, Way},
+    rules::{self, Number, Place, PlaceId, Refused, State, Way},
 };
+use mdoc_session::names::{Listed, list};
 use mdoc_session::open::{
     Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, Spot, ToScan,
     Undone, Who, Whom, Why,
@@ -384,6 +385,10 @@ struct World {
     projects: Vec<String>,
     /// The window and the letter that the user is in.
     at: (usize, usize),
+    /// Forget as it was asked in a list of names, and not answered yet.
+    asked: Option<(String, Number, Vec<Listed>)>,
+    /// Where somebody was forgotten, in which document: no words come back.
+    gone: BTreeSet<(String, PlaceId, Number)>,
     steps: Vec<String>,
     _folder: Folder,
 }
@@ -440,6 +445,8 @@ impl World {
             windows,
             projects,
             at: (0, 0),
+            asked: None,
+            gone: BTreeSet::new(),
             steps,
             _folder: folder,
         }
@@ -452,8 +459,14 @@ impl World {
             self.at = (dice.below(2), dice.below(2));
         }
         let (at, one) = self.at;
-        let verb = dice.below(37);
+        let verb = dice.below(40);
         self.steps.push(format!("{at}{one}:{verb}"));
+        match verb {
+            37 => return self.forget_and_bring_back(dice),
+            38 => return self.ask_forget(dice),
+            39 => return self.answer_forget(),
+            _ => {}
+        }
         let other = &self.windows[1 - at].vault;
         let known = match verb {
             0..=2 if !self.windows[at].letters[one].open.is_unsaved() => {
@@ -668,6 +681,7 @@ impl World {
                     say(format!("{name}: forget {number}"));
                     let gone = vault.forget(&owner_of(letter), *number, None);
                     gone.map_err(|e| format!("{e:?}"))?;
+                    self.note_gone();
                 }
             }
             18 => {
@@ -837,8 +851,181 @@ impl World {
         Ok(())
     }
 
+    /// The places of both documents, as they are stored.
+    fn stored(&self) -> impl Iterator<Item = (String, Place)> {
+        let Window { vault, letters, .. } = &self.windows[0];
+        letters.iter().flat_map(|letter| {
+            let stored = vault.document(&letter.id).expect("the document");
+            let places = stored.open().state.places.into_iter();
+            places.map(|place| (letter.id.clone(), place))
+        })
+    }
+
+    fn note_gone(&mut self) {
+        let bare = self.stored().filter(|(_, place)| place.words.is_none());
+        let bare: Vec<_> = bare.map(|(id, one)| (id, one.id, one.number)).collect();
+        self.gone.extend(bare);
+    }
+
+    /// While the user types in the other window, somebody of both letters is
+    /// forgotten here, and comes back with one that was elsewhere meanwhile.
+    fn forget_and_bring_back(&mut self, dice: &mut Dice) -> Result<(), String> {
+        let (at, one) = self.at;
+        let Window { vault, letters, .. } = &mut self.windows[at];
+        for letter in letters {
+            if letter.save(vault).is_err() || letter.follow(vault).is_err() {
+                return Ok(());
+            }
+        }
+        let vault = &self.windows[at].vault;
+        let Some(project) = self.windows[at].letters[one].open.project() else {
+            return Ok(());
+        };
+        let (project, owner) = (project.to_owned(), Owner::Project(project.to_owned()));
+        let of = |id: &str| -> BTreeSet<Number> {
+            let places = self.stored().filter(|(there, _)| there == id);
+            (places.filter(|(_, place)| place.words.is_some()))
+                .map(|(_, place)| place.number)
+                .collect()
+        };
+        let ids: Vec<String> = (self.windows[at].letters.iter())
+            .map(|letter| letter.id.clone())
+            .collect();
+        let (here, away) = (ids[one].clone(), ids[1 - one].clone());
+        let both: Vec<Number> = of(&here).intersection(&of(&away)).copied().collect();
+        let Some(number) = dice.of(&both).copied() else {
+            return Ok(());
+        };
+        let there = vault.document(&away).expect("the document").project;
+        if there.as_ref() != Some(&project) {
+            return Ok(());
+        }
+        let other = &mut self.windows[1 - at];
+        let _ = other.letters[one].follow(&other.vault);
+        other.letters[one].typed(0..0, "So. ");
+        self.steps
+            .push(format!("{at}{one}: {number} is forgotten and comes back"));
+        let vault = &self.windows[at].vault;
+        let failed = |e: VaultError| format!("{e:?}");
+        vault.file_document(&away, None, None).map_err(failed)?;
+        vault.forget(&owner, number, None).map_err(failed)?;
+        self.note_gone();
+        let vault = &self.windows[at].vault;
+        (vault.file_document(&away, None, Some(&project))).map_err(failed)?;
+        Ok(())
+    }
+
+    /// A list of names asks whether to forget one of them.
+    fn ask_forget(&mut self, dice: &mut Dice) -> Result<(), String> {
+        let (at, one) = self.at;
+        let vault = &self.windows[at].vault;
+        let Some(project) = self.windows[at].letters[one].open.project() else {
+            return Ok(());
+        };
+        let owner = Owner::Project(project.to_owned());
+        let mut known = vault.known(&owner).map_err(|e| format!("{e:?}"))?;
+        let mut names = list(&mut known);
+        if let Some(number) = dice.of(&names).map(|name| name.number) {
+            let group = known.names().group(number);
+            names.retain(|name| group.contains(&name.number));
+            self.steps
+                .push(format!("{at}{one}: asks to forget {number}"));
+            self.asked = Some((project.to_owned(), number, names));
+            if dice.below(2) == 0 {
+                return self.correct(&group, dice);
+            }
+        }
+        Ok(())
+    }
+
+    /// The user of the other window corrects the words of one of `group`: the
+    /// next word is the name's too.
+    fn correct(&mut self, group: &[Number], dice: &mut Dice) -> Result<(), String> {
+        let (at, one) = self.at;
+        let Window { vault, letters, .. } = &mut self.windows[1 - at];
+        let letter = &mut letters[one];
+        if letter.follow(vault).is_err() {
+            return Ok(());
+        }
+        letter.open.asks();
+        letter.seen = Some(letter.open.mentions());
+        let mentions = letter.open.mentions().into_iter();
+        let theirs: Vec<Mention> = mentions
+            .filter(|one| matches!(one.is, Is::Placed { .. }) && one.words.is_some())
+            .filter(|one| matches!(one.who, Who::Known(number) if group.contains(&number)))
+            .collect();
+        let Some(mention) = dice.of(&theirs) else {
+            return Ok(());
+        };
+        let state = letter.open.state();
+        let start = words(state, mention.range.start).len();
+        let end = start + mention.words.as_ref().map_or(0, String::len);
+        let text = words(state, state.text.len());
+        let next = text[end..].strip_prefix(' ').and_then(|rest| {
+            let word = rest.split(|c: char| !c.is_alphanumeric()).next()?;
+            (!word.is_empty()).then(|| end + 1 + word.len())
+        });
+        let Some(end) = next else {
+            return Ok(());
+        };
+        (self.steps).push(format!("the other corrects it to {:?}", &text[start..end]));
+        let done = letter.open.fix_words(Some(vault), mention.at, start..end);
+        unless_spurious(letter.took(done))
+    }
+
+    /// It forgets only those that it asked about, in the words it showed.
+    fn answer_forget(&mut self) -> Result<(), String> {
+        let Some((project, number, shown)) = self.asked.take() else {
+            return Ok(());
+        };
+        let owner = Owner::Project(project.clone());
+        let words = |world: &Self| -> BTreeSet<String> {
+            let vault = &world.windows[0].vault;
+            let of = |id: &str| vault.document(id).expect("the document").project;
+            (world.stored())
+                .filter(|(id, place)| {
+                    of(id).as_ref() == Some(&project)
+                        && shown.iter().any(|name| name.number == place.number)
+                })
+                .filter_map(|(_, place)| place.words)
+                .collect()
+        };
+        let there = words(self);
+        let vault = &self.windows[self.at.0].vault;
+        let did = mdoc_session::names::forget(vault, &project, number, &shown);
+        self.steps
+            .push(format!("forgets {number}: {}", did.is_ok()));
+        match did {
+            Ok(_) => {
+                let shown = shown.iter().flat_map(|name| &name.words);
+                let shown: BTreeSet<String> = shown.cloned().collect();
+                if let Some(new) = there.difference(&shown).next() {
+                    return Err(format!("{new:?} is forgotten, and nobody saw it"));
+                }
+                if vault
+                    .known(&owner)
+                    .is_ok_and(|known| known.names().get(number).is_some())
+                {
+                    return Err(format!("{number} is not forgotten"));
+                }
+                self.note_gone();
+                Ok(())
+            }
+            Err(VaultError::Changed) => Ok(()),
+            Err(why) => Err(format!("{why:?}")),
+        }
+    }
+
     /// What holds after each step.
     fn holds(&mut self) -> Result<(), String> {
+        if !self.gone.is_empty() {
+            for (id, place) in self.stored() {
+                let forgotten = self.gone.contains(&(id, place.id, place.number));
+                if forgotten && place.words.is_some() {
+                    return Err(format!("{:?} was forgotten, and is back", place.words));
+                }
+            }
+        }
         for (at, window) in self.windows.iter().enumerate() {
             for (one, letter) in window.letters.iter().enumerate() {
                 let (editor, open) = (&letter.editor.text, letter.open.text());
@@ -1275,6 +1462,79 @@ fn a_name_forgotten_in_another_window_costs_no_typing() {
     assert_eq!(letter.editor.text, "So. PERSON_1 met Maya Hart.");
     let stored = other.document(&id).expect("the document");
     assert_eq!(stored.markdown, letter.editor.text);
+    assert!(!format!("{stored:?}").contains("Ann Lee"), "{stored:?}");
+}
+
+/// Two letters of one Project, about the same person.
+fn two_letters(folder: &Folder) -> (Vault, String, [String; 2]) {
+    let vault = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    let new = NewProject {
+        name: "Lease".into(),
+        ..NewProject::default()
+    };
+    let project = vault.create_project(new).expect("a Project").id;
+    let ids = ["A", "B"].map(|title| {
+        let new = NewDocument {
+            project: Some(project.clone()),
+            title: title.into(),
+            source_kind: SourceKind::Markdown,
+            origin: DocumentOrigin::Ordinary,
+            markdown: "Ann Lee met Maya Hart.".into(),
+        };
+        vault.create_document(new).expect("a document").id
+    });
+    for id in &ids {
+        let mut letter = Letter::of(&vault, id);
+        letter.scan(Looked::Through);
+        letter.open.asks();
+        let done = (letter.open).replace(Some(&vault), choice(&letter, "Ann Lee"));
+        letter.took(done).expect("a name");
+        letter.save(&vault).expect("a save");
+    }
+    (vault, project, ids)
+}
+
+/// A letter that was elsewhere meanwhile brings the person back, under the
+/// same number.
+#[test]
+fn typing_brings_no_words_back_of_somebody_who_was_forgotten_and_is_back() {
+    let folder = Folder::new();
+    let (vault, project, [here, away]) = two_letters(&folder);
+    let mut letter = Letter::of(&vault, &here);
+    letter.typed(0..0, "So. ");
+    let other = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    other.file_document(&away, None, None).expect("a move");
+    let owner = Owner::Project(project.clone());
+    other.forget(&owner, 1, None).expect("a Forget");
+    (other.file_document(&away, None, Some(&project))).expect("a move back");
+    assert!(other.known(&owner).expect("names").names().get(1).is_some());
+    letter.save(&vault).expect("a save");
+    assert_eq!(letter.editor.text, "So. PERSON_1 met Maya Hart.");
+    let stored = other.document(&here).expect("the document");
+    assert!(!format!("{stored:?}").contains("Ann Lee"), "{stored:?}");
+}
+
+/// Another window corrected the name while Forget was asked.
+#[test]
+fn a_forget_is_asked_again_once_its_words_are_others() {
+    let folder = Folder::new();
+    let (vault, project, [here, away]) = two_letters(&folder);
+    let owner = Owner::Project(project.clone());
+    let names = || list(&mut vault.known(&owner).expect("the names"));
+    let asked = names();
+    let mut letter = Letter::of(&vault, &here);
+    letter.open.asks();
+    let at = choice(&letter, "Ann Lee").at;
+    let done = letter.open.fix_words(Some(&vault), at, 0..11);
+    letter.took(done).expect("other words");
+    letter.save(&vault).expect("a save");
+    let now = names();
+    assert_ne!(asked[0].words, now[0].words);
+    let forget = |seen: &[_]| mdoc_session::names::forget(&vault, &project, 1, seen);
+    assert!(matches!(forget(&asked[..1]), Err(VaultError::Changed)));
+    assert_eq!(names(), now);
+    forget(&now[..1]).expect("a Forget");
+    let stored = vault.document(&away).expect("the document");
     assert!(!format!("{stored:?}").contains("Ann Lee"), "{stored:?}");
 }
 

@@ -100,6 +100,71 @@ fn a_hand_copy_of_a_typed_alias_reads_nobody(cx: &mut TestAppContext) {
     assert_eq!(read.unwrap().text, "PERSON_1 signs.");
 }
 
+/// So does a copy that takes real names along, which Text view shows.
+#[gpui::test]
+fn a_hand_copy_with_a_name_and_a_typed_alias_reads_nobody(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let view = active(&tabs, cx);
+    copy_text(&view, cx);
+    let (all, copy) = view.update(cx, |view, cx| {
+        let (at, end) = view.editor.update(cx, |editor, cx| {
+            let end = editor.text().len();
+            editor.replace_range(end..end, " Write PERSON_1 here.", cx);
+            (editor.text().find("ORG_2").unwrap(), editor.text().len())
+        });
+        let words = view.pii.shown().all(crate::review::shown::Kind::Replaced);
+        let words = words.filter(|place| place.range.start == at);
+        let words: Vec<_> = words.filter_map(|place| place.words.clone()).collect();
+        let text = view.editor.read(cx).text()[at..end].replacen("ORG_2", &words[0], 1);
+        (at..end, text)
+    });
+    assert!(
+        copy.contains("PERSON_1") && !copy.contains("ORG_2"),
+        "{copy}"
+    );
+    view.update(cx, |view, cx| view.left_by_hand(all, &copy, cx));
+    cx.run_until_parked();
+    let read = view.read_with(cx, |view, _| view.read_as_reply("PERSON_1 signs."));
+    assert_eq!(read.unwrap().text, "PERSON_1 signs.");
+}
+
+/// #2092: what is pasted before an alias and starts as it does leaves whom
+/// the user chose for it, also when it is undone.
+#[gpui::test]
+fn a_paste_before_an_alias_keeps_who_it_is(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let view = active(&tabs, cx);
+    copy_text(&view, cx);
+    fill(&view, "PERSON_9 agreed.", cx);
+    wait(cx, 800);
+    let id = view.read_with(cx, |view, _| view.reply.saved_id().unwrap().to_owned());
+    let vault = vault(&tabs, cx);
+    let mut reply = mdoc_session::open::OpenReply::open(&vault, &id).unwrap();
+    reply.tell(&vault, "PERSON_9", 2).unwrap();
+    let shown = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        view.update(cx, |view, _| {
+            let _ = view.reply.follow(&vault, None);
+            view.refresh_reply();
+            view.reply.restored().text.clone()
+        })
+    };
+    let before = shown(cx);
+    assert!(!before.contains("PERSON_9"), "{before}");
+    let editor = view.read_with(cx, |view, _| view.reply_box().unwrap().clone());
+    editor.update(cx, |editor, cx| {
+        editor.replace_range(0..0, "PERSON_1 and ", cx)
+    });
+    let after = shown(cx);
+    assert!(after.ends_with(&format!(" and {before}")), "{after}");
+    editor.update_in(cx, |editor, window, cx| {
+        editor.undo(&mdoc_editor::Undo, window, cx)
+    });
+    assert_eq!(shown(cx), before);
+}
+
 /// Combining two people of an Unfiled document shows in its reply at once.
 #[gpui::test]
 fn a_combined_name_shows_in_an_unfiled_reply(cx: &mut TestAppContext) {

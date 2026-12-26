@@ -221,6 +221,21 @@ fn a_mark_by_hand_alone_is_not_reviewed(cx: &mut TestAppContext) {
     );
 }
 
+/// For AI is not ready to copy while what was typed is still looked through.
+#[gpui::test]
+fn for_ai_is_not_ready_while_it_checks(cx: &mut TestAppContext) {
+    use crate::review::drawing::ForAiState;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let view = active(&tabs, cx);
+    let state = |cx: &mut VisualTestContext| view.read_with(cx, |view, cx| view.for_ai_state(cx));
+    assert_eq!(state(cx), ForAiState::Ready);
+    view.update(cx, |view, cx| {
+        (view.editor).update(cx, |editor, cx| editor.replace_range(0..0, "So. ", cx));
+    });
+    assert_eq!(state(cx), ForAiState::Checking);
+}
+
 /// Replies still leads back to the pending name after a first replacement.
 #[gpui::test]
 fn replies_warns_about_a_name_found_after_another_was_replaced(cx: &mut TestAppContext) {

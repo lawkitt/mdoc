@@ -133,6 +133,8 @@ struct Document {
     open: OpenDocument,
     /// What Undo and Redo reach.
     line: line::Line,
+    /// What the view may still show, after others changed the text.
+    shown: Option<typing::Shown>,
     /// An import hands these bytes to the open iOS document. They are never
     /// part of a saved document or a snapshot.
     #[cfg(not(target_os = "android"))]
@@ -551,6 +553,7 @@ impl DocumentSession {
             title: imported.title,
             note: imported.note,
             line: line::Line::default(),
+            shown: None,
             #[cfg(not(target_os = "android"))]
             unlocked_docx: imported.unlocked_docx,
             lists: Default::default(),

@@ -564,7 +564,7 @@ final class DocumentViewModel {
     /// title, which may hold names as written (#1188, #1205).
     func share(asFile: Bool) {
         do {
-            let handOff = try session.copyForAI()
+            let handOff = try session.copyToShare()
             storage.clear(.handOff)
             let url = try storage.write(Data(handOff.text.utf8), named: Self.safeFileName(handOff.fileName), in: .handOff)
             if asFile {

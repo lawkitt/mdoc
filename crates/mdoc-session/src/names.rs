@@ -55,7 +55,7 @@ pub fn act<T>(
 
 /// The words of name `number` of `project`, and of all it is one with, go for
 /// good, also from the Project's lists. `seen`: all of these names, as Forget
-/// asked about them. The Project as it is stored now.
+/// asked about them, with their words. The Project as it is stored now.
 pub fn forget(
     vault: &Vault,
     project: &str,
@@ -63,7 +63,11 @@ pub fn forget(
     seen: &[Listed],
 ) -> Result<Project, VaultError> {
     let owner = Owner::Project(project.to_owned());
-    let known = as_seen(vault, &owner, seen)?;
+    let mut known = as_seen(vault, &owner, seen)?;
+    let project_names = known.project();
+    if (seen.iter()).any(|one| project_names.words_of(&[one.number]) != one.words) {
+        return Err(VaultError::Changed);
+    }
     vault.forget(&owner, number, Some(&known))?;
     vault.project(project)
 }

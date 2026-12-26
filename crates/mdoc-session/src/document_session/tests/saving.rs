@@ -68,7 +68,7 @@ fn a_save_moves_no_text_under_the_keyboard() {
     session.save_pending_into_vault().unwrap();
     assert_eq!(session.snapshot().unwrap().text, shown);
     let end = shown.len();
-    let dot = session.type_text(TextRange::of(&(end..end)), ".".into());
+    let dot = type_at(&session, TextRange::of(&(end..end)), ".");
     assert!(dot.unwrap().edits.is_empty());
     session.save_pending_into_vault().unwrap();
     let followed = session.follow_names().unwrap().unwrap();
@@ -228,6 +228,167 @@ fn a_forgotten_name_is_gone_from_an_open_document() {
     assert_eq!(snapshot.text, "PERSON_1 met Bob Hart and Cy Moss.");
 }
 
+/// The phone's text view, which makes what is typed at once and hears later
+/// of what others changed.
+struct View {
+    text: String,
+    revision: u64,
+}
+
+impl View {
+    fn of(session: &DocumentSession) -> Self {
+        let shown = session.snapshot().unwrap();
+        Self {
+            text: shown.text,
+            revision: shown.text_revision,
+        }
+    }
+
+    /// Each of `edits`, the words it replaces and the new ones, in one change
+    /// of the view, which then makes what the core answers.
+    fn types(&mut self, session: &DocumentSession, edits: &[(&str, &str)]) {
+        let mut last = Vec::new();
+        for (at, (old, new)) in edits.iter().enumerate() {
+            let range = self.text.find(old).unwrap();
+            let range = range..range + old.len();
+            let there = TextRange::of(&range);
+            let typed = (session.type_text(there, (*new).into(), self.revision)).unwrap();
+            self.text.replace_range(range, new);
+            self.revision = match at + 1 == edits.len() {
+                true => typed.text_revision,
+                false => typed.view_revision,
+            };
+            last = typed.edits;
+        }
+        for edit in last.iter().rev() {
+            let range = edit.range.start as usize..edit.range.end as usize;
+            self.text.replace_range(range, &edit.text);
+        }
+        assert_eq!(self.text, session.snapshot().unwrap().text);
+    }
+}
+
+/// Three people of one Project who show as one, with a long alias.
+struct Together {
+    phone: Phone,
+    project: String,
+    session: Arc<DocumentSession>,
+}
+
+impl Together {
+    fn new() -> Self {
+        let phone = Phone::new();
+        let project = phone.vault.create_project("Lease".into()).unwrap().id;
+        let text = "Ann Lee met Bob Hart, 👍 Ёж and Cy Moss.";
+        let names = ["Ann Lee", "Bob Hart", "Cy Moss"];
+        let session = phone.scanned(text, &names, Some(&project));
+        names.iter().for_each(|name| drop(replace(&session, name)));
+        let seen = || phone.vault.project_names(project.clone()).unwrap();
+        let named = |id: &str| (project.clone(), id.to_owned());
+        let (own, one) = named("1");
+        (phone.vault.rename_name(own, one, "LANDLORD".into(), seen())).unwrap();
+        for id in ["2", "3"] {
+            let (own, other) = named(id);
+            (phone.vault.merge_name(own, other, "1".into(), seen())).unwrap();
+        }
+        session.follow_names().unwrap();
+        session.save_pending_into_vault().unwrap();
+        type_at_end(&session, " So.");
+        let text = session.snapshot().unwrap().text;
+        assert_eq!(text, "LANDLORD_1 met LANDLORD_1, 👍 Ёж and LANDLORD_1. So.");
+        Self {
+            phone,
+            project,
+            session,
+        }
+    }
+
+    /// Each shows their own alias again, and the phone's save takes that over.
+    fn forgotten_and_saved(&self) {
+        let vault = &self.phone.vault;
+        let seen = vault.project_names(self.project.clone()).unwrap();
+        (vault.forget_name(self.project.clone(), "1".into(), seen)).unwrap();
+        self.session.save_pending_into_vault().unwrap();
+        let text = self.session.snapshot().unwrap().text;
+        assert_eq!(text, "LANDLORD_1 met PERSON_2, 👍 Ёж and PERSON_3. So.");
+    }
+}
+
+/// The view has not heard of the other aliases yet when the next keys come:
+/// each lands where the user sees it, and the view gets the aliases with them.
+#[test]
+fn typing_during_a_save_that_changed_an_alias_lands_where_it_was_typed() {
+    let cases: [(&[(&str, &str)], &str); 5] = [
+        (
+            &[(". So", "! So"), ("met ", "met ?")],
+            "LANDLORD_1 met ?PERSON_2, 👍 Ёж and PERSON_3! So.",
+        ),
+        // Right before and right after an alias.
+        (
+            &[(" met ", " met ("), (", ", "), "), (". So", "'s. So")],
+            "LANDLORD_1 met (PERSON_2), 👍 Ёж and PERSON_3's. So.",
+        ),
+        (
+            &[("👍 Ёж", "👍👍 Ёжик"), ("and", "и"), ("So.", "So 👍.")],
+            "LANDLORD_1 met PERSON_2, 👍👍 Ёжик и PERSON_3. So 👍.",
+        ),
+        (
+            &[(", 👍 Ёж and", "")],
+            "LANDLORD_1 met PERSON_2 PERSON_3. So.",
+        ),
+        // Into an alias that stayed, which goes whole.
+        (
+            &[("NDLORD_1 met", "NDxLORD_1 met"), ("So", "Oh")],
+            "NDxLORD_1 met PERSON_2, 👍 Ёж and PERSON_3. Oh.",
+        ),
+    ];
+    for (edits, text) in cases {
+        for in_one_change in [true, false] {
+            let all = Together::new();
+            let mut view = View::of(&all.session);
+            all.forgotten_and_saved();
+            match in_one_change {
+                true => view.types(&all.session, edits),
+                false => (edits.iter()).for_each(|edit| view.types(&all.session, &[*edit])),
+            }
+            assert_eq!(view.text, text);
+        }
+    }
+}
+
+/// Of a text that the view can't have, that others changed twice since, or
+/// across an alias that they changed.
+#[test]
+fn an_edit_that_has_no_place_is_refused() {
+    let all = Together::new();
+    let old = View::of(&all.session);
+    all.forgotten_and_saved();
+    let types = |old_words: &str, new: &str, revision| {
+        let range = at(&old.text, old_words);
+        all.session.type_text(range, new.into(), revision)
+    };
+    let text = || all.session.snapshot().unwrap().text;
+    let before = text();
+    for across in ["met LANDLORD_1", "ORD_1, 👍", " LANDLORD_1. So"] {
+        for new in ["", "x"] {
+            assert!(types(across, new, old.revision).is_err(), "{across} {new}");
+        }
+    }
+    assert!(types("So", "Oh", old.revision ^ 1).is_err());
+    assert_eq!(text(), before);
+    // The view gets the text as it is, and others change that.
+    let vault = &all.phone.vault;
+    let project = || all.project.clone();
+    let seen = || vault.project_names(project()).unwrap();
+    propose(&all.session, &["Ёж"]);
+    replace(&all.session, "Ёж");
+    let label = "TENANT".to_owned();
+    let id = seen()[0].id.clone();
+    (vault.rename_name(project(), id, label, seen())).unwrap();
+    all.session.follow_names().unwrap();
+    assert!(types("So", "Oh", old.revision).is_err());
+}
+
 /// A new document takes its first line as its title until it is renamed, and
 /// goes when it is left empty; with text, notes or a name it stays.
 #[test]
@@ -243,7 +404,7 @@ fn a_new_document_follows_its_first_line_and_goes_when_empty() {
     let empty = new();
     type_at_end(&empty, "x\n");
     let all = TextRange { start: 0, end: 2 };
-    empty.type_text(all, String::new()).unwrap();
+    type_at(&empty, all, "").unwrap();
     assert!(empty.discard_if_empty_in_vault().unwrap());
     assert!(empty.snapshot().is_err() && phone.vault.documents().is_empty());
     let written = new();

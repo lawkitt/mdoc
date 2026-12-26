@@ -3,7 +3,7 @@
 use super::{OpenDocument, edits};
 use crate::open::Edit;
 use mdoc_history::{EditorTransaction, HistoryChange};
-use mdoc_pii::rules::{Names, Number, Refused, State};
+use mdoc_pii::rules::{Names, Number, Place, Refused, State};
 use std::collections::{BTreeSet, HashMap};
 
 #[derive(Default)]
@@ -42,18 +42,30 @@ impl Past {
 
 /// Those of `states` who were forgotten elsewhere: `names` don't have them,
 /// nor does the document as `stored`. Whom that has is missing by some damage.
+/// Also those whose place it has without words: another document may have
+/// brought them back since.
 fn forgotten<'s>(
     states: impl Iterator<Item = &'s State>,
     stored: &State,
     names: &Names,
 ) -> BTreeSet<Number> {
-    let mut gone: BTreeSet<Number> = states.flat_map(there).collect();
-    gone.retain(|number| names.get(*number).is_none());
+    let mut gone = BTreeSet::new();
+    let mut back = BTreeSet::new();
+    let bare = |here: &&Place| {
+        let same = |one: &&Place| (one.id, one.number) == (here.id, here.number);
+        let there = stored.places.iter().find(same);
+        here.words.is_some() && there.is_some_and(|one| one.words.is_none())
+    };
+    for state in states {
+        gone.extend(there(state).filter(|number| names.get(*number).is_none()));
+        back.extend(state.places.iter().filter(bare).map(|place| place.number));
+    }
     if !gone.is_empty() {
         for number in there(stored) {
             gone.remove(&number);
         }
     }
+    gone.extend(back);
     gone
 }
 

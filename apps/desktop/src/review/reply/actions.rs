@@ -32,13 +32,15 @@ impl DocumentView {
                 let editor = editor.read(cx);
                 let text = editor.text().to_owned();
                 let all = 0..this.reply.text().len();
+                // None for an Undo or a Redo.
+                let edits = match editor.last_transaction().map(|one| &*one.changes) {
+                    Some([change]) => &*change.edits,
+                    _ => &[],
+                };
                 // A paste over all of it is a new reply's text.
-                let over = (editor.last_transaction().into_iter())
-                    .flat_map(|transaction| &transaction.changes)
-                    .flat_map(|change| &change.edits)
-                    .any(|edit| edit.range == all);
+                let over = edits.iter().any(|edit| edit.range == all);
                 let (showing, vault) = (this.showing_reply(), this.pii.vault());
-                let effects = (this.reply).edited(&text, over, showing, vault.map(|v| &**v));
+                let effects = (this.reply).edited(&text, edits, over, showing, vault.map(|v| &**v));
                 this.carry_out_reply(effects, window, cx);
             }
         });
@@ -64,7 +66,7 @@ impl DocumentView {
             editor.update(cx, |editor, cx| editor.set_text(text.to_owned(), cx));
         }
         let (showing, vault) = (self.showing_reply(), self.pii.vault());
-        let effects = (self.reply).edited(text, true, showing, vault.map(|v| &**v));
+        let effects = (self.reply).edited(text, &[], true, showing, vault.map(|v| &**v));
         self.carry_out_reply(effects, window, cx);
     }
 
@@ -74,7 +76,7 @@ impl DocumentView {
         if let Some(editor) = self.reply_box().cloned() {
             editor.update(cx, |editor, cx| editor.set_text(String::new(), cx));
         }
-        let effects = (self.reply).edited("", true, self.showing_reply(), None);
+        let effects = (self.reply).edited("", &[], true, self.showing_reply(), None);
         self.carry_out_reply(effects, window, cx);
     }
 

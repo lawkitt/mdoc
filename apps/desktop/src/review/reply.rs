@@ -6,6 +6,7 @@
 //! saved reply, and clearing the box keeps it.
 mod actions;
 use super::restore::UNRESOLVED_ID;
+use mdoc_editor::SourceEdit;
 use mdoc_session::{open::OpenReply, text::RestoredReply};
 use mdoc_vault::{ReplyOwner, SharedFrom, Vault, VaultError};
 use std::ops::Range;
@@ -65,11 +66,13 @@ impl ReplyBox {
 
     /// The user typed, pasted or cleared the box. Any change that leaves a
     /// reply shows the Reply view unless it is already showing; clearing
-    /// leaves it, and the reply it saved stays saved. `over`: a paste over all
-    /// of it, whose aliases are read anew, by all that left until now.
+    /// leaves it, and the reply it saved stays saved. `edits`: the editor's,
+    /// where it says them. `over`: a paste over all of it, whose aliases are
+    /// read anew, by all that left until now.
     pub(crate) fn edited(
         &mut self,
         text: &str,
+        edits: &[SourceEdit],
         over: bool,
         showing: bool,
         vault: Option<&Vault>,
@@ -89,11 +92,13 @@ impl ReplyBox {
                 // The save says what is wrong with it, if anything is.
                 let _ = saved.follow(vault);
             }
-            let (range, new) = match over {
-                true => (0..saved.text().len(), text),
-                false => changed(&was, text),
+            let made = match over {
+                true => vec![(0..saved.text().len(), text)],
+                false => made(&was, text, edits),
             };
-            saved.edit(range, new);
+            for (range, new) in made.into_iter().rev() {
+                saved.edit(range, new);
+            }
         }
         let mut effects = vec![ReplyEffect::Store];
         if self.exists() {
@@ -234,7 +239,31 @@ impl ReplyBox {
     }
 }
 
-/// Where `new` differs from `old`, and what stands there.
+/// Each of `edits` and what it wrote, where they made `new` of `old`: the box
+/// may have changed twice since.
+fn made<'t>(old: &str, new: &'t str, edits: &[SourceEdit]) -> Vec<(Range<usize>, &'t str)> {
+    let wrote = mdoc_editor::inverse_edits(edits).into_iter();
+    let made = (edits.iter().zip(wrote))
+        .map(|(edit, wrote)| Some((edit.range.clone(), new.get(wrote.range)?)));
+    match made.collect::<Option<Vec<_>>>() {
+        Some(made) if !made.is_empty() && gives(old, &made) == new => made,
+        _ => vec![changed(old, new)],
+    }
+}
+
+/// `old` with the sorted `edits` made in it.
+fn gives(old: &str, edits: &[(Range<usize>, &str)]) -> String {
+    let (mut text, mut last) = (String::new(), 0);
+    for (range, new) in edits {
+        text += old.get(last..range.start).unwrap_or_default();
+        text += new;
+        last = range.end;
+    }
+    text + old.get(last..).unwrap_or_default()
+}
+
+/// Where `new` differs from `old`, and what stands there. Of the places that
+/// this may be, the one that begins no later in a word than it must.
 fn changed<'t>(old: &str, new: &'t str) -> (Range<usize>, &'t str) {
     let same = |(a, b): &((usize, char), char)| a.1 == *b;
     let start = (old.char_indices().zip(new.chars()))
@@ -247,7 +276,18 @@ fn changed<'t>(old: &str, new: &'t str) -> (Range<usize>, &'t str) {
         .take_while(|(a, b)| a == b)
         .map(|(c, _)| c.len_utf8())
         .sum();
-    (start..old.len() - end, &new[start..new.len() - end])
+    let (mut was, mut now) = (start..old.len() - end, start..new.len() - end);
+    while let Some(last) = old[..was.start].chars().next_back()
+        && (last.is_alphanumeric() || last == '_')
+        && (was.is_empty() || old[was.clone()].ends_with(last))
+        && (now.is_empty() || new[now.clone()].ends_with(last))
+        && !(was.is_empty() && now.is_empty())
+    {
+        let by = last.len_utf8();
+        was = was.start - by..was.end - by;
+        now = now.start - by..now.end - by;
+    }
+    (was, &new[now])
 }
 
 /// The inspector keeps the source facts so language changes reach open tabs.

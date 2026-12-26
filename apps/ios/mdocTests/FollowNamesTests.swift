@@ -6,7 +6,7 @@ import XCTest
 /// Separate or Forget made since, here or through another handle of the
 /// Vault, shows in its text, with Undo and its edits as they were.
 @MainActor
-final class FollowNamesTests: XCTestCase {
+final class FollowNamesTests: XCTestCase, TextViewHarnessTests {
     /// The names check's letter (`UITestSeed.reviewNames`), saved into its
     /// Project and open on the app: PERSON_1 Ann Lee, PERSON_2 Bob Roe and
     /// B. Roe with PERSON_3 Dee merged into it, ORG_4 Acme, ORG_5 the
@@ -14,6 +14,7 @@ final class FollowNamesTests: XCTestCase {
     @MainActor
     private struct Open {
         let app: AppModel
+        let library: RealLibrary
         let project: ProjectID
         let names: CoreNames
         let storage: MdocStorage
@@ -56,7 +57,7 @@ final class FollowNamesTests: XCTestCase {
             background: NoBackgroundContinuation(), downloader: FakeModelDownloader(seconds: 0),
             network: FakeNetwork(.wifi), preferences: Fixture.preferences())
         let model = try app.documents.open(session.id)
-        return Open(app: app, project: project, names: CoreNames(vault: library.vault, project: project),
+        return Open(app: app, library: library, project: project, names: CoreNames(vault: library.vault, project: project),
                     storage: storage, model: model)
     }
 
@@ -111,6 +112,45 @@ final class FollowNamesTests: XCTestCase {
         try open.elsewhere().forget(acme, seen: open.views([acme]))
         open.app.takeInChanges()
         XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
+    }
+
+    /// A save that takes a Forget over changes an alias under the typing: the
+    /// next keys land where the user sees them, in emoji and Cyrillic too, and
+    /// words pasted over the alias stay.
+    func testTypingLandsWhereItIsSeenAfterASaveChangedAnAlias() throws {
+        for across in [false, true] {
+            let open = try open()
+            let (bob, dee) = (try open.id("PERSON_2"), try open.id("PERSON_3"))
+            try open.elsewhere().rename(bob, to: "LANDLORD", seen: open.views([bob, dee]))
+            open.app.takeInChanges()
+            let harness = textViewHarness(
+                of: open.model, session: open.model.session, library: open.library, rendered: false, editing: true)
+            let end = harness.string.length
+            change(harness, NSRange(location: end, length: 0), "👩‍⚖️ Ёж.")
+            let before = harness.shown
+            XCTAssertTrue(before.contains(" and LANDLORD_2 at "), before)
+            try open.elsewhere().forget(bob, seen: open.views([bob, dee]))
+            try open.model.session.saveChanges()
+            XCTAssertEqual(harness.shown, before, "the view has not heard of it")
+            XCTAssertNotEqual(coreText(harness), before)
+            if across {
+                change(harness, harness.string.range(of: "and LANDLORD_2 at"), "pasted")
+                XCTAssertTrue(harness.shown.contains(" pasted ORG_4"), harness.shown)
+            } else {
+                // Two edits in one change of the view.
+                let view = harness.view
+                for text in ["и", "👍"] {
+                    let range = harness.string.range(of: "Ёж")
+                    XCTAssertTrue(harness.coordinator.textView(view, shouldChangeTextIn: range, replacementText: "Ёж" + text))
+                    view.textStorage.replaceCharacters(in: range, with: "Ёж" + text)
+                }
+                harness.coordinator.textViewDidChange(view)
+                XCTAssertTrue(harness.shown.hasSuffix("👩‍⚖️ Ёж👍и."), harness.shown)
+                XCTAssertTrue(harness.shown.contains(" and PERSON_3 at "), harness.shown)
+            }
+            XCTAssertEqual(coreText(harness), harness.shown)
+            open.model.doneEditing()
+        }
     }
 
     /// A Forget elsewhere that leaves the text as it is still ends Adjust

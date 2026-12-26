@@ -133,7 +133,7 @@ fn typing_undoes_and_takes_a_broken_alias_away() {
 
     let mut view = "PERSON_1 wrote.Ok".to_owned();
     view.insert(3, 'x');
-    let typed = session.type_text(TextRange { start: 3, end: 3 }, "x".into());
+    let typed = type_at(&session, TextRange { start: 3, end: 3 }, "x");
     let typed = typed.unwrap();
     assert!(typed.broke_alias);
     for edit in &typed.edits {
@@ -151,7 +151,7 @@ fn typing_undoes_and_takes_a_broken_alias_away() {
     );
 
     let outside = TextRange { start: 90, end: 91 };
-    assert!(session.type_text(outside, "x".into()).is_err());
+    assert!(type_at(&session, outside, "x").is_err());
 }
 
 /// A name typed at the end is asked about at Done, and a scan again keeps

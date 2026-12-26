@@ -48,7 +48,7 @@ final class EditsScannedTests: XCTestCase {
         model.enterEditMode()
         XCTAssertTrue(model.isEditing)
         let end = model.snapshot.markdown.utf8.count
-        XCTAssertNotNil(model.typed(SourceRange(start: end, end: end), Self.typed))
+        XCTAssertNotNil(model.typed(SourceRange(start: end, end: end), Self.typed, model.coreText().revision))
     }
 
     /// Below the floor the user looks through what was typed.

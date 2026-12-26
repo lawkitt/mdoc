@@ -394,11 +394,20 @@ impl Document {
 
     /// Whether it was read anew.
     fn follow(&mut self, store: &Store) -> Result<bool, CoreError> {
+        let before = self.open.state().clone();
         let (followed, did) = match self.open.follow(store) {
             Ok(followed) => (followed, Ok(())),
             Err(undone) => (undone.followed, Err(undone.why)),
         };
         self.took(&followed);
+        if before.text != self.open.text() {
+            let missed = self.open.edits_since(&before);
+            self.shown = Some(super::typing::Shown::new(
+                before.text,
+                missed,
+                self.open.text(),
+            ));
+        }
         match did {
             Ok(()) => Ok(followed.afresh),
             Err(Why::Vault(error)) => Err(changed_elsewhere(error)),

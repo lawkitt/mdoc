@@ -2,7 +2,7 @@
 //! blue double underline while the text keeps the alias; For AI shows the
 //! aliases as they leave, read-only. Either way a name is one unit the caret
 //! steps over, and a switch keeps the caret and its line where they were.
-use super::{shown::Kind, view::counted};
+use super::{refusal::Readiness, shown::Kind, view::counted};
 use crate::document::{DocumentView, ReadingView};
 use crate::i18n::t;
 use gpui::{App, Context, Window, div, prelude::*, px};
@@ -213,14 +213,17 @@ impl DocumentView {
     pub(crate) fn for_ai_state(&self, cx: &App) -> ForAiState {
         let pending = self.pending_name_count(cx);
         if self.pii.scanning() {
-            // Copy for AI waits for the scan; so does the line.
+            // Copy for AI waits for the scan, and for the look at the names
+            // below; so does the line.
             ForAiState::Checking
         } else if pending > 0 {
             ForAiState::Pending(pending)
         } else if let Some(step) = self.copy_step(cx) {
             ForAiState::Step(step)
-        } else if let crate::review::refusal::Readiness::Not(why) = &self.pii.shown().readiness {
+        } else if let Readiness::Not(why) = &self.pii.shown().readiness {
             ForAiState::Refused(self.refusal_of(why.clone()).reason())
+        } else if self.pii.shown().readiness == Readiness::Checking {
+            ForAiState::Checking
         } else if self.pii.shown().count(Kind::Replaced) == 0 {
             ForAiState::NothingReplaced
         } else {
