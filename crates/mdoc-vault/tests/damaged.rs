@@ -4,7 +4,10 @@ mod common;
 
 use common::{Folder, add, new_project, number_of, replace, spoil};
 use mdoc_pii::rules::{Document as Open, Grant, Project as Rules, Refused, Way};
-use mdoc_vault::{NewDelivery, ObjectKind, Owner, ProjectDocuments, SharedFrom, Vault, VaultError};
+use mdoc_vault::{
+    DocumentOrigin, NewDelivery, NewDocument, ObjectKind, OriginalInfo, Owner, ProjectDocuments,
+    SharedFrom, SourceKind, Vault, VaultError,
+};
 use std::fs;
 
 const SPOILED: Option<&[u8]> = Some(b"spoiled");
@@ -48,6 +51,28 @@ fn numbers_that_only_damaged_files_hold_are_not_given_again() {
     let other = add(&vault, Some(&sale), "Other", "Carl Reed called.");
     replace(&vault, &other, &["Carl Reed"]);
     assert_ne!(number_of(&vault, &Owner::Project(sale), "Carl Reed"), dora);
+}
+
+/// The folder of a Document being imported is no lost one.
+#[test]
+fn the_first_name_of_an_imported_document_is_number_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let new = NewDocument {
+        project: None,
+        title: "Letter".into(),
+        source_kind: SourceKind::Text,
+        origin: DocumentOrigin::Ordinary,
+        markdown: "Dora Hill paid.".into(),
+    };
+    let info = OriginalInfo {
+        file_name: "letter.txt".into(),
+        ..OriginalInfo::default()
+    };
+    let letter = (vault.import_document(new, &b"Dora Hill paid."[..], info)).unwrap();
+    replace(&vault, &letter.id, &["Dora Hill"]);
+    let owner = Owner::Document(letter.id);
+    assert_eq!(number_of(&vault, &owner, "Dora Hill"), 1);
 }
 
 #[test]

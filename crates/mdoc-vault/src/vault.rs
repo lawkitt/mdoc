@@ -1085,6 +1085,11 @@ impl Access {
         read()
     }
 
+    /// Whether the manifest has Document `id`, opened or not.
+    pub(crate) fn knows_document(&self, id: &str) -> bool {
+        self.state().manifest.documents.knows(id)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         (self.shared.state)
             .lock()

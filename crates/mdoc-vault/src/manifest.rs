@@ -435,6 +435,11 @@ impl<T: Clone + PartialEq> Table<T> {
 }
 
 impl<T> Table<T> {
+    /// Whether `id` is there, opened or not.
+    pub fn knows(&self, id: &str) -> bool {
+        self.ok.contains_key(id) || self.damaged.contains_key(id)
+    }
+
     /// Of all that are there, opened or not.
     pub fn ids(&self) -> Vec<String> {
         self.ok.keys().chain(self.damaged.keys()).cloned().collect()
@@ -511,7 +516,7 @@ impl Manifest {
     /// can't say which Documents there were.
     pub fn check(&mut self, sealer: &Sealer, root: &Path, lost: bool) -> io::Result<Checked> {
         let table = &self.documents;
-        let known = |id: &str| table.ok.contains_key(id) || table.damaged.contains_key(id);
+        let known = |id: &str| table.knows(id);
         let (projects, documents) = (project_files(root)?, document_files(root, known, lost)?);
         let replies = reply_files(root)?;
         let mut checked = self.projects.check::<Project>(sealer, projects);

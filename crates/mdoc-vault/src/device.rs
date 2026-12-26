@@ -134,7 +134,9 @@ impl Access {
         }
         for id in ids_in(&self.root.join("docs"))? {
             let Some(document) = self.opened::<Document>(&id)? else {
-                lost = true;
+                // Without its file, a folder may be of an import still going.
+                lost |= crate::disk::exists(&Document::path(&self.root, &id))?
+                    || self.knows_document(&id);
                 continue;
             };
             let state = document.open().state;
