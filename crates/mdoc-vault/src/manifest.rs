@@ -373,8 +373,9 @@ impl<T: Clone + PartialEq> Table<T> {
                     checked.opened += 1;
                     self.opened(id, &record, stamp);
                 }
+                // A Document's file is missing from a folder that is there.
                 Err(LoadError::Io(e))
-                    if e.kind() == io::ErrorKind::NotFound && !left_behind(path) =>
+                    if e.kind() == io::ErrorKind::NotFound && R::KIND != ObjectKind::Document =>
                 {
                     self.ok.remove(id);
                     self.damaged.remove(id);
@@ -429,6 +430,14 @@ impl<T: Clone + PartialEq> Table<T> {
             }
         }
         Ok(opened)
+    }
+}
+
+impl<T> Table<T> {
+    /// What object `id` held when it last opened.
+    pub fn last(&self, id: &str) -> Option<&T> {
+        let opened = self.ok.get(id).map(|entry| &entry.summary);
+        opened.or_else(|| self.damaged.get(id)?.last.as_ref())
     }
 }
 
@@ -492,11 +501,12 @@ impl Manifest {
     /// A folder that can't be listed leaves the cache as it was. Of a Document
     /// that doesn't open, another handle may have written a later summary to
     /// the manifest: that is all there is to say its names, so where it can't
-    /// be read now, this fails.
-    pub fn check(&mut self, sealer: &Sealer, root: &Path) -> io::Result<Checked> {
+    /// be read now, this fails. `lost`: this is no cache that was stored, so it
+    /// can't say which Documents there were.
+    pub fn check(&mut self, sealer: &Sealer, root: &Path, lost: bool) -> io::Result<Checked> {
         let table = &self.documents;
         let known = |id: &str| table.ok.contains_key(id) || table.damaged.contains_key(id);
-        let (projects, documents) = (project_files(root)?, document_files(root, known)?);
+        let (projects, documents) = (project_files(root)?, document_files(root, known, lost)?);
         let replies = reply_files(root)?;
         let mut checked = self.projects.check::<Project>(sealer, projects);
         checked.add(self.documents.check::<Document>(sealer, documents));
@@ -591,9 +601,15 @@ fn sealed_files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
 
 /// `docs/<id>/doc.enc`, by id, for every document folder holding one. A
 /// folder that cannot be searched may hold one: its read fails and marks
-/// it damaged, never missing (#1589 lane 1, finding 4), and so is one that
-/// was `known` and left its other files behind.
-fn document_files(root: &Path, known: impl Fn(&str) -> bool) -> io::Result<Vec<(String, PathBuf)>> {
+/// it damaged, never missing (#1589 lane 1, finding 4). So is one without
+/// that file, as a delete takes the folder: a `known` Document's, or, where
+/// the manifest is `lost`, any with a sealed file. Else it is of an import
+/// that died.
+fn document_files(
+    root: &Path,
+    known: impl Fn(&str) -> bool,
+    lost: bool,
+) -> io::Result<Vec<(String, PathBuf)>> {
     Ok(entries(&root.join("docs"))?
         .into_iter()
         .filter_map(|entry| {
@@ -603,7 +619,9 @@ fn document_files(root: &Path, known: impl Fn(&str) -> bool) -> io::Result<Vec<(
             let held = match std::fs::metadata(&path) {
                 Ok(meta) => meta.is_file(),
                 Err(error) => {
-                    error.kind() != io::ErrorKind::NotFound || known(id) && left_behind(&path)
+                    error.kind() != io::ErrorKind::NotFound
+                        || known(id)
+                        || lost && has_sealed(&entry.path())
                 }
             };
             held.then(|| (id.to_string(), path))
@@ -611,19 +629,13 @@ fn document_files(root: &Path, known: impl Fn(&str) -> bool) -> io::Result<Vec<(
         .collect())
 }
 
-/// Whether the record at `path` is missing from a Document's folder with
-/// other files of it: a delete takes them all.
-fn left_behind(path: &Path) -> bool {
+/// Whether a sealed file is in `dir`, or it can't be listed.
+fn has_sealed(dir: &Path) -> bool {
     let sealed = |name: &std::ffi::OsStr| name.to_str().is_some_and(|name| name.ends_with(".enc"));
-    path.ends_with("doc.enc")
-        && path
-            .parent()
-            .is_some_and(|dir| match std::fs::read_dir(dir) {
-                Ok(mut files) => {
-                    files.any(|file| file.map_or(true, |file| sealed(&file.file_name())))
-                }
-                Err(error) => error.kind() != io::ErrorKind::NotFound,
-            })
+    match entries(dir) {
+        Ok(files) => files.iter().any(|file| sealed(&file.file_name())),
+        Err(_) => true,
+    }
 }
 
 /// Every folder a write may leave a temp file in.

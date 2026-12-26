@@ -263,7 +263,8 @@ impl Vault {
                 Ok(None) => (Manifest::default(), ManifestCheck::Missing),
                 Err(_) => (Manifest::default(), ManifestCheck::Damaged),
             };
-            let checked = manifest.check(&vault.access.sealer, &vault.root)?;
+            let lost = opened != ManifestCheck::Current;
+            let checked = manifest.check(&vault.access.sealer, &vault.root, lost)?;
             if writes_manifest && !unopened {
                 sweep_orphans(&vault.root, &manifest.documents);
             }
@@ -387,7 +388,7 @@ impl Vault {
         let mut state = self.state();
         let changed = state
             .manifest
-            .check(&self.access.sealer, &self.root)?
+            .check(&self.access.sealer, &self.root, false)?
             .changed;
         // A handle that never writes the manifest never marks it either, so
         // its drop takes no lock.
@@ -854,7 +855,9 @@ impl Vault {
         if !self.writes_manifest {
             return Ok(());
         }
-        state.manifest.check(&self.access.sealer, &self.root)?;
+        state
+            .manifest
+            .check(&self.access.sealer, &self.root, false)?;
         let json = state.manifest.to_json()?;
         self.write_object(
             ObjectKind::Manifest,

@@ -3,10 +3,10 @@
 //! its copy.
 mod common;
 
-use common::{Folder, KEY, add, new_project, replace, tree};
+use common::{Folder, KEY, add, new_project, number_of, replace, spoil, tree};
 use mdoc_pii::{
     Category,
-    rules::{Document as Open, Find, Grant, Number, Project as Rules, Refused, Way},
+    rules::{Document as Open, Find, Grant, Project as Rules, Refused, Way},
 };
 use mdoc_vault::{
     AiEvent, Fault, FaultHook, NewDelivery, NewProject, ObjectKind, Owner, ProjectDocuments,
@@ -17,21 +17,6 @@ use std::{
     path::Path,
     sync::{Arc, Mutex},
 };
-
-fn number_of(vault: &Vault, owner: &Owner, words: &str) -> Number {
-    let mut known = vault.known(owner).unwrap();
-    let project = known.project();
-    let held = |number: &Number| {
-        let here = (project.documents.iter())
-            .flat_map(|d| &d.places)
-            .any(|once| once.number == *number && once.words.as_deref() == Some(words));
-        let own = (project.names.get(*number))
-            .is_some_and(|name| name.words.iter().any(|held| held.words == words));
-        here || own
-    };
-    let numbers: Vec<Number> = project.names.iter().map(|(number, _)| number).collect();
-    numbers.into_iter().find(held).unwrap()
-}
 
 #[derive(Clone)]
 struct Ids {
@@ -407,16 +392,6 @@ fn an_answer_reads_a_document_that_moved_and_was_deleted() {
 
 fn is_damaged<T>(done: Result<T, VaultError>, kind: ObjectKind) -> bool {
     matches!(done, Err(VaultError::Damaged { kind: is, .. }) if is == kind)
-}
-
-/// The file of `id` in `folder`, spoiled, or gone where `bytes` is none.
-fn spoil(root: &Path, file: &str, bytes: Option<&[u8]>) {
-    let path = root.join(file);
-    assert!(path.exists(), "{file}");
-    match bytes {
-        Some(bytes) => fs::write(path, bytes).unwrap(),
-        None => fs::remove_file(path).unwrap(),
-    }
 }
 
 #[test]
