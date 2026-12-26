@@ -87,7 +87,7 @@ final class NamesListModel {
         guard !label.isEmpty, label != row.name.alias.aliasLabel else { return nil }
         do {
             return .success(try library.names(of: projectID).renamed(row.name.id, to: label))
-        } catch let refusal as NameRefusal where refusal == .noLabel || refusal == .knownWord {
+        } catch let refusal as NameRefusal {
             return .failure(refusal)
         } catch {
             return nil
