@@ -34,14 +34,18 @@ impl Project<'_> {
         people.retain(|words| met.insert(*words));
         let mut forms = person_forms_in(&d.state.text, &people);
         forms.extend(placed_initials(&d.state.text, &people));
-        let text = Text::of(&d.state.text, &[]);
+        let mut text = Text::of(&d.state.text, &[]);
+        text.roles = &d.state.roles;
         for form in &mut forms {
             *form = text.without_next(form.clone());
         }
         forms.retain(|form| {
             let inside = |at: &Range<usize>| at.start <= form.start && form.end <= at.end;
             let found = |find: &Find| inside(&(find.range.start.offset..find.range.end.offset));
+            // "Гусев" of a "Пётр Гусев" is no find: beside "Анна Гусева" the
+            // rules ask about his whole name.
             !finds.iter().any(found)
+                && text.half_of(form).is_none()
                 && !(d.state.places.iter()).any(|place| overlap(&place.range, form))
         });
         let person =

@@ -414,6 +414,7 @@ impl<'a> Seen<'a> {
         // A name found whole is no half of another: a word inside it is its
         // own, and one beside it is asked about alone.
         let by_place = ByPlace::of(found.iter().map(|find| &find.range));
+        let halves: Vec<_> = hints.iter().map(|(lone, _)| lone.clone()).collect();
         for (lone, near) in hints {
             let there = by_place.touched(&near.range);
             let mut there = there.into_iter().map(|at| &found[at]);
@@ -434,7 +435,17 @@ impl<'a> Seen<'a> {
             match whole {
                 Some(find) if overlap(&find.range, &lone) => {}
                 Some(_) => beside.push(Span::new(lone, near.category)),
-                None => beside.push(near),
+                None => {
+                    let range = self.text.with_patronymic(&near.range);
+                    let other =
+                        |at: &Range<usize>| overlap(at, &range) && !overlap(at, &near.range);
+                    let whole = range != near.range
+                        && near.category == Category::Person
+                        && by_place.touched(&range).is_empty()
+                        && !halves.iter().any(other)
+                        && !self.open.marks.iter().any(|mark| other(&mark.range));
+                    beside.push(if whole { Span { range, ..near } } else { near });
+                }
             }
         }
         found.extend(beside);

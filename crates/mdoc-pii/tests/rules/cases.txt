@@ -970,6 +970,20 @@ A: mark Ann Lee Ltd#0 / A: all / A: stands Then PERSON_1 came. ORG_2 wrote to PE
 ## nor whom its short forms mean
 A: doc ANN LEE Maria signed. Bob sat. Ann Lee. M. Lee too. / A: scan Bob / A: all / A: mark LEE Maria / A: give LEE Maria|1
 A: scan ANN LEE Maria|Ann Lee|M. Lee / A: all / A: stands PERSON_1 signed. PERSON_1 sat. PERSON_2. PERSON_3 too.
+## one letter that opens a sentence is no initial
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. С Орлова взыскать 40 000 руб. / A: detect Сергей Орлов|Виктор Орлов / A: all
+A: stands Займ дал PERSON_1. Деньги взял PERSON_2. С PERSON_3 взыскать 40 000 руб.
+## nor is a preposition or a conjunction, or an English article
+A: doc Иван Петров писал. К Петрову претензий нет. И Петров согласен. / A: detect Иван Петров / A: all
+A: stands PERSON_1 писал. К PERSON_1 претензий нет. И PERSON_1 согласен.
+C: doc Daniel Hart paid. A Hart cheque was found. / C: scan Daniel Hart / C: all / C: stands PERSON_2 paid. A PERSON_2 cheque was found.
+## but one within it is
+A: doc Daniel Hart paid. Then J Hart left. / A: scan Daniel Hart / A: asks Daniel Hart|J Hart
+## a man's form of a woman's surname, which no scan found, is half of his name
+A: doc Анна Гусева подписала договор. Её муж Пётр Гусев согласен. / A: detect Анна Гусева / A: asks Анна Гусева|Пётр Гусев
+## with his patronymic too
+A: doc Анна Гусева подписала договор. Её муж Пётр Андреевич Гусев согласен. Письмо Гусеву Петру Андреевичу. / A: detect Анна Гусева
+A: asks Анна Гусева|Пётр Андреевич Гусев|Гусеву Петру Андреевичу
 ## a woman's Павла is no case of Павел
 A: doc Павел Орлов продал дом. Павла Орлова купила дом. / A: detect Павел Орлов|Павла Орлова / A: all / A: = PERSON_1 продал дом. PERSON_2 купила дом.
 ## another name that a corrected proposal lets go of is still asked about

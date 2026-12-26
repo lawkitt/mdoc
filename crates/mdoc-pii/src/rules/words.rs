@@ -1032,6 +1032,36 @@ impl<'s> Text<'s> {
         (self.beside(range)).filter(|whole| words(whole) > words(range))
     }
 
+    /// A name asked about at `range`, with the first name or the patronymic
+    /// that it leaves beside it: "Пётр Андреевич Гусев" where only "Андреевич
+    /// Гусев" stands there.
+    pub(crate) fn with_patronymic(&self, range: &Range<usize>) -> Range<usize> {
+        let touched = self.by_place.touched(range);
+        let (Some(&first), Some(&last)) = (touched.iter().min(), touched.iter().max()) else {
+            return range.clone();
+        };
+        // The word at `k`, right after the one before it.
+        let follows = |k: usize, patronymic: usize, other: usize| {
+            let (Some(one), Some(other)) = (self.words.get(k), self.words.get(other)) else {
+                return false;
+            };
+            one.word.gap == Gap::Blank
+                && one.part == other.part
+                && (other.word.capital && other.word.long && !other.word.is_title())
+                && !self.roles.contains(&other.word.lower)
+                && (self.words.get(patronymic))
+                    .is_some_and(|w| woman_by_patronymic(&w.word.lower).is_some())
+        };
+        let mut whole = range.clone();
+        if first > 0 && follows(first, first, first - 1) {
+            whole.start = self.words[first - 1].at.start;
+        }
+        if follows(last + 1, last + 1, last + 1) {
+            whole.end = self.end_of(&self.words[last + 1].at);
+        }
+        whole
+    }
+
     fn beside(&self, range: &Range<usize>) -> Option<Range<usize>> {
         let touched = self.by_place.touched(range);
         let mut inside =
@@ -1098,13 +1128,14 @@ impl<'s> Text<'s> {
             i.checked_sub(1)
                 .and_then(named)
                 .filter(|w| match (&one.word.gap, w.word.long) {
-                    (Gap::Blank, true) => {
-                        !sentence_start_near(part_text, w.read.start)
-                            || self.named.iter().any(|at| overlap(at, &w.at))
-                            || self.corrected.iter().any(|at| overlap(at, range))
+                    (Gap::Blank, false) if !one.word.long => true,
+                    // "J Penrow", but no "К Петрову" that opens a sentence.
+                    (Gap::Blank, long) => {
+                        (long || !dotted(w))
+                            && (!sentence_start_near(part_text, w.read.start)
+                                || self.named.iter().any(|at| overlap(at, &w.at))
+                                || self.corrected.iter().any(|at| overlap(at, range)))
                     }
-                    // "J Penrow".
-                    (Gap::Blank, false) => !one.word.long || !dotted(w),
                     _ => false,
                 });
         let after = named(i + 1)
