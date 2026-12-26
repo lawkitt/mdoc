@@ -33,8 +33,9 @@ pub use filing::{Filed, ProjectDocuments};
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct NamesFile {
     pub(crate) names: Names,
-    /// A copy left: without the file of copies, that is lost.
-    pub(super) copied: bool,
+    /// How many copies its file has. With fewer there, some are lost.
+    #[serde(default)]
+    pub(super) copies: usize,
     /// Raised by each write.
     pub(super) revision: u64,
     #[serde(default, skip_serializing_if = "Version::is_empty")]
@@ -62,6 +63,8 @@ pub struct Known {
     /// The names are not in the file as they are here: it is lost, or a
     /// Document brought some back.
     unstored: bool,
+    /// The same of its copies.
+    copies_unstored: bool,
     read: Read,
 }
 
@@ -118,6 +121,7 @@ impl Known {
             copies: Vec::new(),
             unread: None,
             unstored: false,
+            copies_unstored: false,
             read: Read(0),
         }
     }
@@ -129,7 +133,7 @@ impl Known {
     /// Whether a text with an alias ever left here, also where the record of
     /// it is lost.
     pub fn any_copied(&self) -> bool {
-        self.file.copied
+        self.file.copies > 0 || !self.copies.is_empty()
     }
 
     pub fn names(&self) -> &Names {
@@ -235,6 +239,17 @@ fn checked(way: Way) -> Way {
         return Way::ByHand;
     }
     way
+}
+
+/// Those of `new` that `copies` lacks come to it: whether any did.
+fn join(copies: &mut Vec<Copy>, new: Vec<Copy>) -> bool {
+    let before = copies.len();
+    for copy in new {
+        if !copies.contains(&copy) {
+            copies.push(copy);
+        }
+    }
+    copies.len() > before
 }
 
 fn copies_path(root: &Path, kind: ObjectKind, id: &str) -> PathBuf {
@@ -372,7 +387,7 @@ impl Vault {
             (summary.places).retain(|used| file.names.get(used.number).is_some());
             summary
         }));
-        let copies = self.copies(owner, &file)?;
+        let (copies, copies_unstored) = self.copies(owner, &file, lost)?;
         Ok(Known {
             owner: owner.clone(),
             file,
@@ -384,6 +399,7 @@ impl Vault {
                 Owner::Document(_) => None,
             },
             unstored,
+            copies_unstored,
             read: Read::now(),
         })
     }
@@ -401,14 +417,29 @@ impl Vault {
         )
     }
 
-    /// Every copy of `owner`, whose names are in `file`. Where they are lost,
-    /// it goes on without them: an answer to one reads nobody until the user
-    /// says who is meant.
-    fn copies(&self, owner: &Owner, file: &NamesFile) -> Result<Vec<Copy>, VaultError> {
-        let copies = self.copies_there(owner)?;
-        let lost = copies.is_none() && file.copied;
+    /// Every copy of `owner`, whose names are in `file`, and whether some are
+    /// not in its own file. Those that this lost are in the Documents too; an
+    /// answer to one that is in none reads nobody until the user says who is
+    /// meant. `names_lost`: nobody can say how many there were.
+    fn copies(
+        &self,
+        owner: &Owner,
+        file: &NamesFile,
+        names_lost: bool,
+    ) -> Result<(Vec<Copy>, bool), VaultError> {
+        let mut copies = self.copies_there(owner)?.unwrap_or_default();
+        let stored = copies.len();
+        if let (Owner::Project(id), true) = (owner, names_lost || stored < file.copies) {
+            let unopened = self.unopened_in(id).into_iter();
+            for one in self.documents_in(Some(id)).into_iter().chain(unopened) {
+                let own = self.copies_there(&Owner::Document(one.id))?;
+                join(&mut copies, own.unwrap_or_default());
+            }
+        }
+        let lost = copies.len() < file.copies;
         self.note_lost(owner, lost, |state| &mut state.lost_copies);
-        Ok(copies.unwrap_or_default())
+        let unstored = copies.len() > stored;
+        Ok((copies, unstored))
     }
 
     /// Whether a file of `owner` is `lost`, for [`Self::lost_names`] and
@@ -436,32 +467,15 @@ impl Vault {
         }
     }
 
-    /// The copies `stored` in the file of `owner` with those of `new`, and the
-    /// write that adds those it lacks. A damaged file is kept under another
-    /// name.
-    fn with_copies(
-        &self,
-        owner: &Owner,
-        stored: Option<Vec<Copy>>,
-        new: Vec<Copy>,
-    ) -> Result<(Vec<Copy>, Option<Entry>), VaultError> {
-        let mut copies = stored.unwrap_or_default();
-        let before = copies.len();
-        for copy in new {
-            if !copies.contains(&copy) {
-                copies.push(copy);
-            }
-        }
-        if copies.len() == before {
-            return Ok((copies, None));
-        }
+    /// The write of the `copies` of `owner`. A damaged file is kept under
+    /// another name.
+    fn copies_put(&self, owner: &Owner, copies: &[Copy]) -> Result<Entry, VaultError> {
         let (kind, id) = copies_of(owner);
-        if before == 0 && is_damaged(&self.access.copies_file(kind, id)) {
+        if is_damaged(&self.access.copies_file(kind, id)) {
             self.set_aside(&copies_path(&self.root, kind, id))?;
         }
-        let file = CopiesFile { copies };
-        let entry = put(kind, id, &file)?;
-        Ok((file.copies, Some(entry)))
+        let copies = copies.to_vec();
+        put(kind, id, &CopiesFile { copies })
     }
 
     /// Keeps the damaged file at `path` under another name, before a new one is
@@ -627,16 +641,22 @@ impl Vault {
         })
     }
 
-    /// The write of the names, where they changed from `before`.
+    /// The writes of the names, where they changed from `before`, and of the
+    /// copies.
     fn names_entry(&self, known: &mut Known, before: &NamesFile) -> Result<Vec<Entry>, VaultError> {
-        let same = known.file.names == before.names && known.file.copied == before.copied;
-        if same && !known.unstored {
-            return Ok(Vec::new());
+        let mut entries = Vec::new();
+        if std::mem::take(&mut known.copies_unstored) {
+            known.file.copies = known.copies.len();
+            entries.push(self.copies_put(&known.owner, &known.copies)?);
         }
-        self.names_put(known, before)
+        let same = known.file.names == before.names && known.file.copies == before.copies;
+        if !same || known.unstored {
+            entries.push(self.names_put(known, before)?);
+        }
+        Ok(entries)
     }
 
-    fn names_put(&self, known: &mut Known, before: &NamesFile) -> Result<Vec<Entry>, VaultError> {
+    fn names_put(&self, known: &mut Known, before: &NamesFile) -> Result<Entry, VaultError> {
         let id = known.owner.id();
         if known.unstored && is_damaged(&self.access.names_file(id)) {
             self.set_aside(&names_path(&self.root, id))?;
@@ -644,7 +664,7 @@ impl Vault {
         known.unstored = false;
         known.file.revision = before.revision + 1;
         (known.file.version).raise(&self.access.device_id()?);
-        Ok(vec![put(ObjectKind::Names, id, &known.file)?])
+        put(ObjectKind::Names, id, &known.file)
     }
 
     fn commit_some(&self, lock: &WriteLock<'_>, entries: Vec<Entry>) -> Result<(), VaultError> {
@@ -800,22 +820,21 @@ impl Vault {
         if copies.is_empty() {
             return Ok(Vec::new());
         }
+        known.copies_unstored |= join(&mut known.copies, copies.clone());
+        known.file.copies = known.copies.len();
         let mut entries = Vec::new();
-        known.file.copied = true;
-        let stored = std::mem::take(&mut known.copies);
-        let (all, entry) = self.with_copies(&known.owner, Some(stored), copies.clone())?;
-        known.copies = all;
-        entries.extend(entry);
         for copy in copies {
             let (Owner::Project(_), Some(id)) = (&known.owner, &copy.document) else {
                 continue;
             };
             let own = Owner::Document(id.clone());
-            let (new, stored) = match self.copies_there(&own)? {
-                None => (known.copies_of(id), None),
-                stored => (vec![copy.clone()], stored),
+            let (mut stored, new) = match self.copies_there(&own)? {
+                None => (Vec::new(), known.copies_of(id)),
+                Some(stored) => (stored, vec![copy.clone()]),
             };
-            entries.extend(self.with_copies(&own, stored, new)?.1);
+            if join(&mut stored, new) {
+                entries.push(self.copies_put(&own, &stored)?);
+            }
         }
         Ok(entries)
     }

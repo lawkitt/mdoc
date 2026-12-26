@@ -1,5 +1,5 @@
 //! Forgetting a name, and Documents that move or go, with their names.
-use super::{Known, NamesFile, Unsaved, damaged, lost, owner_of};
+use super::{Known, NamesFile, Unsaved, damaged, join, lost, owner_of};
 use crate::{
     ObjectKind, VaultError, is_id,
     manifest::Record,
@@ -225,6 +225,7 @@ impl Vault {
             copies: Vec::new(),
             unread: None,
             unstored: false,
+            copies_unstored: false,
             read: super::Read::now(),
         })
     }
@@ -274,23 +275,19 @@ impl Vault {
             Some(own) => own,
             // Its Project has them too.
             None if stored.project.is_some() => {
-                let (own, entry) = self.with_copies(&owner, None, from.copies_of(&stored.id))?;
-                entries.extend(entry);
+                let own = from.copies_of(&stored.id);
+                if !own.is_empty() {
+                    entries.push(self.copies_put(&owner, &own)?);
+                }
                 own
             }
             None => Vec::new(),
         };
         if !own.is_empty() {
-            to.file.copied = true;
-            match &to.owner {
-                Owner::Project(_) => {
-                    let stored = std::mem::take(&mut to.copies);
-                    let (copies, entry) = self.with_copies(&to.owner, Some(stored), own)?;
-                    to.copies = copies;
-                    entries.extend(entry);
-                }
-                Owner::Document(_) => to.copies = own,
-            }
+            let new = join(&mut to.copies, own);
+            // An Unfiled Document's own are in its file already.
+            to.copies_unstored |= new && matches!(to.owner, Owner::Project(_));
+            to.file.copies = to.copies.len();
         }
         // Without a file, the names of a Project are lost, and so are those of
         // places that have a number.

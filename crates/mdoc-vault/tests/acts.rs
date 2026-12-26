@@ -13,6 +13,7 @@ use mdoc_vault::{
     SharedFrom, Stage, Unsaved, Vault, VaultError, WriteStep,
 };
 use std::{
+    collections::BTreeSet,
     fs,
     path::Path,
     sync::{Arc, Mutex},
@@ -459,7 +460,7 @@ fn a_document_without_permission_stops_no_other() {
     assert!(vault.let_out(&ids.annex, Way::CopyForAi, |_| None).is_ok());
 }
 
-/// The file of copies damaged or gone: nothing stops, the user is told once,
+/// Each file of copies damaged or gone: nothing stops, the user is told once,
 /// and an answer to a lost copy reads nobody.
 #[test]
 fn a_project_goes_on_without_lost_copies() {
@@ -478,11 +479,17 @@ fn a_project_goes_on_without_lost_copies() {
             };
             vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
             assert_eq!(reads(&vault), 1);
+            let own = format!("docs/{letter}/records.enc");
             let file = match &project {
                 Some(id) => format!("records/{id}.enc"),
-                None => format!("docs/{letter}/records.enc"),
+                None => own.clone(),
             };
-            spoil(&folder.root, &file, bytes);
+            let lose = || {
+                for file in BTreeSet::from([&file, &own]) {
+                    spoil(&folder.root, file, bytes);
+                }
+            };
+            lose();
             assert_eq!(reads(&vault), 0);
             assert_eq!(
                 vault.lost_copies(),
@@ -500,7 +507,7 @@ fn a_project_goes_on_without_lost_copies() {
                 assert!(vault.lost_copies().is_empty());
             }
             // Until that one is lost too.
-            spoil(&folder.root, &file, bytes);
+            lose();
             assert_eq!(reads(&vault), 0);
             assert_eq!(vault.lost_copies().len(), 1);
             vault.let_out(&letter, Way::CopyForAi, |_| None).unwrap();
