@@ -3,8 +3,8 @@
 mod common;
 
 use common::{Folder, add, new_project, number_of, replace, spoil};
-use mdoc_pii::rules::{Document as Open, Project as Rules, Refused, Way};
-use mdoc_vault::{ObjectKind, Owner, SharedFrom, Vault, VaultError};
+use mdoc_pii::rules::{Document as Open, Grant, Project as Rules, Refused, Way};
+use mdoc_vault::{NewDelivery, ObjectKind, Owner, SharedFrom, Vault, VaultError};
 use std::fs;
 
 const SPOILED: Option<&[u8]> = Some(b"spoiled");
@@ -48,6 +48,42 @@ fn numbers_that_only_damaged_files_hold_are_not_given_again() {
     let other = add(&vault, Some(&sale), "Other", "Carl Reed called.");
     replace(&vault, &other, &["Carl Reed"]);
     assert_ne!(number_of(&vault, &Owner::Project(sale), "Carl Reed"), dora);
+}
+
+#[test]
+fn a_damaged_activity_file_stops_no_connected_app() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(&vault, "Lease");
+    let letter = add(&vault, Some(&lease), "Letter", "Dora Hill paid.");
+    replace(&vault, &letter, &["Dora Hill"]);
+    let clerk = Grant::new("1", "Clerk");
+    let read = |vault: &Vault| {
+        let whole = |text: &str| {
+            let all = 0..text.len();
+            Ok::<_, VaultError>(vec![all])
+        };
+        vault.hand_to_app(&lease, &clerk, &letter, None, whole)
+    };
+    read(&vault).unwrap();
+    let file = format!("activity/{lease}.enc");
+    spoil(&folder.root, &file, SPOILED);
+    read(&vault).unwrap();
+    let delivery = NewDelivery {
+        grant: clerk.clone(),
+        title: None,
+        markdown: "PERSON_1 paid.".into(),
+        read: vec![letter.clone()],
+        as_document: false,
+    };
+    vault.deliver(&lease, delivery).unwrap();
+    assert_eq!(vault.ai_activity(&lease).unwrap().len(), 2);
+    // Kept, and gone with its Project.
+    let aside = folder.root.join(file).with_extension("damaged");
+    assert_eq!(fs::read(&aside).ok().as_deref(), SPOILED);
+    let all = mdoc_vault::ProjectDocuments::Delete;
+    vault.discard_project(&lease, all, None).unwrap();
+    assert!(!aside.exists());
 }
 
 /// A delete takes the whole folder, so a folder that is still there is no

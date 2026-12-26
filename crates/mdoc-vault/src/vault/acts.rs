@@ -262,7 +262,7 @@ pub(super) fn no_names(project: &str) -> Result<Entry, VaultError> {
 
 impl Access {
     /// The `T` of `kind` and `id` at `path`; none where there is no file.
-    fn sealed<T: DeserializeOwned>(
+    pub(super) fn sealed<T: DeserializeOwned>(
         &self,
         kind: ObjectKind,
         id: &str,
@@ -437,13 +437,19 @@ impl Vault {
             matches!(file, Err(VaultError::Damaged { .. }))
         };
         if before == 0 && damaged() {
-            self.check_alive()?;
-            let path = copies_path(&self.root, kind, id);
-            super::commit::rename(&path, &path.with_extension("damaged"))?;
+            self.set_aside(&copies_path(&self.root, kind, id))?;
         }
         let file = CopiesFile { copies };
         let entry = put(kind, id, &file)?;
         Ok((file.copies, Some(entry)))
+    }
+
+    /// Keeps the damaged file at `path` under another name, before a new one is
+    /// written. It goes when its owner is deleted.
+    pub(super) fn set_aside(&self, path: &Path) -> Result<(), VaultError> {
+        self.check_alive()?;
+        super::commit::rename(path, &path.with_extension("damaged"))?;
+        Ok(())
     }
 
     /// The names of the Projects and Unfiled Documents whose copies are lost,
