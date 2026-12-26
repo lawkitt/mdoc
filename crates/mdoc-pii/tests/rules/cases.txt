@@ -970,17 +970,47 @@ A: mark Ann Lee Ltd#0 / A: all / A: stands Then PERSON_1 came. ORG_2 wrote to PE
 ## nor whom its short forms mean
 A: doc ANN LEE Maria signed. Bob sat. Ann Lee. M. Lee too. / A: scan Bob / A: all / A: mark LEE Maria / A: give LEE Maria|1
 A: scan ANN LEE Maria|Ann Lee|M. Lee / A: all / A: stands PERSON_1 signed. PERSON_1 sat. PERSON_2. PERSON_3 too.
-## one letter that opens a sentence is no initial
+## a letter that is a word is no initial where it opens a sentence
 A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. С Орлова взыскать 40 000 руб. / A: detect Сергей Орлов|Виктор Орлов / A: all
 A: stands Займ дал PERSON_1. Деньги взял PERSON_2. С PERSON_3 взыскать 40 000 руб.
 ## nor is a preposition or a conjunction, or an English article
 A: doc Иван Петров писал. К Петрову претензий нет. И Петров согласен. / A: detect Иван Петров / A: all
 A: stands PERSON_1 писал. К PERSON_1 претензий нет. И PERSON_1 согласен.
 C: doc Daniel Hart paid. A Hart cheque was found. / C: scan Daniel Hart / C: all / C: stands PERSON_2 paid. A PERSON_2 cheque was found.
-## but one within it is
+## nor after a number
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. 3.2 С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. 3.2 С PERSON_3 взыскать долг.
+## nor after a section sign
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. § 4 С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. § 4 С PERSON_3 взыскать долг.
+## nor after a letter in an enumeration
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. а) С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. а) С PERSON_3 взыскать долг.
+## nor after a colon
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Решение: С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Решение: С PERSON_3 взыскать долг.
+## nor after a dash
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Суд решил — С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Суд решил — С PERSON_3 взыскать долг.
+## nor after a bracket
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Суд решил (С Орлова взыскать долг). / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Суд решил (С PERSON_3 взыскать долг).
+## nor on a new line with no full stop before it
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов¶С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2¶С PERSON_3 взыскать долг.
+## nor in a heading in capitals
+A: doc # ВЗЫСКАНИЕ С ОРЛОВА¶¶Займ дал Сергей Орлов. Деньги взял Виктор Орлов. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands # ВЗЫСКАНИЕ С PERSON_1¶¶Займ дал PERSON_2. Деньги взял PERSON_3.
+## nor where a scan took it for one
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Суд решил С Орлова взыскать долг. / A: detect Сергей Орлов|Виктор Орлов|С Орлова / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Суд решил PERSON_3 взыскать долг.
+## nor of a name known only with its initial
+A: doc Займ дал С. Орлов. Деньги взял Виктор Орлов. С Орлова взыскать долг. / A: detect С. Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. С PERSON_3 взыскать долг.
+## with its full stop it is one
+A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. Подпись: С. Орлов. / A: detect Сергей Орлов|Виктор Орлов / A: all / A: stands Займ дал PERSON_1. Деньги взял PERSON_2. Подпись: PERSON_1.
+## but a letter that is no word is one
 A: doc Daniel Hart paid. Then J Hart left. / A: scan Daniel Hart / A: asks Daniel Hart|J Hart
 ## a man's form of a woman's surname, which no scan found, is half of his name
 A: doc Анна Гусева подписала договор. Её муж Пётр Гусев согласен. / A: detect Анна Гусева / A: asks Анна Гусева|Пётр Гусев
+## a short first name before a day is asked about
+A: doc Daniel Hart signed the lease. Please call Dan Monday. / A: detect Daniel Hart / A: asks Daniel Hart|Dan Monday
+A: doc Elizabeth Hart signed the lease. Please call Liz Monday. / A: detect Elizabeth Hart / A: asks Elizabeth Hart|Liz Monday
+A: doc William Penrow signed. I will see Bill Penrow Monday and Bill Tuesday. / A: detect William Penrow / A: asks William Penrow|Bill Penrow|Bill Tuesday
+## and so are bare initials
+A: doc Edda Hollin signed. Initials: EH¶¶Signed EH Monday. / A: detect Edda Hollin / A: asks Edda Hollin|EH|Signed EH
+## a name in bold ends with the bold
+A: doc Daniel Hart signed. / A: detect Daniel Hart / A: all / B: doc **Neil Hart** Partner / B: asks Hart / B: all / B: stands **Neil PERSON_2** Partner
 ## with his patronymic too
 A: doc Анна Гусева подписала договор. Её муж Пётр Андреевич Гусев согласен. Письмо Гусеву Петру Андреевичу. / A: detect Анна Гусева
 A: asks Анна Гусева|Пётр Андреевич Гусев|Гусеву Петру Андреевичу

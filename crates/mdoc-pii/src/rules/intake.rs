@@ -4,7 +4,7 @@
 use super::{
     Document, Find, Project,
     open::{Open, overlap},
-    words::Text,
+    words::{Text, Words},
 };
 use crate::{
     Category, Detection, detected_span, exact_boundary, generated_alias, interval_conflict,
@@ -39,13 +39,25 @@ impl Project<'_> {
         for form in &mut forms {
             *form = text.without_next(form.clone());
         }
+        let halves: Vec<bool> = (forms.iter())
+            .map(|form| text.half_of(form).is_some())
+            .collect();
+        // Where the rules find a word of these people themselves.
+        let mut words = Vec::new();
+        if halves.contains(&true) {
+            let alone =
+                (people.iter()).flat_map(|name| Words::named(name, Some(Category::Person)).alone());
+            words.extend(alone.flat_map(|word| text.occurrences(&word, true)));
+        }
+        let mut halves = halves.into_iter();
         forms.retain(|form| {
+            let half = halves.next() == Some(true);
             let inside = |at: &Range<usize>| at.start <= form.start && form.end <= at.end;
             let found = |find: &Find| inside(&(find.range.start.offset..find.range.end.offset));
             // "Гусев" of a "Пётр Гусев" is no find: beside "Анна Гусева" the
             // rules ask about his whole name.
             !finds.iter().any(found)
-                && text.half_of(form).is_none()
+                && !(half && words.contains(form))
                 && !(d.state.places.iter()).any(|place| overlap(&place.range, form))
         });
         let person =

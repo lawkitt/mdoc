@@ -41,6 +41,9 @@ struct Word {
     parts: Vec<Word>,
 }
 
+/// Letters that are words.
+const LETTER_WORDS: [&str; 10] = ["а", "в", "и", "к", "о", "с", "у", "я", "a", "i"];
+
 /// Endings of men's surnames that women have with an "а".
 const MENS: [&str; 5] = ["ов", "ев", "ёв", "ин", "ын"];
 
@@ -105,6 +108,11 @@ impl Word {
                 .any(|n| self.bases.iter().any(|b| b == n))
         };
         nick(&given.lower) || given.bases.iter().any(|name| nick(name) || form(name))
+    }
+
+    /// "С", also a preposition: with no full stop after it no initial.
+    fn is_letter_word(&self) -> bool {
+        LETTER_WORDS.contains(&self.lower.as_str())
     }
 
     fn initial_of(&self, other: &Self) -> bool {
@@ -381,9 +389,13 @@ impl Words {
             }
             read.drain(..from);
         }
-        let words = (found.into_iter())
+        let mut words: Vec<Word> = (found.into_iter())
             .map(|(at, gap)| Word::new(&read[at], gap))
             .collect();
+        for k in 1..words.len() {
+            let own = words[k].gap == Gap::Blank && words[k - 1].is_letter_word();
+            words[k - 1].long |= own;
+        }
         Self {
             read,
             written: written.to_owned(),
@@ -1128,19 +1140,33 @@ impl<'s> Text<'s> {
             i.checked_sub(1)
                 .and_then(named)
                 .filter(|w| match (&one.word.gap, w.word.long) {
-                    (Gap::Blank, false) if !one.word.long => true,
-                    // "J Penrow", but no "К Петрову" that opens a sentence.
-                    (Gap::Blank, long) => {
-                        (long || !dotted(w))
-                            && (!sentence_start_near(part_text, w.read.start)
-                                || self.named.iter().any(|at| overlap(at, &w.at))
-                                || self.corrected.iter().any(|at| overlap(at, range)))
+                    (Gap::Blank, true) => {
+                        !sentence_start_near(part_text, w.read.start)
+                            || self.named.iter().any(|at| overlap(at, &w.at))
+                            || self.corrected.iter().any(|at| overlap(at, range))
                     }
+                    // "J Penrow", but no "К Петрову".
+                    (Gap::Blank, false) => match dotted(w) {
+                        true => !one.word.long,
+                        false => !w.word.is_letter_word(),
+                    },
                     _ => false,
                 });
+        // "**Neil Hart** Partner": his name ends with the bold.
+        let title = i
+            .checked_sub(1)
+            .is_some_and(|k| self.words[k].word.is_title());
+        let ends = |at: &Range<usize>| {
+            !self.source[one.at.end..at.end]
+                .trim_start()
+                .starts_with(['*', '_', '~', '`'])
+                || title
+                || self.takes_alias(at).is_ok()
+        };
         let after = named(i + 1)
             .filter(|w| w.word.gap == Gap::Blank && w.word.long)
-            .map(|w| range.start..self.end_of(&w.at));
+            .map(|w| range.start..self.end_of(&w.at))
+            .filter(ends);
         if let Some(before) = before.filter(|w| after.is_none() || !taken(w)) {
             return Some(before.at.start..range.end);
         }
@@ -1221,8 +1247,10 @@ fn occurrences(
                 && here[n - 1].part == here[0].part
                 && read(&want, turn != 0, |k| &here[k].word)
                 && (name.any_case() || capitals(&want, |k| &here[k].word))
-                // "и" is no initial of "И. Иванов".
+                // "и" is no initial of "И. Иванов", nor is "И" with no full stop.
                 && (want.iter().zip(here)).all(|(w, h)| w.long || !w.capital || h.word.capital)
+                && (here.windows(2).zip(&want))
+                    .all(|(h, w)| w.long || !(h[0].word.is_letter_word() && h[1].word.gap == Gap::Blank))
             {
                 let at = here[0].at.start..here[n - 1].at.end;
                 let next = found[..first].partition_point(|one| one.end <= at.start);

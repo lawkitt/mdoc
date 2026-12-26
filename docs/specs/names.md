@@ -152,8 +152,8 @@ One function (`let_out`) lets a text out and writes its copy.
   Project.
 - A damaged or missing file of names is never read as empty
   ([#2064](https://github.com/lawkitt/mdoc/issues/2064) rebuilds it). One of
-  copies is set aside, a new one starts, and mdoc says so once: answers to the
-  lost copies read nobody until the user says who is meant.
+  copies is set aside at the next copy, and mdoc says so: answers to the lost
+  copies read nobody until the user says who is meant.
 - A place whose number has no name is refused; its words never go out
   instead.
 
