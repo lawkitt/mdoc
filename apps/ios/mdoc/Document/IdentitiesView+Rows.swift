@@ -62,8 +62,10 @@ extension IdentitiesView {
         // its ≡ handle drags.
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !selecting {
-                Button("Replace") { decide(identity, .replace) }
-                    .tint(Palette.swipeAccent)
+                if identity.state != .replaced {
+                    Button("Replace") { decide(identity, .replace) }
+                        .tint(Palette.swipeAccent)
+                }
                 Button("Same as…") { onPickSameAs(identity.id) }
                     .tint(.indigo)
                 if model.offersKeep {
@@ -79,10 +81,12 @@ extension IdentitiesView {
                 } label: {
                     Label("Review this identity", systemImage: "rectangle.stack")
                 }
-                Button {
-                    decide(identity, .replace)
-                } label: {
-                    Label("Replace all", systemImage: "eye.slash")
+                if identity.state != .replaced {
+                    Button {
+                        decide(identity, .replace)
+                    } label: {
+                        Label("Replace all", systemImage: "eye.slash")
+                    }
                 }
                 if model.offersKeep {
                     Button {

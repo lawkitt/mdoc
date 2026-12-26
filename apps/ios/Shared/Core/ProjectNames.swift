@@ -63,6 +63,9 @@ protocol ProjectNames: AnyObject {
     func namesInUse() throws -> Set<String>
     /// `label`: what stands before the name's number.
     func rename(_ name: String, to label: String, seen: [NameView]) throws
+    /// The alias that `rename` would give; throws as it would. Nothing
+    /// changes.
+    func renamed(_ name: String, to label: String) throws -> String
     /// The name and every name whose links pass through it.
     func setCategory(_ name: String, to category: Category, seen: [NameView]) throws
     func merge(_ name: String, into: String, seen: [NameView]) throws
@@ -174,6 +177,7 @@ final class NoNames: ProjectNames {
     func names() throws -> [NameView] { throw unread }
     func namesInUse() throws -> Set<String> { throw unread }
     func rename(_ name: String, to label: String, seen: [NameView]) throws { throw unread }
+    func renamed(_ name: String, to label: String) throws -> String { throw unread }
     func setCategory(_ name: String, to category: Category, seen: [NameView]) throws { throw unread }
     func merge(_ name: String, into: String, seen: [NameView]) throws { throw unread }
     func separate(_ name: String, seen: [NameView]) throws { throw unread }

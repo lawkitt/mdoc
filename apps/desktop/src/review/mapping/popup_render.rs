@@ -1684,6 +1684,36 @@ impl DocumentView {
             .child(why)
             .into_any_element()
     }
+    /// The alias in full, with the count below it where both don't fit, read
+    /// out as it changes.
+    fn rename_row(&self, alias: &str, count: usize, enabled: bool, cx: &App) -> crate::ui::Control {
+        let label = text::rename_label(alias);
+        let count = counted("{n} mentions", count, text::mentions);
+        let spoken = format!("{label}, {count}");
+        self.menu_control("direct-use-alias", enabled, cx)
+            .aria_label(spoken.clone())
+            .w_full()
+            .flex()
+            .gap_2()
+            .child(div().w(px(12.)).flex_shrink_0())
+            .child(
+                crate::ui::live_text("direct-alias-renamed", spoken)
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_x_2()
+                    .child(div().max_w_full().child(label))
+                    .child(
+                        div()
+                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                            .text_color(self.theme.get().pdf_style().header_muted)
+                            .child(count),
+                    ),
+            )
+    }
     /// Under the side panel's Rename: the alias that `draft` gives in
     /// `choice`, or why it gives none.
     pub(super) fn renamed_note(&self, choice: Choice, draft: &str) -> Option<AnyElement> {
@@ -1745,17 +1775,11 @@ impl DocumentView {
             says => {
                 let alias = says.as_ref().and_then(|says| says.as_deref().ok());
                 v.child(
-                    self.menu_action_row(
-                        "direct-use-alias",
-                        text::rename_label(alias.unwrap_or(draft)),
-                        counted("{n} mentions", selected_count, text::mentions),
-                        enabled,
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.confirm_alias(cx);
-                        window.focus(&this.pii.focus, cx);
-                    })),
+                    self.rename_row(alias.unwrap_or(draft), selected_count, enabled, cx)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.confirm_alias(cx);
+                            window.focus(&this.pii.focus, cx);
+                        })),
                 )
             }
         })

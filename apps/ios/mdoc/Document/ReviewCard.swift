@@ -58,7 +58,7 @@ struct ReviewCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: $showsSameAsList) {
                 SameAsPicker(
-                    source: candidate.original, targets: model.sameAsTargets(for: candidate),
+                    source: candidate.original, targets: model.sameAsTargets(for: candidate, scope: model.reviewScope),
                     categoryLabel: candidate.category.label) { model.sameAs($0) }
             }
             .accessibilityElement(children: .contain)
@@ -288,7 +288,7 @@ struct ReviewCard: View {
     /// long list opens a searchable sheet instead (ADR 0098).
     @ViewBuilder
     private var sameAsMenu: some View {
-        let targets = model.sameAsTargets(for: candidate)
+        let targets = model.sameAsTargets(for: candidate, scope: model.reviewScope)
         if targets.all.count > DocumentViewModel.sameAsListLimit {
             Button {
                 showsSameAsList = true
@@ -355,6 +355,7 @@ struct ReviewCard: View {
                     .focused($aliasFocused)
                     .submitLabel(.done)
                     .onSubmit(commitRename)
+                    .onChange(of: draft) { renameProblem = nil }
                     .padding(.horizontal, Space.s)
                     .frame(minHeight: Size.chip)
                     .background(Palette.chipFill, in: Capsule())
@@ -366,7 +367,9 @@ struct ReviewCard: View {
                     .frame(minHeight: Size.target)
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            if case .invalid(let message) = renameProblem {
+            if let says = model.renamed(to: draft) {
+                RenamedLine(says: says, tried: renameProblem != nil)
+            } else if case .invalid(let message) = renameProblem {
                 Text(message)
                     .font(Typography.caption)
                     .foregroundStyle(.red)
@@ -416,6 +419,25 @@ struct ReviewCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id("review-hint"))
+    }
+}
+
+/// Under a Rename field: the alias that the label typed becomes, or why it
+/// can't be one, in red once the user `tried` it.
+struct RenamedLine: View {
+    let says: Result<String, NameRefusal>
+    var tried = false
+
+    var body: some View {
+        Group {
+            switch says {
+            case .success(let alias): Text("Rename to \(alias)")
+            case .failure(let refusal): Text(refusal.message)
+            }
+        }
+        .font(Typography.caption)
+        .foregroundStyle(tried ? Color.red : Color.secondary)
+        .accessibilityIdentifier("renamed-line")
     }
 }
 

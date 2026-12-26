@@ -467,7 +467,7 @@ struct DocumentScreen: View {
     private func sameAsPicker(_ id: CandidateID) -> some View {
         if let candidate = model.snapshot.candidate(id) {
             SameAsPicker(
-                source: candidate.original, targets: model.sameAsTargets(for: candidate),
+                source: candidate.original, targets: model.sameAsTargets(for: candidate, scope: .all),
                 categoryLabel: candidate.category.label) { target in
                 model.select(id)
                 model.sameAs(target)

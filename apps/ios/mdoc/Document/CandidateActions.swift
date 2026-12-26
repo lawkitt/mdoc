@@ -79,7 +79,7 @@ extension DocumentViewModel {
         var actions = CandidateAction.decisions(for: candidate.state, keeps: offersKeep)
             .filter { $0 != .notAName }
         if candidate.state == .proposed { actions.append(.replaceThisOne) }
-        if candidate.state != .kept && !sameAsTargets(for: candidate).all.isEmpty {
+        if candidate.state != .kept && !sameAsTargets(for: candidate, scope: .all).all.isEmpty {
             actions.append(.sameAs)
         }
         if candidate.joined { actions.append(.separate) }

@@ -35,6 +35,12 @@ final class CoreNames: ProjectNames {
         try act { try vault.renameName(projectId: project, name: name, label: label, seen: seen.map(\.shown)) }
     }
 
+    func renamed(_ name: String, to label: String) throws -> String {
+        var alias = ""
+        try refused { alias = try vault.renamed(projectId: project, name: name, label: label) }
+        return alias
+    }
+
     func setCategory(_ name: String, to category: Category, seen: [NameView]) throws {
         try act {
             try vault.setNameCategory(projectId: project, name: name, category: category, seen: seen.map(\.shown))
