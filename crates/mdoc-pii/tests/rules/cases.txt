@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-258 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+261 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1117,3 +1117,9 @@ A: doc John Smith sat. Tanaka sat. Иван Сидоров sat. / B: doc Док�
 ## a digit glued to one half of a known name hides neither half
 A: doc Anna Petrova left. 3Anna Petrova came. / A: detect Anna Petrova / A: all / A: = PERSON_1 left. PERSON_2 came.
 B: doc Maria Orlova left. Then Maria 3Orlova and Maria Orlova03 came. In 3D Orlova. / B: detect Maria Orlova / B: all / B: = PERSON_3 left. Then PERSON_4 and PERSON_5 came. In 3D PERSON_3.
+## a word left as it is hides no name in the tag that cuts it
+A: doc The Os<span title="Rob Hart">trand</span> paid. / B: doc Rob Hart sat. / A: leave Os<span title="Rob Hart">trand / B: scan Rob Hart / B: all / A: asks Rob Hart
+## a name in lower case that a format cuts is asked about in its parts
+A: doc **Tenant: alice** smith paid. / A: detect alice** smith / A: asks alice|smith
+## a digit glued to a short name, or to the first word of a sentence
+A: doc Jo Bennett left. 3Jo Bennett signed. Jo3 Bennett paid. / A: detect Jo Bennett / A: all / A: = PERSON_1 left. PERSON_2 signed. PERSON_3 paid.

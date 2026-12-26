@@ -4,7 +4,7 @@
 use super::{
     Document, Find, Project,
     open::{Open, overlap},
-    words::{Text, Words, no_name},
+    words::{Text, Words, only_roles},
 };
 use crate::{
     Category, Detection, detected_span, exact_boundary, generated_alias, interval_conflict,
@@ -190,8 +190,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             parts.retain(|part| {
                 let part = &source[part.clone()];
                 let mut letters = part.split(|c: char| !c.is_alphabetic());
-                letters.any(|run| run.chars().count() > 1)
-                    && (part.split_whitespace()).any(|word| !no_name(word, &d.state.roles))
+                letters.any(|run| run.chars().count() > 1) && !only_roles(part, &d.state.roles)
             });
         }
         for part in parts {

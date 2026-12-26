@@ -65,6 +65,14 @@ fn letter_word<'w>(words: impl Fn(usize) -> Option<&'w Word>, k: usize, first: b
         && !(letter.capital && after.chain(before).any(|word| !a_word(word)))
 }
 
+/// Whether a note's mark is glued to `word`: "3Anna" and "Jo3", but not "3D",
+/// "12Б" or "Q3".
+fn noted(word: &str) -> bool {
+    let bare = word.trim_matches(char::is_numeric);
+    let second = bare.chars().nth(1);
+    bare.len() < word.len() && (second.is_some_and(char::is_lowercase) || bare.chars().count() > 2)
+}
+
 /// Endings of men's surnames that women have with an "а".
 const MENS: [&str; 5] = ["ов", "ев", "ёв", "ин", "ын"];
 
@@ -72,10 +80,8 @@ impl Word {
     fn new(written: &str, gap: Gap) -> Self {
         let read: String = written.nfc().map(plain).collect();
         let lower = read.to_lowercase();
-        // The "3" of "3Anna" is a note's mark, that of "3D" is not.
         let bare = read.trim_start_matches(char::is_numeric);
-        let noted = bare.len() < read.len() && bare.chars().count() > 2;
-        let capital = if noted { bare } else { &read }.starts_with(char::is_uppercase);
+        let capital = if noted(&read) { bare } else { &read }.starts_with(char::is_uppercase);
         let mut parts = Vec::new();
         let mut mark = String::new();
         for part in read
@@ -994,7 +1000,11 @@ impl<'s> Text<'s> {
         if words.is_empty() {
             return self.is_under(range, over);
         }
-        self.only_words(&mut words, |w| &w.at);
+        // "Rob Hart" of `Os<span title="Rob Hart">trand` is no part of the word.
+        match self.reading.is_aside(range) {
+            true => words.retain(|w| self.reading.is_aside(&w.at)),
+            false => self.only_words(&mut words, |w| &w.at),
+        }
         words.iter().all(|w| self.is_under(&w.at, over))
     }
 
@@ -1245,10 +1255,9 @@ impl<'s> Text<'s> {
                 return Some(range.start..last.at.end + 1);
             }
         }
-        // No sentence opens with "3Anna", which has a note's mark.
+        // No sentence opens with "3Anna" or "Anna3".
         let opens = |w: &Placed| {
-            !w.word.lower.starts_with(char::is_numeric)
-                && sentence_start_near(part_text, w.read.start)
+            !noted(&self.source[w.at.clone()]) && sentence_start_near(part_text, w.read.start)
         };
         // Whether a name would begin with the letter `k`: "Then A Hart".
         let begins = |k: usize| {
@@ -1314,6 +1323,14 @@ pub fn no_name(text: &str, roles: &[String]) -> bool {
         && (word.chars().all(lower)
             || roles.contains(&word.to_lowercase())
             || Words::of(word).nobody())
+}
+
+/// Whether each word of `text` is a role or a title.
+pub fn only_roles(text: &str, roles: &[String]) -> bool {
+    text.split_whitespace().all(|word| {
+        let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+        roles.contains(&word.to_lowercase()) || Words::of(word).nobody()
+    })
 }
 
 /// Where the exact check of `text`, with an alias at each of `aliases`, finds

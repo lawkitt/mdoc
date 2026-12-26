@@ -902,7 +902,7 @@ impl World {
                 let read: Vec<_> = (detected.iter())
                     .filter(|one| named(one.category))
                     .flat_map(|one| must_ask(&state.text, one))
-                    .filter(|at| !no_name(&state.text[at.clone()], &state.roles))
+                    .filter(|at| !state.roles.contains(&state.text[at.clone()].to_lowercase()))
                     .map(|at| state.real(at.start.into())..state.real(at.end.into()))
                     .collect();
                 self.on(letter, |project, d| {
