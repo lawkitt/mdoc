@@ -556,15 +556,16 @@ impl DocumentView {
         self.pii.open.to_save()
     }
 
-    /// What a save learned of the names.
-    pub(crate) fn saved(&mut self, acted: mdoc_vault::Acted<()>, cx: &mut Context<Self>) {
+    /// What a save learned of the names. Whether its Project's other open
+    /// documents have to follow: its tab may close now, so no event tells them.
+    pub(crate) fn saved(&mut self, acted: mdoc_vault::Acted<()>, cx: &mut Context<Self>) -> bool {
         self.catch_up_with_typing(cx);
         let followed = self.pii.open.saved(acted);
-        self.tell_others(cx);
         if followed != Followed::default() {
             self.took(&followed, cx);
             self.acted(cx);
         }
+        self.pii.open.has_news()
     }
 
     /// Changes the document outside of the user's actions on names: a scan, or

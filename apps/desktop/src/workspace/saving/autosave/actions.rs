@@ -440,7 +440,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let document = DocumentId::Vault(captured.document);
-        let (mut about, mut acted) = (Some(captured.about), acted);
+        let (mut about, mut acted, mut news) = (Some(captured.about), acted, false);
         for (tab, view) in self.open_views() {
             if !view.read(cx).session.document.is(&document) {
                 continue;
@@ -452,7 +452,7 @@ impl Workspace {
                     return;
                 }
                 if let Some(acted) = acted.take() {
-                    view.saved(acted, cx);
+                    news = view.saved(acted, cx);
                 }
                 if let Some(about) = about.take() {
                     view.about_saved(about, cx);
@@ -461,6 +461,9 @@ impl Workspace {
             if let Some(link) = view.read(cx).project.link() {
                 self.projects.forget_names(&link.id);
             }
+        }
+        if news {
+            self.member_changed(from, cx);
         }
     }
 

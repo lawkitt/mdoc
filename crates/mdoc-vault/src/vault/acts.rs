@@ -157,8 +157,11 @@ impl Known {
 
     /// `summary` in place of the one its Document had.
     fn learn(&mut self, summary: Summary) {
-        (self.documents).retain(|other| other.document != summary.document);
-        self.documents.push(summary);
+        let mut others = self.documents.iter_mut();
+        match others.find(|other| other.document == summary.document) {
+            Some(other) => *other = summary,
+            None => self.documents.push(summary),
+        }
     }
 }
 
