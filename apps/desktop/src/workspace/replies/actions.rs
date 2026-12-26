@@ -105,11 +105,14 @@ impl Workspace {
             (vault.lost_names(), text::names_lost),
             (vault.missed_by_forget(), text::missed_by_forget),
         ];
-        for (titles, tell) in lost {
-            if !titles.is_empty() {
-                self.notices.post(tell(&titles));
-                cx.notify();
-            }
+        // One notice shows at a time.
+        let told: Vec<String> = (lost.into_iter())
+            .filter(|(titles, _)| !titles.is_empty())
+            .map(|(titles, tell)| tell(&titles))
+            .collect();
+        if !told.is_empty() {
+            self.notices.post(told.join("\n\n"));
+            cx.notify();
         }
     }
 
