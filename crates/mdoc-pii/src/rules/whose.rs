@@ -259,9 +259,16 @@ impl<'a> Seen<'a> {
             .elsewhere()
             .filter(|(.., teaches)| *teaches)
             .map(|(n, words, ..)| (n, words));
+        // The short form of a name here that stands no more may have been
+        // somebody forgotten.
+        let gone = self.open.marks.iter().any(Mark::is_gone);
+        let short = |number: Number, words: &Words| {
+            let mut all = self.named().filter(|(_, n, _)| *n == number);
+            all.any(|(.., full)| words.len() < full.len() && words.within(full, true))
+        };
         let held = self
             .remembered()
-            .filter(|(.., by_hand)| !by_hand)
+            .filter(|(n, words, by_hand)| !by_hand && !(gone && short(*n, words)))
             .map(|(n, words, _)| (n, words));
         for (number, words) in here.chain(there).chain(held) {
             let known = all.entry(number).or_default();

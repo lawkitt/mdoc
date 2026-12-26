@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-151 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+214 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -989,3 +989,6 @@ A: doc Павел Орлов продал дом. Павла Орлова куп
 ## another name that a corrected proposal lets go of is still asked about
 A: doc Anna Fox adidas paid. / A: scan Anna Fox|adidas=org / A: fix Anna Fox|Anna Fox adidas / A: all / A: = PERSON_1 paid.
 B: doc Maya Fox puma paid. / B: scan Maya Fox puma|puma=org / B: fix Maya Fox puma|Maya Fox / B: asks Maya Fox|puma
+## a short form that stands no more says nothing beside somebody forgotten
+A@2: doc Ann Lee Ltd met Ann Lee Ltd. Ann Maria Lee paid. / A: scan Ann Maria Lee#0 / A: all / A: over Lee| / A: give Ann Lee#0|2
+A: org Ann Maria Lee#0 / A: type Ann Lee called. / A: forget 2 / A: all / A: stands  PERSON_2 met PERSON_2 PERSON_2. ORG_1 paid. PERSON_3 called.
