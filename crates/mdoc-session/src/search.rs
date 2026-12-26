@@ -389,18 +389,18 @@ struct Pasted {
     slots: Slots,
     /// The aliases of it that its document had sent to an AI, which it reads.
     due: BTreeSet<String>,
-    /// Those of them that stood for people who were apart when it arrived:
-    /// they read nobody.
+    /// Those that stood for people who were apart when it arrived: they read
+    /// nobody.
     nobodys: BTreeSet<String>,
 }
 
 struct Written {
     id: VaultId,
     names: [usize; 6],
-    /// The aliases its copies held, each with whom it stood for; those of the
-    /// clipboard with the Project whose names replaced them, which keeps them
-    /// when the document leaves.
-    sent: BTreeMap<(Option<String>, String), BTreeSet<usize>>,
+    /// The aliases its copies held, each with whom it stood for and the last
+    /// number seen by then; those of the clipboard with the Project whose
+    /// names replaced them, which keeps them when the document leaves.
+    sent: BTreeMap<(Option<String>, String), BTreeMap<usize, Number>>,
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
 }
@@ -820,20 +820,23 @@ impl<D: Driver> Run<'_, D> {
         let slots = self.slots(document).ok()?;
         let project = self.project(document);
         let Written { names, sent, .. } = &self.world.documents[document];
-        let apart = |people: &BTreeSet<usize>| {
+        let (mut due, mut nobodys) = (BTreeSet::new(), BTreeSet::new());
+        for slot in &slots {
+            let own = sent.get(&(None, slot.clone()));
+            let Some(people) = own.or_else(|| sent.get(&(project.clone(), slot.clone()))) else {
+                continue;
+            };
             let shown = slots.iter().zip(names);
-            let shown =
-                shown.filter(|(slot, name)| people.contains(name) && number_of(slot).is_some());
-            shown.map(|(slot, _)| slot).collect::<BTreeSet<_>>().len() > 1
-        };
-        let stood = slots.iter().filter_map(|slot| {
-            let own = sent.get(&(None, slot.to_string()));
-            let stood = own.or_else(|| sent.get(&(project.clone(), slot.to_string())));
-            Some((slot.clone(), stood?))
-        });
-        let (nobodys, due): (BTreeMap<_, _>, BTreeMap<_, _>) =
-            stood.partition(|(_, people)| apart(people));
-        let (nobodys, due) = (nobodys.into_keys().collect(), due.into_keys().collect());
+            let shown = shown.filter_map(|(slot, who)| Some((number_of(slot), people.get(who)?)));
+            let shown: Vec<_> = shown.collect();
+            if people.len() == 1 || shown.iter().all(|(number, _)| *number == number_of(slot)) {
+                due.insert(slot.clone());
+            } else if (shown.iter()).all(|(number, last)| number.is_some_and(|one| one <= **last)) {
+                nobodys.insert(slot.clone());
+            }
+            // Where one of them isn't replaced now, or was again since, only
+            // the app says whether they are still one.
+        }
         if slots.iter().all(|slot| name_in(slot) != Ok(None)) {
             return None;
         }
@@ -906,11 +909,12 @@ impl<D: Driver> Run<'_, D> {
         copied: &Slots,
     ) -> Result<(), String> {
         self.check_slots("a copy", document, copied)?;
+        let last = (self.world.whose.last_key_value()).map_or(0, |(number, _)| *number);
         let Written { names, sent, .. } = &mut self.world.documents[document];
         for (alias, name) in copied.iter().zip(names) {
             if number_of(alias).is_some() {
                 let stood = sent.entry((project.clone(), alias.clone())).or_default();
-                stood.insert(*name);
+                stood.insert(*name, last);
             }
         }
         Ok(())

@@ -1,0 +1,6 @@
+seed 147000004: after op(CopyOut, 0, 0, true), : Copy for AI of document 0 is refused with nothing to decide: Some("The document changed in another window, so nothing was done. Check it and try again.")
+
+(147000004, &[op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Mark, 2, 0, true), op(Cancel, 2, 0, true), op(Save, 2, 0, true), op(CopyOut, 0, 0, true), ])
+
+The same rule broke under 1 more seeds, not shrunk: 147000308
+
