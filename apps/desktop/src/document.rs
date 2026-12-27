@@ -307,8 +307,9 @@ pub(crate) fn new_editor(window: &mut Window, cx: &mut Context<EditorState>) -> 
         })
 }
 
-/// The user's own time for a double-click.
-#[cfg(target_os = "macos")]
+/// The user's own time for a double-click; tests never ask the OS.
+#[cfg(all(target_os = "macos", not(test)))]
+#[allow(unsafe_code)] // NSEvent.doubleClickInterval (#2267).
 fn double_click_time() -> std::time::Duration {
     use objc2::{class, msg_send};
     // SAFETY: a class property without arguments, a `double` of seconds.
@@ -316,15 +317,15 @@ fn double_click_time() -> std::time::Duration {
     std::time::Duration::from_secs_f64(seconds.clamp(0.1, 10.))
 }
 
-/// The user's own time for a double-click.
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
+#[allow(unsafe_code)] // GetDoubleClickTime (#2267).
 fn double_click_time() -> std::time::Duration {
-    // SAFETY: no state is needed.
+    // SAFETY: no pointers; it reads one setting.
     let millis = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
     std::time::Duration::from_millis(millis.into())
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 fn double_click_time() -> std::time::Duration {
     std::time::Duration::from_millis(500)
 }
