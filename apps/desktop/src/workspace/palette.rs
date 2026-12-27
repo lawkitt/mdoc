@@ -71,6 +71,10 @@ enum Command {
     SourceReply,
     /// A command of the Format menu, on the active document's text.
     Format(&'static table::Command),
+    /// Another command of the menu bar.
+    Menu(&'static table::Command),
+    /// A row of the active document's ⋯ menu.
+    More(crate::ui::Icon, crate::ui::MenuRun),
     /// One of the active document's Original tools from its ⋯ menu.
     Original(crate::document::OriginalTool),
     ExpandIdentities,
@@ -137,7 +141,7 @@ impl Command {
             Command::Shortcuts => table::KEYBOARD_SHORTCUTS.action(),
             Command::Notes => table::NOTES.action(),
             Command::SourceReply => table::OPEN_SOURCE_REPLY.action(),
-            Command::Format(command) => command.action(),
+            Command::Format(command) | Command::Menu(command) => command.action(),
             Command::Original(_) => return None,
             Command::PasteText
             | Command::DecisionHistory
@@ -149,6 +153,7 @@ impl Command {
             | Command::Heading(_)
             | Command::Document(_)
             | Command::Project(_)
+            | Command::More(..)
             | Command::Page(_) => return None,
         })
     }

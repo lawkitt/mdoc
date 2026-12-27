@@ -95,7 +95,6 @@ impl DocumentView {
                     div()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
-                        .opacity(0.7)
                         .child(t(text::OR_JUST_START_TYPING)),
                 )
                 .child(local_note(theme))

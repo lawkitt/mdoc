@@ -378,6 +378,13 @@ impl Render for Workspace {
                                     cx,
                                     |this, window, cx| this.close_document_menu(window, cx),
                                 )
+                                // A Project's name, typed, goes to its row.
+                                .capture_key_down(cx.listener({
+                                    let id = id.clone();
+                                    move |this, event: &gpui::KeyDownEvent, window, cx| {
+                                        this.type_move_row(&id, &event.keystroke, window, cx);
+                                    }
+                                }))
                                 .tab_group()
                                 .tab_stop(false)
                                 .p_1()

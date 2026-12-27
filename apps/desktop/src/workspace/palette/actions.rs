@@ -10,7 +10,7 @@ use crate::ui::text_field::SearchInput;
 use crate::ui::text_field::SearchInputEvent;
 use crate::workspace::Workspace;
 use crate::workspace::home;
-use gpui::App;
+use crate::workspace::object_menu::{MenuOf, ObjectMenu};
 use gpui::Context;
 use gpui::Focusable;
 use gpui::Window;
@@ -67,7 +67,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn palette_rows(&self, cx: &App) -> Vec<Row> {
+    pub(super) fn palette_rows(&self, cx: &mut Context<Self>) -> Vec<Row> {
         let query = self
             .palette
             .palette
@@ -373,13 +373,88 @@ impl Workspace {
         if query.is_empty() {
             return rows;
         }
-        // What the query finds in the Vault comes first, then the actions.
-        let mut found = self.vault_rows(&query);
-        found.extend(rows.into_iter().filter(|row| {
+        self.add_menu_rows(&mut rows, cx);
+        rows.retain(|row| {
             let label = row.label.to_lowercase();
             query.split_whitespace().all(|word| label.contains(word))
-        }));
+        });
+        // What the query finds in the Vault comes first, then the actions:
+        // but not before an action that alone starts with it.
+        let mut found = self.vault_rows(&query);
+        let starts =
+            |rows: &[Row]| (rows.iter()).any(|row| row.label.to_lowercase().starts_with(&query));
+        if starts(&rows) && !starts(&found) {
+            rows.sort_by_key(|row| !row.label.to_lowercase().starts_with(&query));
+            std::mem::swap(&mut rows, &mut found);
+        }
+        found.extend(rows);
         found
+    }
+
+    /// What the document's ⋯ menu and the menu bar offer besides `rows`, for
+    /// a search: the list without one stays short.
+    fn add_menu_rows(&self, rows: &mut Vec<Row>, cx: &mut Context<Self>) {
+        let mut add = |label: String, command: Command| {
+            if !rows.iter().any(|row| row.label == label) {
+                rows.push(Row {
+                    section: text::ACTIONS,
+                    label,
+                    detail: None,
+                    command,
+                });
+            }
+        };
+        let mut menu = vec![
+            &table::RESTORE_CLIPBOARD,
+            &table::FOCUS,
+            &table::CHECK_FOR_UPDATES,
+            &table::HELP,
+        ];
+        if !self.showing_overview(cx) {
+            let tab = self.tabs.active();
+            let document = self.tab_document(tab, cx);
+            let of = match &document {
+                Some(document) => MenuOf::Document(document.clone()),
+                None => MenuOf::Tab(tab),
+            };
+            let more = ObjectMenu {
+                of,
+                at: Default::default(),
+                under_button: true,
+                tab: Some(tab),
+                single: false,
+                button: None,
+            };
+            let items = self.document_menu_list(document.as_ref().ok_or(tab), &more, cx);
+            for item in items.into_iter().filter(|item| item.enabled) {
+                add(item.label.to_string(), Command::More(item.icon, item.run));
+            }
+            menu.extend([
+                &table::FIND,
+                &table::FIND_AND_REPLACE,
+                &table::SHOW_EDIT_VIEW,
+                &table::SHOW_PSEUDONYMIZED_VIEW,
+                &table::ZOOM_IN,
+                &table::ZOOM_OUT,
+                &table::ACTUAL_SIZE,
+            ]);
+            if self.can_move(tab, cx) {
+                menu.push(&table::MOVE_TO_NEW_PROJECT);
+            }
+            let view = self.active_view().map(|view| view.read(cx));
+            if view.is_some_and(|view| view.project.link().is_some()) {
+                menu.extend([
+                    &table::ADD_DOCUMENT_TO_PROJECT,
+                    &table::RENAME_PROJECT,
+                    &table::PROJECT_CATEGORIES,
+                    &table::EXPORT_PROJECT,
+                    &table::DELETE_PROJECT,
+                ]);
+            }
+        }
+        for command in menu {
+            add(crate::i18n::t(command.label).into(), Command::Menu(command));
+        }
     }
 
     /// The palette's Documents and Projects for `query`: titles and Project
@@ -503,6 +578,17 @@ impl Workspace {
                 if let Some(view) = self.active_view() {
                     view.update(cx, |view, cx| view.show_notes(window, cx));
                 }
+            }
+            Command::More(_, run) => window.defer(cx, move |window, cx| run(window, cx)),
+            Command::Menu(command) => {
+                // Find and zoom are the document's own.
+                if !self.showing_overview(cx)
+                    && let Some(view) = self.active_view()
+                {
+                    let text = view.read(cx).text_focus(cx);
+                    window.focus(&text, cx);
+                }
+                dispatch(window, cx, command.action());
             }
             Command::Format(command) => {
                 if let Some(view) = self.active_view() {

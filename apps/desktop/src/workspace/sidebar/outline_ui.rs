@@ -210,10 +210,7 @@ impl Workspace {
                         } else {
                             p.header_muted
                         })
-                        .child(ui::NavigationLabel(
-                            heading.title,
-                            (i == stop).then(|| focus.target.clone()),
-                        ))
+                        .child(ui::navigation_label(heading.title))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.go_to_heading(offset, window, cx)
                         }))

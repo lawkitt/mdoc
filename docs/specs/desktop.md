@@ -112,8 +112,9 @@ renders show the screens. Terms are in
   needs review until it is saved
   Ready, or while a live view has proposals; one kept from AI never does.
 - The palette searches titles and Project names from the manifest; every
-  query word must match. Title prefixes rank first, then word starts, then
-  any title match, then a match through the Project's name.
+  query word must match. Title prefixes rank first, then word starts, any
+  title match, a match through the Project's name.
+  Then commands; one the query starts goes first.
 
 ## Recovery and the shelf
 

@@ -563,7 +563,7 @@ mod contrast_tests {
             check("on primary", p.on_primary, p.primary, 4.5);
             check("primary on page", p.primary, p.page, 3.);
             check("on review", p.on_review, p.review, 4.5);
-            check("review on page", p.review, p.page, 3.);
+            check("review on page", p.review, p.page, 4.5);
             check("spelling on page", p.spelling, p.page, 3.);
             check("text on a find match", p.text, blend(p.page, p.find), 4.5);
             check(

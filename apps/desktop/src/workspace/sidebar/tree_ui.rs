@@ -407,10 +407,7 @@ impl Workspace {
             },
             theme,
         ))
-        .child(ui::NavigationLabel(
-            project.name.clone(),
-            Some(self.tree_focus(&key, cx)),
-        ))
+        .child(ui::navigation_label(project.name.clone()))
         .when(shared, |v| {
             v.child(
                 div()
@@ -574,10 +571,7 @@ impl Workspace {
             },
             theme,
         ))
-        .child(ui::NavigationLabel(
-            title.clone(),
-            Some(self.tree_focus(&key, cx)),
-        ))
+        .child(ui::navigation_label(title.clone()))
         .when(twin, |v| {
             v.child(
                 div()
@@ -696,7 +690,7 @@ impl Workspace {
         .aria_level(if member { 2 } else { 1 })
         .when(member, |v| v.pl(px(8. + 16.)))
         .child(ui::navigation_icon(ui::Icon::Document, theme))
-        .child(ui::NavigationLabel(title, Some(self.tree_focus(&key, cx))))
+        .child(ui::navigation_label(title))
         .child(
             div()
                 .size(px(TRAILING))
@@ -849,16 +843,75 @@ impl Workspace {
             row.tooltip(style::tooltip(description, self.window.theme.get()))
         })
         .pl(px(32.))
-        .child(ui::NavigationLabel(
-            label,
-            Some(self.tree_focus(&RowKey::ShowAll, cx)),
-        ))
+        .child(ui::navigation_label(label))
         .on_click(cx.listener(|this, _, _, cx| {
             this.tree.set_cursor(Some(RowKey::ShowAll));
             this.tree.toggle_show_all();
             cx.notify();
         }))
         .map(|row| self.tree_item(row, &RowKey::ShowAll, position, cx))
+    }
+    /// The focus of Project `id`'s row in the move picker.
+    fn move_row(&self, id: &str, cx: &App) -> gpui::FocusHandle {
+        (self.sidebar_controls.move_row_focus.borrow_mut())
+            .entry(id.to_string())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+    /// Focus the move picker of `document` as it opens: on the first Project
+    /// it can go to.
+    pub(in crate::workspace) fn focus_move_menu(
+        &mut self,
+        document: &VaultId,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        window.focus(&self.menus.menu_focus, cx);
+        self.focus_move_row(document, String::new(), window, cx);
+    }
+    /// Focus the first Project `document` can go to whose name starts with
+    /// `typed`; false when there is none.
+    fn focus_move_row(
+        &mut self,
+        document: &VaultId,
+        typed: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        let here = self.project_of(document.as_str());
+        let row = self.projects.summaries().into_iter().find(|project| {
+            here.as_ref() != Some(&project.id) && project.name.to_lowercase().starts_with(&typed)
+        });
+        self.sidebar_controls.move_typed = typed;
+        if let Some(project) = &row {
+            window.focus(&self.move_row(&project.id, cx), cx);
+        }
+        row.is_some()
+    }
+    /// A key in the move picker: a letter goes on with the name typed so
+    /// far, or begins another; any other key ends it.
+    pub(in crate::workspace) fn type_move_row(
+        &mut self,
+        document: &VaultId,
+        key: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let typed = std::mem::take(&mut self.sidebar_controls.move_typed);
+        let letter = (key.key_char.as_ref()).filter(|text| {
+            !key.modifiers.platform
+                && !key.modifiers.control
+                && !text.chars().any(char::is_control)
+                // Space alone chooses the row.
+                && !(typed.is_empty() && text.as_str() == " ")
+        });
+        let Some(letter) = letter.map(|text| text.to_lowercase()) else {
+            return;
+        };
+        window.prevent_default();
+        if !self.focus_move_row(document, format!("{typed}{letter}"), window, cx) {
+            self.focus_move_row(document, letter, window, cx);
+        }
     }
     /// The move picker, from a document's Move to…: each other Project
     /// (scrolling past eight), Move to New Project, and Move to Unfiled for
@@ -898,10 +951,7 @@ impl Workspace {
         let mut places = Vec::new();
         for p in self.projects.summaries() {
             // Tab reveals a row scrolled out of the list.
-            let focus = (self.sidebar_controls.move_row_focus.borrow_mut())
-                .entry(p.id.clone())
-                .or_insert_with(|| cx.focus_handle().tab_stop(true))
-                .clone();
+            let focus = self.move_row(&p.id, cx);
             let here = project.as_ref() == Some(&p.id);
             let item = MenuItem::new(
                 format!("context-move-{}", p.id),
@@ -1096,7 +1146,7 @@ impl Workspace {
                                 this.menus.menu_return = window.focused(cx);
                                 this.sidebar_controls.document_menu = Some((moved.clone(), at));
                                 this.sidebar_controls.move_menu_right = false;
-                                window.focus(&this.menus.menu_focus, cx);
+                                this.focus_move_menu(&moved, window, cx);
                                 cx.notify();
                             }
                         })
