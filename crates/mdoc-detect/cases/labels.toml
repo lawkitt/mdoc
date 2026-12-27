@@ -378,9 +378,9 @@ case = [
   { text = "| Date | Charge | Payment |\n|---|---|---|\n| 01/03/2031 | 1234.50 | 0 |\n\nTotal due 1234.50.", expect = [] },
   { text = "under 18 U.S.C.A. No. 1234-5 of the code", expect = [] },
   { text = "Consumer Price Index No. 2031-03 for March", expect = [] },
-  # The period ends the value, and the review then reads the number as part of
-  # "31-2999.The": no wrong "31-2999.The".
-  { text = "Civil Action No. 31-2999.The plaintiff filed.", expect = [] },
+  # The period ends the value, and a word is no part of it: no wrong
+  # "31-2999.The".
+  { text = "Civil Action No. 31-2999.The plaintiff filed.", expect = [["31-2999", "CASE"]] },
   { text = "Charge No. 460-2031-01234 was dismissed.", expect = [["460-2031-01234", "CASE"]] },
   { text = "CIVIL ACTION NO.:\n§ 4:31-cv-2999", expect = [["4:31-cv-2999", "CASE"]] },
   { text = "протоколом об административном правонарушении от 01 марта 2031 г. № 99 АБ 123456", expect = [["99 АБ 123456", "CASE"]] },

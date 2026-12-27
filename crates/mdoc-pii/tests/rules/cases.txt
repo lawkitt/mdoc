@@ -1241,3 +1241,6 @@ G: doc Ann Harrow paid. / G: scan Ann Harrow / G: all / F: asks elm ltd|harrow
 A: doc Grace Day sat. / A: scan Grace Day / A: all / B: doc i called grace day. / B: asks grace day
 C: doc Договор Марка Ли. / C: scan Марка Ли / C: all / D: doc я говорил с марком. / D: asks марком
 E: doc met taras van melnyk. / E: add taras van melnyk / E: all / F: doc i told taras no. Melnyk has a van. / F: asks taras|Melnyk
+## nor is a word a part of the number beside it
+A: doc See Case No:7316209. / A: detect 7316209 / A: asks 7316209 / B@2: doc 7316209/Bob Hart paid. / B: scan Bob Hart / B: detect 7316209 / B: asks 7316209|Bob Hart
+C@3: doc See 2-cv-7316209. / C: detect 7316209 / C: asks / D@4: doc See 7316209-AB. / D: detect 7316209 / D: asks

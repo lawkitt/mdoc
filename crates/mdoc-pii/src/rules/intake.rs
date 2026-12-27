@@ -26,7 +26,7 @@ impl Project<'_> {
     /// another text.
     pub fn finds(&self, d: &Document, detected: Vec<Detection>) -> Option<Vec<Find>> {
         let open = Open::of(&d.state);
-        // A name that was replaced is no part of a number: "7316209/Smith".
+        // A name that was replaced is no part of a number: "7316209/SMITH".
         let mut nameless = open.text.clone();
         for mark in &open.marks {
             let category = mark.name().and_then(|name| self.names.category(name));
@@ -34,6 +34,7 @@ impl Project<'_> {
                 nameless.replace_range(mark.range.clone(), &"*".repeat(mark.range.len()));
             }
         }
+        without_words(&mut nameless);
         let mut finds = settled(d, detected, &open.text, &nameless)?;
         let placed = open.marks.iter().filter_map(|mark| {
             let person = self.names.is_person(mark.name()?);
@@ -80,6 +81,29 @@ impl Project<'_> {
         finds.extend(forms.into_iter().map(person));
         finds.sort_by_key(|find| find.range.start);
         Some(finds)
+    }
+}
+
+/// Stars for the words of `text` that are no part of a number beside them:
+/// "Case No:7316209" and "7316209/Bob", but not "2-cv-7316209".
+fn without_words(text: &mut String) {
+    let mut words = Vec::new();
+    for run in text.split(|c: char| !c.is_alphanumeric()) {
+        let start = run.as_ptr() as usize - text.as_ptr() as usize;
+        let end = start + run.len();
+        let word = run.chars().count() > 1
+            && run.chars().all(char::is_alphabetic)
+            && run.contains(char::is_lowercase);
+        let mark = |c: char| "-/.:_\\@".contains(c);
+        let digit = |c: char| c.is_ascii_digit();
+        let inside = (text[..start].strip_suffix(mark)).is_some_and(|t| t.ends_with(digit))
+            && (text[end..].strip_prefix(mark)).is_some_and(|t| t.starts_with(digit));
+        if word && !inside {
+            words.push(start..end);
+        }
+    }
+    for word in words {
+        text.replace_range(word.clone(), &"*".repeat(word.len()));
     }
 }
 
@@ -134,7 +158,7 @@ fn settled(
     let alone = |range: &Range<usize>, found: &Range<usize>, category| {
         let case = category == Category::CaseNumber;
         // ".lee@example.org" after a replaced "ann" is no address.
-        let real = match category {
+        let near = match category {
             Category::Email | Category::Url => real,
             _ => nameless,
         };
@@ -149,8 +173,8 @@ fn settled(
         } else {
             real.len()
         };
-        let (text, at) = (&real[from..to], start - from..end - from);
-        !joined(text, &at) && !(case && amount(text, &at))
+        let at = start - from..end - from;
+        !joined(&near[from..to], &at) && !(case && amount(&real[from..to], &at))
     };
     let mut accepted = BTreeMap::new();
     let (mut finds, mut cut) = (Vec::new(), Vec::new());
