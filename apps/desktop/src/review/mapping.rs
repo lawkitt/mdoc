@@ -124,6 +124,8 @@ pub(super) struct MappingUi {
     pub open: bool,
     projection: std::cell::RefCell<Option<Arc<panel::PanelProjection>>>,
     entries_cache: std::cell::RefCell<Option<panel::EntriesCache>>,
+    /// The Project's names for "Same as…", as of a revision of what is shown.
+    project_names: std::cell::RefCell<Option<(u64, Arc<[popup::AliasTarget]>)>>,
     scope: Scope,
     pub(super) pickers: Pickers,
     pub(super) target_index: Option<usize>,
@@ -462,6 +464,7 @@ impl MappingUi {
             width: Default::default(),
             projection: Default::default(),
             entries_cache: Default::default(),
+            project_names: Default::default(),
             scope: Scope::All,
             pickers: Pickers::default(),
             confirm_keep: None,
