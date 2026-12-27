@@ -19,7 +19,7 @@ use crate::markdown::{image_row, toggle_task_checkbox};
 use crate::tables::{self as table_rules, TableEdit};
 use crate::text::{line_end, line_starts, next_boundary, previous_boundary, row_col};
 use crate::turn_into::TurnKind;
-use crate::{BlockScan, Blocks, EditResult, TAB_INDENT, delete, enter, format, hidden, lists};
+use crate::{BlockScan, Blocks, EditResult, TAB_INDENT, delete, enter, format, lists};
 
 /// An inline format a toggle wraps around the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,14 +318,9 @@ fn delete_forward_edit(
         let caret = range.start;
         return Some(delete_range(range, caret));
     }
-    // What joins this line comes without its mark, as on the desktop.
-    let joined = |range: Range<usize>| {
-        let (below, col) = row_col(source, range.end);
-        let bare = !rendered || col > 0 || source[..range.start].ends_with('\n');
-        match bare || range.start == 0 {
-            true => range,
-            false => range.start..range.end + hidden::prefix_len(source, blocks, below),
-        }
+    let joined = |range| match rendered {
+        true => delete::joined(source, blocks, range),
+        false => range,
     };
     if off == line_end(source, row)
         && let Some((range, caret)) = delete::break_delete_range(source, blocks, row, true)

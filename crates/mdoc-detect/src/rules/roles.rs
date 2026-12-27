@@ -40,15 +40,18 @@ pub(crate) fn role_words(source: &str) -> Vec<String> {
 }
 
 /// Whether `before`, the text of a line up to a name, ends with a person's
-/// title, in any letter case: "mrs", "Dr.", "judge", "г-жа".
+/// title: "mrs", "Dr.", "HHJ", "notary public", "г-жа".
 pub(crate) fn ends_with_title(before: &str) -> bool {
+    let words: Vec<&str> = before.split_whitespace().collect();
     let apart = before.ends_with(char::is_whitespace);
-    let word = before.split_whitespace().next_back().filter(|_| apart);
-    let word = word.map(|word| word.trim_start_matches(|c: char| !c.is_alphanumeric()));
-    word.is_some_and(|word| {
-        let lower = word.to_lowercase();
-        ROLES.titles.contains(lower.trim_end_matches('.')) || ROLES.titled(&lower)
-    })
+    // No title of the pack is longer than five words.
+    apart
+        && (words.len().saturating_sub(5)..words.len()).any(|at| {
+            let title = words[at..].join(" ");
+            let title = title.trim_start_matches(|c: char| !c.is_alphanumeric());
+            let lower = title.to_lowercase();
+            ROLES.titles.contains(lower.trim_end_matches('.')) || ROLES.titled(title)
+        })
 }
 
 impl Roles {
@@ -82,7 +85,7 @@ impl Roles {
             || self.titled(word)
     }
 
-    /// Whether `word` comes off the name after it by a `trim_start`.
+    /// Whether all of `word` comes off the name after it by a `trim_start`.
     fn titled(&self, word: &str) -> bool {
         let before = format!("{word} Hartley");
         self.prefixes.iter().any(|prefix| {

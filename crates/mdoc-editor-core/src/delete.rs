@@ -4,8 +4,19 @@ use std::ops::Range;
 
 use mdoc_markdown::lines::blockquote_prefix;
 
-use crate::Blocks;
-use crate::text::{line_end, line_starts};
+use crate::text::{line_end, line_starts, row_col};
+use crate::{Blocks, hidden};
+
+/// What `range`, a deletion from a line's end to the start of a later one,
+/// removes: that line joins without its hidden mark ("1. a" and "2. b" are
+/// "1. ab").
+pub fn joined(source: &str, blocks: Blocks, range: Range<usize>) -> Range<usize> {
+    let (below, col) = row_col(source, range.end);
+    match col > 0 || range.start == 0 || source[..range.start].ends_with('\n') {
+        true => range,
+        false => range.start..range.end + hidden::prefix_len(source, blocks, below),
+    }
+}
 
 /// What ⌫ at the body start of `row` (or ⌦, with `forward`, at its end)
 /// removes around a paragraph break: the range and where the

@@ -268,11 +268,12 @@ extend = [
 # trim_start below (#562), so the surname «Ип» stays. The abbreviated
 # «гр.» of «гражданин» comes off the same way: the model's «гр. БАВ» and
 # «гр. Иванов» are «БАВ» and «Иванов» (#491); its dot is no word's own, so
-# it is a prefix here rather than a trim word.
+# it is a prefix here rather than a trim word. The empty `rest` says that it
+# is a title: a name marked by hand after it is a person (#2267).
 [[span]]
 category = "PERSON"
 trim = ["г-н", "г-жа", "господин", "госпожа"]
-trim_start = ['(?i:гр\.)[\p{Zs}\t]+']
+trim_start = ['(?i:гр\.)[\p{Zs}\t]+(?P<rest>)']
 
 # A court officer's, an official's or a party's role before a name comes
 # off it: the model's «с/з Мухиным П.Е.», «судья Мухин», «секретарём

@@ -757,7 +757,9 @@ pub struct EditorState {
     /// Escape hid the pill for this exact selection.
     selection_action_dismissed: Option<Range<usize>>,
     /// A press on the pill that may still become a double-click.
-    selection_press: Option<gpui::Task<()>>,
+    selection_press: Option<(Task<()>, gpui::Subscription)>,
+    /// How long a press on the pill waits for a second one.
+    double_click: fn() -> std::time::Duration,
     /// Window-space selection quads from the last paint (pill anchor).
     selection_bounds: Vec<Bounds<Pixels>>,
     /// Window-space bounds of the pill's choice part from the last paint.
@@ -987,6 +989,7 @@ impl EditorState {
             ui_label: std::convert::identity,
             selection_action_dismissed: None,
             selection_press: None,
+            double_click: || std::time::Duration::from_millis(500),
             selection_bounds: Vec::new(),
             selection_choice_bounds: Default::default(),
             history: History::default(),
@@ -1152,6 +1155,13 @@ impl EditorState {
         self
     }
 
+    /// The system's time between the two presses of a double-click, asked at
+    /// each press: the user can change it.
+    pub fn with_double_click(mut self, time: fn() -> std::time::Duration) -> Self {
+        self.double_click = time;
+        self
+    }
+
     fn ui_label(&self, key: impl Into<SharedString>) -> SharedString {
         (self.ui_label)(key.into())
     }
@@ -1164,7 +1174,6 @@ impl EditorState {
     ) {
         if self.selection_action != action {
             self.selection_action = action;
-            self.selection_press = None;
             cx.notify();
         }
     }
@@ -2523,18 +2532,7 @@ impl EditorState {
         self.history.set_last_edit(EditKind::Other);
         match event.click_count {
             // Double-click selects the word under the cursor.
-            // Double-click selects the word under the cursor; holding and
-            // dragging extends the selection by whole words.
-            2 => {
-                let word = self.word_range_at(offset).unwrap_or(offset..offset);
-                self.selected_range = word.clone();
-                self.selection_reversed = false;
-                self.word_drag = Some(word);
-                self.is_selecting = true;
-                self.start_drag_autoscroll(window, cx);
-                cx.emit(EditorEvent::SelectionChanged);
-                cx.notify();
-            }
+            2 => self.press_word(offset, window, cx),
             // Triple-click (or more): select the whole logical line.
             n if n >= 3 => {
                 let (row, _) = self.row_col(offset);
@@ -2990,8 +2988,23 @@ impl EditorState {
             .find(|d| d.range.start <= offset && offset < d.range.end)
     }
 
+    /// Select the word at `offset`; holding and dragging extends the
+    /// selection by whole words.
+    fn press_word(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let word = self.word_range_at(offset).unwrap_or(offset..offset);
+        self.selected_range = word.clone();
+        self.selection_reversed = false;
+        self.word_drag = Some(word);
+        self.is_selecting = true;
+        self.start_drag_autoscroll(window, cx);
+        cx.emit(EditorEvent::SelectionChanged);
+        cx.notify();
+    }
+
     /// A press on the pill's action. It waits a moment: a double-click is
-    /// meant for the word under the pill, which is selected then.
+    /// meant for the word under the pill, which is selected then, and for
+    /// nothing else there (a task's box, a link). Escape, another press and
+    /// leaving the text call the action off.
     fn press_selection_action(
         &mut self,
         event: &MouseDownEvent,
@@ -2999,21 +3012,37 @@ impl EditorState {
         cx: &mut Context<Self>,
     ) {
         self.selection_press = None;
+        cx.notify();
+        window.focus(&self.focus_handle, cx);
         if event.click_count > 1 {
-            return self.on_mouse_down(event, window, cx);
+            if !self.layout_is_stale() {
+                let (offset, _) = self.caret_hit(event.position, window);
+                self.close_menus();
+                self.goal_x = None;
+                self.history.set_last_edit(EditKind::Other);
+                self.press_word(offset, window, cx);
+            }
+            return;
         }
-        let action = self.live_selection_action().cloned();
-        self.selection_press = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(DOUBLE_CLICK).await;
+        let pressed = (self.selected_range.clone(), self.content_gen);
+        let within = (self.double_click)();
+        let wait = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(within).await;
             let _ = this.update(cx, |this, cx| {
                 this.selection_press = None;
-                if action.is_some() && this.live_selection_action() == action.as_ref() {
+                let action = this.live_selection_action();
+                if action.is_some_and(|action| action.disabled.is_none())
+                    && pressed == (this.selected_range.clone(), this.content_gen)
+                {
                     cx.emit(EditorEvent::SelectionAction);
                 }
                 cx.notify();
             });
-        }));
-        cx.notify();
+        });
+        let left = cx.on_blur(&self.focus_handle, window, |this, _, _| {
+            this.selection_press = None;
+        });
+        self.selection_press = Some((wait, left));
     }
 
     /// A compact pill just above the settled selection, where the reader has
@@ -3113,6 +3142,7 @@ impl EditorState {
                         if event.click_count > 1 {
                             return editor.press_selection_action(event, window, cx);
                         }
+                        editor.selection_press = None;
                         // The press is the editor's, so an open chooser
                         // treats it as its own toggle, not an outside click.
                         window.focus(&editor.focus_handle, cx);
@@ -3163,6 +3193,7 @@ impl EditorState {
         {
             // Escape hides the selection pill until the selection changes.
             self.selection_action_dismissed = Some(self.selected_range.clone());
+            self.selection_press = None;
             cx.notify();
         }
     }
@@ -4923,10 +4954,6 @@ pub(crate) fn paint_doc_icon(
         }
     }
 }
-
-/// How long a press on the pill waits for a second one: the systems' own
-/// time for a double-click, unless the user changed it.
-const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The selection action pill's height.
 const SELECTION_PILL_HEIGHT: f32 = 26.;
