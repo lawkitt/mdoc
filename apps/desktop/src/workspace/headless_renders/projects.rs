@@ -313,12 +313,9 @@ fn move_menus(d: &mut Driver, project: &str) -> Result<()> {
         let v = view.read(cx);
         (v.inspector, v.replacements_open())
     })?;
-    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
     let share = |d: &mut Driver, name: &str| -> Result<()> {
         d.change(|_, window, cx| view.update(cx, |view, cx| view.show_replies(window, cx)))?;
-        d.capture(name)?;
-        // The Tab walk indented the text.
-        super::review::undo_to(d, &view, history)
+        d.capture(name)
     };
     let menu = |d: &mut Driver, name: &str| -> Result<()> {
         d.change(|w, window, cx| w.open_move_menu_under_more(tab, window, cx))?;
