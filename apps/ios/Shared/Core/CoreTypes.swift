@@ -330,7 +330,7 @@ struct Candidate: Identifiable, Hashable, Sendable {
     var identityID: IdentityID
     /// Where it sits in the current Markdown.
     var range: SourceRange
-    /// The wording in the source document.
+    /// The wording in the source document, as it reads on one line.
     var original: String
     var alias: String
     var category: Category
@@ -340,7 +340,7 @@ struct Candidate: Identifiable, Hashable, Sendable {
 
     /// A replaced occurrence of a name forgotten since: the core shows its
     /// alias as its wording, none of the name's coming back (#1732).
-    var isForgotten: Bool { state == .replaced && original == alias }
+    var isForgotten = false
 
     /// The alias without its number, which Rename changes.
     var label: String { alias.aliasLabel }
@@ -350,7 +350,7 @@ struct Identity: Identifiable, Hashable, Sendable {
     let id: IdentityID
     var alias: String
     var category: Category
-    /// The wording a restored reply uses.
+    /// As they read on one line. The wording a restored reply uses.
     var primaryWording: String
     var variants: [String]
     var mentionCount: Int

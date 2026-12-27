@@ -226,4 +226,16 @@ final class FollowNamesTests: XCTestCase, TextViewHarnessTests {
         open.model.doneEditing()
         XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT_1")
     }
+
+    /// Separate on a card limited to one name: the notice says who the place
+    /// is now, though the card has gone on to the next.
+    func testTheNoticeNamesWhoWasSeparated() throws {
+        let open = try open()
+        let dee = try XCTUnwrap(open.model.snapshot.candidates.first { $0.original == "Dee" })
+        open.model.beginReview(focus: .identity(dee.identityID))
+        open.model.select(dee.id)
+        open.model.separate()
+        XCTAssertEqual(open.alias(of: "Dee"), "PERSON_3")
+        XCTAssertTrue(try XCTUnwrap(open.model.toast).text.contains("PERSON_3"))
+    }
 }

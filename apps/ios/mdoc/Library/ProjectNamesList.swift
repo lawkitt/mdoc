@@ -152,7 +152,7 @@ private struct RenameNameSheet: View {
                         .onChange(of: label) { tried = false }
                         .accessibilityIdentifier("project-name-new-alias")
                 } header: {
-                    Text(row.name.wordings.first ?? row.name.alias)
+                    Text(row.name.wordings.onOneLine.first ?? row.name.alias)
                         .textCase(nil)
                 } footer: {
                     if let says { RenamedLine(says: says, tried: tried) }
@@ -256,11 +256,11 @@ struct ProjectNameRowView: View {
                 }
             }
             if !row.name.wordings.isEmpty {
-                UnhyphenatedText(row.name.wordings.joined(separator: " · "), style: .caption1, color: .secondaryLabel)
+                UnhyphenatedText(row.name.wordings.onOneLine.joined(separator: " · "), style: .caption1, color: .secondaryLabel)
             }
             ForEach(row.members) { member in
                 line(
-                    String(localized: "Merged: \(member.alias) · \(member.wordings.first ?? "")"),
+                    String(localized: "Merged: \(member.alias) · \(member.wordings.onOneLine.first ?? "")"),
                     button: "Separate", id: "project-name-separate"
                 ) { act(.separate(member)) }
             }

@@ -148,6 +148,13 @@ impl From<TurnKind> for EditorBlockKind {
     }
 }
 
+/// A name's words as they read on one line: no Markdown marks, and a line end
+/// is a space. For showing only: the core knows a name by its own words.
+#[uniffi::export]
+pub fn name_on_one_line(words: String) -> String {
+    mdoc_editor_core::hidden::on_one_line(&words)
+}
+
 /// Return: a new block. Lists, tasks, numbers and quotes
 /// continue, and an empty item ends its list; in a rendered table it moves
 /// to the cell below, and in the last row adds a row with the caret in the

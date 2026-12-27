@@ -1140,15 +1140,17 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             Candidate(
                 id: CandidateID(rawValue: String(mention.id)),
                 identityID: IdentityID(rawValue: mention.identity),
-                range: SourceRange(mention.range), original: mention.original, alias: mention.alias ?? "",
-                category: mention.category, state: mention.state, joined: mention.joined)
+                range: SourceRange(mention.range), original: nameOnOneLine(words: mention.original), alias: mention.alias ?? "",
+                category: mention.category, state: mention.state, joined: mention.joined,
+                isForgotten: mention.state == .replaced && mention.original == mention.alias)
         }
         // Names kept everywhere follow the active identities, under Kept
         // (ADR 0098's Show filter).
         let identities = (review.identities + review.keptIdentities).map { row in
-            Identity(
+            let words = row.originals.onOneLine
+            return Identity(
                 id: IdentityID(rawValue: row.id), alias: row.alias, category: row.category,
-                primaryWording: row.originals.first ?? row.alias, variants: row.originals,
+                primaryWording: words.first ?? row.alias, variants: words,
                 mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) })
         }
         let replies = savedReplies(projectID: projectID)
@@ -1159,7 +1161,9 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             markdown: review.text, styling: styling(review), textRevision: review.textRevision,
             candidates: candidates, identities: identities, original: original,
             reply: reply, replies: replies, notice: review.notice, leftOut: review.leftOut,
-            mergeHints: review.linkHints, canUndo: review.canUndo, canRedo: review.canRedo,
+            mergeHints: review.linkHints.map {
+                LinkHint(from: $0.from, into: $0.into, wording: nameOnOneLine(words: $0.wording))
+            }, canUndo: review.canUndo, canRedo: review.canRedo,
             undoStep: review.undoStep, redoStep: review.redoStep,
             refused: review.refused.map { HandOffRefusal.changeInText(wording: $0.wording, cause: $0.cause).detail },
             counts: MentionCounts(
