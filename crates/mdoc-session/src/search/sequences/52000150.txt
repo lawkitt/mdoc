@@ -1,6 +1,1 @@
-# #1861: Copy for AI read again the origin of open reply boxes only when
-# they held a reply, so document 2's empty box kept the one read when the
-# Project's delete reloaded it, before the second copy gave PERSON_2 to
-# Boris Ivanov. The reply filled in then read PERSON_2 as Anna Petrova
-# until its save settled. Every open box now reads it again.
 (52000150, &[op(Mark, 1, 0, true), op(Mark, 2, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Restart, 2, 0, true), op(Apply, 2, 0, true), op(CopyOut, 2, 0, true), op(DeleteProject, 2, 0, true), op(CopyOut, 2, 0, true), op(FillBox, 2, 0, true), ])

@@ -1,9 +1,1 @@
-# #1856: a hand mark of Clara Moss in document 0, its move to a new
-# Project, the name's Forget there, the same mark again, the move's Undo,
-# Apply all and Undo: Copy for AI sent Clara Moss. Back Unfiled, the new
-# mark's name is linked to the old one, and Apply all named the occurrence
-# by the old one, the group's holder of the wording. The Undo left the
-# hand mark in place but took back the Apply's reference, which no mark
-# under the same reference kept from `left_off`, so the wording was
-# excused while still marked.
 (49000049, &[op(Mark, 0, 4, true), op(MoveNew, 0, 0, true), op(Forget, 0, 0, true), op(Mark, 0, 4, true), op(UndoMove, 0, 0, true), op(Apply, 0, 0, true), op(Undo, 0, 0, true), op(CopyOut, 0, 0, true), ])
