@@ -1,13 +1,12 @@
 //! An answer from an AI, open: its aliases stay in it, and the names are
 //! worked out each time it is shown.
 use crate::text::RestoredReply;
-use mdoc_pii::rules::{Names, Number, Reply, ReplyState, Voice};
+use mdoc_pii::rules::{Names, Number, Reply, ReplyState};
 use mdoc_vault::{Known, Reply as Record, ReplyOwner, Vault, VaultError};
 use std::{collections::BTreeSet, ops::Range};
 
 pub struct OpenReply {
     id: String,
-    title: String,
     owner: ReplyOwner,
     reply: Reply,
     known: Known,
@@ -24,7 +23,6 @@ impl OpenReply {
     pub fn opened(record: &Record, known: Known) -> Self {
         let mut opened = Self {
             id: record.id.clone(),
-            title: record.title.clone(),
             owner: record.owner.clone(),
             stored: record.open().state,
             reply: record.open(),
@@ -36,10 +34,6 @@ impl OpenReply {
 
     pub fn id(&self) -> &str {
         &self.id
-    }
-
-    pub fn title(&self) -> &str {
-        &self.title
     }
 
     /// Whose it is.
@@ -76,11 +70,6 @@ impl OpenReply {
         choices
     }
 
-    /// Whom each alias that reads somebody shows.
-    pub fn voices(&mut self) -> Vec<Voice> {
-        self.known.project().voices(&self.reply)
-    }
-
     /// The aliases that read nobody: the user may say who is meant.
     pub fn unread(&mut self) -> Vec<Range<usize>> {
         self.known.project().unread(&self.reply)
@@ -90,14 +79,6 @@ impl OpenReply {
     pub fn edit(&mut self, range: Range<usize>, new: &str) {
         self.reply.step();
         (self.known.project()).edit_reply(&mut self.reply, range, new);
-    }
-
-    pub fn undo(&mut self) -> bool {
-        self.reply.undo()
-    }
-
-    pub fn redo(&mut self) -> bool {
-        self.reply.redo()
     }
 
     /// Who is: `alias` means `number` wherever it reads nobody here. Stored at
@@ -148,7 +129,6 @@ impl OpenReply {
             Ok(())
         })?;
         self.stored = record.open().state;
-        self.title = record.title;
         self.learn(known);
         Ok(())
     }
@@ -164,9 +144,8 @@ impl OpenReply {
         if other && self.reply.state != self.stored {
             return Err(VaultError::Changed);
         }
-        match other {
-            true => *self = there,
-            false => self.title = there.title,
+        if other {
+            *self = there;
         }
         Ok(other)
     }
