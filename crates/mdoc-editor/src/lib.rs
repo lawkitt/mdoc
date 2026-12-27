@@ -756,10 +756,8 @@ pub struct EditorState {
     ui_label: fn(SharedString) -> SharedString,
     /// Escape hid the pill for this exact selection.
     selection_action_dismissed: Option<Range<usize>>,
-    /// A press on the pill that may still become a double-click.
-    selection_press: Option<(Task<()>, gpui::Subscription)>,
-    /// How long a press on the pill waits for a second one.
-    double_click: fn() -> std::time::Duration,
+    /// The last press was on the pill.
+    pill_pressed: bool,
     /// Window-space selection quads from the last paint (pill anchor).
     selection_bounds: Vec<Bounds<Pixels>>,
     /// Window-space bounds of the pill's choice part from the last paint.
@@ -988,8 +986,7 @@ impl EditorState {
             selection_action: None,
             ui_label: std::convert::identity,
             selection_action_dismissed: None,
-            selection_press: None,
-            double_click: || std::time::Duration::from_millis(500),
+            pill_pressed: false,
             selection_bounds: Vec::new(),
             selection_choice_bounds: Default::default(),
             history: History::default(),
@@ -1152,13 +1149,6 @@ impl EditorState {
     /// before a language change. Document text and suggestions are never keys.
     pub fn with_ui_labels(mut self, label: fn(SharedString) -> SharedString) -> Self {
         self.ui_label = label;
-        self
-    }
-
-    /// The system's time between the two presses of a double-click, asked at
-    /// each press: the user can change it.
-    pub fn with_double_click(mut self, time: fn() -> std::time::Duration) -> Self {
-        self.double_click = time;
         self
     }
 
@@ -2353,6 +2343,9 @@ impl EditorState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.repeats_pill_press(event) {
+            return;
+        }
         // Every hit-test below reads the last paint. If the text changed
         // since, a row or rect from it can point past the new document (an
         // index out of bounds, in a callback that can't unwind) or at the
@@ -2532,7 +2525,18 @@ impl EditorState {
         self.history.set_last_edit(EditKind::Other);
         match event.click_count {
             // Double-click selects the word under the cursor.
-            2 => self.press_word(offset, window, cx),
+            // Double-click selects the word under the cursor; holding and
+            // dragging extends the selection by whole words.
+            2 => {
+                let word = self.word_range_at(offset).unwrap_or(offset..offset);
+                self.selected_range = word.clone();
+                self.selection_reversed = false;
+                self.word_drag = Some(word);
+                self.is_selecting = true;
+                self.start_drag_autoscroll(window, cx);
+                cx.emit(EditorEvent::SelectionChanged);
+                cx.notify();
+            }
             // Triple-click (or more): select the whole logical line.
             n if n >= 3 => {
                 let (row, _) = self.row_col(offset);
@@ -2988,61 +2992,11 @@ impl EditorState {
             .find(|d| d.range.start <= offset && offset < d.range.end)
     }
 
-    /// Select the word at `offset`; holding and dragging extends the
-    /// selection by whole words.
-    fn press_word(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let word = self.word_range_at(offset).unwrap_or(offset..offset);
-        self.selected_range = word.clone();
-        self.selection_reversed = false;
-        self.word_drag = Some(word);
-        self.is_selecting = true;
-        self.start_drag_autoscroll(window, cx);
-        cx.emit(EditorEvent::SelectionChanged);
-        cx.notify();
-    }
-
-    /// A press on the pill's action. It waits a moment: a double-click is
-    /// meant for the word under the pill, which is selected then, and for
-    /// nothing else there (a task's box, a link). Escape, another press and
-    /// leaving the text call the action off.
-    fn press_selection_action(
-        &mut self,
-        event: &MouseDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.selection_press = None;
-        cx.notify();
-        window.focus(&self.focus_handle, cx);
-        if event.click_count > 1 {
-            if !self.layout_is_stale() {
-                let (offset, _) = self.caret_hit(event.position, window);
-                self.close_menus();
-                self.goal_x = None;
-                self.history.set_last_edit(EditKind::Other);
-                self.press_word(offset, window, cx);
-            }
-            return;
-        }
-        let pressed = (self.selected_range.clone(), self.content_gen);
-        let within = (self.double_click)();
-        let wait = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(within).await;
-            let _ = this.update(cx, |this, cx| {
-                this.selection_press = None;
-                let action = this.live_selection_action();
-                if action.is_some_and(|action| action.disabled.is_none())
-                    && pressed == (this.selected_range.clone(), this.content_gen)
-                {
-                    cx.emit(EditorEvent::SelectionAction);
-                }
-                cx.notify();
-            });
-        });
-        let left = cx.on_blur(&self.focus_handle, window, |this, _, _| {
-            this.selection_press = None;
-        });
-        self.selection_press = Some((wait, left));
+    /// Whether `event` is a further press of a double-click that began on the
+    /// pill: it does nothing, on the pill or on the text left under it.
+    fn repeats_pill_press(&mut self, event: &MouseDownEvent) -> bool {
+        self.pill_pressed &= event.click_count > 1;
+        self.pill_pressed
     }
 
     /// A compact pill just above the settled selection, where the reader has
@@ -3104,12 +3058,14 @@ impl EditorState {
             // Keep the editor from moving the caret under the pill.
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    this.press_selection_action(event, window, cx);
+                    if !this.repeats_pill_press(event) {
+                        this.pill_pressed = true;
+                        cx.emit(EditorEvent::SelectionAction);
+                    }
                 }),
             )
-            .when(self.selection_press.is_some(), |v| v.bg(tint))
             .hover(move |s| s.bg(tint));
         // "Person ▾": the host's chooser opens below or above this part.
         let choice = action.choice.clone().map(|choice| {
@@ -3139,10 +3095,10 @@ impl EditorState {
                     MouseButton::Left,
                     cx.listener(move |editor, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        if event.click_count > 1 {
-                            return editor.press_selection_action(event, window, cx);
+                        if editor.repeats_pill_press(event) {
+                            return;
                         }
-                        editor.selection_press = None;
+                        editor.pill_pressed = true;
                         // The press is the editor's, so an open chooser
                         // treats it as its own toggle, not an outside click.
                         window.focus(&editor.focus_handle, cx);
@@ -3193,7 +3149,6 @@ impl EditorState {
         {
             // Escape hides the selection pill until the selection changes.
             self.selection_action_dismissed = Some(self.selected_range.clone());
-            self.selection_press = None;
             cx.notify();
         }
     }

@@ -298,36 +298,11 @@ pub(crate) struct DocumentViewDependencies {
 /// All desktop editors share the same live menu language, including the
 /// read-only comparison panes and editors opened before a language change.
 pub(crate) fn new_editor(window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
-    EditorState::new(window, cx)
-        .with_double_click(double_click_time)
-        .with_ui_labels(|key| {
-            crate::i18n::translation(&key)
-                .map(Into::into)
-                .unwrap_or(key)
-        })
-}
-
-/// The user's own time for a double-click; tests never ask the OS.
-#[cfg(all(target_os = "macos", not(test)))]
-#[allow(unsafe_code)] // NSEvent.doubleClickInterval (#2267).
-fn double_click_time() -> std::time::Duration {
-    use objc2::{class, msg_send};
-    // SAFETY: a class property without arguments, a `double` of seconds.
-    let seconds: f64 = unsafe { msg_send![class!(NSEvent), doubleClickInterval] };
-    std::time::Duration::from_secs_f64(seconds.clamp(0.1, 10.))
-}
-
-#[cfg(all(windows, not(test)))]
-#[allow(unsafe_code)] // GetDoubleClickTime (#2267).
-fn double_click_time() -> std::time::Duration {
-    // SAFETY: no pointers; it reads one setting.
-    let millis = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
-    std::time::Duration::from_millis(millis.into())
-}
-
-#[cfg(any(test, not(any(target_os = "macos", windows))))]
-fn double_click_time() -> std::time::Duration {
-    std::time::Duration::from_millis(500)
+    EditorState::new(window, cx).with_ui_labels(|key| {
+        crate::i18n::translation(&key)
+            .map(Into::into)
+            .unwrap_or(key)
+    })
 }
 
 impl DocumentView {
