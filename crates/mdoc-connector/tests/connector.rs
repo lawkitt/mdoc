@@ -177,6 +177,37 @@ fn each_read_checks_the_projects_names() {
     assert!(f.text(&letter).contains("PERSON_1 met PERSON_2."));
 }
 
+/// #2244: a known person's name in small letters leaves in no text, also of a
+/// document that was Ready before the Project knew the name.
+#[test]
+fn a_known_name_in_small_letters_leaves_in_no_text() {
+    let f = fixture();
+    let project = f.project("Case");
+    let letter = f.ready(Some(&project), "Letter", "i told ivanov no.");
+    f.connector.share(&project).unwrap();
+    assert!(f.text(&letter).ends_with("i told ivanov no."));
+
+    f.ready(Some(&project), "Memo", "Anna Petrova met Boris Ivanov.");
+    assert_eq!(f.row(&letter).2, State::NeedsReview(Refused::Undecided));
+    let read = f.connector.get_document(CLAUDE, &letter, None).unwrap();
+    assert!(matches!(read, Read::NeedsReview { .. }), "{read:?}");
+}
+
+/// Nor in a label.
+#[test]
+fn a_known_name_in_small_letters_leaves_in_no_label() {
+    let f = fixture();
+    let project = f.project("Case");
+    let letter = f.ready(Some(&project), "Letter", "# Terms with petrova");
+    f.connector.share(&project).unwrap();
+    assert_eq!(f.row(&letter).1, "Terms with petrova");
+
+    f.ready(Some(&project), "Memo", "Anna Petrova left.");
+    for (_, label, _) in f.listed() {
+        assert!(!label.contains("petrova"), "{label}");
+    }
+}
+
 /// A label that says a known name, the person's own too, is refused, and one
 /// that says a name known since holds the text back from an app.
 #[test]

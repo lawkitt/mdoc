@@ -1561,8 +1561,16 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
             let blank = |c: char| c.is_whitespace();
             let address = (text[..at].rsplit(blank).next()).is_some_and(|w| w.contains('@'))
                 || (text[at..].split(blank).next()).is_some_and(|w| w.contains('@'));
+            // A firm's lone word is one by its capital.
+            let firm = |n: &Mention| {
+                n.words.to_lowercase() == bare
+                    && matches!(n.is, Is::Replaced(number, ..)
+                        if world.names[&owner].get(number)
+ .is_some_and(|name| name.category != Category::Person))
+            };
+            let small = address && !now.iter().any(firm);
             let bared = bare.chars().count() > 1
-                && (bare.starts_with(char::is_uppercase) || address)
+                && (bare.starts_with(char::is_uppercase) || small)
                 && !glued
                 && !title
                 && !now.iter().any(covered);

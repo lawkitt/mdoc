@@ -4,6 +4,7 @@ flaw: role-as-name
 issue: 385
 kind: tables
 source: hunt-r2
+expect: false hit: PERSON "получатель"
 expect: false hit: PERSON "Получатель"
 ---
 # Ведомость получателей контрольных экземпляров

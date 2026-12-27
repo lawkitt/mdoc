@@ -5,7 +5,7 @@
 use super::open::overlap;
 use crate::{
     Category,
-    full_names::{TITLES, cyrillic, woman_by_title},
+    full_names::{TITLES, cyrillic, is_particle, woman_by_title},
     name_forms::{
         common_word, form_of, given_forms, nicknames, sentence_start_near, woman_by_patronymic,
     },
@@ -97,7 +97,7 @@ impl Word {
         }
         Self {
             parts,
-            bases: match capital && lower.chars().any(is_cyrillic) {
+            bases: match lower.chars().any(is_cyrillic) {
                 true => bases(&lower),
                 false => Vec::new(),
             },
@@ -114,6 +114,10 @@ impl Word {
             true => std::slice::from_ref(self),
             false => &self.parts,
         }
+    }
+
+    fn letters(&self) -> usize {
+        self.lower.chars().filter(|c| c.is_alphabetic()).count()
     }
 
     fn hyphened(&self) -> bool {
@@ -387,6 +391,34 @@ fn possessive(after: &str) -> bool {
         .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
 }
 
+/// Whether `word`, a single one in small letters, is no name. The words here
+/// are no [`common_word`]: that one also counts for full names and capitals.
+fn ordinary(word: &str) -> bool {
+    #[rustfmt::skip]
+    const WORDS: &[&str] = &[
+        // "don't" is no Don.
+        "and", "bank", "bond", "book", "bridge", "can", "chance", "child", "close", "court",
+        "day", "don", "drew", "early", "east", "english", "fields", "fine", "free", "french",
+        "friend", "gates", "gold", "good", "hall", "hand", "head", "home", "house", "judge",
+        "key", "land", "lord", "major", "means", "mills", "moon", "more", "north", "order",
+        "pool", "post", "pound", "power", "powers", "purchase", "read", "rice", "ring", "round",
+        "sales", "self", "sharp", "small", "south", "spring", "still", "street", "strong",
+        "sweet", "the", "trust", "van", "wall", "waters", "way", "weeks", "well", "wells",
+        "west", "winter", "wise", "won", "worth",
+        // Only the forms that are words: "мартой" is Марта.
+        "август", "августа", "августе", "августом", "августу", "весна", "весне", "весной",
+        "весну", "весны", "глава", "главе", "главой", "главу", "главы", "голова", "голове",
+        "головой", "голову", "головы", "дан", "дана", "доле", "долей", "доли", "долю", "доля",
+        "зима", "зиме", "зимой", "зиму", "зимы", "король", "королю", "короля", "марка", "марке",
+        "марки", "марку", "марта", "марте", "марту", "мая", "мороз", "мороза", "морозы", "нам",
+        "победа", "победе", "победой", "победу", "победы", "поле", "полей", "полю", "поля",
+        "правда", "правде", "правду", "правды", "рад", "рада", "раде", "раду", "рады", "рае",
+        "раю", "рая", "сам", "сама", "самой", "самом", "саму", "суд", "суда", "суде", "судом",
+        "суду", "том", "тома", "томе", "томом", "тому",
+    ];
+    common_word(word) || WORDS.contains(&word)
+}
+
 /// A name's words, without its title, formatting and line breaks.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Words {
@@ -486,9 +518,14 @@ impl Words {
         }
     }
 
-    /// A lone word is a name by its capital; so is "Rose Hill".
-    fn any_case(&self) -> bool {
-        self.len() > 1 && !self.lower().all(common_word)
+    /// Whether it is a name in small letters too, a lone word where `here`
+    /// stands. "Rose Hill", a firm's lone word, a short and an ordinary one
+    /// are names by their capital: with Марка Ли known, "марком" is one.
+    fn any_case(&self, person: bool, here: &str) -> bool {
+        match self.words.as_slice() {
+            [word] => person && word.letters() > 2 && !ordinary(here),
+            _ => !self.lower().all(common_word),
+        }
     }
 
     fn lower(&self) -> impl Iterator<Item = &str> {
@@ -693,8 +730,14 @@ impl Words {
         })
     }
 
-    /// The words of a person's name that give them away alone.
+    /// The words of a person's name that give them away alone. A name learned
+    /// in small letters gives them as with capitals, but no "van".
     pub fn alone(&self) -> Vec<Self> {
+        let small = !self.words.iter().any(|word| word.capital);
+        let name = |word: &Word| {
+            let cased = word.lower.starts_with(|c: char| c < '\u{590}');
+            word.capital || small && cased && !is_particle(&word.lower) && !word.is_title()
+        };
         let whole = |i: usize| {
             self.words[i].gap != Gap::Joined
                 && self
@@ -707,7 +750,7 @@ impl Words {
             .filter(|&i| i == 0 || whole(i))
             .filter(|&i| {
                 let word = &self.words[i];
-                word.capital && word.lower.chars().filter(|c| c.is_alphabetic()).count() >= 3
+                name(word) && word.letters() > 2
             })
             .map(|i| Self {
                 read: self.words[i].lower.clone(),
@@ -715,6 +758,7 @@ impl Words {
                 thing: self.thing,
                 words: vec![Word {
                     gap: Gap::Apart,
+                    capital: true,
                     ..self.words[i].clone()
                 }],
             })
@@ -915,8 +959,7 @@ impl<'s> Text<'s> {
                 self.reading.stands(self.source, part, &read, true)
             })
         };
-        let turns = name.turns(person);
-        let of = |words, index| occurrences(words, index, name, turns.clone(), stands);
+        let of = |words, index| occurrences(words, index, name, person, stands);
         let mut found = of(&self.words, &self.index);
         let split = of(&self.split, &self.split_index);
         let hyphens = of(&self.hyphens, &self.hyphens_index);
@@ -1290,6 +1333,10 @@ impl<'s> Text<'s> {
                 return Some(range.start..last.at.end + 1);
             }
         }
+        // "i told taras Monday" says no longer name.
+        if self.source[one.at.clone()].starts_with(char::is_lowercase) {
+            return None;
+        }
         // No sentence opens with "3Anna" or "Anna3".
         let opens = |w: &Placed| {
             !noted(&self.source[w.at.clone()]) && sentence_start_near(part_text, w.read.start)
@@ -1392,14 +1439,14 @@ fn occurrences(
     words: &[Placed],
     index: &Index,
     name: &Words,
-    turns: Range<usize>,
+    person: bool,
     stands: impl Fn(&Placed) -> bool,
 ) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = Vec::new();
     // Where it stands as it is written: "J. L." after "J. L. Penrow" is no
     // part of that one turned around.
     let mut first = 0;
-    for turn in turns {
+    for turn in name.turns(person) {
         let want = name.parts(turn);
         let n = want.len();
         let keys = std::iter::once(&want[0].lower)
@@ -1417,7 +1464,8 @@ fn occurrences(
             if (!soft || stands(&here[0]))
                 && here[n - 1].part == here[0].part
                 && read(&want, turn != 0, |k| &here[k].word)
-                && (name.any_case() || capitals(&want, |k| &here[k].word))
+                && (name.any_case(person, &here[0].word.lower)
+                    || capitals(&want, |k| &here[k].word))
                 // "и" is no initial of "И. Иванов", nor is "И" of "И Иванов".
                 && (want.iter().zip(here)).all(|(w, h)| w.long || !w.capital || h.word.capital)
                 && (0..n).all(|k| {
