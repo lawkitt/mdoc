@@ -128,11 +128,7 @@ pub struct Detection {
 
 /// `PERSON_3`-shaped text: a category token, `_`, then digits.
 pub(crate) fn generated_alias(value: &str) -> bool {
-    value.split_once('_').is_some_and(|(prefix, suffix)| {
-        !suffix.is_empty()
-            && suffix.bytes().all(|b| b.is_ascii_digit())
-            && Category::ALL.iter().any(|c| c.token() == prefix)
-    })
+    wordings::parse_alias(value).is_some()
 }
 
 fn safe_span(value: &str) -> bool {

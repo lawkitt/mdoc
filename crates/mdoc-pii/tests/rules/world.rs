@@ -142,6 +142,15 @@ pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// A bare alias that the user gave to somebody says nothing: nobody asks
+/// about it.
+pub fn bare_alias(words: &str) -> bool {
+    (words.split_once('_')).is_some_and(|(label, number)| {
+        Category::ALL.iter().any(|c| c.token() == label)
+            && number.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
 /// A name as it reads, wherever a line ends in it, in a quoted mail too.
 pub fn on_one_line(words: &str) -> String {
     let words = words.replace("\n>", "\n").replace("\n ", "\n");
@@ -877,6 +886,7 @@ impl World {
                         Some((words, "bank")) => (words, Category::Bank),
                         Some((words, "tax")) => (words, Category::Tax),
                         Some((words, "phone")) => (words, Category::Phone),
+                        Some((words, "url")) => (words, Category::Url),
                         _ => (words, category(words)),
                     };
                     let words = words.replace("\\n", "\n").replace('¦', "|");
@@ -1004,7 +1014,7 @@ impl World {
                         && one.real.start < m.real.end
                         && m.real.start < one.real.end
                 };
-                match all.iter().any(|one| asked(&one)) {
+                match all.iter().any(|one| asked(&one)) || bare_alias(&m.words) {
                     true => Ok(()),
                     false => Err(Stop::Broken(format!(
                         "nobody asks about {:?} again",

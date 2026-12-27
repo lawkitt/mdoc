@@ -158,7 +158,7 @@ impl Project<'_> {
         } in finds
         {
             let at = real(&d.state, range.start)..real(&d.state, range.end);
-            find(&mut open, at, *category, words::widened);
+            find(&mut open, at, *category, words::widened, true);
         }
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names, Some(&d.state));
@@ -171,6 +171,7 @@ impl Project<'_> {
     }
 
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
+        open.leave_aliases();
         let asked: Vec<Span> = {
             let seen = self.seen(id, open);
             let asked = seen.asked().into_iter().map(|(find, _)| find);
@@ -199,13 +200,19 @@ impl Project<'_> {
         }
         // It is what the user says wherever these words are asked about.
         let words = Words::named(&open.text[at.clone()], Some(category));
+        let mut there: Vec<Range<usize>> = Vec::new();
         for find in &mut open.finds {
             if words.same(&Words::of(&open.text[find.range.clone()])) {
                 find.category = category;
+                there.extend((!find.corrected).then(|| find.range.clone()));
             }
         }
         decide_anew(&mut open, &at);
-        find(&mut open, at, category, words::whole);
+        there.retain(|range| *range != at);
+        for range in there {
+            find(&mut open, range, category, words::whole, true);
+        }
+        find(&mut open, at, category, words::whole, same.is_none());
         for find in &mut open.finds {
             find.corrected |= Some(&find.range) == same.as_ref();
         }
@@ -656,17 +663,29 @@ impl Project<'_> {
     }
 }
 
-/// A find, widened to whole words.
+/// A find, widened to whole words. `cut`: two people joined by a word are two.
 fn find(
     open: &mut Open,
     range: Range<usize>,
     category: Category,
     whole: fn(&str, Range<usize>, &[usize]) -> Range<usize>,
+    cut: bool,
 ) {
-    let edges = (open.marks.iter()).flat_map(|mark| [mark.range.start, mark.range.end]);
-    let whole = whole(&open.text, range, &edges.collect::<Vec<_>>());
-    if !Words::of(&open.text[whole.clone()]).is_empty() {
-        open.add_find(whole, category);
+    let edges = open.edges();
+    let whole = whole(&open.text, range, &edges);
+    let cut = cut && category == Category::Person && !open.corrected(&whole);
+    let people = match cut {
+        true => words::people(&open.text, whole.clone(), &edges),
+        false => vec![whole.clone()],
+    };
+    if people[..] != [whole.clone()] {
+        // Found as one before.
+        (open.finds).retain(|find| find.range != whole || find.category != category);
+    }
+    for one in people {
+        if !Words::of(&open.text[one.clone()]).is_empty() {
+            open.add_find(one, category);
+        }
     }
 }
 
@@ -787,6 +806,7 @@ fn put(
 
 /// A find is what is still to decide.
 fn decided(open: &mut Open) {
+    open.leave_aliases();
     if open.finds.is_empty() {
         return;
     }
@@ -913,9 +933,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             what: mark.what,
         })
         .collect();
-    let edges: Vec<usize> = (open.marks.iter())
-        .flat_map(|mark| [mark.range.start, mark.range.end])
-        .collect();
+    let edges = open.edges();
     for find in std::mem::take(&mut open.finds) {
         let Some(range) = moved(&find.range).filter(|range| !range.is_empty()) else {
             continue;
