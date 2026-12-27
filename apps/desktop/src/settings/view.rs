@@ -1199,10 +1199,7 @@ impl Panel {
                     })
                     .map(|v| ui::navigation_row(v, selected, theme))
                     .child(ui::navigation_icon(icon, theme))
-                    .child(ui::NavigationLabel(
-                        label.to_owned(),
-                        selected.then(|| self.category_focus.clone()),
-                    ))
+                    .child(ui::navigation_label(label.to_owned()))
                     .on_action(cx.listener(|this, _: &NextCategory, window, cx| {
                         this.step_category(false, window, cx);
                         cx.stop_propagation();

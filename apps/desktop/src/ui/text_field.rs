@@ -663,7 +663,7 @@ impl Element for SearchInputElement {
         let text_color = window.text_style().color;
         let color = if input.content.is_empty() {
             Hsla {
-                a: 0.55,
+                a: 0.7,
                 ..text_color
             }
         } else {

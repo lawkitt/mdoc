@@ -114,22 +114,9 @@ impl gpui::RenderOnce for NavigationHover {
     }
 }
 
-/// The label takes the remaining width. Keyboard users can read its full
-/// text in place without covering actions or moving the trailing column.
-#[derive(IntoElement)]
-pub struct NavigationLabel(pub String, pub Option<FocusHandle>);
-
-impl gpui::RenderOnce for NavigationLabel {
-    fn render(self, window: &mut gpui::Window, _: &mut App) -> impl IntoElement {
-        let read = self.1.is_some_and(|focus| focus.is_focused(window))
-            && window.last_input_was_keyboard();
-        div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .when(!read, |v| v.truncate())
-            .child(self.0)
-    }
+/// A row's label takes the remaining width, on one line.
+pub fn navigation_label(label: impl IntoElement) -> gpui::Div {
+    div().flex_1().min_w_0().truncate().child(label)
 }
 
 pub fn navigation_icon(icon: Icon, theme: Theme) -> gpui::Svg {

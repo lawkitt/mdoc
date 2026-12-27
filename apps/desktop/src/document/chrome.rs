@@ -95,7 +95,6 @@ impl DocumentView {
                     div()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
-                        .opacity(0.7)
                         .child(t(text::OR_JUST_START_TYPING)),
                 )
                 .child(local_note(theme))
@@ -948,7 +947,7 @@ impl DocumentView {
     }
 
     /// Focus on the text, or on the document while only its source shows.
-    fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.lifecycle.source_only() {
             window.focus(&self.focus, cx);
         } else {
