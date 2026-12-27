@@ -2,17 +2,15 @@
 //! number.
 use std::ops::Range;
 
-/// Whether `range` stands alone as a value: not joined to a longer
-/// identifier ("2-7316/2026") or a digit group ("14 632"), and not an amount
-/// ("7316 рублей", "£7316"; the fixture guide never marks amounts). A case
-/// number's repeats count only so: its digits elsewhere are other numbers.
-pub(crate) fn whole_value(source: &str, range: &Range<usize>) -> bool {
+/// Whether `range` is only part of a value: joined to a longer identifier
+/// ("2-7316/2026") or a digit group ("14 632").
+pub(crate) fn joined(source: &str, range: &Range<usize>) -> bool {
     let value = &source[range.clone()];
     let mut back = source[..range.start].chars().rev();
     let (b1, b2) = (back.next(), back.next());
     let mut ahead = source[range.end..].chars();
     let (a1, a2) = (ahead.next(), ahead.next());
-    let joined = |separator: Option<char>, next: Option<char>| {
+    let beside = |separator: Option<char>, next: Option<char>| {
         separator.is_some_and(|c| r"-/.:_\@".contains(c)) && next.is_some_and(char::is_alphanumeric)
     };
     // Only a bare number joins a digit group: "А99-9999-99/2031 01 марта"
@@ -25,17 +23,14 @@ pub(crate) fn whole_value(source: &str, range: &Range<usize>) -> bool {
             && space.is_some_and(|c| matches!(c, ' ' | '\u{a0}' | '\u{202f}'))
             && digit.is_some_and(|c| c.is_ascii_digit())
     };
-    if joined(b1, b2)
-        || joined(a1, a2)
+    beside(b1, b2)
+        || beside(a1, a2)
         || (value.starts_with(|c: char| c.is_ascii_digit()) && grouped(b1, b2))
         || (value.ends_with(|c: char| c.is_ascii_digit()) && grouped(a1, a2))
-    {
-        return false;
-    }
-    !amount(source, range)
 }
 
-/// Whether the number at `range` is an amount: "7316 рублей", "£7316".
+/// Whether the number at `range` is an amount: "7316 рублей", "£7316". The
+/// fixture guide never marks amounts.
 pub(crate) fn amount(source: &str, range: &Range<usize>) -> bool {
     // Amounts' units and currencies, lowercase, as they start or end.
     const AFTER: [&str; 22] = [

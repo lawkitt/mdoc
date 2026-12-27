@@ -739,11 +739,15 @@ impl World {
         }
         let (text, all) = (self.letters[letter].d.real_text(), self.mentions(letter));
         let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+        // An alias ends a word.
+        let placed = |m: &&Mention| matches!(m.is, Is::Replaced(..) | Is::Gone(..));
+        let aliases: Vec<_> = all.iter().filter(placed).map(|m| m.real.clone()).collect();
         let bare = |words: &&String| {
             text.match_indices(&words[..]).any(|(at, _)| {
                 let end = at + words.len();
-                !text[..at].ends_with(part)
-                    && !text[end..].starts_with(part)
+                (!text[..at].ends_with(part) || aliases.iter().any(|alias| alias.end == at))
+                    && (!text[end..].starts_with(part)
+                        || aliases.iter().any(|alias| alias.start == end))
                     && !all.iter().any(|m| m.real.start < end && at < m.real.end)
             })
         };
@@ -870,6 +874,8 @@ impl World {
                     let (words, category) = match words.split_once('=') {
                         Some((words, "org")) => (words, Category::Organization),
                         Some((words, "bank")) => (words, Category::Bank),
+                        Some((words, "tax")) => (words, Category::Tax),
+                        Some((words, "phone")) => (words, Category::Phone),
                         _ => (words, category(words)),
                     };
                     let words = words.replace("\\n", "\n").replace('¦', "|");

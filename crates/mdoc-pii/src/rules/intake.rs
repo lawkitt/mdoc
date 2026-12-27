@@ -7,8 +7,12 @@ use super::{
     words::{Text, Words, only_roles},
 };
 use crate::{
-    Category, Detection, detected_span, exact_boundary, generated_alias, interval_conflict,
-    person_forms_in, placed_initials, structure::Structure, syntax, values::whole_value, view,
+    Category, Detection, detected_span, generated_alias, interval_conflict, person_forms_in,
+    placed_initials,
+    structure::Structure,
+    syntax,
+    values::{amount, joined},
+    view, whole_beside,
 };
 use std::{
     collections::{BTreeMap, HashSet},
@@ -99,13 +103,41 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         one.range = structure.inside_emphasis(one.range.clone());
     }
     detected.retain(|d| !d.range.is_empty());
+    let places: Vec<_> = (d.state.places.iter())
+        .map(|place| place.range.clone())
+        .collect();
+    let over = |range: &Range<usize>| places.iter().any(|place| overlap(place, range));
+    // An alias ends a word on both sides, in a find or beside it. What stands
+    // there reads as beside the words it took: ".lee@example.org" after "ann"
+    // is no address.
+    let edge = |at: usize| (places.iter()).any(|place| place.start <= at && at <= place.end);
+    let real = d.real_text();
+    // Whether `range` is no half of a value: of what was `found`, only where an
+    // alias was cut off, but a case number on both sides, and in no amount.
+    let alone = |range: &Range<usize>, found: &Range<usize>, category| {
+        let case = category == Category::CaseNumber;
+        let [start, end] = [range.start, range.end].map(|at| d.state.real(at.into()));
+        let from = if edge(range.start) || !case && range.start == found.start {
+            start
+        } else {
+            0
+        };
+        let to = if edge(range.end) || !case && range.end == found.end {
+            end
+        } else {
+            real.len()
+        };
+        let (text, at) = (&real[from..to], start - from..end - from);
+        !joined(text, &at) && !(case && amount(text, &at))
+    };
     let mut accepted = BTreeMap::new();
     let (mut finds, mut cut) = (Vec::new(), Vec::new());
     // Part of a longer word, or digits of another number, is no find; but
     // its words may stand whole elsewhere: "C1" read in "C100".
     let whole = |range: &Range<usize>, category| {
-        exact_boundary(source, range, &source[range.clone()])
-            && (category != Category::CaseNumber || whole_value(source, range))
+        let ended = (edge(range.start), edge(range.end));
+        whole_beside(source, range, &source[range.clone()], ended)
+            && (category != Category::CaseNumber || over(range) || alone(range, range, category))
     };
     let detected = detected.into_iter().flat_map(|one| {
         if whole(&one.range, one.category) {
@@ -120,20 +152,25 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             })
             .collect()
     });
-    let places: Vec<_> = (d.state.places.iter())
-        .map(|place| place.range.clone())
-        .collect();
-    let over = |range: &Range<usize>| places.iter().any(|place| overlap(place, range));
     for mut one in detected {
+        // An alias is never part of a find. Half a number would be asked about
+        // in every other document.
+        if over(&one.range) {
+            let rest = beside(source, &one, &places);
+            let named = named(one.category);
+            if complete(&source[rest.clone()], one.category, &d.state.roles)
+                && (named || alone(&rest, &one.range, one.category))
+            {
+                one.range = rest;
+            } else if named {
+                cut.push(one);
+                continue;
+            } else {
+                continue;
+            }
+        }
         let text = &source[one.range.clone()];
         if Category::ALL.iter().any(|c| c.token() == text) || generated_alias(text) {
-            continue;
-        }
-        if over(&one.range) {
-            // Half a number would be asked about in every other document.
-            if named(one.category) {
-                cut.push(one);
-            }
             continue;
         }
         if !detected_span(&structure, &markup, &one)
@@ -202,6 +239,51 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     }
     finds.sort_by_key(|find| find.range.start);
     Some(finds)
+}
+
+/// `one` without the aliases of `places` at its start and its end, nor what
+/// parts them from the rest. Empty where one stands between two words of it.
+fn beside(source: &str, one: &Detection, places: &[Range<usize>]) -> Range<usize> {
+    let found = &one.range;
+    let mut rest = found.clone();
+    for place in places.iter().filter(|place| overlap(place, found)) {
+        let after = place.end.max(rest.start)..rest.end;
+        let before = rest.start..place.start.min(rest.end);
+        let word = |at: &Range<usize>| {
+            let text = source.get(at.clone()).unwrap_or_default();
+            text.contains(char::is_alphanumeric)
+        };
+        rest = match (word(&before), word(&after)) {
+            (true, true) => return found.start..found.start,
+            (true, false) => before,
+            _ => after,
+        };
+    }
+    let text = source.get(rest.clone()).unwrap_or_default();
+    // "+44" keeps its sign, and "_roman@…" its first mark.
+    let email = one.category == Category::Email;
+    let own = |c: char| c == '+' || email && matches!(c, '_' | '\\');
+    let part = |c: char| !c.is_alphanumeric() && !own(c);
+    let start = rest.end - text.trim_start_matches(part).len();
+    let text = source[start..rest.end].trim_end_matches(|c: char| !c.is_alphanumeric());
+    start..start + text.len()
+}
+
+/// Whether `text` is a value of `category` by itself, and no half of one: a
+/// name is more than initials and roles.
+fn complete(text: &str, category: Category, roles: &[String]) -> bool {
+    let digits = text.chars().filter(|c| c.is_numeric()).count();
+    match category {
+        _ if named(category) => {
+            let mut letters = text.split(|c: char| !c.is_alphabetic());
+            letters.any(|run| run.chars().count() > 1) && !only_roles(text, roles)
+        }
+        Category::Email => (text.split_once('@'))
+            .is_some_and(|(name, host)| !name.is_empty() && host.contains('.')),
+        Category::Url => text.contains('.'),
+        Category::Phone | Category::Identity | Category::Tax | Category::Bank => digits > 4,
+        _ => digits > 0,
+    }
 }
 
 /// Whether a word without a digit stands in a number: "**BIC**" between two.

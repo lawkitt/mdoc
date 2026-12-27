@@ -1123,3 +1123,36 @@ A: doc The Os<span title="Rob Hart">trand</span> paid. / B: doc Rob Hart sat. / 
 A: doc **Tenant: alice** smith paid. / A: detect alice** smith / A: asks alice|smith
 ## a digit glued to a short name, or to the first word of a sentence
 A: doc Jo Bennett left. 3Jo Bennett signed. Jo3 Bennett paid. / A: detect Jo Bennett / A: all / A: = PERSON_1 left. PERSON_2 signed. PERSON_3 paid.
+## a name found right beside an alias is asked about, on both sides
+A: doc «Кедр»Ann Lee paid. / A: detect «Кедр» / A: all / A: detect Ann Lee / A: asks Ann Lee / A: all / A: = ORG_1PERSON_2 paid.
+B@0: doc Rob Hart«Cedar» left. / B: detect «Cedar» / B: all / B: detect Rob Hart / B: asks Rob Hart
+## a number right beside an alias is asked about, whether or not the find takes in the alias
+A: doc ИНН 7707083893«Кедр» указан. / A: detect «Кедр» / A: all / A: detect 7707083893=tax / A: asks 7707083893
+B@0: doc ИНН 7707083893«Кедр» указан. / B: detect «Кедр» / B: all / B: detect 7707083893§=tax / B: asks 7707083893
+C@0: doc The «Кедр» 7316 was heard. / C: detect «Кедр» / C: all / C: detect 7316 / C: asks 7316
+## an email address right beside an alias is asked about, the rest of one is not
+A: doc To «Кедр»ann.lee@example.org now. / A: detect «Кедр» / A: all / A: detect §ann.lee@example.org / A: asks ann.lee@example.org
+B@0: doc To ann.lee@example.org«Кедр» now. / B: detect «Кедр» / B: all / B: detect ann.lee@example.org§ / B: asks ann.lee@example.org
+C@0: doc To ann.lee@example.org now. / C: mark ann / C: all / C: detect §.lee@example.org / C: asks / C: = To PERSON_3.lee@example.org now.
+D@0: doc To «Кедр»ann.lee@example.org now. / D: detect «Кедр» / D: all / D: detect ann.lee@example.org / D: asks ann.lee@example.org
+## digits at a line's start in a list are a list number only where they start it or go on from the item before
+A: doc 1. The passport is 4510\n   123456. He lost it. / A: detect 4510\n   123456=tax / A: asks 4510\n   123456 / A: all / A: = 1. The passport is TAX_1. He lost it.
+B@0: doc 1. No answer.\n2. The passport is 4510\n123456. He lost it. / B: detect 4510\n123456=tax / B: asks 4510\n123456
+C@0: doc - The passport is 4510\n123456. He lost it. / C: detect 4510\n123456=tax / C: asks 4510\n123456
+D@0: doc - Call +44 20 7946\n  0958. Then wait. / D: detect +44 20 7946\n  0958=phone / D: asks +44 20 7946\n  0958
+## a list goes on where its numbers do
+A: doc 1. Paid by Ann\n2. Bob Hart left.\n3. Rob / A: detect Ann\n2. Bob Hart / A: asks Ann|Bob Hart
+B@0: doc 1. Paid by Ann\n1. Bob Hart left. / B: detect Ann\n1. Bob Hart / B: asks Ann|Bob Hart
+C@0: doc The case is 4510\n1. Ann Lee / C: detect 4510\n1=tax / C: asks 4510
+D@0: doc 1. Paid by Ann\n   - Maya\n2. Bob Hart left. / D: detect Maya\n2. Bob Hart / D: asks Maya|Bob Hart
+E@0: doc 1. Ann paid.\n\n12. Bob Hart left. / E: detect 12. Bob Hart / E: asks Bob Hart
+## an email address beside an alias keeps its first mark, and is no amount
+A: doc To «Кедр»_roman@kadry.invalid now. / A: detect «Кедр» / A: all / A: detect §_roman@kadry.invalid / A: asks _roman@kadry.invalid / A: refused
+B@0: doc To «Кедр»ann.lee@example.org\nUSD 100 / B: detect «Кедр» / B: all / B: detect §ann.lee@example.org / B: asks ann.lee@example.org / B: refused
+C@0: doc To «Кедр»ann.lee@example.org/Bob now. / C: detect «Кедр» / C: all / C: detect §ann.lee@example.org / C: asks ann.lee@example.org / C: refused
+## the rest of a name beside an alias keeps its word in lower case
+A: doc The «Кедр»alice Smith paid. / A: detect «Кедр» / A: all / A: detect §alice Smith / A: asks alice Smith / A: refused
+## a list whose first item stands behind a bullet goes on too
+A: doc - 1. Paid by Ann\n  2. Bob Hart left. / A: detect 2. Bob Hart / A: asks Bob Hart
+B@0: doc - 1. Paid by Ann\n  2. Bob Hart left. / B: detect Ann\n  2. Bob Hart / B: asks Ann|Bob Hart
+C@0: doc - 1. The passport is 4510\n  123456. He lost it. / C: detect 4510\n  123456=tax / C: asks 4510\n  123456

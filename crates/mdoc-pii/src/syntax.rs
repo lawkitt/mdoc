@@ -79,7 +79,10 @@ pub(super) fn protected_syntax(source: &str) -> Vec<Range<usize>> {
 /// paragraph, but an ordered marker other than 1 cannot (CommonMark), so in
 /// "Паспорт:\n46. 18 731904" the number is text. A "+" before a digit that
 /// would interrupt a paragraph is the value's own sign, not a list of one:
-/// in "Телефон:\n+ 7 (900) 000-84-31" the phone keeps its plus (#428).
+/// in "Телефон:\n+ 7 (900) 000-84-31" the phone keeps its plus (#428). Right
+/// under a list's text a number other than 1 is a marker only where it goes on
+/// from an item before it, by one or none: in "1. Passport 4510\n123456. Lost"
+/// it is the passport's (#2220).
 pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
     let mut markers = Vec::new();
     let mut base = 0;
@@ -91,13 +94,17 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
     let mut listed = false;
     // The content column of the outermost open list item, if any.
     let mut list: Option<usize> = None;
+    // The open items that another may go on from: the indent, the content
+    // column and the last number of each level.
+    let mut levels: Vec<(usize, usize, Option<u32>)> = Vec::new();
     let mut quotes = 0;
     for line in source.split_inclusive('\n') {
         let (indent, depth, start) = block_start(line);
         let body = &line[start..];
         let blank = body.trim_matches(MARKDOWN_SPACE).is_empty();
         // A new block quote starts a new container: nothing it holds
-        // continues the paragraph before it.
+        // continues the paragraph before it, or a list's text.
+        let wraps = listed && depth <= quotes;
         if depth > quotes {
             paragraph = false;
         }
@@ -116,13 +123,18 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
             item = Some(1);
         }
         let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+        let number = body[..digits].parse::<u32>().ok();
+        let goes_on = |(_, content, last): &(usize, usize, Option<u32>)| {
+            let next = |last: u32| number == Some(last) || number == Some(last + 1);
+            indent < *content && last.is_some_and(next)
+        };
         if (1..=9).contains(&digits)
             && matches!(body.as_bytes().get(digits), Some(b'.' | b')'))
             && body
                 .as_bytes()
                 .get(digits + 1)
                 .is_some_and(u8::is_ascii_whitespace)
-            && !(paragraph && body[..digits].trim_start_matches('0') != "1")
+            && (number == Some(1) || !paragraph && (!wraps || levels.iter().any(goes_on)))
         {
             markers.push(base + start..base + start + digits + 1);
             item = Some(digits + 1);
@@ -132,6 +144,7 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
         // only paragraph text continues an item lazily.
         let ends = rule || (!nested && (atx_heading(body).is_some() || fence(body).is_some()));
         list = if let Some(width) = item {
+            let mut same = None;
             // The item's content starts after its marker and 1–4 columns.
             let marker = indent + width;
             let mut column = marker;
@@ -147,7 +160,21 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
             } else {
                 marker + 1
             };
-            Some(list.map_or(content, |open| open.min(content)))
+            let outer = Some(list.map_or(content, |open| open.min(content)));
+            while let Some((column, _, last)) = levels.pop_if(|(column, ..)| indent <= *column) {
+                // A bullet between two numbers parts no list.
+                same = last.filter(|_| column == indent).or(same);
+            }
+            // Of "- 1. Ann" the last marker's number counts.
+            let (mut inner, mut at, mut last) = (body, 0, None);
+            while let Some(width) = marker_width(inner) {
+                at = body.len() - inner.len();
+                last = inner[..width - 1].parse().ok().or(last);
+                inner = inner[width..].trim_start_matches([' ', '\t']);
+            }
+            let content = content.max(indent + at + 1);
+            levels.push((indent, content, last.or(number).or(same)));
+            outer
         } else if ends {
             None
         } else if nested || blank || listed {
@@ -155,6 +182,9 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
         } else {
             None
         };
+        if list.is_none() {
+            levels.clear();
+        }
         listed = !blank && !ends && (item.is_some() || nested || listed);
         // Up to three spaces of indent start a paragraph; more continue one.
         paragraph = !blank
@@ -167,6 +197,17 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
         base += line.len();
     }
     markers
+}
+/// The length of the list marker that `body` starts with, before its blank.
+fn marker_width(body: &str) -> Option<usize> {
+    let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+    let mark = body.as_bytes().get(digits)?;
+    let marks = match digits {
+        0 => matches!(mark, b'-' | b'+' | b'*'),
+        _ => digits <= 9 && matches!(mark, b'.' | b')'),
+    };
+    let blank = matches!(body.as_bytes().get(digits + 1), Some(b' ' | b'\t'));
+    (marks && blank).then_some(digits + 1)
 }
 /// The whitespace Markdown's block structure reads; a no-break space is text.
 const MARKDOWN_SPACE: &[char] = &[' ', '\t', '\n', '\r'];
@@ -293,21 +334,8 @@ fn heading_markers(source: &str) -> Vec<Range<usize>> {
     for line in source.split_inclusive('\n') {
         let (_, _, mut start) = block_start(line);
         // A heading may open a list item: read past its marker.
-        loop {
+        while let Some(width) = marker_width(&line[start..]) {
             let body = &line[start..];
-            let digits = body.bytes().take_while(u8::is_ascii_digit).count();
-            let width = if matches!(body.as_bytes().first(), Some(b'-' | b'+' | b'*')) {
-                1
-            } else if (1..=9).contains(&digits)
-                && matches!(body.as_bytes().get(digits), Some(b'.' | b')'))
-            {
-                digits + 1
-            } else {
-                break;
-            };
-            if !matches!(body.as_bytes().get(width), Some(b' ' | b'\t')) {
-                break;
-            }
             start +=
                 width + body[width..].len() - body[width..].trim_start_matches([' ', '\t']).len();
         }

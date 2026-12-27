@@ -26,6 +26,7 @@ use mdoc_vault::{
 };
 use std::{
     collections::{BTreeMap, HashSet, VecDeque},
+    ops::Range,
     sync::atomic::{AtomicU64, Ordering},
 };
 use world::{Is, Mention, Stop, World};
@@ -96,7 +97,7 @@ impl App {
     fn detect(&self, text: &str) -> Vec<Detection> {
         let detections = self.finder.iter().flat_map(|(words, category)| {
             text.match_indices(words).map(|(at, words)| Detection {
-                range: at..at + words.len(),
+                range: with_alias(text, at..at + words.len()),
                 category: *category,
                 score: 1.,
                 recognizer: Recognizer::Model,
@@ -187,6 +188,32 @@ impl App {
             None => Owner::Document(self.letters[letter].id.clone()),
         }
     }
+}
+
+/// Every other find takes in an alias right beside it, as the model reads
+/// "ORG_1Ann Lee" as one name.
+fn with_alias(text: &str, found: Range<usize>) -> Range<usize> {
+    if found.start % 2 == 1 {
+        return found;
+    }
+    let label = |c: char| c.is_uppercase() || c == '_';
+    let (before, after) = (&text[..found.start], &text[found.end..]);
+    let name = before.trim_end_matches(char::is_numeric);
+    let ahead = match name.len() < before.len() && name.ends_with('_') {
+        true => name[name.trim_end_matches(label).len()..].trim_start_matches('_'),
+        false => "",
+    };
+    let number = after.trim_start_matches(label);
+    let behind = match after.starts_with('_') || !after[..after.len() - number.len()].ends_with('_')
+    {
+        true => 0,
+        false => after.len() - number.trim_start_matches(char::is_numeric).len(),
+    };
+    let start = match ahead.is_empty() {
+        true => found.start,
+        false => name.len() - ahead.len(),
+    };
+    start..found.end + behind
 }
 
 fn vault_error(undone: Undone) -> VaultError {
@@ -696,6 +723,47 @@ fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Steps that write a value right beside an alias of a letter, and find it.
+fn typed_beside(world: &World, letter: &str, dice: &mut search::Dice) -> Vec<String> {
+    let state = &world.letters[letter].d.state;
+    if state.places.is_empty() {
+        return Vec::new();
+    }
+    let alias = &state.places[dice.below(state.places.len())].range;
+    let (behind, value) = [
+        (true, "Rob Hart"),
+        (true, "ann.lee@x.invalid"),
+        (false, "Rob Hart"),
+        (false, "7316209"),
+    ][dice.below(4)];
+    // What the value is written after: the alias, or the word before it.
+    let start = state.text[..alias.start].rfind([' ', '\n']);
+    let word = match behind {
+        true => &state.text[alias.clone()],
+        false => &state.text[start.map_or(0, |at| at + 1)..alias.start],
+    };
+    let blank = start.map_or("", |at| &state.text[at..=at]);
+    let after = match (behind, word) {
+        (false, "") if blank == " " => {
+            let before = state.text[..alias.start - 1].rfind([' ', '\n']);
+            &state.text[before.map_or(0, |at| at + 1)..alias.start]
+        }
+        _ => word,
+    };
+    // There it would be part of an address, or of another number.
+    let joined = |c: char| c.is_numeric() || "-/.:_\\@".contains(c);
+    if value == "7316209" && after.trim_end().ends_with(joined) {
+        return Vec::new();
+    }
+    if after.trim().is_empty() || after.contains(['|', '#', '\n']) {
+        return Vec::new();
+    }
+    vec![
+        format!("{letter}: after {after}|{value}"),
+        format!("{letter}: scan {value}"),
+    ]
+}
+
 fn walk(seed: u64) -> Result<(), String> {
     let mut dice = search::Dice(seed);
     let (mut world, mut app) = (World::default(), App::new());
@@ -767,6 +835,9 @@ fn walk(seed: u64) -> Result<(), String> {
         played
             .unwrap_or_else(|_| Err("it panicked".into()))
             .map_err(|why| format!("{seed}: {why}\n    {}", steps.join(" / ")))?;
+        if next.is_empty() && dice.below(4) == 0 {
+            next.extend(typed_beside(&world, letter, &mut dice));
+        }
     }
     Ok(())
 }
