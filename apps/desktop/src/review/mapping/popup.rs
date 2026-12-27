@@ -406,12 +406,11 @@ impl DocumentView {
     fn typed_name(&self, cx: &App) -> Option<u64> {
         let typed = self.alias_query(cx);
         let targets = self.alias_targets(&typed, false, cx);
-        let marked = (self.marked_target(&targets, &typed)).map(|index| &targets[index]);
-        let target = marked.or_else(|| targets.iter().find(|target| target.is_alias(&typed)))?;
+        let target = targets.iter().find(|target| target.is_alias(&typed))?;
         Some(target.id)
     }
     /// Gives the places in scope the alias typed in the field, if one is: the
-    /// whole alias of another name means that name, and so does the row marked.
+    /// whole alias of another name means that name.
     /// Whether nothing is left to confirm.
     pub(in crate::review) fn confirm_alias(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.alias_draft_changed(cx) {

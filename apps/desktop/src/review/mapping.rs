@@ -334,6 +334,8 @@ impl MappingUi {
     fn draft_changed(&mut self) {
         self.marked = Marked::default();
         self.field_error = None;
+        self.target_scroll
+            .scroll_to_item(0, gpui::ScrollStrategy::Nearest);
     }
     pub(super) fn set_field_error(&mut self, error: Option<String>) {
         self.field_error = error;

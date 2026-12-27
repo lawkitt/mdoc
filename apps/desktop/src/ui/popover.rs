@@ -73,7 +73,7 @@ pub struct MenuFocus {
     pub menu_return: Option<FocusHandle>,
     /// Its rows, by what each stands for.
     rows: std::cell::RefCell<std::collections::HashMap<String, FocusHandle>>,
-    /// When it opened, and on what, until a key goes elsewhere in it.
+    /// When a key opened it, and on what, until a key goes elsewhere in it.
     opened: Option<(std::time::Instant, FocusHandle)>,
 }
 
@@ -103,7 +103,8 @@ impl MenuFocus {
     pub fn open_on(&mut self, first: Option<&str>, window: &mut Window, cx: &mut gpui::App) {
         let focus = first.map_or_else(|| self.menu_focus.clone(), |id| self.row(id, cx));
         window.focus(&focus, cx);
-        self.opened = Some((cx.background_executor().now(), focus));
+        let by_key = window.last_input_was_keyboard();
+        self.opened = by_key.then(|| (cx.background_executor().now(), focus));
     }
 
     /// A key in the open menu; true for Return. The Return that opened it,

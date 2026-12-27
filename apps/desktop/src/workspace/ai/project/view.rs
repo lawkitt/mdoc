@@ -112,7 +112,7 @@ impl Workspace {
     /// under it, so nothing need redraw when the picker closes.
     pub(in crate::workspace) fn ai_prompt_view(
         &self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         self.ai.connector.as_ref()?;
@@ -124,10 +124,15 @@ impl Workspace {
         let p = theme.pdf_style();
         let title = text::asked_for_documents(crate::ai::connector::display_name(&prompt.app));
         const GAP: f32 = 2.;
+        let scroll = window
+            .use_keyed_state("ai-share-scroll", cx, |_, _| gpui::ScrollHandle::new())
+            .read(cx)
+            .clone();
         let rows = (prompt.choices.iter().enumerate()).filter_map(|(index, id)| {
             let project = self.projects.project(id)?;
             let selected = index == prompt.chosen;
-            Some(
+            let focus = self.menus.row(&format!("share {id}"), cx);
+            Some(ui::reveal_focus(
                 ui::control(
                     SharedString::from(format!("ai-share-choice-{index}")),
                     "",
@@ -161,8 +166,11 @@ impl Workspace {
                 )
                 .child(style::project_icon(theme))
                 .child(div().min_w_0().truncate().child(project.name.clone()))
+                .track_focus(&focus)
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_ai_share(index, cx))),
-            )
+                focus,
+                scroll.clone(),
+            ))
         });
         let card = ui::panel("ai-share-prompt", theme)
             .when(cfg!(test), |v| {
@@ -198,6 +206,7 @@ impl Workspace {
                     // Six and a half show, so a longer list is seen to scroll.
                     .max_h(px(6.5 * (ui::tokens::MENU_ROW_HEIGHT + GAP)))
                     .overflow_y_scroll()
+                    .track_scroll(&scroll)
                     .children(rows),
             )
             .child(

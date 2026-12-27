@@ -395,6 +395,7 @@ fn who_is_meant_is_chosen_by_keyboard(cx: &mut TestAppContext) {
         });
         draw(cx);
     };
+    key(cx, "enter");
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_alias_menu(0, at, window, cx)
     });

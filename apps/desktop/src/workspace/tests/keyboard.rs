@@ -178,7 +178,6 @@ fn move_to_opened_with_the_mouse_takes_the_keys(cx: &mut TestAppContext) {
         tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
         more(cx, "more-move");
         draw(cx);
-        wait(cx, 800);
         for pressed in keys.split(' ') {
             key(cx, pressed);
             cx.simulate_event(gpui::KeyUpEvent {

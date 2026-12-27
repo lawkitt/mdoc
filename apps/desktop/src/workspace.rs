@@ -7,7 +7,9 @@ use crate::{
     document::{DocumentView, OcrState, known_ocr_state},
     ui::style::{self, Theme},
 };
-use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, actions, prelude::*};
+use gpui::{
+    App, Context, Entity, EventEmitter, Focusable, Subscription, Window, actions, prelude::*,
+};
 use mdoc_import::ocr;
 use mdoc_pii::rules::Number;
 use mdoc_store::session_store::ThemeChoice;
@@ -632,9 +634,9 @@ impl Workspace {
         // The sidebar shows Settings' categories, so it redraws with them.
         cx.observe(&panel, |_, _, cx| cx.notify()).detach();
         // The pressed control went with what it did: the keyboard goes to what
-        // is around it, or no shortcut would work, and to the text where that
-        // is the whole page. A place that knows better where to go has a frame
-        // for that.
+        // is around it, or no shortcut would work, and to the text or Settings
+        // where that is the whole page. A place that knows better where to go
+        // has a frame for that.
         cx.on_focus_lost(window, |this, window, cx| {
             let around = window.focus_lost_restore_target(cx);
             let around = around.unwrap_or_else(|| this.window.focus.clone());
@@ -645,7 +647,12 @@ impl Workspace {
                 }
                 window.focus(&around, cx);
                 let page = this.active_view().map(|view| view.read(cx).focus.clone());
-                if around == this.window.focus || page == Some(around) {
+                if around != this.window.focus && page != Some(around) {
+                    return;
+                }
+                if this.settings.read(cx).open {
+                    window.focus(&this.settings.read(cx).focus_handle(cx), cx);
+                } else {
                     this.focus_active(window, cx);
                 }
             });

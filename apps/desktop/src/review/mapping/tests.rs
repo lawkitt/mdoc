@@ -528,3 +528,28 @@ fn the_start_of_a_listed_name_is_that_person(cx: &mut gpui::TestAppContext) {
         assert_eq!(text, is, "{keys}");
     }
 }
+
+/// #2267: Replace gives a name to nobody the user didn't choose: what was
+/// typed is the start of another's name, and becomes the new alias.
+#[gpui::test]
+fn replace_links_nobody_by_the_start_of_a_name(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Maya Bennett met Daniel Okafor.";
+    app.update_in(cx, |app, window, cx| {
+        let found = [
+            ("Maya Bennett", Category::Person),
+            ("Daniel Okafor", Category::Person),
+        ];
+        app.show_scanned(source, &found, cx);
+        app.open_card("Maya Bennett", 0, window, cx);
+        app.type_in_card("okaf", window, cx);
+    });
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        assert!(app.replace_in_card(cx));
+        app.apply_replacements(cx);
+    });
+    cx.run_until_parked();
+    let text = app.read_with(cx, |app, cx| app.editor.read(cx).text().to_owned());
+    assert_eq!(text, "OKAF_1 met PERSON_2.");
+}
