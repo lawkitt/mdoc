@@ -411,6 +411,7 @@ impl DocumentView {
             .tab_stop(false)
             .track_focus(&self.pii.focus)
             .map(|v| self.popup_decision_actions(v, cx))
+            .on_key_down(cx.listener(Self::type_past_card))
             // A card a name's decision fits in, narrower in a narrow view.
             .w(px(336.).min(max_width))
             // The floating surface: in Dark a step above the page, so the

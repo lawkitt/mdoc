@@ -762,6 +762,35 @@ impl DocumentView {
         cx.notify();
     }
 
+    /// A letter typed while the card itself has the keys goes into the text,
+    /// after the name.
+    pub(super) fn type_past_card(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keys = &event.keystroke;
+        let shortcut = keys.modifiers.platform || keys.modifiers.control != keys.modifiers.alt;
+        let typed = (keys.key_char.clone()).filter(|typed| {
+            !shortcut && !typed.chars().any(|c| c.is_control() || c.is_whitespace())
+        });
+        let (Some(typed), Some(name)) = (typed, self.active_replacement_range()) else {
+            return;
+        };
+        let fixed = self.editor.read(cx).is_read_only();
+        if fixed || typed.is_empty() || !self.pii.focus.is_focused(window) {
+            return;
+        }
+        self.close_pii_popup(&PiiClosePopup, window, cx);
+        window.focus(&self.editor.read(cx).focus_handle(cx), cx);
+        self.editor.update(cx, |editor, cx| {
+            editor.set_cursor(name.end, cx);
+            gpui::EntityInputHandler::replace_text_in_range(editor, None, &typed, window, cx);
+        });
+        cx.stop_propagation();
+    }
+
     /// Enter in the popup: the alias field opens its choices; after a manual
     /// addition, Apply.
     pub(super) fn confirm_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -400,7 +400,8 @@ fn caret_off_marker_line(content: &str, offset: usize) -> usize {
 /// A name the host treats as one unit: the caret never rests inside it, and
 /// an edit that would cut into it takes it whole. `display`, when set, is
 /// drawn in place of the source bytes, which the buffer keeps (a replaced
-/// name shown in its real wording): one line, no Markdown marks. `markdown`
+/// name shown in its real wording): one line, no Markdown marks. Its letters
+/// can then be corrected at its edges, which puts them in the buffer. `markdown`
 /// is what it copies as for a paste in this app. Valid only for the revision
 /// passed to [`EditorState::set_name_spans`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1259,6 +1260,45 @@ impl EditorState {
         let start = self.snap_out_of_name(range.start, false);
         let end = self.snap_out_of_name(range.end, true);
         start..end
+    }
+
+    /// `edit`, where it types a letter on to the end of a name drawn in its
+    /// words, composed there or not: these are the text from then on.
+    fn typed_on_name(&self, edit: &hidden::Replacement) -> Option<hidden::Replacement> {
+        let letter = edit.text.chars().next().is_some_and(char::is_alphanumeric);
+        let mut names = self.live_name_spans().iter();
+        let name = names.find(|name| name.range.end == edit.range.start)?;
+        let words = name.markdown.as_ref()?;
+        let typed = edit.range.is_empty() || self.marked_range.as_ref() == Some(&edit.range);
+        (letter && typed).then(|| hidden::Replacement {
+            range: name.range.start..edit.range.end,
+            caret: words.len() + edit.caret,
+            text: format!("{words}{}", edit.text),
+        })
+    }
+
+    /// The name at `offset`, its end for ⌫ (`backwards`) or its start for ⌦,
+    /// without the letter that key takes. None where that isn't a letter as
+    /// drawn: the key selects the name whole.
+    fn name_without_letter(&self, offset: usize, backwards: bool) -> Option<hidden::Replacement> {
+        let mut names = self.live_name_spans().iter();
+        let name = names.find(|name| match backwards {
+            true => name.range.end == offset,
+            false => name.range.start == offset,
+        })?;
+        let words = name.markdown.as_ref()?;
+        if name.display.as_ref() != Some(words) {
+            return None;
+        }
+        let left = match backwards {
+            true => 0..text::previous_boundary(words, words.len()),
+            false => text::next_boundary(words, 0)..words.len(),
+        };
+        Some(hidden::Replacement {
+            range: name.range.clone(),
+            caret: if backwards { left.len() } else { 0 },
+            text: words[left].to_owned(),
+        })
     }
 
     /// Drawn substitutions, in source order: each name shown in other wording.
