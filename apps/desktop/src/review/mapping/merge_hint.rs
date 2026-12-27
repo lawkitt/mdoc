@@ -40,15 +40,19 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (from, into) = (hint.from, hint.into);
+        self.keep_apart(hint.from, hint.into, cx);
+        self.pii.mapping.cursor = Some(PanelCursor::Header(hint.from));
+        window.focus(&self.pii.mapping.focus, cx);
+        cx.notify();
+    }
+
+    /// The user said that these are two names: no hint for them.
+    pub(super) fn keep_apart(&mut self, from: Number, into: Number, cx: &mut Context<Self>) {
         if self.pii.mapping.dismiss_hint(from, into) && self.project.link().is_some() {
             cx.emit(crate::workspace::TabEvent::Project(
                 crate::workspace::ProjectEvent::DismissHint(from, into),
             ));
         }
-        self.pii.mapping.cursor = Some(PanelCursor::Header(hint.from));
-        window.focus(&self.pii.mapping.focus, cx);
-        cx.notify();
     }
 
     /// Every dismissed hint, by ids, sorted: a Project made from this tab

@@ -220,6 +220,20 @@ fn replace_all_skips_formatting_and_one_undo_reverts_it(cx: &mut TestAppContext)
     assert_eq!(text(cx), source, "one undo reverts Replace all");
 }
 
+/// Esc closes the find bar from each of its controls.
+#[gpui::test]
+fn escape_closes_find_from_its_buttons(cx: &mut TestAppContext) {
+    let (app, cx) = boot(cx);
+    open_replace(&app, "hi there", "hi", "yo", cx);
+    let field = cx.update(|_, cx| app.read(cx).markdown_replace.read(cx).focus_handle(cx));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(!cx.update(|window, _| field.is_focused(window)));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| app.read(cx).search.open()));
+}
+
 #[gpui::test]
 fn replace_after_a_skip_takes_the_highlighted_match_while_a_search_runs(cx: &mut TestAppContext) {
     let (app, cx) = boot(cx);

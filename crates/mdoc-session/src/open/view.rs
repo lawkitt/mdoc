@@ -125,18 +125,18 @@ impl OpenDocument {
             }
         }
         for proposal in self.last_asked() {
-            let (who, alias) = match &proposal.whose {
-                Whose::Known(number) => {
-                    let alias = names.alias(*number).unwrap_or_default();
-                    (known(*number).0, alias)
-                }
-                Whose::New(key) => (Who::New(key.clone()), proposal.category.token().to_owned()),
+            let ((who, category), alias) = match &proposal.whose {
+                Whose::Known(number) => (known(*number), names.alias(*number).unwrap_or_default()),
+                Whose::New(key) => (
+                    (Who::New(key.clone()), proposal.category),
+                    proposal.category.token().to_owned(),
+                ),
             };
             all.push(Mention {
                 at: Spot { start: 0, end: 0 },
                 range: proposal.range.clone(),
                 words: Some(proposal.words.clone()),
-                category: proposal.category,
+                category,
                 alias,
                 who,
                 joined: match proposal.whose {

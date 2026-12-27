@@ -1121,8 +1121,8 @@ mod tests {
             let never = AtomicBool::new(false);
             let desktop = crate::import::prepare(&pdf, Some(&installed), false).unwrap();
             if name.ends_with("handmade-partly-scanned.pdf") {
-                // OCR read the scanned pages, so their pictures count (#949).
-                assert_eq!(desktop.left_out.pictures, 2, "{name}");
+                // The scanned pages' pictures are the pages that OCR read.
+                assert_eq!(desktop.left_out.pictures, 0, "{name}");
             }
             if name.contains("running-header") {
                 assert!(desktop.left_out.repeated_lines >= 3, "{name}");

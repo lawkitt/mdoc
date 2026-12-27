@@ -686,8 +686,10 @@ impl Element for SearchInputElement {
         let cursor = input.shown_offset(input.cursor_offset());
         let cursor_x = line.x_for_index(cursor);
         let visible_width = (bounds.size.width - px(2.)).max(px(0.));
+        // No further than its text goes.
         let scroll_x = input
             .scroll_x
+            .min((line.width - visible_width).max(px(0.)))
             .min(cursor_x)
             .max(cursor_x - visible_width)
             .max(px(0.));

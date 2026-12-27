@@ -412,3 +412,65 @@ fn a_closed_card_gives_no_half_typed_alias(cx: &mut gpui::TestAppContext) {
         assert!(!app.editor.read(cx).text().contains("CLIENT"));
     });
 }
+
+/// Whom the user just took apart with New alias is not offered back.
+#[gpui::test]
+fn a_new_alias_brings_no_merge_hint(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    app.update(cx, |app, cx| {
+        let names = [
+            ("Maya Bennett", Category::Person),
+            ("Ms Bennett", Category::Person),
+        ];
+        app.show_scanned("Maya Bennett met Ms Bennett.", &names, cx);
+        app.apply_replacements(cx);
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        assert_eq!(app.pii.shown().names.len(), 1);
+        let choice = mdoc_session::open::Choice {
+            at: app.place_of("Ms Bennett", 0).at,
+            reach: Scope::This,
+        };
+        assert!(app.split_off(choice, None, cx));
+        assert_eq!(app.pii.shown().names.len(), 2);
+        app.go_to_names(window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let names: Vec<_> = app.read_with(cx, |app, _| {
+        app.pii.shown().names.iter().map(|name| name.id).collect()
+    });
+    for id in names {
+        let hint = Box::leak(format!("merge-hint-{id}").into_boxed_str());
+        assert!(cx.debug_bounds(hint).is_none(), "{id}");
+    }
+}
+
+/// A category chosen in the card is all that its menu was open for.
+#[gpui::test]
+fn the_category_menu_closes_after_a_choice(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    app.update_in(cx, |app, window, cx| {
+        app.show_scanned("Anna signed.", &[("Anna", Category::Person)], cx);
+        app.open_card("Anna", 0, window, cx);
+        app.pii.mapping.toggle_category_picker();
+        cx.notify();
+    });
+    let draw = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    draw(cx);
+    assert!(cx.debug_bounds("direct-category-menu").is_some());
+    app.update(cx, |app, cx| {
+        app.correct_category(Category::Organization, cx)
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("direct-category-menu").is_none());
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.place_of("Anna", 0).category, Category::Organization);
+    });
+}

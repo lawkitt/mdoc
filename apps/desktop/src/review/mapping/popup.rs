@@ -317,6 +317,7 @@ impl DocumentView {
         renamed
     }
     pub(super) fn correct_category(&mut self, category: Category, cx: &mut Context<Self>) {
+        self.pii.mapping.close_pickers();
         if let Some(choice) = self.selected_choice() {
             self.set_category_in(choice, category, cx);
         }

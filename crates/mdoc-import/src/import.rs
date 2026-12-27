@@ -594,7 +594,8 @@ impl LeftOut {
     /// this one ([`hidden_text`]). Pictures on the `skipped` pages (left
     /// for OCR that didn't run) don't count: the partial-import notice
     /// already reports those pages whole (#949). Once OCR reads a page, its
-    /// pictures count again, as OCR keeps their text, not the pictures.
+    /// pictures count again, as OCR keeps their text, not the pictures; but
+    /// of a scanned page one of them is the page that was read.
     /// Repeated header lines are not among them: OCR finds its own, so they
     /// come from the result imported ([`repeated_lines`]). Annotations count
     /// as comments, which the Source's rail shows.
@@ -603,12 +604,18 @@ impl LeftOut {
             pages.iter().map(|page| u64::from(count(page))).sum()
         }
         let skipped: std::collections::HashSet<u32> = skipped.iter().copied().collect();
+        let read = &native.pages_recommended_for_ocr;
+        let scanned: std::collections::HashSet<u32> = (native.pages.iter())
+            .filter(|page| read.contains(&page.page_number) && page.markdown.trim().is_empty())
+            .map(|page| page.page_number)
+            .collect();
         Self {
             pictures: sum(&native.images_by_page, |page| {
                 if skipped.contains(&page.page) {
                     0
                 } else {
-                    page.images
+                    let read = u32::from(scanned.contains(&page.page));
+                    page.images.saturating_sub(read)
                 }
             }),
             hidden_text: hidden_text(native),
@@ -1538,6 +1545,17 @@ mod tests {
             };
             assert_eq!(imported.note().as_deref(), expected_note, "{name}");
         }
+    }
+
+    /// A scanned page's picture is the page that OCR reads, so it is not
+    /// among the pictures left out.
+    #[test]
+    fn a_scanned_page_is_no_picture_left_out() {
+        use pdf_inspector::vision::{OcrPdfOptions, process_pdf_with_ocr_mem};
+        let bytes = std::fs::read(fixture("handmade-partly-scanned.pdf")).unwrap();
+        let native = process_pdf_with_ocr_mem(&bytes, OcrPdfOptions::new()).unwrap();
+        assert_eq!(native.images_by_page.len(), 2);
+        assert_eq!(LeftOut::of_pdf(&native, &[]).pictures, 0);
     }
 
     /// Every non-PDF import fixture: converting from bytes, as the worker

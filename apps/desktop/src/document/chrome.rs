@@ -177,7 +177,12 @@ impl DocumentView {
     ) {
         // The shortcut and the click can both remove the focused button.
         window.focus(&self.toolbar_region, cx);
+        let by_hand = self.pii.shown().for_all().next().is_none();
         self.apply_all_pii(action, window, cx);
+        // What the user decides alone: the first one's card.
+        if by_hand && self.reading_view() != crate::document::ReadingView::ForAi {
+            self.select_first_proposal(window, cx);
+        }
     }
 
     fn review_control(&self, narrow: bool, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {

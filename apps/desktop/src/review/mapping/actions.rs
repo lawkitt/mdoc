@@ -7,7 +7,7 @@ use crate::review::decision_log::Decision;
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
 use mdoc_pii::{Category, rules::Number};
 use mdoc_session::open::Spot;
-use mdoc_session::open::{Choice, Whom, Why};
+use mdoc_session::open::{Choice, Who, Whom, Why};
 use std::sync::Arc;
 
 impl DocumentView {
@@ -187,11 +187,19 @@ impl DocumentView {
         label: Option<&str>,
         cx: &mut Context<Self>,
     ) -> bool {
-        let original = self.pii.shown.at(choice.at).map(|place| place.label());
+        let place = self.pii.shown.at(choice.at);
+        let original = place.map(|place| place.label());
+        let left = place.and_then(|place| match self.pii.shown.name(place.name)?.who {
+            Who::Known(number) => Some(number),
+            _ => None,
+        });
         let did = self.act(cx, |open, vault| open.new_alias(vault, choice, label));
         let (Some(did), Some(original)) = (did, original) else {
             return false;
         };
+        if let Some(left) = left {
+            self.keep_apart(did.answer, left, cx);
+        }
         let decision = Decision::Split {
             original,
             category: None,
