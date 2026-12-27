@@ -21,6 +21,7 @@ pub mod enter;
 pub mod format;
 pub mod hidden;
 pub mod history;
+pub mod lists;
 pub mod markdown;
 pub mod paste;
 pub mod reveal;

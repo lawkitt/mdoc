@@ -16,7 +16,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use mdoc_editor_core::history::{EditKind, Snapshot};
 use mdoc_editor_core::paste::{PasteTarget, normalize_paste};
 use mdoc_editor_core::tables as table_rules;
-use mdoc_editor_core::{delete, enter, format, hidden, text};
+use mdoc_editor_core::{Edit, EditResult, delete, enter, format, hidden, lists, text};
 
 use super::{
     Backspace, Bold, ClearFormatting, Code, Copy, Cut, Delete, EditorEvent, EditorState, Indent,
@@ -120,19 +120,7 @@ impl EditorState {
     }
 
     fn apply_ranges(&mut self, edits: &[(Range<usize>, String)], cx: &mut Context<Self>) {
-        let remap = |offset: usize| {
-            let mut delta = 0isize;
-            for (range, replacement) in edits {
-                if offset < range.start {
-                    break;
-                }
-                if offset <= range.end {
-                    return (range.start as isize + delta) as usize + replacement.len();
-                }
-                delta += replacement.len() as isize - range.len() as isize;
-            }
-            (offset as isize + delta) as usize
-        };
+        let remap = |offset: usize| remapped(edits, offset);
         let selection = remap(self.selected_range.start)..remap(self.selected_range.end);
         let content = super::transactions::build_batch(&self.content, edits);
         for (range, replacement) in edits.iter().rev() {
@@ -525,7 +513,23 @@ impl EditorState {
             return;
         }
         let (range, text, caret) = self.enter_edit();
+        self.counts = true;
         self.edit(range, &text, caret, window, cx);
+        self.counts = false;
+    }
+
+    /// `edits`, an action's own, as one undo step and one change: what is
+    /// known of names and notes follows exact edits, not a second change.
+    pub(super) fn apply_counted(&mut self, result: EditResult, cx: &mut Context<Self>) {
+        let edits: hidden::Edits = (result.edits.into_iter())
+            .map(|edit| (edit.range, edit.text))
+            .collect();
+        self.begin_history(false, Self::source_edits(&edits));
+        self.apply_ranges(&edits, cx);
+        self.selected_range = result.selection;
+        self.selection_reversed = false;
+        self.goal_x = None;
+        self.reveal_caret = true;
     }
 
     /// Enter's one edit at a collapsed caret outside tables, code and math:
@@ -604,12 +608,9 @@ impl EditorState {
     /// Apply [`Self::break_delete_range`] as its own undo step, not part of a
     /// preceding ⌫/⌦ run.
     fn delete_break(&mut self, range: Range<usize>, caret: usize, cx: &mut Context<Self>) {
+        let own = EditResult::one(range, "", caret);
+        self.apply_counted(lists::counted(&self.content, own), cx);
         self.history.set_last_edit(EditKind::Other);
-        self.replace_range(range, "", cx);
-        if self.cursor_offset() != caret {
-            self.move_to(caret, cx);
-        }
-        self.emit_changed(cx);
     }
 
     /// Toggle an inline wrapping marker (`**` bold, `*` italic, `` ` `` code)
@@ -733,7 +734,15 @@ impl EditorState {
             return;
         }
         let range = self.widen_to_names(edit.range);
-        let (new_text, caret) = (edit.text.as_str(), range.start + edit.caret);
+        let caret = range.start + edit.caret;
+        if self.counts && !self.plain {
+            let own = EditResult::one(range.clone(), edit.text.clone(), caret);
+            let counted = lists::counted(&self.content, own.clone());
+            if counted != own {
+                return self.apply_counted(counted, cx);
+            }
+        }
+        let new_text = edit.text.as_str();
         self.record_edit(&range, new_text);
         self.content =
             self.content[0..range.start].to_owned() + new_text + &self.content[range.end..];
@@ -928,7 +937,21 @@ impl EditorState {
                 }
             })
             .collect();
-        self.replace_ranges(self.content_gen, &edits, cx)
+        if edits.is_empty() {
+            return false;
+        }
+        // The selection goes with the rows, then with their numbers.
+        let shifted = EditResult {
+            edits: (edits.iter().cloned())
+                .map(|(range, text)| Edit { range, text })
+                .collect(),
+            selection: remapped(&edits, self.selected_range.start)
+                ..remapped(&edits, self.selected_range.end),
+        };
+        let reversed = self.selection_reversed;
+        self.apply_counted(lists::counted(&self.content, shifted), cx);
+        self.selection_reversed = reversed;
+        true
     }
 
     pub(super) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
@@ -1275,12 +1298,13 @@ impl EntityInputHandler for EditorState {
             .unwrap_or(self.selected_range.clone());
         // An edit never cuts a name: one it touches inside goes whole.
         let range = self.widen_to_names(range);
+        // With a line break goes the item below it, or its place in a list.
+        self.counts |= new_text.is_empty() && self.content[range.clone()].contains('\n');
         let edit = self.seen_edit(range, new_text);
-        let Some(on_name) = self.typed_on_name(&edit) else {
-            return self.replace_exact(edit, cx);
-        };
-        self.replace_exact(on_name, cx);
-        if edit.text.graphemes(true).count() == 1 {
+        let on_name = self.typed_on_name(&edit);
+        self.replace_exact(on_name.clone().unwrap_or_else(|| edit.clone()), cx);
+        self.counts = false;
+        if on_name.is_some() && edit.text.graphemes(true).count() == 1 {
             self.correcting_name();
         }
     }
@@ -1431,6 +1455,21 @@ fn changed_region(old: &str, new: &str) -> (Range<usize>, usize) {
         suf -= 1;
     }
     (pre..a.len() - suf, b.len() - suf - pre)
+}
+
+/// Where `offset` is after `edits`: at the end of one that it was in.
+fn remapped(edits: &[(Range<usize>, String)], offset: usize) -> usize {
+    let mut delta = 0isize;
+    for (range, replacement) in edits {
+        if offset < range.start {
+            break;
+        }
+        if offset <= range.end {
+            return (range.start as isize + delta) as usize + replacement.len();
+        }
+        delta += replacement.len() as isize - range.len() as isize;
+    }
+    (offset as isize + delta) as usize
 }
 
 #[cfg(test)]

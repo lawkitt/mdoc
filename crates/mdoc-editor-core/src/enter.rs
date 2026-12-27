@@ -39,7 +39,8 @@ pub fn enter_edit(source: &str, cursor: usize) -> (Range<usize>, String, usize) 
             if task.is_some() {
                 format!("\n{ws}{bullet} [ ] ")
             } else if ordered {
-                format!("\n{ws}{}. ", num + 1)
+                let sign = item.as_bytes()[prefix_len - 2] as char;
+                format!("\n{ws}{}{sign} ", num.saturating_add(1))
             } else {
                 format!("\n{ws}{bullet} ")
             },

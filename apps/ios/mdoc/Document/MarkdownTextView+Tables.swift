@@ -292,7 +292,7 @@ extension MarkdownTextView.Coordinator {
             bridge.replace(range, with: text, selection: selection, in: view)
         case .select(let selection):
             view.selectedRange = selection
-        case .native, .ignored:
+        case .native, .ignored, .edits:
             break
         }
         return true

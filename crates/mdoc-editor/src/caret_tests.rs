@@ -528,3 +528,89 @@ fn a_table_is_filled_and_cleared_by_keyboard(cx: &mut gpui::TestAppContext) {
     cx.simulate_input("8");
     assert_eq!(text(&editor, cx), "8");
 }
+
+/// #2274: numbers count again as part of what the user did: one Undo gives
+/// back the exact text, and each number is an edit of its own.
+#[gpui::test]
+fn a_list_counts_again_in_the_same_step(cx: &mut gpui::TestAppContext) {
+    let list = "8. a\n9. b\n10. c\n\nOne\n\n3. d\n";
+    for (at, keys, is) in [
+        (4, "enter", "8. a\n9. \n10. b\n11. c\n\nOne\n\n3. d\n"),
+        (4, "enter enter", "8. a\n\n\n9. b\n10. c\n\nOne\n\n3. d\n"),
+        (9, "tab", "8. a\n    1. b\n9. c\n\nOne\n\n3. d\n"),
+        (9, "tab shift-tab", list),
+        (
+            4,
+            "shift-down shift-down tab",
+            "    1. a\n    2. b\n    3. c\n\nOne\n\n3. d\n",
+        ),
+        (
+            9,
+            "shift-down tab",
+            "8. a\n    1. b\n    2. c\n\nOne\n\n3. d\n",
+        ),
+        (9, "shift-down tab shift-tab", list),
+        // From "a" to the end of "b": its item goes.
+        (4, "shift-down backspace", "8. a\n9. c\n\nOne\n\n3. d\n"),
+    ] {
+        let (editor, cx) = mac_editor(cx, list, at);
+        editor.update(cx, |e, cx| {
+            e.set_markdown_style(markdown_syntax::search_style(), cx)
+        });
+        cx.run_until_parked();
+        press(keys, cx);
+        assert_eq!(text(&editor, cx), is, "{keys}");
+        for _ in 0..keys.split(' ').filter(|key| !key.contains("down")).count() {
+            press("cmd-z", cx);
+        }
+        assert_eq!(text(&editor, cx), list, "{keys}, undone");
+    }
+    // Moved by its handle: the row grabbed, and the one it is dropped before.
+    for (row, to, is) in [
+        (2, 0, "8. c\n9. a\n10. b\n\nOne\n\n3. d\n"),
+        (0, 3, "8. b\n9. c\n10. a\n\nOne\n\n3. d\n"),
+        (4, 1, "8. a\n\nOne\n\n9. b\n10. c\n\n3. d\n"),
+        (0, 5, "8. b\n9. c\n\nOne\n\n3. a\n\n4. d\n"),
+    ] {
+        let (editor, cx) = mac_editor(cx, list, 0);
+        editor.update(cx, |e, cx| {
+            e.line_drag_gen = e.content_gen;
+            let (first, last) = e.drag_block_rows(row);
+            e.apply_line_drag(first, last, to, cx);
+        });
+        assert_eq!(text(&editor, cx), is, "{row} to {to}");
+        // One change, which says where the moved text is now.
+        editor.read_with(cx, |e, _| {
+            let [change] = &e.last_transaction().unwrap().changes[..] else {
+                panic!("{row} to {to}: more than one change");
+            };
+            for copy in &change.copies {
+                let now = copy.to..copy.to + copy.from.len();
+                assert_eq!(is[now], list[copy.from.clone()], "{row} to {to}");
+            }
+            let words = |word: &str| list.find(word).unwrap();
+            let copied = |at: usize| change.copies.iter().any(|copy| copy.from.contains(&at));
+            assert!(copied(words("a\n")) || row != 0, "{row} to {to}");
+        });
+        press("cmd-z", cx);
+        assert_eq!(text(&editor, cx), list, "{row} to {to}, undone");
+    }
+    // Delete before an empty line joins the item below, whose number goes.
+    let apart = "1. a\n\n2. b\n\n3. c";
+    let (editor, cx) = mac_editor(cx, apart, 4);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx)
+    });
+    cx.run_until_parked();
+    press("delete", cx);
+    assert_eq!(text(&editor, cx), "1. ab\n\n2. c");
+    press("cmd-z", cx);
+    assert_eq!(text(&editor, cx), apart);
+    // A number that is pasted over items stays as it was written.
+    let (editor, cx) = mac_editor(cx, "1. a\n2. b\n3. c", 0);
+    editor.update_in(cx, |e, window, cx| {
+        e.selected_range = 5..14;
+        e.replace_text_in_range(None, "42. d", window, cx);
+    });
+    assert_eq!(text(&editor, cx), "1. a\n42. d");
+}

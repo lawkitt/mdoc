@@ -1,6 +1,7 @@
 //! Moving a block by its handle.
 use crate::{EditorState, markdown_syntax};
 use gpui::Context;
+use mdoc_editor_core::{EditResult, lists};
 use mdoc_history::Copied;
 use std::ops::Range;
 
@@ -178,9 +179,33 @@ impl EditorState {
         if self.content[from..to] == new {
             return;
         }
+        let block = starts[bs]..self.line_end(be);
+        let landed = caret..caret + block.len();
+        let own = EditResult::one(from..to, new, caret);
+        let after = own.apply(&self.content);
+        let numbers = lists::recount_moved(&self.content, &after, &block, &landed);
+        // A number written anew is no copy: what is around it is.
+        let copied = copied.into_iter().flat_map(|copy| {
+            let shift = |at: usize| at - copy.to + copy.from.start;
+            let end = copy.to + copy.from.len();
+            let inside = |range: &Range<usize>| copy.to <= range.start && range.end <= end;
+            let mut at = copy.to;
+            let mut parts = Vec::new();
+            let cuts = (numbers.iter()).filter(|(range, _)| inside(range));
+            for range in cuts
+                .map(|(range, _)| range.clone())
+                .chain(std::iter::once(end..end))
+            {
+                parts.push(Copied {
+                    from: shift(at)..shift(range.start),
+                    to: lists::past_numbers(at, &numbers),
+                });
+                at = range.end;
+            }
+            parts
+        });
+        let copied = copied.filter(|copy| !copy.from.is_empty()).collect();
         self.history.copying(copied);
-        self.replace_range(from..to, &new, cx);
-        self.selected_range = caret..caret;
-        self.emit_changed(cx);
+        self.apply_counted(lists::with_numbers(own, &numbers), cx);
     }
 }
