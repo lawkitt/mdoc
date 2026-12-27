@@ -1135,3 +1135,14 @@ A: doc To «Кедр»ann.lee@example.org now. / A: detect «Кедр» / A: all
 B@0: doc To ann.lee@example.org«Кедр» now. / B: detect «Кедр» / B: all / B: detect ann.lee@example.org§ / B: asks ann.lee@example.org
 C@0: doc To ann.lee@example.org now. / C: mark ann / C: all / C: detect §.lee@example.org / C: asks / C: = To PERSON_3.lee@example.org now.
 D@0: doc To «Кедр»ann.lee@example.org now. / D: detect «Кедр» / D: all / D: detect ann.lee@example.org / D: asks ann.lee@example.org
+## digits at a line's start in a list are a list number only where they start it or go on from the item before
+A: doc 1. The passport is 4510\n   123456. He lost it. / A: detect 4510\n   123456=tax / A: asks 4510\n   123456 / A: all / A: = 1. The passport is TAX_1. He lost it.
+B@0: doc 1. No answer.\n2. The passport is 4510\n123456. He lost it. / B: detect 4510\n123456=tax / B: asks 4510\n123456
+C@0: doc - The passport is 4510\n123456. He lost it. / C: detect 4510\n123456=tax / C: asks 4510\n123456
+D@0: doc - Call +44 20 7946\n  0958. Then wait. / D: detect +44 20 7946\n  0958=phone / D: asks +44 20 7946\n  0958
+## a list goes on where its numbers do
+A: doc 1. Paid by Ann\n2. Bob Hart left.\n3. Rob / A: detect Ann\n2. Bob Hart / A: asks Ann|Bob Hart
+B@0: doc 1. Paid by Ann\n1. Bob Hart left. / B: detect Ann\n1. Bob Hart / B: asks Ann|Bob Hart
+C@0: doc The case is 4510\n1. Ann Lee / C: detect 4510\n1=tax / C: asks 4510
+D@0: doc 1. Paid by Ann\n   - Maya\n2. Bob Hart left. / D: detect Maya\n2. Bob Hart / D: asks Maya|Bob Hart
+E@0: doc 1. Ann paid.\n\n12. Bob Hart left. / E: detect 12. Bob Hart / E: asks Bob Hart
