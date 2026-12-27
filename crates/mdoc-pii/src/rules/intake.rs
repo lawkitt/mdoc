@@ -37,6 +37,28 @@ impl Project<'_> {
         }
         without_words(&mut nameless);
         let mut finds = settled(d, detected, &open.text, &nameless)?;
+        let own = own_aliases(&d.state.text);
+        let aliases = || d.state.places.iter().map(|place| &place.range).chain(&own);
+        let cuts: Vec<usize> = aliases().flat_map(|at| [at.start, at.end]).collect();
+        let mut text = Text::of(&d.state.text, &cuts);
+        text.roles = &d.state.roles;
+        // The model may read a first name and miss the surname.
+        let shown = |find: &Find| find.range.start.offset..find.range.end.offset;
+        let found: Vec<_> = finds.iter().map(shown).collect();
+        for find in (finds.iter_mut()).filter(|find| find.category == Category::Person) {
+            let at = shown(find);
+            let Some(wide) = text.with_surname(&at) else {
+                continue;
+            };
+            let real = d.state.real(wide.start.into())..d.state.real(wide.end.into());
+            let other = |one: &Range<usize>| overlap(one, &wide) && *one != at;
+            if !found.iter().any(other)
+                && !aliases().any(|alias| overlap(alias, &wide))
+                && !(open.marks.iter()).any(|mark| overlap(&mark.range, &real))
+            {
+                find.range = wide.start.into()..wide.end.into();
+            }
+        }
         let placed = open.marks.iter().filter_map(|mark| {
             let person = self.names.is_person(mark.name()?);
             person.then(|| &open.text[mark.range.clone()])
@@ -49,8 +71,6 @@ impl Project<'_> {
         people.retain(|words| met.insert(*words));
         let mut forms = person_forms_in(&d.state.text, &people);
         forms.extend(placed_initials(&d.state.text, &people));
-        let mut text = Text::of(&d.state.text, &[]);
-        text.roles = &d.state.roles;
         for form in &mut forms {
             *form = text.without_next(form.clone());
         }
@@ -64,8 +84,6 @@ impl Project<'_> {
                 (people.iter()).flat_map(|name| Words::named(name, Some(Category::Person)).alone());
             words.extend(alone.flat_map(|word| text.occurrences(&word, true)));
         }
-        let own = own_aliases(&d.state.text);
-        let aliases = || d.state.places.iter().map(|place| &place.range).chain(&own);
         let mut halves = halves.into_iter();
         forms.retain(|form| {
             let half = halves.next() == Some(true);

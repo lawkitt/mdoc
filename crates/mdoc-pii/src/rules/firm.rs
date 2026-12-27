@@ -121,6 +121,11 @@ pub(super) fn without_forms(known: &[(Rc<Words>, Category)]) -> Vec<Rc<Words>> {
         .collect()
 }
 
+/// Whether `text` begins with a legal form.
+pub(super) fn is_form(text: &str) -> bool {
+    form_at(&pieces(text).1, false).is_some()
+}
+
 /// The known firm at `range` of `text` with the forms beside it: "Elm Row" of
 /// "Elm Row LLP" may be another one than "Elm Row Ltd".
 pub(super) fn with_form(text: &str, range: Range<usize>) -> Range<usize> {

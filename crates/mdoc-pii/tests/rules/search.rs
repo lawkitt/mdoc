@@ -299,6 +299,12 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
             let state = &world.letters[&letter].d.state;
             let mut found = crossing(&state.text, &state.places);
             found.extend(wrapped(&state.text));
+            // Only the first name of a full one.
+            let firsts = NAMES.iter().flat_map(|forms| forms.iter());
+            let firsts = firsts.filter(|form| state.text.contains(**form));
+            let firsts = firsts.filter_map(|form| Some(form.split_once(' ')?.0));
+            let long = |first: &&str| first.chars().count() > 2 && !first.contains('.');
+            found.extend(firsts.filter(long).map(str::to_owned));
             match found {
                 all if all.is_empty() => "nothing".to_owned(),
                 all => (dice.of(&all).replace('\n', "\\n")).replace('|', "¦"),
@@ -526,6 +532,8 @@ fn stems(words: &str) -> Vec<String> {
 
 /// Whether one may be the other in full.
 fn may_be(a: &str, b: &str) -> bool {
+    // What typing left of two addresses: ".lee@x.invalid", "+lee@x.invalid".
+    let [a, b] = [a, b].map(|w| w.trim_start_matches(['.', '+']));
     // An address in a longer name is words of it.
     let split = |w: &str| match a.contains(' ') || b.contains(' ') {
         true => stems(&w.replace("</b>", "").replace(['@', '+', '/'], " ")),
@@ -1498,7 +1506,12 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             let words = p.words.as_deref().map(stems).unwrap_or_default();
             let longer = |q: &&Place| {
                 let full = q.words.as_deref().map(stems).unwrap_or_default();
-                q.number == p.number && full.len() > words.len() && !q.by_hand
+                // "Elm Row" is the whole name of "Elm Row Ltd".
+                let bare = q.words.as_deref().and_then(without_form).map(stems);
+                q.number == p.number
+                    && full.len() > words.len()
+                    && !q.by_hand
+                    && bare.as_ref() != Some(&words)
             };
             if let Some(q) = now.state.places.iter().find(longer) {
                 return Err(format!("Fix took {:?} for {:?}", p.words, q.words));

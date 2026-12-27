@@ -284,7 +284,7 @@ case = [
   { text = "In Annex A, B Smith states the terms.", model = [["person", "Smith"]], expect = [["Smith", "PERSON"]] },
   { text = "the holders of Class A and B Smith shares", model = [["person", "Smith"]], expect = [["Smith", "PERSON"]] },
   { text = "Answer: A Smith attended.", model = [["person", "Smith"]], expect = [["Smith", "PERSON"]] },
-  { text = "Amendments to A Jones Trust deed", model = [["person", "Jones"]], expect = [["Jones", "PERSON"]] },
+  { text = "Amendments to A Jones Trust deed", model = [["person", "Jones"]], expect = [["Jones Trust", "PERSON"]] },
   { text = "the witness ( B Smith ) said", model = [["person", "Smith"]], expect = [["Smith", "PERSON"]] },
   { text = "Q. Who signed it? A. Smith did.", model = [["person", "Smith"]], expect = [["Smith", "PERSON"]] },
   { text = "Present: Ivo Penrow, K Ashdale.", model = [["person", "Ivo Penrow"], ["person", "Ashdale"]], expect = [["Ivo Penrow", "PERSON"], ["Ashdale", "PERSON"]] },
