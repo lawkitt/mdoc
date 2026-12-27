@@ -174,7 +174,7 @@ impl DocumentView {
     }
 
     fn find_from_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_review(window, cx);
+        self.find_names(window, cx);
         // The click removes the focused button, and the setup card has no
         // search field to focus.
         window.focus(&self.toolbar_region, cx);

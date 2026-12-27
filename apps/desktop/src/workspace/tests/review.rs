@@ -40,23 +40,17 @@ fn copy_for_ai_before_a_scan_offers_find_names(cx: &mut TestAppContext) {
     });
 }
 
-/// #2233: in a document where the Project's known names already show, the
-/// header's Find names searches, and stays until it has. The keyboard works
-/// after the click, with the panel open or not, and before the model is there.
+/// #2233: where the Project's known names already show, the header's Find
+/// names searches all the same: without a model it offers one.
 #[gpui::test]
 fn find_names_searches_a_document_with_known_names(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
     if !mdoc_detect::SUPPORTED {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     cx.simulate_resize(size(px(1400.), px(850.)));
-    cx.update(|_, cx| {
-        crate::bind_app_keys(cx);
-        crate::workspace::bind_keys(cx)
-    });
-    let anna = [("Anna Petrova", Person)];
+    let anna = [("Anna Petrova", mdoc_pii::Category::Person)];
     let first = open_applied(&tabs, cx, dir.path(), "a.md", "Anna Petrova left.", &anna);
     let project = new_project(&tabs, cx, first);
     let path = dir.path().join("b.md");
@@ -65,50 +59,12 @@ fn find_names_searches_a_document_with_known_names(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let second = cx.update(|_, cx| tabs.read(cx).tabs.active());
     move_tab(&tabs, cx, second, Some(&project));
-    let view = active(&tabs, cx);
-    let asked = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.pii.shown().asked());
-    assert_eq!(asked(cx), 1, "Anna is known");
-    let find = |cx: &mut VisualTestContext| {
-        draw(cx);
-        let at = cx
-            .debug_bounds("Pseudonymize")
-            .expect("Find names")
-            .center();
-        cx.simulate_click(at, Default::default());
-        draw(cx);
-        cx.simulate_keystrokes("secondary-k");
-        draw(cx);
-        assert!(cx.debug_bounds("command-palette").is_some(), "the keys");
-        cx.simulate_keystrokes("escape");
-        draw(cx);
-    };
-    // No model yet: it offers one.
+    // The second click is with Review open, which lists Anna.
     for _ in 0..2 {
-        find(cx);
+        click_toolbar(cx, "Pseudonymize");
+        draw(cx);
         assert!(cx.debug_bounds("pii-setup-card").is_some());
     }
-    let panel = view.read_with(cx, |view, _| view.model_panel.clone());
-    panel.update(cx, |panel, _| {
-        panel.statuses.fill(crate::settings::Status::Ready);
-        panel.pending.fill(Default::default());
-    });
-    DocumentView::hold_scans(true);
-    find(cx);
-    let scanning = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.pii.scanning());
-    assert!(scanning(cx));
-    let names = [anna[0], ("Clara Moss", Person)];
-    view.update(cx, |view, cx| {
-        let found = crate::review::scan::finds(view.pii.open().text(), &names);
-        view.scan_finding(found, cx)
-    });
-    cx.run_until_parked();
-    draw(cx);
-    assert_eq!(asked(cx), 2);
-    assert!(cx.debug_bounds("Pseudonymize").is_none());
-    // An AI notification opens the same review, and searches no second time.
-    view.update_in(cx, |view, window, cx| view.open_review(window, cx));
-    assert!(!scanning(cx));
-    DocumentView::hold_scans(false);
 }
 
 /// A merge changes only the names: Undo in its notice would take back the

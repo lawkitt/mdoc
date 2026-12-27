@@ -155,6 +155,8 @@ impl DocumentView {
         let missing = missing && NEEDS_MODEL.get();
         if missing {
             // No name finder: the edits stay owed, and the document not Ready.
+            // The header offers Find names from now on.
+            cx.notify();
             return;
         }
         let identity = self.session.generation;
