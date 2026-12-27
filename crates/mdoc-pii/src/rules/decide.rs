@@ -158,7 +158,7 @@ impl Project<'_> {
         } in finds
         {
             let at = real(&d.state, range.start)..real(&d.state, range.end);
-            find(&mut open, at, *category, words::widened);
+            find(&mut open, at, *category, words::widened, true);
         }
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names, Some(&d.state));
@@ -205,7 +205,7 @@ impl Project<'_> {
             }
         }
         decide_anew(&mut open, &at);
-        find(&mut open, at, category, words::whole);
+        find(&mut open, at, category, words::whole, same.is_none());
         for find in &mut open.finds {
             find.corrected |= Some(&find.range) == same.as_ref();
         }
@@ -656,17 +656,25 @@ impl Project<'_> {
     }
 }
 
-/// A find, widened to whole words.
+/// A find, widened to whole words. `cut`: two people joined by a word are two.
 fn find(
     open: &mut Open,
     range: Range<usize>,
     category: Category,
     whole: fn(&str, Range<usize>, &[usize]) -> Range<usize>,
+    cut: bool,
 ) {
     let edges = (open.marks.iter()).flat_map(|mark| [mark.range.start, mark.range.end]);
-    let whole = whole(&open.text, range, &edges.collect::<Vec<_>>());
-    if !Words::of(&open.text[whole.clone()]).is_empty() {
-        open.add_find(whole, category);
+    let edges: Vec<_> = edges.collect();
+    let whole = whole(&open.text, range, &edges);
+    let people = match cut && category == Category::Person {
+        true => words::people(&open.text, whole, &edges),
+        false => vec![whole],
+    };
+    for one in people {
+        if !Words::of(&open.text[one.clone()]).is_empty() {
+            open.add_find(one, category);
+        }
     }
 }
 
