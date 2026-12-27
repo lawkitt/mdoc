@@ -265,7 +265,8 @@ impl Project<'_> {
     pub fn move_document(&mut self, to: &mut Project<'_>, d: &mut Document, replies: &[Reply]) {
         let from = self;
         let mut open = Open::of(&d.state);
-        let mine = coming(from, d, replies);
+        let forgotten = forgotten_in(d);
+        let mine = coming(from, d, replies, &forgotten);
         // Whom they are combined into comes as a name only.
         let mut kept = BTreeSet::new();
         for number in &mine {
@@ -312,6 +313,10 @@ impl Project<'_> {
                 } else {
                     words.retain(|held| held.from == Source::Copies);
                 }
+                if forgotten.contains(number) {
+                    // Somebody else of the document is combined into them.
+                    words.clear();
+                }
                 for held in &mut words {
                     held.from = Source::Copies;
                 }
@@ -354,9 +359,28 @@ impl Project<'_> {
     }
 }
 
+/// Who has a bare alias in `d` since a Forget, and words nowhere in it or its
+/// Undo.
+fn forgotten_in(d: &Document) -> BTreeSet<Number> {
+    let places = || d.states().flat_map(|state| &state.places);
+    let once = d.states().flat_map(|state| &state.once);
+    let said: BTreeSet<Number> = (places().filter(|place| place.words.is_some()))
+        .map(|place| place.number)
+        .chain(once.map(|once| once.number))
+        .collect();
+    let bare = places().map(|place| place.number);
+    bare.filter(|number| !said.contains(number)).collect()
+}
+
 /// The names that go along with `d`: those in it, in its Undo, in its replies
-/// and in what was sent of it, and an Unfiled document's own.
-fn coming(from: &Project, d: &Document, replies: &[Reply]) -> BTreeSet<Number> {
+/// and in what was sent of it, and an Unfiled document's own. A reply or a copy
+/// alone brings nobody of the `forgotten`.
+fn coming(
+    from: &Project,
+    d: &Document,
+    replies: &[Reply],
+    forgotten: &BTreeSet<Number>,
+) -> BTreeSet<Number> {
     let sent = (from.copies.iter())
         .filter(|copy| copy.document.as_ref() == Some(&d.id))
         .flat_map(|copy| &copy.aliases)
@@ -373,9 +397,12 @@ fn coming(from: &Project, d: &Document, replies: &[Reply]) -> BTreeSet<Number> {
     (placed
         .filter(|place| place.words.is_some())
         .map(|place| place.number))
-    .chain(replied.map(|(_, number)| *number))
     .chain(once)
-    .chain(sent)
+    .chain(
+        (replied.map(|(_, number)| *number))
+            .chain(sent)
+            .filter(|number| !forgotten.contains(number)),
+    )
     .chain(own)
     .filter(|number| from.names.get(*number).is_some())
     .collect()

@@ -1156,3 +1156,8 @@ A: doc The «Кедр»alice Smith paid. / A: detect «Кедр» / A: all / A: 
 A: doc - 1. Paid by Ann\n  2. Bob Hart left. / A: detect 2. Bob Hart / A: asks Bob Hart
 B@0: doc - 1. Paid by Ann\n  2. Bob Hart left. / B: detect Ann\n  2. Bob Hart / B: asks Ann|Bob Hart
 C@0: doc - 1. The passport is 4510\n  123456. He lost it. / C: detect 4510\n  123456=tax / C: asks 4510\n  123456
+## a letter with a forgotten person's bare alias brings them back by no copy, reply or Combine
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: copy / A: move 2 / A: forget 1 / A: move 1 / 1: reads PERSON_1 => Ann Lee / A: move 2 / A: reads PERSON_1 => PERSON_1 / 2: nowhere Ann
+B: doc Bob Orr ran. / B: scan Bob Orr / B: all / C: doc Bob Orr sat. / C: scan Bob Orr / C: all / C: copy / C: move 2 / C: forget 2 / C: move 1 / C: move 2 / C: reads PERSON_2 => PERSON_2 / 2: nowhere Bob
+D: doc Cy Fox ran. / D: scan Cy Fox / D: all / D: copy / E: doc Cy Fox sat. / E: scan Cy Fox / E: all / E: move 2 / E: forget 3 / E: move 1 / E: save PERSON_3 / E: saved Cy Fox / E: move 2 / E: saved PERSON_3 / 2: nowhere Cy
+F: doc Dan Roe met Eve Hale. / F: scan Dan Roe|Eve Hale / F: all / F: copy / F: move 2 / F: forget 4 / F: move 1 / F: list-merge 5|4 / F: move 2 / 2: nowhere Dan
