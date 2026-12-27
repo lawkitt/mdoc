@@ -1308,6 +1308,12 @@ B@2: doc Иванов Акционерное общество «Кедр» / B: 
 ## what nobody sees in one word ends no other word at its hyphen
 A: doc Zo‎e saw Ann Smith-Jones. / A: detect Ann / A: asks Ann Smith-Jones / B@2: doc N**o**te: Ann O'Hart sat. / B: detect Ann / B: asks Ann O'Hart
 C@3: doc Zo<!-- a -->e saw Анна Петрова-Водкина. / C: detect Анна / C: asks Анна Петрова-Водкина / D@4: doc Ann Smith-Jones‎and Bob. / D: detect Ann / D: asks Ann Smith-Jones
+## nor for a first name that stands alone elsewhere
+A: doc N**o**te: Ann left. Ann Smith-Jones called. / A: detect Ann / A: asks Ann|Ann Smith-Jones
+## nor at its apostrophe there
+A: doc N**o**te: Ann left. Ann O'Hart called. / A: detect Ann / A: asks Ann|Ann O'Hart
+## and its first half elsewhere is another's name
+A: doc N**o**te: Lee paid. Anna Lee-Brandt came. / A: detect Anna / A: asks Anna Lee-Brandt
 ## a forgotten one's alias, given away and asked about again, is an alias of the text's own
 B@1: doc *Maya*\nHart / B: add Daniel A. Hart / B: all / B: stands *Maya*\nPERSON_2 / B: asks / B: forget 2 / B: stands *Maya*\nPERSON_2 / B: asks
 B: give PERSON_2#0|1 / B: stands *Maya*\nPERSON_1 / B: asks / B: ask PERSON_2#0 / B: stands *Maya*\nPERSON_2 / B: asks / B: detect Maya*\nPERSON_2 / B: asks Maya
