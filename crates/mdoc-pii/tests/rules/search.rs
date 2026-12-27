@@ -299,6 +299,12 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
             let state = &world.letters[&letter].d.state;
             let mut found = crossing(&state.text, &state.places);
             found.extend(wrapped(&state.text));
+            // Only the first name of a full one.
+            let firsts = NAMES.iter().flat_map(|forms| forms.iter());
+            let firsts = firsts.filter(|form| state.text.contains(**form));
+            let firsts = firsts.filter_map(|form| Some(form.split_once(' ')?.0));
+            let long = |first: &&str| first.chars().count() > 2 && !first.contains('.');
+            found.extend(firsts.filter(long).map(str::to_owned));
             match found {
                 all if all.is_empty() => "nothing".to_owned(),
                 all => (dice.of(&all).replace('\n', "\\n")).replace('|', "¦"),
@@ -526,6 +532,8 @@ fn stems(words: &str) -> Vec<String> {
 
 /// Whether one may be the other in full.
 fn may_be(a: &str, b: &str) -> bool {
+    // What typing left of two addresses: ".lee@x.invalid", "+lee@x.invalid".
+    let [a, b] = [a, b].map(|w| w.trim_start_matches(['.', '+']));
     // An address in a longer name is words of it.
     let split = |w: &str| match a.contains(' ') || b.contains(' ') {
         true => stems(&w.replace("</b>", "").replace(['@', '+', '/'], " ")),
