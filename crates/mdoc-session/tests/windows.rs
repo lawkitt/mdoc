@@ -87,8 +87,8 @@ const SPURIOUS: &str = "nothing changed elsewhere";
 
 struct Answer {
     open: OpenReply,
-    /// As it was when this window last read or wrote it.
-    base: String,
+    /// Whom it read, as stored when this window last read or wrote it.
+    base: Vec<(Range<usize>, Number)>,
 }
 
 struct Window {
@@ -726,7 +726,7 @@ impl World {
                         for window in &mut self.windows {
                             let open = OpenReply::open(&window.vault, &reply.id);
                             let open = open.map_err(|e| format!("{e:?}"))?;
-                            let base = open.text().to_owned();
+                            let base = reply.names.clone();
                             window.answers.push(Answer { open, base });
                         }
                     }
@@ -827,24 +827,26 @@ impl World {
             _ => {
                 let at = dice.below(answers.len());
                 if let Some(Answer { open, base }) = answers.get_mut(at) {
-                    say(format!("{name}: edit answer {at}"));
-                    let end = open.text().len();
-                    open.edit(end..end, " Thanks.");
-                    let Ok(stored) = OpenReply::open(vault, open.id()) else {
+                    let marks = open.restored();
+                    let marks: Vec<_> = marks.restored.iter().chain(&marks.unresolved).collect();
+                    let mark = dice.of(&marks).map(|mark| mark.range().start);
+                    let alias = mark.and_then(|mark| open.alias_at(mark));
+                    let who = dice.of(&open.choices()).map(|(number, _)| *number);
+                    say(format!("{name}: in answer {at}, {alias:?} is {who:?}"));
+                    let (Some(alias), Some(who)) = (alias, who) else {
                         return Ok(());
                     };
-                    let same = stored.text() == base;
-                    match open.save(vault, None) {
-                        Ok(()) if !same => {
-                            return Err(format!("{:?} is written over", stored.text()));
-                        }
-                        Ok(()) => open.text().clone_into(base),
-                        Err(_) => {
-                            let again = OpenReply::open(vault, open.id());
-                            *open = again.map_err(|e| format!("{e:?}"))?;
-                            open.text().clone_into(base);
-                        }
+                    let id = open.id().to_owned();
+                    let read = || vault.reply(&id).map(|reply| reply.names);
+                    let Ok(there) = read() else {
+                        return Ok(());
+                    };
+                    // Said in the other window, and not seen here.
+                    let unseen = there.iter().any(|one| !base.contains(one));
+                    if open.tell(vault, alias, who).is_ok() && unseen {
+                        return Err(format!("{there:?} is written over"));
                     }
+                    *base = read().map_err(|e| format!("{e:?}"))?;
                 }
             }
         }
@@ -2091,10 +2093,8 @@ fn an_open_answer_reads_nobody_who_was_forgotten_and_is_back() {
     let from = SharedFrom::Document(id.clone());
     let answer = vault.receive_reply(&from, "R".into(), None, "PERSON_1 agrees.");
     let mut open = OpenReply::open(vault, &answer.expect("an answer").0.id).expect("it opens");
-    open.edit(0..0, "So. ");
-    open.save(vault, None).expect("a save");
     let owner = Owner::Document(id);
     vault.forget(&owner, 1, None).expect("a Forget");
-    open.save(vault, None).expect("a save");
-    assert_eq!(open.shown(), "So. PERSON_1 agrees.");
+    open.follow(vault).expect("it is there");
+    assert_eq!(open.shown(), "PERSON_1 agrees.");
 }

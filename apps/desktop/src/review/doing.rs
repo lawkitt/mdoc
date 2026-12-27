@@ -513,7 +513,6 @@ impl DocumentView {
         for part in self.pii.open.parts_copied(range, text) {
             if let Ok(done) = self.pii.open.let_out(&vault, &Way::ByHand, Some(part)) {
                 self.land(&done.edits, false, cx);
-                cx.emit(TabEvent::Left);
             }
         }
         self.tell_others(cx);

@@ -172,7 +172,7 @@ impl Workspace {
     }
 
     /// The quit's writes of tab `id`: its document (made now if new), its
-    /// notes and the reply in its box.
+    /// notes.
     pub(in crate::workspace) fn quit_writes(
         &mut self,
         id: u64,
@@ -193,10 +193,6 @@ impl Workspace {
         };
         if view.read(cx).notes.needs_write() {
             self.run_notes_save(&document, window, cx);
-        }
-        if self.quit_flow.finishing() {
-            self.save_box(id, cx)
-                .map_err(crate::workspace::replies::text::could_not_save)?;
         }
         Ok(())
     }

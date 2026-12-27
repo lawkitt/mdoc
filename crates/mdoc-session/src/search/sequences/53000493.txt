@@ -1,1 +1,1 @@
-(53000493, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(Scan, 0, 0, true), op(ReplaceAndCopy, 0, 0, true), op(FillBox, 0, 0, true), op(Undo, 0, 0, true), op(FillBox, 0, 0, true), op(CopyOut, 0, 0, true), ])
+(53000493, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(Scan, 0, 0, true), op(ReplaceAndCopy, 0, 0, true), op(PasteReply, 0, 0, true), op(Undo, 0, 0, true), op(PasteReply, 0, 0, true), op(CopyOut, 0, 0, true), ])

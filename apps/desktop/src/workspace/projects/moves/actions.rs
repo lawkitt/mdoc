@@ -231,14 +231,11 @@ impl Workspace {
             .unwrap_or_default();
         let back = matches!(to, Move::Back { .. });
         let id = document.as_str();
-        // An answer in its box is matched with what left from where it is now.
-        let boxed = tab.map_or(Ok(None), |tab| self.save_box(tab, cx));
-        let moved = match (boxed, &view) {
-            (Err(error), _) => Err(error),
-            (Ok(_), Some(view)) => view.update(cx, |view, cx| {
+        let moved = match &view {
+            Some(view) => view.update(cx, |view, cx| {
                 view.move_document(cx, |open, vault| to.run(vault, id, Some(open)))
             }),
-            (Ok(_), None) => (to.run(&vault, id, None))
+            None => (to.run(&vault, id, None))
                 .map(|done| done.answer)
                 .map_err(|undone| undone.to_string()),
         };
@@ -277,9 +274,7 @@ impl Workspace {
                 self.project_names_changed_but(id, view.as_ref(), cx);
             }
         }
-        if let Some(view) = &view {
-            self.reread_box_reply(view, cx);
-        }
+        self.reread_replies(cx);
         // The new Project's name is ready to edit (#1313).
         if let Some(made) = made.clone() {
             cx.defer_in(window, move |this, window, cx| {

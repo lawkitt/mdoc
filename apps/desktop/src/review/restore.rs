@@ -76,7 +76,6 @@ impl DocumentView {
         crate::app::clipboard::write(cx, gpui::ClipboardItem::new_string(text));
         self.copy_refusal = None;
         self.copied_for_ai = true;
-        self.copied_reply = false;
         self.show_copy_feedback(cx);
     }
     /// It may not leave: nothing is copied, and the "Not copied" notice says

@@ -1,1 +1,1 @@
-(2100221, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(FillBox, 2, 0, true), op(Undo, 2, 0, true), op(Undo, 2, 0, true), op(MoveNew, 2, 0, true), op(Mark, 2, 3, false), ])
+(2100221, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(PasteReply, 2, 0, true), op(Undo, 2, 0, true), op(Undo, 2, 0, true), op(MoveNew, 2, 0, true), op(Mark, 2, 3, false), ])

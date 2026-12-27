@@ -1,5 +1,5 @@
 //! One ordering rule for Vault operations. Random interleavings
-//! of saves (keystrokes and names in the editor, notes, the reply box),
+//! of saves (keystrokes and names in the editor, notes, a pasted reply),
 //! moves, Move to New Project, deletes (a Project, Unfiled documents),
 //! Export Project and the quit, on gpui's seeded scheduler: after each run
 //! no accepted edit is lost, every alias restores to the person it named,
@@ -108,16 +108,22 @@ impl Run<'_> {
         self.docs[i].notes = Some(notes);
     }
 
-    fn fill_reply(&mut self, i: usize) {
+    fn paste_reply(&mut self, i: usize) {
         let Some(view) = self.ready(self.docs[i].tab) else {
             return;
         };
         self.words += 1;
         let reply = format!("Reply {}.", self.words);
+        (self.cx).write_to_clipboard(gpui::ClipboardItem::new_string(reply.clone()));
         view.update_in(self.cx, |view, window, cx| {
-            view.fill_reply(&reply, window, cx)
+            view.paste_ai_response(&crate::workspace::PasteAiResponse, window, cx)
         });
-        self.docs[i].reply = Some(reply);
+        // Without a name there is nothing that a reply could restore.
+        if view.read_with(self.cx, |view, _| {
+            view.pii.open().names().iter().next().is_some()
+        }) {
+            self.docs[i].reply = Some(reply);
+        }
     }
 
     fn projects(&self) -> Vec<String> {
@@ -276,7 +282,7 @@ impl Run<'_> {
             0..30 => self.type_word(i),
             30..40 => self.apply_name(i),
             40..46 => self.type_notes(i),
-            46..51 => self.fill_reply(i),
+            46..51 => self.paste_reply(i),
             51..60 => self.move_doc(i),
             // A keystroke and a move at once: the move reads it at its head.
             60..68 => {

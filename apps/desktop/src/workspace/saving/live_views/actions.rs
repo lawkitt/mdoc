@@ -400,9 +400,6 @@ impl Workspace {
                     cx.notify();
                 });
                 this.attach_project(id, cx);
-                if let Some(view) = this.tab_view(id) {
-                    this.reread_box_reply(&view, cx);
-                }
                 // Opened from an AI notification: for review.
                 this.review_if_asked(id, window, cx);
                 this.refresh_saved_replies(cx);
@@ -558,9 +555,6 @@ impl Workspace {
         }
         // Its last text is written before the tab goes; a failed write keeps
         // the tab, and its edit, open.
-        if !self.settle_box(id, false, window, cx) {
-            return;
-        }
         self.autosave(id, window, cx);
         if self.write_pending_for(id, cx) {
             self.tabs.closing_after_write.insert(id);

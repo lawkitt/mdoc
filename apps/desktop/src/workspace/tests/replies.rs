@@ -177,71 +177,6 @@ fn a_project_deleted_to_unfiled_keeps_its_documents_replies_only(cx: &mut TestAp
     assert!(vault.reply(&documents_reply).is_ok());
 }
 
-/// A reply in the box is saved when its tab closes before it settles.
-#[gpui::test]
-fn closing_a_tab_saves_the_reply_in_its_box(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        if !view.replacements_open() {
-            view.toggle_replacements_panel(window, cx);
-        }
-        view.inspector = crate::document::Inspector::Share;
-        cx.notify();
-    });
-    draw(cx);
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 wrote back.", window, cx)
-    });
-    cx.run_until_parked();
-    assert!(vault(&tabs, cx).replies().is_empty());
-    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
-    cx.run_until_parked();
-    let replies = vault(&tabs, cx).replies();
-    assert_eq!(replies.len(), 1);
-    assert_eq!(
-        vault(&tabs, cx).reply(&replies[0].id).unwrap().markdown,
-        "PERSON_1 wrote back."
-    );
-    cx.update(|_, cx| assert!(!tabs.read(cx).tabs.contains(tab)));
-}
-
-/// A reply deleted from its page stays deleted: the box that saved it does
-/// not save the same text again on the next autosave or close.
-#[gpui::test]
-fn a_reply_deleted_from_its_page_is_not_saved_again_by_its_box(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.inspector = crate::document::Inspector::Share;
-        if !view.replacements_open() {
-            view.toggle_replacements_panel(window, cx);
-        }
-    });
-    draw(cx);
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 wrote back.", window, cx);
-        view.open_saved_reply(cx);
-    });
-    cx.run_until_parked();
-    let id = shown_reply(&tabs, cx).expect("Open reply shows it");
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.delete_saved_reply(&id, window, cx)
-    });
-    cx.run_until_parked();
-    assert!(vault(&tabs, cx).replies().is_empty());
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.autosave(tab, window, cx);
-        tabs.close_tab(tab, window, cx);
-    });
-    cx.run_until_parked();
-    assert!(vault(&tabs, cx).replies().is_empty(), "not saved again");
-}
-
 /// Paste AI Reply is saved even when its tab closes before the save runs.
 #[gpui::test]
 fn a_pasted_reply_is_saved_after_its_tab_closes(cx: &mut TestAppContext) {
@@ -309,25 +244,12 @@ fn a_reply_pasted_during_a_move_moves_too(cx: &mut TestAppContext) {
 fn a_reply_page_restores_its_reply_as_stored_now(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let view = active(&tabs, cx);
-    copy_text(&view, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.inspector = crate::document::Inspector::Share;
-        if !view.replacements_open() {
-            view.toggle_replacements_panel(window, cx);
-        }
-    });
-    draw(cx);
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 wrote back.", window, cx);
-        view.open_saved_reply(cx);
-    });
-    cx.run_until_parked();
-    let id = shown_reply(&tabs, cx).expect("Open reply shows it");
-    let vault = vault(&tabs, cx);
-    let mut elsewhere = mdoc_session::open::OpenReply::open(&vault, &id).unwrap();
-    elsewhere.edit(0..0, "Later that day, ");
-    elsewhere.save(&vault, None).unwrap();
+    let id = paste_reply(&tabs, cx, "PERSON_1 wrote back.");
+    let later = |project: &mdoc_pii::rules::Project<'_>, reply: &mut mdoc_pii::rules::Reply| {
+        project.edit_reply(reply, 0..0, "Later that day, ");
+        Ok(())
+    };
+    vault(&tabs, cx).act_on_reply(&id, None, later).unwrap();
     tabs.update(cx, |tabs, cx| tabs.refresh_reply_page(cx));
     assert_eq!(
         page_text(&tabs, cx),
@@ -340,11 +262,120 @@ fn a_reply_page_restores_its_reply_as_stored_now(cx: &mut TestAppContext) {
 fn an_alias_gets_the_name_picked_for_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let id = paste_reply(&tabs, cx, "PERSON_7 signs.");
+    paste_reply(&tabs, cx, "PERSON_7 signs.");
     let at = gpui::point(px(300.), px(200.));
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_alias_menu(&id, "PERSON_7".into(), at, window, cx)
+        tabs.open_alias_menu(0, at, window, cx)
     });
     click_toolbar(cx, "reply-alias-choice-0");
     assert_eq!(page_text(&tabs, cx), "Anna Petrova signs.");
+}
+
+/// A click on a restored name says who is meant instead, in that reply alone.
+#[gpui::test]
+fn a_wrong_name_is_corrected_in_its_reply_alone(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    // An AI writes one alias in two ways.
+    let answer = "ORG_2 paid. PERSON_1 signs, and Person 1 leaves.";
+    let other = paste_reply(&tabs, cx, answer);
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
+    let id = paste_reply(&tabs, cx, answer);
+    draw(cx);
+    cx.update(|_, cx| {
+        let editor = tabs.read(cx).reply_page.as_ref().unwrap().editor().clone();
+        // The second mark, as a click on it says.
+        editor.update(cx, |_, cx| {
+            cx.emit(mdoc_editor::EditorEvent::ActivateAnnotation(1))
+        });
+    });
+    cx.run_until_parked();
+    click_toolbar(cx, "reply-alias-choice-1");
+    let firm = "Northwind Traders Ltd";
+    assert_eq!(
+        page_text(&tabs, cx),
+        format!("{firm} paid. {firm} signs, and {firm} leaves.")
+    );
+    let vault = vault(&tabs, cx);
+    assert_eq!(vault.reply(&id).unwrap().markdown, answer);
+    let (_, other) = crate::workspace::replies::read(&vault, &other).unwrap();
+    assert!(other.text.contains("Anna Petrova signs"), "{}", other.text);
+}
+
+/// The first words that Replies lists of an answer lose a name as soon as it
+/// is forgotten.
+#[gpui::test]
+fn a_forgotten_name_leaves_the_list_of_replies(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let view = active(&tabs, cx);
+    paste_reply(&tabs, cx, "PERSON_1 agrees.");
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
+    view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
+    let listed = |cx: &mut VisualTestContext| {
+        draw(cx);
+        view.read_with(cx, |view, _| view.saved_replies[0].start.clone().unwrap())
+    };
+    assert_eq!(listed(cx), "Anna Petrova agrees.");
+    let id = view.read_with(cx, |view, _| view.pii.open().id().unwrap().to_owned());
+    let owner = mdoc_vault::Owner::Document(id);
+    vault(&tabs, cx).forget(&owner, 1, None).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    cx.run_until_parked();
+    assert_eq!(listed(cx), "PERSON_1 agrees.");
+}
+
+/// Its menu, opened by keyboard, offers nobody who was forgotten meanwhile.
+#[gpui::test]
+fn a_menu_of_names_forgets_too(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let id = active(&tabs, cx).read_with(cx, |view, _| view.pii.open().id().unwrap().to_owned());
+    paste_reply(&tabs, cx, "ORG_2 paid. PERSON_1 signs.");
+    draw(cx);
+    // Past Promote and Delete to the text, and to its second name.
+    cx.simulate_keystrokes("tab tab tab right right enter");
+    draw(cx);
+    let choice = |cx: &mut VisualTestContext, at: &'static str| cx.debug_bounds(at).is_some();
+    assert!(choice(cx, "reply-alias-choice-1"));
+    let owner = mdoc_vault::Owner::Document(id);
+    vault(&tabs, cx).forget(&owner, 1, None).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    draw(cx);
+    assert!(choice(cx, "reply-alias-choice-0"));
+    assert!(!choice(cx, "reply-alias-choice-1"), "Anna is offered");
+}
+
+/// An answer pasted before anything left for an AI says what to do, and the
+/// same one pasted after a copy restores, beside the first.
+#[gpui::test]
+fn an_answer_pasted_too_early_is_pasted_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let view = active(&tabs, cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.paste_reply(tab, "PERSON_1 agrees.", window, cx)
+    });
+    cx.run_until_parked();
+    let early = shown_reply(&tabs, cx).unwrap();
+    let says_first = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let page = tabs.read(cx).reply_page.as_ref().unwrap();
+            page.before_a_copy()
+        })
+    };
+    assert!(says_first(cx));
+    // Copied in another window, while the page shows here.
+    copy_text(&view, cx);
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    assert!(!says_first(cx), "something was copied since");
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
+    let again = paste_reply(&tabs, cx, "PERSON_1 agrees.");
+    assert_eq!(page_text(&tabs, cx), "Anna Petrova agrees.");
+    assert_ne!(again, early);
+    let vault = vault(&tabs, cx);
+    assert_eq!(vault.reply(&early).unwrap().markdown, "PERSON_1 agrees.");
 }

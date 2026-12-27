@@ -1,4 +1,4 @@
-//! Compare's read-only views: Side by side and the Reply. Side by side sets the original wording beside
+//! Compare's read-only view, Side by side: the original wording beside
 //! the pseudonymized text, both formatted like the editor, scrolling
 //! together. Live: it follows every change to the applied replacements, with
 //! the editor's replacement motion.
@@ -7,7 +7,7 @@ mod view;
 use super::CopyFrom;
 use super::text;
 // What the moved bodies reach as `super::` from `actions`.
-use super::{check_hand_copies, restore};
+use super::check_hand_copies;
 use crate::ui::style;
 use gpui::{Entity, FocusHandle, Pixels, Subscription};
 use std::{collections::HashMap, ops::Range};
@@ -15,26 +15,12 @@ use std::{collections::HashMap, ops::Range};
 /// A column's heading, as tall as the Original's bar.
 const HEADING_HEIGHT: f32 = 38.;
 
-/// Which columns an open before/after view shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CompareMode {
-    /// Both columns; without room for them, the text shows instead.
-    Side,
-    /// The restored AI reply, read-only.
-    Reply,
-}
-
 /// The two read-only editors of an open before/after view.
 pub(crate) struct CompareState {
     original: Entity<mdoc_editor::EditorState>,
     current: Entity<mdoc_editor::EditorState>,
-    /// The Reply view's editor.
-    reply: Entity<mdoc_editor::EditorState>,
     pub(super) left: gpui::ScrollHandle,
     pub(super) right: gpui::ScrollHandle,
-    reply_scroll: gpui::ScrollHandle,
-    /// The reply's restoration and the theme the Reply view shows.
-    reply_key: Option<(u64, style::Theme)>,
     /// Scroll offsets at the last render, to tell which pane moved.
     last: std::cell::Cell<(Pixels, Pixels)>,
     /// Which of Text and For AI the other follows, once one has moved.
@@ -53,8 +39,7 @@ pub(crate) struct CompareState {
     hid_preview: bool,
     /// Side by side waits for room: the text shows in its place.
     waiting: std::cell::Cell<bool>,
-    pub(crate) mode: CompareMode,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 2],
 }
 
 /// A kept replacement: its input index and its span in the original and in
@@ -116,9 +101,6 @@ impl CompareState {
     /// The For AI column, whose text is the document's own.
     pub(crate) fn for_ai_column(&self) -> (&Entity<mdoc_editor::EditorState>, &gpui::ScrollHandle) {
         (&self.current, &self.right)
-    }
-    pub(crate) fn reply_editor(&self) -> &Entity<mdoc_editor::EditorState> {
-        &self.reply
     }
     /// `range` of the Original column's `text` as a range of the editor's
     /// text, when the column shows that text and review (`now`: their

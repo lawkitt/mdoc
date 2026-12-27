@@ -1,8 +1,6 @@
 - **Names stay the same people when a document moves.** A move and its Undo
   keep each name's alias, so replies restore as before. Same as on one
-  replaced mention no longer stops the document from saving. A reply box
-  follows the Project its reply belongs to, also after its document has
-  left, and empties when that reply is deleted. (fixes #1960, fixes #1996).
+  replaced mention no longer stops the document from saving (fixes #1960, fixes #1996).
 - **Same as on one mention settles that mention only.** A new mention of the
   same word is no longer taken for that person, and a reply to another
   mention still restores that person's own name (#1960).

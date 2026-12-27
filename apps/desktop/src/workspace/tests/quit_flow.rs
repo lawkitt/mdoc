@@ -26,7 +26,7 @@ fn a_quit_writes_every_draft_and_asks_nothing(cx: &mut TestAppContext) {
 
 /// Review of #1145 (P2-4): a keystroke accepted while a quit's last
 /// writes run is written too before the window closes: in the text, and
-/// (round 2, P2) in Notes and the reply box.
+/// (round 2, P2) in Notes.
 #[gpui::test]
 fn a_keystroke_during_the_quits_last_write_is_written(cx: &mut TestAppContext) {
     let (tabs, cx) = boot(cx, Session::default());
@@ -45,11 +45,8 @@ fn a_keystroke_during_the_quits_last_write_is_written(cx: &mut TestAppContext) {
                 editor.replace_range(end..end, " third", cx);
             })
         });
-        // Notes wait for their pause, and the box's reply for its own.
-        view.update(cx, |view, cx| {
-            view.type_notes("Call back.", window, cx);
-            view.fill_reply("A late reply.", window, cx);
-        });
+        // Notes wait for their pause.
+        view.update(cx, |view, cx| view.type_notes("Call back.", window, cx));
     });
     cx.run_until_parked();
     assert!(cx.cx.read(|cx| cx.windows().is_empty()));
@@ -57,12 +54,6 @@ fn a_keystroke_during_the_quits_last_write_is_written(cx: &mut TestAppContext) {
     let document = vault.document(id).unwrap();
     assert_eq!(document.markdown, "first second third");
     assert_eq!(document.notes, "Call back.");
-    let replies = vault.replies();
-    assert_eq!(replies.len(), 1, "the box's reply is saved");
-    assert_eq!(
-        vault.reply(&replies[0].id).unwrap().markdown,
-        "A late reply."
-    );
 }
 
 /// Review of #1152 (P1): notes typed while a quit's last write runs, whose
@@ -114,46 +105,6 @@ fn a_failed_late_notes_write_cancels_the_quit(cx: &mut TestAppContext) {
         let view = tabs.read(cx).active_view().unwrap();
         assert_eq!(view.read(cx).notes.text(), "Call back.");
     });
-}
-
-/// Review of #1152 (P2): a reply filled in the box while a move waits is
-/// saved before the window closes, the quit the last job, and still names
-/// whom it named.
-#[gpui::test]
-fn a_quit_after_a_waiting_move_saves_the_box_reply(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    let (boris, anna) = ("Boris Ivanov", "Anna Petrova");
-    let other = open_applied(&tabs, cx, dir.path(), "b.md", boris, &[(boris, Person)]);
-    let to = new_project(&tabs, cx, other);
-    let tab = open_applied(&tabs, cx, dir.path(), "a.md", anna, &[(anna, Person)]);
-    wait(cx, 1000);
-    copy_text(&active(&tabs, cx), cx);
-    let vault = vault(&tabs, cx);
-    tabs.update_in(cx, |tabs, window, cx| {
-        let view = tabs.tabs.get(tab).unwrap().view().unwrap().clone();
-        // Its own write runs off the main thread; the move waits behind it.
-        view.update(cx, |view, cx| {
-            view.editor.update(cx, |editor, cx| {
-                let end = editor.text().len();
-                editor.replace_range(end..end, " Later.", cx);
-            })
-        });
-        tabs.autosave(tab, window, cx);
-        tabs.move_tab(tab, Some(to.clone()), window, cx);
-        view.update(cx, |view, cx| {
-            view.fill_reply("PERSON_2 replied.", window, cx)
-        });
-        tabs.quit(window, cx);
-    });
-    cx.run_until_parked();
-    assert!(cx.cx.read(|cx| cx.windows().is_empty()));
-    let replies = vault.replies();
-    assert_eq!(replies.len(), 1, "the box's reply is saved");
-    let (saved, restored) = crate::workspace::replies::read(&vault, &replies[0].id).unwrap();
-    assert_eq!(saved.markdown, "PERSON_2 replied.", "never rewritten");
-    assert_eq!(restored.text, "Anna Petrova replied.");
 }
 
 #[gpui::test]

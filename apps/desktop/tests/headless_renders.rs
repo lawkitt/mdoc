@@ -227,16 +227,6 @@ fn writes_both_themes_tab_walk_and_frame_costs_without_real_profile_access() {
             );
             let tabs = record["tab_order"].as_array().unwrap();
             assert!(!tabs.is_empty());
-            if matches!(*name, "reply-view" | "share-reply") {
-                assert!(
-                    tabs.iter().any(|step| {
-                        step["key_contexts"]
-                            .as_str()
-                            .is_some_and(|contexts| contexts.contains("ReplyBox"))
-                    }),
-                    "reply box missing from Tab walk on {theme}/{name}"
-                );
-            }
             assert_eq!(record["truncated"], false, "{theme}/{name}");
             let cycle = record["cycle_to"].as_u64().unwrap() as usize;
             assert_eq!(tabs[cycle]["focus_id"], tabs.last().unwrap()["focus_id"]);

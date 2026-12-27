@@ -1,1 +1,1 @@
-(1000133, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(FillBox, 1, 0, true), ])
+(1000133, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(ReplaceAndCopy, 1, 0, true), op(Move, 1, 0, true), op(PasteReply, 1, 0, true), ])

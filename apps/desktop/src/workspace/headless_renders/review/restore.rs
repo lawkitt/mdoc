@@ -1,5 +1,5 @@
-//! Restoring an AI reply: the Reply view beside Replies, Replies
-//! with a name left after Apply and a saved reply reopened from the
+//! Restoring an AI reply: Replies before one, a reply that came too
+//! early, Replies with a name left after Apply and a saved reply reopened from the
 //! public Claude fixture.
 use crate::workspace::headless_renders::{Driver, Result};
 use crate::{
@@ -12,9 +12,9 @@ use mdoc_session::open::{Choice, Looked, Mention, OpenDocument, Reach};
 use mdoc_vault::{SharedFrom, Vault};
 use serde_json::{Value, json};
 
-/// A reply with one invented alias, in the Reply view beside Replies, then
-/// the inspector alone.
-pub(in crate::workspace::headless_renders) fn reply_view(
+/// Replies, a reply pasted before anything was copied for AI, and Replies in
+/// small windows.
+pub(in crate::workspace::headless_renders) fn replies(
     d: &mut Driver,
     view: &Entity<DocumentView>,
 ) -> Result<()> {
@@ -31,62 +31,24 @@ pub(in crate::workspace::headless_renders) fn reply_view(
     let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
     d.capture("replies-empty")?;
     super::undo_to(d, view, history)?;
-    // Copied first, as a user does before asking an AI: the reply's alias
-    // is one that copy carried, so it restores (#1955 decision 10).
-    d.change(|_, window, cx| {
-        view.update(cx, |v, cx| {
-            v.copy_markdown(&crate::document::CopyMarkdown, window, cx)
-        })
+    let id = d.change(|w, window, cx| {
+        let tab = w.tabs.active();
+        w.paste_reply(tab, "PERSON_1 keeps the deposit.", window, cx);
+        w.fix_reply_date(1791763200);
+        (tab, w.reply_page.as_ref().map(|page| page.id().to_owned()))
+    })?;
+    let (tab, Some(id)) = id else {
+        return Err("no reply was saved".into());
+    };
+    d.capture("reply-early")?;
+    d.change(|w, window, cx| {
+        w.activate(tab, window, cx);
+        w.delete_saved_reply(&id, window, cx);
     })?;
     d.settle()?;
-    let alias = d.change(|_, _, cx| {
-        let v = view.read(cx);
-        let first = v.pii.shown().all(Kind::Replaced).next();
-        first.expect("a replaced name").alias.clone()
-    })?;
-    d.change(|_, window, cx| {
-        view.update(cx, |v, cx| {
-            let reply = format!(
-                "## Summary\n\n{alias} keeps the deposit. PERSON_99 is not named in \
-                 the document, so the reply view leaves it marked.\n"
-            );
-            v.fill_reply(&reply, window, cx);
-        })
-    })?;
-    // ADR 0078: the Reply view marks the one invented alias.
-    d.capture_with(
-        "reply-view",
-        json!({"reply_view": true, "reply_unresolved": 1}),
-    )?;
-    d.change(|_, window, cx| {
-        view.update(cx, |v, cx| {
-            v.close_compare(window, cx);
-            // Start this Tab walk in the panel. The document editor's
-            // Tab indents text and intentionally stays in its own region.
-            window.focus(&v.replacements_focus(), cx);
-        })
-    })?;
-    super::undo_to(d, view, history)?;
-    d.capture_with("share-reply", json!({"reply_unresolved": 1}))?;
-    super::undo_to(d, view, history)?;
-    for (screen, lines) in [("replies-draft", 1), ("replies-long", 16)] {
-        d.change(|_, window, cx| {
-            view.update(cx, |v, cx| {
-                let answer =
-                    format!("{alias} keeps the deposit. The notice period is seven days.\n")
-                        .repeat(lines);
-                v.fill_reply(&answer, window, cx);
-                v.close_compare(window, cx);
-                v.focus_reply_box(window, cx);
-            })
-        })?;
-        d.capture_with(screen, json!({"reply_unresolved":0}))?;
-        super::undo_to(d, view, history)?;
-    }
     compact(d, view)?;
-    d.change(|_, window, cx| {
+    d.change(|_, _, cx| {
         view.update(cx, |v, cx| {
-            v.fill_reply("", window, cx);
             v.inspector = crate::document::Inspector::Review;
             cx.notify();
         })
@@ -117,14 +79,14 @@ fn compact(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
         d.settle()?;
         d.capture_with(
             &format!("replies-large-{suffix}"),
-            json!({"viewport":[width,480.],"reply_unresolved":0}),
+            json!({"viewport":[width,480.]}),
         )?;
         super::undo_to(d, view, history)?;
         if width == 720. {
             d.change(|_, window, cx| view.update(cx, |v, cx| v.show_notes(window, cx)))?;
             d.capture_with(
                 &format!("document-notes-large-{suffix}"),
-                json!({"viewport":[width,480.],"reply_unresolved":0}),
+                json!({"viewport":[width,480.]}),
             )?;
             super::undo_to(d, view, history)?;
         }
@@ -139,7 +101,7 @@ fn compact(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
         d.key("down")?;
         d.capture_with(
             &format!("inspector-review-large-{suffix}"),
-            json!({"viewport":[width,480.],"reply_unresolved":0}),
+            json!({"viewport":[width,480.]}),
         )?;
         super::undo_to(d, view, history)?;
     }
