@@ -7,6 +7,7 @@ pub(super) mod move_into;
 mod names_elsewhere;
 mod names_list;
 pub(super) mod project_page;
+mod while_it_opens;
 use super::*;
 
 /// The document a tab shows, as the Vault stores it now.

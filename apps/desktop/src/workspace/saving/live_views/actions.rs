@@ -341,6 +341,9 @@ impl Workspace {
                             view.session.left_out = loaded.left_out;
                             view.reset_pii(cx);
                             view.put_record(&record, loaded.known, cx);
+                            if view.lifecycle.take_follow() {
+                                let _ = view.follow(cx);
+                            }
                             let (copy, source_error) = (loaded.copy, loaded.source_error);
                             // Admitted but not converted: its source shows
                             // and converts as an opened file does.

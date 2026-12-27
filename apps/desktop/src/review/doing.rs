@@ -248,8 +248,9 @@ impl DocumentView {
     }
 
     /// What other windows, documents and lists did to its names, or to all of
-    /// it, shows here too.
+    /// it, shows here too. A tab still loading does it when it has loaded.
     pub(crate) fn follow(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.lifecycle.follow_when_loaded();
         let Some(vault) = self.pii.vault.clone() else {
             return Ok(());
         };

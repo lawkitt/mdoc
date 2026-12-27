@@ -21,6 +21,9 @@ pub(crate) struct DocumentLifecycle {
     loading: bool,
     /// Bumped by every load; a load's result applies only to the latest.
     load_generation: u64,
+    /// Something changed the document while it was read: what the load
+    /// brings may be older, so it follows once it lands.
+    follow_loaded: bool,
     /// The last load failed; Retry loads again.
     unavailable: bool,
     /// A source shown before its conversion (or a non-Markdown file).
@@ -79,6 +82,7 @@ impl DocumentLifecycle {
     pub(crate) fn begin_load(&mut self) -> u64 {
         self.load_generation = self.load_generation.wrapping_add(1);
         self.loading = true;
+        self.follow_loaded = false;
         self.unavailable = false;
         self.load_generation
     }
@@ -94,6 +98,16 @@ impl DocumentLifecycle {
             self.unavailable = true;
         }
         true
+    }
+
+    /// The document changed while it is read.
+    pub(crate) fn follow_when_loaded(&mut self) {
+        self.follow_loaded = self.loading;
+    }
+
+    /// Whether what just landed has to follow, once.
+    pub(crate) fn take_follow(&mut self) -> bool {
+        std::mem::take(&mut self.follow_loaded)
     }
 
     /// The tab shows a source still to convert.
