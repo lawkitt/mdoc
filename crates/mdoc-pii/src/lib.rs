@@ -296,11 +296,10 @@ pub enum Recognizer {
     Ogrn,
     /// A value beside its label: a `context` rule of the rule pack
     /// ("Claim No 6001842/2026"). An address's part in one cell of a table
-    /// row (#498) too: its repeats count only as a cell's whole text.
+    /// row (#498) too.
     Context,
     /// A value before its label: a `context` rule's `after` form ("a March
-    /// 9, 1984 birth date", «01.01.1980 года рождения»; #363). A date of
-    /// birth's repeats count before the same label, never after a word.
+    /// 9, 1984 birth date", «01.01.1980 года рождения»; #363).
     ContextAfter,
     /// A whole span by a pattern of the rule pack's `span` section: an
     /// address.
