@@ -37,7 +37,7 @@ pub fn is_spelled(word: &str) -> bool {
 /// The form that `words` start with, or end with: which one, and how many
 /// words it has. A Latin one needs a capital, "the Elm Row company", unless
 /// it is no other word: "Elm Row plc".
-pub(crate) fn form_at(words: &[&str], end: bool) -> Option<(usize, usize)> {
+pub(crate) fn form_at(words: &[String], end: bool) -> Option<(usize, usize)> {
     let edge = |n: usize| match end {
         true => words.len().checked_sub(n).map(|from| &words[from..]),
         false => words.get(..n),
@@ -67,7 +67,7 @@ pub(crate) fn form_at(words: &[&str], end: bool) -> Option<(usize, usize)> {
     let longest = (FORMS.iter().enumerate())
         .filter_map(spelled)
         .max_by_key(|(_, words)| *words);
-    longest.or_else(|| Some((one(edge(1)?[0])?, 1)))
+    longest.or_else(|| Some((one(&edge(1)?[0])?, 1)))
 }
 
 /// Whether `word` is the Russian `form` in some case: "обществом".

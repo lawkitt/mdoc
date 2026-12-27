@@ -55,9 +55,10 @@ Decided once, when a find is accepted; only the user changes it.
   A joined short form says nothing about other documents.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if
   each side can be a person's name: four words at most. A firm is never cut.
-- **The legal form** is no part of a firm's name, unless only one word
-  ("Apple Ltd") or a known person's name is left. "Ltd" and "Limited" are one
-  form, "Ltd" and "LLP" two firms: "Elm Row" beside both is nobody's.
+- **The legal form** is no part of a firm's name, but one word ("Apple
+  Ltd") or a known person's name says nothing without it. "Ltd" and
+  "Limited" are one form, "Ltd" and "LLP" two firms: "Elm Row" beside both is
+  nobody's.
 - **A man's and a woman's title** never belong to one person in a document,
   except before the same full name. Neither of "Mr Grant" and "Mrs Grant" joins
   a full name both fit; an untitled "Grant" there is nobody's.

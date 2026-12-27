@@ -11,7 +11,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 26] = [
+const NAMES: [&[&str]; 28] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
@@ -58,6 +58,14 @@ const NAMES: [&[&str]; 26] = [
     &["Орлов С. В.", "ОРЛОВ С В", "Орлов С В", "Орлов"],
     &["А. И. Петров", "А И Петров", "А И ПЕТРОВ"],
     &["ООО «Северный мост»", "«Северный мост»"],
+    // Two firms and what both are called, so that they meet.
+    &["Elm Row Ltd", "Elm Row Limited", "Elm Row", "Elm Row LLP"],
+    &[
+        "Elmstead Ltd",
+        "Elmstead Limited",
+        "Elmstead",
+        "Elmstead LLP",
+    ],
 ];
 const FRAMES: [&str; 16] = [
     "{} met {}. {} paid.",
@@ -501,7 +509,9 @@ fn stems(words: &str) -> Vec<String> {
     let all = bare
         .split_whitespace()
         .map(|w| w.trim_end_matches('\'').to_lowercase())
-        .filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()));
+        .filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
+        // One legal form.
+        .map(|w| if w == "limited" { "ltd".into() } else { w });
     all.map(|w| {
         let russian = w.chars().any(|c| ('а'..='я').contains(&c));
         let long = w.chars().count();
@@ -551,6 +561,14 @@ fn glued(long: &str, name: &str) -> bool {
 /// Whether `full` says all that `words` do.
 fn fuller(full: &str, words: &str) -> bool {
     may_be(full, words) && stems(full).len() >= stems(words).len()
+}
+
+/// What the firm "Elm Row Ltd" is known as without its legal form; "Elmstead"
+/// alone is nothing known.
+fn without_form(words: &str) -> Option<&str> {
+    let forms = [" Ltd", " Limited", " LLP"];
+    let bare = forms.iter().find_map(|form| words.strip_suffix(form))?;
+    (bare == "Elm Row").then_some(bare)
 }
 
 /// Whether a new document that says only `words` is held back.
@@ -774,8 +792,11 @@ impl Known {
             let added = self.added.iter().filter(|(at, ..)| *at == owner);
             all.extend(added.map(|(_, n, words)| (*n, words.clone())));
             for (number, words) in &all {
-                let person = names.get(names.root(*number));
-                let person = person.is_some_and(|name| name.category == Category::Person);
+                let is = |one: Category| {
+                    let name = names.get(names.root(*number));
+                    name.is_some_and(|name| name.category == one)
+                };
+                let person = is(Category::Person);
                 // Each word of a person's full name is known with it.
                 let long = |w: &&str| {
                     let one_script = w.is_ascii() || !w.contains(|c: char| c.is_ascii());
@@ -789,7 +810,8 @@ impl Known {
                     .split(' ')
                     .filter(|_| person && !words.contains("<!--"))
                     .filter(long);
-                for words in std::iter::once(&words[..]).chain(each) {
+                let bare = without_form(&line).filter(|_| is(Category::Organization));
+                for words in std::iter::once(&words[..]).chain(each).chain(bare) {
                     let says = !stems(words).is_empty() && !bare_alias(words);
                     if says && !knows(world, &owner, words) {
                         return Err(format!("{words:?} of {number} is known no more"));

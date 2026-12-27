@@ -1247,3 +1247,11 @@ A: doc Quennell Estates plc wrote. Quennell Estates left. / A: scan Quennell Est
 B: doc Elm Row Ltd and Elm Row Limited. / B: scan Elm Row Ltd=org|Elm Row Limited=org / B: all / B: type Elm Row Ltd left. / B: replace Elm Row Ltd / B: = ORG_2 and ORG_2. ORG_2 left.
 C: doc Fern Quay Co Ltd wrote. / C: scan Fern Quay Co Ltd=org / C: all / C: = ORG_3 wrote. / C: clip Pay Fern Quay Co. Limited now. => Pay ORG_3 now.
 D: doc So Elm Row\nLLP paid. / D: asks Elm Row\nLLP / E: doc # On Elm Row\nLLP paid. / E: asks Elm Row / F: doc So Elm Row\n\nLLP paid. / F: asks Elm Row
+## a firm of one word is one with the same form, and says nothing without it
+A: doc ООО «Ромашка» и Общество с ограниченной ответственностью «Ромашка». / A: scan ООО «Ромашка»=org|Общество с ограниченной ответственностью «Ромашка»=org / A: all / A: = ORG_1 и ORG_1.
+B: doc Northwind Ltd, Northwind Limited, Northwind LLP. Northwind left. / B: scan Northwind Ltd=org|Northwind Limited=org|Northwind LLP=org / B: all / B: = ORG_2, ORG_2, ORG_3. Northwind left.
+C: doc Northwind won. Northwind Ltd lost. / C: scan Northwind=org|Northwind Ltd=org / C: all / C: = ORG_4 won. ORG_2 lost.
+## a form of single letters with full stops
+A: doc Elm Row L.L.C. paid Elm Row S.A. / A: scan Elm Row L.L.C=org|Elm Row S.A=org / A: all / A: = ORG_1. paid ORG_2.
+B: doc So Elm Row LLC left. / B: scan Elm Row LLC=org / B: all / B: = So ORG_1 left.
+C: doc Fern Quay L.L.P. wrote. / C: scan Fern Quay L.L.P=org / C: all / D: doc Now Fern Quay left. / D: asks Fern Quay

@@ -18,17 +18,46 @@ type Forms = BTreeSet<usize>;
 
 pub(super) struct Firm {
     /// Its words without the form.
-    pub bare: Words,
+    bare: Words,
     forms: Forms,
+    /// One word at most is left without the form, articles and numbers aside:
+    /// "Apple Ltd", "The Property Company", "Studio 54 Corp". Alone it says
+    /// nothing.
+    lone: bool,
+}
+
+impl Firm {
+    fn same(&self, other: &Self) -> bool {
+        self.bare.same(&other.bare)
+    }
+}
+
+/// The words of `text` and where they are, "L.L.C" as "LLC".
+fn pieces(text: &str) -> (Vec<Range<usize>>, Vec<String>) {
+    let (mut at, mut words): (Vec<Range<usize>>, Vec<String>) = Default::default();
+    let mut letter = false;
+    for range in ranges(text) {
+        let word = &text[range.clone()];
+        let one = word.chars().count() == 1 && word.contains(char::is_alphabetic);
+        match (at.last_mut(), words.last_mut()) {
+            (Some(last), Some(run)) if letter && one && &text[last.end..range.start] == "." => {
+                last.end = range.end;
+                run.push_str(word);
+            }
+            _ => {
+                at.push(range.clone());
+                words.push(word.to_owned());
+            }
+        }
+        letter = one;
+    }
+    (at, words)
 }
 
 impl Words {
-    /// The firm that these words name. None where fewer than two words are
-    /// left without the form, articles and numbers aside: "Apple Ltd", "The
-    /// Property Company", "Studio 54 Corp".
+    /// The firm that these words name; none if they are only forms.
     pub(super) fn firm(&self) -> Option<Firm> {
-        let at = ranges(&self.read);
-        let words: Vec<&str> = at.iter().map(|at| &self.read[at.clone()]).collect();
+        let (at, words) = pieces(&self.read);
         let (mut from, mut to) = (0, words.len());
         let mut forms = Forms::new();
         while let Some((form, n)) = form_at(&words[from..to], true) {
@@ -46,17 +75,15 @@ impl Words {
             forms.insert(form);
             from += n;
         }
-        let counts = |word: &&&str| {
+        let counts = |word: &&String| {
             let article = ["the", "a", "an"].contains(&word.to_lowercase().as_str());
             !article && word.contains(char::is_alphabetic)
         };
-        if words[from..to].iter().filter(counts).count() < 2 {
-            return None;
-        }
-        let bare = &self.read[at[from].start..at[to - 1].end];
+        let bare = &self.read[at.get(from..to)?.first()?.start..at[to - 1].end];
         Some(Firm {
             bare: Words::named(bare, Some(Category::Organization)),
             forms,
+            lone: words[from..to].iter().filter(counts).count() < 2,
         })
     }
 }
@@ -66,8 +93,8 @@ pub(super) fn one_firm(a: &Words, b: &Words) -> bool {
     let (Some(a), Some(b)) = (a.firm(), b.firm()) else {
         return false;
     };
-    let forms = a.forms == b.forms || a.forms.is_empty() || b.forms.is_empty();
-    forms && a.bare.same(&b.bare)
+    let without = a.forms.is_empty() || b.forms.is_empty();
+    (a.forms == b.forms || without) && !(without && a.lone) && a.same(&b)
 }
 
 /// What the firms among `known` are called without their forms, where that is
@@ -75,7 +102,9 @@ pub(super) fn one_firm(a: &Words, b: &Words) -> bool {
 pub(super) fn without_forms(known: &[(Rc<Words>, Category)]) -> Vec<Rc<Words>> {
     let of = |one: Category| known.iter().filter(move |(_, category)| *category == one);
     let firms = of(Category::Organization).filter_map(|(words, _)| words.firm());
-    let firms: Vec<_> = firms.filter(|firm| !firm.forms.is_empty()).collect();
+    let firms: Vec<_> = firms
+        .filter(|firm| !firm.forms.is_empty() && !firm.lone)
+        .collect();
     if firms.is_empty() {
         return Vec::new();
     }
@@ -98,7 +127,7 @@ pub(super) fn with_form(text: &str, range: Range<usize>) -> Range<usize> {
     const OPEN: [char; 4] = ['«', '"', '“', '„'];
     const CLOSE: [char; 4] = ['»', '"', '”', '“'];
     let named = Words::of(&text[range.clone()]).firm();
-    if named.is_none_or(|firm| !firm.forms.is_empty()) {
+    if named.is_none_or(|firm| firm.lone || !firm.forms.is_empty()) {
         return range;
     }
     // Over a line break, but not into the next paragraph.
@@ -109,8 +138,8 @@ pub(super) fn with_form(text: &str, range: Range<usize>) -> Range<usize> {
     };
     let mut wide = range.clone();
     loop {
-        let (at, after) = beyond(text, wide.end, true);
-        let words: Vec<&str> = at.iter().map(|at| &after[at.clone()]).collect();
+        let after = beyond(text, wide.end, true);
+        let (at, words) = pieces(after);
         // "Elm Row inc VAT".
         let form = form_at(&words, false).filter(|_| words[0] != "inc");
         let marks: &[char] = match wide.end == range.end {
@@ -131,8 +160,8 @@ pub(super) fn with_form(text: &str, range: Range<usize>) -> Range<usize> {
     if wide != range {
         return wide;
     }
-    let (at, before) = beyond(text, range.start, false);
-    let words: Vec<&str> = at.iter().map(|at| &before[at.clone()]).collect();
+    let before = beyond(text, range.start, false);
+    let (at, words) = pieces(before);
     let Some((_, n)) = form_at(&words, true) else {
         return range;
     };
@@ -147,10 +176,10 @@ pub(super) fn with_form(text: &str, range: Range<usize>) -> Range<usize> {
 }
 
 /// The text just before or `after` the place `at`, as far as the longest form
-/// goes, and where its words are.
-fn beyond(text: &str, at: usize, after: bool) -> (Vec<Range<usize>>, &str) {
+/// goes.
+fn beyond(text: &str, at: usize, after: bool) -> &str {
     let long = |all: &mut dyn Iterator<Item = char>| all.take(80).map(char::len_utf8).sum();
-    let part = match after {
+    match after {
         true => {
             let n: usize = long(&mut text[at..].chars());
             &text[at..at + n]
@@ -159,8 +188,7 @@ fn beyond(text: &str, at: usize, after: bool) -> (Vec<Range<usize>>, &str) {
             let n: usize = long(&mut text[..at].chars().rev());
             &text[at - n..at]
         }
-    };
-    (ranges(part), part)
+    }
 }
 
 impl Seen<'_> {
@@ -203,12 +231,14 @@ impl Asked<'_> {
     /// document, whoever has these words elsewhere: "Elm Row" beside "Elm Row
     /// Ltd" and "Elm Row LLP". None: there are no two.
     pub(super) fn of_two_firms(&self, words: &Words) -> Option<Who> {
-        let own = words.firm().filter(|own| own.forms.is_empty())?;
+        let own = words
+            .firm()
+            .filter(|own| own.forms.is_empty() && !own.lone)?;
         let known = self.seen.firms().iter();
         let known = known.filter(|(n, _)| self.stands_here(*n));
         let asked = self.firms().iter().map(|(_, firm)| firm);
         let forms: BTreeSet<&Forms> = (known.map(|(_, firm)| firm).chain(asked))
-            .filter(|firm| !firm.forms.is_empty() && firm.bare.same(&own.bare))
+            .filter(|firm| !firm.forms.is_empty() && firm.same(&own))
             .map(|firm| &firm.forms)
             .collect();
         if forms.len() < 2 {
@@ -224,8 +254,8 @@ impl Asked<'_> {
     /// Whose `words`, an organization's that nobody has, are by the firm they
     /// name. None: the legal form says nothing about them.
     pub(super) fn firm(&self, words: &Words) -> Option<Who> {
-        let own = words.firm()?;
-        let same = |firm: &Firm| firm.bare.same(&own.bare);
+        let own = (words.firm()).filter(|own| !own.lone || !own.forms.is_empty())?;
+        let same = |firm: &Firm| firm.same(&own);
         let known: Vec<_> = (self.seen.firms().iter())
             .filter(|(_, firm)| same(firm))
             .collect();
@@ -250,7 +280,7 @@ impl Asked<'_> {
             // "Elm Row Ltd" is "Elm Row", unless there is an "Elm Row LLP".
             match forms(false).iter().all(|other| *other == form) {
                 _ if !with.is_empty() => one(with),
-                true if !without.is_empty() => one(without),
+                true if !without.is_empty() && !own.lone => one(without),
                 _ => {
                     let first = asked.iter().find(|(_, firm)| firm.forms == *form);
                     Err(first.map_or_else(|| words.key(), |(at, _)| self.words[*at].key()))
