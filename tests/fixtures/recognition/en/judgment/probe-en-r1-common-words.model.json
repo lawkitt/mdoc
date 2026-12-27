@@ -3,8 +3,15 @@
   "threshold": 0.5,
   "entities": [
     {"start":241,"end":256,"label":"person","score":0.92840886,"text":"Ossian Draycott"},
+    {"start":169,"end":183,"label":"person","score":0.34059486,"text":"Maltese lawyer","weak":true},
+    {"start":402,"end":410,"label":"person","score":0.2980826,"text":"Draycott","weak":true},
+    {"start":193,"end":209,"label":"person","score":0.23091978,"text":"American drivers","weak":true},
     {"start":281,"end":299,"label":"organization","score":0.9405718,"text":"Federal government"},
     {"start":322,"end":332,"label":"organization","score":0.9103862,"text":"Law School"},
+    {"start":50,"end":58,"label":"organization","score":0.49402267,"text":"Tribunal","weak":true},
+    {"start":361,"end":366,"label":"organization","score":0.46429428,"text":"Islam","weak":true},
+    {"start":214,"end":227,"label":"organization","score":0.3068385,"text":"United States","weak":true},
+    {"start":370,"end":382,"label":"organization","score":0.11008787,"text":"Christianity","weak":true},
     {"start":266,"end":274,"label":"address","score":0.68510735,"text":"New York"}
   ]
 }

@@ -3,9 +3,16 @@
   "threshold": 0.5,
   "entities": [
     {"start":151,"end":157,"label":"person","score":0.86223567,"text":"Alvora"},
+    {"start":453,"end":461,"label":"person","score":0.27747297,"text":"attorney","weak":true},
+    {"start":250,"end":265,"label":"person","score":0.26607114,"text":"O’Kell–Venn","weak":true},
+    {"start":193,"end":199,"label":"person","score":0.25036255,"text":"Nerian","weak":true},
+    {"start":209,"end":217,"label":"person","score":0.24853417,"text":"McVellin","weak":true},
+    {"start":130,"end":138,"label":"person","score":0.15921739,"text":"ATTORNEY","weak":true},
     {"start":0,"end":20,"label":"organization","score":0.88523525,"text":"COLLECTION AUTHORITY"},
+    {"start":334,"end":343,"label":"organization","score":0.2912832,"text":"authority","weak":true},
     {"start":273,"end":288,"label":"phone_number","score":0.9999936,"text":"+44 7700 900482"},
     {"start":313,"end":328,"label":"phone_number","score":0.99991584,"text":"+44 7700 900593"},
-    {"start":591,"end":600,"label":"person","score":0.8718027,"text":"custodian"}
+    {"start":591,"end":600,"label":"person","score":0.8718027,"text":"custodian"},
+    {"start":997,"end":1015,"label":"organization","score":0.13251454,"text":"original authority","weak":true}
   ]
 }

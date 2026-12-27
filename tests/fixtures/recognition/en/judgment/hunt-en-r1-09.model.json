@@ -5,8 +5,10 @@
     {"start":132,"end":142,"label":"person","score":0.91054535,"text":"Respondent"},
     {"start":56,"end":65,"label":"person","score":0.8964329,"text":"Applicant"},
     {"start":372,"end":384,"label":"organization","score":0.9407897,"text":"County Court"},
+    {"start":512,"end":533,"label":"organization","score":0.22151905,"text":"Practice Direction 44","weak":true},
     {"start":1151,"end":1159,"label":"organization","score":0.9768466,"text":"Registry"},
     {"start":1247,"end":1252,"label":"organization","score":0.9259027,"text":"Court"},
-    {"start":1178,"end":1191,"label":"organization","score":0.897336,"text":"Costs Officer"}
+    {"start":1178,"end":1191,"label":"organization","score":0.897336,"text":"Costs Officer"},
+    {"start":994,"end":1001,"label":"organization","score":0.18862271,"text":"Bristol","weak":true}
   ]
 }

@@ -6,6 +6,12 @@
     {"start":316,"end":326,"label":"organization","score":0.7779753,"text":"Север"},
     {"start":66,"end":89,"label":"organization","score":0.7627777,"text":"Кедровый щит"},
     {"start":257,"end":265,"label":"organization","score":0.6575384,"text":"Кедр"},
-    {"start":286,"end":302,"label":"organization","score":0.6435533,"text":"Общество"}
+    {"start":286,"end":302,"label":"organization","score":0.6435533,"text":"Общество"},
+    {"start":25,"end":31,"label":"organization","score":0.44616288,"text":"ООО","weak":true},
+    {"start":248,"end":254,"label":"organization","score":0.3912315,"text":"ООО","weak":true},
+    {"start":97,"end":174,"label":"organization","score":0.3770818,"text":"обществу с ограниченной ответственностью","weak":true},
+    {"start":176,"end":205,"label":"organization","score":0.3000273,"text":"Группа компаний","weak":true},
+    {"start":309,"end":313,"label":"organization","score":0.2881683,"text":"АО","weak":true},
+    {"start":34,"end":63,"label":"organization","score":0.26798248,"text":"Правовая группа","weak":true}
   ]
 }

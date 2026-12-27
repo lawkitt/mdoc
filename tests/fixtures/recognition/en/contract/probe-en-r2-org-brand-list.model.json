@@ -6,6 +6,7 @@
     {"start":67,"end":86,"label":"organization","score":0.95679593,"text":"Quillon Freight LLC"},
     {"start":28,"end":37,"label":"organization","score":0.722527,"text":"LARKFIELD"},
     {"start":18,"end":25,"label":"organization","score":0.66279644,"text":"QUILLON"},
-    {"start":40,"end":46,"label":"organization","score":0.5767804,"text":"PELLAM"}
+    {"start":40,"end":46,"label":"organization","score":0.5767804,"text":"PELLAM"},
+    {"start":0,"end":14,"label":"organization","score":0.11797798,"text":"Partner brands","weak":true}
   ]
 }

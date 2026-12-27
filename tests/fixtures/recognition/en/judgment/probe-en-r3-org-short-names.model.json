@@ -2,7 +2,9 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":5,"end":28,"label":"organization","score":0.12517226,"text":"SPDX-License-Identifier","weak":true},
     {"start":219,"end":235,"label":"full_name","score":0.6338636,"text":"Brindle Harriers"},
+    {"start":142,"end":149,"label":"full_name","score":0.14235106,"text":"Quillon","weak":true},
     {"start":359,"end":375,"label":"organization","score":0.9890131,"text":"Ostrand Medicine"},
     {"start":407,"end":423,"label":"organization","score":0.9771538,"text":"Ostrand Medicine"},
     {"start":159,"end":174,"label":"organization","score":0.97404265,"text":"Pellam airlines"},
@@ -13,6 +15,11 @@
     {"start":179,"end":195,"label":"organization","score":0.9116528,"text":"Pellam air fares"},
     {"start":219,"end":235,"label":"organization","score":0.86860406,"text":"Brindle Harriers"},
     {"start":114,"end":121,"label":"organization","score":0.50522596,"text":"Quillon"},
+    {"start":142,"end":149,"label":"organization","score":0.41655928,"text":"Quillon","weak":true},
+    {"start":328,"end":335,"label":"organization","score":0.3719347,"text":"Corvane","weak":true},
+    {"start":429,"end":444,"label":"organization","score":0.28279,"text":"hospital system","weak":true},
+    {"start":298,"end":305,"label":"organization","score":0.21983957,"text":"Corvane","weak":true},
+    {"start":284,"end":289,"label":"organization","score":0.102125466,"text":"court","weak":true},
     {"start":261,"end":273,"label":"iban","score":0.5115031,"text":"Corvane Bank"}
   ]
 }

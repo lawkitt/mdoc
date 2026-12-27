@@ -13,6 +13,7 @@
     {"start":34,"end":62,"label":"organization","score":0.97590053,"text":"Pellam Company of Ohio L.L.C"},
     {"start":65,"end":90,"label":"organization","score":0.84337986,"text":"Brindle Associates, L.L.C"},
     {"start":277,"end":283,"label":"organization","score":0.61952883,"text":"Penrow"},
-    {"start":200,"end":206,"label":"organization","score":0.5242272,"text":"Penrow"}
+    {"start":200,"end":206,"label":"organization","score":0.5242272,"text":"Penrow"},
+    {"start":220,"end":225,"label":"organization","score":0.2110914,"text":"court","weak":true}
   ]
 }

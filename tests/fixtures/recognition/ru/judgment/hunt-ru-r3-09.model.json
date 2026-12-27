@@ -2,9 +2,13 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":1427,"end":1447,"label":"person","score":0.22067818,"text":"участникам","weak":true},
+    {"start":1527,"end":1553,"label":"person","score":0.20850104,"text":"представителя","weak":true},
+    {"start":309,"end":329,"label":"person","score":0.20753574,"text":"участников","weak":true},
     {"start":458,"end":496,"label":"organization","score":0.7051763,"text":"Суд первой инстанции"},
     {"start":110,"end":143,"label":"organization","score":0.64701796,"text":"Судебная коллегия"},
     {"start":1825,"end":1841,"label":"organization","score":0.91550726,"text":"Коллегия"},
-    {"start":2707,"end":2723,"label":"organization","score":0.86860406,"text":"коллегии"}
+    {"start":2707,"end":2723,"label":"organization","score":0.86860406,"text":"коллегии"},
+    {"start":2548,"end":2559,"label":"organization","score":0.34169233,"text":"ГПК РФ","weak":true}
   ]
 }

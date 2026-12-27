@@ -10,10 +10,12 @@
     {"start":271,"end":274,"label":"person","score":0.554983,"text":"Kee"},
     {"start":359,"end":362,"label":"person","score":0.5160467,"text":"Tam"},
     {"start":308,"end":310,"label":"person","score":0.5045775,"text":"Lu"},
+    {"start":365,"end":368,"label":"person","score":0.17781085,"text":"—","weak":true},
     {"start":413,"end":443,"label":"email","score":0.999722,"text":"copies@quillmark-print.invalid"},
     {"start":371,"end":380,"label":"passport_number","score":0.9914557,"text":"PX 504118"},
     {"start":294,"end":303,"label":"passport_number","score":0.9900251,"text":"PX 731609"},
     {"start":329,"end":338,"label":"passport_number","score":0.9883127,"text":"PX 862710"},
-    {"start":742,"end":748,"label":"person","score":0.5733798,"text":"sender"}
+    {"start":742,"end":748,"label":"person","score":0.5733798,"text":"sender"},
+    {"start":665,"end":674,"label":"person","score":0.49472067,"text":"recipient","weak":true}
   ]
 }

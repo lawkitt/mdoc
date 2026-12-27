@@ -2,6 +2,7 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":5,"end":28,"label":"organization","score":0.12517226,"text":"SPDX-License-Identifier","weak":true},
     {"start":941,"end":960,"label":"person","score":0.97640073,"text":"Олег Думов"},
     {"start":701,"end":713,"label":"organization","score":0.9898304,"text":"ОГИБДД"},
     {"start":395,"end":475,"label":"organization","score":0.98197925,"text":"Министерствофинансов Российской Федерации"},

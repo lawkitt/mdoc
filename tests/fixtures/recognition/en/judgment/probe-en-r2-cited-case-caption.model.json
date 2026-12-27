@@ -6,8 +6,15 @@
     {"start":25,"end":36,"label":"person","score":0.9733423,"text":"Maren Quill"},
     {"start":316,"end":322,"label":"person","score":0.7405498,"text":"Easter"},
     {"start":377,"end":384,"label":"person","score":0.7405498,"text":"Tolland"},
+    {"start":432,"end":438,"label":"person","score":0.4973431,"text":"Easter","weak":true},
+    {"start":460,"end":480,"label":"person","score":0.45171952,"text":"Thanki & Oppenheimer","weak":true},
+    {"start":326,"end":332,"label":"person","score":0.4345213,"text":"Powell","weak":true},
+    {"start":194,"end":199,"label":"person","score":0.4160847,"text":"Quill","weak":true},
     {"start":40,"end":60,"label":"organization","score":0.9827573,"text":"Branwick Freight LLC"},
     {"start":203,"end":223,"label":"organization","score":0.9802052,"text":"Branwick Freight LLC"},
-    {"start":116,"end":136,"label":"organization","score":0.97458035,"text":"Branwick Freight LLC"}
+    {"start":116,"end":136,"label":"organization","score":0.97458035,"text":"Branwick Freight LLC"},
+    {"start":160,"end":165,"label":"organization","score":0.2782568,"text":"court","weak":true},
+    {"start":460,"end":480,"label":"organization","score":0.23074639,"text":"Thanki & Oppenheimer","weak":true},
+    {"start":348,"end":356,"label":"organization","score":0.12581527,"text":"5th Cir.","weak":true}
   ]
 }

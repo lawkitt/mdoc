@@ -8,6 +8,8 @@
     {"start":267,"end":279,"label":"person","score":0.9015746,"text":"гр. БАВ"},
     {"start":346,"end":352,"label":"person","score":0.8904848,"text":"БАВ"},
     {"start":415,"end":421,"label":"person","score":0.83100593,"text":"БАВ"},
-    {"start":73,"end":84,"label":"organization","score":0.96734864,"text":"ИП ДРС"}
+    {"start":73,"end":84,"label":"organization","score":0.96734864,"text":"ИП ДРС"},
+    {"start":422,"end":428,"label":"organization","score":0.19087479,"text":"суд","weak":true},
+    {"start":477,"end":486,"label":"organization","score":0.122733325,"text":"УК РФ","weak":true}
   ]
 }

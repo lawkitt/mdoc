@@ -2,6 +2,11 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":90,"end":107,"label":"person","score":0.14928317,"text":"power of attorney","weak":true},
+    {"start":208,"end":213,"label":"person","score":0.11716747,"text":"names","weak":true},
+    {"start":20,"end":40,"label":"organization","score":0.2933033,"text":"restricted authority","weak":true},
+    {"start":79,"end":107,"label":"organization","score":0.11696559,"text":"restricted power of attorney","weak":true},
+    {"start":725,"end":734,"label":"organization","score":0.41982633,"text":"authority","weak":true},
     {"start":1156,"end":1163,"label":"person","score":0.8559716,"text":"Witness"},
     {"start":1101,"end":1109,"label":"person","score":0.82544905,"text":"Attorney"},
     {"start":1087,"end":1096,"label":"person","score":0.7913377,"text":"Principal"}

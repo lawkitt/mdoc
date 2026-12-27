@@ -4,7 +4,13 @@
   "entities": [
     {"start":180,"end":190,"label":"person","score":0.9814179,"text":"Ivo Harrow"},
     {"start":0,"end":6,"label":"person","score":0.60504085,"text":"Pellam"},
+    {"start":92,"end":98,"label":"person","score":0.4899382,"text":"Pellam","weak":true},
+    {"start":197,"end":203,"label":"person","score":0.41140643,"text":"Harrow","weak":true},
+    {"start":59,"end":67,"label":"person","score":0.32455644,"text":"Draycott","weak":true},
+    {"start":10,"end":17,"label":"person","score":0.16721869,"text":"Ostrand","weak":true},
     {"start":207,"end":218,"label":"organization","score":0.79897225,"text":"Quillon Ltd"},
-    {"start":141,"end":158,"label":"organization","score":0.7676898,"text":"Rooke & Larkfield"}
+    {"start":141,"end":158,"label":"organization","score":0.7676898,"text":"Rooke & Larkfield"},
+    {"start":103,"end":108,"label":"organization","score":0.31352484,"text":"court","weak":true},
+    {"start":92,"end":98,"label":"organization","score":0.24202642,"text":"Pellam","weak":true}
   ]
 }

@@ -2,6 +2,7 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":5,"end":28,"label":"organization","score":0.12517226,"text":"SPDX-License-Identifier","weak":true},
     {"start":273,"end":281,"label":"person","score":0.9091033,"text":"Лада"},
     {"start":301,"end":313,"label":"person","score":0.8916225,"text":"Ивовна"},
     {"start":249,"end":263,"label":"person","score":0.8458152,"text":"Кравель"},

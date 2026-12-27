@@ -5,6 +5,7 @@
     {"start":540,"end":566,"label":"person","score":0.85752964,"text":"представителя"},
     {"start":516,"end":536,"label":"person","score":0.8260112,"text":"доверителя"},
     {"start":1148,"end":1168,"label":"person","score":0.7320175,"text":"доверитель"},
+    {"start":401,"end":411,"label":"person","score":0.34125316,"text":"имени","weak":true},
     {"start":462,"end":478,"label":"phone_number","score":0.9017478,"text":"телефона"},
     {"start":482,"end":515,"label":"email","score":0.8338665,"text":"электронной почты"},
     {"start":448,"end":460,"label":"address","score":0.78316045,"text":"адреса"},
@@ -12,8 +13,10 @@
     {"start":1969,"end":1989,"label":"person","score":0.615319,"text":"доверителя"},
     {"start":2201,"end":2221,"label":"person","score":0.79182106,"text":"Доверитель"},
     {"start":2983,"end":3001,"label":"person","score":0.7804952,"text":"сотрудник"},
+    {"start":2456,"end":2482,"label":"person","score":0.41590676,"text":"представителя","weak":true},
     {"start":2257,"end":2279,"label":"organization","score":0.768038,"text":"организации"},
     {"start":2297,"end":2319,"label":"organization","score":0.73753643,"text":"организация"},
+    {"start":2759,"end":2768,"label":"organization","score":0.17738298,"text":"ГК РФ","weak":true},
     {"start":2424,"end":2453,"label":"bank_account","score":0.9578335,"text":"банковский счёт"}
   ]
 }

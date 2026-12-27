@@ -11,6 +11,8 @@
     {"start":885,"end":901,"label":"organization","score":0.58800226,"text":"Интернет"},
     {"start":516,"end":522,"label":"organization","score":0.5497917,"text":"МЧД"},
     {"start":477,"end":483,"label":"organization","score":0.5147357,"text":"КЭП"},
+    {"start":641,"end":645,"label":"organization","score":0.2555294,"text":"ЭП","weak":true},
+    {"start":920,"end":938,"label":"organization","score":0.22832856,"text":"FORMY.SVOD.INVALID","weak":true},
     {"start":352,"end":367,"label":"passport_number","score":0.9704647,"text":"ХХ.ХХ.ХХ."},
     {"start":1733,"end":1773,"label":"person","score":0.9620363,"text":"Глеб Арсеньевич Тувин"},
     {"start":1010,"end":1037,"label":"person","score":0.9462004,"text":"Ирина Павловна"},
@@ -24,6 +26,8 @@
     {"start":1677,"end":1707,"label":"organization","score":0.6007155,"text":"КонсультантПлюс"},
     {"start":1071,"end":1077,"label":"organization","score":0.585516,"text":"ТКО"},
     {"start":1186,"end":1201,"label":"organization","score":0.56937385,"text":"Бета-Ойл"},
-    {"start":1170,"end":1176,"label":"organization","score":0.5244099,"text":"АЗС"}
+    {"start":1170,"end":1176,"label":"organization","score":0.5244099,"text":"АЗС"},
+    {"start":1383,"end":1387,"label":"organization","score":0.31090358,"text":"ПО","weak":true},
+    {"start":1542,"end":1554,"label":"organization","score":0.30373183,"text":"Ватсап","weak":true}
   ]
 }

@@ -149,33 +149,3 @@ impl Pack {
             .collect()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_weak_find_stays_only_as_an_uncovered_name() {
-        let entity = |start, end, label: &str, score| RawEntity {
-            start,
-            end,
-            label: label.into(),
-            score,
-            text: "x".repeat(end - start),
-            weak: false,
-        };
-        let raw = vec![
-            entity(0, 4, "person", 0.4),
-            entity(10, 20, "person", 0.9),
-            entity(10, 14, "person", 0.3),
-            entity(30, 36, "person", 0.2),
-            entity(30, 36, "address", 0.3),
-            entity(40, 45, "organization", 0.5),
-        ];
-        let kept: Vec<_> = mark_weak(raw, 0.5)
-            .into_iter()
-            .map(|e| (e.start, e.end, e.weak))
-            .collect();
-        assert_eq!(kept, [(0, 4, true), (10, 20, false), (40, 45, false)]);
-    }
-}

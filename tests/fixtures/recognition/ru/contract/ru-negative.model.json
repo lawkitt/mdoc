@@ -3,6 +3,8 @@
   "threshold": 0.5,
   "entities": [
     {"start":261,"end":283,"label":"organization","score":0.75833166,"text":"организация"},
+    {"start":243,"end":249,"label":"organization","score":0.2812082,"text":"ИНН","weak":true},
+    {"start":51,"end":60,"label":"organization","score":0.20497775,"text":"ГК РФ","weak":true},
     {"start":287,"end":297,"label":"address","score":0.6750152,"text":"адрес"}
   ]
 }

@@ -7,6 +7,7 @@
     {"start":89,"end":118,"label":"organization","score":0.99312294,"text":"Plover Flint Restorations Ltd"},
     {"start":576,"end":586,"label":"person","score":0.891055,"text":"respondent"},
     {"start":1097,"end":1104,"label":"person","score":0.70079243,"text":"parties"},
+    {"start":955,"end":984,"label":"person","score":0.3746763,"text":"first instance decision-maker","weak":true},
     {"start":1334,"end":1347,"label":"person","score":0.9943142,"text":"Evrin Lothick"}
   ]
 }

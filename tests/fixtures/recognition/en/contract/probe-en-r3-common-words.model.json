@@ -2,8 +2,11 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":5,"end":28,"label":"organization","score":0.12517226,"text":"SPDX-License-Identifier","weak":true},
     {"start":347,"end":363,"label":"person","score":0.9331877,"text":"Ms Edda Brannock"},
     {"start":328,"end":345,"label":"person","score":0.77390057,"text":"p Ossian Draycott"},
-    {"start":189,"end":199,"label":"person","score":0.56001204,"text":"Librarians"}
+    {"start":189,"end":199,"label":"person","score":0.56001204,"text":"Librarians"},
+    {"start":204,"end":216,"label":"person","score":0.27115518,"text":"Hospitalists","weak":true},
+    {"start":229,"end":247,"label":"organization","score":0.4523545,"text":"Investigation Team","weak":true}
   ]
 }

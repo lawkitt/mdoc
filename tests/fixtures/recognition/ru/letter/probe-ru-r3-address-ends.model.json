@@ -2,8 +2,11 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":5,"end":28,"label":"organization","score":0.12517226,"text":"SPDX-License-Identifier","weak":true},
     {"start":1214,"end":1252,"label":"person","score":0.9657061,"text":"Илья Кузьмич Пахомов"},
     {"start":1146,"end":1196,"label":"person","score":0.85824406,"text":"Коврижкина Елена Тарасовна"},
-    {"start":1108,"end":1114,"label":"organization","score":0.51287556,"text":"ФИО"}
+    {"start":1034,"end":1054,"label":"person","score":0.10989666,"text":"сотрудники","weak":true},
+    {"start":1108,"end":1114,"label":"organization","score":0.51287556,"text":"ФИО"},
+    {"start":997,"end":1032,"label":"organization","score":0.27669054,"text":"Ольховской области","weak":true}
   ]
 }

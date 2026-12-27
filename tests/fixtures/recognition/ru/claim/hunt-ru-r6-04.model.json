@@ -2,6 +2,8 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":109,"end":127,"label":"person","score":0.3466519,"text":"Заявитель","weak":true},
+    {"start":315,"end":335,"label":"person","score":0.14235106,"text":"участников","weak":true},
     {"start":1655,"end":1666,"label":"organization","score":0.53119415,"text":"ГПК РФ"}
   ]
 }

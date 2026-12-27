@@ -7,6 +7,8 @@
     {"start":1131,"end":1144,"label":"person","score":0.9812029,"text":"Søren McAven"},
     {"start":673,"end":682,"label":"person","score":0.722527,"text":"plaintiff"},
     {"start":961,"end":970,"label":"person","score":0.720958,"text":"plaintiff"},
-    {"start":1054,"end":1063,"label":"person","score":0.58575296,"text":"plaintiff"}
+    {"start":1054,"end":1063,"label":"person","score":0.58575296,"text":"plaintiff"},
+    {"start":578,"end":587,"label":"person","score":0.4503594,"text":"defendant","weak":true},
+    {"start":578,"end":587,"label":"organization","score":0.42137325,"text":"defendant","weak":true}
   ]
 }

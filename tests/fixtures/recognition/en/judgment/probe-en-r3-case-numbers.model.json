@@ -1,5 +1,8 @@
 {
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
-  "entities": []
+  "entities": [
+    {"start":305,"end":316,"label":"organization","score":0.43728274,"text":"Trial Court","weak":true},
+    {"start":391,"end":400,"label":"organization","score":0.123788714,"text":"Rule 42.1","weak":true}
+  ]
 }

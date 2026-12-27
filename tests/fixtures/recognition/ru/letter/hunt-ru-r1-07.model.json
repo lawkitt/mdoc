@@ -2,11 +2,15 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":109,"end":136,"label":"person","score":0.45956117,"text":"Лея Аркадьевна","weak":true},
     {"start":185,"end":212,"label":"organization","score":0.882022,"text":"Тиснёный берег"},
     {"start":1483,"end":1510,"label":"full_name","score":0.9223426,"text":"Ле&#1103; Ли-Вельт"},
     {"start":1394,"end":1416,"label":"full_name","score":0.92107415,"text":"Лея Ли-Вельт"},
+    {"start":1285,"end":1300,"label":"person","score":0.49679187,"text":"Ли-Вельт","weak":true},
     {"start":2023,"end":2041,"label":"phone_number","score":0.9999763,"text":"+7 (900) 000-82-14"},
     {"start":1987,"end":2006,"label":"email","score":0.99952155,"text":"leya@ottisk.invalid"},
-    {"start":2241,"end":2251,"label":"address","score":0.67114735,"text":"Тверь"}
+    {"start":2241,"end":2251,"label":"address","score":0.67114735,"text":"Тверь"},
+    {"start":2793,"end":2838,"label":"person","score":0.47688416,"text":"руководитель мастерской","weak":true},
+    {"start":2793,"end":2838,"label":"organization","score":0.32627147,"text":"руководитель мастерской","weak":true}
   ]
 }

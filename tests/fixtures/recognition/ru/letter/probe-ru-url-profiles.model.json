@@ -4,6 +4,8 @@
   "entities": [
     {"start":104,"end":156,"label":"full_name","score":0.95767546,"text":"Ростислав Игоревич Ковригин"},
     {"start":772,"end":794,"label":"organization","score":0.8308687,"text":"kovrigin-pravo.invalid"},
+    {"start":387,"end":430,"label":"organization","score":0.19163004,"text":"администрации площадок","weak":true},
+    {"start":583,"end":597,"label":"organization","score":0.11920291,"text":"t.chat.invalid","weak":true},
     {"start":1712,"end":1760,"label":"full_name","score":0.95953524,"text":"Глафира Тимуровна Нордаль"},
     {"start":1416,"end":1447,"label":"organization","score":0.9168571,"text":"арбитражном суде"},
     {"start":1570,"end":1579,"label":"organization","score":0.71790266,"text":"ГК РФ"},

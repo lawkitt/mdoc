@@ -12,6 +12,10 @@
     {"start":465,"end":474,"label":"passport_number","score":0.99515146,"text":"KC5927408"},
     {"start":994,"end":1007,"label":"person","score":0.9961306,"text":"Ziven Holmere"},
     {"start":930,"end":941,"label":"person","score":0.9916195,"text":"Dara Vennil"},
-    {"start":1229,"end":1236,"label":"person","score":0.6064985,"text":"witness"}
+    {"start":869,"end":876,"label":"person","score":0.44417295,"text":"Witness","weak":true},
+    {"start":617,"end":630,"label":"person","score":0.39227864,"text":"administrator","weak":true},
+    {"start":691,"end":698,"label":"person","score":0.31912142,"text":"witness","weak":true},
+    {"start":1229,"end":1236,"label":"person","score":0.6064985,"text":"witness"},
+    {"start":1285,"end":1305,"label":"organization","score":0.10781264,"text":"administrative order","weak":true}
   ]
 }

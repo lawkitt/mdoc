@@ -9,6 +9,7 @@
     {"start":1747,"end":1772,"label":"email","score":0.9997326,"text":"andrei@poruchenie.invalid"},
     {"start":2504,"end":2546,"label":"person","score":0.9666002,"text":"Еленой Борисовной Ренц"},
     {"start":2267,"end":2303,"label":"person","score":0.8267118,"text":"Лидия Игоревна Брюн"},
-    {"start":2904,"end":2929,"label":"person","score":0.8003801,"text":"О’Шеннон А. П."}
+    {"start":2904,"end":2929,"label":"person","score":0.8003801,"text":"О’Шеннон А. П."},
+    {"start":2609,"end":2650,"label":"person","score":0.3718207,"text":"Лидией Игоревной Брюн.","weak":true}
   ]
 }

@@ -4,10 +4,13 @@
   "entities": [
     {"start":50,"end":64,"label":"person","score":0.9930424,"text":"Veylin Raskett"},
     {"start":136,"end":145,"label":"person","score":0.9750122,"text":"TERN-WISP"},
+    {"start":544,"end":551,"label":"person","score":0.15533453,"text":"manager","weak":true},
     {"start":78,"end":104,"label":"organization","score":0.9944017,"text":"Copper Dusk Facilities Ltd"},
     {"start":1250,"end":1264,"label":"person","score":0.98481095,"text":"Veylin Raskett"},
     {"start":739,"end":749,"label":"person","score":0.6531269,"text":"respondent"},
     {"start":898,"end":908,"label":"person","score":0.5073351,"text":"respondent"},
+    {"start":657,"end":665,"label":"person","score":0.39495915,"text":"claimant","weak":true},
+    {"start":1110,"end":1118,"label":"person","score":0.3197583,"text":"claimant","weak":true},
     {"start":739,"end":749,"label":"organization","score":0.655336,"text":"respondent"},
     {"start":898,"end":908,"label":"organization","score":0.5381945,"text":"respondent"}
   ]

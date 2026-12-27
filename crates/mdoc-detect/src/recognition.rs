@@ -395,6 +395,7 @@ impl Snapshot {
                 && a.end == b.end
                 && a.label == b.label
                 && a.text == b.text
+                && a.weak == b.weak
                 && (a.score - b.score).abs() <= 1e-4
         };
         for index in 0..self.entities.len().max(fresh.entities.len()) {

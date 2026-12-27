@@ -7,6 +7,11 @@
     {"start":1467,"end":1492,"label":"organization","score":0.9145963,"text":"группа сверки"},
     {"start":1505,"end":1536,"label":"organization","score":0.8946055,"text":"отдел подготовки"},
     {"start":2423,"end":2432,"label":"organization","score":0.88120663,"text":"ГК РФ"},
-    {"start":2295,"end":2301,"label":"organization","score":0.56193614,"text":"ИНН"}
+    {"start":2295,"end":2301,"label":"organization","score":0.56193614,"text":"ИНН"},
+    {"start":2331,"end":2337,"label":"organization","score":0.47826993,"text":"БИК","weak":true},
+    {"start":2279,"end":2289,"label":"organization","score":0.44423324,"text":"СНИЛС","weak":true},
+    {"start":2307,"end":2312,"label":"organization","score":0.33906126,"text":"р/с","weak":true},
+    {"start":2318,"end":2323,"label":"organization","score":0.30787802,"text":"к/с","weak":true},
+    {"start":2259,"end":2273,"label":"organization","score":0.18668744,"text":"паспорт","weak":true}
   ]
 }

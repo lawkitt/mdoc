@@ -3,6 +3,10 @@
   "threshold": 0.5,
   "entities": [
     {"start":129,"end":183,"label":"full_name","score":0.9824231,"text":"Ярослав Миронович Белозерцев"},
+    {"start":480,"end":494,"label":"organization","score":0.33296078,"text":"consultantplus","weak":true},
+    {"start":772,"end":786,"label":"organization","score":0.22936255,"text":"consultantplus","weak":true},
+    {"start":1005,"end":1011,"label":"organization","score":0.19329962,"text":"garant","weak":true},
+    {"start":586,"end":625,"label":"organization","score":0.10176787,"text":"Гражданского кодекса","weak":true},
     {"start":192,"end":204,"label":"national_id_number","score":0.52511007,"text":"691204837561"},
     {"start":1256,"end":1276,"label":"person","score":0.9745319,"text":"Белозерцев"}
   ]

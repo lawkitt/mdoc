@@ -4,6 +4,8 @@
   "entities": [
     {"start":173,"end":215,"label":"full_name","score":0.98780584,"text":"Елена Марковна Рендель"},
     {"start":131,"end":153,"label":"organization","score":0.95877004,"text":"Подрядчиков"},
+    {"start":1199,"end":1209,"label":"person","score":0.26798248,"text":"Истец","weak":true},
+    {"start":2672,"end":2682,"label":"person","score":0.22118244,"text":"истца","weak":true},
     {"start":2568,"end":2596,"label":"email","score":0.99591404,"text":"claim@raschetostatka.invalid"}
   ]
 }
