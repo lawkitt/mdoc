@@ -1,5 +1,5 @@
 //! Answers from an AI, saved, changed, read and made Documents.
-use super::{Known, NamesFile, checked, put};
+use super::{Known, NamesFile, leaving, put};
 use crate::{
     ObjectKind, VaultError,
     clock::now,
@@ -302,13 +302,12 @@ impl Vault {
                 Err(VaultError::Damaged { .. }) => continue,
                 stored => stored?,
             };
-            let mut document = stored.open();
-            rules.refresh(&mut document);
-            let parts = pick(&document.state.text);
             let way = leaves(&id);
             let noted = way.is_some();
-            let way = checked(way.unwrap_or(Way::Label));
-            let left = rules.let_out_parts(&mut document, way, &parts);
+            let parts = |text: &str| Ok::<_, VaultError>(pick(text));
+            let way = way.unwrap_or(Way::Label);
+            let (document, left) = leaving(&rules, &stored, way, parts)?;
+            self.recount(&lock, &stored, &rules, &document, left.as_ref().err())?;
             let left = left.map(|(texts, copy)| {
                 if noted {
                     copies.push(copy);
@@ -345,7 +344,7 @@ impl Vault {
             return Err(not_found::<Document>(document).into());
         }
         let way = Way::Connector(grant.clone());
-        let (texts, copy, mut entries) = self.letting_out(&stored, way, pick)?;
+        let (texts, copy, mut entries) = self.letting_out(&lock, &stored, way, pick)?;
         let event = AiEvent::Read {
             document: document.to_owned(),
             part,
