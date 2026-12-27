@@ -161,6 +161,141 @@ fn a_move_asks_about_the_projects_names_and_a_rename_reaches_each_member(cx: &mu
     assert_eq!(text_of(&second_view, cx), moved);
 }
 
+/// New on a Project's page makes a document of that Project, from its first
+/// letter; New on Home an Unfiled one.
+#[gpui::test]
+fn new_on_a_projects_page_makes_a_document_of_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (project, _) = saved_project(&mdoc_vault::Vault::open(dir.path(), &[3; 32]).unwrap());
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), dir.path());
+    for on_page in [true, false] {
+        tabs.update_in(cx, |tabs, window, cx| match on_page {
+            true => tabs.show_project_page(
+                &project,
+                crate::workspace::projects::project_page::Place::Header,
+                window,
+                cx,
+            ),
+            false => tabs.show_home(window, cx),
+        });
+        settle(cx);
+        cx.dispatch_action(New);
+        cx.run_until_parked();
+        cx.simulate_input("Anna Petrova");
+        settle(cx);
+        let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+        let of = on_page.then(|| project.clone());
+        assert_eq!(stored(&tabs, cx, tab).project, of);
+        let view = view_of(&tabs, cx, tab);
+        let linked = view.read_with(cx, |view, _| {
+            view.project.link().map(|link| link.id.clone())
+        });
+        assert_eq!(linked, of);
+        // The Project knows her.
+        let asked = view.read_with(cx, |view, _| {
+            view.pii.shown().count(crate::review::shown::Kind::Asked)
+        });
+        assert_eq!(asked, usize::from(on_page));
+    }
+}
+
+/// The Names page counts the documents that have a name, open or not.
+#[gpui::test]
+fn a_name_is_counted_in_a_closed_document(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), dir.path());
+    let anna = [("Anna Petrova", mdoc_pii::Category::Person)];
+    let first = open_applied(&tabs, cx, dir.path(), "a.md", "Anna Petrova called.", &anna);
+    let project = new_project(&tabs, cx, first);
+    let second = open_applied(&tabs, cx, dir.path(), "b.md", "Anna Petrova wrote.", &anna);
+    move_tab(&tabs, cx, second, Some(&project));
+    view_of(&tabs, cx, second).update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&PiiApplyAll, window, cx)
+    });
+    settle(cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.close_tab(first, window, cx);
+        tabs.close_tab(second, window, cx);
+    });
+    settle(cx);
+    tabs.read_with(cx, |tabs, _| {
+        let names = tabs.project_names(&project).unwrap();
+        let counts: Vec<_> = names.rows.iter().map(|row| row.documents).collect();
+        assert_eq!(counts, [2]);
+    });
+}
+
+/// A document that goes by its first line is called in the header as that line
+/// reads.
+#[gpui::test]
+fn the_header_says_the_first_line_as_it_shows(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), dir.path());
+    cx.dispatch_action(New);
+    cx.run_until_parked();
+    cx.simulate_input("Paid by Anna Petrova.");
+    settle(cx);
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let view = view_of(&tabs, cx, tab);
+    view.update_in(cx, |view, window, cx| {
+        view.scan_names(&[("Anna Petrova", mdoc_pii::Category::Person)], cx);
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    settle(cx);
+    for (of, title) in [
+        (crate::document::ReadingView::Text, "Paid by Anna Petrova."),
+        (crate::document::ReadingView::ForAi, "Paid by PERSON_1."),
+    ] {
+        view.update_in(cx, |view, window, cx| {
+            view.show_reading_view(of, window, cx)
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| assert_eq!(view.title_in_view(), title));
+    }
+}
+
+/// The window opens where it was, and in the middle at its size where that
+/// display is gone.
+#[gpui::test]
+fn the_window_opens_where_it_was(cx: &mut TestAppContext) {
+    use gpui::WindowBounds::{Maximized, Windowed};
+    cx.update(|cx| {
+        let here = cx.displays()[0].uuid().unwrap().to_string();
+        let mut place = mdoc_store::session_store::WindowPlace {
+            x: 40.,
+            y: 60.,
+            width: 900.,
+            height: 640.,
+            maximized: false,
+            display: Some(here),
+        };
+        let was = gpui::Bounds::new(
+            gpui::point(gpui::px(40.), gpui::px(60.)),
+            gpui::size(gpui::px(900.), gpui::px(640.)),
+        );
+        let (opens, display) = crate::workspace::opening(Some(place.clone()), cx);
+        assert_eq!(opens, Windowed(was));
+        assert!(display.is_some());
+        // All of it is on the display, also where that is smaller now.
+        let room = cx.displays()[0].visible_bounds();
+        place.x = f32::from(room.right()) - 500.;
+        let (opens, _) = crate::workspace::opening(Some(place.clone()), cx);
+        assert_eq!(opens.get_bounds().right(), room.right());
+        assert_eq!(opens.get_bounds().size, was.size);
+        place.x = 40.;
+        place.maximized = true;
+        assert_eq!(
+            crate::workspace::opening(Some(place.clone()), cx).0,
+            Maximized(was)
+        );
+        place.display = Some("gone".into());
+        let (opens, display) = crate::workspace::opening(Some(place), cx);
+        assert_eq!(opens.get_bounds().size, was.size);
+        assert_ne!(opens.get_bounds().origin, was.origin);
+        assert!(display.is_none());
+    });
+}
+
 #[gpui::test]
 fn typing_after_dismissing_a_move_reaches_the_document(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -874,7 +1009,7 @@ fn a_name_applied_while_a_move_waits_moves_with_its_document(cx: &mut TestAppCon
     });
     let view = view_of(&tabs, cx, tab);
     view.update_in(cx, |view, window, cx| {
-        view.scan_names(&[("Anna Petrova", Person)], cx);
+        view.scan_names(&[("Anna Petrova", mdoc_pii::Category::Person)], cx);
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();

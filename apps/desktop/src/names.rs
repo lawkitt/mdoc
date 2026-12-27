@@ -7,7 +7,7 @@ pub(crate) use mdoc_session::names::Listed;
 use mdoc_editor::on_one_line;
 use mdoc_pii::rules::{Number, Refused};
 use mdoc_vault::Known;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the window shows of a Project's names.
 pub(crate) struct Names {
@@ -21,16 +21,10 @@ pub(crate) struct Row {
     pub(crate) name: Listed,
     /// The names combined into it, each with its Separate.
     pub(crate) members: Vec<Listed>,
-    /// No document of the Project has any of them.
-    pub(crate) unused: bool,
-    pub(crate) duplicates: Vec<Duplicate>,
-}
-
-/// Another row that has `words` too.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Duplicate {
-    pub(crate) other: Listed,
-    pub(crate) words: String,
+    /// How many documents of the Project have one of them.
+    pub(crate) documents: usize,
+    /// The other rows that have some of its words, in capitals or not.
+    pub(crate) duplicates: Vec<Listed>,
 }
 
 impl Names {
@@ -101,31 +95,32 @@ fn rows(list: Vec<Listed>, names: &mdoc_pii::rules::Names) -> Vec<Row> {
         let row = Row {
             name: shown.into_iter().next()?,
             members,
-            unused: false,
+            documents: 0,
             duplicates: Vec::new(),
         };
-        let unused = !row.all().any(|one| one.used);
+        let documents: BTreeSet<_> = row.all().flat_map(|one| &one.documents).collect();
+        let documents = documents.len();
         let has_words = row.words().next().is_some();
-        has_words.then_some(Row { unused, ..row })
+        has_words.then_some(Row { documents, ..row })
     });
     let mut rows: Vec<Row> = rows.collect();
     let mut having: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (at, row) in rows.iter().enumerate() {
         for words in row.words() {
-            let rows = having.entry(words).or_default();
+            // "Hartley Heating" is "HARTLEY HEATING".
+            let rows = having.entry(words.to_lowercase()).or_default();
             if rows.last() != Some(&at) {
                 rows.push(at);
             }
         }
     }
-    for (words, having) in having.iter().filter(|(_, having)| having.len() > 1) {
+    for having in having.values() {
         for at in having {
             for other in having.iter().filter(|other| *other != at) {
                 let other = rows[*other].name.clone();
                 let duplicates = &mut rows[*at].duplicates;
-                if !duplicates.iter().any(|one| one.other == other) {
-                    let words = words.clone();
-                    duplicates.push(Duplicate { other, words });
+                if !duplicates.contains(&other) {
+                    duplicates.push(other);
                 }
             }
         }

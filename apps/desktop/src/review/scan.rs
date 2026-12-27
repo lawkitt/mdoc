@@ -50,10 +50,16 @@ impl ScanCount {
 }
 
 impl DocumentView {
+    /// Whether scans follow a Project: the tab's, or the one its document is
+    /// about to be made in.
+    fn in_project(&self) -> bool {
+        self.project.link().is_some()
+            || self.pii.open.id().is_none() && self.project.starts_in.is_some()
+    }
     /// Categories this tab's scans skip: its Project's list once it joined one,
     /// otherwise the Settings default.
     pub(crate) fn scan_skip(&self) -> HashSet<Category> {
-        if self.project.link().is_some() {
+        if self.in_project() {
             return self.project.skip().clone();
         }
         self.preferences
@@ -69,7 +75,7 @@ impl DocumentView {
     pub(crate) fn scan_lists(&self, cx: &gpui::App) -> Lists {
         let panel = self.model_panel.read(cx);
         Lists::effective(
-            self.project.link().map(|_| self.project.lists()),
+            (self.in_project()).then(|| self.project.lists()),
             panel.user_lists(),
         )
     }

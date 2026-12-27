@@ -126,7 +126,14 @@ impl DocumentView {
             && self.preview.attachment().is_none()
             && !text.trim().is_empty();
         creatable.then(|| NewDocument {
-            project: None,
+            // Unless it was deleted since. One that can't be read now refuses
+            // the document, which stays as typed.
+            project: self.project.starts_in.clone().filter(|id| {
+                let vault = self.pii.vault.as_ref();
+                vault.is_some_and(|v| {
+                    !matches!(v.project(id), Err(mdoc_vault::VaultError::NotFound { .. }))
+                })
+            }),
             title: first_line_title(text),
             source_kind: SourceKind::Text,
             origin: match self.session.pasted {
@@ -417,7 +424,7 @@ impl DocumentView {
 
     /// Reads what the document asks about off the main thread, one look at a
     /// time.
-    pub(super) fn look(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn look(&mut self, cx: &mut Context<Self>) {
         if self.pii.open.is_asked() || self.pii.looking.running {
             return;
         }
