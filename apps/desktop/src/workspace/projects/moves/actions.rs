@@ -224,7 +224,12 @@ impl Workspace {
             return Ran::Ended;
         };
         let tab = self.find_document(&DocumentId::Vault(document.clone()), None, cx);
-        let view = tab.and_then(|tab| self.tab_view(tab));
+        // A tab still loading has nothing to move yet: the stored document
+        // moves, and the tab follows.
+        let (view, loading) = match tab.and_then(|tab| self.tab_view(tab)) {
+            Some(view) if !view.read(cx).lifecycle.ready() => (None, Some(view)),
+            view => (view, None),
+        };
         let title = (vault.documents().into_iter())
             .find(|summary| summary.id == document.as_str())
             .map(|summary| summary.title)
@@ -250,6 +255,9 @@ impl Workspace {
                 return Ran::Ended;
             }
         };
+        if let Some(view) = loading {
+            let _ = view.update(cx, |view, cx| view.follow(cx));
+        }
         let from = filed.from.clone();
         let places = [from.clone(), filed.project.as_ref().map(|p| p.id.clone())];
         for id in places.iter().flatten() {
