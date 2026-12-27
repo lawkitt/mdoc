@@ -108,7 +108,7 @@ impl DocumentView {
         self.pii.seen = editor.revision();
         self.pii.at = editor.history_id();
         self.pii.open.starts_at(self.pii.at);
-        self.pii.show();
+        self.show_asked();
         self.look(cx);
         self.refresh_review_exclusions(cx);
     }
@@ -308,7 +308,7 @@ impl DocumentView {
     fn acted(&mut self, cx: &mut Context<Self>) {
         self.title_follows(cx);
         self.pii.open.asks();
-        self.pii.show();
+        self.show_asked();
         self.refresh_review_exclusions(cx);
         self.keep_card(cx);
         cx.notify();
@@ -399,11 +399,11 @@ impl DocumentView {
         if travels {
             // The open card follows its place, which may be asked about again.
             self.pii.open.asks();
-            self.pii.show();
+            self.show_asked();
             self.sync_annotations(cx);
             self.keep_card(cx);
         } else {
-            self.pii.show();
+            self.show_asked();
             self.sync_annotations(cx);
         }
         // Text changes emit Changed next and get its one debounced request.
@@ -432,7 +432,7 @@ impl DocumentView {
                 if identity != this.session.generation || !this.pii.open.take(asked) {
                     return this.look(cx);
                 }
-                this.pii.show();
+                this.show_asked();
                 this.refresh_review_exclusions(cx);
                 this.resume_edit_scan(cx);
                 if !this.pii.finding_names() {
