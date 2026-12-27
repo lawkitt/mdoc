@@ -2,6 +2,7 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":5,"end":28,"label":"organization","score":0.12517226,"text":"SPDX-License-Identifier","weak":true},
     {"start":147,"end":172,"label":"full_name","score":0.6874202,"text":"Fenwick Orchard Cider LLC"},
     {"start":147,"end":172,"label":"organization","score":0.993973,"text":"Fenwick Orchard Cider LLC"},
     {"start":193,"end":201,"label":"organization","score":0.921216,"text":"XXXXXXXX"},
@@ -10,10 +11,20 @@
     {"start":260,"end":267,"label":"organization","score":0.67394316,"text":"Company"},
     {"start":206,"end":217,"label":"organization","score":0.57021165,"text":"Distributor"},
     {"start":297,"end":308,"label":"organization","score":0.5000231,"text":"Distributor"},
+    {"start":347,"end":358,"label":"organization","score":0.42232594,"text":"Distributor","weak":true},
+    {"start":223,"end":234,"label":"organization","score":0.37079483,"text":"Distributor","weak":true},
+    {"start":313,"end":323,"label":"organization","score":0.21617699,"text":"Affiliates","weak":true},
     {"start":481,"end":494,"label":"person","score":0.9962783,"text":"Ottilie Marsk"},
+    {"start":560,"end":569,"label":"person","score":0.15804437,"text":"Performer","weak":true},
+    {"start":503,"end":512,"label":"person","score":0.11899799,"text":"Performer","weak":true},
     {"start":624,"end":645,"label":"organization","score":0.99876964,"text":"Corrow Glassworks Inc"},
     {"start":406,"end":424,"label":"organization","score":0.9987207,"text":"Saltmarsh Live Ltd"},
     {"start":736,"end":760,"label":"organization","score":0.9967141,"text":"Lowmoor Distributors Ltd"},
+    {"start":542,"end":550,"label":"organization","score":0.40839472,"text":"Promoter","weak":true},
+    {"start":654,"end":666,"label":"organization","score":0.33698532,"text":"Manufacturer","weak":true},
+    {"start":701,"end":713,"label":"organization","score":0.26588047,"text":"Manufacturer","weak":true},
+    {"start":460,"end":468,"label":"organization","score":0.20354918,"text":"Promoter","weak":true},
+    {"start":723,"end":734,"label":"organization","score":0.11838505,"text":"Distributor","weak":true},
     {"start":1042,"end":1059,"label":"person","score":0.8949732,"text":"Indemnified Party"},
     {"start":830,"end":846,"label":"person","score":0.8346766,"text":"Disclosing Party"},
     {"start":856,"end":871,"label":"person","score":0.8171371,"text":"Receiving Party"},
@@ -21,9 +32,12 @@
     {"start":922,"end":938,"label":"person","score":0.75797355,"text":"Disclosing Party"},
     {"start":995,"end":1013,"label":"person","score":0.6775807,"text":"Indemnifying Party"},
     {"start":1078,"end":1095,"label":"person","score":0.64556694,"text":"Indemnified Party"},
+    {"start":964,"end":969,"label":"person","score":0.13454837,"text":"party","weak":true},
     {"start":1117,"end":1128,"label":"organization","score":0.98971164,"text":"Distributor"},
     {"start":1186,"end":1197,"label":"organization","score":0.97566986,"text":"Distributor"},
     {"start":1148,"end":1159,"label":"organization","score":0.9636433,"text":"Distributor"},
-    {"start":1139,"end":1146,"label":"organization","score":0.91920847,"text":"Company"}
+    {"start":1139,"end":1146,"label":"organization","score":0.91920847,"text":"Company"},
+    {"start":964,"end":969,"label":"organization","score":0.26961398,"text":"party","weak":true},
+    {"start":788,"end":793,"label":"organization","score":0.11143443,"text":"party","weak":true}
   ]
 }

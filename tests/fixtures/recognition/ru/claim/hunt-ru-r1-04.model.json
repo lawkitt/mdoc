@@ -4,9 +4,14 @@
   "entities": [
     {"start":180,"end":195,"label":"person","score":0.9788748,"text":"Mireille Vossel"},
     {"start":818,"end":866,"label":"person","score":0.9390248,"text":"Дарья Ильинична Верестова"},
+    {"start":967,"end":996,"label":"person","score":0.4009839,"text":"Дарья Ильинична","weak":true},
     {"start":280,"end":309,"label":"organization","score":0.9476724,"text":"Ладонный компас"},
     {"start":1359,"end":1383,"label":"email","score":0.99892664,"text":"m.vossel@vozvrat.invalid"},
     {"start":1487,"end":1499,"label":"passport_number","score":0.9990188,"text":"47I2 83О615"},
-    {"start":1518,"end":1546,"label":"person","score":0.9778834,"text":"Д. И. Верестовой"}
+    {"start":1518,"end":1546,"label":"person","score":0.9778834,"text":"Д. И. Верестовой"},
+    {"start":2636,"end":2662,"label":"person","score":0.102663994,"text":"заявительница","weak":true},
+    {"start":1744,"end":1770,"label":"person","score":0.1019465,"text":"Заявительница","weak":true},
+    {"start":1685,"end":1705,"label":"organization","score":0.48037204,"text":"мастерская","weak":true},
+    {"start":2422,"end":2484,"label":"organization","score":0.23231015,"text":"Закона о защите прав потребителей","weak":true}
   ]
 }

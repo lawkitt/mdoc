@@ -6,6 +6,7 @@
     {"start":128,"end":152,"label":"organization","score":0.99346113,"text":"Moth Lantern Events Ltd."},
     {"start":848,"end":861,"label":"person","score":0.99122095,"text":"A. Q. Ternell"},
     {"start":760,"end":768,"label":"person","score":0.648355,"text":"claimant"},
+    {"start":626,"end":634,"label":"person","score":0.3963602,"text":"customer","weak":true},
     {"start":778,"end":783,"label":"organization","score":0.7783125,"text":"court"},
     {"start":579,"end":588,"label":"organization","score":0.7335473,"text":"defendant"},
     {"start":713,"end":722,"label":"organization","score":0.6889918,"text":"defendant"},

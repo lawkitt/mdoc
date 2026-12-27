@@ -4,6 +4,10 @@
   "entities": [
     {"start":204,"end":213,"label":"person","score":0.93007815,"text":"Recipient"},
     {"start":178,"end":187,"label":"person","score":0.89010334,"text":"Discloser"},
-    {"start":117,"end":124,"label":"person","score":0.64187145,"text":"parties"}
+    {"start":117,"end":124,"label":"person","score":0.64187145,"text":"parties"},
+    {"start":140,"end":147,"label":"person","score":0.44305816,"text":"parties","weak":true},
+    {"start":140,"end":147,"label":"organization","score":0.11930546,"text":"parties","weak":true},
+    {"start":487,"end":496,"label":"person","score":0.4852414,"text":"recipient","weak":true},
+    {"start":809,"end":814,"label":"person","score":0.36116475,"text":"party","weak":true}
   ]
 }

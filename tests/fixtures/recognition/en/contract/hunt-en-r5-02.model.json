@@ -6,7 +6,10 @@
     {"start":121,"end":146,"label":"full_name","score":0.5886527,"text":"Clover Quoin Holdings Ltd"},
     {"start":121,"end":146,"label":"organization","score":0.97693473,"text":"Clover Quoin Holdings Ltd"},
     {"start":87,"end":102,"label":"organization","score":0.8906752,"text":"Nóra O'Mellane"},
+    {"start":266,"end":271,"label":"organization","score":0.15215817,"text":"buyer","weak":true},
+    {"start":153,"end":158,"label":"organization","score":0.10302439,"text":"Buyer","weak":true},
     {"start":1151,"end":1166,"label":"person","score":0.96703875,"text":"Nóra O'Mellane"},
+    {"start":561,"end":574,"label":"organization","score":0.25219983,"text":"United States","weak":true},
     {"start":526,"end":547,"label":"address","score":0.9071479,"text":"17 Bracken Vale, Cork"},
     {"start":1184,"end":1199,"label":"person","score":0.9822196,"text":"Łukasz McQuill"}
   ]

@@ -7,6 +7,7 @@
     {"start":126,"end":149,"label":"organization","score":0.83973396,"text":"Евгений Лорн"},
     {"start":249,"end":259,"label":"passport_number","score":0.99909955,"text":"4693841726"},
     {"start":1921,"end":1944,"label":"email","score":0.99917364,"text":"board@odobrenie.invalid"},
-    {"start":2612,"end":2630,"label":"person","score":0.6202191,"text":"директора"}
+    {"start":2612,"end":2630,"label":"person","score":0.6202191,"text":"директора"},
+    {"start":2558,"end":2576,"label":"person","score":0.40639073,"text":"участника","weak":true}
   ]
 }

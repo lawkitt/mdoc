@@ -3,6 +3,8 @@
   "threshold": 0.5,
   "entities": [
     {"start":0,"end":33,"label":"person","score":0.66301465,"text":"Судья Чернолесова"},
+    {"start":34,"end":40,"label":"person","score":0.22678363,"text":"В.Г.","weak":true},
+    {"start":59,"end":79,"label":"organization","score":0.1949802,"text":"1 инстанция","weak":true},
     {"start":97,"end":123,"label":"tax_id","score":0.72389543,"text":"99RS0517-01-2030-006271-38"},
     {"start":45,"end":57,"label":"routing_number","score":0.7813306,"text":"33-7314/2031"},
     {"start":84,"end":95,"label":"routing_number","score":0.6861598,"text":"2-4108/2030"},
@@ -15,12 +17,22 @@
     {"start":768,"end":791,"label":"organization","score":0.94610083,"text":"Тихий ельник"},
     {"start":1257,"end":1286,"label":"organization","score":0.87831426,"text":"Вересковый двор"},
     {"start":294,"end":338,"label":"organization","score":0.61895317,"text":"Энского областного суда"},
+    {"start":689,"end":766,"label":"organization","score":0.1724504,"text":"общества с ограниченной ответственностью","weak":true},
+    {"start":1066,"end":1124,"label":"organization","score":0.16913125,"text":"публичное акционерное общество","weak":true},
     {"start":2339,"end":2367,"label":"person","score":0.9107044,"text":"Сосновской Е. Р."},
     {"start":2922,"end":2952,"label":"person","score":0.8944212,"text":"О. П. Ракитянская"},
     {"start":2131,"end":2156,"label":"organization","score":0.95141375,"text":"Ольховый мост"},
     {"start":1373,"end":1396,"label":"organization","score":0.93732566,"text":"Тихий ельник"},
     {"start":2807,"end":2836,"label":"organization","score":0.92107415,"text":"Брусничный сбыт"},
     {"start":1921,"end":1959,"label":"organization","score":0.91964257,"text":"Энский тепловой узел"},
-    {"start":1769,"end":1825,"label":"organization","score":0.9113377,"text":"Энская лаборатория экспертизы"}
+    {"start":1769,"end":1825,"label":"organization","score":0.9113377,"text":"Энская лаборатория экспертизы"},
+    {"start":1667,"end":1766,"label":"organization","score":0.49202797,"text":"федерального государственного бюджетного учреждения","weak":true},
+    {"start":2576,"end":2609,"label":"organization","score":0.47437245,"text":"судебная коллегия","weak":true},
+    {"start":1464,"end":1541,"label":"organization","score":0.41899407,"text":"общество с ограниченной ответственностью","weak":true},
+    {"start":2464,"end":2574,"label":"organization","score":0.2887696,"text":"Гражданского процессуального кодекса Российской Федерации","weak":true},
+    {"start":1846,"end":1918,"label":"organization","score":0.28866935,"text":"муниципального унитарного предприятия","weak":true},
+    {"start":2087,"end":2128,"label":"organization","score":0.26303107,"text":"акционерного общества","weak":true},
+    {"start":1291,"end":1370,"label":"organization","score":0.23633996,"text":"Обществом с ограниченной ответственностью","weak":true},
+    {"start":2763,"end":2804,"label":"organization","score":0.15040278,"text":"акционерного общества","weak":true}
   ]
 }

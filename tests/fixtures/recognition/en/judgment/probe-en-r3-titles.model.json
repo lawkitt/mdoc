@@ -12,6 +12,7 @@
     {"start":266,"end":281,"label":"person","score":0.9452985,"text":"Officer Brindle"},
     {"start":544,"end":571,"label":"person","score":0.93835044,"text":"Colonel Wendell P. Ashgrove"},
     {"start":45,"end":62,"label":"organization","score":0.603815,"text":"COUNTY OF ASHMOOR"},
+    {"start":2,"end":43,"label":"organization","score":0.25441635,"text":"SUPERIOR COURT OF THE STATE OF CALIFORNIA","weak":true},
     {"start":1160,"end":1170,"label":"person","score":0.92630374,"text":"RosalindÂ"},
     {"start":885,"end":900,"label":"person","score":0.904987,"text":"Justice Marlowe"},
     {"start":1009,"end":1034,"label":"person","score":0.8958876,"text":"former President Hargrove"},
@@ -21,6 +22,9 @@
     {"start":849,"end":859,"label":"person","score":0.6105696,"text":"HHJ Talbot"},
     {"start":693,"end":704,"label":"person","score":0.6064985,"text":"R Pemberton"},
     {"start":1067,"end":1075,"label":"person","score":0.59455127,"text":"Hargrove"},
+    {"start":742,"end":768,"label":"person","score":0.47744757,"text":"Employment Judge Pemberton","weak":true},
+    {"start":1193,"end":1201,"label":"person","score":0.18300885,"text":"claimant","weak":true},
+    {"start":976,"end":984,"label":"person","score":0.106690586,"text":"claimant","weak":true},
     {"start":1207,"end":1228,"label":"organization","score":0.96944016,"text":"Quillon Freight LtdÂ"},
     {"start":1042,"end":1053,"label":"organization","score":0.9532751,"text":"riding club"},
     {"start":1124,"end":1147,"label":"organization","score":0.50514203,"text":"Dr. OstrovaÂ’s labÂ"}

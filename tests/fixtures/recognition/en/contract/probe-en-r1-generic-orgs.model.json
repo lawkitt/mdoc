@@ -11,6 +11,18 @@
     {"start":122,"end":154,"label":"organization","score":0.6122517,"text":"National Reading Access Standard"},
     {"start":156,"end":160,"label":"organization","score":0.5971381,"text":"NRAS"},
     {"start":498,"end":502,"label":"organization","score":0.50137806,"text":"FLDB"},
+    {"start":323,"end":332,"label":"organization","score":0.48111862,"text":"LEA's IEP","weak":true},
+    {"start":47,"end":80,"label":"organization","score":0.3745619,"text":"Wyoming limited liability company","weak":true},
+    {"start":91,"end":111,"label":"organization","score":0.3143662,"text":"Bright Paths Program","weak":true},
+    {"start":341,"end":344,"label":"organization","score":0.3092323,"text":"RNG","weak":true},
+    {"start":491,"end":495,"label":"organization","score":0.30187634,"text":"FLDA","weak":true},
+    {"start":265,"end":275,"label":"organization","score":0.26454833,"text":"Assignment","weak":true},
+    {"start":285,"end":288,"label":"organization","score":0.26095408,"text":"EFT","weak":true},
+    {"start":201,"end":204,"label":"organization","score":0.17981842,"text":"AKS","weak":true},
+    {"start":180,"end":199,"label":"organization","score":0.1625129,"text":"Acute Kidney Strain","weak":true},
+    {"start":249,"end":253,"label":"organization","score":0.14608726,"text":"Crew","weak":true},
+    {"start":211,"end":234,"label":"organization","score":0.14390805,"text":"4 Brindle on Insolvency","weak":true},
+    {"start":299,"end":305,"label":"organization","score":0.13128453,"text":"F.O.B.","weak":true},
     {"start":278,"end":281,"label":"tax_id","score":0.5177995,"text":"VAT"}
   ]
 }

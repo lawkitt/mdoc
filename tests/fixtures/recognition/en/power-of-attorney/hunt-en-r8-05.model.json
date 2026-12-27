@@ -4,10 +4,13 @@
   "entities": [
     {"start":68,"end":83,"label":"person","score":0.99852204,"text":"Mireva Quennell"},
     {"start":44,"end":58,"label":"person","score":0.9966626,"text":"Ceryna MacKell"},
+    {"start":272,"end":281,"label":"organization","score":0.16968083,"text":"authority","weak":true},
+    {"start":2,"end":11,"label":"organization","score":0.15713689,"text":"Authority","weak":true},
     {"start":1307,"end":1320,"label":"person","score":0.9975656,"text":"Orren Vannick"},
     {"start":1172,"end":1186,"label":"person","score":0.9933071,"text":"Ceryna MacKell"},
     {"start":1211,"end":1226,"label":"person","score":0.9593832,"text":"Mireva Quennell"},
     {"start":1284,"end":1305,"label":"organization","score":0.94985574,"text":"Slate Purl Advice LLP"},
+    {"start":1034,"end":1055,"label":"organization","score":0.40951595,"text":"private advisory firm","weak":true},
     {"start":687,"end":709,"label":"address","score":0.9457011,"text":"28 Alder Row, Hereford"}
   ]
 }

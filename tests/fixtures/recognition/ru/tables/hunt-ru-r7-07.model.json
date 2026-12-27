@@ -3,8 +3,17 @@
   "threshold": 0.5,
   "entities": [
     {"start":847,"end":867,"label":"person","score":0.5682361,"text":"Директоров"},
+    {"start":756,"end":778,"label":"person","score":0.4329023,"text":"Подрядчиков","weak":true},
+    {"start":179,"end":206,"label":"person","score":0.33404613,"text":"физических лиц","weak":true},
+    {"start":55,"end":75,"label":"person","score":0.2441827,"text":"кредиторов","weak":true},
+    {"start":624,"end":642,"label":"person","score":0.23934937,"text":"кредитора","weak":true},
+    {"start":756,"end":778,"label":"organization","score":0.3572311,"text":"Подрядчиков","weak":true},
     {"start":789,"end":801,"label":"iban","score":0.9296962,"text":"508714632927"},
     {"start":878,"end":890,"label":"iban","score":0.89533985,"text":"508769314271"},
+    {"start":1019,"end":1041,"label":"person","score":0.28071496,"text":"Составитель","weak":true},
+    {"start":2503,"end":2525,"label":"person","score":0.24617073,"text":"составителя","weak":true},
+    {"start":1427,"end":1445,"label":"person","score":0.17009404,"text":"заявитель","weak":true},
+    {"start":1699,"end":1730,"label":"person","score":0.11992249,"text":"физических лицах","weak":true},
     {"start":1585,"end":1593,"label":"organization","score":0.9238675,"text":"ОГРН"},
     {"start":2205,"end":2236,"label":"email","score":0.99899954,"text":"registry@svodkreditorov.invalid"}
   ]

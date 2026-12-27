@@ -11,6 +11,9 @@
     {"start":788,"end":815,"label":"bank_account","score":0.9094255,"text":"GB64 VELT 2045 6182 7704 3?"},
     {"start":1303,"end":1318,"label":"person","score":0.99683964,"text":"Joël de la Vey"},
     {"start":1279,"end":1292,"label":"person","score":0.9913223,"text":"Alwen di Sarn"},
-    {"start":997,"end":1004,"label":"person","score":0.5047301,"text":"witness"}
+    {"start":997,"end":1004,"label":"person","score":0.5047301,"text":"witness"},
+    {"start":1269,"end":1277,"label":"person","score":0.23493284,"text":"Assignor","weak":true},
+    {"start":1294,"end":1301,"label":"person","score":0.17455095,"text":"Witness","weak":true},
+    {"start":1022,"end":1030,"label":"person","score":0.17036992,"text":"Assignor","weak":true}
   ]
 }

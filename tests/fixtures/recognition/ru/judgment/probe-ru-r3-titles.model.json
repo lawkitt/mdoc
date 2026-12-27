@@ -9,11 +9,15 @@
     {"start":339,"end":365,"label":"person","score":0.9701269,"text":"Пахомцева И. В."},
     {"start":536,"end":552,"label":"person","score":0.96672606,"text":"Брюн Л. И."},
     {"start":161,"end":181,"label":"person","score":0.9130584,"text":"Мухина П. Е."},
+    {"start":230,"end":254,"label":"person","score":0.11616108,"text":"Ольховой М. С.","weak":true},
     {"start":70,"end":131,"label":"organization","score":0.9646559,"text":"Арбитражный суд Тверской области"},
     {"start":376,"end":399,"label":"organization","score":0.6289773,"text":"Тихая гавань"},
+    {"start":224,"end":254,"label":"organization","score":0.39431757,"text":"с/з Ольховой М. С.","weak":true},
+    {"start":29,"end":68,"label":"organization","score":0.20657375,"text":"Российской Федерации","weak":true},
     {"start":1173,"end":1195,"label":"person","score":0.91964257,"text":"Гранина П. С."},
     {"start":1012,"end":1036,"label":"person","score":0.82375413,"text":"Ольховой М. С."},
     {"start":1070,"end":1092,"label":"person","score":0.6535692,"text":"Мухиным П. Е."},
-    {"start":1229,"end":1258,"label":"person","score":0.6306849,"text":"Судья П. Е. Мухин"}
+    {"start":1229,"end":1258,"label":"person","score":0.6306849,"text":"Судья П. Е. Мухин"},
+    {"start":1158,"end":1172,"label":"organization","score":0.14021844,"text":"полиции","weak":true}
   ]
 }

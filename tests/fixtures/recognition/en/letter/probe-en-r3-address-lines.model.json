@@ -10,6 +10,7 @@
     {"start":165,"end":185,"label":"organization","score":0.979354,"text":"Larkfield Supply LLC"},
     {"start":389,"end":398,"label":"organization","score":0.62257403,"text":"Hong Kong"},
     {"start":918,"end":935,"label":"organization","score":0.97399324,"text":"Bureau of Records"},
+    {"start":823,"end":846,"label":"organization","score":0.1311732,"text":"Tolliver and Mill Roads","weak":true},
     {"start":1105,"end":1123,"label":"address","score":0.6489115,"text":"Hartwell, MA 02l39"},
     {"start":1419,"end":1430,"label":"person","score":0.9947187,"text":"Mara Quenby"},
     {"start":1431,"end":1448,"label":"organization","score":0.86036915,"text":"Quenby & Rook LLP"},

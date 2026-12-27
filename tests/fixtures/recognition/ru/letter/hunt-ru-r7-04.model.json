@@ -1,5 +1,11 @@
 {
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
-  "entities": []
+  "entities": [
+    {"start":204,"end":233,"label":"organization","score":0.29543316,"text":"читального зала","weak":true},
+    {"start":432,"end":482,"label":"organization","score":0.15065256,"text":"фонда технических описаний","weak":true},
+    {"start":2422,"end":2440,"label":"person","score":0.28180075,"text":"Секретарь","weak":true},
+    {"start":2444,"end":2462,"label":"person","score":0.21321332,"text":"Хранитель","weak":true},
+    {"start":2317,"end":2335,"label":"person","score":0.16559312,"text":"заявителя","weak":true}
+  ]
 }

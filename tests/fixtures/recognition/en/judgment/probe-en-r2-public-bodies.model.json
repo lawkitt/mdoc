@@ -21,6 +21,8 @@
     {"start":363,"end":384,"label":"organization","score":0.799129,"text":"Brussels I Regulation"},
     {"start":413,"end":434,"label":"organization","score":0.79850125,"text":"Ashmoor Executive Law"},
     {"start":197,"end":204,"label":"organization","score":0.78744125,"text":"Customs"},
-    {"start":286,"end":289,"label":"organization","score":0.6823621,"text":"BQS"}
+    {"start":286,"end":289,"label":"organization","score":0.6823621,"text":"BQS"},
+    {"start":148,"end":171,"label":"organization","score":0.45008746,"text":"Dunmere Trade Agreement","weak":true},
+    {"start":341,"end":350,"label":"organization","score":0.10302439,"text":"claimants","weak":true}
   ]
 }

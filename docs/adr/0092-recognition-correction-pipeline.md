@@ -21,7 +21,11 @@ and legal references stay, and dates are never shifted.
 - **Fine-tuning or swapping the model**: training data, a new export and
   requalification for every fix.
 - **Lowering the threshold**: it trades misses for false hits in every
-  category.
+  category. Since 2026-12-28 the model also returns weaker names, from 0.10,
+  but one counts only beside a sure sign: a person's title, a found full name
+  it is joined to, or a found company whose name starts with it
+  ([#2240](https://github.com/lawkitt/mdoc/issues/2240)). Every other find
+  keeps the configured threshold.
 
 ## Revisit when
 

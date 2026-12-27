@@ -5,8 +5,14 @@
     {"start":61,"end":79,"label":"person","score":0.9940429,"text":"Jorin P. Valecroft"},
     {"start":151,"end":160,"label":"person","score":0.97854924,"text":"VELK-QUEN"},
     {"start":95,"end":120,"label":"organization","score":0.9926541,"text":"Dapple Reed Analytics Ltd"},
+    {"start":432,"end":440,"label":"organization","score":0.29108164,"text":"employer","weak":true},
+    {"start":126,"end":134,"label":"organization","score":0.28557116,"text":"Employer","weak":true},
+    {"start":194,"end":218,"label":"organization","score":0.18683577,"text":"employer's access system","weak":true},
+    {"start":83,"end":91,"label":"organization","score":0.14247033,"text":"Employer","weak":true},
     {"start":1214,"end":1227,"label":"person","score":0.9372108,"text":"Siora Dennick"},
     {"start":1175,"end":1184,"label":"person","score":0.85621226,"text":"VALECROFT"},
-    {"start":1186,"end":1194,"label":"person","score":0.8337311,"text":"Jorin P."}
+    {"start":1186,"end":1194,"label":"person","score":0.8337311,"text":"Jorin P."},
+    {"start":892,"end":900,"label":"organization","score":0.32028958,"text":"employer","weak":true},
+    {"start":1204,"end":1212,"label":"organization","score":0.2643584,"text":"employer","weak":true}
   ]
 }

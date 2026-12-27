@@ -3,8 +3,12 @@
   "threshold": 0.5,
   "entities": [
     {"start":106,"end":148,"label":"person","score":0.9256343,"text":"Артём Антонович Зайцев"},
+    {"start":906,"end":958,"label":"person","score":0.4906322,"text":"Артёма Антоновича Зайцева","weak":true},
+    {"start":378,"end":402,"label":"person","score":0.14965558,"text":"руководителя","weak":true},
     {"start":168,"end":204,"label":"organization","score":0.88817817,"text":"ООО «Книжный валик»"},
+    {"start":775,"end":800,"label":"organization","score":0.32135352,"text":"отделом учёта","weak":true},
     {"start":2336,"end":2359,"label":"person","score":0.9596865,"text":"Артём Зайцев"},
+    {"start":1953,"end":1974,"label":"organization","score":0.33144426,"text":"отдел учёта","weak":true},
     {"start":1901,"end":1920,"label":"email","score":0.9986223,"text":"zaicev@trud.invalid"}
   ]
 }

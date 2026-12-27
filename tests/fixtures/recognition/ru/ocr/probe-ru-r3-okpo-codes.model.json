@@ -4,6 +4,7 @@
   "entities": [
     {"start":232,"end":272,"label":"organization","score":0.8976953,"text":"ООО «Складчатый свет»"},
     {"start":325,"end":363,"label":"organization","score":0.8708171,"text":"ООО «Тихая мельница»"},
+    {"start":397,"end":417,"label":"organization","score":0.25036255,"text":"Перевозчик","weak":true},
     {"start":570,"end":578,"label":"tax_id","score":0.8754679,"text":"63719284"},
     {"start":650,"end":658,"label":"tax_id","score":0.8274102,"text":"74820395"},
     {"start":295,"end":303,"label":"tax_id","score":0.80547917,"text":"41827365"},

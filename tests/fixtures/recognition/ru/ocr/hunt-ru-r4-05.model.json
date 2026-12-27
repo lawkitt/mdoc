@@ -2,6 +2,9 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":1994,"end":2008,"label":"person","score":0.43158418,"text":"Фамилия","weak":true},
+    {"start":1972,"end":1988,"label":"person","score":0.41834044,"text":"Нотариус","weak":true},
+    {"start":2014,"end":2028,"label":"person","score":0.19636348,"text":"Паспорт","weak":true},
     {"start":2095,"end":2109,"label":"phone_number","score":0.5356146,"text":"Телефон"}
   ]
 }

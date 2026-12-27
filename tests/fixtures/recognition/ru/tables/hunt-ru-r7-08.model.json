@@ -3,6 +3,17 @@
   "threshold": 0.5,
   "entities": [
     {"start":334,"end":364,"label":"organization","score":0.9158089,"text":"АО «Тихая грань»"},
-    {"start":220,"end":260,"label":"organization","score":0.8991214,"text":"ООО «Медный разворот»"}
+    {"start":220,"end":260,"label":"organization","score":0.8991214,"text":"ООО «Медный разворот»"},
+    {"start":143,"end":151,"label":"organization","score":0.25926262,"text":"ОГРН","weak":true},
+    {"start":284,"end":292,"label":"organization","score":0.23458198,"text":"ОГРН","weak":true},
+    {"start":451,"end":480,"label":"organization","score":0.17752552,"text":"Две организации","weak":true},
+    {"start":263,"end":269,"label":"organization","score":0.17106116,"text":"ИНН","weak":true},
+    {"start":134,"end":140,"label":"organization","score":0.12147713,"text":"ИНН","weak":true},
+    {"start":388,"end":396,"label":"organization","score":0.11143443,"text":"ОГРН","weak":true},
+    {"start":483,"end":502,"label":"organization","score":0.105763435,"text":"Две записи","weak":true},
+    {"start":807,"end":827,"label":"person","score":0.45777294,"text":"кредиторов","weak":true},
+    {"start":899,"end":921,"label":"person","score":0.45538026,"text":"составитель","weak":true},
+    {"start":1907,"end":1933,"label":"person","score":0.47063017,"text":"представителя","weak":true},
+    {"start":2515,"end":2537,"label":"person","score":0.13240233,"text":"составителя","weak":true}
   ]
 }

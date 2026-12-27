@@ -12,6 +12,7 @@
     {"start":1001,"end":1019,"label":"email","score":0.9999639,"text":"yan@svodka.invalid"},
     {"start":1163,"end":1177,"label":"tax_id","score":0.8437664,"text":"731-604-829 17"},
     {"start":961,"end":981,"label":"bank_account","score":0.959307,"text":"40817810900006184237"},
-    {"start":1043,"end":1063,"label":"bank_account","score":0.95735765,"text":"40702810900007295348"}
+    {"start":1043,"end":1063,"label":"bank_account","score":0.95735765,"text":"40702810900007295348"},
+    {"start":2549,"end":2571,"label":"person","score":0.17106116,"text":"составителя","weak":true}
   ]
 }

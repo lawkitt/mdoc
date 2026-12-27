@@ -7,6 +7,10 @@
     {"start":403,"end":422,"label":"person","score":0.9768466,"text":"D E L V A   R O S K"},
     {"start":72,"end":96,"label":"organization","score":0.9744834,"text":"Cinder Reed Displays Ltd"},
     {"start":41,"end":51,"label":"organization","score":0.55474186,"text":"Delva Rosk"},
+    {"start":102,"end":109,"label":"organization","score":0.16331196,"text":"Company","weak":true},
+    {"start":63,"end":70,"label":"organization","score":0.13939637,"text":"company","weak":true},
+    {"start":325,"end":332,"label":"organization","score":0.13741666,"text":"Company","weak":true},
+    {"start":826,"end":845,"label":"organization","score":0.44317865,"text":"transport insurance","weak":true},
     {"start":1176,"end":1208,"label":"email","score":0.9989309,"text":"delva.return@cinder-reed.invalid"}
   ]
 }

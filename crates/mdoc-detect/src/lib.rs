@@ -597,6 +597,10 @@ pub struct RawEntity {
     pub label: String,
     pub score: f32,
     pub text: String,
+    /// Under the configured threshold: a find only where a sure one beside
+    /// it says so ([`correct`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub weak: bool,
 }
 
 /// `L.L.C.` spends six of the pinned export's eight model words per span.
@@ -1062,8 +1066,20 @@ fn model_categories(
 /// does, and web addresses as the source writes them. Rules win the review's
 /// conflicts with the model. Pure: the same
 /// source and entities give the same detections, in the order a scan
-/// returns them.
+/// returns them. A weak entity counts only beside a sure find
+/// (`rules::neighbours`), and then as the model's sure ones do.
 pub fn correct(source: &str, raw: &[RawEntity]) -> Vec<Detection> {
+    let (weak, mut sure): (Vec<_>, Vec<_>) = raw.iter().cloned().partition(|entity| entity.weak);
+    let found = correct_sure(source, &sure);
+    let beside = rules::pack().beside_sure(source, &found, &weak);
+    if beside.is_empty() {
+        return found;
+    }
+    sure.extend(beside);
+    correct_sure(source, &sure)
+}
+
+fn correct_sure(source: &str, raw: &[RawEntity]) -> Vec<Detection> {
     let view = mdoc_pii::view::View::new(source);
     let categories = model_categories(source, &view, raw);
     // Establish model company names before filtering reference-looking
@@ -1373,7 +1389,8 @@ fn trim_at_birth_dates(
 /// it is another field or noise ("1199900000011 500 руб.", "7701234567 1 0
 /// 1 1 0 0 1 0"), and the rule keeps it; so does a valid value's own rule
 /// (a checksum's), and the label's rule where the model has nothing.
-/// Returns the rules left.
+/// A maiden name's rule gives way to a longer find that starts with it:
+/// "née Garcia Lopez". Returns the rules left.
 fn yield_to_whole_values(
     source: &str,
     detections: &mut [Detection],
@@ -1389,6 +1406,15 @@ fn yield_to_whole_values(
         .collect();
     let mut left = Vec::with_capacity(rules.len());
     for rule in rules {
+        if rule.category == Category::Person
+            && detections.iter().any(|model| {
+                model.recognizer == mdoc_pii::Recognizer::Model
+                    && model.range.start == rule.range.start
+                    && model.range.end > rule.range.end
+            })
+        {
+            continue;
+        }
         let whole = (rule.recognizer == mdoc_pii::Recognizer::Context
             && rules::identifier_field(rule.category)
             && !checked.contains(&rule.range))
@@ -1472,7 +1498,8 @@ fn names_before_cities(
 /// keeps its parts outside the values and their labels (#381): "Иванов
 /// Иван" of "Иванов Иван, паспорт 4510 123456", "ООО «Ромашка»" of "ООО
 /// «Ромашка», р/с …", "Иванов Пётр Сергеевич" of "731628, Иванов Пётр
-/// Сергеевич" after "Табельный номер:". The review takes the rule's value
+/// Сергеевич" after "Табельный номер:", and "Claire Dubois" of "Claire
+/// Dubois nee Moreau". The review takes the rule's value
 /// over the span it overlaps, which would drop the name. Each part loses
 /// the punctuation and spaces that join it to a label or a value and must
 /// keep its category's shape; a person's part loses the lowercase words
@@ -1495,7 +1522,7 @@ fn names_beside_rule_values(
         let mut values: Vec<&Detection> = rules
             .iter()
             .filter(|rule| {
-                rules::identifier_field(rule.category)
+                (rules::identifier_field(rule.category) || rule.category == Category::Person)
                     && rule.range.start < range.end
                     && range.start < rule.range.end
             })
@@ -2195,6 +2222,7 @@ fn model_stage(
         progress.chars_done += text.chars().count();
         observer.progress(progress);
     }
+    let raw = rules::mark_weak(raw, config.threshold);
     Ok((to_source(source, &view, &forms, raw), timings))
 }
 
@@ -2208,7 +2236,7 @@ fn transformer(
 
 fn inference_params(config: &mdoc_store::settings::PiiConfig) -> InferenceParams {
     InferenceParams {
-        threshold: config.threshold,
+        threshold: config.threshold.min(rules::WEAK),
         flat_ner: true,
         ..Default::default()
     }
@@ -2269,6 +2297,7 @@ fn run_window(
             label: entity.label.clone(),
             score: entity.score,
             text: entity.text.clone(),
+            weak: false,
         }));
     }
     Ok(())
@@ -2283,6 +2312,7 @@ pub struct ModelSession {
     transformer: SchemaTransformer,
     tasks: Vec<SchemaTask>,
     params: InferenceParams,
+    threshold: f32,
     _inference: std::sync::MutexGuard<'static, ()>,
     _permit: mdoc_import::model_work::Permit,
 }
@@ -2307,6 +2337,7 @@ impl ModelSession {
             engine: load_engine(root, config.model)?,
             tasks: schema_tasks(),
             params: inference_params(config),
+            threshold: config.threshold,
             _inference: inference,
             _permit: permit,
         })
@@ -2335,6 +2366,7 @@ impl ModelSession {
                 &mut raw,
             )?;
         }
+        let raw = rules::mark_weak(raw, self.threshold);
         Ok(to_source(source, &view, &forms, raw))
     }
 }
@@ -2519,6 +2551,7 @@ mod tests {
                         label: "organization".into(),
                         score: 0.9,
                         text: (*text).into(),
+                        weak: false,
                     }
                 })
                 .collect();
@@ -2640,6 +2673,7 @@ mod tests {
                     label: "person".into(),
                     score: 0.9,
                     text: person.to_string(),
+                    weak: false,
                 }];
                 assert!(
                     correct(&source, &raw)
@@ -2673,6 +2707,7 @@ mod tests {
                 label: label.into(),
                 score: 0.9,
                 text: text.into(),
+                weak: false,
             }
         };
         let raw = vec![

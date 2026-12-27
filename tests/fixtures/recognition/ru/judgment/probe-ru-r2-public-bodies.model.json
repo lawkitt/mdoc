@@ -2,6 +2,7 @@
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
   "entities": [
+    {"start":431,"end":441,"label":"person","score":0.17036992,"text":"судьи","weak":true},
     {"start":476,"end":555,"label":"organization","score":0.99517024,"text":"Министерства обороны Российской Федерации"},
     {"start":557,"end":566,"label":"organization","score":0.9937344,"text":"ЦБ РФ"},
     {"start":219,"end":300,"label":"organization","score":0.9882221,"text":"Министерство финансов Российской Федерации"},
@@ -15,6 +16,7 @@
     {"start":849,"end":855,"label":"organization","score":0.91505295,"text":"УФК"},
     {"start":630,"end":664,"label":"organization","score":0.9113377,"text":"ООО «Кедровый бор»"},
     {"start":935,"end":993,"label":"organization","score":0.8720208,"text":"Президент Российской Федерации"},
-    {"start":318,"end":352,"label":"organization","score":0.84195566,"text":"ООО «Кедровый бор»"}
+    {"start":318,"end":352,"label":"organization","score":0.84195566,"text":"ООО «Кедровый бор»"},
+    {"start":1089,"end":1100,"label":"organization","score":0.1416372,"text":"АПК РФ","weak":true}
   ]
 }

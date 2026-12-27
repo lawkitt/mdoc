@@ -10,6 +10,8 @@
     {"start":435,"end":461,"label":"organization","score":0.66823107,"text":"ИП Ветлину Н.О."},
     {"start":519,"end":542,"label":"organization","score":0.5955514,"text":"ИП Мохов Л. Р."},
     {"start":604,"end":611,"label":"organization","score":0.57343954,"text":"ФИО1"},
-    {"start":615,"end":637,"label":"organization","score":0.57164705,"text":"ИП ФИО3 К-Л.М."}
+    {"start":615,"end":637,"label":"organization","score":0.57164705,"text":"ИП ФИО3 К-Л.М."},
+    {"start":638,"end":644,"label":"organization","score":0.15947905,"text":"суд","weak":true},
+    {"start":224,"end":230,"label":"organization","score":0.10594827,"text":"Суд","weak":true}
   ]
 }

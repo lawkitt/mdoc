@@ -4,11 +4,17 @@
   "entities": [
     {"start":184,"end":229,"label":"person","score":0.974869,"text":"Ольга Яновна Зюйд-Левина"},
     {"start":249,"end":293,"label":"organization","score":0.9572778,"text":"АО «Картонный меридиан»"},
+    {"start":93,"end":116,"label":"organization","score":0.36026394,"text":"районный суд","weak":true},
     {"start":1244,"end":1273,"label":"person","score":0.91520464,"text":"О. Я. Зюйд-Левина"},
     {"start":1354,"end":1361,"label":"person","score":0.56049323,"text":"О. Я."},
+    {"start":363,"end":373,"label":"person","score":0.10158944,"text":"Истец","weak":true},
+    {"start":735,"end":760,"label":"organization","score":0.10158944,"text":"пункта выдачи","weak":true},
     {"start":1756,"end":1779,"label":"person","score":0.9417614,"text":"Зюйд-Левиной"},
     {"start":1465,"end":1477,"label":"person","score":0.92107415,"text":"Ольгой"},
     {"start":1528,"end":1538,"label":"person","score":0.8955227,"text":"Лёлей"},
+    {"start":1570,"end":1580,"label":"person","score":0.27279884,"text":"макет","weak":true},
+    {"start":1861,"end":1871,"label":"person","score":0.10631886,"text":"Истец","weak":true},
+    {"start":2538,"end":2547,"label":"organization","score":0.13776433,"text":"ГК РФ","weak":true},
     {"start":2055,"end":2072,"label":"email","score":0.9974787,"text":"zyuid@isk.invalid"}
   ]
 }

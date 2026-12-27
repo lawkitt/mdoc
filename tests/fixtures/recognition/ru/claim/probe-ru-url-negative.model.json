@@ -3,6 +3,9 @@
   "threshold": 0.5,
   "entities": [
     {"start":832,"end":843,"label":"organization","score":0.86072075,"text":"fssp.gov.ru"},
-    {"start":902,"end":915,"label":"organization","score":0.84117436,"text":"consultant.ru"}
+    {"start":902,"end":915,"label":"organization","score":0.84117436,"text":"consultant.ru"},
+    {"start":127,"end":136,"label":"organization","score":0.45247546,"text":"ГК РФ","weak":true},
+    {"start":1049,"end":1058,"label":"organization","score":0.40762812,"text":"ГК РФ","weak":true},
+    {"start":612,"end":637,"label":"organization","score":0.19993213,"text":"правовой базе","weak":true}
   ]
 }

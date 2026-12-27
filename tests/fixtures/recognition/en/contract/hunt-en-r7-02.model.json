@@ -1,5 +1,8 @@
 {
   "model": "gliner2-pii-fp16-e5948986",
   "threshold": 0.5,
-  "entities": []
+  "entities": [
+    {"start":234,"end":239,"label":"person","score":0.366363,"text":"party","weak":true},
+    {"start":214,"end":220,"label":"person","score":0.2338813,"text":"anyone","weak":true}
+  ]
 }

@@ -6,6 +6,18 @@
     {"start":458,"end":482,"label":"person","score":0.8785229,"text":"Пахомцев И. В."},
     {"start":1171,"end":1195,"label":"person","score":0.8578872,"text":"Вельтову О. Р."},
     {"start":1067,"end":1092,"label":"person","score":0.56247693,"text":"Лада Игоревна"},
+    {"start":854,"end":884,"label":"person","score":0.42262378,"text":"Правообладатель","weak":true},
+    {"start":721,"end":735,"label":"person","score":0.40597853,"text":"Должник","weak":true},
+    {"start":1278,"end":1292,"label":"person","score":0.3770818,"text":"Должник","weak":true},
+    {"start":534,"end":577,"label":"person","score":0.33480692,"text":"конкурсный управляющий","weak":true},
+    {"start":814,"end":830,"label":"person","score":0.23899394,"text":"Кассатор","weak":true},
+    {"start":923,"end":953,"label":"person","score":0.23722234,"text":"Правообладателю","weak":true},
+    {"start":103,"end":163,"label":"person","score":0.23370636,"text":"Заместитель главного бухгалтера","weak":true},
+    {"start":54,"end":101,"label":"person","score":0.21190569,"text":"Заместитель руководителя","weak":true},
+    {"start":653,"end":700,"label":"person","score":0.20801803,"text":"финансовому управляющему","weak":true},
+    {"start":1034,"end":1050,"label":"person","score":0.19299522,"text":"Заемщика","weak":true},
+    {"start":1296,"end":1329,"label":"person","score":0.18832394,"text":"Лада Руководитель","weak":true},
+    {"start":499,"end":529,"label":"person","score":0.18757874,"text":"Предприниматель","weak":true},
     {"start":252,"end":340,"label":"organization","score":0.76960015,"text":"Уполномоченный по защите прав предпринимателей"}
   ]
 }

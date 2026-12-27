@@ -1807,6 +1807,17 @@ guess = [
     '(?i)\s*\d{1,2}-(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)-(?:\d{2}|\d{4})\s*',
 ]
 
+# A maiden name after its word (#2240), the French and the German ones too:
+# "Claire Dubois, née Moreau", "Anna Weber, geb. Schreiber". A capital only:
+# "née on 3 May", "geb. am 3. Mai"; and no month: "geb. Mai 1980". Particles
+# go with it: "née de la Cruz", "geb. von der Heide".
+[[context]]
+category = "PERSON"
+labels = ["née", "nee", "geb", "geborene", "geborenen"]
+between = '\.?[\p{Zs}\t]{1,2}'
+value = '(?:(?:[Vv][ao]n|[Dd]e[rn]?|[Ll]a|[Dd][iu])[\p{Zs}\t]{1,2}){0,3}\p{Lu}[\p{L}’]+(?:-\p{Lu}[\p{L}’]+)*'
+unless_follow = '^[\p{Zs}\t]{0,2}\d'
+
 # Claim and case numbers after their label: "Claim No.
 # 6001842/2026", "**Case number:** 2026/314", "Case No. 1:26-cv-01234-JAB",
 # "Claim No CL-2026-000123". The value is the whole identifier. Statute,
