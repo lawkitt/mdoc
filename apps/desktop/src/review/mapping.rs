@@ -208,6 +208,9 @@ pub(super) struct MappingUi {
     /// Merge hints dismissed in this tab or its Project, the lesser number
     /// first.
     dismissed_hints: std::collections::HashSet<(Number, Number)>,
+    /// Names taken out of one that had no number yet, by its key: no hint for
+    /// the two once it has one.
+    apart: Vec<(Number, String)>,
     /// The fuller wording of the last hint Merge and the state it created.
     merged: Option<(Arc<str>, u64)>,
     /// Each shown hint's Merge and × Tab stops, by (from, into) identity.
@@ -514,6 +517,7 @@ impl MappingUi {
             category_menu: crate::ui::MenuFocus::new(cx),
             category_scroll: gpui::ScrollHandle::new(),
             dismissed_hints: Default::default(),
+            apart: Vec::new(),
             merged: None,
             hint_focus: Default::default(),
         }

@@ -189,16 +189,15 @@ impl DocumentView {
     ) -> bool {
         let place = self.pii.shown.at(choice.at);
         let original = place.map(|place| place.label());
-        let left = place.and_then(|place| match self.pii.shown.name(place.name)?.who {
-            Who::Known(number) => Some(number),
-            _ => None,
-        });
+        let left = place.and_then(|place| Some(self.pii.shown.name(place.name)?.who.clone()));
         let did = self.act(cx, |open, vault| open.new_alias(vault, choice, label));
         let (Some(did), Some(original)) = (did, original) else {
             return false;
         };
-        if let Some(left) = left {
-            self.keep_apart(did.answer, left, cx);
+        match left {
+            Some(Who::Known(left)) => self.keep_apart(did.answer, left, cx),
+            Some(Who::New(left)) => self.pii.mapping.apart.push((did.answer, left)),
+            _ => {}
         }
         let decision = Decision::Split {
             original,

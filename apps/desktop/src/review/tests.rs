@@ -1,5 +1,6 @@
 use super::*;
 use crate::document::DocumentView;
+use crate::document::ReadingView;
 use crate::review::shown::Kind;
 use gpui::{Context, Focusable, Window};
 use mdoc_pii::Category;
@@ -207,10 +208,8 @@ fn a_selection_goes_on_outside_the_text(cx: &mut gpui::TestAppContext) {
     let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
     cx.simulate_mouse_move(from, None, none);
     cx.simulate_mouse_down(from, left, none);
-    draw(cx);
     for at in [inside, out] {
         cx.simulate_mouse_move(at, left, none);
-        draw(cx);
     }
     cx.simulate_mouse_up(out, left, none);
     cx.run_until_parked();
@@ -221,8 +220,8 @@ fn a_selection_goes_on_outside_the_text(cx: &mut gpui::TestAppContext) {
     });
 }
 
-/// The header's Review opens the first name that only the user decides, with
-/// the panel open already.
+/// Review in the header, and its shortcut, open the first name that only the
+/// user decides, from each view, and Esc goes back to the text.
 #[gpui::test]
 fn review_in_the_header_opens_the_first_name(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
@@ -236,15 +235,39 @@ fn review_in_the_header_opens_the_first_name(cx: &mut gpui::TestAppContext) {
         assert_eq!(app.pii.shown().asked(), 1);
         assert_eq!(app.pii.shown().for_all().count(), 0);
     });
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let button = cx.debug_bounds("primary-apply").expect("Review 1 name");
-    cx.simulate_click(button.center(), Default::default());
-    cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        let id = app.pii.shown().all(Kind::Asked).next().unwrap().id;
-        assert_eq!(app.active_annotation(), Some(id));
-    });
+    let settle = |cx: &mut gpui::VisualTestContext| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+        }
+    };
+    let opened = |cx: &mut gpui::VisualTestContext| {
+        settle(cx);
+        app.read_with(cx, |app, _| {
+            let id = app.pii.shown().all(Kind::Asked).next().unwrap().id;
+            assert_eq!(app.active_annotation(), Some(id));
+        });
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        app.update_in(cx, |app, window, cx| {
+            assert!(app.pii.popup.is_none(), "Escape closed the card");
+            assert!(app.editor.read(cx).focus_handle(cx).is_focused(window));
+        });
+    };
+    for view in [ReadingView::Text, ReadingView::ForAi] {
+        app.update_in(cx, |app, window, cx| {
+            app.show_reading_view(view, window, cx)
+        });
+        settle(cx);
+        let button = cx.debug_bounds("primary-apply").expect("Review 1 name");
+        cx.simulate_click(button.center(), Default::default());
+        opened(cx);
+    }
+    cx.dispatch_action(PiiApplyAll);
+    opened(cx);
 }
 
 /// A name known as a person is one in Review too, where a scan took it for

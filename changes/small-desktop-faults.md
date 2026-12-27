@@ -1,11 +1,11 @@
 - Fixed on the desktop (part of #2239):
   - A selection by dragging goes on where the pointer leaves the text.
   - The category menu in a name's card closes after a choice.
-  - "Review 1 name" opens that name's card.
+  - "Review 1 name" opens that name's card, from every view.
   - New alias no longer brings a suggestion to merge the two names again.
   - A known name is listed under its own category.
   - Find and Replace counts replaced names as aliases, not as formatting.
   - Esc closes the find bar from its buttons too.
   - A Project's name field shows the start of a shorter name.
-  - A scanned page that was read is no longer counted as a picture left out.
+  - A scanned page that was read well is no longer counted as a picture left out.
   - "Not copied" and "Reply to …" are translated.

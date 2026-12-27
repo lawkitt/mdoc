@@ -595,7 +595,7 @@ impl LeftOut {
     /// for OCR that didn't run) don't count: the partial-import notice
     /// already reports those pages whole (#949). Once OCR reads a page, its
     /// pictures count again, as OCR keeps their text, not the pictures; but
-    /// of a scanned page one of them is the page that was read.
+    /// for the picture of a scanned page ([`Scans`]).
     /// Repeated header lines are not among them: OCR finds its own, so they
     /// come from the result imported ([`repeated_lines`]). Annotations count
     /// as comments, which the Source's rail shows.
@@ -604,18 +604,12 @@ impl LeftOut {
             pages.iter().map(|page| u64::from(count(page))).sum()
         }
         let skipped: std::collections::HashSet<u32> = skipped.iter().copied().collect();
-        let read = &native.pages_recommended_for_ocr;
-        let scanned: std::collections::HashSet<u32> = (native.pages.iter())
-            .filter(|page| read.contains(&page.page_number) && page.markdown.trim().is_empty())
-            .map(|page| page.page_number)
-            .collect();
         Self {
             pictures: sum(&native.images_by_page, |page| {
                 if skipped.contains(&page.page) {
                     0
                 } else {
-                    let read = u32::from(scanned.contains(&page.page));
-                    page.images.saturating_sub(read)
+                    page.images
                 }
             }),
             hidden_text: hidden_text(native),
@@ -1179,6 +1173,7 @@ fn convert_pdf(
     // Annotations come from the native pass, and OCR renders the pages it
     // reads without them, so their text never reaches the Markdown.
     let annotations = std::mem::take(&mut native.annotations);
+    let scans = Scans::of(&native);
     let (result, used_ocr) = if !skip_ocr && let Some(installed) = installed {
         let _permit = crate::model_work::Permit::acquire_for("text recognition")
             .map_err(|e| ImportError::OcrFailed(e.into()))?;
@@ -1209,6 +1204,7 @@ fn convert_pdf(
                 .filter(|page| !page.provenance.warnings.is_empty())
                 .map(|page| page.page_number),
         );
+        left_out.pictures -= scans.read(&warning_pages);
     }
     let warning = pdf_warning(&result.markdown, warning_pages, result.page_count, used_ocr)?;
     left_out.repeated_lines = repeated_lines(&result);
@@ -1230,6 +1226,28 @@ fn convert_pdf(
         is_docx: false,
         is_image: false,
     })
+}
+
+/// The pages that are a picture and have no text of their own.
+pub(crate) struct Scans(Vec<u32>);
+
+impl Scans {
+    pub(crate) fn of(native: &pdf_inspector::vision::OcrPdfResult) -> Self {
+        let pictured = |number| {
+            (native.images_by_page.iter()).any(|page| page.page == number && page.images > 0)
+        };
+        let scans = (native.pages.iter())
+            .filter(|page| native.pages_recommended_for_ocr.contains(&page.page_number))
+            .filter(|page| page.markdown.trim().is_empty() && pictured(page.page_number))
+            .map(|page| page.page_number);
+        Self(scans.collect())
+    }
+
+    /// How many of them OCR read well: that picture is the page's text now.
+    /// One on a page to `review`, such as a photo, is left out.
+    pub(crate) fn read(&self, review: &[u32]) -> u64 {
+        self.0.iter().filter(|page| !review.contains(page)).count() as u64
+    }
 }
 
 /// A PDF warning as an image's import gives it: compare with the image,
@@ -1545,17 +1563,6 @@ mod tests {
             };
             assert_eq!(imported.note().as_deref(), expected_note, "{name}");
         }
-    }
-
-    /// A scanned page's picture is the page that OCR reads, so it is not
-    /// among the pictures left out.
-    #[test]
-    fn a_scanned_page_is_no_picture_left_out() {
-        use pdf_inspector::vision::{OcrPdfOptions, process_pdf_with_ocr_mem};
-        let bytes = std::fs::read(fixture("handmade-partly-scanned.pdf")).unwrap();
-        let native = process_pdf_with_ocr_mem(&bytes, OcrPdfOptions::new()).unwrap();
-        assert_eq!(native.images_by_page.len(), 2);
-        assert_eq!(LeftOut::of_pdf(&native, &[]).pictures, 0);
     }
 
     /// Every non-PDF import fixture: converting from bytes, as the worker

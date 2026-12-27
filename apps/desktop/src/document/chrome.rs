@@ -175,14 +175,14 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The shortcut and the click can both remove the focused button.
-        window.focus(&self.toolbar_region, cx);
-        let by_hand = self.pii.shown().for_all().next().is_none();
-        self.apply_all_pii(action, window, cx);
-        // What the user decides alone: the first one's card.
-        if by_hand && self.reading_view() != crate::document::ReadingView::ForAi {
-            self.select_first_proposal(window, cx);
+        if self.only_by_hand() {
+            // Esc in the card goes back to the text.
+            window.focus(&self.editor.read(cx).focus_handle(cx), cx);
+        } else {
+            // The shortcut and the click can both remove the focused button.
+            window.focus(&self.toolbar_region, cx);
         }
+        self.apply_all_pii(action, window, cx);
     }
 
     fn review_control(&self, narrow: bool, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -226,10 +226,9 @@ impl DocumentView {
                     .into_any_element()
             }
             Primary::Apply(n) => {
-                let label = match self.pii.shown().for_all().next() {
-                    // Only what the user decides alone is left.
-                    None => text::review_names_label(self.pending_place_count()),
-                    Some(_) => text::replace_names_label(n, self.pending_place_count()),
+                let label = match self.only_by_hand() {
+                    true => text::review_names_label(self.pending_place_count()),
+                    false => text::replace_names_label(n, self.pending_place_count()),
                 };
                 ui::control("primary-action", "", theme, true)
                     .aria_label(label.clone())

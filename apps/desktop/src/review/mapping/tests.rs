@@ -413,38 +413,41 @@ fn a_closed_card_gives_no_half_typed_alias(cx: &mut gpui::TestAppContext) {
     });
 }
 
-/// Whom the user just took apart with New alias is not offered back.
+/// Whom the user just took apart with New alias is not offered back, also
+/// where the other one was not replaced yet.
 #[gpui::test]
 fn a_new_alias_brings_no_merge_hint(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
-    app.update(cx, |app, cx| {
-        let names = [
-            ("Maya Bennett", Category::Person),
-            ("Ms Bennett", Category::Person),
-        ];
-        app.show_scanned("Maya Bennett met Ms Bennett.", &names, cx);
-        app.apply_replacements(cx);
-    });
-    cx.run_until_parked();
-    app.update_in(cx, |app, window, cx| {
-        assert_eq!(app.pii.shown().names.len(), 1);
-        let choice = mdoc_session::open::Choice {
-            at: app.place_of("Ms Bennett", 0).at,
-            reach: Scope::This,
-        };
-        assert!(app.split_off(choice, None, cx));
-        assert_eq!(app.pii.shown().names.len(), 2);
-        app.go_to_names(window, cx);
-    });
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let names: Vec<_> = app.read_with(cx, |app, _| {
-        app.pii.shown().names.iter().map(|name| name.id).collect()
-    });
-    for id in names {
-        let hint = Box::leak(format!("merge-hint-{id}").into_boxed_str());
-        assert!(cx.debug_bounds(hint).is_none(), "{id}");
+    for (full, short, replaced_first) in [
+        ("Maya Bennett", "Ms Bennett", true),
+        ("Clara Hughes", "Ms Hughes", false),
+    ] {
+        app.update_in(cx, |app, window, cx| {
+            let names = [full, short].map(|name| (name, Category::Person));
+            app.show_scanned(&format!("{full} met {short}."), &names, cx);
+            if replaced_first {
+                app.apply_replacements(cx);
+            }
+            assert_eq!(app.pii.shown().names.len(), 1);
+            let choice = mdoc_session::open::Choice {
+                at: app.place_of(short, 0).at,
+                reach: Scope::This,
+            };
+            assert!(app.split_off(choice, None, cx));
+            app.apply_replacements(cx);
+            assert_eq!(app.pii.shown().names.len(), 2);
+            app.go_to_names(window, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let names: Vec<_> = app.read_with(cx, |app, _| {
+            app.pii.shown().names.iter().map(|name| name.id).collect()
+        });
+        for id in names {
+            let hint = Box::leak(format!("merge-hint-{id}").into_boxed_str());
+            assert!(cx.debug_bounds(hint).is_none(), "{id}, {replaced_first}");
+        }
     }
 }
 

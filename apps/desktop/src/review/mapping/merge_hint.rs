@@ -3,12 +3,13 @@
 //! links without the click, and Separate undoes it.
 use super::{PanelCursor, panel_rows::MENTION_INSET};
 use crate::i18n::t;
+use crate::review::shown::Place;
 use crate::review::text;
 use crate::review::view::localized;
 use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 use mdoc_pii::rules::Number;
-use mdoc_session::open::Hint;
+use mdoc_session::open::{Hint, Spot, Who};
 use std::sync::Arc;
 
 impl DocumentView {
@@ -52,6 +53,35 @@ impl DocumentView {
             cx.emit(crate::workspace::TabEvent::Project(
                 crate::workspace::ProjectEvent::DismissHint(from, into),
             ));
+        }
+    }
+
+    /// Where the names stand that others were taken from before they had a
+    /// number.
+    pub(in crate::review) fn waiting_apart(&self) -> Vec<(Number, Spot)> {
+        let shown = &self.pii.shown;
+        let spot = |(number, key): &(Number, String)| {
+            let whose = |place: &&Place| {
+                (shown.name(place.name)).is_some_and(|name| name.who == Who::New(key.clone()))
+            };
+            Some((*number, shown.places.iter().find(whose)?.at))
+        };
+        self.pii.mapping.apart.iter().filter_map(spot).collect()
+    }
+
+    /// Those that have a number now are kept apart for good.
+    pub(in crate::review) fn settle_apart(
+        &mut self,
+        waiting: Vec<(Number, Spot)>,
+        cx: &mut Context<Self>,
+    ) {
+        for (from, at) in waiting {
+            let place = self.pii.shown.at(at);
+            let name = place.and_then(|place| self.pii.shown.name(place.name));
+            if let Some(Who::Known(into)) = name.map(|name| name.who.clone()) {
+                self.pii.mapping.apart.retain(|(number, _)| *number != from);
+                self.keep_apart(from, into, cx);
+            }
         }
     }
 
