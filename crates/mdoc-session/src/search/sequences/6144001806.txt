@@ -1,0 +1,1 @@
+(6144001806, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(ReplaceClipboard, 0, 0, true), op(Rename, 0, 7, true), op(MoveNew, 0, 0, true), op(Undo, 0, 0, true), op(UndoMove, 0, 0, true), ])

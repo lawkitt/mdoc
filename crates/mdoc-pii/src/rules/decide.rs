@@ -100,18 +100,18 @@ impl Project<'_> {
         let mut open = was.clone();
         let rejected = change(self, d, &mut open)?;
         open.keep(&was, &rejected, self.names);
-        self.answers_keep(&was, &open);
+        self.answers_keep(was.held(), &open);
         d.state = open.state(self.names, Some(&d.state));
         Ok(())
     }
 
     /// Words that the user took back between `was` and `now` stay with their
     /// name for the answers, if a copy with it is out.
-    fn answers_keep(&mut self, was: &Open, now: &Open) {
+    pub(super) fn answers_keep(&mut self, was: impl IntoIterator<Item = Once>, now: &Open) {
         let now: Vec<Once> = now.held().collect();
         let here =
             |one: &Once| (now.iter()).any(|n| n.number == one.number && n.words == one.words);
-        for one in was.held().filter(|one| !here(one)) {
+        for one in was.into_iter().filter(|one| !here(one)) {
             let mut sent = self.copies.iter().flat_map(|copy| &copy.aliases);
             if sent.any(|sent| sent.stood.iter().any(|(n, _)| *n == one.number))
                 && let Some(name) = self.names.0.get_mut(&one.number)
@@ -128,7 +128,7 @@ impl Project<'_> {
     /// `d` was stored as `was` and is stored again: words that went from it
     /// meanwhile, by an Undo, stay with their name for the answers.
     pub fn saved(&mut self, was: &Document, d: &Document) {
-        self.answers_keep(&Open::of(&was.state), &Open::of(&d.state));
+        self.answers_keep(Open::of(&was.state).held(), &Open::of(&d.state));
     }
 
     /// What `d` asks about: all that stands in the way of
@@ -574,7 +574,7 @@ impl Project<'_> {
         };
         to.push(d.state.clone());
         let then = Open::of(&state);
-        self.answers_keep(&Open::of(&d.state), &then);
+        self.answers_keep(Open::of(&d.state).held(), &then);
         d.state = then.state(self.names, Some(&state));
         true
     }
