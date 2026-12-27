@@ -28,6 +28,14 @@ case = [
   # A maiden name after its word, with no model.
   { text = "Claire Dubois, née Moreau, signed. She was née on 3 May. Nee Moreau-Smith.", model = [["person", "Claire Dubois"]], expect = [["Claire Dubois", "PERSON"], ["Moreau", "PERSON"], ["Moreau-Smith", "PERSON"]] },
   { text = "Claire Dubois nee Moreau signed.", model = [["full_name", "Claire Dubois nee Moreau"]], expect = [["Claire Dubois", "PERSON"], ["Moreau", "PERSON"]] },
+  # A sure find that starts there and goes on is the whole surname.
+  { text = "Anna Smit, née Van het Hof, signed.", model = [["person", "Anna Smit"], ["person", "Van het Hof"]], expect = [["Anna Smit", "PERSON"], ["Van het Hof", "PERSON"]] },
+  { text = "Anna Smit, née Garcia Lopez, signed.", model = [["person", "Anna Smit"], ["person", "Garcia Lopez"]], expect = [["Anna Smit", "PERSON"], ["Garcia Lopez", "PERSON"]] },
+  { text = "Анна Верхова, урождённая Саид Оглы, подписала.", model = [["person", "Анна Верхова"], ["person", "Саид Оглы"]], expect = [["Анна Верхова", "PERSON"], ["Саид Оглы", "PERSON"]] },
+  # Without one, the particles go with it.
+  { text = "Anna Smit, née Van der Berg, signed.", model = [["person", "Anna Smit"]], expect = [["Anna Smit", "PERSON"], ["Van der Berg", "PERSON"]] },
+  { text = "Ana Ruiz, née de la Cruz, signed.", model = [["person", "Ana Ruiz"]], expect = [["Ana Ruiz", "PERSON"], ["de la Cruz", "PERSON"]] },
+  { text = "Eva Lang, geb. von der Heide, wohnt in Köln, née la veille, geb. von wem.", model = [["person", "Eva Lang"]], expect = [["Eva Lang", "PERSON"], ["von der Heide", "PERSON"]] },
   { text = "Anna Weber, geb. Schreiber, wohnt in Köln, geb. am 3. Mai, geb. Mai 1980.", model = [["person", "Anna Weber"]], expect = [["Anna Weber", "PERSON"], ["Schreiber", "PERSON"]] },
   { text = "Анна Верхова (урождённая Павлова) и Урожденная Шахова, урожденная в Казани.", model = [["person", "Анна Верхова"]], expect = [["Анна Верхова", "PERSON"], ["Павлова", "PERSON"], ["Шахова", "PERSON"]] },
 ]

@@ -1,6 +1,6 @@
 ---
 status: known-flaw
-flaw: defined-term-as-org short-name-missed role-abbreviation-as-org
+flaw: defined-term-as-org role-abbreviation-as-org
 issue: 390
 kind: contract
 source: probe-r2

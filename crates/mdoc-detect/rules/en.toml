@@ -1809,12 +1809,13 @@ guess = [
 
 # A maiden name after its word (#2240), the French and the German ones too:
 # "Claire Dubois, née Moreau", "Anna Weber, geb. Schreiber". A capital only:
-# "née on 3 May", "geb. am 3. Mai"; and no month: "geb. Mai 1980".
+# "née on 3 May", "geb. am 3. Mai"; and no month: "geb. Mai 1980". Particles
+# go with it: "née de la Cruz", "geb. von der Heide".
 [[context]]
 category = "PERSON"
 labels = ["née", "nee", "geb", "geborene", "geborenen"]
 between = '\.?[\p{Zs}\t]{1,2}'
-value = '\p{Lu}[\p{L}’]+(?:-\p{Lu}[\p{L}’]+)*'
+value = '(?:(?:[Vv][ao]n|[Dd]e[rn]?|[Ll]a|[Dd][iu])[\p{Zs}\t]{1,2}){0,3}\p{Lu}[\p{L}’]+(?:-\p{Lu}[\p{L}’]+)*'
 unless_follow = '^[\p{Zs}\t]{0,2}\d'
 
 # Claim and case numbers after their label: "Claim No.

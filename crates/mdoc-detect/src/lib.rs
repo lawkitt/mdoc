@@ -1381,7 +1381,8 @@ fn trim_at_birth_dates(
 /// it is another field or noise ("1199900000011 500 руб.", "7701234567 1 0
 /// 1 1 0 0 1 0"), and the rule keeps it; so does a valid value's own rule
 /// (a checksum's), and the label's rule where the model has nothing.
-/// Returns the rules left.
+/// A maiden name's rule gives way to a longer find that starts with it:
+/// "née Garcia Lopez". Returns the rules left.
 fn yield_to_whole_values(
     source: &str,
     detections: &mut [Detection],
@@ -1397,6 +1398,15 @@ fn yield_to_whole_values(
         .collect();
     let mut left = Vec::with_capacity(rules.len());
     for rule in rules {
+        if rule.category == Category::Person
+            && detections.iter().any(|model| {
+                model.recognizer == mdoc_pii::Recognizer::Model
+                    && model.range.start == rule.range.start
+                    && model.range.end > rule.range.end
+            })
+        {
+            continue;
+        }
         let whole = (rule.recognizer == mdoc_pii::Recognizer::Context
             && rules::identifier_field(rule.category)
             && !checked.contains(&rule.range))
