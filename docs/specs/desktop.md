@@ -91,10 +91,10 @@ renders show the screens. Terms are in
 - Replies lists saved answers by their first words. With applied aliases,
   Paste AI Reply comes first. Document warnings link to Review.
 - Paste AI Reply saves "Reply to <document title>" and opens its page,
-  which links to the document and says when nothing was copied for AI.
+  which links to the document and says when nothing was copied.
 - Clicking a name, or arrows and Return, changes only that reply.
-- The Reply page is read-only and rebuilt from the Vault each time it shows,
-  so a move, merge or forget shows at once. Replies are not renamed, and
+- The Reply page is read-only and rebuilt each time it shows,
+  so a move, merge or forget shows at once. Replies are not renamed.
   Delete reply asks first.
 - Promote to Document opens the new document, whose header reads "From AI
   reply" until the reply is deleted.
