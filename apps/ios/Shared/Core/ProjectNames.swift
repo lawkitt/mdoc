@@ -1,4 +1,5 @@
 import Foundation
+import MdocFFI
 
 // A Project's names as its page's list reads and changes them: every name by
 // id, with its alias, category, wordings and link (docs/specs/names.md),
@@ -13,6 +14,14 @@ struct NameView: Identifiable, Hashable, Sendable {
     var wordings: [String]
     /// The name it is linked into, which it shows as.
     var mergedInto: String?
+}
+
+extension [String] {
+    /// Names' words as they read, each once, in their order.
+    var onOneLine: [String] {
+        var seen = Set<String>()
+        return map { nameOnOneLine(words: $0) }.filter { seen.insert($0).inserted }
+    }
 }
 
 /// Why the names refused an action: it changed nothing.
@@ -159,7 +168,7 @@ struct NameRow: Identifiable, Hashable, Sendable {
         let needle = query.trimmingCharacters(in: .whitespaces)
         let found = rows.filter { row in
             needle.isEmpty || row.names.contains { $0.alias.localizedStandardContains(needle) }
-                || row.wordings.contains { $0.localizedStandardContains(needle) }
+                || row.wordings.onOneLine.contains { $0.localizedStandardContains(needle) }
         }
         return Category.allCases.compactMap { category in
             let group = found.filter { $0.name.category == category }

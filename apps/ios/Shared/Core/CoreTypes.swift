@@ -330,7 +330,7 @@ struct Candidate: Identifiable, Hashable, Sendable {
     var identityID: IdentityID
     /// Where it sits in the current Markdown.
     var range: SourceRange
-    /// The wording in the source document.
+    /// The wording in the source document, as it reads on one line.
     var original: String
     var alias: String
     var category: Category
@@ -350,7 +350,7 @@ struct Identity: Identifiable, Hashable, Sendable {
     let id: IdentityID
     var alias: String
     var category: Category
-    /// The wording a restored reply uses.
+    /// As they read on one line. The wording a restored reply uses.
     var primaryWording: String
     var variants: [String]
     var mentionCount: Int

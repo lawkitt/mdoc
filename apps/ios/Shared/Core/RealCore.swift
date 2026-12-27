@@ -1140,15 +1140,16 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             Candidate(
                 id: CandidateID(rawValue: String(mention.id)),
                 identityID: IdentityID(rawValue: mention.identity),
-                range: SourceRange(mention.range), original: mention.original, alias: mention.alias ?? "",
+                range: SourceRange(mention.range), original: nameOnOneLine(words: mention.original), alias: mention.alias ?? "",
                 category: mention.category, state: mention.state, joined: mention.joined)
         }
         // Names kept everywhere follow the active identities, under Kept
         // (ADR 0098's Show filter).
         let identities = (review.identities + review.keptIdentities).map { row in
-            Identity(
+            let words = row.originals.onOneLine
+            return Identity(
                 id: IdentityID(rawValue: row.id), alias: row.alias, category: row.category,
-                primaryWording: row.originals.first ?? row.alias, variants: row.originals,
+                primaryWording: words.first ?? row.alias, variants: words,
                 mentionCount: Int(row.mentionCount), state: row.state, owner: row.owner.map { IdentityID(rawValue: $0) })
         }
         let replies = savedReplies(projectID: projectID)
