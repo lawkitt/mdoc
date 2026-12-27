@@ -4036,17 +4036,19 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "जवाब और दस्तावेज़ मिलते ही खोलें",
             "수신 시 열기",
         ],
-        "A reply or document an AI app sends opens in front, unless a dialog is open." => &[
-            "Ответ или документ от приложения ИИ открывается на переднем плане, если нет открытого диалога.",
-            "Las respuestas o documentos de la IA se abren en primer plano si no hay un diálogo abierto.",
-            "Respostas ou documentos da IA abrem em primeiro plano se não houver diálogo aberto.",
-            "Les réponses ou documents de l’IA s’ouvrent au premier plan sauf si une boîte de dialogue est ouverte.",
-            "Antworten oder Dokumente einer KI-App öffnen sich im Vordergrund, sofern kein Dialog offen ist.",
-            "若没有打开的对话框，AI 应用发来的回复或文档将在前台打开。",
-            "ダイアログが開いていない場合、AI アプリから届いた回答や文書を前面に開きます。",
-            "कोई संवाद खुला न हो तो AI ऐप का उत्तर या दस्तावेज़ सामने खुलता है।",
-            "대화 상자가 열려 있지 않으면 AI 앱이 보낸 답변이나 문서가 앞에 열립니다.",
-        ],
+        "A reply or document an AI app sends opens in front, unless a dialog is open or you are typing in mdoc." => {
+            &[
+                "Ответ или документ от приложения ИИ открывается на переднем плане, если нет открытого диалога и вы не печатаете в mdoc.",
+                "Las respuestas o documentos de la IA se abren en primer plano si no hay un diálogo abierto y no estás escribiendo en mdoc.",
+                "Respostas ou documentos da IA abrem em primeiro plano se não houver diálogo aberto e você não estiver digitando no mdoc.",
+                "Les réponses ou documents de l’IA s’ouvrent au premier plan sauf si une boîte de dialogue est ouverte ou si vous écrivez dans mdoc.",
+                "Antworten oder Dokumente einer KI-App öffnen sich im Vordergrund, sofern kein Dialog offen ist und Sie nicht gerade in mdoc schreiben.",
+                "若没有打开的对话框，且您没有在 mdoc 中输入，AI 应用发来的回复或文档将在前台打开。",
+                "ダイアログが開いておらず、mdoc で入力中でもない場合、AI アプリから届いた回答や文書を前面に開きます。",
+                "कोई संवाद खुला न हो और आप mdoc में टाइप न कर रहे हों, तो AI ऐप का उत्तर या दस्तावेज़ सामने खुलता है।",
+                "대화 상자가 열려 있지 않고 mdoc에 입력 중이 아니면 AI 앱이 보낸 답변이나 문서가 앞에 열립니다.",
+            ]
+        }
         "Connector program: " => &[
             "Программа подключения: ",
             "Programa conector: ",
@@ -4392,30 +4394,30 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             " mdoc मूल फ़ाइल वहीं {name} नाम से रखेगा।",
             " mdoc은 원본을 같은 폴더에 {name} 이름으로 보관합니다.",
         ],
-        "Everything else in the file stays as it is.{backup}{shared} Quit and reopen {app} to load mdoc." => {
+        "Everything else in the file is kept, but its layout may change.{backup}{shared} Quit and reopen {app} to load mdoc." => {
             &[
-                "Остальное содержимое файла не изменится.{backup}{shared} Выйдите из {app} и откройте снова для загрузки mdoc.",
-                "El resto del archivo no cambia.{backup}{shared} Sal de {app} y vuelve a abrir la aplicación para cargar mdoc.",
-                "O restante do arquivo não muda.{backup}{shared} Saia de {app} e abra novamente para carregar o mdoc.",
-                "Le reste du fichier ne change pas.{backup}{shared} Quittez puis relancez {app} pour charger mdoc.",
-                "Die übrige Datei bleibt unverändert.{backup}{shared} Zum Laden von mdoc bitte {app} beenden und erneut öffnen.",
-                "文件中其他内容保持不变。{backup}{shared}请退出并重新打开 {app} 以加载 mdoc。",
-                "ファイルの他の部分は変更しません。{backup}{shared}{app} を終了して開き直すと mdoc が読み込まれます。",
-                "बाकी फ़ाइल वैसी ही रहेगी।{backup}{shared} mdoc लोड करने के लिए {app} से बाहर निकलकर फिर खोलें।",
-                "파일의 나머지 내용은 유지됩니다.{backup}{shared} mdoc을 로드하려면 {app} 앱을 종료하고 다시 여세요.",
+                "Остальное содержимое файла сохранится, но его оформление может измениться.{backup}{shared} Выйдите из {app} и откройте снова для загрузки mdoc.",
+                "El resto del archivo se conserva, pero su formato puede cambiar.{backup}{shared} Sal de {app} y vuelve a abrir la aplicación para cargar mdoc.",
+                "O restante do arquivo é mantido, mas a formatação pode mudar.{backup}{shared} Saia de {app} e abra novamente para carregar o mdoc.",
+                "Le reste du fichier est conservé, mais sa mise en forme peut changer.{backup}{shared} Quittez puis relancez {app} pour charger mdoc.",
+                "Der übrige Inhalt der Datei bleibt erhalten, ihre Formatierung kann sich ändern.{backup}{shared} Zum Laden von mdoc bitte {app} beenden und erneut öffnen.",
+                "文件中其他内容会保留，但排版可能改变。{backup}{shared}请退出并重新打开 {app} 以加载 mdoc。",
+                "ファイルの他の内容は残りますが、書式は変わることがあります。{backup}{shared}{app} を終了して開き直すと mdoc が読み込まれます。",
+                "फ़ाइल की बाकी सामग्री बनी रहेगी, पर उसका फ़ॉर्मैट बदल सकता है।{backup}{shared} mdoc लोड करने के लिए {app} से बाहर निकलकर फिर खोलें।",
+                "파일의 나머지 내용은 유지되지만 서식은 바뀔 수 있습니다.{backup}{shared} mdoc을 로드하려면 {app} 앱을 종료하고 다시 여세요.",
             ]
         }
-        "Everything else in the file stays as it is.{backup}{shared} Quit and reopen {app} to unload mdoc." => {
+        "Everything else in the file is kept, but its layout may change.{backup}{shared} Quit and reopen {app} to unload mdoc." => {
             &[
-                "Остальное содержимое файла не изменится.{backup}{shared} Выйдите из {app} и откройте снова для отключения mdoc.",
-                "El resto del archivo no cambia.{backup}{shared} Sal de {app} y vuelve a abrir la aplicación para desconectar mdoc.",
-                "O restante do arquivo não muda.{backup}{shared} Saia de {app} e abra novamente para desconectar o mdoc.",
-                "Le reste du fichier ne change pas.{backup}{shared} Quittez puis relancez {app} pour déconnecter mdoc.",
-                "Die übrige Datei bleibt unverändert.{backup}{shared} Zum Trennen von mdoc bitte {app} beenden und erneut öffnen.",
-                "文件中其他内容保持不变。{backup}{shared}请退出并重新打开 {app} 以断开 mdoc。",
-                "ファイルの他の部分は変更しません。{backup}{shared}{app} を終了して開き直すと mdoc が切断されます。",
-                "बाकी फ़ाइल वैसी ही रहेगी।{backup}{shared} mdoc को डिस्कनेक्ट करने के लिए {app} से बाहर निकलकर फिर खोलें।",
-                "파일의 나머지 내용은 유지됩니다.{backup}{shared} mdoc 연결을 끊으려면 {app} 앱을 종료하고 다시 여세요.",
+                "Остальное содержимое файла сохранится, но его оформление может измениться.{backup}{shared} Выйдите из {app} и откройте снова для отключения mdoc.",
+                "El resto del archivo se conserva, pero su formato puede cambiar.{backup}{shared} Sal de {app} y vuelve a abrir la aplicación para desconectar mdoc.",
+                "O restante do arquivo é mantido, mas a formatação pode mudar.{backup}{shared} Saia de {app} e abra novamente para desconectar o mdoc.",
+                "Le reste du fichier est conservé, mais sa mise en forme peut changer.{backup}{shared} Quittez puis relancez {app} pour déconnecter mdoc.",
+                "Der übrige Inhalt der Datei bleibt erhalten, ihre Formatierung kann sich ändern.{backup}{shared} Zum Trennen von mdoc bitte {app} beenden und erneut öffnen.",
+                "文件中其他内容会保留，但排版可能改变。{backup}{shared}请退出并重新打开 {app} 以断开 mdoc。",
+                "ファイルの他の内容は残りますが、書式は変わることがあります。{backup}{shared}{app} を終了して開き直すと mdoc が切断されます。",
+                "फ़ाइल की बाकी सामग्री बनी रहेगी, पर उसका फ़ॉर्मैट बदल सकता है।{backup}{shared} mdoc को डिस्कनेक्ट करने के लिए {app} से बाहर निकलकर फिर खोलें।",
+                "파일의 나머지 내용은 유지되지만 서식은 바뀔 수 있습니다.{backup}{shared} mdoc 연결을 끊으려면 {app} 앱을 종료하고 다시 여세요.",
             ]
         }
         "{label} is in use by another app or by macOS. Record another shortcut; the menu bar icon still opens the companion." => {
@@ -12420,6 +12422,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "AI からの文書",
             "AI से दस्तावेज़",
             "AI가 보낸 문서",
+        ],
+        "Share with AI apps" => &[
+            "Дать доступ ИИ",
+            "Compartir con la IA",
+            "Compartilhar com a IA",
+            "Partager avec l’IA",
+            "Für KI-Apps freigeben",
+            "与 AI 应用共享",
+            "AI アプリと共有",
+            "AI ऐप के साथ साझा करें",
+            "AI 앱과 공유",
         ],
         "Shared with AI apps" => &[
             "У ИИ есть доступ",

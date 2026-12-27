@@ -360,6 +360,7 @@ pub enum Icon {
     Document,
     LayoutGrid,
     List,
+    Link,
 }
 
 impl Icon {
@@ -417,6 +418,7 @@ impl Icon {
             Self::Document => include_bytes!("../resources/ui/document.svg"),
             Self::LayoutGrid => include_bytes!("../resources/ui/layout-grid.svg"),
             Self::List => include_bytes!("../resources/ui/list.svg"),
+            Self::Link => include_bytes!("../resources/ui/link.svg"),
         }
     }
 }

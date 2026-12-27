@@ -7,6 +7,14 @@ use gpui::{App, Context, Window};
 use mdoc_store::document_id::VaultId;
 use std::time::Instant;
 
+/// The cursor is in a text of mdoc's window, which is in front.
+fn writing(window: &Window) -> bool {
+    let texts = ["Editor", crate::ui::text_field::TEXT_FIELDS];
+    let within = window.context_stack();
+    window.is_window_active()
+        && (within.iter()).any(|context| texts.iter().any(|text| context.contains(text)))
+}
+
 impl Workspace {
     /// The connector started: notifications carry the app's identity, and
     /// a click on one comes back to this window. Taken only now, so with
@@ -37,8 +45,9 @@ impl Workspace {
 
     /// AI app `app` delivered `reply`, landed as `document` when it asked
     /// for one: a notification, the badge, and with "Open deliveries when
-    /// they arrive" on, it opens in front, unless `picker_was_up`: a system
-    /// file picker may have been up when it arrived.
+    /// they arrive" on, it opens in front, unless the user writes in mdoc now,
+    /// or `picker_was_up`: a system file picker may have been up when it
+    /// arrived.
     pub(in crate::workspace) fn ai_delivered(
         &mut self,
         app: &str,
@@ -58,12 +67,13 @@ impl Workspace {
         if self.ai.project.arrived(item.clone(), Instant::now()) {
             self.notify_os(&Note::of(&item, app, ""), cx);
         }
-        crate::shelf::menu_bar::ai_arrived(true, cx);
+        self.ai_arrived(window, cx);
         // A dialog, sheet or file picker up keeps it on the badge: nothing
-        // moves under it. The switch must be on as saved and as Settings
-        // shows it, so it is off at once and on only once saved.
+        // moves under it, nor under the next words the user types. The
+        // switch must be on as saved and as Settings shows it, so it is off
+        // at once and on only once saved.
         let open = self.ai_setting().open_deliveries && self.settings.read(cx).opens_deliveries();
-        if open && !picker_was_up && !self.modal_up(window, cx) {
+        if open && !picker_was_up && !self.modal_up(window, cx) && !writing(window) {
             crate::shelf::menu_bar::reveal_window(window, cx);
             self.open_arrived(&item, window, cx);
         }
@@ -73,14 +83,14 @@ impl Workspace {
     /// AI app `app` asked for `document`, named to it as `label`, which
     /// needs review: a notification, at most one per document within
     /// [`crate::workspace::ai::project::REVIEW_QUIET`], and the badge. Nothing opens by
-    /// itself.
+    /// itself. `true` for one with a notification: the companion opens for it.
     pub(in crate::workspace) fn ai_review_requested(
         &mut self,
         app: &str,
         document: String,
         label: &str,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         // Heard after Stop sharing, or after another Project was shared:
         // the request is moot.
         let member = self.ai_shared().is_some_and(|shared| {
@@ -89,20 +99,24 @@ impl Workspace {
                 .any(|summary| summary.id == document)
         });
         if !member {
-            return;
+            return false;
         }
         self.ai
             .project
             .review_asked(document.clone(), label.to_string(), app.to_string());
         let item = Arrived::Review(document);
-        // The companion opens as the notification shows: not again for a
-        // request repeated within the quiet time.
         let new = self.ai.project.arrived(item.clone(), Instant::now());
         if new {
             self.notify_os(&Note::of(&item, app, label), cx);
         }
-        crate::shelf::menu_bar::ai_arrived(new, cx);
         cx.notify();
+        new
+    }
+
+    /// The companion opens for what an AI app sent or asked: never over
+    /// mdoc's own window, where the badge says it.
+    pub(in crate::workspace) fn ai_arrived(&self, window: &Window, cx: &mut Context<Self>) {
+        crate::shelf::menu_bar::ai_arrived(!window.is_window_active(), cx);
     }
 
     /// The user clicked the notification of `item`: the window comes
@@ -201,8 +215,12 @@ impl Workspace {
     /// A dialog, sheet or Settings that mdoc draws is up. A system file
     /// picker is a window of its own, over none of mdoc's layers.
     pub(in crate::workspace) fn drawn_modal_up(&self, window: &Window, cx: &App) -> bool {
-        self.settings.read(cx).open
-            || window.has_active_prompt()
+        self.settings.read(cx).open || self.sheet_up(window)
+    }
+
+    /// A dialog or sheet that mdoc draws is up.
+    pub(in crate::workspace) fn sheet_up(&self, window: &Window) -> bool {
+        window.has_active_prompt()
             || self.project_ui.new_project.is_some()
             || self.project_ui.folder_sheets.open()
             || self.keychain.explainer

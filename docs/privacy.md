@@ -58,10 +58,10 @@ Desktop, or to ChatGPT, where only Work threads call it and Codex reads the
 same setting.
 
 - **One Project at a time.** An AI app reads only the AI project: the one
-  Project you share, from the sidebar, a Project page, Ask, or the card mdoc
-  shows when an AI app asks. Nothing is shared when mdoc starts, moving
-  between documents never changes what is shared, and **Stop sharing** ends
-  it.
+  Project you share, from its ⋯ menu, its right-click menu in the sidebar,
+  Ask, or the card mdoc shows when an AI app asks. Nothing is shared when
+  mdoc starts, moving between documents never changes what is shared, and
+  **Stop sharing** ends it.
 - **What a connected AI app can read:** the shared Project's documents,
   each by a label (the first heading of its reviewed text, or "Document
   N", never its title), with their size and whether each is Ready; a Ready

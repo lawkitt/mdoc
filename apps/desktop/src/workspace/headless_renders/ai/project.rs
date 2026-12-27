@@ -119,6 +119,14 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     d.settle()?;
     d.change(|w, _, cx| w.stop_sharing_with_ai(cx))?;
     d.capture_with("sidebar-delivery-after-stop", on_page())?;
+    // The Project's menu offers to share it again.
+    d.change(|w, window, cx| {
+        let of = crate::workspace::object_menu::MenuOf::Project(project.into());
+        let at = gpui::point(gpui::px(520.), gpui::px(200.));
+        w.open_object_menu(of, at, false, window, cx);
+    })?;
+    d.capture_with("ai-project-menu", on_page())?;
+    d.change(|w, window, cx| w.close_object_menu(true, window, cx))?;
     d.change(|w, _, cx| w.share_with_ai(project, cx))?;
     let Answer::Ok(wire::Done::Delivered { reply, .. }) = &delivered else {
         return Err("the delivery".into());
@@ -128,6 +136,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     d.settle()?;
     capture(d, "ai-reply-delivered", json!({}))?;
     d.change(|w, window, cx| w.show_project_page(project, Place::Header, window, cx))?;
+    call(d, "openai-chatgpt", read())?;
     call(d, "openai-chatgpt", read())?;
     d.change(|w, _, cx| w.show_project_segment(Segment::Activity, cx))?;
     capture(d, "project-page-activity", on_page())?;

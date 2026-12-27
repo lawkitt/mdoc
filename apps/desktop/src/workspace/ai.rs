@@ -4,7 +4,7 @@ pub(super) mod ask;
 pub(super) mod companion;
 pub(super) mod deliveries;
 pub(super) mod project;
-mod text;
+pub(in crate::workspace) mod text;
 
 /// The window's AI owner: what it holds while "AI connector (preview)" runs.
 #[derive(Default)]

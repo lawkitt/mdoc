@@ -18,7 +18,7 @@
 use super::text;
 use crate::workspace::{
     Workspace,
-    ai::project::{Arrived, Replace},
+    ai::project::{Arrived, Replace, ReviewAsk},
 };
 use crate::{
     document::DocumentView,
@@ -144,10 +144,18 @@ pub(crate) fn proposals_of(shown: &Shown) -> (Vec<CompanionProposal>, bool) {
     (proposals, opens)
 }
 
-/// What the companion last saw of the requested document's tab: its
-/// proposals left, and whether its review has settled. A change reads the
-/// window again.
-pub(crate) type ReviewMark = Option<(usize, bool)>;
+/// What the companion watches of the window
+/// ([`Workspace::companion_marks`]).
+#[derive(Default, PartialEq)]
+pub(crate) struct CompanionMarks {
+    shared: Option<String>,
+    /// The latest reply delivered.
+    reply: Option<String>,
+    asked: Option<ReviewAsk>,
+    /// The requested document's tab: its proposals left, and whether its
+    /// review has settled.
+    review: Option<(usize, bool)>,
+}
 
 /// Where a look at the tab left the companion's Replace all.
 enum Look {
@@ -260,19 +268,20 @@ impl Workspace {
         self.find_document(&id, None, cx)
     }
 
-    /// What the window shares, the document it was last asked to review,
-    /// and that document's review in its tab: the companion reads the
-    /// window again when any changes.
-    pub(crate) fn companion_marks(&self, cx: &App) -> (Option<String>, Option<String>, ReviewMark) {
-        let mark = self.companion_review_view(cx).map(|view| {
+    /// What the window shares, the latest reply delivered, the latest
+    /// request for review, and that document's review in its tab: the
+    /// companion reads the window again when any changes.
+    pub(crate) fn companion_marks(&self, cx: &App) -> CompanionMarks {
+        let review = self.companion_review_view(cx).map(|view| {
             let view = view.read(cx);
             (view.pii.shown().asked(), view.review_settled())
         });
-        (
-            self.ai_shared(),
-            self.ai.project.review_ask().map(|ask| ask.document.clone()),
-            mark,
-        )
+        CompanionMarks {
+            shared: self.ai_shared(),
+            reply: (self.ai.project.latest_reply()).map(|latest| latest.reply.clone()),
+            asked: self.ai.project.review_ask().cloned(),
+            review,
+        }
     }
 
     /// The tab view of the document last asked to review, if a tab has

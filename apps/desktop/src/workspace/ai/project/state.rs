@@ -216,12 +216,12 @@ impl AiProject {
         }
     }
 
-    /// Something was shared by other means: no prompt is needed.
+    /// A Project was shared: no prompt is needed, and requests for another
+    /// one's documents are moot.
     pub(in crate::workspace) fn shared(&mut self) {
+        self.sharing_stopped();
         self.prompt = None;
         self.entry_scans.clear();
-        self.review_ask = None;
-        self.replace = None;
     }
 
     /// `item` arrived at `now`: the badge counts it, newest last. `true`

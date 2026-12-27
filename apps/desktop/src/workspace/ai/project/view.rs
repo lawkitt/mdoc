@@ -13,7 +13,7 @@ pub(in crate::workspace) const ACTIVITY_SHOWN: usize = 100;
 
 pub(in crate::workspace) fn sharing_link(theme: style::Theme) -> gpui::Svg {
     gpui::svg()
-        .data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"><path d="M10 6l2-2a5.66 5.66 0 0 1 8 8l-2 2M6 10l-2 2a5.66 5.66 0 0 0 8 8l2-2M8 16l8-8"/></svg>"#)
+        .data(ui::Icon::Link.data())
         .size(px(tokens::ICON))
         .flex_shrink_0()
         .text_color(theme.palette().sharing)
@@ -105,7 +105,8 @@ impl Workspace {
     }
 
     /// The share prompt: a card at the window's bottom left, over the
-    /// sidebar's foot. It takes no focus. While a dialog or sheet is up it
+    /// sidebar's foot, also over Settings, where the connector is set up. It
+    /// takes no focus. While a dialog or sheet is up it
     /// waits, and shows once that closes: it is drawn above the window's
     /// own layers. A system file picker is its own window: the card shows
     /// under it, so nothing need redraw when the picker closes.
@@ -116,7 +117,7 @@ impl Workspace {
     ) -> Option<AnyElement> {
         self.ai.connector.as_ref()?;
         let prompt = self.ai.project.prompt()?;
-        if self.drawn_modal_up(window, cx) {
+        if self.sheet_up(window) {
             return None;
         }
         let theme = self.window.theme.get();
@@ -303,11 +304,34 @@ impl Workspace {
         }
         let (documents, replies) = self.activity_titles(&project.id);
         let now = crate::workspace::home::now();
-        for (index, entry) in entries.iter().take(ACTIVITY_SHOWN).enumerate() {
+        // An app that reads one document again and again has one line for it,
+        // whichever parts it reads.
+        let lines: Vec<&[AiActivity]> = entries
+            .chunk_by(|a, b| match (&a.event, &b.event) {
+                (
+                    AiEvent::Read { document, .. },
+                    AiEvent::Read {
+                        document: other, ..
+                    },
+                ) => a.app == b.app && document == other,
+                _ => false,
+            })
+            .collect();
+        let mut number = entries.len();
+        for alike in lines.iter().take(ACTIVITY_SHOWN) {
             // Numbered from the oldest, so a row keeps its control (and
             // focus) as newer lines arrive above it.
-            let number = entries.len() - index;
-            let line = activity_line(entry, &documents, &replies, now);
+            number -= alike.len();
+            let mut newest = alike[0].clone();
+            if let AiEvent::Read { part, .. } = &mut newest.event
+                && alike.iter().any(|entry| entry.event != alike[0].event)
+            {
+                *part = None;
+            }
+            let mut line = activity_line(&newest, &documents, &replies, now);
+            if alike.len() > 1 {
+                line.detail = [line.detail, format!("×{}", alike.len())].join(text::SEPARATOR);
+            }
             let target = line.opens.clone();
             list = list.child(
                 div()
@@ -338,13 +362,13 @@ impl Workspace {
                     ),
             );
         }
-        if entries.len() > ACTIVITY_SHOWN {
+        if lines.len() > ACTIVITY_SHOWN {
             list = list.child(
                 div()
                     .py_2()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(text::showing_newest(ACTIVITY_SHOWN, entries.len())),
+                    .child(text::showing_newest(ACTIVITY_SHOWN, lines.len())),
             );
         }
         list.into_any_element()

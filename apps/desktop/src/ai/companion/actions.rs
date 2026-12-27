@@ -20,7 +20,6 @@ impl CompanionView {
             return;
         };
         if marks != self.marks {
-            self.marks = marks;
             self.refresh(window, cx);
         }
         self.watch_review(window, cx);
@@ -76,9 +75,12 @@ impl CompanionView {
         if self.frozen {
             return;
         }
-        let Ok(content) = self.workspace.read(cx).map(|w| w.companion_content(cx)) else {
+        let read =
+            (self.workspace.read(cx)).map(|w| (w.companion_marks(cx), w.companion_content(cx)));
+        let Ok((marks, content)) = read else {
             return;
         };
+        self.marks = marks;
         // A drag of a row keeps its rows until it ends.
         if !self.rows.read(cx).dragging() {
             let (rows, events) = Self::rows(self.workspace, &content, window, cx);
