@@ -193,6 +193,7 @@ impl Settled {
                 .into_iter()
                 .flat_map(|seen| &seen.stood)
         }));
+        found.extend(retyped(&was.state, project.names, edits));
         self.settle(project, &now, &found);
         Ok(())
     }
@@ -356,6 +357,43 @@ fn placed(state: &State, names: &Names) -> Vec<Found> {
         Some((start..start + one.words.as_ref()?.len(), category))
     });
     placed.collect()
+}
+
+/// The names of `was` that `edits` put back as their words with letters more or
+/// fewer at an end, where they are now in the real words: they are corrected,
+/// not gone, and so asked about.
+fn retyped(was: &State, names: &Names, edits: &[(Range<usize>, &str)]) -> Vec<Found> {
+    let place = to_real(was);
+    let mut moved = 0;
+    let mut found = Vec::new();
+    for (range, new) in edits {
+        let real = place(range.start)..place(range.end);
+        let start = real.start.wrapping_add_signed(moved);
+        moved += new.len() as isize - real.len() as isize;
+        let one = was.places.iter().find(|one| one.range.start == range.start);
+        let Some((one, words)) = one.and_then(|one| Some((one, one.words.as_deref()?))) else {
+            continue;
+        };
+        // Beside the name, only what was being composed on to it goes.
+        let Some(beside) = was.text.get(one.range.end..range.end) else {
+            continue;
+        };
+        let one_word = |text: &str| !text.contains(char::is_whitespace);
+        let len = match new.strip_prefix(words) {
+            Some(typed) if one_word(typed) && one_word(beside) => {
+                let letters = typed.find(|c: char| !c.is_alphanumeric());
+                words.len() + letters.unwrap_or(typed.len())
+            }
+            None if beside.is_empty() && (words.starts_with(new) || words.ends_with(new)) => {
+                new.len()
+            }
+            _ => 0,
+        };
+        if let Some(name) = names.get(names.root(one.number)).filter(|_| len > 0) {
+            found.push((start..start + len, name.category));
+        }
+    }
+    found
 }
 
 /// What stands in a document, in its real words.

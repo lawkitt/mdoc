@@ -309,7 +309,7 @@ impl DocumentView {
     pub(super) fn manual_category(&self, source: &str, range: Range<usize>) -> (Category, bool) {
         match (self.pii.shown.all(Kind::Asked)).find(|place| place.range == range) {
             Some(place) => (place.category, false),
-            None => (mdoc_detect::guess_category(source, range), true),
+            None => (self.pii.open.guess_category(source, range), true),
         }
     }
     /// Offer "Replace · Person ▾" beside the settled editor selection.

@@ -411,6 +411,7 @@ impl DocumentView {
             .tab_stop(false)
             .track_focus(&self.pii.focus)
             .map(|v| self.popup_decision_actions(v, cx))
+            .child(self.typing_past_card(cx))
             // A card a name's decision fits in, narrower in a narrow view.
             .w(px(336.).min(max_width))
             // The floating surface: in Dark a step above the page, so the
@@ -1481,6 +1482,20 @@ impl DocumentView {
     /// Category correction: each category with the alias choosing it gives,
     /// or none where the alias stays (#179); last, Not a name,
     /// alone for a kept mention.
+    /// Takes what is typed while the card itself has the keys.
+    fn typing_past_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (view, focus) = (cx.entity(), self.pii.focus.clone());
+        gpui::canvas(
+            |_, _, _| {},
+            move |bounds, _, window, cx| {
+                let input = gpui::ElementInputHandler::new(bounds, view);
+                window.handle_input(&focus, input, cx);
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
     fn category_menu(
         &self,
         window: &Window,
@@ -1747,6 +1762,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let count = targets.len();
+        let is_alias = targets.iter().any(|target| target.is_alias(draft));
         let others = if draft.is_empty() || !changed {
             self.other_category_targets(cx)
         } else {
@@ -1765,24 +1781,28 @@ impl DocumentView {
             v.child(self.menu_heading(t(text::ONLY_HERE)))
         })
         // What the label typed becomes, or why it can't be one: it may still
-        // be a search for a name below.
-        .when(changed && !draft.is_empty(), |v| match &renamed {
-            Some(Err(why)) => v.child(self.refused_label(
-                "direct-alias-refused",
-                why,
-                self.pii.mapping.field_error.is_some(),
-            )),
-            says => {
-                let alias = says.as_ref().and_then(|says| says.as_deref().ok());
-                v.child(
-                    self.rename_row(alias.unwrap_or(draft), selected_count, enabled, cx)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.confirm_alias(cx);
-                            window.focus(&this.pii.focus, cx);
-                        })),
-                )
-            }
-        })
+        // be a search for a name below, and another name's whole alias is
+        // that name.
+        .when(
+            changed && !draft.is_empty() && !is_alias,
+            |v| match &renamed {
+                Some(Err(why)) => v.child(self.refused_label(
+                    "direct-alias-refused",
+                    why,
+                    self.pii.mapping.field_error.is_some(),
+                )),
+                says => {
+                    let alias = says.as_ref().and_then(|says| says.as_deref().ok());
+                    v.child(
+                        self.rename_row(alias.unwrap_or(draft), selected_count, enabled, cx)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.confirm_alias(cx);
+                                window.focus(&this.pii.focus, cx);
+                            })),
+                    )
+                }
+            },
+        )
         .child(
             self.menu_action_row("direct-new-alias", t(text::NEW_ALIAS), "", enabled, cx)
                 .on_click(cx.listener(|this, _, window, cx| {

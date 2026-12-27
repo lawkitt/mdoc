@@ -103,6 +103,11 @@ pub(crate) struct Shown {
     takes: HashSet<usize>,
 }
 
+/// The number of the name with this id, if it has one.
+pub(crate) fn number_of(id: u64) -> Option<Number> {
+    (id & NO_NUMBER == 0).then_some(id)
+}
+
 pub(crate) fn name_id(who: &Who) -> u64 {
     match who {
         Who::Known(number) => *number,
