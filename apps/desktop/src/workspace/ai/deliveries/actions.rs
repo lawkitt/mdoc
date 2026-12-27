@@ -67,10 +67,11 @@ impl Workspace {
         if self.ai.project.arrived(item.clone(), Instant::now()) {
             self.notify_os(&Note::of(&item, app, ""), cx);
         }
-        self.ai_arrived(true, window, cx);
+        self.ai_arrived(window, cx);
         // A dialog, sheet or file picker up keeps it on the badge: nothing
-        // moves under it, nor under the next words the user types. The switch must be on as saved and as Settings
-        // shows it, so it is off at once and on only once saved.
+        // moves under it, nor under the next words the user types. The
+        // switch must be on as saved and as Settings shows it, so it is off
+        // at once and on only once saved.
         let open = self.ai_setting().open_deliveries && self.settings.read(cx).opens_deliveries();
         if open && !picker_was_up && !self.modal_up(window, cx) && !writing(window) {
             crate::shelf::menu_bar::reveal_window(window, cx);
@@ -112,15 +113,10 @@ impl Workspace {
         new
     }
 
-    /// Something of an AI app's shows in the companion, which opens for it if
-    /// `open`: never over mdoc's own window, where the badge says it.
-    pub(in crate::workspace) fn ai_arrived(
-        &self,
-        open: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        crate::shelf::menu_bar::ai_arrived(open && !window.is_window_active(), cx);
+    /// The companion opens for what an AI app sent or asked: never over
+    /// mdoc's own window, where the badge says it.
+    pub(in crate::workspace) fn ai_arrived(&self, window: &Window, cx: &mut Context<Self>) {
+        crate::shelf::menu_bar::ai_arrived(!window.is_window_active(), cx);
     }
 
     /// The user clicked the notification of `item`: the window comes

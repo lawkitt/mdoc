@@ -474,3 +474,62 @@ fn needs_review_opens_review(cx: &mut TestAppContext) {
     });
     crate::document::DocumentView::hold_scans(false);
 }
+
+/// #2258: a request for review goes with the Project it was for.
+#[gpui::test]
+fn sharing_another_project_drops_requests_for_the_last_one(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let (tabs, cx, _) = shared_lease(cx, &fixture);
+    let doc_id = lease_document(&tabs, cx, &fixture, "Clara Moss rents.", &["Clara Moss"]);
+    let badge = |cx: &mut VisualTestContext| {
+        draw(cx);
+        cx.debug_bounds("ai-badge").is_some()
+    };
+    deliver(&tabs, cx, &fixture, Kind::Reply);
+    call(&tabs, cx, Call::GetDocument { doc_id, part: None });
+    show_page(&tabs, cx, &fixture.estate);
+    click_toolbar(cx, "project-page-menu");
+    click_toolbar(cx, "project-action-share");
+    assert_eq!(shared(&tabs, cx).as_ref(), Some(&fixture.estate));
+    // Only the reply waits on the badge.
+    assert!(badge(cx));
+    click_toolbar(cx, "ai-badge");
+    assert!(cx.update(|_, cx| tabs.read(cx).reply_page.is_some()));
+    assert!(!badge(cx));
+    crate::document::DocumentView::hold_scans(false);
+}
+
+/// #2258: one document read again and again is one line, also where the app
+/// asks for its only part; the Vault keeps every read.
+#[gpui::test]
+fn repeated_reads_are_one_line_of_activity(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    let (tabs, cx, _) = shared_lease(cx, &fixture);
+    let doc_id = fixture.lease_doc.clone();
+    for part in [None, Some(1), None, Some(1)] {
+        let doc_id = doc_id.clone();
+        assert!(matches!(
+            call(&tabs, cx, Call::GetDocument { doc_id, part }),
+            Answer::Ok(_)
+        ));
+    }
+    show_page(&tabs, cx, &fixture.lease);
+    tabs.update(cx, |tabs, cx| {
+        tabs.show_project_segment(
+            crate::workspace::projects::project_page::Segment::Activity,
+            cx,
+        )
+    });
+    draw(cx);
+    let rows = [
+        "project-activity-0",
+        "project-activity-1",
+        "project-activity-2",
+        "project-activity-3",
+    ];
+    let shown = rows.map(|row| cx.debug_bounds(row).is_some());
+    assert_eq!(shown, [true, false, false, false]);
+    let kept = vault(&tabs, cx).ai_activity(&fixture.lease).unwrap();
+    assert_eq!(kept.len(), 4);
+}

@@ -306,10 +306,12 @@ fn many_refused_reads_cost_the_companion_one_look(cx: &mut TestAppContext) {
     let other = lease_document(&tabs, cx, &fixture, "Clara Moss pays.", &["Clara Moss"]);
     let (open, _) = asked(&tabs, cx, &memo);
     let looks = std::rc::Rc::new(std::cell::Cell::new(0));
-    let shown = cx.update(|_, cx| open.entity(cx)).unwrap();
+    // Each look makes its rows anew.
     let _counted = cx.update(|_, cx| {
         let looks = looks.clone();
-        cx.observe(&shown, move |_, _| looks.set(looks.get() + 1))
+        cx.observe_new(move |_: &mut crate::shelf::shelf_ui::ShelfRows, _, _| {
+            looks.set(looks.get() + 1)
+        })
     });
     // The window hears of them all at its next poll.
     let ask = |documents: &[&String], cx: &mut VisualTestContext| {
@@ -332,6 +334,8 @@ fn many_refused_reads_cost_the_companion_one_look(cx: &mut TestAppContext) {
         view.content().review.clone().unwrap().document
     });
     assert_eq!(now, other);
+    deliver(&tabs, cx, &fixture, Kind::Reply);
+    assert_eq!(looks.take(), 1, "a delivery");
     crate::document::DocumentView::hold_scans(false);
 }
 

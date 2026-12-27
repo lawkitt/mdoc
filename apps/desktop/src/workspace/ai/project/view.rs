@@ -304,11 +304,17 @@ impl Workspace {
         }
         let (documents, replies) = self.activity_titles(&project.id);
         let now = crate::workspace::home::now();
-        // An app that reads one document again and again has one line for it.
+        // An app that reads one document again and again has one line for it,
+        // whichever parts it reads.
         let lines: Vec<&[AiActivity]> = entries
-            .chunk_by(|a, b| {
-                let read = matches!(a.event, AiEvent::Read { .. });
-                read && a.app == b.app && a.event == b.event
+            .chunk_by(|a, b| match (&a.event, &b.event) {
+                (
+                    AiEvent::Read { document, .. },
+                    AiEvent::Read {
+                        document: other, ..
+                    },
+                ) => a.app == b.app && document == other,
+                _ => false,
             })
             .collect();
         let mut number = entries.len();
@@ -316,7 +322,13 @@ impl Workspace {
             // Numbered from the oldest, so a row keeps its control (and
             // focus) as newer lines arrive above it.
             number -= alike.len();
-            let mut line = activity_line(&alike[0], &documents, &replies, now);
+            let mut newest = alike[0].clone();
+            if let AiEvent::Read { part, .. } = &mut newest.event
+                && alike.iter().any(|entry| entry.event != alike[0].event)
+            {
+                *part = None;
+            }
+            let mut line = activity_line(&newest, &documents, &replies, now);
             if alike.len() > 1 {
                 line.detail = [line.detail, format!("×{}", alike.len())].join(text::SEPARATOR);
             }

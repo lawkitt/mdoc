@@ -134,17 +134,15 @@ impl MenuBarState {
     }
 
     /// An AI app delivered, or asked for a document that needs review:
-    /// the companion opens if `open` and it is closed, and reads the
-    /// window again if it is open. Nothing while the preview or the item
-    /// is off.
+    /// the companion opens if `open` and it is closed. An open one watches
+    /// the window itself. Nothing while the preview or the item is off.
     pub(crate) fn ai_arrived(&mut self, open: bool) -> Vec<MenuBarEffect> {
         if !self.enabled || !self.companion {
             return Vec::new();
         }
-        match (self.companion_open, open) {
-            (true, _) => vec![MenuBarEffect::RefreshCompanion],
-            (false, true) => vec![MenuBarEffect::OpenCompanion],
-            (false, false) => Vec::new(),
+        match open && !self.companion_open {
+            true => vec![MenuBarEffect::OpenCompanion],
+            false => Vec::new(),
         }
     }
 

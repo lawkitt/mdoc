@@ -197,9 +197,7 @@ impl Workspace {
             return false;
         };
         let mut activity = false;
-        // An app that asks again and again costs the companion one look, and
-        // none where it shows that request already.
-        let (asked, mut asked_new) = (self.ai.project.review_ask().cloned(), false);
+        let mut asked_new = false;
         for event in running.events() {
             match event {
                 crate::ai::connector::Event::Asked { app } => self.ai_app_asked(app, window, cx),
@@ -209,7 +207,6 @@ impl Workspace {
                     // answered.
                     if (self.ai.project.review_ask()).is_some_and(|ask| ask.document == document) {
                         self.ai.project.read(&document);
-                        crate::shelf::menu_bar::companion_changed(cx);
                     }
                 }
                 crate::ai::connector::Event::Delivered {
@@ -227,8 +224,8 @@ impl Workspace {
                 } => asked_new |= self.ai_review_requested(&app, document, &label, cx),
             }
         }
-        if asked_new || self.ai.project.review_ask() != asked.as_ref() {
-            self.ai_arrived(asked_new, window, cx);
+        if asked_new {
+            self.ai_arrived(window, cx);
         }
         if activity {
             // A delivered Document is a new member: it scans once it opens.
@@ -279,8 +276,9 @@ impl Workspace {
         let shared = match running.connector.share(project) {
             Ok(()) => {
                 self.ai.project.shared();
+                // The latest choice wins over an Ask waiting for its move.
+                self.ai_ask_cancelled();
                 self.scan_on_entry(cx);
-                crate::shelf::menu_bar::companion_changed(cx);
                 true
             }
             Err(error) => {
@@ -300,7 +298,6 @@ impl Workspace {
         self.ai.project.sharing_stopped();
         // A later Stop wins over an Ask still waiting for its move.
         self.ai_ask_cancelled();
-        crate::shelf::menu_bar::companion_changed(cx);
         cx.notify();
     }
 
