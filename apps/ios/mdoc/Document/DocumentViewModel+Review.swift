@@ -286,8 +286,8 @@ extension DocumentViewModel {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
         let splits = reviewScope == .this && mentionPosition(of: candidate).count > 1
         let before = snapshot.undoStep?.id
-        guard changeIdentity(of: candidate, { try session.setCategory(candidate.id, scope: reviewScope, to: category) }) else { return }
-        if splits, let now = reviewedCandidate {
+        let now = changeIdentity(of: candidate) { try session.setCategory(candidate.id, scope: reviewScope, to: category) }
+        if splits, let now {
             toast = undoToast(String(localized: "Separated: \(now.alias)"), since: before)
         }
     }
@@ -322,7 +322,8 @@ extension DocumentViewModel {
         // Somebody new gets another id with it.
         let name = snapshot.identities.first { $0.id == target }?.primaryWording ?? ""
         let before = snapshot.undoStep?.id
-        guard changeIdentity(of: candidate, { try session.sameAs(candidate.id, scope: reviewScope, target: target) }) else { return }
+        guard changeIdentity(of: candidate, { try session.sameAs(candidate.id, scope: reviewScope, target: target) }) != nil
+        else { return }
         ReviewHint.dragMerge.learn()
         toast = undoToast(String(localized: "Same as \(name)"), since: before)
     }
@@ -331,8 +332,7 @@ extension DocumentViewModel {
     func newAlias() {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
         let before = snapshot.undoStep?.id
-        guard changeIdentity(of: candidate, { try session.newAlias(candidate.id) }) else { return }
-        if let now = reviewedCandidate {
+        if let now = changeIdentity(of: candidate, { try session.newAlias(candidate.id) }) {
             toast = undoToast(String(localized: "Separated: \(now.alias)"), since: before)
         }
     }
@@ -375,8 +375,7 @@ extension DocumentViewModel {
     /// shows, is itself again wherever it stands.
     func separate() {
         guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
-        guard changeIdentity(of: candidate, { try session.separate(candidate.id) }) else { return }
-        if let now = reviewedCandidate {
+        if let now = changeIdentity(of: candidate, { try session.separate(candidate.id) }) {
             toast = ToastMessage(text: String(localized: "Separated: \(now.alias)"))
         }
     }
@@ -388,16 +387,19 @@ extension DocumentViewModel {
     }
 
     /// An identity tool's change to the name under review, through the one
-    /// runner; the bar stays on the same mention by position after.
+    /// runner; the bar stays on the same mention by position after, or goes
+    /// to the next where the focus no longer has it. Returns that mention as
+    /// it is now, on the bar or not; nil when nothing was done.
     @discardableResult
     private func changeIdentity(
         of candidate: Candidate, haptic: Bool = true, _ body: () throws -> DocumentSnapshot
-    ) -> Bool {
+    ) -> Candidate? {
         let index = reviewOrder.index(of: candidate.id)
-        guard perform(body) else { return false }
+        let place = review.document.index(of: candidate.id)
+        guard perform(body) else { return nil }
         if haptic { Haptics.decision() }
         updateReview { $0.reselect(near: candidate, index: index) }
-        return true
+        return place.flatMap { review.document.candidate(at: $0) }
     }
 
     /// Same as… targets for this mention alone (`.this`): those of its name,
