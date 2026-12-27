@@ -1221,3 +1221,6 @@ G@0: doc Helen and PERSON_99 wrote. / G: scan Helen and PERSON_99 / G: all / G: 
 A: doc 4.1 The Brackenfell pays. The Brackenfell sails. It is said The Brackenfell pays. / A: scan Brackenfell=org|Brackenfell#1=org / A: all / A: = 4.1 The ORG_1 pays. The ORG_1 sails. It is said The ORG_1 pays.
 B: doc (a) Then Hart left.\n\na) Then Hart sat.\n\n4.1.2 Then Hart ran. / B: scan Hart / B: asks Hart|Hart|Hart
 C: doc Mr Rob Hart of 4 Grant Road. / C: scan Rob Hart / C: all / D: doc So Maya Grant sat. / D: scan Maya Grant / D: all / C: asks Grant Road
+## a number joined to a replaced name is asked about, and one joined to a number is half of it
+A: doc Claim 7316209/SMITH. / A: scan SMITH / A: all / A: detect 7316209 / A: asks 7316209 / B@2: doc Claim SMITH/7316209. / B: scan SMITH / B: all / B: detect 7316209 / B: asks 7316209
+C@3: doc Claim 12-7316209. / C: detect 7316209 / C: asks

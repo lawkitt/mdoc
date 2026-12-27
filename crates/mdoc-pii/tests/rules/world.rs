@@ -784,10 +784,14 @@ impl World {
             let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
             let cut = before.ends_with(part) || after.starts_with(part);
             let line = text[..one.range.start].rsplit('\n').next();
+            // A quote that begins on the next line is another writer's text.
+            let quoted = line.is_some_and(|line| line.starts_with('>'));
+            let quote = words.contains("\n>") && !quoted;
             if !named(one.category)
                 || initial
                 || cut
                 || people
+                || quote
                 || !words.contains('\n')
                 || words.contains("\n\n")
                 || words.contains(marks)
@@ -952,13 +956,16 @@ impl World {
                 if text != held.d.real_text() {
                     return missing("it was typed in");
                 }
+                // What the user decided since is asked about no more.
+                let now = self.proposals(letter);
                 self.on(letter, |project, d| {
                     let there = |(real, mut asked): (_, Proposal)| {
                         asked.at = span(d, real);
                         asked.range = d.state.shown(&asked.at);
                         asked
                     };
-                    let asked: Vec<_> = asked.into_iter().map(there).collect();
+                    let mut asked: Vec<_> = asked.into_iter().map(there).collect();
+                    asked.retain(|one| now.iter().any(|p| p.at == one.at));
                     project.accept(d, &asked)
                 })
             }
@@ -1377,6 +1384,12 @@ fn cut_off(
         let from = start + word.find(bare)?;
         let at = from..from + bare.len();
         let beside = start + word.len() <= to.start || to.end <= start;
+        // "12." at a line's start is a list's number.
+        let first = text[..start].is_empty() || text[..start].ends_with('\n');
+        let digits = |n: &str| n.bytes().all(|b| b.is_ascii_digit());
+        if first && word.strip_suffix(['.', ')']).is_some_and(digits) {
+            return None;
+        }
         (beside && !bare.is_empty() && !no_name(bare, roles)).then_some(at)
     });
     words.collect()
