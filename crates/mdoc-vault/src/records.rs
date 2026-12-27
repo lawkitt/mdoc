@@ -194,13 +194,7 @@ impl Document {
     /// Takes the text and the places of `document`, as `project` reads them.
     pub(crate) fn close(&mut self, document: &rules::Document, project: &rules::Project<'_>) {
         let state = &document.state;
-        let count = |n: usize| n as u64;
-        let kept = |left: &&rules::LeftAsIs| matches!(left.how, rules::Left::Keep(_));
-        self.counts = Some(ReviewCounts {
-            proposed: count(project.proposals(document).len()),
-            replaced: count(state.places.len()),
-            kept: count(state.left.iter().filter(kept).count()),
-        });
+        self.counts = Some(ReviewCounts::of(document, project));
         self.scanned = !state.needs_scan;
         let noted = |number| match project.names.get(number) {
             Some(name) => Some((number, (name.label.clone(), name.category))),
@@ -266,6 +260,19 @@ pub struct ReviewCounts {
     pub proposed: u64,
     pub replaced: u64,
     pub kept: u64,
+}
+
+impl ReviewCounts {
+    pub(crate) fn of(document: &rules::Document, project: &rules::Project<'_>) -> Self {
+        let state = &document.state;
+        let count = |n: usize| n as u64;
+        let kept = |left: &&rules::LeftAsIs| matches!(left.how, rules::Left::Keep(_));
+        Self {
+            proposed: count(project.proposals(document).len()),
+            replaced: count(state.places.len()),
+            kept: count(state.left.iter().filter(kept).count()),
+        }
+    }
 }
 
 /// What a new Document starts with.

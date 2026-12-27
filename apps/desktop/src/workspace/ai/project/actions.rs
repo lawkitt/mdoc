@@ -201,6 +201,7 @@ impl Workspace {
         for event in running.events() {
             match event {
                 crate::ai::connector::Event::Asked { app } => self.ai_app_asked(app, window, cx),
+                crate::ai::connector::Event::Listed => cx.notify(),
                 crate::ai::connector::Event::Activity { document } => {
                     activity = true;
                     // Ready since, it is read: the companion's request is

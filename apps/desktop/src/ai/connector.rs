@@ -29,6 +29,8 @@ pub(crate) enum Event {
     /// AI app `app` asked while nothing was shared: mdoc asks the user to
     /// share a Project (#1164 Decision 2).
     Asked { app: String },
+    /// The documents were listed: what they count may have changed.
+    Listed,
     /// A read of `document` was recorded in the AI project's activity.
     Activity { document: String },
     /// AI app `app` delivered: an AI Reply, and the Document it landed as
@@ -195,6 +197,7 @@ fn answer_line(connector: &Connector, events: &Sender<Event>, line: &[u8]) -> Ve
 fn event_of(app: String, answer: &Answer) -> Option<Event> {
     match answer {
         Answer::Refused(Refusal::NothingShared) => Some(Event::Asked { app }),
+        Answer::Ok(Done::Documents { .. }) => Some(Event::Listed),
         Answer::Ok(
             Done::Text { doc_id, .. } | Done::Outline { doc_id, .. } | Done::Part { doc_id, .. },
         ) => Some(Event::Activity {

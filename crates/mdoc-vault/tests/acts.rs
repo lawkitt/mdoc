@@ -347,6 +347,73 @@ fn a_text_with_something_undecided_stays_and_the_users_own_copy_goes() {
     assert_eq!(own, "Anna Fox left.");
 }
 
+/// #2267: a document said "Reviewed" while an AI app was refused it, when
+/// another document had taught its Project a name.
+#[test]
+fn a_document_refused_to_an_app_counts_what_it_asks() {
+    let list: Act = |vault, ids| {
+        let listed = vault.list_for_apps(&ids.lease, |_| None, |_| Vec::new());
+        listed.map(drop)
+    };
+    let read: Act = |vault, ids| {
+        let clerk = Grant::new("1", "Clerk");
+        let whole = |text: &str| {
+            let whole = 0..text.len();
+            Ok::<_, VaultError>(vec![whole])
+        };
+        match vault.hand_to_app(&ids.lease, &clerk, &ids.loose, None, whole) {
+            Err(VaultError::Refused(_)) => Ok(()),
+            handed => handed.map(drop),
+        }
+    };
+    for look in [list, read] {
+        let folder = Folder::new();
+        let mut ids = base(&folder.root);
+        let vault = folder.open();
+        ids.loose = add(&vault, Some(&ids.lease), "Note", "Dora Hill paid.");
+        replace(&vault, &ids.loose, &[]);
+        let (stored, _) = vault.open_document(&ids.loose).unwrap();
+        let teach = |project: &mut Rules<'_>, d: &mut Open| {
+            project.edit(d, 0..0, "Dora Hill and ")?;
+            project.scanned(d, &[Find::new(0.into()..9.into(), Category::Person)]);
+            let all = project.proposals(d);
+            project.accept(d, &all)
+        };
+        vault.act(&ids.annex, None, teach).unwrap();
+        let asks = |vault: &Vault, id: &str| {
+            let documents = vault.documents();
+            let one = documents.iter().find(|one| one.id == id);
+            one.unwrap().counts.unwrap().proposed
+        };
+        assert_eq!(asks(&vault, &ids.loose), 0);
+        look(&vault, &ids).unwrap();
+        assert_eq!(asks(&vault, &ids.loose), 1);
+        // Once is enough.
+        let files = tree(&folder.root);
+        look(&vault, &ids).unwrap();
+        assert!(files == tree(&folder.root));
+        // Who has it open saves as before.
+        let mut window = stored.open();
+        window.state.text.push_str(" Today.");
+        let unsaved = Unsaved {
+            project: Some(&ids.lease),
+            revision: stored.content_revision,
+            document: &window,
+            known: None,
+        };
+        vault.act(&ids.loose, Some(unsaved), |_, _| Ok(())).unwrap();
+        // An older version saw more to ask than there is.
+        let old = |document: &mut mdoc_vault::Document| {
+            document.counts.as_mut().unwrap().proposed = 3;
+        };
+        vault.update_document(&ids.brief, old).unwrap();
+        ids.loose = ids.brief.clone();
+        look(&vault, &ids).unwrap();
+        drop(vault);
+        assert_eq!(asks(&folder.open(), &ids.brief), 0);
+    }
+}
+
 #[test]
 fn an_app_reads_back_only_what_it_was_given() {
     let folder = Folder::new();
