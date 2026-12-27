@@ -355,6 +355,7 @@ fn an_answer_pasted_too_early_is_pasted_again(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let view = active(&tabs, cx);
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.paste_reply(tab, "PERSON_1 agrees.", window, cx)
     });
@@ -367,12 +368,14 @@ fn an_answer_pasted_too_early_is_pasted_again(cx: &mut TestAppContext) {
         })
     };
     assert!(says_first(cx));
+    // Copied in another window, while the page shows here.
+    copy_text(&view, cx);
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    assert!(!says_first(cx), "something was copied since");
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
     let again = paste_reply(&tabs, cx, "PERSON_1 agrees.");
     assert_eq!(page_text(&tabs, cx), "Anna Petrova agrees.");
     assert_ne!(again, early);
     let vault = vault(&tabs, cx);
     assert_eq!(vault.reply(&early).unwrap().markdown, "PERSON_1 agrees.");
-    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&early, window, cx));
-    assert!(!says_first(cx), "something was copied since");
 }
