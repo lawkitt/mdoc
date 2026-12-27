@@ -27,8 +27,10 @@ $openWithTypes = 'md', 'markdown', 'mdown', 'txt', 'pdf', 'docx'
 $name = 'Avery Novak'
 $documentTitle = 'First document'
 $secondTitle = 'Opened from Explorer'
-$sharedTitle = 'Shared document'
-$sharedHeading = '# Garden lease'
+# The app's own sample (workspace/sample.rs), fictional too. Its PERSON_1 is $sampleName.
+$sampleHeading = '# Settlement agreement'
+$sampleName = 'Ms Maya Bennett'
+$neverSent = $name, 'Maya Bennett', 'Daniel Bennett', 'Priya Shah', 'Harrow', 'Larch Road'
 $evidence = New-Item -ItemType Directory -Path installed-windows-evidence -Force
 Start-Transcript -Path (Join-Path $evidence.FullName 'smoke.log')
 
@@ -48,19 +50,6 @@ public static extern bool SetForegroundWindow(IntPtr window);
 public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")]
 public static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
-[DllImport("user32.dll")]
-static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
-// Ctrl+Shift+Left as the keyboard's own arrow: SendKeys sends the keypad's, which Shift undoes.
-public static void SelectWordsBack(int words) {
-    keybd_event(0x11, 0, 0, IntPtr.Zero);
-    keybd_event(0x10, 0, 0, IntPtr.Zero);
-    for (int i = 0; i < words; i++) {
-        keybd_event(0x25, 0, 0x1, IntPtr.Zero);
-        keybd_event(0x25, 0, 0x1 | 0x2, IntPtr.Zero);
-    }
-    keybd_event(0x10, 0, 0x2, IntPtr.Zero);
-    keybd_event(0x11, 0, 0x2, IntPtr.Zero);
-}
 // What Explorer runs for an app the user picks under Open with.
 public static void OpenAs(string file, string progId) {
     var info = new ShellInfo { fMask = 0x1 | 0x400, lpFile = file, lpClass = progId, lpVerb = "open", nShow = 1 };
@@ -159,28 +148,32 @@ function Click-At([int] $x, [int] $y) {
     Start-Sleep -Milliseconds 700
 }
 
-function Click-Control([string] $pattern, $type = $null, $within = $script:window) {
-    $control = Wait-For "control $pattern" { Find-Control $pattern $type $within }
+function Click-Element($control) {
     $bounds = $control.Current.BoundingRectangle
     Click-At ($bounds.X + $bounds.Width / 2) ($bounds.Y + $bounds.Height / 2)
 }
 
-# The page's lower left: no text, card or panel is there.
+function Click-Control([string] $pattern, $type = $null, $within = $script:window) {
+    Click-Element (Wait-For "control $pattern" { Find-Control $pattern $type $within })
+}
+
+# The page's lower left: no text, card or panel is there. Then keys go to the text.
 function Click-Document {
     $bounds = $script:window.Current.BoundingRectangle
     Click-At ($bounds.X + 300) ($bounds.Bottom - 120)
 }
 
-# The open document's Markdown, copied by hand.
+# The open document's text as it is stored, by Copy text: the window shows the
+# real names, and Ctrl+C copies what it shows.
 function Assert-Text([string] $pattern, [string] $when) {
-    Wait-For "text matching $pattern $when" {
-        # A copy that does nothing must not pass on earlier text.
-        [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
-        Click-Document
-        Send-Keys '^a'
-        Send-Keys '^c'
-        [System.Windows.Forms.Clipboard]::GetText() -match $pattern
-    } | Out-Null
+    try {
+        Wait-For "text matching $pattern $when" {
+            # A copy that does nothing must not pass on earlier text.
+            [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
+            Send-Keys '^+m'
+            [System.Windows.Forms.Clipboard]::GetText() -match $pattern
+        } | Out-Null
+    } catch { throw "$_ Copied last: $([System.Windows.Forms.Clipboard]::GetText())" }
 }
 
 function Find-Dialog {
@@ -202,18 +195,24 @@ function Assert-NothingAsked([string] $when) {
     if ($notice) { throw "mdoc shows a notice $when`: $($notice.Current.Name)" }
 }
 
-function Wait-Document([string] $title, [string] $when) {
-    Wait-For "document `"$title`" $when" { Find-Control "^$title$" ([System.Windows.Automation.ControlType]::TreeItem) } | Out-Null
+# A document's row in the sidebar: its title, then its kind and states.
+function Find-Document([string] $title) {
+    Find-Control "^(Active document: )?$title\n" ([System.Windows.Automation.ControlType]::TreeItem)
 }
 
-function Start-Mdoc {
+function Wait-Document([string] $title, [string] $when) {
+    Wait-For "document `"$title`" $when" { Find-Document $title } | Out-Null
+}
+
+function Start-Mdoc([switch] $FirstRun) {
     # The Start menu entry, as a user launches it.
     Start-Process -FilePath $startEntry
-    Attach-Mdoc 'the Start entry'
+    Attach-Mdoc 'the Start entry' -FirstRun:$FirstRun
 }
 
-# The mdoc that $from started, and its window.
-function Attach-Mdoc([string] $from) {
+# The mdoc that $from started, and its window. The first-run pages show on a
+# -FirstRun only: a profile that hasn't been through them, with an empty Vault.
+function Attach-Mdoc([string] $from, [switch] $FirstRun) {
     $script:app = Wait-For "process from $from" { Get-Process mdoc -ErrorAction SilentlyContinue | Select-Object -First 1 }
     $null = $script:app.Handle # keep ExitCode readable
     if ($script:app.Path -ne $exe) { throw "$from started $($script:app.Path), not $exe." }
@@ -228,6 +227,18 @@ function Attach-Mdoc([string] $from) {
     }
     # Give the first frame time to present.
     Start-Sleep -Seconds 2
+    if ($FirstRun) { Wait-For 'first-run page' { Find-Control '^Continue$' } | Out-Null }
+    else {
+        Wait-For "window content from $from" { Find-Control '^(Continue|Settings)$' } | Out-Null
+        if (Find-Control '^Continue$') { throw "mdoc from $from shows the first-run pages again." }
+    }
+}
+
+# The two first-run pages: what mdoc does, then the model, which stays out.
+function Finish-FirstRun {
+    Click-Control '^Continue$'
+    Click-Control '^Continue without downloading$'
+    Wait-For 'mdoc after the first-run pages' { Find-Control '^Settings$' } | Out-Null
 }
 
 # -Quit: by Ctrl+Q, as closing the window may keep mdoc in the tray.
@@ -239,32 +250,32 @@ function Stop-Mdoc([switch] $Quit) {
     $script:app = $null
 }
 
-# The name, the whole text or ($heading) its last line, by its alias.
-function Replace-Name([string] $heading = '') {
-    Click-Control '^Pseudonymize$'
-    Assert-Text "^\s*$heading\s*$name\s*$" 'before replacing'
-    if ($heading) {
-        Send-Keys '^{END}'
-        [Mdoc.Native]::SelectWordsBack(($name -split ' ').Count)
-        Start-Sleep -Milliseconds 700
-    }
+# The name, the whole text, by its alias. Its number follows the sample's:
+# there is one series for the whole Vault.
+function Replace-Name {
+    Click-Control '^Find names$'
+    Assert-Text "^\s*$name\s*$" 'before replacing'
+    Click-Document
+    Send-Keys '^a'
     Send-Keys '^%p'
-    Wait-For 'proposed replacement' { Find-Control '^Apply 1$' } | Out-Null
+    Wait-For 'proposed replacement' { Find-Control '^Replace 1 name$' } | Out-Null
     Send-Keys '^{ENTER}'
-    Assert-Text "^\s*$heading\s*PERSON_1\s*$" 'after replacing'
+    Assert-Text '^\s*PERSON_\d+\s*$' 'after replacing'
+    $script:alias = [System.Windows.Forms.Clipboard]::GetText().Trim()
 }
 
 function Assert-NamesBack([string] $when) {
     Wait-Document $documentTitle $when
-    Assert-Text '^\s*PERSON_1\s*$' $when
-    Wait-For "names panel button $when" { Find-Control '^(Show|Hide) replacements$' } | Out-Null
-    if (Find-Control '^Show replacements$') { Click-Control '^Show replacements$' }
-    Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to PERSON_1, 1 mentions, 1 applied" } | Out-Null
+    Assert-Text "^\s*$alias\s*$" $when
+    $panel = Wait-For "side panel button $when" { Find-Control '^(Show|Hide) Review, Replies and Notes$' }
+    if ($panel.Current.Name -match '^Show') { Click-Control $panel.Current.Name }
+    Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to $alias, 1 mentions, 1 applied" } | Out-Null
 }
 
 # One call by a test MCP client, through the shim Settings gave the AI app.
 function Call-Connector([string] $tool, [hashtable] $arguments = @{}) {
-    $said = & python scripts/desktop/connector-client.py --shim $connector --never $name `
+    $never = $neverSent | ForEach-Object { '--never', $_ }
+    $said = & python scripts/desktop/connector-client.py --shim $connector @never `
         --transcript (Join-Path $evidence.FullName 'connector.txt') $tool ($arguments | ConvertTo-Json -Compress)
     if ($LASTEXITCODE -ne 0) { throw "The test MCP client failed in $tool." }
     $said | ConvertFrom-Json
@@ -307,6 +318,7 @@ function Get-StartEntries {
 }
 
 $before = $null
+$alias = $null
 $app = $null
 $window = $null
 $passed = $false
@@ -358,14 +370,18 @@ try {
     }
 
     # 1. A clean first launch, and a first document that asks nothing.
-    Start-Mdoc
+    Start-Mdoc -FirstRun
     Save-UiaEvidence 'first-launch'
     Save-Screen 'first-launch'
     Assert-NothingAsked 'at the first launch'
-    Wait-For 'Home' { Find-Control '^Open files…$' } | Out-Null
-    # Settings is a dialog, so it proves that Find-Dialog sees one.
+    Finish-FirstRun
+    Save-UiaEvidence 'home'
+    Save-Screen 'home'
+    # The keyboard shortcuts are a dialog, so they prove that Find-Dialog sees one.
+    Send-Keys '^/'
+    Wait-For 'keyboard shortcuts dialog' { Find-Dialog } | Out-Null
+    Send-Keys '{ESC}'
     Send-Keys '^,'
-    Wait-For 'Settings dialog' { Find-Dialog } | Out-Null
     Click-Control '^About$'
     Save-Screen 'about'
     Send-Keys '{ESC}'
@@ -375,7 +391,7 @@ try {
     [Mdoc.Native]::OpenAs($first, $progId)
     Wait-Document $documentTitle 'opened from the shell'
     Wait-For 'Vault key in cases/key.dpapi' { Test-Path -LiteralPath $oldKey -PathType Leaf } | Out-Null
-    if (-not (Test-Path -LiteralPath $vaultPath -PathType Container)) { throw 'The first document made no Vault.' }
+    if (-not (Test-Path -LiteralPath $vaultPath -PathType Container)) { throw 'The first run made no Vault.' }
     Start-Sleep -Seconds 2
     Assert-NothingAsked 'with the first document'
     # With no model set up, the review starts empty and the name is marked by hand.
@@ -394,7 +410,8 @@ try {
     Stop-Mdoc
 
     # 3. A profile from before the Vault, with saved cases and a key: its
-    # first Vault uses that key, and the shell opens a file in mdoc.
+    # first Vault uses that key. It never saw the first-run pages, so they
+    # show, and a file that the shell opens meanwhile waits for their end.
     $scope = [System.Security.Cryptography.DataProtectionScope]::CurrentUser
     $recoveryKey = Format-RecoveryKey ([System.Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($oldKey), $null, $scope))
     $earlier = Join-Path $env:RUNNER_TEMP 'mdoc-earlier-profile'
@@ -407,10 +424,11 @@ try {
     Set-Content -LiteralPath (Join-Path $profilePath 'recents.json') -Value '{"files":[{"path":"/old/Lease.md","opened":1735776000,"pseudonymized":true}]}'
     @(Get-Item (Join-Path $profilePath 'recents.json')) + @(Get-ChildItem $cases -Recurse -File) | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]::new(2025, 1, 2, 0, 0, 0, [DateTimeKind]::Utc) }
     $before = Get-OldProfile
-    Start-Mdoc
+    Start-Mdoc -FirstRun
     $second = Join-Path $documents "$secondTitle.docx"
     Copy-Item tests/fixtures/import/text.docx $second
     [Mdoc.Native]::OpenAs($second, $progId)
+    Finish-FirstRun
     Wait-Document $secondTitle 'opened from the shell'
     Assert-Text '^# Fixture Document' 'opened from the shell'
     if (@(Get-Process mdoc | Where-Object { $_.MainWindowHandle -ne 0 }).Count -ne 1) { throw 'Opening a file left a second mdoc running.' }
@@ -435,7 +453,7 @@ try {
     Wait-For 'vault-key.dpapi beside the Vault' { Test-Path -LiteralPath $recoveredKey -PathType Leaf } | Out-Null
     Wait-Document $documentTitle 'opened by the recovery key'
     if (Find-Control '^Recovery key$' ([System.Windows.Automation.ControlType]::Edit)) { throw 'The recovery key opened the Vault and is still asked for.' }
-    Click-Control "^$documentTitle$"
+    Click-Element (Find-Document $documentTitle)
     Assert-NamesBack 'after the recovery key'
     Stop-Mdoc
 
@@ -449,7 +467,6 @@ try {
     # installed shim to Claude Desktop (its folder stands for the app).
     $claude = New-Item -ItemType Directory -Path (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Claude')
     Send-Keys '^,'
-    Wait-For 'Settings dialog' { Find-Dialog } | Out-Null
     Click-Control '^AI connector$'
     Click-Control '^AI connector \(preview\)$'
     Click-Control '^Add to Claude Desktop$'
@@ -465,21 +482,6 @@ try {
     if ($connector -ne $shim -or @($claudeEntry.args).Count -ne 0 -or $claudeEntry.PSObject.Properties['env']) {
         throw "Claude Desktop's entry is not the installed shim alone: $($claudeEntry | ConvertTo-Json -Compress)"
     }
-    # AI apps read a shared Project's documents, never Unfiled. Its names are
-    # replaced there: with no model, a move leaves nothing Ready.
-    $third = Join-Path $documents "$sharedTitle.md"
-    Set-Content -LiteralPath $third -Value "$sharedHeading`n`n$name" -NoNewline
-    [Mdoc.Native]::OpenAs($third, $progId)
-    Wait-Document $sharedTitle 'opened from the shell'
-    Click-Control '^Document actions$'
-    Click-Control '^Move to Project…'
-    Click-Control '^Move to New Project$'
-    Wait-For 'move to a new Project' { Find-Control '^Undo$' } | Out-Null
-    # The new Project's name field.
-    Send-Keys '{ESC}'
-    Replace-Name $sharedHeading
-    Save-UiaEvidence 'connector-project'
-    Save-Screen 'connector-project'
     Stop-Mdoc -Quit
 
     # The shim starts mdoc. Nothing is shared, so it reads nothing.
@@ -493,30 +495,30 @@ try {
     Save-UiaEvidence 'connector-share'
     Save-Screen 'connector-share'
     Click-Control '^Share$' $null $prompt
-    Wait-For 'shared Project' { Find-Control '^Stop sharing$' } | Out-Null
+    Wait-For 'shared Project' { Find-Control '^Stop sharing\b' } | Out-Null
 
-    # Aliases only: the client fails on any word of the name.
+    # With no model only the sample is Ready: a name marked by hand counts as
+    # no review (#1821). Aliases only: the client fails on any word of a name.
     $listed = Call-Connector 'list_documents'
     Assert-Said $listed $false '^\{"documents":' 'list_documents'
     $shared = @(($listed.text | ConvertFrom-Json).documents)
-    if ($shared.Count -ne 1 -or $shared[0].label -cne ($sharedHeading -replace '^# ') -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
+    if ($shared.Count -ne 1 -or $shared[0].label -cne ($sampleHeading -replace '^# ') -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
     $read = Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }
-    Assert-Said $read $false "\n---\s+$sharedHeading\s+PERSON_1\s*$" 'get_document'
-    $alias = [regex]::Match($read.text, '\w+\s*$').Value.Trim()
-    $reply = @{ kind = 'reply'; markdown = "$alias signs on Monday."; read = @($shared[0].doc_id) }
+    Assert-Said $read $false "\n---\s+$sampleHeading\s[\s\S]*\bPERSON_1\b" 'get_document'
+    $reply = @{ kind = 'reply'; markdown = 'PERSON_1 signs on Monday.'; read = @($shared[0].doc_id) }
     Assert-Said (Call-Connector 'deliver_reply' $reply) $false '^Delivered to mdoc as a reply\. mdoc restored 1 value\.$' 'deliver_reply'
 
     # mdoc shows the reply with the name back.
-    Click-Control '^1 new from AI apps, open the newest$'
+    Click-Control '\b1 new from AI apps, open the newest$'
     Wait-For 'Reply page' { Find-Control '^Copy reply$' } | Out-Null
     Save-UiaEvidence 'connector-reply'
     Save-Screen 'connector-reply'
     [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
     Click-Control '^Copy reply$'
-    Wait-For 'restored reply' { [System.Windows.Forms.Clipboard]::GetText() -match "^\s*$name signs on Monday\.\s*$" } | Out-Null
+    Wait-For 'restored reply' { [System.Windows.Forms.Clipboard]::GetText() -match "^\s*$sampleName signs on Monday\.\s*$" } | Out-Null
     # Not shared any more, the same read is refused.
-    Click-Control '^Stop sharing$'
-    Wait-For 'no shared Project' { -not (Find-Control '^Stop sharing$') } | Out-Null
+    Click-Control '^Stop sharing\b'
+    Wait-For 'no shared Project' { -not (Find-Control '^Stop sharing\b') } | Out-Null
     Assert-Said (Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }) $true '^No Project is shared' 'get_document, sharing stopped'
     Stop-Mdoc -Quit
     Assert-OldProfile 'after the connector'

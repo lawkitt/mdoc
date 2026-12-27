@@ -31,8 +31,12 @@ dmg=dist/mdoc_${version}_arm64.dmg
 earlier=$RUNNER_TEMP/mdoc-earlier-profile
 mount=$RUNNER_TEMP/mdoc-mount
 second='Opened from Finder'
-shared='Shared document'
-shared_heading='# Garden lease'
+# The app's own sample (workspace/sample.rs), fictional too. Its PERSON_1 is
+# $sample_name.
+sample_heading='# Settlement agreement'
+sample_name='Ms Maya Bennett'
+never=()
+for sent in "$name" 'Maya Bennett' 'Daniel Bennett' 'Priya Shah' 'Harrow' 'Larch Road'; do never+=(--never "$sent"); done
 claude="$HOME/Library/Application Support/Claude"
 claude_made=
 
@@ -71,7 +75,7 @@ die() {
 # One call by a test MCP client, through the shim Settings gave the AI app;
 # the client fails on any word of the name in any answer.
 call_connector() { # tool [arguments]
-  within 150 python3 scripts/desktop/connector-client.py --shim "$connector" --never "$name" \
+  within 150 python3 scripts/desktop/connector-client.py --shim "$connector" "${never[@]}" \
     --transcript "$evidence/connector.txt" "$@" || die "the test MCP client failed in $1"
 }
 # The whole answer: a document's text beside a refusal must not pass.
@@ -126,7 +130,7 @@ label=Release # as About names the build
 echo "mdoc $version; the Vault key goes to the $where keychain"
 
 if [ -z "$lose_vault" ]; then
-  step "another build's key: no dialog, documents locked"
+  step "another build's key: no dialog before Continue"
   scripts/desktop/keychain-launch-check.sh "$RUNNER_TEMP/mdoc-unmarked/mdoc.app" || die "the Keychain launch check failed"
   rm -rf "$RUNNER_TEMP/mdoc-unmarked"
 
@@ -143,16 +147,28 @@ if [ -z "$lose_vault" ]; then
   poll 60 has_window || die "mdoc showed no window after Gatekeeper"
   assert_installed
 else
-  start
+  start_first_run
 fi
 
-see '^Open files…$' 30 AXButton || die "no Home at the first launch"
+see '^Continue$' 30 AXButton || die "no first-run page at the first launch"
 sleep 3
 save_evidence first-launch
 assert_nothing_asked "at the first launch"
-# Settings is a dialog, so it proves that asked sees one.
-ax menu "$(pid)" mdoc "About mdoc"
-see '^Close Settings$' 15 AXButton || die "About did not open"
+finish_first_run
+save_evidence home
+assert_nothing_asked "after the first-run pages"
+# The keyboard shortcuts are a dialog, so they prove that asked sees one.
+ax menu "$(pid)" Help "Keyboard Shortcuts"
+rc=0
+dialog_seen() {
+  draw
+  rc=0
+  ax asked "$(pid)" >/dev/null || rc=$?
+  [ $rc = 1 ]
+}
+poll 15 dialog_seen || die "an open dialog went unseen ($rc)"
+ax front "$(pid)" && ax key 53
+open_settings "About mdoc" About
 save_evidence about
 # Vision may read punctuation its own way.
 plain() { tr -cd '[:alnum:]\n'; }
@@ -161,10 +177,7 @@ about_version() {
   ax ocr "$RUNNER_TEMP/mdoc-frame.png" 2>/dev/null | plain | grep -qx "$(plain <<<"Version $version $label")"
 }
 poll 30 about_version || die "About does not show version $version · $label"
-rc=0
-ax asked "$(pid)" >/dev/null || rc=$?
-[ $rc = 1 ] || die "an open dialog went unseen ($rc)"
-ax press "$(pid)" '^Close Settings$' AXButton
+close_settings
 
 step "a first document asks nothing"
 mkdir -p "$documents"
@@ -174,16 +187,16 @@ wait_document "$title" "opened through the OS"
 has_key() { [ -n "$(key_dates)" ]; }
 poll 30 has_key || die "no Vault key where this build keeps it"
 [ -z "$with_profile" ] || [ -z "$(login_item case-key)" ] || die "the key is in the login keychain too"
-[ -d "$vault" ] || die "the first document made no Vault"
+[ -d "$vault" ] || die "the first run made no Vault"
 sleep 2
 assert_nothing_asked "with the first document"
 first_key=$(key_dates)
 echo "$first_key" | tee "$evidence/key.txt"
 
-propose_name "$name"
+propose_name
 save_evidence first-document
 # Replacing it is the last edit: the quit event follows at once.
-ax press "$(pid)" '^Apply 1$' AXButton
+ax press "$(pid)" '^Replace 1 name$' AXButton
 quit_mdoc
 
 step "quit and relaunch: the document and its names are back"
@@ -196,18 +209,15 @@ assert_nothing_asked "after a relaunch"
 
 # The QR of this throwaway profile's recovery key is read as a phone reads it.
 # Neither its capture nor the key goes to the evidence.
-ax menu "$(pid)" mdoc "Settings…"
-ax press "$(pid)" '^Vault$' AXRadioButton || die "no Vault in Settings"
+open_settings "Settings…" Vault
 private=1
-ax press "$(pid)" '^Show Recovery Key$' AXButton || die "no Show Recovery Key"
+ax press "$(pid)" '^Show recovery key$' AXButton || die "no Show recovery key"
 see '^QR code of the recovery key$' 15 || die "no recovery key shown"
 within 20 screencapture -x -o -l "$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { print $1; exit }')" "$RUNNER_TEMP/mdoc-qr.png"
 # The key is the one line of its form.
 codes=$(ax qr "$RUNNER_TEMP/mdoc-qr.png" 2>/dev/null || true)
 rm "$RUNNER_TEMP/mdoc-qr.png"
-ax press "$(pid)" '^Close Settings$' AXButton
-settings_closed() { ! see '^Close Settings$' 0 AXButton; }
-poll 15 settings_closed || die "Settings did not close"
+close_settings
 private=
 recovery_key=$(grep -xE '([A-Z2-7]{4} ){12}[A-Z2-7]{4}' <<<"$codes") ||
   die "the QR code is not a recovery key (read $(wc -c <<<"$codes" | tr -d ' ') characters)"
@@ -222,8 +232,10 @@ echo '{"files":[{"path":"/old/Lease.md","opened":1735776000,"pseudonymized":true
 find "$profile/recents.json" "$profile/cases" -exec touch -t 202501020000 {} +
 before=$(old_profile)
 cp 'docs/product-media/Settlement agreement.docx' "$documents/$second.docx"
-# A file opened through the OS starts mdoc.
-start -a "$app" "$documents/$second.docx"
+# A file opened through the OS starts mdoc. This profile never saw the
+# first-run pages, so they show, and the file waits for their end.
+start_first_run -a "$app" "$documents/$second.docx"
+finish_first_run
 wait_document "$second" "opened through the OS"
 poll 30 first_line_is '# Settlement agreement' || die "no text opened through the OS"
 [ "$(pgrep -x mdoc | wc -l | tr -d ' ')" = 1 ] || die "opening a file left a second mdoc running"
@@ -278,8 +290,7 @@ step "the AI connector"
 mkdir "$claude"
 claude_made=1
 start
-ax menu "$(pid)" mdoc "Settings…"
-ax press "$(pid)" '^AI connector$' AXRadioButton || die "no AI connector in Settings"
+open_settings "Settings…" "AI connector"
 ax press "$(pid)" '^AI connector \(preview\)$' || die "no switch for the AI connector"
 see '^Add to Claude Desktop$' 15 AXButton || die "no Add to Claude Desktop"
 ax press "$(pid)" '^Add to Claude Desktop$' AXButton
@@ -288,30 +299,13 @@ save_evidence connector-consent
 [ -z "$(ls -A "$claude")" ] || die "Claude Desktop was changed before the consent card was answered"
 ax press "$(pid)" '^Add to Claude Desktop$' AXButton
 see '^Remove from Claude Desktop$' 15 AXButton || die "Claude Desktop was not added"
-ax press "$(pid)" '^Close Settings$' AXButton
+close_settings
 entry=$(jq -c .mcpServers.mdoc "$claude/claude_desktop_config.json")
 connector=$(jq -r .command <<<"$entry")
 refused='No Project is shared with AI apps. Ask the user to share one in mdoc.'
-note='Note: names and other identifying details in this document were replaced with aliases such as PERSON_1. Keep every alias exactly as written, with the same capitals, underscore and number. Do not invent new aliases or guess the real values; they are restored locally after your reply.'
 jq -e --arg shim "$app/Contents/MacOS/mdoc-mcp" '. == {command: $shim, args: []}' <<<"$entry" >/dev/null ||
   die "Claude Desktop's entry is not the installed shim alone: $entry"
 
-# AI apps read a shared Project's documents, never Unfiled. Its name is
-# replaced there: with no model, a move leaves nothing Ready.
-printf '%s\n\n%s' "$shared_heading" "$name" >"$documents/$shared.md"
-launch -a "$app" "$documents/$shared.md"
-wait_document "$shared" "opened through the OS"
-see "^$shared — mdoc\$" 15 AXWindow || die "\"$shared\" did not open"
-ax menu "$(pid)" Project "Move to New Project" || die "no Move to New Project"
-see '^Undo$' 15 AXButton || die "\"$shared\" did not move to a new Project"
-# The new Project's name field.
-ax front "$(pid)" || die "mdoc is not in front"
-ax key 53
-# The last line, back from the text's end.
-propose_name "$shared_heading"$'\n\n'"$name" 123 cmd,shift
-ax press "$(pid)" '^Apply 1$' AXButton
-assert_text "$shared_heading"$'\n\nPERSON_1' "after replacing in a Project"
-save_evidence connector-project
 quit_mdoc
 
 # The shim starts mdoc. Nothing is shared, so it reads nothing.
@@ -325,35 +319,39 @@ assert_said "$answer" true "$refused" "get_document, nothing shared"
 see '^mdoc test client asked for documents$' 15 || die "no share prompt"
 save_evidence connector-share
 ax press "$(pid)" '^Share$' AXButton '^mdoc test client asked for documents$' || die "no Share in the prompt"
-see '^Stop sharing$' 15 AXButton || die "the Project was not shared"
+# The sidebar's control names the Project too.
+see '^Stop sharing\b' 15 AXButton || die "the Project was not shared"
 
-# Aliases only.
+# With no model only the sample is Ready: a name marked by hand counts as no
+# review (#1821). Aliases only: the client fails on any word of a name.
 listed=$(call_connector list_documents)
-doc_id=$(jq -er --arg label "${shared_heading#\# }" '
+doc_id=$(jq -er --arg label "${sample_heading#\# }" '
   select(.isError == false) | .text | fromjson | .documents[0].doc_id as $id
-  | select(. == {documents: [{doc_id: $id, label: $label, chars: 24, words: 4, state: "ready"}]}) | $id' <<<"$listed") ||
+  | select(.documents | map({label, state}) == [{label: $label, state: "ready"}]) | $id' <<<"$listed") ||
   die "list_documents listed: $listed"
 read_call=$(jq -cn --arg id "$doc_id" '{doc_id: $id}')
 answer=$(call_connector get_document "$read_call")
-assert_said "$answer" false "$note"$'\n\n---\n\n'"$shared_heading"$'\n\nPERSON_1' get_document
+jq -e --arg heading "$sample_heading" '.isError == false and (.text | startswith("Note: names")
+  and contains("\n---\n\n" + $heading + "\n") and test("\\bPERSON_1\\b"))' <<<"$answer" >/dev/null ||
+  die "get_document answered: $answer"
 reply=$(jq -cn --arg id "$doc_id" '{kind: "reply", markdown: "PERSON_1 signs on Monday.", read: [$id]}')
 answer=$(call_connector deliver_reply "$reply")
 assert_said "$answer" false 'Delivered to mdoc as a reply. mdoc restored 1 value.' deliver_reply
 
 # mdoc shows the reply with the name back.
-see '^1 new from AI apps, open the newest$' 15 || die "no badge for the reply"
-ax press "$(pid)" '^1 new from AI apps, open the newest$'
+see '\b1 new from AI apps, open the newest$' 15 || die "no badge for the reply"
+ax press "$(pid)" '\b1 new from AI apps, open the newest$'
 see '^Copy reply$' 15 AXButton || die "no Reply page"
 save_evidence connector-reply
 reply_copied() {
   printf 'mdoc check: nothing copied' | pbcopy
   ax press "$(pid)" '^Copy reply$' AXButton && sleep 1 &&
-    [ "$(LANG=en_US.UTF-8 pbpaste)" = "$name signs on Monday." ]
+    [ "$(LANG=en_US.UTF-8 pbpaste)" = "$sample_name signs on Monday." ]
 }
 poll 20 reply_copied || die "the reply's name was not restored: $(pbpaste | head -c 200)"
 # Not shared any more, the same read is refused.
-ax press "$(pid)" '^Stop sharing$' AXButton
-sharing_stopped() { ! see '^Stop sharing$' 0 AXButton; }
+ax press "$(pid)" '^Stop sharing\b' AXButton
+sharing_stopped() { ! see '^Stop sharing\b' 0 AXButton; }
 poll 15 sharing_stopped || die "Stop sharing is still there"
 answer=$(call_connector get_document "$read_call")
 assert_said "$answer" true "$refused" "get_document, sharing stopped"

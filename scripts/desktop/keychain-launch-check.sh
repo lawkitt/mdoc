@@ -7,8 +7,8 @@
 #
 # It seeds a login-keychain Vault key with `security add-generic-password`,
 # whose access list trusts only /usr/bin/security, exactly like a key made by
-# another build. Then it launches the app. Expected: no dialog, and the bar
-# "Your documents are locked…" with Unlock… in the window. The key keeps the
+# another build. Then it launches the app. Expected: the first-run page, which
+# says that macOS may ask, and no dialog until its Continue. The key keeps the
 # names an earlier build gave it for saved cases (`case-key`, `cases`).
 # First it makes macOS ask for another item, to prove it can see the dialog.
 # shellcheck source=../lib.sh
@@ -40,11 +40,14 @@ poll 20 keychain_dialog || die "a Keychain dialog was up and this check did not 
 save_evidence keychain-control
 no_dialog() { ! keychain_dialog; }
 # Escape denies it; its process is another user's.
-ax key 53
-if ! poll 5 no_dialog; then
-  sudo pkill -x SecurityAgent || true
-  poll 20 no_dialog || die "the control dialog stayed up"
-fi
+deny() {
+  ax key 53
+  if ! poll 5 no_dialog; then
+    sudo pkill -x SecurityAgent || true
+    poll 20 no_dialog || die "the $1 dialog stayed up"
+  fi
+}
+deny control
 wait "$reader" || true
 
 security add-generic-password -s "$service" -a case-key -X "$(openssl rand -hex 32)"
@@ -56,7 +59,12 @@ for _ in $(seq 15); do
   sleep 1
   if prompt_up; then die "the launch showed a system dialog"; fi
 done
-see '^Unlock…$' 30 AXButton || die "no Unlock… button"
-save_evidence keychain-locked
-assert_nothing_asked "a launch with another build's key" locked
-echo "PASS: no Keychain dialog at launch; documents locked"
+see '^Continue$' 30 AXButton || die "no first-run page"
+save_evidence keychain-first-run
+assert_nothing_asked "a launch with another build's key"
+# Reading the key holds mdoc until the dialog is answered: only the dialog
+# says whether the press worked.
+ax press "$(pid)" '^Continue$' AXButton || true
+poll 20 keychain_dialog || die "Continue did not ask for the key"
+deny "key's"
+echo "PASS: no Keychain dialog at launch, only after Continue"
