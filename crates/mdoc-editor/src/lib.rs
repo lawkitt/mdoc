@@ -756,6 +756,8 @@ pub struct EditorState {
     ui_label: fn(SharedString) -> SharedString,
     /// Escape hid the pill for this exact selection.
     selection_action_dismissed: Option<Range<usize>>,
+    /// The last press was on the pill.
+    pill_pressed: bool,
     /// Window-space selection quads from the last paint (pill anchor).
     selection_bounds: Vec<Bounds<Pixels>>,
     /// Window-space bounds of the pill's choice part from the last paint.
@@ -984,6 +986,7 @@ impl EditorState {
             selection_action: None,
             ui_label: std::convert::identity,
             selection_action_dismissed: None,
+            pill_pressed: false,
             selection_bounds: Vec::new(),
             selection_choice_bounds: Default::default(),
             history: History::default(),
@@ -2340,6 +2343,9 @@ impl EditorState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.repeats_pill_press(event) {
+            return;
+        }
         // Every hit-test below reads the last paint. If the text changed
         // since, a row or rect from it can point past the new document (an
         // index out of bounds, in a callback that can't unwind) or at the
@@ -2986,34 +2992,16 @@ impl EditorState {
             .find(|d| d.range.start <= offset && offset < d.range.end)
     }
 
-    /// Use the gap after a short table tail when the pill would obscure
-    /// the next value. Stay close to the selection even in tall, wrapped rows.
-    fn table_pill_top(&self, end: Bounds<Pixels>) -> Option<Pixels> {
-        let origin = self.last_bounds?.top();
-        let y = end.center().y - origin;
-        let row = self
-            .line_tops
-            .partition_point(|top| *top <= y)
-            .checked_sub(1)?;
-        let table = self.table_rows.get(row)?.as_ref()?;
-        let last = if table.is_last { row } else { row + 1 };
-        if !self.table_rows.get(last)?.as_ref()?.is_last {
-            return None;
-        }
-        let top = self.line_tops[last] + self.line_h(last) + px(6.);
-        // A paragraph may immediately follow the table without a blank line.
-        if let Some(next) = self.line_tops.get(last + 1)
-            && *next < top + px(SELECTION_PILL_HEIGHT)
-            && !self.wrapped.get(last + 1)?.text.is_empty()
-        {
-            return None;
-        }
-        let gap = origin + top - end.bottom();
-        (gap >= px(4.) && gap <= self.line_height * 3.).then_some(origin + top)
+    /// Whether `event` is a further press of a double-click that began on the
+    /// pill: it does nothing, on the pill or on the text left under it.
+    fn repeats_pill_press(&mut self, event: &MouseDownEvent) -> bool {
+        self.pill_pressed &= event.click_count > 1;
+        self.pill_pressed
     }
 
-    /// A compact pill just below the settled selection's end (above it near
-    /// the window bottom) offering the host's selection action.
+    /// A compact pill just above the settled selection, where the reader has
+    /// been (below its end where the text begins), offering the host's
+    /// selection action.
     /// An action the selection cannot take shows no pill; the right-click
     /// menu keeps the item and its reason. A [`SelectionChoice`] splits it:
     /// "Replace · Person ▾".
@@ -3032,39 +3020,35 @@ impl EditorState {
         {
             return None;
         }
-        // The selection's last visual quad: its end, wherever it was painted
-        // (table cells, wrapped rows); none while it is scrolled out of view.
-        let end = *self.selection_bounds.iter().max_by(|a, b| {
-            a.bottom()
-                .partial_cmp(&b.bottom())
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(
-                    a.right()
-                        .partial_cmp(&b.right())
-                        .unwrap_or(std::cmp::Ordering::Equal),
-                )
-        })?;
+        // The selection's first and last visual quads, wherever they were
+        // painted (table cells, wrapped rows); none while it is scrolled out
+        // of view.
+        let quads = || self.selection_bounds.iter().copied();
+        let start = quads().min_by_key(|quad| (quad.top(), quad.left()))?;
+        let end = quads().max_by_key(|quad| (quad.bottom(), quad.right()))?;
         let st = self.markdown_style.as_ref();
         let bg = st.map_or(rgb(0x26262b).into(), |s| s.popover_bg);
         let fg = st.map_or(rgb(0xe6e6e6).into(), |s| s.popover_fg);
         let accent = action.accent;
-        let middle = end.center().x;
-        let limit = window.viewport_size().height - EDGE - px(SELECTION_PILL_HEIGHT);
-        let below = self
-            .table_pill_top(end)
-            .filter(|top| *top <= limit)
-            .unwrap_or(end.bottom() + px(4.));
-        let (corner, at) = if below <= limit {
-            (gpui::Anchor::TopCenter, point(middle, below))
+        let gap = px(4.);
+        let height = px(SELECTION_PILL_HEIGHT);
+        let text_top = (self.autoscroll.as_ref()).map_or(EDGE, |view| view.bounds().top());
+        let below = end.bottom() + gap;
+        let (corner, at) = if start.top() - gap - height >= text_top {
+            let above = point(start.center().x, start.top() - gap);
+            (gpui::Anchor::BottomCenter, above)
+        } else if below + height + EDGE <= window.viewport_size().height {
+            (gpui::Anchor::TopCenter, point(end.center().x, below))
         } else {
-            (
-                gpui::Anchor::BottomCenter,
-                point(middle, end.top() - px(4.)),
-            )
+            let above = point(end.center().x, end.top() - gap);
+            (gpui::Anchor::BottomCenter, above)
         };
         let tint = Hsla { a: 0.16, ..accent };
         let main = div()
             .id("selection-action-main")
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "selection-action-main".into())
+            })
             .h_full()
             .px(px(10.))
             .flex()
@@ -3074,9 +3058,12 @@ impl EditorState {
             // Keep the editor from moving the caret under the pill.
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |_, _: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    cx.emit(EditorEvent::SelectionAction);
+                    if !this.repeats_pill_press(event) {
+                        this.pill_pressed = true;
+                        cx.emit(EditorEvent::SelectionAction);
+                    }
                 }),
             )
             .hover(move |s| s.bg(tint));
@@ -3106,8 +3093,12 @@ impl EditorState {
                 )
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |editor, _: &MouseDownEvent, window, cx| {
+                    cx.listener(move |editor, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
+                        if editor.repeats_pill_press(event) {
+                            return;
+                        }
+                        editor.pill_pressed = true;
                         // The press is the editor's, so an open chooser
                         // treats it as its own toggle, not an outside click.
                         window.focus(&editor.focus_handle, cx);

@@ -614,3 +614,81 @@ fn a_list_counts_again_in_the_same_step(cx: &mut gpui::TestAppContext) {
     });
     assert_eq!(text(&editor, cx), "1. a\n42. d");
 }
+
+/// #2267: one press on the selection's pill acts at once, and the second
+/// press of a double-click does nothing: on the pill, or on the task's box
+/// under it once the pill is gone.
+#[gpui::test]
+fn a_double_click_on_the_pill_acts_once(cx: &mut gpui::TestAppContext) {
+    let lines = "- [ ] Penhallow paid\n- [ ] Penhallow left\n- [ ] Penhallow won\n- [ ] Al signed";
+    let (editor, cx) = mac_editor(cx, lines, 0);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx);
+    });
+    let done = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = done.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&editor, move |_, event, _| {
+            let action = matches!(event, EditorEvent::SelectionAction);
+            count.set(count.get() + usize::from(action));
+        })
+        .detach();
+    });
+    let at = lines.find("Al").unwrap();
+    let word = at..at + 2;
+    let offer = |offered: bool, cx: &mut gpui::VisualTestContext| {
+        let action = offered.then(|| SelectionAction {
+            range: word.clone(),
+            label: "Replace".into(),
+            menu_label: "Replace".into(),
+            shortcut: "".into(),
+            disabled: None,
+            accent: gpui::black(),
+            choice: None,
+        });
+        editor.update(cx, |e, cx| {
+            e.set_selection(word.clone(), cx);
+            e.set_selection_action(action, cx);
+        });
+        for _ in 0..3 {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            cx.run_until_parked();
+        }
+    };
+    let press = |at, click_count, cx: &mut gpui::VisualTestContext| {
+        let (button, modifiers) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: at,
+            modifiers,
+            button,
+            click_count,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_up(at, button, modifiers);
+    };
+
+    offer(true, cx);
+    let pill = cx.debug_bounds("selection-action-main").expect("the pill");
+    let on_task = gpui::point(pill.left() + px(2.), pill.center().y);
+    let covered = editor.read_with(cx, |e, _| e.checkbox_at(on_task));
+    assert_eq!(covered, Some(2), "{pill:?}");
+    for (acted, stays) in [(1, true), (2, false)] {
+        offer(true, cx);
+        press(on_task, 1, cx);
+        assert_eq!(done.get(), acted, "at once");
+        offer(stays, cx);
+        press(on_task, 2, cx);
+        assert_eq!(done.get(), acted, "the second press");
+        assert_eq!(text(&editor, cx), lines);
+        assert_eq!(selection(&editor, cx), word);
+    }
+    // The next press there is the task's own.
+    press(on_task, 1, cx);
+    assert_eq!(
+        text(&editor, cx),
+        lines.replace("- [ ] Penhallow won", "- [x] Penhallow won")
+    );
+}

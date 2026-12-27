@@ -18,21 +18,40 @@ pub(super) struct Roles {
     /// Lowercase words of the span fixes: titles, person documents' words and
     /// nouns after a person's name.
     pub(super) words: HashSet<String>,
+    /// The PERSON fixes' `trim`: titles alone.
+    pub(super) titles: HashSet<String>,
     /// The PERSON fixes' `trim_start`.
     pub(super) prefixes: Vec<Regex>,
 }
 
+/// The pack's roles, read once.
+static ROLES: LazyLock<Roles> = LazyLock::new(|| {
+    let mut roles = Roles::default();
+    for (_, source) in &FILES {
+        let file: File = toml::from_str(source).expect("rule pack");
+        file.add_roles(&mut roles);
+    }
+    roles
+});
+
 /// The titles and roles in `source`, as [`crate::role_words`] gives them.
 pub(crate) fn role_words(source: &str) -> Vec<String> {
-    static ROLES: LazyLock<Roles> = LazyLock::new(|| {
-        let mut roles = Roles::default();
-        for (_, source) in &FILES {
-            let file: File = toml::from_str(source).expect("rule pack");
-            file.add_roles(&mut roles);
-        }
-        roles
-    });
     ROLES.within(source)
+}
+
+/// Whether `before`, the text of a line up to a name, ends with a person's
+/// title: "mrs", "Dr.", "HHJ", "notary public", "г-жа".
+pub(crate) fn ends_with_title(before: &str) -> bool {
+    let words: Vec<&str> = before.split_whitespace().collect();
+    let apart = before.ends_with(char::is_whitespace);
+    // No title of the pack is longer than five words.
+    apart
+        && (words.len().saturating_sub(5)..words.len()).any(|at| {
+            let title = words[at..].join(" ");
+            let title = title.trim_start_matches(|c: char| !c.is_alphanumeric());
+            let lower = title.to_lowercase();
+            ROLES.titles.contains(lower.trim_end_matches('.')) || ROLES.titled(title)
+        })
 }
 
 impl Roles {
@@ -60,15 +79,19 @@ impl Roles {
     fn off_a_name(&self, word: &str) -> bool {
         let lower = word.to_lowercase();
         let role = |entry: &Never| entry.has(&lower) && !entry.surname(&lower, true);
-        let before = format!("{word} Hartley");
-        let titled = |prefix: &Regex| {
-            let found = prefix.captures(&before);
-            let rest = found.as_ref().and_then(|found| found.name("rest"));
-            rest.is_some_and(|rest| rest.start() == word.len() + 1)
-        };
         mdoc_pii::legal_forms::is_short(word)
             || self.never.iter().any(role)
             || self.words.contains(&lower)
-            || self.prefixes.iter().any(titled)
+            || self.titled(word)
+    }
+
+    /// Whether all of `word` comes off the name after it by a `trim_start`.
+    fn titled(&self, word: &str) -> bool {
+        let before = format!("{word} Hartley");
+        self.prefixes.iter().any(|prefix| {
+            let found = prefix.captures(&before);
+            let rest = found.as_ref().and_then(|found| found.name("rest"));
+            rest.is_some_and(|rest| rest.start() == word.len() + 1)
+        })
     }
 }

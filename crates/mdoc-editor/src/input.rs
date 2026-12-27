@@ -419,10 +419,8 @@ impl EditorState {
             if off == self.line_end(row)
                 && let Some((mut range, caret)) = self.break_delete_range(row, true)
             {
-                // The next block joins this one without its mark.
-                let (next, col) = self.row_col(range.end);
-                if col == 0 && range.start > 0 && !self.content[..range.start].ends_with('\n') {
-                    range.end += self.hidden_prefix(next);
+                if self.markdown_style.is_some() {
+                    range = delete::joined(&self.content, self.scan_data().blocks(), range);
                 }
                 self.delete_break(range, caret, cx);
                 return;

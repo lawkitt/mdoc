@@ -48,7 +48,7 @@ pub(crate) use guesses::guess;
 use load::Form;
 use mdoc_pii::{Category, Detection};
 use regex::Regex;
-pub(crate) use roles::role_words;
+pub(crate) use roles::{ends_with_title, role_words};
 pub(crate) use sites::{public_host, web_zone};
 use std::sync::OnceLock;
 
