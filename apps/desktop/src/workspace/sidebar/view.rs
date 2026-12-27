@@ -46,15 +46,10 @@ pub(in crate::workspace) struct SidebarControls {
     pub(in crate::workspace) move_menu: Option<u64>,
     /// The document menu hangs from its point's right, under a header ⋯.
     pub(in crate::workspace) move_menu_right: bool,
-    /// Its Project rows' focus, and its list's scroll, so Tab reveals the
-    /// row it reaches.
-    pub(in crate::workspace) move_row_focus:
-        std::cell::RefCell<std::collections::HashMap<String, gpui::FocusHandle>>,
+    /// Its list's scroll, so Tab reveals the row it reaches.
     pub(in crate::workspace) move_menu_scroll: gpui::ScrollHandle,
     /// The start of a Project's name, typed in the move menu.
     pub(in crate::workspace) move_typed: String,
-    /// When the move picker opened, until a key goes to a Project in it.
-    pub(in crate::workspace) move_opened: Option<std::time::Instant>,
 }
 
 impl SidebarControls {
@@ -80,10 +75,8 @@ impl SidebarControls {
             document_menu: None,
             move_menu: None,
             move_menu_right: false,
-            move_row_focus: Default::default(),
             move_menu_scroll: Default::default(),
             move_typed: String::new(),
-            move_opened: None,
         }
     }
 }

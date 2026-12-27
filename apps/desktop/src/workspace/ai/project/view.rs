@@ -123,6 +123,7 @@ impl Workspace {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let title = text::asked_for_documents(crate::ai::connector::display_name(&prompt.app));
+        const GAP: f32 = 2.;
         let rows = (prompt.choices.iter().enumerate()).filter_map(|(index, id)| {
             let project = self.projects.project(id)?;
             let selected = index == prompt.chosen;
@@ -139,6 +140,8 @@ impl Workspace {
                 .role(gpui::Role::RadioButton)
                 .aria_label(project.name.clone())
                 .aria_selected(selected)
+                .h(px(ui::tokens::MENU_ROW_HEIGHT))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap_2()
@@ -184,11 +187,17 @@ impl Workspace {
             .child(
                 div()
                     .id("ai-share-choices")
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(|| "ai-share-choices".into())
+                    })
                     .role(gpui::Role::RadioGroup)
                     .aria_label(crate::i18n::t(text::PROJECT_TO_SHARE))
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(GAP))
+                    // Six and a half show, so a longer list is seen to scroll.
+                    .max_h(px(6.5 * (ui::tokens::MENU_ROW_HEIGHT + GAP)))
+                    .overflow_y_scroll()
                     .children(rows),
             )
             .child(

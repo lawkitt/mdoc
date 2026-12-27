@@ -1,7 +1,7 @@
 //! What the replacement popup changes: the mentions its scope reaches (This
 //! mention, Same wording or Entire entity), the alias it picks, and its
 //! draft until the change lands.
-use super::{KeepAsk, Scope};
+use super::{KeepAsk, Marked, Scope};
 use crate::review::{
     decision_log::{Decision, Mentions},
     shown::{Kind, Name, Place, number_of},
@@ -43,6 +43,17 @@ impl AliasTarget {
         query.is_empty()
             || self.alias.to_lowercase().contains(query)
             || (self.words.iter()).any(|words| words.to_lowercase().contains(query))
+    }
+    /// Whether it is called something with a word that begins with `typed`.
+    fn begins(&self, typed: &str) -> bool {
+        !typed.is_empty()
+            && self.words.iter().any(|words| {
+                let words = words.to_lowercase();
+                (words.match_indices(typed)).any(|(at, _)| {
+                    let before = words[..at].chars().next_back();
+                    before.is_none_or(|c| !c.is_alphanumeric())
+                })
+            })
     }
     /// Whether `typed` is its whole alias.
     pub(super) fn is_alias(&self, typed: &str) -> bool {
@@ -145,7 +156,17 @@ impl DocumentView {
             let category = self.own_category();
             targets.retain(|t| Some(t.category) == category);
         }
+        targets.sort_by_key(|target| !target.begins(query));
         targets
+    }
+    /// The one of `targets` that Return takes: the one an arrow marked, else
+    /// the first whose name `query` begins. None: the new alias.
+    pub(super) fn marked_target(&self, targets: &[AliasTarget], query: &str) -> Option<usize> {
+        match self.pii.mapping.marked {
+            Marked::Name(index) => (index < targets.len()).then_some(index),
+            Marked::Typed => (targets.first()?.begins(query)).then_some(0),
+            Marked::Alias => None,
+        }
     }
     /// How many names of other categories the alias menu holds back.
     pub(super) fn other_category_targets(&self, cx: &App) -> usize {
@@ -162,16 +183,24 @@ impl DocumentView {
     }
     pub(super) fn step_alias_choice(&mut self, backwards: bool, cx: &mut Context<Self>) {
         let query = self.alias_query(cx);
-        let count = self.alias_targets(&query, false, cx).len();
+        let targets = self.alias_targets(&query, false, cx);
+        let count = targets.len();
         self.pii.mapping.pickers.alias = true;
         if count == 0 {
             return cx.notify();
         }
-        let index = match self.pii.mapping.target_index {
-            Some(index) if backwards => index.checked_sub(1).unwrap_or(count - 1),
-            Some(index) => (index + 1) % count,
-            None if backwards => count - 1,
-            None => 0,
+        // The new alias, if one is typed, comes before the names.
+        let index = match self.marked_target(&targets, &query) {
+            Some(0) if backwards => query.is_empty().then_some(count - 1),
+            Some(index) if backwards => Some(index - 1),
+            Some(index) if index + 1 < count => Some(index + 1),
+            Some(_) => query.is_empty().then_some(0),
+            None if backwards => Some(count - 1),
+            None => Some(0),
+        };
+        let Some(index) = index else {
+            self.pii.mapping.marked = Marked::Alias;
+            return cx.notify();
         };
         let bottom = self.pii.popup_scroll.max_offset().y;
         self.pii
@@ -200,9 +229,10 @@ impl DocumentView {
         {
             return;
         }
-        let targets = self.alias_targets(&self.alias_query(cx), false, cx);
-        if let Some(target) = self.pii.mapping.target_index.and_then(|i| targets.get(i)) {
-            self.link_to_entity(target.id, cx);
+        let query = self.alias_query(cx);
+        let targets = self.alias_targets(&query, false, cx);
+        if let Some(target) = self.marked_target(&targets, &query) {
+            self.link_to_entity(targets[target].id, cx);
         } else if !self.confirm_alias(cx) {
             // The field keeps the focus, to type another.
             return cx.notify();
@@ -376,11 +406,12 @@ impl DocumentView {
     fn typed_name(&self, cx: &App) -> Option<u64> {
         let typed = self.alias_query(cx);
         let targets = self.alias_targets(&typed, false, cx);
-        let target = targets.iter().find(|target| target.is_alias(&typed))?;
+        let marked = (self.marked_target(&targets, &typed)).map(|index| &targets[index]);
+        let target = marked.or_else(|| targets.iter().find(|target| target.is_alias(&typed)))?;
         Some(target.id)
     }
     /// Gives the places in scope the alias typed in the field, if one is: the
-    /// whole alias of another name means that name.
+    /// whole alias of another name means that name, and so does the row marked.
     /// Whether nothing is left to confirm.
     pub(in crate::review) fn confirm_alias(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.alias_draft_changed(cx) {
@@ -858,10 +889,20 @@ impl DocumentView {
         if !self.pii.focus.is_focused(window) {
             return self.editor.read(cx).focus_handle(cx).is_focused(window);
         }
+        !typed.trim().is_empty() && self.leave_card_for_text(window, cx)
+    }
+
+    /// The card goes, and the text has the keys, after the name. False where
+    /// it can't be written.
+    pub(super) fn leave_card_for_text(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(name) = self.active_replacement_range() else {
             return false;
         };
-        if typed.trim().is_empty() || self.editor.read(cx).is_read_only() {
+        if self.editor.read(cx).is_read_only() {
             return false;
         }
         self.close_pii_popup(&PiiClosePopup, window, cx);

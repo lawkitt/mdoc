@@ -533,3 +533,38 @@ fn repeated_reads_are_one_line_of_activity(cx: &mut TestAppContext) {
     let kept = vault(&tabs, cx).ai_activity(&fixture.lease).unwrap();
     assert_eq!(kept.len(), 4);
 }
+
+/// #2267: every Project can be shared from the question, however many.
+#[gpui::test]
+fn every_project_can_be_chosen_to_share(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    {
+        let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
+        for n in 0..12 {
+            let name = format!("Matter {n}");
+            let new = mdoc_vault::NewProject {
+                name,
+                colour: None,
+                pinned: false,
+            };
+            vault.create_project(new).unwrap();
+        }
+        vault.flush().unwrap();
+    }
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    set_preview(&tabs, cx, true);
+    list(&tabs, cx);
+    let choices = prompt(&tabs, cx).unwrap();
+    assert_eq!(choices.len(), 14);
+    // The last one, past what shows at once.
+    let list = cx.debug_bounds("ai-share-choices").unwrap();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
+        ..Default::default()
+    });
+    draw(cx);
+    click_toolbar(cx, "ai-share-choice-13");
+    click_toolbar(cx, "ai-share");
+    assert_eq!(shared(&tabs, cx).as_ref(), choices.last());
+}

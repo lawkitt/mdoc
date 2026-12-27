@@ -147,3 +147,46 @@ fn a_command_typed_in_search_is_the_one_that_runs(cx: &mut TestAppContext) {
     wait(cx, 800);
     assert_eq!(project_of_tab(&tabs, cx, tab), Some(project));
 }
+
+/// #2267: opened with the mouse, Move to… stands on a Project too, and takes
+/// letters, arrows and Return.
+#[gpui::test]
+fn move_to_opened_with_the_mouse_takes_the_keys(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    cx.update(|_, cx| crate::bind_app_keys(cx));
+    for name in ["Alder", "Birch"] {
+        let file = format!("{name}.md");
+        let names = [("Anna Petrova", mdoc_pii::Category::Person)];
+        let text = format!("Anna Petrova wrote to {name}.");
+        let tab = open_applied(&tabs, cx, dir.path(), &file, &text, &names);
+        new_project(&tabs, cx, tab);
+    }
+    let names = [("Boris Ivanov", mdoc_pii::Category::Person)];
+    let text = "Boris Ivanov wrote.";
+    let tab = open_applied(&tabs, cx, dir.path(), "letter.md", text, &names);
+    wait(cx, 800);
+    let order = tabs.read_with(cx, |tabs, _| {
+        let projects = tabs.projects.summaries().into_iter();
+        projects.map(|project| project.id).collect::<Vec<_>>()
+    });
+    for (keys, to) in [("enter", 0), ("down enter", 1)] {
+        move_tab(&tabs, cx, tab, None);
+        wait(cx, 800);
+        assert_eq!(project_of_tab(&tabs, cx, tab), None);
+        tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+        more(cx, "more-move");
+        draw(cx);
+        wait(cx, 800);
+        for pressed in keys.split(' ') {
+            key(cx, pressed);
+            cx.simulate_event(gpui::KeyUpEvent {
+                keystroke: gpui::Keystroke::parse(pressed).unwrap(),
+            });
+        }
+        wait(cx, 800);
+        let now = project_of_tab(&tabs, cx, tab);
+        assert_eq!(now.as_ref(), Some(&order[to]), "{keys}");
+    }
+}

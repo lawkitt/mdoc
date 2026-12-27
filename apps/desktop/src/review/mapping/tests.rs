@@ -494,3 +494,37 @@ fn the_category_menu_closes_after_a_choice(cx: &mut gpui::TestAppContext) {
         assert_eq!(app.place_of("Anna", 0).category, Category::Organization);
     });
 }
+
+/// #2267: what is typed in the card's alias field finds a listed person by
+/// the start of their name, whom Return takes. The new alias is an arrow away.
+#[gpui::test]
+fn the_start_of_a_listed_name_is_that_person(cx: &mut gpui::TestAppContext) {
+    let source = "Maya Bennett met Daniel Okafor. Acme paid.";
+    for (keys, is) in [
+        ("enter", "PERSON_2 met PERSON_2. ORG_3 paid."),
+        ("up enter", "OKAF_1 met PERSON_2. ORG_3 paid."),
+        ("up down enter", "PERSON_2 met PERSON_2. ORG_3 paid."),
+    ] {
+        let (app, cx) = crate::document::tests::boot(cx);
+        cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+        app.update_in(cx, |app, window, cx| {
+            let found = [
+                ("Maya Bennett", Category::Person),
+                ("Daniel Okafor", Category::Person),
+                ("Acme", Category::Organization),
+            ];
+            app.show_scanned(source, &found, cx);
+            app.apply_replacements(cx);
+            app.open_card("Maya Bennett", 0, window, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        app.update_in(cx, |app, window, cx| app.type_in_card("okaf", window, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        let text = app.read_with(cx, |app, cx| app.editor.read(cx).text().to_owned());
+        assert_eq!(text, is, "{keys}");
+    }
+}

@@ -219,6 +219,7 @@ struct SidebarStatus {
     importing: bool,
     error: bool,
     pseudonymized: bool,
+    asks: bool,
     recognized: bool,
     /// Shown, the outline follows the text and the caret.
     outline: Option<(u64, usize)>,
@@ -236,6 +237,7 @@ impl SidebarStatus {
                 || view.import.ocr_required().is_some()
                 || view.import.password_prompt().is_some(),
             pseudonymized: view.pseudonymized(),
+            asks: view.pii.shown().asked() > 0,
             recognized: view.recognized(),
             outline: view
                 .outline
@@ -629,6 +631,26 @@ impl Workspace {
         ));
         // The sidebar shows Settings' categories, so it redraws with them.
         cx.observe(&panel, |_, _, cx| cx.notify()).detach();
+        // The pressed control went with what it did: the keyboard goes to what
+        // is around it, or no shortcut would work, and to the text where that
+        // is the whole page. A place that knows better where to go has a frame
+        // for that.
+        cx.on_focus_lost(window, |this, window, cx| {
+            let around = window.focus_lost_restore_target(cx);
+            let around = around.unwrap_or_else(|| this.window.focus.clone());
+            cx.on_next_frame(window, move |this, window, cx| {
+                let lost = (window.focused(cx)).is_none_or(|focus| !focus.is_rendered(window));
+                if !lost {
+                    return;
+                }
+                window.focus(&around, cx);
+                let page = this.active_view().map(|view| view.read(cx).focus.clone());
+                if around == this.window.focus || page == Some(around) {
+                    this.focus_active(window, cx);
+                }
+            });
+        })
+        .detach();
         this.settings_subscription =
             Some(
                 cx.subscribe_in(&panel, window, |this, _, event, window, cx| match event {
