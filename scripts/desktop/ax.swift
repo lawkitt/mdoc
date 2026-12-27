@@ -19,9 +19,8 @@ ax front PID                  make the app frontmost
 ax key CODE [cmd,alt,shift]   a real key press
 ax windows [PID|OWNER]        on-screen windows: id, owner, layer, bounds
 ax prompts                    the system's prompt windows; exit 1 with none
-ax asked PID [locked]         what asks the user something; exit 0 when nothing,
-                              1 with each one printed, 2 when unreadable;
-                              locked: the bar saying so is a notice
+ax asked PID                  what asks the user something; exit 0 when nothing,
+                              1 with each one printed, 2 when unreadable
 ax qr FILE.png                the QR code in a capture
 ax ocr FILE.png               the text in a capture
 """
@@ -213,8 +212,8 @@ case "prompts":
     exit(shown.isEmpty ? 1 : 0)
 case "asked":
     let pid = arg(1), a = app(pid)
-    // The tree is there once a window's content is.
-    guard waitFor(a, "^Settings$", 20, kAXButtonRole) != nil else { fail("the window's content is unreadable", 2) }
+    // The tree is there once a window's content is; the first-run page has no Settings.
+    guard waitFor(a, "^(Continue|Settings)$", 20, kAXButtonRole) != nil else { fail("the window's content is unreadable", 2) }
     let shown = shownWindows()
     var asked = shown.filter { promptOwners.contains($0.owner) }.map { "macOS asks: \(describe($0))" }
     // Layer 25 is the menu bar item.
@@ -231,7 +230,7 @@ case "asked":
         let r = role(e), t = texts(e)
         if depth > 0 && (r == kAXWindowRole || r == kAXSheetRole) { asked.append("mdoc asks: \(line(e))") }
         // The crash report and errors are notices, not dialogs.
-        if optional(2) != "locked" && t.contains(where: { matches($0, "^(\\d+ notices?|Close notices|Dismiss notice|Send…)$") }) { asked.append("notice: \(line(e))") }
+        if t.contains(where: { matches($0, "^(\\d+ notices?|Close notices|Dismiss notice|Send…)$") }) { asked.append("notice: \(line(e))") }
         if t.contains(where: { matches($0, "mdoc will ask for Keychain access|Preview of the macOS Keychain dialog") }) {
             asked.append("the Keychain explainer: \(line(e))")
         }

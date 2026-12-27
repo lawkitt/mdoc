@@ -95,11 +95,11 @@ prompt_up() { # [owner]
 }
 
 # What ax asked saw; an unreadable window is a failure too.
-assert_nothing_asked() { # when [locked]
+assert_nothing_asked() { # when
   local asked rc=0
   draw
   sleep 1
-  asked=$(ax asked "$(pid)" ${2:+"$2"} 2>&1) || rc=$?
+  asked=$(ax asked "$(pid)" 2>&1) || rc=$?
   [ $rc = 0 ] || die "$1: $asked"
 }
 
@@ -128,19 +128,52 @@ assert_installed() {
 start() { # open-arguments...
   launch "${@:-$app}"
   poll 60 has_window || die "mdoc showed no window"
-  see '^Settings$' 30 AXButton || die "mdoc's window is unreadable"
+  see '^(Continue|Settings)$' 30 AXButton || die "mdoc's window is unreadable"
+  if see '^Continue$' 0 AXButton; then die "mdoc shows the first-run pages again"; fi
   assert_installed
 }
 
-wait_document() { # title when
-  see "^$1\$" 60 AXRow || die "no document \"$1\" $2"
+# The first-run pages show once, on a profile that hasn't been through them
+# and has an empty Vault.
+start_first_run() { # open-arguments...
+  launch "${@:-$app}"
+  poll 60 has_window || die "mdoc showed no window"
+  see '^Continue$' 30 AXButton || die "no first-run page"
+  assert_installed
+}
+# What mdoc does, then the model, which stays out.
+finish_first_run() {
+  ax press "$(pid)" '^Continue$' AXButton || die "no Continue"
+  see '^Continue without downloading$' 15 AXButton || die "no second first-run page"
+  ax press "$(pid)" '^Continue without downloading$' AXButton
+  see '^Settings$' 30 AXButton || die "the first-run pages did not end"
 }
 
-# The open document's Markdown: the editor's text is not in the tree.
+# Settings has its categories where the documents were.
+open_settings() { # menu-item category
+  ax menu "$(pid)" mdoc "$1"
+  see "^$2\$" 15 AXRadioButton || die "$1 did not open"
+  ax press "$(pid)" "^$2\$" AXRadioButton
+}
+close_settings() {
+  settings_closed() { ! see '^About$' 0 AXRadioButton; }
+  ax front "$(pid)" && ax key 53
+  poll 15 settings_closed || die "Settings did not close"
+}
+
+# A document's row in the sidebar: its title, then its kind and states.
+row() { printf '^(Active document: )?%s\\n' "$1"; } # title
+
+wait_document() { # title when
+  see "$(row "$1")" 60 AXRow || die "no document \"$1\" $2"
+}
+
+# The open document's text as it is stored: the window shows the real names,
+# and the editor's text is not in the tree.
 copied() {
   # A copy that does nothing must not pass on earlier text.
   printf 'mdoc check: nothing copied' | pbcopy
-  ax menu "$(pid)" File "Copy Markdown" || return 1
+  ax menu "$(pid)" File "Copy text" || return 1
   sleep 1
   LANG=en_US.UTF-8 pbpaste
 }
@@ -151,28 +184,33 @@ assert_text() { # text when
 }
 
 # Proposes the name's replacement: with no model set up, the review starts
-# empty and the name is marked by hand. The keys select it.
-propose_name() { # whole-text [select-key modifiers]
-  local select=${2:-0} modifiers=${3:-cmd}
-  ax press "$(pid)" '^Pseudonymize$' AXButton || die "no Pseudonymize"
-  assert_text "$1" "before replacing"
+# empty and the name, the whole text, is marked by hand.
+propose_name() {
+  ax press "$(pid)" '^Find names$' AXButton || die "no Find names"
+  assert_text "$name" "before replacing"
   mark_name() {
-    ax front "$(pid)" && ax page "$(pid)" && ax key 125 cmd && ax key "$select" "$modifiers" &&
-      ax key 35 cmd,alt && see '^Apply 1$' 5 AXButton
+    ax front "$(pid)" && ax page "$(pid)" && ax key 0 cmd &&
+      ax key 35 cmd,alt && see '^Replace 1 name$' 5 AXButton
   }
   poll 45 mark_name || die "no proposed replacement"
 }
 
+# The alias's number follows the sample's: there is one series for the whole
+# Vault.
+alias_back() {
+  name_alias=$(copied)
+  [[ $name_alias =~ ^PERSON_[0-9]+$ ]]
+}
 assert_names_back() { # when
   wait_document "$title" "$1"
-  ax press "$(pid)" "^$title\$" AXRow || die "can't open \"$title\" $1"
+  ax press "$(pid)" "$(row "$title")" AXRow || die "can't open \"$title\" $1"
   see "^$title — mdoc\$" 15 AXWindow || die "\"$title\" did not open $1"
-  assert_text PERSON_1 "$1"
-  see '^(Show|Hide) replacements$' 15 AXButton || die "no names panel button $1"
-  if see '^Show replacements$' 0 AXButton; then
-    ax press "$(pid)" '^Show replacements$' AXButton
+  poll 30 alias_back || die "the text is not an alias $1"
+  see '^(Show|Hide) Review, Replies and Notes$' 15 AXButton || die "no side panel button $1"
+  if see '^Show Review, Replies and Notes$' 0 AXButton; then
+    ax press "$(pid)" '^Show Review, Replies and Notes$' AXButton
   fi
-  see "^$name to PERSON_1, 1 mentions, 1 applied" 30 || die "no $name $1"
+  see "^$name to $name_alias, 1 mentions, 1 applied" 30 || die "no $name $1"
 }
 
 # Signed by the team and notarized, with Gatekeeper on.
