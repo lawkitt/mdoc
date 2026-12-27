@@ -90,7 +90,7 @@ impl TryFrom<TableName> for Listed {
             category: name.category.into(),
             words: name.wordings,
             into: name.merged_into.map(|into| listed(&into)).transpose()?,
-            used: false,
+            documents: Default::default(),
         })
     }
 }
@@ -110,7 +110,7 @@ impl Vault {
     /// last saved: the list shows the others as Unused.
     pub fn names_in_use(&self, project_id: String) -> Result<Vec<String>, TableRefusal> {
         let names = names::list(&mut self.store.known(&Owner::Project(project_id))?);
-        let used = names.into_iter().filter(|name| name.used);
+        let used = names.into_iter().filter(|name| !name.documents.is_empty());
         Ok(used.map(|name| name.number.to_string()).collect())
     }
 

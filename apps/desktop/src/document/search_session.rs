@@ -153,17 +153,15 @@ enum ReplaceSkip {
 
 /// `applied` holds the applied alias ranges in source order.
 fn replace_skip(search_match: &SearchMatch, applied: &[Range<usize>]) -> Option<ReplaceSkip> {
-    let [range] = search_match.source.as_slice() else {
-        return Some(ReplaceSkip::Formatting);
-    };
-    if !search_match.replaceable {
-        return Some(ReplaceSkip::Formatting);
+    let in_alias = search_match.source.iter().any(|range| {
+        let first = applied.partition_point(|alias| alias.end <= range.start);
+        (applied.get(first)).is_some_and(|alias| alias.start < range.end)
+    });
+    if in_alias {
+        return Some(ReplaceSkip::Alias);
     }
-    let first = applied.partition_point(|alias| alias.end <= range.start);
-    applied
-        .get(first)
-        .is_some_and(|alias| alias.start < range.end)
-        .then_some(ReplaceSkip::Alias)
+    let whole = search_match.source.len() == 1 && search_match.replaceable;
+    (!whole).then_some(ReplaceSkip::Formatting)
 }
 
 impl DocumentView {

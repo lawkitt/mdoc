@@ -314,9 +314,11 @@ impl DocumentView {
             .filter(|_| changed && !draft.is_empty()))
         .and_then(|choice| self.renamed(choice, &draft));
         let input_focused = mapping.alias.read(cx).focus_handle(cx).is_focused(window);
+        // Its menu opens by a click, an arrow key or what is typed: Tab goes
+        // through the field.
         let choices = identity.is_some()
             && (mapping.pickers.alias
-                || input_focused
+                || (input_focused && changed)
                 || mapping.alias_menu_focus.contains_focused(window, cx));
         let query = if changed {
             draft.to_lowercase()
@@ -402,7 +404,7 @@ impl DocumentView {
             .when(cfg!(test), |v| {
                 v.debug_selector(|| "pseudonym-popup".into())
             })
-            .key_context(if choices {
+            .key_context(if choices || input_focused {
                 "PseudonymReview UiPanel PiiChooser"
             } else {
                 "PseudonymReview UiPanel"
@@ -903,6 +905,10 @@ impl DocumentView {
                             .aria_label(label)
                             .min_w_0()
                             .child(div().min_w_0().truncate().child(t(text::REPLACE)))
+                            // Return does it from the card, which has the focus.
+                            .when(self.active_is_asked(), |v| {
+                                v.child(crate::ui::key_hint("↩"))
+                            })
                             .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
                             .track_focus(&self.pii.popup_control_focus(id, cx))
                     };
@@ -1479,9 +1485,6 @@ impl DocumentView {
             .flex_shrink_0()
     }
 
-    /// Category correction: each category with the alias choosing it gives,
-    /// or none where the alias stays (#179); last, Not a name,
-    /// alone for a kept mention.
     /// Takes what is typed while the card itself has the keys.
     fn typing_past_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (view, focus) = (cx.entity(), self.pii.focus.clone());
@@ -1496,6 +1499,9 @@ impl DocumentView {
         .size_full()
     }
 
+    /// Category correction: each category with the alias choosing it gives,
+    /// or none where the alias stays (#179); last, Not a name,
+    /// alone for a kept mention.
     fn category_menu(
         &self,
         window: &Window,

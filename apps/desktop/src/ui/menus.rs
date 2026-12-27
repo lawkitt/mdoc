@@ -225,6 +225,8 @@ fn menu_row_with(
         .when(enabled, |v| {
             v.cursor_pointer().hover(move |s| s.bg(p.placeholder_bg))
         })
+        // Chosen by keyboard: a list that scrolls cuts the ring's sides.
+        .focus_visible(move |s| s.bg(p.placeholder_bg))
         .child(
             div()
                 .w(px(super::tokens::ICON))

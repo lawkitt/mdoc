@@ -17,6 +17,9 @@ pub(crate) struct ProjectState {
     skip: HashSet<Category>,
     /// The Project's Always and Never lists, for scans.
     lists: Lists,
+    /// The Project whose page New or paste was used on: the document is made
+    /// in it.
+    pub(crate) starts_in: Option<String>,
     /// The Project's names, for the panel's list of them.
     names: Option<Rc<Names>>,
 }

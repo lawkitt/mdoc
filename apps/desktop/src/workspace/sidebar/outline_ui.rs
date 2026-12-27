@@ -36,10 +36,7 @@ impl Workspace {
         &self,
         cx: &gpui::App,
     ) -> Option<gpui::Entity<crate::document::DocumentView>> {
-        if self.showing_overview(cx) || self.settings.read(cx).open || self.welcome.is_some() {
-            return None;
-        }
-        self.active_view()
+        self.shown_view(cx)
             .filter(|view| view.read(cx).can_outline())
     }
 
@@ -210,10 +207,7 @@ impl Workspace {
                         } else {
                             p.header_muted
                         })
-                        .child(ui::NavigationLabel(
-                            heading.title,
-                            (i == stop).then(|| focus.target.clone()),
-                        ))
+                        .child(ui::navigation_label(heading.title))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.go_to_heading(offset, window, cx)
                         }))

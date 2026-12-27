@@ -59,6 +59,8 @@ impl Workspace {
                 Command::DecisionHistory => ui::Icon::Clock,
                 Command::Notes | Command::GoToNames => ui::Icon::PanelRight,
                 Command::Format(_) => ui::Icon::Pencil,
+                Command::Menu(_) => ui::Icon::ChevronRight,
+                Command::More(icon, _) => *icon,
                 Command::SourceReply => ui::Icon::Reply,
                 Command::Original(_) => ui::Icon::PanelRight,
                 Command::ExpandIdentities => ui::Icon::ExpandAll,

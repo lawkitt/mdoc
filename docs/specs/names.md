@@ -118,11 +118,12 @@ from it: words the user corrected away or called no name.
 - Copy for AI, Share, the shelf, the connector and Ask's label are refused
   while a known name stands undecided, a Keep stands in a Project's document,
   or a scan is due.
-- A known name counts in its case forms, across formatting, and where Latin
-  and Cyrillic letters meet. Other scripts are not covered
-  ([#2082](https://github.com/lawkitt/mdoc/issues/2082)).
-- An ordinary word at a sentence start ("Grant of a room") and a known number
-  as an amount are asked about, but Replace all leaves them.
+- A known name counts in case forms, small letters, across formatting, and
+  where Latin and Cyrillic letters meet; not in other scripts
+  ([#2082](https://github.com/lawkitt/mdoc/issues/2082)). An ordinary word
+  ("grace") and a firm's single word need their capital.
+- Replace all leaves the user ordinary words at a sentence start ("Grant of a
+  room") and known numbers as amounts.
 - Copy text, Export and a copy by hand are recorded, never refused. Replace
   Known Names in Clipboard replaces all that is known.
 
@@ -132,18 +133,18 @@ from it: words the user corrected away or called no name.
   document it answers, then its Project's. What a connected app delivers reads
   only what that app got of the documents it names.
 - It shows the words of the document it answers, the person's first
-  place with the most words; only without any, the Project's.
-- An alias that stood for two people now apart reads nobody, and mdoc asks who
-  is meant. The answer counts for that reply.
+  place with the most words; without any, the Project's.
+- An alias that stood for two people now apart reads nobody; mdoc asks who is
+  meant. The answer counts for that reply.
 - `Person 1` and `person-1` are read as `PERSON_1`. A digit
   after the number, or a letter before the label, makes it another word. What
-  the document said that way reads as its own words.
-- An edit reads only the aliases it touches again.
+  the document said that way stays its own words.
+- An edit rereads only the aliases it touches.
 
 ## The commit
 
 - One action is one commit of every record it changes, staged in `commit/` and
-  published by the rename of `commit.enc`. Whoever takes `.lock` next finishes
+  published by renaming `commit.enc`. Whoever takes `.lock` next finishes
   what a crash left; without `commit.enc` it never happened.
 - An action on an outdated version writes nothing.
 

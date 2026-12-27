@@ -629,10 +629,10 @@ impl Workspace {
             return;
         };
         self.menus.menu_return = window.focused(cx);
+        self.focus_move_menu(&document, window, cx);
         self.sidebar_controls.document_menu = Some((document, at));
         self.sidebar_controls.move_menu = Some(tab);
         self.sidebar_controls.move_menu_right = false;
-        window.focus(&self.menus.menu_focus, cx);
         cx.notify();
     }
     /// The move menu under tab `tab`'s header ⋯, from its right edge.
