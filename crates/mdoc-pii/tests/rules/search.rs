@@ -1703,6 +1703,7 @@ fn fits_one(
         let state = &world.letters[letter].d.state;
         let own = state.finds.iter().any(|f| f.corrected && f.range == p.at)
             && (state.once.iter())
+                .filter(|once| !once.by_hand)
                 .any(|once| names.root(once.number) == root && stems(&once.words) == words);
         if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {
             return Err(format!("{:?} fits two, but is {number}", p.words));

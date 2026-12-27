@@ -142,7 +142,9 @@ pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
 /// about it.
 pub fn bare_alias(words: &str) -> bool {
     (words.split_once('_')).is_some_and(|(label, number)| {
+        // "TAX_7707083893" is a number of somebody's.
         Category::ALL.iter().any(|c| c.token() == label)
+            && (1..10).contains(&number.len())
             && number.chars().all(|c| c.is_ascii_digit())
     })
 }
@@ -774,8 +776,10 @@ impl World {
             self.within(&owner, |project, _| {
                 let finds = project.finds(&d, found);
                 project.found(&mut d, &finds.expect("they are of its text"));
+                // "Note" may be a name of the Project.
                 let asked = project.proposals(&d).into_iter();
-                let asked = asked.map(|p| (p.range.start - first.len(), p.words));
+                let asked = asked.filter(|p| first.trim_end().len() < p.range.end);
+                let asked = asked.map(|p| (p.range.start.checked_sub(first.len()), p.words));
                 asked.collect::<Vec<_>>()
             })
         });
