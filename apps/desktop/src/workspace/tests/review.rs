@@ -41,6 +41,33 @@ fn copy_for_ai_before_a_scan_offers_find_names(cx: &mut TestAppContext) {
     });
 }
 
+/// #2233: where the Project's known names already show, the header's Find
+/// names searches all the same: without a model it offers one.
+#[gpui::test]
+fn find_names_searches_a_document_with_known_names(cx: &mut TestAppContext) {
+    if !mdoc_detect::SUPPORTED {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let anna = [("Anna Petrova", mdoc_pii::Category::Person)];
+    let first = open_applied(&tabs, cx, dir.path(), "a.md", "Anna Petrova left.", &anna);
+    let project = new_project(&tabs, cx, first);
+    let path = dir.path().join("b.md");
+    std::fs::write(&path, "Anna Petrova wrote to Clara Moss.").unwrap();
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
+    cx.run_until_parked();
+    let second = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    move_tab(&tabs, cx, second, Some(&project));
+    // The second click is with Review open, which lists Anna.
+    for _ in 0..2 {
+        click_toolbar(cx, "Pseudonymize");
+        draw(cx);
+        assert!(cx.debug_bounds("pii-setup-card").is_some());
+    }
+}
+
 /// A merge changes only the names: Undo in its notice would take back the
 /// step before it.
 #[gpui::test]

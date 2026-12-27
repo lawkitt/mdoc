@@ -101,21 +101,24 @@ impl DocumentView {
         parts.join(", ")
     }
     /// Whether the replacements panel is open.
-    /// Pseudonymize's click, and an AI notification's (Milestone 2 item
-    /// 9): scan once, unless a scan runs, and open the Review panel; it
-    /// never closes it.
+    /// An AI notification's click (Milestone 2 item 9): scan where a search
+    /// is due, and open the panel; it never closes it.
     pub(crate) fn open_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = &self.pii.shown;
-        let fresh = !self.pii.reviewing()
-            && !self.pii.scanning()
-            && shown.asked() + shown.count(Kind::Replaced) == 0;
-        if fresh {
-            self.start_pii_scan(cx);
+        if self.search_due() {
+            return self.find_names(window, cx);
         }
-        // A scan is reviewed in Review, not beside Notes.
         if self.inspector == crate::document::Inspector::Notes {
             self.inspector = crate::document::Inspector::Review;
         }
+        self.show_replacements_panel(window, cx);
+    }
+    /// The header's Find names: scan, unless a scan runs, and open Review,
+    /// where the scan and what it finds show.
+    pub(crate) fn find_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.pii.scanning() {
+            self.start_pii_scan(cx);
+        }
+        self.inspector = crate::document::Inspector::Review;
         self.show_replacements_panel(window, cx);
     }
     pub(crate) fn replacements_open(&self) -> bool {

@@ -156,6 +156,10 @@ impl DocumentView {
         if self.pii.scanning() {
             return Primary::Scanning;
         }
+        let empty = self.editor.read(cx).text().trim().is_empty();
+        if self.search_due() && !empty {
+            return Primary::Pseudonymize;
+        }
         if self.pii.reviewing() && self.pii.shown().asked() > 0 {
             // Names, as the Review tab counts, never the places (#1314).
             return Primary::Apply(self.pending_name_count(cx));
@@ -163,10 +167,17 @@ impl DocumentView {
         if self.has_applied_aliases() {
             return Primary::Replaced;
         }
-        if self.editor.read(cx).text().trim().is_empty() {
+        if empty {
             return Primary::None;
         }
         Primary::Pseudonymize
+    }
+
+    fn find_from_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_names(window, cx);
+        // The click removes the focused button, and the setup card has no
+        // search field to focus.
+        window.focus(&self.toolbar_region, cx);
     }
 
     fn apply_from_toolbar(
@@ -217,7 +228,7 @@ impl DocumentView {
                         theme,
                     ))
                     .when(cfg!(test), |v| v.debug_selector(|| "Pseudonymize".into()))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_review(window, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.find_from_toolbar(window, cx)))
                     .into_any_element()
             }
             Primary::Apply(n) => {
