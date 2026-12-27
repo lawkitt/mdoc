@@ -4,13 +4,9 @@
 use super::Pack;
 use super::load::rust_classes;
 use super::shapes::bare;
-use mdoc_pii::Category;
+use mdoc_pii::{Category, legal_forms};
 use regex::Regex;
 use std::sync::OnceLock;
-
-/// English legal forms spelled out, lowercase: a company's name ends in
-/// one ("Contract Corporation", "Acme Holdings Limited").
-pub(super) const SPELLED_FORMS: &[&str] = &["corporation", "company", "incorporated", "limited"];
 
 /// Russian words of a legal form spelled out, lowercase: «Общество с
 /// ограниченной ответственностью», «Акционерное общество».
@@ -389,7 +385,7 @@ impl Pack {
         self.legal_form(text)
             || words
                 .last()
-                .is_some_and(|word| SPELLED_FORMS.contains(&word.as_str()))
+                .is_some_and(|word| legal_forms::is_spelled(word))
             || words
                 .iter()
                 .any(|word| SPELLED_FORMS_RU.contains(&word.as_str()))
@@ -442,7 +438,7 @@ impl Pack {
                     .collect();
                 let form_only = name_words
                     .iter()
-                    .all(|word| SPELLED_FORMS.contains(&word.as_str()) || self.legal_form(word));
+                    .all(|word| legal_forms::is_spelled(word) || self.legal_form(word));
                 if self.company_form(definition.subject)
                     && !form_only
                     && subject
@@ -494,7 +490,7 @@ impl Pack {
         if let (Some(first), [.., before, last]) = (named, words.as_slice())
             && words.len() - first > 1
             && !JOINERS.contains(&before.as_str())
-            && SPELLED_FORMS.contains(&last.as_str())
+            && legal_forms::is_spelled(last)
             && !phrases.contains(&words[first..].to_vec())
         {
             return false;

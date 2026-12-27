@@ -2,6 +2,7 @@
 //! place is.
 use super::{
     Names, Proposal, Whose,
+    firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
     words::{self, ByPlace, Over, Text, Words},
@@ -15,7 +16,7 @@ use std::{
 };
 
 /// The name of a place or a proposal, or who a new one would be.
-type Who = Result<Number, String>;
+pub(super) type Who = Result<Number, String>;
 
 /// What is known of each document of a Project, or of an Unfiled one alone:
 /// what they say is read once for all of them.
@@ -141,6 +142,8 @@ pub(super) struct Seen<'a> {
     /// Each name's full words here: the fullest, and each form of two words
     /// or more ("Ann Lee" of "Ann Maria Lee").
     pub full: BTreeMap<Number, Vec<Rc<Words>>>,
+    /// [`Self::firms`], read once.
+    pub firms: OnceCell<Vec<(Number, Firm)>>,
 }
 
 /// A longer name that holds the words asked about.
@@ -192,6 +195,7 @@ impl<'a> Seen<'a> {
             teaches,
             known: HashMap::new(),
             full: BTreeMap::new(),
+            firms: OnceCell::new(),
         };
         seen.read();
         seen.full = seen.full_names();
@@ -323,6 +327,11 @@ impl<'a> Seen<'a> {
                 all.push((words, category));
             }
         }
+        for words in firm::without_forms(&all) {
+            if at.insert((words.written.clone(), Category::Organization)) {
+                all.push((words, Category::Organization));
+            }
+        }
         all
     }
 
@@ -423,6 +432,12 @@ impl<'a> Seen<'a> {
                 if covered(&range) {
                     continue;
                 }
+                // A scan's own find ends where the scan says.
+                let scanned = || self.open.finds.iter().any(|f| overlap(&f.range, &range));
+                let range = match category {
+                    Category::Organization if !scanned() => firm::with_form(&self.open.text, range),
+                    _ => range,
+                };
                 if category == Category::Person
                     && lone
                     && let Some(near) = self.text.half_of(&range)
@@ -691,9 +706,9 @@ type Titled = (String, Category, bool, Option<bool>);
 
 /// A document's proposals beside all that is known, to say whose each is.
 pub(super) struct Asked<'a> {
-    seen: &'a Seen<'a>,
+    pub seen: &'a Seen<'a>,
     pub spans: Vec<Span>,
-    words: Vec<Rc<Words>>,
+    pub words: Vec<Rc<Words>>,
     wordings: Wordings,
     /// What [`Self::whose`] said before: longer names ask for each other's.
     said: RefCell<HashMap<(usize, bool), Who>>,
@@ -701,6 +716,8 @@ pub(super) struct Asked<'a> {
     of_words: RefCell<HashMap<Titled, Who>>,
     /// [`Self::grown`], read once.
     grown: OnceCell<Vec<(Rc<Words>, Number)>>,
+    /// [`Self::firms`], read once.
+    pub firms: OnceCell<Vec<(usize, Firm)>>,
 }
 
 /// Every full name in question, to say which form fits two that are apart:
@@ -779,6 +796,7 @@ impl<'a> Asked<'a> {
             said: RefCell::default(),
             of_words: RefCell::default(),
             grown: OnceCell::new(),
+            firms: OnceCell::new(),
         }
     }
 
@@ -893,6 +911,15 @@ impl<'a> Asked<'a> {
             }
         }
         let mut exact = seen.holders(words, &self.wordings);
+        if category == Category::Organization
+            && exact.is_empty()
+            && let Some(who) = self.firm(words)
+        {
+            return match who {
+                Ok(one) if !sure(one) => Err(format!("which {}", self.first(words))),
+                who => who,
+            };
+        }
         exact.retain(|n| seen.fits(*n, words) && !never.contains(&names.root(*n)));
         if !exact.is_empty() && names.one_of(&exact).is_none() {
             // Two people of the same words: the one of this document.
@@ -1037,6 +1064,12 @@ impl<'a> Asked<'a> {
     fn by_hand(&self, find: &Span) -> bool {
         let mut marks = self.seen.open.marks.iter();
         marks.any(|mark| mark.by_hand() && mark.over(&find.range))
+    }
+
+    /// Whether `number` stands in the document, not only by hand.
+    pub fn stands_here(&self, number: Number) -> bool {
+        let mut here = self.seen.named();
+        here.any(|(at, n, _)| n == number && self.seen.teaches[at])
     }
 
     /// The names at the marks that `which` picks, each once.

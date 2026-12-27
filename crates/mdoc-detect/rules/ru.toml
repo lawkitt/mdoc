@@ -1016,13 +1016,6 @@ anywhere_in = ["ORG"]
 category = "ORG"
 forbid = ['\d[\p{Zs}\t]*-[\p{Zs}\t]*ФК?З\b']
 
-# Russian legal forms mark a manual selection as an organization
-# ("ООО «Ромашка»"). Matched as written: ASCII case folding leaves Cyrillic
-# as is.
-[[shape]]
-category = "ORG"
-guess_words = ["ООО", "ОАО", "ЗАО", "ПАО", "АО", "НКО", "ИП"]
-
 # A date mask in a blank or depersonalised form is no date, organization or
 # person: "ДД.ММ.ГГГГ", "ДД.ММ.ГГ", "ХХ.ХХ.ХХ", "__.__.____", alone or before
 # a number sign ("ХХ.ХХ.ХХ №") or a word the model took with it

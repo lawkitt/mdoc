@@ -1217,3 +1217,24 @@ C@0: doc Signed by JD and MS. / C: mark JD and MS / C: all / C: stands Signed by
 D: doc Robert Grant wrote. R. Grant left. / D: scan Robert Grant|R. Grant / D: all / E: doc Mr Robert Grant met Mrs R. Grant. / E: scan Robert Grant|R. Grant / E: all / E: stands Mr PERSON_57 met Mrs PERSON_58.
 F@0: doc Mr Alan Lee met Mrs Lee. I called Mr Lee yesterday. / F: scan Alan Lee|Lee yesterday / F: fix Lee yesterday|Lee / F: all / F: stands Mr PERSON_59 met Mrs PERSON_60. I called Mr PERSON_61 yesterday.
 G@0: doc Helen and PERSON_99 wrote. / G: scan Helen and PERSON_99 / G: all / G: stands PERSON_62 and PERSON_99 wrote.
+## the legal form is no part of a firm's name
+A: doc Quennell Estates Ltd lets it. Signed for Quennell Estates. Ask Quennell. / A: scan Quennell Estates Ltd=org / A: asks Quennell Estates Ltd|Quennell Estates / A: replace Quennell Estates Ltd / A: = ORG_1 lets it. Signed for ORG_1. Ask Quennell.
+B: doc Now Quennell Estates and Quennell Estates Limited. / B: asks Quennell Estates|Quennell Estates Limited / B: all / B: = Now ORG_1 and ORG_1.
+A: clip Pay Quennell Estates now. => Pay ORG_1 now. / A: no rename Quennell Estates Ltd|Quennell Estates
+C: doc Elm Row lets it. / C: scan Elm Row=org / C: all / D: doc Elm Row Ltd wrote. / D: scan Elm Row Ltd=org / D: all / D: = ORG_2 wrote.
+## a Russian firm's form may be spelled out, in any case
+A: doc ООО «Кама Логистик» и «Кама Логистик». / A: scan ООО «Кама Логистик»=org / A: all / A: = ORG_1 и «ORG_1».
+B: doc Договор с Обществом с ограниченной ответственностью «Кама Логистик» и АО «Кама Логистик». / B: scan Обществом с ограниченной ответственностью «Кама Логистик»=org|АО «Кама Логистик»=org / B: all / B: = Договор с ORG_1 и ORG_2.
+C: doc Акционерное общество «Кама Логистик» и публичного акционерного общества «Кама Логистик». / C: all / C: = ORG_2 и ORG_3.
+## two legal forms are two firms, and the words without one are nobody's yet
+A: doc Elm Row Ltd sued Elm Row LLP. Elm Row paid. / A: scan Elm Row Ltd=org|Elm Row LLP=org / A: asks Elm Row Ltd|Elm Row LLP|Elm Row / A: all / A: = ORG_1 sued ORG_2. ORG_3 paid.
+B: doc Fern Hill Ltd wrote. / B: scan Fern Hill Ltd=org / B: all / C: doc Fern Hill LLP wrote. / C: asks Fern Hill LLP / C: all / C: = ORG_5 wrote.
+## a firm's words are not known without its form where they are one word or a person's name
+A: doc Apple Ltd paid. An Apple fell. / A: scan Apple Ltd=org / A: all / A: = ORG_1 paid. An Apple fell.
+B: doc The Property Company Ltd let the property. / B: scan The Property Company Ltd=org / B: all / B: = ORG_2 let the property.
+C: doc Northwind Ltd paid. Northwind left. / C: scan Northwind Ltd=org|Northwind#1=org / C: all / C: = ORG_3 paid. ORG_4 left.
+D: doc Ann Lee owns Ann Lee Ltd. Ann Lee left. / D: scan Ann Lee|Ann Lee Ltd=org / D: all / D: = PERSON_5 owns ORG_6. PERSON_5 left.
+## a firm is one with and without its form where it is added by hand and where a document moves in
+A: doc Elm Quay Ltd lets it. / A: scan Elm Quay Ltd=org / A: all / A: add Elm Quay / B: doc Now Elm Quay paid. / B: scan Elm Quay=org / B: all / B: = Now ORG_1 paid.
+C@0: doc Elm Quay left. / C: scan Elm Quay=org / C: all / C: move 1 / C: = ORG_1 left.
+D@0: doc Elm Quay Ltd sued Elm Quay LLP. / D: scan Elm Quay Ltd=org|Elm Quay LLP=org / D: all / D: move 1 / D: = ORG_1 sued ORG_4.
