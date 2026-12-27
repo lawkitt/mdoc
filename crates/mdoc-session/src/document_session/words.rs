@@ -69,7 +69,7 @@ impl DocumentSession {
         let categories = match asked.find(|one| one.words == words) {
             Some(asked) => vec![asked.category],
             None => {
-                let guess = mdoc_detect::guess_category(text, range.clone());
+                let guess = document.open.guess_category(text, range.clone());
                 let others = mdoc_pii::Category::ALL.into_iter().filter(|c| *c != guess);
                 [guess].into_iter().chain(others).collect()
             }

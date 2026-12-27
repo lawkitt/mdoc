@@ -4,7 +4,7 @@
 use super::{KeepAsk, Scope};
 use crate::review::{
     decision_log::{Decision, Mentions},
-    shown::{Kind, Name, Place},
+    shown::{Kind, Name, Place, number_of},
     text,
 };
 use crate::{
@@ -35,6 +35,19 @@ pub(super) struct AliasTarget {
     pub original: String,
     pub category: Category,
     pub suggested: bool,
+    /// All its words, for the search.
+    words: Vec<Arc<str>>,
+}
+impl AliasTarget {
+    fn has(&self, query: &str) -> bool {
+        query.is_empty()
+            || self.alias.to_lowercase().contains(query)
+            || (self.words.iter()).any(|words| words.to_lowercase().contains(query))
+    }
+    /// Whether `typed` is its whole alias.
+    pub(super) fn is_alias(&self, typed: &str) -> bool {
+        number_of(self.id).is_some() && self.alias.eq_ignore_ascii_case(typed)
+    }
 }
 /// The last answer to what a label would give, for the next frames.
 pub(super) struct Renamed {
@@ -55,21 +68,66 @@ impl DocumentView {
                 let owns = matches!(name.category, Category::Person | Category::Organization);
                 !owner || owns && name.number().is_some()
             })
-            .filter(|name| {
-                query.is_empty()
-                    || name.alias.to_lowercase().contains(query)
-                    || (name.words.iter()).any(|words| words.to_lowercase().contains(query))
-            })
             .map(|name| AliasTarget {
                 id: name.id,
                 alias: name.alias.clone(),
                 original: name.words().to_string(),
                 category: name.category,
                 suggested: alike.contains(&name.id),
+                words: name.words.clone(),
             })
+            .filter(|target| target.has(query))
             .collect();
         targets.sort_by_key(|t| (!t.suggested, Some(t.category) != category));
+        if !owner {
+            let here = |id| Some(id) == active || self.pii.shown.name(id).is_some();
+            let elsewhere = self.project_targets();
+            let mut elsewhere: Vec<_> = (elsewhere.iter())
+                .filter(|target| !here(target.id) && target.has(query))
+                .cloned()
+                .collect();
+            elsewhere.sort_by_key(|t| Some(t.category) != category);
+            targets.extend(elsewhere);
+        }
         targets
+    }
+    /// Every name of the document's Project, also those that stand in none of
+    /// its text. Read once for what is shown.
+    fn project_targets(&self) -> Arc<[AliasTarget]> {
+        let revision = self.pii.shown.revision;
+        let mut last = self.pii.mapping.project_names.borrow_mut();
+        if let Some((of, targets)) = &*last
+            && *of == revision
+        {
+            return targets.clone();
+        }
+        let known = (self.pii.open.project()).map(|_| self.pii.open.known().clone());
+        let names = known.map(crate::names::Names::of);
+        let rows = names.iter().flat_map(|names| &names.rows);
+        let targets: Arc<[_]> = rows
+            .map(|row| {
+                let words: Vec<Arc<str>> = row.words().map(Into::into).collect();
+                AliasTarget {
+                    id: row.name.number,
+                    alias: row.name.alias.clone(),
+                    original: words.first().map(ToString::to_string).unwrap_or_default(),
+                    category: row.name.category,
+                    suggested: false,
+                    words,
+                }
+            })
+            .collect();
+        *last = Some((revision, targets.clone()));
+        targets
+    }
+    /// What name `id` is called, here or in the Project.
+    pub(super) fn words_of_name(&self, id: u64) -> Option<Arc<str>> {
+        if let Some(name) = self.pii.shown.name(id) {
+            return Some(name.words());
+        }
+        let targets = self.project_targets();
+        let target = targets.iter().find(|target| target.id == id)?;
+        Some(target.original.as_str().into())
     }
     /// The alias menu's names. All of a name can only be one of its category;
     /// for a place alone, other categories wait behind one row, unless
@@ -252,10 +310,17 @@ impl DocumentView {
         }
         self.navigate_identity_mention(mentions[index].0, mentions[index].1.start, window, cx);
     }
-    pub(in crate::review) fn link_to_entity(&mut self, target: u64, cx: &mut Context<Self>) {
-        if (self.selected_choice()).is_some_and(|from| self.merge_names(from, target, cx)) {
+    /// Whether it was done.
+    pub(in crate::review) fn link_to_entity(
+        &mut self,
+        target: u64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let done = (self.selected_choice()).is_some_and(|from| self.merge_names(from, target, cx));
+        if done {
             self.alias_chosen(cx);
         }
+        done
     }
     pub(super) fn separate_with_new_alias(&mut self, cx: &mut Context<Self>) {
         if (self.selected_choice()).is_some_and(|choice| self.split_off(choice, None, cx)) {
@@ -300,7 +365,8 @@ impl DocumentView {
         });
         says
     }
-    /// Gives the places in scope the alias typed in the field, if one is.
+    /// Gives the places in scope the alias typed in the field, if one is: the
+    /// whole alias of another name means that name.
     /// Whether nothing is left to confirm.
     pub(in crate::review) fn confirm_alias(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.alias_draft_changed(cx) {
@@ -310,6 +376,10 @@ impl DocumentView {
             return true;
         };
         let value = self.pii.mapping.alias.read(cx).value().trim().to_owned();
+        let targets = self.alias_targets(&value.to_lowercase(), false, cx);
+        if let Some(target) = targets.iter().find(|target| target.is_alias(&value)) {
+            return self.link_to_entity(target.id, cx);
+        }
         let renamed = self.rename_in(choice, &value, cx);
         if renamed {
             self.alias_chosen(cx);
