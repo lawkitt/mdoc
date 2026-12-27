@@ -308,9 +308,6 @@ pub enum Recognizer {
     /// A web address by its shape, outside the rule pack's public and legal
     /// domains. It wins over a name, an email or an ID inside it.
     Url,
-    /// A form of a known full name, found by the review after a scan or a
-    /// mark; never a detector's.
-    Propagation,
     /// A wording on the user's Always list, the last scan-time
     /// stage.
     UserList,

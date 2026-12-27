@@ -608,11 +608,6 @@ pub struct ReplySummary {
 }
 
 impl ReplySummary {
-    /// [`Reply::open_title`].
-    pub fn open_title(&self) -> rules::Reply {
-        titled(&self.answers, &self.title, &self.title_names)
-    }
-
     pub fn of(reply: &Reply) -> Self {
         Self {
             id: reply.id.clone(),
