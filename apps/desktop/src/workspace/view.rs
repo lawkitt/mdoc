@@ -382,7 +382,7 @@ impl Render for Workspace {
                                 .capture_key_down(cx.listener({
                                     let id = id.clone();
                                     move |this, event: &gpui::KeyDownEvent, window, cx| {
-                                        this.type_move_row(&id, &event.keystroke, window, cx);
+                                        this.type_move_row(&id, event, window, cx);
                                     }
                                 }))
                                 .tab_group()

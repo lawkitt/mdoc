@@ -69,6 +69,20 @@ fn a_document_moves_to_the_project_typed(cx: &mut TestAppContext) {
     });
     draw(cx);
     draw(cx);
+    // The Return that opened it, held or pressed twice, chooses nothing.
+    let press = |is_held, cx: &mut VisualTestContext| {
+        let keystroke = gpui::Keystroke::parse("enter").unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke });
+        wait(cx, 800);
+        assert_eq!(project_of_tab(&tabs, cx, tab), None);
+    };
+    press(false, cx);
+    press(true, cx);
     cx.simulate_input("ce");
     draw(cx);
     key(cx, "enter");

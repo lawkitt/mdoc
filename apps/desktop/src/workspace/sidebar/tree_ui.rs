@@ -13,6 +13,9 @@ use gpui::{Animation, AnimationExt, AnyElement, App, Context, Window, div, prelu
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{DocumentOrigin, DocumentSummary, ProjectSummary, SourceKind};
 
+/// Two presses of Return closer than this are one double press.
+const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// A document row being dragged onto a Project or Unfiled.
 #[derive(Clone)]
 pub(in crate::workspace) struct DocumentDrag {
@@ -867,6 +870,7 @@ impl Workspace {
         cx: &mut App,
     ) {
         window.focus(&self.menus.menu_focus, cx);
+        self.sidebar_controls.move_opened = Some(cx.background_executor().now());
         self.focus_move_row(document, String::new(), window, cx);
     }
     /// Focus the first Project `document` can go to whose name starts with
@@ -889,14 +893,25 @@ impl Workspace {
         row.is_some()
     }
     /// A key in the move picker: a letter goes on with the name typed so
-    /// far, or begins another; any other key ends it.
+    /// far, or begins another; any other key ends it. The Return that opened
+    /// the picker, held or pressed twice, moves nothing.
     pub(in crate::workspace) fn type_move_row(
         &mut self,
         document: &VaultId,
-        key: &gpui::Keystroke,
+        event: &gpui::KeyDownEvent,
         window: &mut Window,
         cx: &mut App,
     ) {
+        let key = &event.keystroke;
+        if key.key == "enter" {
+            let opened = self.sidebar_controls.move_opened;
+            let now = cx.background_executor().now();
+            if event.is_held || opened.is_some_and(|at| now - at < DOUBLE_PRESS) {
+                window.prevent_default();
+            }
+            return;
+        }
+        self.sidebar_controls.move_opened = None;
         let typed = std::mem::take(&mut self.sidebar_controls.move_typed);
         let letter = (key.key_char.as_ref()).filter(|text| {
             !key.modifiers.platform
