@@ -61,6 +61,19 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The names changed: the open menu lists them as they are now, and goes
+    /// where another window wrote its reply.
+    pub(in crate::workspace) fn refresh_alias_menu(&mut self) {
+        let (Some(mut menu), Some(vault)) = (self.reply_menu.take(), self.vault.vault()) else {
+            return;
+        };
+        if matches!(menu.reply.follow(vault), Ok(false)) {
+            menu.read = !menu.reply.unread().contains(&menu.alias);
+            menu.choices = menu.reply.choices();
+            self.reply_menu = Some(menu);
+        }
+    }
+
     /// Esc, or Leave unresolved: the menu closes and focus goes back.
     fn close_alias_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.reply_menu = None;

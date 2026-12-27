@@ -92,7 +92,7 @@ renders show the screens. Terms are in
   Paste AI Reply comes first. Document warnings link to Review.
 - Paste AI Reply saves "Reply to <document title>" and opens its page,
   which links to the document and says when nothing was copied for AI.
-- Clicking an alias or restored name there changes only that reply.
+- A click, or arrows and Return, on a name changes only that reply.
 - The Reply page is read-only and rebuilt from the Vault each time it shows,
   so a move, merge or forget shows at once. Replies are not renamed, and
   Delete reply asks first.

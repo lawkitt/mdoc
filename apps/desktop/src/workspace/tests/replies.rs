@@ -277,7 +277,8 @@ fn a_wrong_name_is_corrected_in_its_reply_alone(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let answer = "ORG_2 paid. PERSON_1 signs, and PERSON_1 leaves.";
+    // An AI writes one alias in two ways.
+    let answer = "ORG_2 paid. PERSON_1 signs, and Person 1 leaves.";
     let other = paste_reply(&tabs, cx, answer);
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
     let id = paste_reply(&tabs, cx, answer);
@@ -324,4 +325,54 @@ fn a_forgotten_name_leaves_the_list_of_replies(cx: &mut TestAppContext) {
     tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
     cx.run_until_parked();
     assert_eq!(listed(cx), "PERSON_1 agrees.");
+}
+
+/// Its menu, opened by keyboard, offers nobody who was forgotten meanwhile.
+#[gpui::test]
+fn a_menu_of_names_forgets_too(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let id = active(&tabs, cx).read_with(cx, |view, _| view.pii.open().id().unwrap().to_owned());
+    paste_reply(&tabs, cx, "ORG_2 paid. PERSON_1 signs.");
+    draw(cx);
+    // Past Promote and Delete to the text, and to its second name.
+    cx.simulate_keystrokes("tab tab tab right right enter");
+    draw(cx);
+    let choice = |cx: &mut VisualTestContext, at: &'static str| cx.debug_bounds(at).is_some();
+    assert!(choice(cx, "reply-alias-choice-1"));
+    let owner = mdoc_vault::Owner::Document(id);
+    vault(&tabs, cx).forget(&owner, 1, None).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    draw(cx);
+    assert!(choice(cx, "reply-alias-choice-0"));
+    assert!(!choice(cx, "reply-alias-choice-1"), "Anna is offered");
+}
+
+/// An answer pasted before anything left for an AI says what to do, and the
+/// same one pasted after a copy restores, beside the first.
+#[gpui::test]
+fn an_answer_pasted_too_early_is_pasted_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.paste_reply(tab, "PERSON_1 agrees.", window, cx)
+    });
+    cx.run_until_parked();
+    let early = shown_reply(&tabs, cx).unwrap();
+    let says_first = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let page = tabs.read(cx).reply_page.as_ref().unwrap();
+            page.before_a_copy()
+        })
+    };
+    assert!(says_first(cx));
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
+    let again = paste_reply(&tabs, cx, "PERSON_1 agrees.");
+    assert_eq!(page_text(&tabs, cx), "Anna Petrova agrees.");
+    assert_ne!(again, early);
+    let vault = vault(&tabs, cx);
+    assert_eq!(vault.reply(&early).unwrap().markdown, "PERSON_1 agrees.");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&early, window, cx));
+    assert!(!says_first(cx), "something was copied since");
 }

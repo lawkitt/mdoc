@@ -38,6 +38,7 @@ pub(super) struct ReplyPage {
     next_focus: FocusHandle,
     promote_focus: FocusHandle,
     delete_focus: FocusHandle,
+    text_focus: FocusHandle,
     /// A click on an alias opens its menu.
     _clicks: gpui::Subscription,
 }
@@ -55,6 +56,12 @@ impl ReplyPage {
     #[cfg(test)]
     pub(super) fn restored(&self) -> &RestoredReply {
         &self.restored
+    }
+
+    /// Whether it says that nothing was copied for AI yet.
+    #[cfg(test)]
+    pub(super) fn before_a_copy(&self) -> bool {
+        self.before_a_copy
     }
 
     /// "N values restored · M unrecognized".

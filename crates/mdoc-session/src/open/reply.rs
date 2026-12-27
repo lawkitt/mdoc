@@ -1,7 +1,10 @@
 //! An answer from an AI, open: its aliases stay in it, and the names are
 //! worked out each time it is shown.
 use crate::text::RestoredReply;
-use mdoc_pii::rules::{Names, Number, Reply, ReplyState};
+use mdoc_pii::{
+    rules::{Names, Number, Reply, ReplyState},
+    wordings::generated_alias,
+};
 use mdoc_vault::{Known, Reply as Record, SharedFrom, Vault, VaultError};
 use std::{collections::BTreeSet, ops::Range};
 
@@ -99,10 +102,15 @@ impl OpenReply {
             let mut names = state.names.iter();
             names.find(|(range, _)| range == at).map(|(_, who)| *who)
         };
-        let (alias, was) = (state.text.get(at.clone()), read(&at));
+        // However it writes the alias: "Person 1" is PERSON_1.
+        let alias = |at: &Range<usize>| {
+            let written = state.text.get(at.clone())?;
+            Some(generated_alias(written).unwrap_or_else(|| written.to_owned()))
+        };
+        let (told, was) = (alias(&at), read(&at));
         let mut places = self.known.project().unread(&self.reply);
         places.extend(state.names.iter().map(|(range, _)| range.clone()));
-        places.retain(|range| state.text.get(range.clone()) == alias && read(range) == was);
+        places.retain(|range| alias(range) == told && read(range) == was);
         if other || !places.contains(&at) || self.known.names().get(number).is_none() {
             return Err(VaultError::Changed);
         }

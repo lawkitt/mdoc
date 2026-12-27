@@ -112,6 +112,7 @@ impl Workspace {
     pub(in crate::workspace) fn reread_replies(&mut self, cx: &mut Context<Self>) {
         self.refresh_saved_replies(cx);
         self.refresh_reply_page(cx);
+        self.refresh_alias_menu();
     }
 
     /// The window became active again: what the connector or another mdoc

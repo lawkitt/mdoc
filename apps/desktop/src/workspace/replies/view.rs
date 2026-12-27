@@ -233,11 +233,18 @@ impl Workspace {
                     ),
             )
             .child(
-                div()
-                    .id("reply-page-text")
+                ui::focus_ring("reply-page-text", theme)
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "reply-page-text".into())
                     })
+                    .role(gpui::Role::Document)
+                    .aria_label(reply.title.clone())
+                    .track_focus(&page.text_focus)
+                    .on_key_down(
+                        cx.listener(|this, event, window, cx| {
+                            this.page_text_key(event, window, cx)
+                        }),
+                    )
                     .mt_2()
                     .p_4()
                     .rounded(px(crate::ui::tokens::RADIUS_ROW))

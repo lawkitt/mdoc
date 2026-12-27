@@ -130,8 +130,8 @@ impl Workspace {
             }
         });
         let focus = || cx.focus_handle().tab_index(0).tab_stop(true);
-        let (copy_focus, next_focus, promote_focus, delete_focus) =
-            (focus(), focus(), focus(), focus());
+        let (copy_focus, next_focus, promote_focus, delete_focus, text_focus) =
+            (focus(), focus(), focus(), focus(), focus());
         self.reply_page = Some(ReplyPage {
             id: id.to_string(),
             loaded: vault.reply(id).map_err(|error| error.to_string()),
@@ -146,6 +146,7 @@ impl Workspace {
             next_focus,
             promote_focus,
             delete_focus,
+            text_focus,
             _clicks: clicks,
         });
         self.refresh_reply_page(cx);
@@ -170,6 +171,47 @@ impl Workspace {
         self.open_alias_menu(start, at, window, cx);
     }
 
+    /// A key on the page's text: the arrows go from name to name, and Return
+    /// opens the menu of the one they are on.
+    pub(super) fn page_text_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(page) = self.reply_page.as_ref() else {
+            return;
+        };
+        if event.keystroke.modifiers.modified() || !page.text_focus.is_focused(window) {
+            return;
+        }
+        let mut marks: Vec<_> = crate::review::reply_marks(&page.restored, self.window.theme.get())
+            .into_iter()
+            .map(|mark| (mark.range.start, mark.id))
+            .collect();
+        marks.sort_unstable();
+        let active = page.editor.read(cx).active_annotation();
+        let at = marks.iter().position(|(_, id)| Some(*id) == active);
+        let next = match event.keystroke.key.as_str() {
+            "enter" if !event.is_held => {
+                if let Some(at) = at {
+                    self.page_alias_clicked(marks[at].1, window, cx);
+                }
+                return cx.stop_propagation();
+            }
+            "right" | "down" => at.map_or(0, |at| at + 1),
+            "left" | "up" => at.map_or(0, |at| at.saturating_sub(1)),
+            _ => return,
+        };
+        if let Some((start, id)) = marks.get(next).or(marks.last()).copied() {
+            page.editor.update(cx, |editor, cx| {
+                editor.set_active_annotation(Some(id), cx);
+                editor.reveal_offset(start, cx);
+            });
+        }
+        cx.stop_propagation();
+    }
+
     /// Reads the shown reply again, and draws it where it or the names it has
     /// changed.
     pub(in crate::workspace) fn refresh_reply_page(&mut self, cx: &mut Context<Self>) {
@@ -186,12 +228,13 @@ impl Workspace {
                 RestoredReply::default()
             }
         };
-        if page.drawn && page.restored == restored {
+        let before_a_copy = restored.values == 0
+            && (vault.open_reply(&page.id)).is_ok_and(|(_, known)| !known.any_copied());
+        if page.drawn && page.restored == restored && page.before_a_copy == before_a_copy {
             return;
         }
         page.drawn = true;
-        page.before_a_copy = restored.values == 0
-            && (vault.open_reply(&page.id)).is_ok_and(|(_, known)| !known.any_copied());
+        page.before_a_copy = before_a_copy;
         page.next = page.next.min(restored.unresolved.len());
         page.restored = restored;
         let marks = crate::review::reply_marks(&page.restored, self.window.theme.get());
