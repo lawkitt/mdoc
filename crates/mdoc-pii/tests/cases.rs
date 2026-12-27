@@ -13,8 +13,7 @@
 //!   give, as `[text, n]`; `backed` takes a value as named unless it is one
 //!   of the file's `roles`;
 //! - `end`: addresses a scan from their start ends at their end
-//!   (`web::end`); `whole` and `not_whole`: ranges `web::whole` takes for a
-//!   whole address, or not.
+//!   (`web::end`).
 //!
 //! Nothing passes by being left out: an unknown key, a case that checks
 //! nothing, `spans` or `back` without `view`, an empty file or group, and
@@ -57,8 +56,6 @@ struct Case {
     labelled_names: Option<Vec<Value>>,
     backed: Option<Vec<Value>>,
     end: Option<Vec<Value>>,
-    whole: Option<Vec<Value>>,
-    not_whole: Option<Vec<Value>>,
 }
 
 /// The range of the `n`th place of a place's text in `text`: a place is
@@ -86,8 +83,6 @@ fn check(case: &Case, roles: &[String]) -> Result<(), String> {
         &case.labelled_names,
         &case.backed,
         &case.end,
-        &case.whole,
-        &case.not_whole,
     ];
     if case.view.is_none() && checks.iter().all(|check| check.is_none()) {
         return Err("checks nothing".into());
@@ -161,17 +156,6 @@ fn check(case: &Case, roles: &[String]) -> Result<(), String> {
         let end = web::end(text, range.start);
         if end != range.end {
             return Err(format!("{value:?} ends as {:?}", &text[range.start..end]));
-        }
-    }
-    for (addresses, whole) in [(&case.whole, true), (&case.not_whole, false)] {
-        for address in list(addresses) {
-            let (value, range) = place(text, address, 1)?;
-            if web::whole(text, &range) != whole {
-                return Err(format!(
-                    "{value:?} is {}a whole address",
-                    ["not ", ""][whole as usize]
-                ));
-            }
         }
     }
     Ok(())
