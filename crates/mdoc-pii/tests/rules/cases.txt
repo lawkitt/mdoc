@@ -1123,3 +1123,15 @@ A: doc The Os<span title="Rob Hart">trand</span> paid. / B: doc Rob Hart sat. / 
 A: doc **Tenant: alice** smith paid. / A: detect alice** smith / A: asks alice|smith
 ## a digit glued to a short name, or to the first word of a sentence
 A: doc Jo Bennett left. 3Jo Bennett signed. Jo3 Bennett paid. / A: detect Jo Bennett / A: all / A: = PERSON_1 left. PERSON_2 signed. PERSON_3 paid.
+## a name found right beside an alias is asked about, on both sides
+A: doc «Кедр»Ann Lee paid. / A: detect «Кедр» / A: all / A: detect Ann Lee / A: asks Ann Lee / A: all / A: = ORG_1PERSON_2 paid.
+B@0: doc Rob Hart«Cedar» left. / B: detect «Cedar» / B: all / B: detect Rob Hart / B: asks Rob Hart
+## a number right beside an alias is asked about, whether or not the find takes in the alias
+A: doc ИНН 7707083893«Кедр» указан. / A: detect «Кедр» / A: all / A: detect 7707083893=tax / A: asks 7707083893
+B@0: doc ИНН 7707083893«Кедр» указан. / B: detect «Кедр» / B: all / B: detect 7707083893§=tax / B: asks 7707083893
+C@0: doc The «Кедр» 7316 was heard. / C: detect «Кедр» / C: all / C: detect 7316 / C: asks 7316
+## an email address right beside an alias is asked about, the rest of one is not
+A: doc To «Кедр»ann.lee@example.org now. / A: detect «Кедр» / A: all / A: detect §ann.lee@example.org / A: asks ann.lee@example.org
+B@0: doc To ann.lee@example.org«Кедр» now. / B: detect «Кедр» / B: all / B: detect ann.lee@example.org§ / B: asks ann.lee@example.org
+C@0: doc To ann.lee@example.org now. / C: mark ann / C: all / C: detect §.lee@example.org / C: asks / C: = To PERSON_3.lee@example.org now.
+D@0: doc To «Кедр»ann.lee@example.org now. / D: detect «Кедр» / D: all / D: detect ann.lee@example.org / D: asks ann.lee@example.org
