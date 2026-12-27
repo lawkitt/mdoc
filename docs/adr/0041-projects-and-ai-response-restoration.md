@@ -1,6 +1,7 @@
 # Projects and AI-response restoration
 
-Status: Accepted, 2026-10-11.
+Status: Accepted, 2026-10-11. Superseded in part by [ADR 0135](0135-a-place-keeps-its-words-and-a-number.md): documents
+share no mapping; each place keeps its own words and a number.
 
 ## Why
 
