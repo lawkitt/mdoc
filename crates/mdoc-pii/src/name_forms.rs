@@ -1123,6 +1123,21 @@ pub(crate) fn is_title(word: &str) -> bool {
     word != "miss" && TITLES.contains(&word.to_lowercase().as_str())
 }
 
+/// Whether `marker` numbers a paragraph: "4.", "4.1", "(a)" and "a)". A bare
+/// "4" may be a part of what follows: "4 Grant Road".
+fn paragraph_number(marker: &str) -> bool {
+    let digits = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    let level = marker.strip_suffix('.').unwrap_or(marker);
+    let bracketed = marker.strip_suffix(')').is_some_and(|n| {
+        let n = n.strip_prefix('(').unwrap_or(n);
+        let mut letters = n.chars();
+        digits(n) || letters.next().is_some_and(char::is_alphabetic) && letters.next().is_none()
+    });
+    bracketed
+        || level.contains('.') && level.split('.').all(digits)
+        || digits(level) && marker != level
+}
+
 pub(crate) fn sentence_start(source: &str, start: usize) -> bool {
     let line = &source[source[..start].rfind('\n').map_or(0, |i| i + 1)..start];
     let before = line.trim_end_matches(|c: char| c.is_whitespace() || "*_\"'«“„‘([".contains(c));
@@ -1141,9 +1156,7 @@ pub(crate) fn sentence_start(source: &str, start: usize) -> bool {
     marker.is_empty()
         || matches!(marker, "-" | "+" | ">")
         || marker.trim_start_matches('#').is_empty()
-        || marker
-            .strip_suffix(['.', ')'])
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        || paragraph_number(marker)
         || before.ends_with(['.', '!', '?', '…', '|'])
 }
 

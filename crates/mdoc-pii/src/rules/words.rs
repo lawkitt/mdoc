@@ -1245,7 +1245,8 @@ impl<'s> Text<'s> {
                 })
             };
             let role = self.roles.contains(&placed.word.lower);
-            let name = placed.word.capital && !self.is_title(k) && !role;
+            let the = placed.word.lower == "the";
+            let name = placed.word.capital && !self.is_title(k) && !role && !the;
             (name && !glued(k) && !glued(k + 1)).then_some(placed)
         };
         // A place of its own is somebody already, if the other word is free.

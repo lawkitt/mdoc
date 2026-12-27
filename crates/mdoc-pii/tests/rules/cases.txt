@@ -1217,3 +1217,7 @@ C@0: doc Signed by JD and MS. / C: mark JD and MS / C: all / C: stands Signed by
 D: doc Robert Grant wrote. R. Grant left. / D: scan Robert Grant|R. Grant / D: all / E: doc Mr Robert Grant met Mrs R. Grant. / E: scan Robert Grant|R. Grant / E: all / E: stands Mr PERSON_57 met Mrs PERSON_58.
 F@0: doc Mr Alan Lee met Mrs Lee. I called Mr Lee yesterday. / F: scan Alan Lee|Lee yesterday / F: fix Lee yesterday|Lee / F: all / F: stands Mr PERSON_59 met Mrs PERSON_60. I called Mr PERSON_61 yesterday.
 G@0: doc Helen and PERSON_99 wrote. / G: scan Helen and PERSON_99 / G: all / G: stands PERSON_62 and PERSON_99 wrote.
+## a paragraph's number begins a sentence, and "The" is no half of a name anywhere
+A: doc 4.1 The Brackenfell pays. The Brackenfell sails. It is said The Brackenfell pays. / A: scan Brackenfell=org|Brackenfell#1=org / A: all / A: = 4.1 The ORG_1 pays. The ORG_1 sails. It is said The ORG_1 pays.
+B: doc (a) Then Hart left.\n\na) Then Hart sat.\n\n4.1.2 Then Hart ran. / B: scan Hart / B: asks Hart|Hart|Hart
+C: doc Mr Rob Hart of 4 Grant Road. / C: scan Rob Hart / C: all / D: doc So Maya Grant sat. / D: scan Maya Grant / D: all / C: asks Grant Road
