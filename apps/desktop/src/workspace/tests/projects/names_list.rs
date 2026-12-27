@@ -2,7 +2,7 @@
 //! combined into the one asked about, and nothing it did not ask about.
 use crate::workspace::projects::project_page::Segment;
 use crate::workspace::tests::*;
-use mdoc_pii::Category::Person;
+use mdoc_pii::Category::{Organization, Person};
 
 /// Applied `contract.md` in a new Project that also knows "A. Petrova" as
 /// PERSON_3, its names list shown; the tab and the Project's id.
@@ -49,6 +49,29 @@ fn known(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, project: &str) ->
     let names = project_names(tabs, cx, project).into_iter();
     let known = names.filter(|name| !name.words.is_empty());
     known.map(|name| name.number).collect()
+}
+
+/// One firm that a Project knows twice, once in capitals, is offered as one.
+#[gpui::test]
+fn a_name_in_capitals_is_offered_as_the_same(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = names_list(cx, dir.path());
+    // Found as a person, then corrected.
+    let vault = vault(&tabs, cx);
+    let small = add_name(&vault, &id, Organization, "Hartley Heating");
+    let large = add_name(&vault, &id, Person, "HARTLEY HEATING");
+    let owner = mdoc_vault::Owner::Project(id.clone());
+    let correct =
+        |names: &mut mdoc_pii::rules::Project<'_>| names.set_category(large, Organization);
+    vault.act_on_names(&owner, None, correct).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
+    cx.run_until_parked();
+    assert_ne!(small, large);
+    let row = tabs.read_with(cx, |tabs, _| {
+        tabs.project_names(&id).unwrap().row(small).unwrap().clone()
+    });
+    let offered: Vec<_> = row.duplicates.iter().map(|other| other.number).collect();
+    assert_eq!(offered, [large]);
 }
 
 #[gpui::test]

@@ -21,7 +21,7 @@ mod ui;
 mod workspace;
 
 use document::bind_markdown_search_keys;
-use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, WindowOptions, prelude::*, px, size};
 use mdoc_import::{conversion_worker, docx_preview};
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
@@ -216,12 +216,15 @@ fn main() {
         bind_all_keys(cx);
         workspace::bind_app_actions(cx);
         commands::menus::install(cx);
-        let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
+        let session = mdoc_store::session_store::default_path()
+            .and_then(|path| mdoc_store::session_store::load(&path).ok());
+        let (bounds, display) = workspace::opening(session.and_then(|kept| kept.window), cx);
         // GPUI opens windows from a task; the rest of launch runs once the
         // workspace window is open.
         let opening = cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(bounds),
+                display_id: display,
                 // One unified row for traffic lights, sidebar toggle and the
                 // document header. Linux asks for client-side
                 // decorations and falls back to the compositor's title bar.

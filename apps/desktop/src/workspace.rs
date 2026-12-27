@@ -74,6 +74,7 @@ mod welcome;
 pub(crate) use vault::OpenWithRecoveryKey;
 mod view;
 mod window;
+pub(crate) use window::opening;
 actions!(
     mdoc,
     [
@@ -392,6 +393,11 @@ impl Workspace {
             })
             .unwrap_or(true)
         });
+        this.window.place = Some(window::place(window, cx));
+        cx.observe_window_bounds(window, |this, window, cx| {
+            this.window.place = Some(window::place(window, cx));
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 crate::shelf::menu_bar::window_activated(cx);
@@ -413,7 +419,7 @@ impl Workspace {
         this.session_writer.set_path(if cfg!(test) {
             None
         } else {
-            mdoc_store::app_paths::data_local_dir().map(|path| path.join("mdoc/session.json"))
+            mdoc_store::session_store::default_path()
         });
         let path = this.session_writer.path().cloned();
         // Tabs name Vault documents, so the Vault opens before they restore.
@@ -539,6 +545,7 @@ impl Workspace {
                 theme_tip: Rc::default(),
                 title: style::TitleBar::default(),
                 window_title: String::new(),
+                place: None,
                 window_handle: window.window_handle(),
                 settings_focus: cx.focus_handle().tab_stop(true),
                 notices_focus: cx.focus_handle(),

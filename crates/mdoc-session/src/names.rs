@@ -19,24 +19,27 @@ pub struct Listed {
     pub words: Vec<String>,
     /// The name it was combined into, which it shows as.
     pub into: Option<Number>,
-    /// It stands in a document, as that was last saved.
-    pub used: bool,
+    /// The documents it stands in, as they were last saved.
+    pub documents: BTreeSet<String>,
 }
 
 /// All names of `known`, in the order they were made.
 pub fn list(known: &mut Known) -> Vec<Listed> {
     let project = known.project();
-    let places = project.documents.iter().flat_map(|one| &one.places);
-    let used: BTreeSet<Number> = (places.filter(|used| !used.ids.is_empty()))
-        .map(|used| used.number)
-        .collect();
+    let documents = |number| {
+        let stands = |used: &rules::Used| used.number == number && !used.ids.is_empty();
+        (project.documents.iter())
+            .filter(|one| one.places.iter().any(stands))
+            .map(|one| one.document.clone())
+            .collect()
+    };
     let name = |(number, name): (Number, &rules::Name)| Listed {
         number,
         alias: format!("{}_{number}", name.label),
         category: name.category,
         words: project.words_of(&[number]),
         into: name.into,
-        used: used.contains(&number),
+        documents: documents(number),
     };
     project.names.iter().map(name).collect()
 }

@@ -482,7 +482,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// An empty document, of the Project whose page shows.
     pub(crate) fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> u64 {
+        let page = self.project_ui.page.as_ref();
+        let project = page.map(|page| page.id().to_owned());
+        let id = self.blank_tab(window, cx);
+        if let Some(view) = self.tab_view(id) {
+            view.update(cx, |view, _| view.project.starts_in = project);
+        }
+        id
+    }
+
+    fn blank_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> u64 {
         // From Home, the hidden placeholder becomes the new tab.
         if let Some(id) = self
             .tabs

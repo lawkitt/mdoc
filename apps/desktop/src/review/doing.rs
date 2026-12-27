@@ -126,7 +126,9 @@ impl DocumentView {
             && self.preview.attachment().is_none()
             && !text.trim().is_empty();
         creatable.then(|| NewDocument {
-            project: None,
+            // Unless it was deleted since.
+            project: (self.project.starts_in.clone())
+                .filter(|id| (self.pii.vault.as_ref()).is_some_and(|v| v.project(id).is_ok())),
             title: first_line_title(text),
             source_kind: SourceKind::Text,
             origin: match self.session.pasted {

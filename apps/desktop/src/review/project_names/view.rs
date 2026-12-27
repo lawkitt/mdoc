@@ -99,7 +99,7 @@ impl DocumentView {
                                                 .truncate()
                                                 .child(words.to_string()),
                                         )
-                                        .when(row.unused, |v| {
+                                        .when(row.documents == 0, |v| {
                                             v.child(
                                                 div()
                                                     .id(SharedString::from(format!(

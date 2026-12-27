@@ -86,6 +86,18 @@ impl TabRecord {
     }
 }
 
+/// Where the window was, as it is when neither maximized nor full screen.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowPlace {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub maximized: bool,
+    /// The display it was on, by the id the system keeps for it.
+    pub display: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Session {
     pub version: u32,
@@ -103,6 +115,8 @@ pub struct Session {
     /// The Project page shows its documents as a list, not cards.
     #[serde(default)]
     pub project_list: bool,
+    #[serde(default)]
+    pub window: Option<WindowPlace>,
 }
 /// The session format: 2 names Vault documents by id.
 pub const VERSION: u32 = 2;
@@ -118,8 +132,14 @@ impl Default for Session {
             expanded_projects: Vec::new(),
             theme_choice: Default::default(),
             project_list: false,
+            window: None,
         }
     }
+}
+
+/// The app's own session file.
+pub fn default_path() -> Option<PathBuf> {
+    crate::app_paths::data_local_dir().map(|path| path.join("mdoc/session.json"))
 }
 
 pub fn load(path: &Path) -> io::Result<Session> {

@@ -353,6 +353,7 @@ impl Workspace {
             &crate::workspace::sidebar::navigation::Stop::Tab(tab),
             crate::workspace::sidebar::navigation::Stop::Document(id),
         );
+        self.attach_project(tab, cx);
     }
 
     /// A write into `target` failed: its edit stays in its tab, and a close

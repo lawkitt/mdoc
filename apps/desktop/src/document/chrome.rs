@@ -351,7 +351,7 @@ impl DocumentView {
         } else {
             t(text::SHOW_REPLACEMENTS)
         };
-        let name = self.display_title();
+        let name = self.title_in_view();
         // The traffic lights and navigation are in the inset when the sidebar
         // is hidden. Windows paints three caption buttons alongside this row.
         let captions = if cfg!(target_os = "windows") {
