@@ -185,6 +185,7 @@ impl DocumentView {
         let editor = self.editor.read(cx);
         let (before, was) = (editor.history_id(), editor.text().to_owned());
         let shown = self.pii.shown.clone();
+        let apart = self.waiting_apart();
         let vault = self.pii.vault.clone();
         match action(&mut self.pii.open, vault.as_deref()) {
             Ok(done) => {
@@ -193,6 +194,7 @@ impl DocumentView {
                 let edits = self.land(&done.edits, done.step, cx);
                 self.acted(cx);
                 self.mapping_changed(cx);
+                self.settle_apart(apart, cx);
                 self.flash_decided(&shown, cx);
                 self.roll_replaced(&edits, &was, cx);
                 Some(Did {

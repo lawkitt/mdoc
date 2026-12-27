@@ -1479,9 +1479,6 @@ impl DocumentView {
             .flex_shrink_0()
     }
 
-    /// Category correction: each category with the alias choosing it gives,
-    /// or none where the alias stays (#179); last, Not a name,
-    /// alone for a kept mention.
     /// Takes what is typed while the card itself has the keys.
     fn typing_past_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (view, focus) = (cx.entity(), self.pii.focus.clone());
@@ -1496,6 +1493,9 @@ impl DocumentView {
         .size_full()
     }
 
+    /// Category correction: each category with the alias choosing it gives,
+    /// or none where the alias stays (#179); last, Not a name,
+    /// alone for a kept mention.
     fn category_menu(
         &self,
         window: &Window,

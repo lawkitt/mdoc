@@ -260,6 +260,7 @@ impl Render for DocumentView {
         });
         let search_bar = div()
             .id("markdown-search-bar")
+            .key_context("FindBar")
             .track_focus(&self.find_region)
             .on_action(cx.listener(|this, action: &mdoc_editor::Undo, window, cx| {
                 this.editor

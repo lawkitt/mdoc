@@ -2897,6 +2897,27 @@ impl Element for EditorElement {
                 }
             });
         }
+        // A selection goes on where the pointer leaves the text, and ends
+        // there: the div hears of neither. It may begin after this paint.
+        let editor = self.editor.clone();
+        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+            if phase == gpui::DispatchPhase::Bubble
+                && margin(&e.position)
+                && editor.read(cx).is_selecting
+            {
+                editor.update(cx, |ed, cx| ed.on_mouse_move(e, window, cx));
+            }
+        });
+        let editor = self.editor.clone();
+        window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+            if phase == gpui::DispatchPhase::Capture
+                && e.button == MouseButton::Left
+                && margin(&e.position)
+                && editor.read(cx).is_selecting
+            {
+                editor.update(cx, |ed, cx| ed.on_mouse_up(e, window, cx));
+            }
+        });
         // While a drag is live the pointer usually travels down the GUTTER —
         // still outside the div, where its on_mouse_move / on_mouse_up never
         // fire — so track the boundary and land the drop from window-level

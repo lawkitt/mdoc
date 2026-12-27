@@ -455,7 +455,16 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.replace_all(window, cx);
+        if self.only_by_hand() {
+            self.pii.reviewing = true;
+            self.review_first_pending(window, cx);
+        } else {
+            self.replace_all(window, cx);
+        }
+    }
+    /// Only what the user decides alone is left to review.
+    pub(crate) fn only_by_hand(&self) -> bool {
+        self.pii.shown.asked() > 0 && self.pii.shown.for_all().next().is_none()
     }
     /// Replace all, and what shows after it. Whether it was done.
     pub(in crate::review) fn replace_all(

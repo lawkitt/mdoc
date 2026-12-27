@@ -347,6 +347,8 @@ pub(crate) const CHROME: &str = "Workspace && !Editor && !TextInput";
 const EDITOR: Option<&str> = Some("Editor");
 const FIND: Option<&str> = Some("MarkdownSearch");
 const REPLACE: Option<&str> = Some("MarkdownReplace");
+/// The whole find bar, its buttons too.
+const FIND_BAR: Option<&str> = Some("FindBar");
 
 /// A binding of `$action` for `$owner` in `$context`.
 macro_rules! on {
@@ -993,6 +995,7 @@ pub static SHORTCUTS: &[Shortcut] = &[
         &[
             on!(Find, FIND, &["escape"], find::CloseMarkdownSearch),
             on!(Find, REPLACE, &["escape"], find::CloseMarkdownSearch),
+            on!(Find, FIND_BAR, &["escape"], find::CloseMarkdownSearch),
         ],
     ),
     row(
