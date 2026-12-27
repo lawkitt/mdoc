@@ -340,7 +340,7 @@ struct Candidate: Identifiable, Hashable, Sendable {
 
     /// A replaced occurrence of a name forgotten since: the core shows its
     /// alias as its wording, none of the name's coming back (#1732).
-    var isForgotten: Bool { state == .replaced && original == alias }
+    var isForgotten = false
 
     /// The alias without its number, which Rename changes.
     var label: String { alias.aliasLabel }

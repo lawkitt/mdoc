@@ -1141,7 +1141,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
                 id: CandidateID(rawValue: String(mention.id)),
                 identityID: IdentityID(rawValue: mention.identity),
                 range: SourceRange(mention.range), original: nameOnOneLine(words: mention.original), alias: mention.alias ?? "",
-                category: mention.category, state: mention.state, joined: mention.joined)
+                category: mention.category, state: mention.state, joined: mention.joined,
+                isForgotten: mention.state == .replaced && mention.original == mention.alias)
         }
         // Names kept everywhere follow the active identities, under Kept
         // (ADR 0098's Show filter).
@@ -1160,7 +1161,9 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             markdown: review.text, styling: styling(review), textRevision: review.textRevision,
             candidates: candidates, identities: identities, original: original,
             reply: reply, replies: replies, notice: review.notice, leftOut: review.leftOut,
-            mergeHints: review.linkHints, canUndo: review.canUndo, canRedo: review.canRedo,
+            mergeHints: review.linkHints.map {
+                LinkHint(from: $0.from, into: $0.into, wording: nameOnOneLine(words: $0.wording))
+            }, canUndo: review.canUndo, canRedo: review.canRedo,
             undoStep: review.undoStep, redoStep: review.redoStep,
             refused: review.refused.map { HandOffRefusal.changeInText(wording: $0.wording, cause: $0.cause).detail },
             counts: MentionCounts(

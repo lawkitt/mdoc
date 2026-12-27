@@ -387,7 +387,7 @@ extension DocumentViewModel {
     }
 
     /// An identity tool's change to the name under review, through the one
-    /// runner; the bar stays on the same mention by position after, or goes
+    /// runner; the bar stays on the same mention after, or goes
     /// to the next where the focus no longer has it. Returns that mention as
     /// it is now, on the bar or not; nil when nothing was done.
     @discardableResult
@@ -395,11 +395,13 @@ extension DocumentViewModel {
         of candidate: Candidate, haptic: Bool = true, _ body: () throws -> DocumentSnapshot
     ) -> Candidate? {
         let index = reviewOrder.index(of: candidate.id)
-        let place = review.document.index(of: candidate.id)
         guard perform(body) else { return nil }
         if haptic { Haptics.decision() }
-        updateReview { $0.reselect(near: candidate, index: index) }
-        return place.flatMap { review.document.candidate(at: $0) }
+        // A name keeps its id through this, though new proposals may stand
+        // before it.
+        let place = reviewOrder.index(of: candidate.id) ?? index
+        updateReview { $0.reselect(near: candidate, index: place) }
+        return snapshot.candidate(candidate.id)
     }
 
     /// Same as… targets for this mention alone (`.this`): those of its name,
