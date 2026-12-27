@@ -36,10 +36,7 @@ impl Workspace {
         &self,
         cx: &gpui::App,
     ) -> Option<gpui::Entity<crate::document::DocumentView>> {
-        if self.showing_overview(cx) || self.settings.read(cx).open || self.welcome.is_some() {
-            return None;
-        }
-        self.active_view()
+        self.shown_view(cx)
             .filter(|view| view.read(cx).can_outline())
     }
 

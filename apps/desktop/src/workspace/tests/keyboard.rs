@@ -3,6 +3,7 @@ use super::*;
 
 /// A double-click on the title bar zooms the window; what is typed next
 /// still goes to the text.
+#[cfg(not(target_os = "windows"))] // The system handles the click there.
 #[gpui::test]
 fn typing_goes_on_after_a_double_click_on_the_title_bar(cx: &mut TestAppContext) {
     let (tabs, cx) = boot(cx, Session::default());
@@ -64,6 +65,7 @@ fn a_document_moves_to_the_project_typed(cx: &mut TestAppContext) {
     wait(cx, 800);
     move_tab(&tabs, cx, tab, None);
     assert_eq!(project_of_tab(&tabs, cx, tab), None);
+    key(cx, "left"); // By keyboard, so it opens on a Project.
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_move_menu_under_more(tab, window, cx)
     });
@@ -107,12 +109,19 @@ fn a_command_typed_in_search_is_the_one_that_runs(cx: &mut TestAppContext) {
     let names = [("Anna Petrova", mdoc_pii::Category::Person)];
     for (file, text) in [
         ("Order draft copy.md", "Anna Petrova ordered."),
-        ("letter.md", "Anna Petrova wrote."),
+        ("letter.md", "# Move to\n\nAnna Petrova wrote."),
     ] {
         open_applied(&tabs, cx, dir.path(), file, text, &names);
     }
     wait(cx, 800);
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let project = new_project(&tabs, cx, tab);
+    wait(cx, 800);
+    // From the sidebar, whose keys don't reach the document.
+    tabs.update_in(cx, |tabs, window, cx| {
+        window.focus(tabs.focus_regions.sidebar(), cx)
+    });
+    draw(cx);
     key(cx, "secondary-k");
     cx.simulate_input("copy");
     key(cx, "enter");
@@ -127,5 +136,14 @@ fn a_command_typed_in_search_is_the_one_that_runs(cx: &mut TestAppContext) {
     key(cx, "secondary-k");
     cx.simulate_input("move to");
     key(cx, "enter");
+    wait(cx, 800);
     assert!(cx.debug_bounds("document-context-menu").is_some());
+    // Nor does one move a document that Settings covers.
+    tabs.update_in(cx, |tabs, window, cx| tabs.show_settings(window, cx));
+    draw(cx);
+    key(cx, "secondary-k");
+    cx.simulate_input("move to unfiled");
+    key(cx, "enter");
+    wait(cx, 800);
+    assert_eq!(project_of_tab(&tabs, cx, tab), Some(project));
 }

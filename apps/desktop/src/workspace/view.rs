@@ -12,7 +12,8 @@ use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 impl Workspace {
     /// The document whose Replies button is available, including while
     /// the palette is choosing an action for it.
-    pub(super) fn replies_view(
+    /// The active document, unless a page or Settings covers it.
+    pub(super) fn shown_view(
         &self,
         cx: &gpui::App,
     ) -> Option<gpui::Entity<crate::document::DocumentView>> {
@@ -20,6 +21,13 @@ impl Workspace {
             return None;
         }
         self.active_view()
+    }
+
+    pub(super) fn replies_view(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<gpui::Entity<crate::document::DocumentView>> {
+        self.shown_view(cx)
             .filter(|view| view.read(cx).can_copy_markdown())
     }
 

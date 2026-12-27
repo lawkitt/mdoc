@@ -862,7 +862,7 @@ impl Workspace {
             .clone()
     }
     /// Focus the move picker of `document` as it opens: on the first Project
-    /// it can go to.
+    /// it can go to, or by the mouse on none, as no row would show it.
     pub(in crate::workspace) fn focus_move_menu(
         &mut self,
         document: &VaultId,
@@ -871,7 +871,9 @@ impl Workspace {
     ) {
         window.focus(&self.menus.menu_focus, cx);
         self.sidebar_controls.move_opened = Some(cx.background_executor().now());
-        self.focus_move_row(document, String::new(), window, cx);
+        if window.last_input_was_keyboard() {
+            self.focus_move_row(document, String::new(), window, cx);
+        }
     }
     /// Focus the first Project `document` can go to whose name starts with
     /// `typed`; false when there is none.

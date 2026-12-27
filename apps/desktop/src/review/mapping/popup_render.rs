@@ -906,7 +906,9 @@ impl DocumentView {
                             .min_w_0()
                             .child(div().min_w_0().truncate().child(t(text::REPLACE)))
                             // Return does it from the card, which has the focus.
-                            .child(crate::ui::key_hint("↩"))
+                            .when(self.active_is_asked(), |v| {
+                                v.child(crate::ui::key_hint("↩"))
+                            })
                             .when(cfg!(test), move |v| v.debug_selector(move || id.into()))
                             .track_focus(&self.pii.popup_control_focus(id, cx))
                     };

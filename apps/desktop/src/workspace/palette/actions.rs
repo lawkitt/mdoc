@@ -74,7 +74,7 @@ impl Workspace {
             .as_ref()
             .map(|p| p.input.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
-        let has_document = !self.showing_overview(cx);
+        let has_document = !self.showing_overview(cx) && !self.settings.read(cx).open;
         let mut rows = self.page_rows();
         rows.extend(vec![
             Row {
@@ -381,10 +381,11 @@ impl Workspace {
         // What the query finds in the Vault comes first, then the actions:
         // but not before an action that alone starts with it.
         let mut found = self.vault_rows(&query);
-        let starts =
-            |rows: &[Row]| (rows.iter()).any(|row| row.label.to_lowercase().starts_with(&query));
-        if starts(&rows) && !starts(&found) {
-            rows.sort_by_key(|row| !row.label.to_lowercase().starts_with(&query));
+        let starts = |row: &Row| {
+            row.section != text::GO_TO_HEADING && row.label.to_lowercase().starts_with(&query)
+        };
+        if rows.iter().any(starts) && !found.iter().any(starts) {
+            rows.sort_by_key(|row| !starts(row));
             std::mem::swap(&mut rows, &mut found);
         }
         found.extend(rows);
@@ -395,7 +396,8 @@ impl Workspace {
     /// a search: the list without one stays short.
     fn add_menu_rows(&self, rows: &mut Vec<Row>, cx: &mut Context<Self>) {
         let mut add = |label: String, command: Command| {
-            if !rows.iter().any(|row| row.label == label) {
+            let same = |row: &Row| row.label == label && row.section != text::GO_TO_HEADING;
+            if !rows.iter().any(same) {
                 rows.push(Row {
                     section: text::ACTIONS,
                     label,
@@ -410,7 +412,7 @@ impl Workspace {
             &table::CHECK_FOR_UPDATES,
             &table::HELP,
         ];
-        if !self.showing_overview(cx) {
+        if let Some(view) = self.shown_view(cx) {
             let tab = self.tabs.active();
             let document = self.tab_document(tab, cx);
             let of = match &document {
@@ -425,9 +427,15 @@ impl Workspace {
                 single: false,
                 button: None,
             };
-            let items = self.document_menu_list(document.as_ref().ok_or(tab), &more, cx);
+            let mut items = self.document_menu_list(document.as_ref().ok_or(tab), &more, cx);
+            // The one that asks where comes before those that move at once.
+            items.sort_by_key(|item| item.id != "more-move");
             for item in items.into_iter().filter(|item| item.enabled) {
-                add(item.label.to_string(), Command::More(item.icon, item.run));
+                let label = match &*item.id {
+                    "more-move" => crate::i18n::t(table::MOVE_TO_PROJECT.label).into(),
+                    _ => item.label.to_string(),
+                };
+                add(label, Command::More(item.icon, item.run));
             }
             menu.extend([
                 &table::FIND,
@@ -441,8 +449,14 @@ impl Workspace {
             if self.can_move(tab, cx) {
                 menu.push(&table::MOVE_TO_NEW_PROJECT);
             }
-            let view = self.active_view().map(|view| view.read(cx));
-            if view.is_some_and(|view| view.project.link().is_some()) {
+            let view = view.read(cx);
+            if view.lifecycle.source_only() {
+                menu.push(&table::CONVERT_TO_MARKDOWN);
+            }
+            if view.preview.pdf().is_some() || view.preview.source().is_some() {
+                menu.push(&table::SHOW_ORIGINAL_VIEW);
+            }
+            if view.project.link().is_some() {
                 menu.extend([
                     &table::ADD_DOCUMENT_TO_PROJECT,
                     &table::RENAME_PROJECT,
@@ -539,6 +553,23 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.close_palette(window, cx);
+        // Focus may have gone back to the sidebar, outside the handlers of the
+        // document, whose own these are.
+        if matches!(
+            command,
+            Command::Pseudonymize
+                | Command::GoToNames
+                | Command::CopyForAi
+                | Command::CopyMarkdown
+                | Command::Save
+                | Command::ExportMarkdown
+                | Command::BeforeAfter
+                | Command::CompareOriginal
+                | Command::Menu(_)
+        ) && let Some(view) = self.shown_view(cx)
+        {
+            view.update(cx, |view, cx| view.focus_text(window, cx));
+        }
         let dispatch =
             |window: &mut Window, cx: &mut Context<Self>, action: Box<dyn gpui::Action>| {
                 window.dispatch_action(action, cx)
@@ -580,16 +611,7 @@ impl Workspace {
                 }
             }
             Command::More(_, run) => window.defer(cx, move |window, cx| run(window, cx)),
-            Command::Menu(command) => {
-                // Find and zoom are the document's own.
-                if !self.showing_overview(cx)
-                    && let Some(view) = self.active_view()
-                {
-                    let text = view.read(cx).text_focus(cx);
-                    window.focus(&text, cx);
-                }
-                dispatch(window, cx, command.action());
-            }
+            Command::Menu(command) => dispatch(window, cx, command.action()),
             Command::Format(command) => {
                 if let Some(view) = self.active_view() {
                     let editor = view.read(cx).editor.read(cx).focus_handle(cx);

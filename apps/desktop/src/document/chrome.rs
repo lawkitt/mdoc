@@ -932,7 +932,7 @@ impl DocumentView {
     }
 
     /// Focus on the text, or on the document while only its source shows.
-    fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.lifecycle.source_only() {
             window.focus(&self.focus, cx);
         } else {
