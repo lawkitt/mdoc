@@ -799,39 +799,48 @@ impl Vault {
         let project = known.project();
         let connected = matches!(way, Way::Connector(_));
         let (document, left) = leaving(&project, stored, way, pick)?;
-        if connected {
-            self.recount(lock, stored, &project, &document, left.as_ref().err())?;
+        let counted = match connected {
+            true => self.recount(stored, &project, &document, left.as_ref().err())?,
+            false => None,
+        };
+        match left {
+            Ok((texts, copy)) => {
+                let mut entries = self.copying(known, vec![copy.clone()])?;
+                entries.extend(counted);
+                Ok((texts, copy, entries))
+            }
+            Err(why) => {
+                // Refused is the answer, also where the counts can't be stored.
+                let _ = self.commit_some(lock, counted.into_iter().collect());
+                Err(refused(why).into())
+            }
         }
-        let (texts, copy) = left.map_err(refused)?;
-        let entries = self.copying(known, vec![copy.clone()])?;
-        Ok((texts, copy, entries))
     }
 
     /// `document` is `stored` as `project` reads it now, `refused` to a
     /// connected app or not. Where its last save counted otherwise whether it
-    /// asks something, counts again: a name learned elsewhere since may stand
-    /// in it (#2267). The time of its last change stays, and a window that has
-    /// it open saves over it as before.
+    /// asks something, the write of what it counts now: a name learned
+    /// elsewhere since may stand in it (#2267). The time of its last change
+    /// stays, and a window that has it open saves over it as before.
     fn recount(
         &self,
-        lock: &WriteLock<'_>,
         stored: &Document,
         project: &rules::Project<'_>,
         document: &rules::Document,
         refused: Option<&Refused>,
-    ) -> Result<(), VaultError> {
+    ) -> Result<Option<Entry>, VaultError> {
         let asks = match refused {
             None => false,
             Some(Refused::Undecided) => true,
-            Some(_) => return Ok(()),
+            Some(_) => return Ok(None),
         };
         if asks == stored.counts.is_some_and(|counts| counts.proposed > 0) {
-            return Ok(());
+            return Ok(None);
         }
         let mut record = stored.clone();
         record.counts = Some(ReviewCounts::of(document, project));
         record.settle(stored, self.next_revision(stored)?, stored.updated);
-        self.write_record(lock, &mut record)
+        self.document_entry(&mut record).map(Some)
     }
 
     /// The writes of `copies`.

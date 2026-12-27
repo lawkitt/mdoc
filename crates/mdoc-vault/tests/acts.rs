@@ -361,9 +361,10 @@ fn a_document_refused_to_an_app_counts_what_it_asks() {
             let whole = 0..text.len();
             Ok::<_, VaultError>(vec![whole])
         };
-        let handed = vault.hand_to_app(&ids.lease, &clerk, &ids.loose, None, whole);
-        assert!(matches!(handed, Err(VaultError::Refused(_))), "{handed:?}");
-        Ok(())
+        match vault.hand_to_app(&ids.lease, &clerk, &ids.loose, None, whole) {
+            Err(VaultError::Refused(_)) => Ok(()),
+            handed => handed.map(drop),
+        }
     };
     for look in [list, read] {
         let folder = Folder::new();
@@ -379,18 +380,19 @@ fn a_document_refused_to_an_app_counts_what_it_asks() {
             project.accept(d, &all)
         };
         vault.act(&ids.annex, None, teach).unwrap();
-        let asks = || {
+        let asks = |vault: &Vault, id: &str| {
             let documents = vault.documents();
-            let note = documents.iter().find(|one| one.id == ids.loose);
-            note.unwrap().counts.unwrap().proposed
+            let one = documents.iter().find(|one| one.id == id);
+            one.unwrap().counts.unwrap().proposed
         };
-        assert_eq!(asks(), 0);
+        assert_eq!(asks(&vault, &ids.loose), 0);
         look(&vault, &ids).unwrap();
-        assert_eq!(asks(), 1);
-        // Once is enough, and who has it open saves as before.
+        assert_eq!(asks(&vault, &ids.loose), 1);
+        // Once is enough.
         let files = tree(&folder.root);
         look(&vault, &ids).unwrap();
         assert!(files == tree(&folder.root));
+        // Who has it open saves as before.
         let mut window = stored.open();
         window.state.text.push_str(" Today.");
         let unsaved = Unsaved {
@@ -400,6 +402,15 @@ fn a_document_refused_to_an_app_counts_what_it_asks() {
             known: None,
         };
         vault.act(&ids.loose, Some(unsaved), |_, _| Ok(())).unwrap();
+        // An older version saw more to ask than there is.
+        let old = |document: &mut mdoc_vault::Document| {
+            document.counts.as_mut().unwrap().proposed = 3;
+        };
+        vault.update_document(&ids.brief, old).unwrap();
+        ids.loose = ids.brief.clone();
+        look(&vault, &ids).unwrap();
+        drop(vault);
+        assert_eq!(asks(&folder.open(), &ids.brief), 0);
     }
 }
 

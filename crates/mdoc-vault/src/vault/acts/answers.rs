@@ -296,7 +296,7 @@ impl Vault {
         let mut known = self.known_locked(&Owner::Project(project.to_owned()))?;
         known.has_names()?;
         let rules = known.project();
-        let (mut listed, mut copies) = (Vec::new(), Vec::new());
+        let (mut listed, mut copies, mut counted) = (Vec::new(), Vec::new(), Vec::new());
         for (at, id) in self.for_apps(project).into_iter().enumerate() {
             let stored: Document = match self.load_record(&id) {
                 Err(VaultError::Damaged { .. }) => continue,
@@ -307,7 +307,7 @@ impl Vault {
             let parts = |text: &str| Ok::<_, VaultError>(pick(text));
             let way = way.unwrap_or(Way::Label);
             let (document, left) = leaving(&rules, &stored, way, parts)?;
-            self.recount(&lock, &stored, &rules, &document, left.as_ref().err())?;
+            counted.extend(self.recount(&stored, &rules, &document, left.as_ref().err())?);
             let left = left.map(|(texts, copy)| {
                 if noted {
                     copies.push(copy);
@@ -322,7 +322,8 @@ impl Vault {
                 left,
             });
         }
-        let entries = self.copying(known, copies)?;
+        let mut entries = self.copying(known, copies)?;
+        entries.extend(counted);
         self.commit_some(&lock, entries)?;
         Ok(listed)
     }
