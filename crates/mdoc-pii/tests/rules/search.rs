@@ -1365,15 +1365,11 @@ impl Judge {
                 let words = seen.iter().map(String::as_str).filter(|w| !bare_alias(w));
                 // The user may take a title for a word of the name: "Lee, Ms".
                 let mut fixed = own.filter(|p| p.corrected);
-                // Between other words "Mx" is one of the name's: "A. Mx. Lee".
+                // After another word "Mx" is one of the name's: "A. Mx. Lee".
                 let inner = |w: &str| {
                     let title =
-                        |w: &&&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
-                    // The titles before "Mr Ms Lee" are none.
-                    let parts: Vec<&str> = w.split(' ').collect();
-                    let first = parts.iter().take_while(|w| title(w)).count().max(1);
-                    let inside = parts.get(first..parts.len() - 1).unwrap_or_default();
-                    inside.iter().filter(title).count()
+                        |w: &&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
+                    w.split(' ').skip_while(title).filter(title).count()
                 };
                 // Nor is a link's address any of its words.
                 let len = |w: &&str| {
