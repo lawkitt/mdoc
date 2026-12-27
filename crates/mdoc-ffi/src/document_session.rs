@@ -518,9 +518,6 @@ pub struct ReviewSnapshot {
     /// A scan, or the user, looked through all of it, even if nothing was
     /// found; kept with the document.
     pub scanned: bool,
-    /// An edit changed paragraphs not scanned since: the document is not
-    /// Ready, even with nothing proposed, until `DocumentSession::scan_edits`.
-    pub edits_unscanned: bool,
     pub phase: DocumentPhase,
     /// Words that were kept, which no identity in `identities` has. In order
     /// of first mention.
@@ -731,12 +728,11 @@ impl DocumentSession {
         self.0.add_candidates(candidates)
     }
 
-    /// At Done, after `end_typing`, and before Copy for AI or Share if the
-    /// snapshot's `edits_unscanned` says so: what was typed since it was
-    /// scanned is scanned as a fresh document is, by the name finder with
-    /// `detector`, or by the rules alone without one, which on a phone that
-    /// finds no names leaves them to the user. The text changing meanwhile
-    /// leaves it all for the next call.
+    /// At Done, after `end_typing`, and before Copy for AI or Share: what was
+    /// typed since it was scanned is scanned as a fresh document is, by the
+    /// name finder with `detector`, or by the rules alone without one, which
+    /// on a phone that finds no names leaves them to the user. The text
+    /// changing meanwhile leaves it all for the next call.
     pub fn scan_edits(
         &self,
         detector: Option<DetectorPaths>,

@@ -20,9 +20,6 @@ pub struct RestoredReply {
     pub values: u64,
     /// Distinct unresolved tokens.
     pub unrecognised: u64,
-    /// Whether the mapping had identities to restore: Copy and Share are
-    /// off without them.
-    pub restorable: bool,
 }
 
 /// One replacement: the byte range it replaces and the new text. A change's
