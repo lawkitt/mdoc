@@ -181,13 +181,6 @@ extension DocumentViewModel {
         }
     }
 
-    /// Return, the card's filled button: Replace on a proposed name, Replace
-    /// instead on a kept one, and Next on a replaced one, as the decided
-    /// card's filled Next (ADR 0101).
-    func returnKey() {
-        if let candidate = reviewedCandidate, let action = keyAction(.return, for: candidate) { perform(action) }
-    }
-
     /// "Keep instead" or "Replace instead" on a decided card, in the bar's
     /// scope: the card stays, showing its new state, until Next.
     func changeCurrent(_ decision: Decision) {

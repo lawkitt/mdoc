@@ -188,9 +188,6 @@
         }
       }
     },
-    "%@ is another name's alias." : {
-
-    },
     "%@, kept" : {
 
     },
@@ -554,9 +551,6 @@
     "Turn on AI connector (preview) in Settings" : {
 
     },
-    "all decided" : {
-
-    },
     "also %@" : {
 
     },
@@ -845,16 +839,6 @@
     "Continue" : {
 
     },
-    "Continue %@, %lld left" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Continue %1$@, %2$lld left"
-          }
-        }
-      }
-    },
     "Converting" : {
 
     },
@@ -928,9 +912,6 @@
 
     },
     "Documents stay on this iPhone" : {
-
-    },
-    "DOCX files and pasted text show their text only." : {
 
     },
     "Done" : {
@@ -1331,13 +1312,7 @@
     "Name" : {
 
     },
-    "Name detector (GLiNER2)" : {
-
-    },
     "Name finder" : {
-
-    },
-    "Names and aliases" : {
 
     },
     "New" : {
@@ -1581,9 +1556,6 @@
 
     },
     "Rename to %@" : {
-
-    },
-    "Rename, move, share or delete the document." : {
 
     },
     "Rename…" : {
@@ -1830,9 +1802,6 @@
     "Text recognition (English, Russian)" : {
 
     },
-    "Text recognition (PP-OCR)" : {
-
-    },
     "Text recognition stopped: %@" : {
 
     },
@@ -1864,9 +1833,6 @@
 
     },
     "The password is incorrect. Check it and try again." : {
-
-    },
-    "The scanned pages could not be read." : {
 
     },
     "The tips show again as you review." : {
