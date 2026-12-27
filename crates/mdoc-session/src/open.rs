@@ -322,6 +322,11 @@ impl OpenDocument {
         self.known.names()
     }
 
+    /// All that it knows of them, also of those that stand elsewhere.
+    pub fn known(&self) -> &Known {
+        &self.known
+    }
+
     fn changed(&mut self) {
         self.change += 1;
         self.look += 1;

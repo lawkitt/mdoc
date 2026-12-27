@@ -3,7 +3,7 @@
 use super::{Popup, Scope};
 use crate::document::DocumentView;
 use crate::review::card_place;
-use crate::review::decision_log::Decision;
+use crate::review::{decision_log::Decision, shown::number_of};
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
 use mdoc_pii::{Category, rules::Number};
 use mdoc_session::open::Spot;
@@ -155,10 +155,13 @@ impl DocumentView {
             reach: Scope::All,
         })
     }
-    /// Merge name `from` into `into`, both of the list.
+    /// Merge name `from` of the list into `into`, which may stand only in other
+    /// documents of the Project.
     pub(super) fn merge_names(&mut self, from: Choice, into: u64, cx: &mut Context<Self>) -> bool {
-        let Some(to) = self.all_of(into) else {
-            return false;
+        let to = match (self.all_of(into), number_of(into)) {
+            (Some(to), _) => Whom::At(to.at),
+            (None, Some(number)) => Whom::Name(number),
+            (None, None) => return false,
         };
         let words = |this: &Self, at| {
             let place = this.pii.shown.at(at)?;
@@ -167,10 +170,8 @@ impl DocumentView {
                 _ => place.label(),
             })
         };
-        let named = words(self, from.at).zip(self.pii.shown.name(into).map(|name| name.words()));
-        let did = self.act(cx, |open, vault| {
-            open.same_as(vault, &[from], Whom::At(to.at))
-        });
+        let named = words(self, from.at).zip(self.words_of_name(into));
+        let did = self.act(cx, |open, vault| open.same_as(vault, &[from], to));
         let Some(did) = did else {
             return false;
         };

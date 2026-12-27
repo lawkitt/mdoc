@@ -2,7 +2,7 @@
 use super::{
     Document, Number, Project, Refused,
     open::{Open, Span, What, overlap, shown},
-    records::{Held, Left, Name, Reply, Source, Summary},
+    records::{Held, Left, Name, Once, Place, PlaceId, Reply, Source, Summary},
     whose::{Seen, Wordings},
     words::{Text, Words, latin},
 };
@@ -265,7 +265,8 @@ impl Project<'_> {
     pub fn move_document(&mut self, to: &mut Project<'_>, d: &mut Document, replies: &[Reply]) {
         let from = self;
         let mut open = Open::of(&d.state);
-        let mine = coming(from, d, replies);
+        let forgotten = forgotten_in(from, d);
+        let mine = coming(from, d, replies, &forgotten);
         // Whom they are combined into comes as a name only.
         let mut kept = BTreeSet::new();
         for number in &mine {
@@ -284,10 +285,19 @@ impl Project<'_> {
                 .or_default()
                 .push(*number);
         }
-        // It is back, with what the user said of its words meanwhile.
-        for name in to.names.0.values_mut() {
-            (name.words).retain(|held| held.from != Source::Gone(d.id.clone()));
+        // It is back, with what the user said of its words meanwhile: those
+        // taken back stay for the answers here.
+        let gone = Source::Gone(d.id.clone());
+        let mut were = Vec::new();
+        for (number, name) in &mut to.names.0 {
+            let words = name.words.extract_if(.., |held| held.from == gone);
+            were.extend(words.map(|held| Once {
+                number: *number,
+                words: held.words,
+                by_hand: held.by_hand,
+            }));
         }
+        to.answers_keep(were, &open);
         let meets = meeting(from, to, d, &open, &groups);
         let here: BTreeSet<Number> = open.held().map(|one| one.number).collect();
         for number in &all {
@@ -302,6 +312,10 @@ impl Project<'_> {
                     words.extend(stood(&from.documents, *number));
                 } else {
                     words.retain(|held| held.from == Source::Copies);
+                }
+                if forgotten.contains(number) {
+                    // Somebody else of the document is combined into them.
+                    words.clear();
                 }
                 for held in &mut words {
                     held.from = Source::Copies;
@@ -345,13 +359,42 @@ impl Project<'_> {
     }
 }
 
-/// The names that go along with `d`: those in it, in its Undo, in its replies
-/// and in what was sent of it, and an Unfiled document's own.
-fn coming(from: &Project, d: &Document, replies: &[Reply]) -> BTreeSet<Number> {
-    let sent = (from.copies.iter())
+/// Who stood at the places of `d` that are bare since a Forget, whatever number
+/// is there now: by its copies, and by the place itself where none tells. Not
+/// those it still has words for, in its Undo too.
+fn forgotten_in(from: &Project, d: &Document) -> BTreeSet<Number> {
+    let (said, bare): (Vec<&Place>, Vec<&Place>) =
+        (d.states().flat_map(|state| &state.places)).partition(|place| place.words.is_some());
+    let once = d.states().flat_map(|state| &state.once);
+    let said: BTreeSet<Number> = (said.iter().map(|place| place.number))
+        .chain(once.map(|once| once.number))
+        .collect();
+    let ids: BTreeSet<PlaceId> = bare.iter().map(|place| place.id).collect();
+    let told = sent_of(from, d).filter(|(_, id)| ids.contains(id));
+    (told.map(|(number, _)| *number))
+        .chain(bare.iter().map(|place| place.number))
+        .filter(|number| !said.contains(number))
+        .collect()
+}
+
+/// Who stood where in what was sent of `d`.
+fn sent_of<'a>(from: &'a Project, d: &'a Document) -> impl Iterator<Item = &'a (Number, PlaceId)> {
+    (from.copies.iter())
         .filter(|copy| copy.document.as_ref() == Some(&d.id))
         .flat_map(|copy| &copy.aliases)
-        .flat_map(|sent| sent.stood.iter().map(|(number, _)| *number));
+        .flat_map(|sent| &sent.stood)
+}
+
+/// The names that go along with `d`: those in it, in its Undo, in its replies
+/// and in what was sent of it, and an Unfiled document's own. A reply or a copy
+/// alone brings nobody of the `forgotten`.
+fn coming(
+    from: &Project,
+    d: &Document,
+    replies: &[Reply],
+    forgotten: &BTreeSet<Number>,
+) -> BTreeSet<Number> {
+    let sent = sent_of(from, d).map(|(number, _)| *number);
     let own = (from.names.iter())
         .filter(|(_, name)| from.id.is_none() && !name.words.is_empty())
         .map(|(number, _)| number);
@@ -364,9 +407,12 @@ fn coming(from: &Project, d: &Document, replies: &[Reply]) -> BTreeSet<Number> {
     (placed
         .filter(|place| place.words.is_some())
         .map(|place| place.number))
-    .chain(replied.map(|(_, number)| *number))
     .chain(once)
-    .chain(sent)
+    .chain(
+        (replied.map(|(_, number)| *number))
+            .chain(sent)
+            .filter(|number| !forgotten.contains(number)),
+    )
     .chain(own)
     .filter(|number| from.names.get(*number).is_some())
     .collect()

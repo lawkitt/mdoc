@@ -1762,6 +1762,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let count = targets.len();
+        let is_alias = targets.iter().any(|target| target.is_alias(draft));
         let others = if draft.is_empty() || !changed {
             self.other_category_targets(cx)
         } else {
@@ -1780,24 +1781,28 @@ impl DocumentView {
             v.child(self.menu_heading(t(text::ONLY_HERE)))
         })
         // What the label typed becomes, or why it can't be one: it may still
-        // be a search for a name below.
-        .when(changed && !draft.is_empty(), |v| match &renamed {
-            Some(Err(why)) => v.child(self.refused_label(
-                "direct-alias-refused",
-                why,
-                self.pii.mapping.field_error.is_some(),
-            )),
-            says => {
-                let alias = says.as_ref().and_then(|says| says.as_deref().ok());
-                v.child(
-                    self.rename_row(alias.unwrap_or(draft), selected_count, enabled, cx)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.confirm_alias(cx);
-                            window.focus(&this.pii.focus, cx);
-                        })),
-                )
-            }
-        })
+        // be a search for a name below, and another name's whole alias is
+        // that name.
+        .when(
+            changed && !draft.is_empty() && !is_alias,
+            |v| match &renamed {
+                Some(Err(why)) => v.child(self.refused_label(
+                    "direct-alias-refused",
+                    why,
+                    self.pii.mapping.field_error.is_some(),
+                )),
+                says => {
+                    let alias = says.as_ref().and_then(|says| says.as_deref().ok());
+                    v.child(
+                        self.rename_row(alias.unwrap_or(draft), selected_count, enabled, cx)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.confirm_alias(cx);
+                                window.focus(&this.pii.focus, cx);
+                            })),
+                    )
+                }
+            },
+        )
         .child(
             self.menu_action_row("direct-new-alias", t(text::NEW_ALIAS), "", enabled, cx)
                 .on_click(cx.listener(|this, _, window, cx| {
