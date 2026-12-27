@@ -197,16 +197,17 @@ impl Workspace {
             return false;
         };
         let mut activity = false;
+        let mut asked_new = false;
         for event in running.events() {
             match event {
                 crate::ai::connector::Event::Asked { app } => self.ai_app_asked(app, window, cx),
+                crate::ai::connector::Event::Listed => cx.notify(),
                 crate::ai::connector::Event::Activity { document } => {
                     activity = true;
                     // Ready since, it is read: the companion's request is
                     // answered.
                     if (self.ai.project.review_ask()).is_some_and(|ask| ask.document == document) {
                         self.ai.project.read(&document);
-                        crate::shelf::menu_bar::companion_changed(cx);
                     }
                 }
                 crate::ai::connector::Event::Delivered {
@@ -221,8 +222,11 @@ impl Workspace {
                     app,
                     document,
                     label,
-                } => self.ai_review_requested(&app, document, &label, cx),
+                } => asked_new |= self.ai_review_requested(&app, document, &label, cx),
             }
+        }
+        if asked_new {
+            self.ai_arrived(window, cx);
         }
         if activity {
             // A delivered Document is a new member: it scans once it opens.
@@ -273,8 +277,9 @@ impl Workspace {
         let shared = match running.connector.share(project) {
             Ok(()) => {
                 self.ai.project.shared();
+                // The latest choice wins over an Ask waiting for its move.
+                self.ai_ask_cancelled();
                 self.scan_on_entry(cx);
-                crate::shelf::menu_bar::companion_changed(cx);
                 true
             }
             Err(error) => {
@@ -294,7 +299,6 @@ impl Workspace {
         self.ai.project.sharing_stopped();
         // A later Stop wins over an Ask still waiting for its move.
         self.ai_ask_cancelled();
-        crate::shelf::menu_bar::companion_changed(cx);
         cx.notify();
     }
 

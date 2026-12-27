@@ -359,5 +359,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", PiiNextChoice, Some("PiiChooser && !UiMenu")),
         KeyBinding::new("up", PiiPreviousChoice, Some("PiiChooser && !UiMenu")),
         KeyBinding::new("enter", PiiOpenChoice, Some("PiiChooser && !UiMenu")),
+        // With a name's card open, Backspace is the text's, as letters are.
+        KeyBinding::new("backspace", mdoc_editor::Backspace, Some(POPUP)),
     ]);
 }

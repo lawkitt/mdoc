@@ -153,3 +153,35 @@ fn review_excerpts_for_ai_never_announce_originals(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// #2267: the sidebar doesn't call a document pseudonymized that its page
+/// says needs review.
+#[gpui::test]
+fn the_sidebar_says_what_the_page_says(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    cx.update(|_, cx| crate::bind_app_keys(cx));
+    let names = [("Anna Petrova", mdoc_pii::Category::Person)];
+    let text = "Anna Petrova wrote.";
+    open_applied(&tabs, cx, dir.path(), "letter.md", text, &names);
+    wait(cx, 800);
+    let says = |cx: &mut VisualTestContext| {
+        draw(cx);
+        let vault = vault(&tabs, cx);
+        let summary = &vault.documents()[0];
+        let review = tabs.read_with(cx, |tabs, cx| tabs.member_needs_review(summary, cx));
+        (review, cx.debug_bounds("tree-pseudonymized").is_some())
+    };
+    assert_eq!(says(cx), (false, true));
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        let end = view.editor.read(cx).text().len();
+        view.editor.update(cx, |e, cx| e.set_cursor(end, cx));
+        window.focus(&view.editor.read(cx).focus_handle(cx), cx);
+    });
+    draw(cx);
+    cx.simulate_input(" Anna Petrova left.");
+    wait(cx, 800);
+    assert_eq!(says(cx), (true, false));
+}

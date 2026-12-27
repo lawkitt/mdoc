@@ -43,7 +43,7 @@ pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
 pub use menus::{MenuItem, MenuRun, menu, menu_divider, menu_item, menu_row, menu_row_because};
 pub use motion::fade_in;
-pub use popover::{MenuFocus, MenuPanel, Placement, popover, popover_of_field};
+pub use popover::{MenuFocus, MenuPanel, Placement, menu_row_focus, popover, popover_of_field};
 pub use segmented::{segment, segment_control, segmented, segmented_track, text_tab, text_tabs};
 pub use sheet::{sheet_panel, sheet_scrim};
 pub use title_bar::{no_drag, notice_bell, title_bar, title_drag};
@@ -360,6 +360,7 @@ pub enum Icon {
     Document,
     LayoutGrid,
     List,
+    Link,
 }
 
 impl Icon {
@@ -417,6 +418,7 @@ impl Icon {
             Self::Document => include_bytes!("../resources/ui/document.svg"),
             Self::LayoutGrid => include_bytes!("../resources/ui/layout-grid.svg"),
             Self::List => include_bytes!("../resources/ui/list.svg"),
+            Self::Link => include_bytes!("../resources/ui/link.svg"),
         }
     }
 }

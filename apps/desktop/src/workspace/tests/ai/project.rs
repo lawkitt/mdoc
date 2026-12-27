@@ -428,3 +428,183 @@ fn a_review_request_is_refused_and_notifies_by_its_ai_label(cx: &mut TestAppCont
     assert_private(&notes.borrow());
     crate::document::DocumentView::hold_scans(false);
 }
+
+/// #2258: after Not now, the Project's menu still shares it, and the question
+/// shows over Settings, where the connector is set up.
+#[gpui::test]
+fn a_project_is_shared_from_its_menu_after_not_now(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    set_preview(&tabs, cx, true);
+    tabs.update_in(cx, |tabs, window, cx| tabs.show_settings(window, cx));
+    list(&tabs, cx);
+    click_toolbar(cx, "ai-share-not-now");
+    tabs.update(cx, |tabs, cx| {
+        tabs.settings.update(cx, |panel, _| panel.open = false)
+    });
+    for (project, now) in [
+        (&fixture.lease, Some(&fixture.lease)),
+        // Another one takes its place, and Stop ends it.
+        (&fixture.estate, Some(&fixture.estate)),
+        (&fixture.estate, None),
+    ] {
+        show_page(&tabs, cx, project);
+        click_toolbar(cx, "project-page-menu");
+        click_toolbar(cx, "project-action-share");
+        assert_eq!(shared(&tabs, cx).as_ref(), now);
+    }
+}
+
+/// #2258: a request for review opens Review, also where Replies showed last.
+#[gpui::test]
+fn needs_review_opens_review(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let (tabs, cx, _) = shared_lease(cx, &fixture);
+    let doc_id = lease_document(&tabs, cx, &fixture, "Clara Moss rents.", &["Clara Moss"]);
+    open_member(&tabs, cx, &doc_id);
+    let view = cx.update(|_, cx| tabs.read(cx).active_view().unwrap());
+    view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
+    show_page(&tabs, cx, &fixture.lease);
+    call(&tabs, cx, Call::GetDocument { doc_id, part: None });
+    draw(cx);
+    click_toolbar(cx, "ai-badge");
+    view.read_with(cx, |view, _| {
+        assert!(view.inspector == crate::document::Inspector::Review)
+    });
+    crate::document::DocumentView::hold_scans(false);
+}
+
+/// #2258: a request for review goes with the Project it was for.
+#[gpui::test]
+fn sharing_another_project_drops_requests_for_the_last_one(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let (tabs, cx, _) = shared_lease(cx, &fixture);
+    let doc_id = lease_document(&tabs, cx, &fixture, "Clara Moss rents.", &["Clara Moss"]);
+    let badge = |cx: &mut VisualTestContext| {
+        draw(cx);
+        cx.debug_bounds("ai-badge").is_some()
+    };
+    deliver(&tabs, cx, &fixture, Kind::Reply);
+    call(&tabs, cx, Call::GetDocument { doc_id, part: None });
+    show_page(&tabs, cx, &fixture.estate);
+    click_toolbar(cx, "project-page-menu");
+    click_toolbar(cx, "project-action-share");
+    assert_eq!(shared(&tabs, cx).as_ref(), Some(&fixture.estate));
+    // Only the reply waits on the badge.
+    assert!(badge(cx));
+    click_toolbar(cx, "ai-badge");
+    assert!(cx.update(|_, cx| tabs.read(cx).reply_page.is_some()));
+    assert!(!badge(cx));
+    crate::document::DocumentView::hold_scans(false);
+}
+
+/// #2258: one document read again and again is one line, also where the app
+/// asks for its only part; the Vault keeps every read.
+#[gpui::test]
+fn repeated_reads_are_one_line_of_activity(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    let (tabs, cx, _) = shared_lease(cx, &fixture);
+    let doc_id = fixture.lease_doc.clone();
+    for part in [None, Some(1), None, Some(1)] {
+        let doc_id = doc_id.clone();
+        assert!(matches!(
+            call(&tabs, cx, Call::GetDocument { doc_id, part }),
+            Answer::Ok(_)
+        ));
+    }
+    show_page(&tabs, cx, &fixture.lease);
+    tabs.update(cx, |tabs, cx| {
+        tabs.show_project_segment(
+            crate::workspace::projects::project_page::Segment::Activity,
+            cx,
+        )
+    });
+    draw(cx);
+    let rows = [
+        "project-activity-0",
+        "project-activity-1",
+        "project-activity-2",
+        "project-activity-3",
+    ];
+    let shown = rows.map(|row| cx.debug_bounds(row).is_some());
+    assert_eq!(shown, [true, false, false, false]);
+    let kept = vault(&tabs, cx).ai_activity(&fixture.lease).unwrap();
+    assert_eq!(kept.len(), 4);
+}
+
+/// #2267: every Project can be shared from the question, however many.
+#[gpui::test]
+fn every_project_can_be_chosen_to_share(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    {
+        let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
+        for n in 0..12 {
+            let name = format!("Matter {n}");
+            let new = mdoc_vault::NewProject {
+                name,
+                colour: None,
+                pinned: false,
+            };
+            vault.create_project(new).unwrap();
+        }
+        vault.flush().unwrap();
+    }
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    set_preview(&tabs, cx, true);
+    list(&tabs, cx);
+    let choices = prompt(&tabs, cx).unwrap();
+    assert_eq!(choices.len(), 14);
+    // By keyboard, the focused one is in sight.
+    let list = cx.debug_bounds("ai-share-choices").unwrap();
+    click_toolbar(cx, "ai-share-choice-0");
+    for _ in 0..13 {
+        cx.update(|window, cx| window.focus_next(cx));
+        draw(cx);
+        draw(cx);
+    }
+    let last = cx.debug_bounds("ai-share-choice-13").unwrap();
+    assert!(last.top() >= list.top() && last.bottom() <= list.bottom());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(2000.))),
+        ..Default::default()
+    });
+    draw(cx);
+    // The last one, past what shows at once.
+    let list = cx.debug_bounds("ai-share-choices").unwrap();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
+        ..Default::default()
+    });
+    draw(cx);
+    click_toolbar(cx, "ai-share-choice-13");
+    click_toolbar(cx, "ai-share");
+    assert_eq!(shared(&tabs, cx).as_ref(), choices.last());
+}
+
+/// #2267: Settings keeps the keyboard when the question over it goes away.
+#[gpui::test]
+fn settings_has_the_keyboard_after_not_now(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    cx.update(|_, cx| crate::settings::bind_keys(cx));
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.new_tab(window, cx);
+    });
+    set_preview(&tabs, cx, true);
+    list(&tabs, cx);
+    tabs.update_in(cx, |tabs, window, cx| tabs.show_settings(window, cx));
+    draw(cx);
+    let not_now = cx.debug_bounds("ai-share-not-now").unwrap().center();
+    cx.simulate_mouse_down(not_now, gpui::MouseButton::Left, Default::default());
+    draw(cx);
+    cx.simulate_mouse_up(not_now, gpui::MouseButton::Left, Default::default());
+    draw(cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    draw(cx);
+    cx.simulate_keystrokes("escape");
+    assert!(!tabs.read_with(cx, |tabs, cx| tabs.settings.read(cx).open));
+}

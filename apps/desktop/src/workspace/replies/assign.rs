@@ -16,7 +16,13 @@ pub(in crate::workspace) struct AliasMenu {
     alias: std::ops::Range<usize>,
     read: bool,
     choices: Vec<(Number, String)>,
+    scroll: gpui::ScrollHandle,
     at: Point<Pixels>,
+}
+
+/// The id of the row of `name` in the menu.
+fn row(name: Number) -> String {
+    format!("alias-{name}")
 }
 
 impl Workspace {
@@ -49,15 +55,17 @@ impl Workspace {
         };
         let read = !reply.unread().contains(&alias);
         let choices = reply.choices();
+        let first = choices.first().map(|(name, _)| row(*name));
         self.menus.menu_return = window.focused(cx);
         self.reply_menu = Some(AliasMenu {
             reply,
             alias,
             read,
             choices,
+            scroll: Default::default(),
             at,
         });
-        window.focus(&self.menus.menu_focus, cx);
+        self.menus.open_on(first.as_deref(), window, cx);
         cx.notify();
     }
 
@@ -107,6 +115,7 @@ impl Workspace {
     /// The menu of names, when open: who the alias is in this reply.
     pub(in crate::workspace) fn alias_menu_view(
         &self,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.reply_menu.as_ref()?;
@@ -118,10 +127,15 @@ impl Workspace {
             })
             .menu_focus(
                 &self.menus.menu_focus,
-                "UiPanel UiMenu",
+                "UiPanel UiMenu MenuList",
                 cx,
                 |this, window, cx| this.close_alias_menu(window, cx),
             )
+            .capture_key_down(cx.listener(|this, event, window, cx| {
+                this.menus.is_return(event, window, cx);
+            }))
+            .tab_group()
+            .tab_stop(false)
             .flex()
             .flex_col()
             .p_2()
@@ -152,6 +166,7 @@ impl Workspace {
         // A long list scrolls; the question and Leave unresolved stay.
         let mut list = div()
             .id("reply-alias-choices")
+            .track_scroll(&menu.scroll)
             .flex()
             .flex_col()
             .gap_1()
@@ -159,15 +174,16 @@ impl Workspace {
             .overflow_y_scroll();
         for (at, choice) in menu.choices.iter().enumerate() {
             let (name, words) = choice.clone();
-            list = list.child(
+            let item =
                 ui::control(("reply-alias-choice", at), words, theme, true)
                     .when(cfg!(test), move |v| {
                         v.debug_selector(move || format!("reply-alias-choice-{at}"))
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.choose_alias_name(name, window, cx)
-                    })),
-            );
+                    }));
+            let focus = self.menus.row(&row(name), cx);
+            list = list.child(ui::menu_row_focus(item, focus, &menu.scroll, window, theme));
         }
         panel = panel.child(list).child(ui::menu_divider(theme)).child(
             ui::control(

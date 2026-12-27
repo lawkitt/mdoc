@@ -69,7 +69,27 @@ impl Workspace {
                     .ok();
             }
         };
-        vec![
+        let shared = self.ai_shared().as_deref() == Some(id);
+        // As the share prompt's Share, also after its Not now.
+        let share = self.ai_connector_on().then(|| match shared {
+            false => MenuItem::new(
+                "project-action-share",
+                Icon::Link,
+                t(crate::workspace::ai::text::SHARE_WITH_AI_APPS),
+                1,
+                act(|this, id, _, cx| {
+                    this.share_with_ai(&id, cx);
+                }),
+            ),
+            true => MenuItem::new(
+                "project-action-share",
+                Icon::Close,
+                t(crate::workspace::ai::text::STOP_SHARING),
+                1,
+                act(|this, _, _, cx| this.stop_sharing_with_ai(cx)),
+            ),
+        });
+        let mut rows = vec![
             MenuItem::new(
                 "project-action-rename",
                 Icon::Pencil,
@@ -86,6 +106,9 @@ impl Workspace {
                     this.show_project_page(&id, Place::Categories, window, cx)
                 }),
             ),
+        ];
+        rows.extend(share);
+        rows.extend([
             // Its Markdown and originals as plain files (#1091 Decision 22).
             MenuItem::new(
                 "project-action-export",
@@ -113,7 +136,8 @@ impl Workspace {
                 )
             }
             .destructive(),
-        ]
+        ]);
+        rows
     }
 
     pub(in crate::workspace) fn project_page(

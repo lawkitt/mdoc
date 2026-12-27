@@ -454,6 +454,13 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
 fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result<()> {
     use gpui::{MouseButton, Pixels, Point, point, px};
     let cell = |d: &mut Driver| {
+        // From the top, so that the table stands at the window's bottom also
+        // after a Tab walk that added rows.
+        d.change(|w, _, cx| {
+            let editor = w.active_view().unwrap().read(cx).editor.clone();
+            editor.update(cx, |e, cx| e.reveal_offset(0, cx));
+        })?;
+        d.settle()?;
         d.change(|w, window, cx| {
             let view = w.active_view().unwrap().clone();
             let editor = view.read(cx).editor.clone();
@@ -550,13 +557,21 @@ fn table(d: &mut Driver, restore: &impl Fn(&mut Driver) -> Result<()>) -> Result
         return Err("the first column's + adds no column".into());
     }
     restore(d)?;
-    let at = cell(d)?;
-    press(d, at, MouseButton::Right)?;
     // Its Row submenu.
-    let row = point(at.x + px(30.), at.y - px(20.));
-    hover(d, row)?;
-    press(d, row, MouseButton::Left)?;
+    let rows = |d: &mut Driver| {
+        let at = cell(d)?;
+        press(d, at, MouseButton::Right)?;
+        let row = point(at.x + px(30.), at.y - px(20.));
+        hover(d, row)?;
+        press(d, row, MouseButton::Left)?;
+        Ok::<_, String>(at)
+    };
+    rows(d)?;
     d.capture_with("table-context-menu", json!({}))?;
+    // The picture's Tab walk went through the cells and added some.
+    restore(d)?;
+    let at = rows(d)?;
+    d.settle()?;
     // Insert row below, with frames drawn before the button comes up.
     let before = text(d)?;
     let insert = point(at.x + px(168.), at.y - px(74.));

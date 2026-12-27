@@ -650,7 +650,7 @@ case = [
   { text = "The office is at Tolliver and Mill Roads Ashby Falls, AL 35999.", model = [["organization", "Mill Roads"]], expect = [["Tolliver and Mill Roads Ashby Falls, AL 35999", "ADDRESS"]] },
   { text = "The office is at 20th Street and Quillon Avenue, NW Wexford, DC 20999.", model = [["person", "Quillon"]], expect = [["20th Street and Quillon Avenue, NW Wexford, DC 20999", "ADDRESS"]] },
   { text = "The office is at 1720 Pemberton, Ave., NW, Washington, DC 20599.", model = [["person", "Washington"]], expect = [["1720 Pemberton, Ave., NW", "ADDRESS"], ["Washington", "PERSON"]] },
-  { text = "The office is at Tolliver and Mill Roads Ashby Falls, AL 35999.", model = [["person", "Ashby"]], expect = [["Ashby", "PERSON"]] },
+  { text = "The office is at Tolliver and Mill Roads Ashby Falls, AL 35999.", model = [["person", "Ashby"]], expect = [["Ashby Falls", "PERSON"]] },
 
   # #498 round 3: a pleading's line number between the street and the city
   # stays inside the address. Over a blank line the review proposes no span,

@@ -507,6 +507,13 @@ impl DocumentView {
                 this.popup_keep_key(Scope::All, window, cx);
                 cx.stop_propagation();
             }))
+            // As a letter typed: the text has it, after the name.
+            .on_action(cx.listener(|this, _: &mdoc_editor::Backspace, window, cx| {
+                if this.pii.focus.is_focused(window) && this.leave_card_for_text(window, cx) {
+                    window.dispatch_action(Box::new(mdoc_editor::Backspace), cx);
+                }
+                cx.stop_propagation();
+            }))
             // Space toggles the bar's ☑ Replace, in the selected scope.
             .on_action(
                 cx.listener(|this, _: &crate::review::PanelKeep, window, cx| {

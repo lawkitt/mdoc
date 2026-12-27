@@ -430,8 +430,7 @@ pub(super) const AI_CONNECTOR_DESCRIPTION: &str = "Lets Claude Desktop or ChatGP
              and send its answers back to mdoc. Only pseudonymized text leaves; mdoc restores \
              the names.";
 pub(super) const OPEN_DELIVERIES: &str = "Open deliveries when they arrive";
-pub(super) const OPEN_DELIVERIES_DESCRIPTION: &str =
-    "A reply or document an AI app sends opens in front, unless a dialog is open.";
+pub(super) const OPEN_DELIVERIES_DESCRIPTION: &str = "A reply or document an AI app sends opens in front, unless a dialog is open or you are typing in mdoc.";
 pub(super) const CONNECTOR_PROGRAM: &str = "Connector program: ";
 pub(super) const COPY_PATH: &str = "Copy path";
 pub(super) const COMPANION_SHORTCUT: &str = "Companion shortcut";
@@ -550,9 +549,9 @@ pub(super) fn everything_else(
 ) -> String {
     phrase(
         if remove {
-            "Everything else in the file stays as it is.{backup}{shared} Quit and reopen {app} to unload mdoc."
+            "Everything else in the file is kept, but its layout may change.{backup}{shared} Quit and reopen {app} to unload mdoc."
         } else {
-            "Everything else in the file stays as it is.{backup}{shared} Quit and reopen {app} to load mdoc."
+            "Everything else in the file is kept, but its layout may change.{backup}{shared} Quit and reopen {app} to load mdoc."
         },
         &[("backup", &backup), ("shared", &shared), ("app", &app)],
     )

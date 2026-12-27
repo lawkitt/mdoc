@@ -8,7 +8,7 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Record, Stamp, names_path, project_records_path, records_path},
-    records::{Document, DocumentSummary, Owner, Project, Reply, numbers_in},
+    records::{Document, DocumentSummary, Owner, Project, Reply, ReviewCounts, numbers_in},
     seal::{Unseal, read_limited},
     vault::{Access, Lost, State},
     version::Version,
@@ -213,18 +213,22 @@ fn lost<'a>(states: impl IntoIterator<Item = &'a rules::State>, names: &Names) -
 /// A Document and its text for an export; none where it is elsewhere by now.
 type ToExport = Result<Option<(Document, String)>, VaultError>;
 
-/// The parts of `stored` that `pick` picks, as `project` lets them leave.
+/// The parts of a Document that leave and what they carried, or why not.
+type Left = Result<(Vec<String>, Copy), Refused>;
+
+/// `stored` as `project` reads it now, and the parts of it that `pick` picks,
+/// as they leave.
 fn leaving<E: From<VaultError>>(
     project: &rules::Project<'_>,
     stored: &Document,
     way: Way,
     pick: impl FnOnce(&str) -> Result<Vec<Range<usize>>, E>,
-) -> Result<(Vec<String>, Copy), E> {
+) -> Result<(rules::Document, Left), E> {
     let mut document = stored.open();
     project.refresh(&mut document);
     let parts = pick(&document.state.text)?;
     let left = project.let_out_parts(&mut document, checked(way), &parts);
-    Ok(left.map_err(refused)?)
+    Ok((document, left))
 }
 
 fn owner_of(document: &Document) -> Owner {
@@ -725,7 +729,7 @@ impl Vault {
         let lock = self.write_lock()?;
         let stored: Document = self.load_record(id)?;
         let part = |text: &str| Ok::<_, VaultError>(vec![part(text).unwrap_or(0..text.len())]);
-        let (texts, _, entries) = self.letting_out(&stored, way, part)?;
+        let (texts, _, entries) = self.letting_out(&lock, &stored, way, part)?;
         self.commit_some(&lock, entries)?;
         Ok(texts.concat())
     }
@@ -758,7 +762,8 @@ impl Vault {
         let left = self.known_locked(&owner_of(first)).and_then(|mut known| {
             let rules = known.project();
             let left = there.iter().map(|(stored, _)| {
-                let (texts, copy) = leaving(&rules, stored, Way::ByHand, whole).ok()?;
+                let (_, left) = leaving(&rules, stored, Way::ByHand, whole).ok()?;
+                let (texts, copy) = left.ok()?;
                 Some((texts.concat(), copy))
             });
             let (texts, copies): (Vec<_>, Vec<_>) = left.map(Option::unzip).unzip();
@@ -779,6 +784,7 @@ impl Vault {
     /// carry, and the writes that note it.
     fn letting_out<E: From<VaultError>>(
         &self,
+        lock: &WriteLock<'_>,
         stored: &Document,
         way: Way,
         pick: impl FnOnce(&str) -> Result<Vec<Range<usize>>, E>,
@@ -790,9 +796,51 @@ impl Vault {
         if way != Way::ByHand {
             known.has_names()?;
         }
-        let (texts, copy) = leaving(&known.project(), stored, way, pick)?;
-        let entries = self.copying(known, vec![copy.clone()])?;
-        Ok((texts, copy, entries))
+        let project = known.project();
+        let connected = matches!(way, Way::Connector(_));
+        let (document, left) = leaving(&project, stored, way, pick)?;
+        let counted = match connected {
+            true => self.recount(stored, &project, &document, left.as_ref().err())?,
+            false => None,
+        };
+        match left {
+            Ok((texts, copy)) => {
+                let mut entries = self.copying(known, vec![copy.clone()])?;
+                entries.extend(counted);
+                Ok((texts, copy, entries))
+            }
+            Err(why) => {
+                // Refused is the answer, also where the counts can't be stored.
+                let _ = self.commit_some(lock, counted.into_iter().collect());
+                Err(refused(why).into())
+            }
+        }
+    }
+
+    /// `document` is `stored` as `project` reads it now, `refused` to a
+    /// connected app or not. Where its last save counted otherwise whether it
+    /// asks something, the write of what it counts now: a name learned
+    /// elsewhere since may stand in it (#2267). The time of its last change
+    /// stays, and a window that has it open saves over it as before.
+    fn recount(
+        &self,
+        stored: &Document,
+        project: &rules::Project<'_>,
+        document: &rules::Document,
+        refused: Option<&Refused>,
+    ) -> Result<Option<Entry>, VaultError> {
+        let asks = match refused {
+            None => false,
+            Some(Refused::Undecided) => true,
+            Some(_) => return Ok(None),
+        };
+        if asks == stored.counts.is_some_and(|counts| counts.proposed > 0) {
+            return Ok(None);
+        }
+        let mut record = stored.clone();
+        record.counts = Some(ReviewCounts::of(document, project));
+        record.settle(stored, self.next_revision(stored)?, stored.updated);
+        self.document_entry(&mut record).map(Some)
     }
 
     /// The writes of `copies`.

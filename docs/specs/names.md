@@ -70,10 +70,10 @@ Decided once, when a find is accepted; only the user changes it.
 - **A case form that can be another person's own name** is not joined:
   "Александра Петрова" beside "Александр Петров".
 - **One word of a known person beside another capitalized word** may be half of
-  somebody else's name: "Daniel Bennett" is asked about whole. At a sentence
-  start only the known word is taken. Words that recognition cuts off a name
-  ("Judge", "Ltd") are no half of one. What mdoc adds to a find never runs past
-  bold, a link or a tag.
+  somebody else's name: "Daniel Bennett" is asked about whole, as is "Maeve
+  Corrigan" where a scan finds "Maeve". At a sentence start only the known word
+  counts. Words recognition cuts off ("Judge", "Ltd") are no half. Nothing mdoc
+  adds runs past bold, a link or a tag.
 - **Up to two initials beside a known surname** belong to it, on either side.
 - **A choice by hand** counts for its place. If it is somebody else than mdoc
   would say, new finds of a full name in the Project, or of a single word in

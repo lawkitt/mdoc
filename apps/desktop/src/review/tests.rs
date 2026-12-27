@@ -335,6 +335,7 @@ fn a_replaced_name_is_corrected_by_typing(cx: &mut gpui::TestAppContext) {
         ("Anna signed.", true, false, "backspace e", "Anne"),
         ("Anna signed.", false, false, "delete", "nna"),
         ("Anna signed.", true, true, "b e", "Annabe"),
+        ("Anna signed.", true, true, "backspace backspace", "An"),
         ("**Anna** signed.", true, false, "b e", "Annabe"),
         ("**Anna** signed.", true, false, "backspace", "Ann"),
         ("```\nAnna signed.\n```", true, false, "b e", "Annabe"),

@@ -71,7 +71,14 @@ fn float(
 pub struct MenuFocus {
     pub menu_focus: FocusHandle,
     pub menu_return: Option<FocusHandle>,
+    /// Its rows, by what each stands for.
+    rows: std::cell::RefCell<std::collections::HashMap<String, FocusHandle>>,
+    /// When a key opened it, and on what, until a key goes elsewhere in it.
+    opened: Option<(std::time::Instant, FocusHandle)>,
 }
+
+/// Two presses of Return this close are one, pressed twice.
+const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl MenuFocus {
     /// No menu open yet.
@@ -79,8 +86,60 @@ impl MenuFocus {
         Self {
             menu_focus: cx.focus_handle(),
             menu_return: None,
+            rows: Default::default(),
+            opened: None,
         }
     }
+
+    /// The focus of the row that stands for `id`.
+    pub fn row(&self, id: &str, cx: &gpui::App) -> FocusHandle {
+        (self.rows.borrow_mut())
+            .entry(id.to_string())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    /// The menu opens on its row `first`, which shows it, also by the mouse.
+    pub fn open_on(&mut self, first: Option<&str>, window: &mut Window, cx: &mut gpui::App) {
+        let focus = first.map_or_else(|| self.menu_focus.clone(), |id| self.row(id, cx));
+        window.focus(&focus, cx);
+        let by_key = window.last_input_was_keyboard();
+        self.opened = by_key.then(|| (cx.background_executor().now(), focus));
+    }
+
+    /// A key in the open menu; true for Return. The Return that opened it,
+    /// held or pressed twice, chooses nothing.
+    pub fn is_return(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &gpui::App,
+    ) -> bool {
+        if event.keystroke.key != "enter" {
+            self.opened = None;
+            return false;
+        }
+        let now = cx.background_executor().now();
+        let again = (self.opened.as_ref())
+            .is_some_and(|(at, on)| now - *at < DOUBLE_PRESS && on.is_focused(window));
+        if event.is_held || again {
+            window.prevent_default();
+        }
+        true
+    }
+}
+
+/// A menu's row with its focus: shown while it has it, and scrolled to.
+pub fn menu_row_focus(
+    row: super::Control,
+    focus: FocusHandle,
+    scroll: &gpui::ScrollHandle,
+    window: &Window,
+    theme: super::style::Theme,
+) -> super::Control {
+    let ground = theme.pdf_style().placeholder_bg;
+    let row = (row.track_focus(&focus)).when(focus.is_focused(window), |row| row.bg(ground));
+    super::reveal_focus(row, focus, scroll.clone())
 }
 
 /// A menu panel's keys and dismissal.

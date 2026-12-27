@@ -1,7 +1,7 @@
 //! How the replacement popup draws, anchored at its word: its alias field,
 //! its menus and its scope control.
 use super::{
-    Scope,
+    Marked, Scope,
     panel_rows::Excerpt,
     popup::{self, Step},
 };
@@ -1647,7 +1647,7 @@ impl DocumentView {
                     .child("▾"),
             )
             .map(|v| {
-                if mapping.target_index.is_none() {
+                if !matches!(mapping.marked, Marked::Name(_)) {
                     crate::ui::reveal_focus(
                         v,
                         mapping.alias.read(cx).focus_handle(cx),
@@ -1768,6 +1768,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let count = targets.len();
+        let marked = self.marked_target(&targets, &self.alias_query(cx));
         let is_alias = targets.iter().any(|target| target.is_alias(draft));
         let others = if draft.is_empty() || !changed {
             self.other_category_targets(cx)
@@ -1801,7 +1802,11 @@ impl DocumentView {
                     let alias = says.as_ref().and_then(|says| says.as_deref().ok());
                     v.child(
                         self.rename_row(alias.unwrap_or(draft), selected_count, enabled, cx)
+                            .when(marked.is_none(), |v| {
+                                v.bg(self.theme.get().pdf_style().placeholder_bg)
+                            })
                             .on_click(cx.listener(|this, _, window, cx| {
+                                this.pii.mapping.marked = Marked::Alias;
                                 this.confirm_alias(cx);
                                 window.focus(&this.pii.focus, cx);
                             })),
@@ -1883,9 +1888,7 @@ impl DocumentView {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .when(this.pii.mapping.target_index == Some(index), |v| {
-                                    v.bg(palette.placeholder_bg)
-                                })
+                                .when(marked == Some(index), |v| v.bg(palette.placeholder_bg))
                                 // The name first, as the reader knows it, on
                                 // the ticked row's line; its alias after.
                                 .child(div().w(px(12.)).flex_shrink_0())

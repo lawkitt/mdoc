@@ -13,9 +13,6 @@ use gpui::{Animation, AnimationExt, AnyElement, App, Context, Window, div, prelu
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{DocumentOrigin, DocumentSummary, ProjectSummary, SourceKind};
 
-/// Two presses of Return closer than this are one double press.
-const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
-
 /// A document row being dragged onto a Project or Unfiled.
 #[derive(Clone)]
 pub(in crate::workspace) struct DocumentDrag {
@@ -536,7 +533,9 @@ impl Workspace {
             error.then_some(DocumentStatus::Attention),
             processing.then_some(DocumentStatus::Processing),
             queued.then_some(DocumentStatus::Queued),
-            replaced.then_some(DocumentStatus::Pseudonymized),
+            // Not while the page says that it needs review.
+            (replaced && !self.member_needs_review(document, cx))
+                .then_some(DocumentStatus::Pseudonymized),
             live.is_some_and(|v| v.recognized())
                 .then_some(DocumentStatus::Ocr),
         ]
@@ -606,6 +605,10 @@ impl Workspace {
             };
             v.child(
                 div()
+                    .when(
+                        cfg!(test) && matches!(status, DocumentStatus::Pseudonymized),
+                        |v| v.debug_selector(|| "tree-pseudonymized".into()),
+                    )
                     .size(px(TRAILING))
                     .flex_shrink_0()
                     .flex()
@@ -854,49 +857,28 @@ impl Workspace {
         }))
         .map(|row| self.tree_item(row, &RowKey::ShowAll, position, cx))
     }
-    /// The focus of Project `id`'s row in the move picker.
-    fn move_row(&self, id: &str, cx: &App) -> gpui::FocusHandle {
-        (self.sidebar_controls.move_row_focus.borrow_mut())
-            .entry(id.to_string())
-            .or_insert_with(|| cx.focus_handle().tab_stop(true))
-            .clone()
-    }
-    /// Focus the move picker of `document` as it opens: on the first Project
-    /// it can go to, or by the mouse on none, as no row would show it.
+    /// Focus the move picker of `document` as it opens, on the first Project
+    /// it can go to.
     pub(in crate::workspace) fn focus_move_menu(
         &mut self,
         document: &VaultId,
         window: &mut Window,
         cx: &mut App,
     ) {
-        window.focus(&self.menus.menu_focus, cx);
-        self.sidebar_controls.move_opened = Some(cx.background_executor().now());
-        if window.last_input_was_keyboard() {
-            self.focus_move_row(document, String::new(), window, cx);
-        }
+        let first = self.move_target(document, "");
+        self.sidebar_controls.move_typed.clear();
+        self.menus.open_on(first.as_deref(), window, cx);
     }
-    /// Focus the first Project `document` can go to whose name starts with
-    /// `typed`; false when there is none.
-    fn focus_move_row(
-        &mut self,
-        document: &VaultId,
-        typed: String,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> bool {
+    /// The first Project `document` can go to whose name starts with `typed`.
+    fn move_target(&self, document: &VaultId, typed: &str) -> Option<String> {
         let here = self.project_of(document.as_str());
         let row = self.projects.summaries().into_iter().find(|project| {
-            here.as_ref() != Some(&project.id) && project.name.to_lowercase().starts_with(&typed)
+            here.as_ref() != Some(&project.id) && project.name.to_lowercase().starts_with(typed)
         });
-        self.sidebar_controls.move_typed = typed;
-        if let Some(project) = &row {
-            window.focus(&self.move_row(&project.id, cx), cx);
-        }
-        row.is_some()
+        row.map(|project| project.id)
     }
     /// A key in the move picker: a letter goes on with the name typed so
-    /// far, or begins another; any other key ends it. The Return that opened
-    /// the picker, held or pressed twice, moves nothing.
+    /// far, or begins another; any other key ends it.
     pub(in crate::workspace) fn type_move_row(
         &mut self,
         document: &VaultId,
@@ -905,15 +887,9 @@ impl Workspace {
         cx: &mut App,
     ) {
         let key = &event.keystroke;
-        if key.key == "enter" {
-            let opened = self.sidebar_controls.move_opened;
-            let now = cx.background_executor().now();
-            if event.is_held || opened.is_some_and(|at| now - at < DOUBLE_PRESS) {
-                window.prevent_default();
-            }
+        if self.menus.is_return(event, window, cx) {
             return;
         }
-        self.sidebar_controls.move_opened = None;
         let typed = std::mem::take(&mut self.sidebar_controls.move_typed);
         let letter = (key.key_char.as_ref()).filter(|text| {
             !key.modifiers.platform
@@ -926,8 +902,12 @@ impl Workspace {
             return;
         };
         window.prevent_default();
-        if !self.focus_move_row(document, format!("{typed}{letter}"), window, cx) {
-            self.focus_move_row(document, letter, window, cx);
+        for typed in [format!("{typed}{letter}"), letter] {
+            let row = self.move_target(document, &typed);
+            self.sidebar_controls.move_typed = typed;
+            if let Some(id) = row {
+                return window.focus(&self.menus.row(&id, cx), cx);
+            }
         }
     }
     /// The move picker, from a document's Move to…: each other Project
@@ -936,6 +916,7 @@ impl Workspace {
     pub(in crate::workspace) fn document_menu_items(
         &self,
         document: &VaultId,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         use ui::{Icon, MenuItem};
@@ -968,7 +949,7 @@ impl Workspace {
         let mut places = Vec::new();
         for p in self.projects.summaries() {
             // Tab reveals a row scrolled out of the list.
-            let focus = self.move_row(&p.id, cx);
+            let focus = self.menus.row(&p.id, cx);
             let here = project.as_ref() == Some(&p.id);
             let item = MenuItem::new(
                 format!("context-move-{}", p.id),
@@ -980,10 +961,12 @@ impl Workspace {
             .enabled(!here, None)
             .when_here(here);
             places.push(
-                ui::reveal_focus(
-                    ui::menu_item(item, theme, close.clone()).track_focus(&focus),
+                ui::menu_row_focus(
+                    ui::menu_item(item, theme, close.clone()),
                     focus,
-                    self.sidebar_controls.move_menu_scroll.clone(),
+                    &self.sidebar_controls.move_menu_scroll,
+                    window,
+                    theme,
                 )
                 .into_any_element(),
             );

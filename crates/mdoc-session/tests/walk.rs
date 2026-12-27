@@ -260,6 +260,16 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             if !world::says_more(&words) || !real.contains(&words) {
                 return Ok(Both::Skipped);
             }
+            // "7316209.а" may be one number.
+            let number = words.bytes().all(|b| b.is_ascii_digit());
+            let letter_after = |(at, _): (usize, &str)| {
+                let next = real[at + words.len()..].strip_prefix(['-', '/', '.', ':']);
+                let run = next.and_then(|next| next.split(|c: char| !c.is_alphanumeric()).next());
+                run.is_some_and(|run| run.chars().count() == 1)
+            };
+            if number && real.match_indices(&words).any(letter_after) {
+                return Ok(Both::Skipped);
+            }
             let find = (words.clone(), world::category(&words));
             if !app.finder.contains(&find) {
                 app.finder.push(find);

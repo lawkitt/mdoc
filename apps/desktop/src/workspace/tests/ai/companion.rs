@@ -5,7 +5,9 @@
 //! connector's listener runs.
 #![cfg(target_os = "macos")]
 
-use crate::workspace::tests::ai::project::{call, deliver, fixture, lease_document, shared_lease};
+use crate::workspace::tests::ai::project::{
+    call, deliver, fixture, lease_document, open_member, shared_lease,
+};
 use crate::workspace::tests::*;
 use crate::{ai::companion::CompanionView, shelf::menu_bar};
 use mdoc_mcp::wire::{Answer, Call, Done, Kind};
@@ -282,5 +284,96 @@ fn replace_all_outlasts_eviction_and_a_newer_request(cx: &mut TestAppContext) {
         view.read(cx).editor.read(cx).text().to_owned()
     });
     assert_eq!(shown, text);
+    crate::document::DocumentView::hold_scans(false);
+}
+
+/// #2258: an AI app that asks again and again for documents that need review
+/// costs one look at them per poll, and none where nothing is new; mdoc
+/// froze for minutes.
+#[gpui::test]
+fn many_refused_reads_cost_the_companion_one_look(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
+    install_menu_bar(&tabs, cx);
+    let memo = lease_document(
+        &tabs,
+        cx,
+        &fixture,
+        "Anna Petrova rents.",
+        &["Anna Petrova"],
+    );
+    let other = lease_document(&tabs, cx, &fixture, "Clara Moss pays.", &["Clara Moss"]);
+    let (open, _) = asked(&tabs, cx, &memo);
+    let looks = std::rc::Rc::new(std::cell::Cell::new(0));
+    // Each look makes its rows anew.
+    let _counted = cx.update(|_, cx| {
+        let looks = looks.clone();
+        cx.observe_new(move |_: &mut crate::shelf::shelf_ui::ShelfRows, _, _| {
+            looks.set(looks.get() + 1)
+        })
+    });
+    // The window hears of them all at its next poll.
+    let ask = |documents: &[&String], cx: &mut VisualTestContext| {
+        for document in documents {
+            cx.update(|_, cx| {
+                let running = tabs.read(cx).ai.connector.as_ref().unwrap();
+                running.call(&mdoc_mcp::wire::Request {
+                    v: mdoc_mcp::wire::VERSION,
+                    app: "claude-ai".into(),
+                    call: read(document),
+                });
+            });
+        }
+        wait(cx, 300);
+        looks.take()
+    };
+    assert_eq!(ask(&[&memo; 20], cx), 0, "it shows that request already");
+    assert_eq!(ask(&[&memo, &other, &memo, &other], cx), 1);
+    let now = view(open, cx, |view, _| {
+        view.content().review.clone().unwrap().document
+    });
+    assert_eq!(now, other);
+    deliver(&tabs, cx, &fixture, Kind::Reply);
+    assert_eq!(looks.take(), 1, "a delivery");
+    crate::document::DocumentView::hold_scans(false);
+}
+
+/// #2258: with mdoc in front, nothing opens over it, or moves the page away
+/// from the user's next words; the badge says what came.
+#[gpui::test]
+fn a_delivery_does_not_get_in_the_way(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
+    install_menu_bar(&tabs, cx);
+    cx.update(|window, _| window.activate_window());
+    open_member(&tabs, cx, &fixture.lease_doc);
+    let open_deliveries =
+        |tabs: &mut Workspace, _: &mut Window, cx: &mut gpui::Context<Workspace>| {
+            let mut preferences = tabs.window.preferences.borrow_mut();
+            let ai = &mut preferences.current.as_mut().unwrap().ai_connector;
+            ai.open_deliveries = true;
+            let config = preferences.current.clone().unwrap();
+            drop(preferences);
+            tabs.settings.update(cx, |panel, _| panel.draft = config);
+        };
+    tabs.update_in(cx, open_deliveries);
+    let editor = cx.update(|_, cx| tabs.read(cx).active_view().unwrap().read(cx).editor.clone());
+    cx.update(|window, cx| window.focus(&editor.read(cx).focus_handle(cx), cx));
+    draw(cx);
+    deliver(&tabs, cx, &fixture, Kind::Reply);
+    assert!(companion(cx).is_none(), "over mdoc's own window");
+    let page = |cx: &mut VisualTestContext| cx.update(|_, cx| tabs.read(cx).reply_page.is_some());
+    assert!(!page(cx), "the next words would go to it");
+    assert!(cx.update(|_, cx| tabs.read(cx).arrival_badge().is_some()));
+    // With nothing being written, it opens as before.
+    tabs.update_in(cx, |tabs, window, cx| {
+        let sidebar = tabs.sidebar_controls.toggle_focus.clone();
+        window.focus(&sidebar, cx);
+    });
+    draw(cx);
+    deliver(&tabs, cx, &fixture, Kind::Reply);
+    assert!(page(cx));
     crate::document::DocumentView::hold_scans(false);
 }

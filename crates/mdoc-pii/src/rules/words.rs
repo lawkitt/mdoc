@@ -7,7 +7,8 @@ use crate::{
     Category,
     full_names::{TITLES, cyrillic, is_particle, woman_by_title},
     name_forms::{
-        common_word, form_of, given_forms, nicknames, sentence_start_near, woman_by_patronymic,
+        common_word, form_of, given_forms, nicknames, patronymic_after_name, sentence_start_near,
+        woman_by_patronymic,
     },
     reading::{self, Part, Reading},
     values::amount,
@@ -848,7 +849,7 @@ pub(super) struct Text<'s> {
     hyphens: Vec<Placed>,
     hyphens_index: Index,
     by_place: ByPlace,
-    /// Where the first piece of `split` ends, by where it starts.
+    /// Where a word ends before what nobody sees in it, by where it starts.
     pieces: HashMap<usize, usize>,
     /// Its replaced places, and those whose words the user corrected.
     pub named: Vec<Range<usize>>,
@@ -866,6 +867,7 @@ impl<'s> Text<'s> {
         let has = |which: Part| reading.parts().any(|(part, _)| part == which);
         let (formatted, asides) = (has(Part::Flow), has(Part::Asides));
         let (mut words, mut split, mut hyphens) = (Vec::new(), Vec::new(), Vec::new());
+        let mut pieces = HashMap::new();
         for (part, text) in reading.parts() {
             // The flow reads all but the links' targets, tags and comments.
             let beside_only = part == Part::Plain && formatted;
@@ -921,13 +923,18 @@ impl<'s> Text<'s> {
                 .collect();
             if !unseen.is_empty() {
                 cuts.extend(&unseen);
-                split.extend(place(&cuts, &unseen));
+                let parted = place(&cuts, &unseen);
+                for &mark in &unseen {
+                    let word = &placed[placed.partition_point(|w| w.read.start < mark) - 1];
+                    let ended = parted.partition_point(|piece| piece.read.end <= mark);
+                    let piece = ended.checked_sub(1).map(|i| &parted[i]);
+                    if let Some(piece) = piece.filter(|p| word.read.start <= p.read.start) {
+                        pieces.entry(word.at.start).or_insert(piece.at.end);
+                    }
+                }
+                split.extend(parted);
             }
             words.extend(placed);
-        }
-        let mut pieces = HashMap::new();
-        for piece in &split {
-            pieces.entry(piece.at.start).or_insert(piece.at.end);
         }
         Self {
             source,
@@ -1221,6 +1228,66 @@ impl<'s> Text<'s> {
         (self.beside(range)).filter(|whole| words(whole) > words(range))
     }
 
+    /// The first name at `range` with the surname after it, over initials and
+    /// a patronymic: "Maeve J. Corrigan" of "Maeve". "Maeve ID" and "Hart Ltd"
+    /// have none.
+    pub(crate) fn with_surname(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        let own = self.by_place.touched(range).into_iter();
+        let last = own.clone().max()?;
+        let lone = own.filter(|k| !self.is_title(*k)).count() == 1;
+        if !lone || !self.words[last].word.long {
+            return None;
+        }
+        let near = |k: usize| self.words.get(k).map(|w| &w.word);
+        let initial = |k: usize| {
+            let dotted = self.source[self.words[k].at.end..].starts_with('.');
+            !self.words[k].word.long && (dotted || !letter_word(near, k, false))
+        };
+        let name = |k: usize| {
+            let at = &self.words[k].at;
+            let line = self.source[at.start..].lines().next().unwrap_or_default();
+            self.words[k].word.letters() > 2
+                && self.source[at.clone()].contains(char::is_lowercase)
+                && !super::firm::is_form(line)
+        };
+        // One space, and none after "J.": two columns are two texts.
+        let beside = |k: usize| {
+            let (one, next) = (&self.words[k - 1], &self.words[k]);
+            // A link's target stands elsewhere.
+            let gap = (next.part == one.part)
+                .then(|| self.source.get(one.at.end..next.at.start))
+                .flatten()
+                .filter(|gap| !gap.contains(['\n', '\t']));
+            let blanks = gap.map(|gap| gap.chars().filter(|c| c.is_whitespace()).count());
+            match &next.word.gap {
+                Gap::Blank => blanks == Some(1),
+                Gap::Mark(mark) => mark == "." && initial(k - 1) && blanks.is_some_and(|n| n < 2),
+                _ => false,
+            }
+        };
+        let follows = |k: &usize| {
+            let next = &self.words[*k].word;
+            beside(*k)
+                && next.capital
+                && next.lower != "the"
+                && !self.is_title(*k)
+                && !self.roles.contains(&next.lower)
+                && !self.format_ends(k - 1)
+                && (initial(*k) || name(*k))
+        };
+        let mut end = None;
+        for k in (last + 1..self.words.len()).take_while(follows) {
+            if !initial(k) {
+                end = Some(k);
+                if !patronymic_after_name(&self.words[k].word.lower) {
+                    break;
+                }
+            }
+        }
+        let near = range.start..self.end_of(&self.words[end?].at);
+        self.takes_alias(&near).is_ok().then_some(near)
+    }
+
     /// A name asked about at `range`, with the first name or the patronymic
     /// that it leaves beside it: "Пётр Андреевич Гусев" where only "Андреевич
     /// Гусев" stands there.
@@ -1293,7 +1360,8 @@ impl<'s> Text<'s> {
                 })
             };
             let role = self.roles.contains(&placed.word.lower);
-            let name = placed.word.capital && !self.is_title(k) && !role;
+            let the = placed.word.lower == "the";
+            let name = placed.word.capital && !self.is_title(k) && !role && !the;
             (name && !glued(k) && !glued(k + 1)).then_some(placed)
         };
         // A place of its own is somebody already, if the other word is free.

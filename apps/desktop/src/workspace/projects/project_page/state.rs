@@ -3,7 +3,7 @@
 //! dates). No GPUI.
 
 use crate::i18n::{Language, phrase};
-use crate::workspace::projects::text;
+use crate::workspace::{home, projects::text};
 use mdoc_vault::SourceKind;
 
 /// One of the page's three views of its Project.
@@ -84,7 +84,7 @@ pub(super) fn project_counts(
     names: usize,
     created: u64,
 ) -> String {
-    let day = created_date(created);
+    let day = home::date_of(created, home::now());
     if Language::active() == Language::default() {
         return text::project_counts(documents, replies, names, &day);
     }
@@ -95,25 +95,4 @@ pub(super) fn project_counts(
         phrase("Created {day}", &[("day", &day)]),
     ]
     .join(" · ")
-}
-
-/// Gregorian civil date from Unix days; independent of locale and OS access.
-pub(in crate::workspace) fn created_date(seconds: u64) -> String {
-    // Match Home’s translated day/month order. Use UTC as for the
-    // original civil date, including around midnight.
-    if let Some(pattern) = crate::i18n::translation(crate::workspace::home::text::DATE_THIS_YEAR)
-        && let Ok(timestamp) = i64::try_from(seconds)
-        && let Some(date) = chrono::DateTime::from_timestamp(timestamp, 0)
-    {
-        return date.format(pattern).to_string();
-    }
-    let days = (seconds / 86400).min(i32::MAX as u64) as i64 + 719468;
-    let era = days / 146097;
-    let doe = days - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    text::day_month(day, (month - 1) as usize)
 }

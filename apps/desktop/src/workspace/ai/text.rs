@@ -13,7 +13,10 @@ pub(crate) const SHARED_WITH_AI_APPS: &str = "Shared with AI apps";
 pub(crate) fn open_project(name: impl Display) -> String {
     crate::i18n::phrase("Open {name}", &[("name", &name)])
 }
-/// The indicator's and the Project page's control that ends the share.
+/// The Project's menu, where nothing or another Project is shared.
+pub(crate) const SHARE_WITH_AI_APPS: &str = "Share with AI apps";
+/// The indicator's, the Project page's and its menu's control that ends the
+/// share.
 pub(crate) const STOP_SHARING: &str = "Stop sharing";
 /// Short button beside the Project name, under the full sharing status.
 pub(crate) const STOP: &str = "Stop";

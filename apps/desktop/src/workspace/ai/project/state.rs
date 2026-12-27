@@ -11,9 +11,6 @@ use std::time::{Duration, Instant};
 /// After "Not now", an ask this soon shows nothing.
 pub(in crate::workspace) const QUIET: Duration = Duration::from_secs(10 * 60);
 
-/// At most this many Projects to choose from in the prompt.
-pub(in crate::workspace) const CHOICES: usize = 4;
-
 /// After a review request's notification, the same document raises no
 /// other this soon, unless the user opened it meanwhile.
 pub(in crate::workspace) const REVIEW_QUIET: Duration = Duration::from_secs(10 * 60);
@@ -175,7 +172,6 @@ impl AiProject {
         let last = (self.last_viewed.as_ref()).filter(|last| projects.contains(last));
         let choices: Vec<String> = (last.into_iter())
             .chain(projects.iter().filter(|id| Some(*id) != last))
-            .take(CHOICES)
             .cloned()
             .collect();
         if choices.is_empty() {
@@ -216,12 +212,12 @@ impl AiProject {
         }
     }
 
-    /// Something was shared by other means: no prompt is needed.
+    /// A Project was shared: no prompt is needed, and requests for another
+    /// one's documents are moot.
     pub(in crate::workspace) fn shared(&mut self) {
+        self.sharing_stopped();
         self.prompt = None;
         self.entry_scans.clear();
-        self.review_ask = None;
-        self.replace = None;
     }
 
     /// `item` arrived at `now`: the badge counts it, newest last. `true`

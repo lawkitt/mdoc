@@ -436,6 +436,9 @@ fn refusal_text(refusal: Refusal) -> String {
     match refusal {
         Refusal::NothingShared => "No Project is shared with AI apps. Ask the user to share one in mdoc.".into(),
         Refusal::NotShared => "That document isn't in the shared Project. Call list_documents for the ones you can read.".into(),
+        Refusal::NoSuchPart { of: 1 } => {
+            "That document has 1 part; read it with part 1 or without part.".into()
+        }
         Refusal::NoSuchPart { of } => format!("That document has {of} parts; part counts from 1."),
         Refusal::ShareChanged => "The shared Project changed while reading. Call list_documents again.".into(),
         Refusal::NotRead => "Name the documents you read for this answer, each read with get_document since the Project was shared. If the user shared another Project since, read its documents first.".into(),

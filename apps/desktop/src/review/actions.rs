@@ -100,16 +100,13 @@ impl DocumentView {
         }
         parts.join(", ")
     }
-    /// Whether the replacements panel is open.
     /// An AI notification's click (Milestone 2 item 9): scan where a search
     /// is due, and open the panel; it never closes it.
     pub(crate) fn open_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.search_due() {
             return self.find_names(window, cx);
         }
-        if self.inspector == crate::document::Inspector::Notes {
-            self.inspector = crate::document::Inspector::Review;
-        }
+        self.inspector = crate::document::Inspector::Review;
         self.show_replacements_panel(window, cx);
     }
     /// The header's Find names: scan, unless a scan runs, and open Review,
@@ -121,6 +118,7 @@ impl DocumentView {
         self.inspector = crate::document::Inspector::Review;
         self.show_replacements_panel(window, cx);
     }
+    /// Whether the replacements panel is open.
     pub(crate) fn replacements_open(&self) -> bool {
         self.pii.mapping.open
     }

@@ -402,7 +402,7 @@ impl Render for Workspace {
                                     this.sidebar_controls.move_menu = None;
                                     cx.notify();
                                 })
-                                .children(self.document_menu_items(&id, cx)),
+                                .children(self.document_menu_items(&id, window, cx)),
                             cx,
                         ),
                     )
@@ -413,7 +413,7 @@ impl Render for Workspace {
             .children(self.toasts_view(window, cx))
             .children(self.ai_prompt_view(window, cx))
             .children(self.object_menu_view(cx))
-            .children(self.alias_menu_view(cx))
+            .children(self.alias_menu_view(window, cx))
             .children(self.project_ask_menu(cx))
             .children(self.folder_sheet_view(window, cx))
             .children(self.new_project_view(window, cx))
