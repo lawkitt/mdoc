@@ -547,7 +547,7 @@ A: rename Ann Lee|Buyer / A: copy / A: rename Ann Lee|Co buyer / A: copy / A: sa
 A: doc Maya Hart came. / A: scan Maya Hart / A: all / A: clip Then Daniel Hart met Daniel Moss. Then Ben Moss met Ben Hill. => Then PERSON_2 met PERSON_3. Then PERSON_4 met PERSON_5.
 ## a known name ends at a hyphen or an apostrophe
 A: doc Ann Lee met Harrow & Finch. / A: scan Ann Lee|Harrow & Finch=org / A: all / B: doc Harrow & Finch-owned, and Harrow & Finch'll pay. / B: asks Harrow & Finch|Harrow & Finch
-C: doc Then Lee'll sign, or Lee'sBob. / C: asks Lee|Lee / D: doc Ask Smith-Ann LeeJones. / D: asks Smith-Ann LeeJones / E: doc A lee-side wind. / E: asks
+C: doc Then Lee'll sign, or Lee'sBob. / C: asks Lee|Lee / D: doc Ask Smith-Ann LeeJones. / D: asks Smith-Ann LeeJones / E: doc A lee-side wind. / E: asks lee
 A@2: doc Ann Smith-Jones sat. / A: scan Ann Smith-Jones=org / A: all / B@2: doc _Ann Smith-Jones_‎and. / B: asks Ann Smith-Jones
 C@3: doc Paid by M. Lee Ann Smith-Jones today. / C: scan M. Lee / C: all / D@3: doc Ann Moss came. / D: scan Ann Moss / D: all / C: asks Ann Smith-Jones
 ## a place corrected to somebody else leaves an added name its number
@@ -890,7 +890,7 @@ A: doc Jorin Brindle agreed. Later see JB-104 and JB.pdf, JBEH and jb. / A: dete
 ## an abbreviation that spells initials is no one
 A: doc Norman Young sat in NY. / A: detect Norman Young / A: all / A: = PERSON_1 sat in NY.
 ## words of a firm's name are no names, nor a longer word
-A: doc ООО «Северный двор» и Марина Павлова тут. / A: scan ООО «Северный двор»=org|Марина Павлова / A: all / B: doc Северный ветер; ООО помогло. Маринад и марина. / B: = Северный ветер; ООО помогло. Маринад и марина.
+A: doc ООО «Северный двор» и Марина Павлова тут. / A: scan ООО «Северный двор»=org|Марина Павлова / A: all / B: doc Северный ветер; ООО помогло. Маринад и марина. / B: asks марина
 ## titles, particles and two-letter words are no names
 A: doc Ms Anna van der Berg met Li Bo. / A: scan Anna van der Berg|Li Bo / A: all / B: doc Ms Lee met van der Meer, Li and Bo. / B: = Ms Lee met van der Meer, Li and Bo.
 ## two blocks never spell a name together
@@ -1217,3 +1217,20 @@ C@0: doc Signed by JD and MS. / C: mark JD and MS / C: all / C: stands Signed by
 D: doc Robert Grant wrote. R. Grant left. / D: scan Robert Grant|R. Grant / D: all / E: doc Mr Robert Grant met Mrs R. Grant. / E: scan Robert Grant|R. Grant / E: all / E: stands Mr PERSON_57 met Mrs PERSON_58.
 F@0: doc Mr Alan Lee met Mrs Lee. I called Mr Lee yesterday. / F: scan Alan Lee|Lee yesterday / F: fix Lee yesterday|Lee / F: all / F: stands Mr PERSON_59 met Mrs PERSON_60. I called Mr PERSON_61 yesterday.
 G@0: doc Helen and PERSON_99 wrote. / G: scan Helen and PERSON_99 / G: all / G: stands PERSON_62 and PERSON_99 wrote.
+## a known person's single word counts in small letters, in each way out and in its case forms
+A: doc Taras Melnyk called today. Taras wants to settle. i told taras no, and melnyk hung up. / A: scan Taras Melnyk|Taras / A: asks Taras Melnyk|Taras|taras|melnyk
+A: all / A: = PERSON_1 called today. PERSON_1 wants to settle. i told PERSON_1 no, and PERSON_1 hung up. / A: clip ask taras => ask PERSON_2
+B: doc ask taras. / B: refused / B: asks taras / C: doc see taras-owned and t.melnyk@example.org. / C: asks taras|melnyk
+D: doc Тарас Мельник тут. / D: scan Тарас Мельник / D: all / E: doc я больше не общаюсь с тарасом, как и с марией мельник. / E: asks тарасом|мельник
+F: doc сказали тарасу мельнику. / F: asks тарасу мельнику
+## beside a capital it is no half of somebody else's name
+A: doc Maya Hart sat. / A: scan Maya Hart / A: all / B: doc i told maya Monday. / B: asks maya
+## an ordinary word, a short one and a firm's lone word need their capital
+A: doc Grace Day met Don Bond. / A: scan Grace Day|Don Bond / A: all / B: doc the grace of a day is a bond. i don't know. / B: asks
+C: doc Марк Ли тут. / C: scan Марк Ли / C: all / D: doc новая марка, если ли. С марком. / D: asks марком
+E: doc Elm Ltd paid. Harrow won. / E: scan Elm Ltd=org|Harrow=org / E: all / F: doc an elm, elm ltd, a harrow. / F: asks elm ltd
+G: doc Ann Harrow paid. / G: scan Ann Harrow / G: all / F: asks elm ltd|harrow
+## a full name of ordinary words, and one learned in another form or in small letters
+A: doc Grace Day sat. / A: scan Grace Day / A: all / B: doc i called grace day. / B: asks grace day
+C: doc Договор Марка Ли. / C: scan Марка Ли / C: all / D: doc я говорил с марком. / D: asks марком
+E: doc met taras van melnyk. / E: add taras van melnyk / E: all / F: doc i told taras no. Melnyk has a van. / F: asks taras|Melnyk
