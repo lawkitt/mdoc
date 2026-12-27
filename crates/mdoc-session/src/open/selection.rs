@@ -1,7 +1,7 @@
 //! What the user selects in an open document: the words that a mark takes
 //! there, and what a copy of them holds.
 use super::{Is, OpenDocument};
-use mdoc_pii::rules::Proposal;
+use mdoc_pii::{Category, rules::Proposal};
 use std::ops::Range;
 
 /// What a selection holds: its copy menu, and whether its copy is marked.
@@ -37,6 +37,39 @@ impl OpenDocument {
         let places = self.state().places.iter();
         let aliases: Vec<_> = places.map(|place| place.range.clone()).collect();
         mdoc_pii::selection::words_target(self.text(), selection, &aliases)
+    }
+
+    /// The category for a mark of `range` in `text`: that of the known name
+    /// written there, else a person's where it is a word of one's name, in any
+    /// capitals; else a guess from how it is written.
+    pub fn guess_category(&self, text: &str, range: Range<usize>) -> Category {
+        let marked = super::words_of(&text[range.clone()]);
+        // The surest first.
+        let is_name = |category: Category, words: &str| {
+            let words = super::words_of(words);
+            let part = category == Category::Person
+                && marked.concat().chars().count() > 2
+                && words.windows(marked.len()).any(|part| part == marked);
+            match words == marked {
+                true => Some((0, category != Category::Person)),
+                false => part.then_some((1, false)),
+            }
+        };
+        let mut known = self.known.clone();
+        let project = known.project();
+        let places = project.documents.iter().flat_map(|one| &one.places);
+        let places = places.filter_map(|used| Some((used.number, used.words.as_deref()?)));
+        let held = (project.names.iter())
+            .flat_map(|(number, name)| name.known().map(move |held| (number, &*held.words)));
+        let finds = project.documents.iter().flat_map(|one| &one.finds);
+        (places.chain(held))
+            .filter_map(|(number, words)| Some((project.names.seen(number)?.2, words)))
+            .chain(finds.map(|(words, category)| (*category, &**words)))
+            .filter(|_| !marked.is_empty())
+            .filter_map(|(category, words)| Some((is_name(category, words)?, category)))
+            .min_by_key(|(sure, _)| *sure)
+            .map(|(_, category)| category)
+            .unwrap_or_else(|| mdoc_detect::guess_category(text, range))
     }
 
     /// What `range` of the text holds. One cutting into a word is checked as

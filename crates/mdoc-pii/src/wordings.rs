@@ -294,6 +294,24 @@ fn word_start(text: &str, at: usize) -> bool {
 pub(crate) fn alias_stands(text: &str, range: &Range<usize>) -> bool {
     word_start(text, range.start) && word_end(text, range.end)
 }
+/// The aliases that `text` says in its own words, as [`parse_alias`] reads
+/// them: `PERSON_99` of a pasted chat. One with a label of its own ("SMITH_7")
+/// is none: it may say a name.
+pub(crate) fn own_aliases(text: &str) -> Vec<Range<usize>> {
+    let alias = |(at, _): (usize, &str)| {
+        let label = text[..at].strip_suffix('\\').unwrap_or(&text[..at]);
+        let rest = &text[at + 1..];
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let stands = |category: Category| {
+            let start = label.strip_suffix(category.token())?.len();
+            let range = start..at + 1 + digits;
+            alias_stands(text, &range).then_some(range)
+        };
+        let found = Category::ALL.into_iter().find_map(stands);
+        found.filter(|_| (1..=9).contains(&digits))
+    };
+    text.match_indices('_').filter_map(alias).collect()
+}
 /// A token ends at a non-word character, or where Cyrillic letters are glued
 /// on as an inflection (`PERSON_1у`). Latin letters continue the word, and
 /// any letter does over a run of `_` ([`word_start`]).

@@ -5,7 +5,7 @@
 use super::open::overlap;
 use crate::{
     Category,
-    full_names::{TITLES, cyrillic, is_particle},
+    full_names::{TITLES, cyrillic, is_particle, woman_by_title},
     name_forms::{
         common_word, form_of, given_forms, nicknames, sentence_start_near, woman_by_patronymic,
     },
@@ -14,7 +14,7 @@ use crate::{
     view::{mojibake_space, note_marker},
     wordings::{self, InTextCause},
 };
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use std::{cmp::Reverse, collections::HashMap, ops::Range, rc::Rc};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// What parts a word from the one before it.
@@ -127,6 +127,17 @@ impl Word {
     /// "a near miss" has none.
     fn is_title(&self) -> bool {
         TITLES.contains(&self.lower.as_str()) && (self.capital || self.lower != "miss")
+    }
+
+    /// Whether it is a title where a name follows: "Herr Weber".
+    fn is_title_before(&self) -> bool {
+        self.is_title() || self.lower != "miss" && woman_by_title(&self.lower).is_some()
+    }
+
+    /// Whether it joins two people: "and". "y", "e" and "i" stand inside one
+    /// person's name.
+    fn is_and(&self) -> bool {
+        matches!(self.lower.as_str(), "and" | "und" | "et" | "и")
     }
 
     /// One word, or a case form of it.
@@ -961,6 +972,33 @@ impl<'s> Text<'s> {
         found
     }
 
+    /// Whether the word at `k` is a title, "Herr" only before a name.
+    fn is_title(&self, k: usize) -> bool {
+        let word = &self.words[k].word;
+        word.is_title()
+            || word.is_title_before()
+                && (self.words.get(k + 1))
+                    .is_some_and(|next| next.word.capital && next.word.gap == Gap::Blank)
+    }
+
+    /// Whether the title of the name at `range`, in it or before it, is a
+    /// woman's, if it says so.
+    pub fn woman(&self, range: &Range<usize>) -> Option<bool> {
+        let touched = self.by_place.touched(range).into_iter();
+        let name = touched.max_by_key(|k| (!self.is_title(*k), Reverse(*k)))?;
+        let mut titles = (0..name).rev().map_while(|k| {
+            let (title, next) = (&self.words[k], &self.words[k + 1]);
+            let beside = match &next.word.gap {
+                Gap::Blank => true,
+                Gap::Mark(mark) => mark == ".",
+                _ => false,
+            };
+            (beside && title.part == next.part && title.word.is_title_before())
+                .then(|| woman_by_title(&title.word.lower))
+        });
+        titles.find_map(|woman| woman)
+    }
+
     /// Where the name that starts with `word` ends in it: before what nobody
     /// sees.
     fn end_of(&self, word: &Range<usize>) -> usize {
@@ -1232,7 +1270,7 @@ impl<'s> Text<'s> {
     fn beside(&self, range: &Range<usize>) -> Option<Range<usize>> {
         let touched = self.by_place.touched(range);
         let mut inside =
-            (touched.into_iter().map(|i| (i, &self.words[i]))).filter(|(_, w)| !w.word.is_title());
+            (touched.into_iter().map(|i| (i, &self.words[i]))).filter(|(i, _)| !self.is_title(*i));
         let (i, one) = inside.next()?;
         if inside.any(|(_, w)| w.part == one.part) {
             return None;
@@ -1250,7 +1288,7 @@ impl<'s> Text<'s> {
                 })
             };
             let role = self.roles.contains(&placed.word.lower);
-            let name = placed.word.capital && !placed.word.is_title() && !role;
+            let name = placed.word.capital && !self.is_title(k) && !role;
             (name && !glued(k) && !glued(k + 1)).then_some(placed)
         };
         // A place of its own is somebody already, if the other word is free.
@@ -1501,6 +1539,81 @@ fn joins(wanted: &Gap, here: &Gap, initial: bool) -> bool {
     wanted == here
         || *here == Gap::Blank && mark(wanted, &[",", "."])
         || initial && mark(here, &["."]) && (*wanted == Gap::Blank || mark(wanted, &["."]))
+}
+
+/// Each person's own words in `range`, which was found as one person: "Helen
+/// and Robert Grant" is two. `cuts` as in [`Text::of`].
+pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<Range<usize>> {
+    let found = &source[range.clone()];
+    if !found.contains('&') && !Words::of(found).words.iter().any(Word::is_and) {
+        return vec![range];
+    }
+    let cuts: Vec<_> = (cuts.iter())
+        .filter(|at| range.contains(at))
+        .map(|at| at - range.start)
+        .collect();
+    let text = Text::of(found, &cuts);
+    // Each "&" between blanks: "P&P" is one word.
+    let ands = |from: usize, to: usize| {
+        let gap = found.get(from..to).unwrap_or_default();
+        gap.match_indices('&').filter_map(move |(at, _)| {
+            let end = at + if gap[at..].starts_with("&amp;") { 5 } else { 1 };
+            let blank = |c: char| c.is_whitespace();
+            let before = gap[..at].ends_with(blank) || gap[..at].ends_with("&nbsp;");
+            let after = gap[end..].starts_with(blank) || gap[end..].starts_with("&nbsp;");
+            (before && after).then(|| from + at..from + end)
+        })
+    };
+    let capitals = |word: &Placed| {
+        let word = &found[word.at.clone()];
+        word == word.to_uppercase()
+    };
+    let mut joints: Vec<Range<usize>> = Vec::new();
+    for [near, one, next] in text.words.array_windows() {
+        // Initials are no such word: "Иван И. Петров", "Robert ET Grant", but
+        // "ОРЛОВ И ПЕТРОВ".
+        let two = capitals(near) && near.word.long && next.word.long;
+        let dot = found[one.at.end..].starts_with('.');
+        let letters = one.at.len() < 3 && capitals(one) && (dot || !two);
+        if one.word.is_and() && !letters {
+            joints.push(one.at.clone());
+        }
+    }
+    for [near, one] in text.words.array_windows() {
+        joints.extend(ands(near.at.end, one.at.start));
+    }
+    if joints.is_empty() {
+        return vec![range];
+    }
+    // Not those of a link's target.
+    let formatted = text.words.iter().any(|word| word.part == Part::Flow);
+    let words = |run: &Range<usize>| {
+        let touched = text.by_place.touched(run).into_iter();
+        let seen = touched.filter(|k| !formatted || text.words[*k].part == Part::Flow);
+        seen.map(|k| &text.words[k].word).collect::<Vec<_>>()
+    };
+    let runs = text.runs(&(0..found.len()), &joints);
+    // No person's name has more than four words.
+    let long = |run| (words(run).iter()).filter(|w| !w.is_title_before()).count() > 4;
+    if runs.iter().any(long) {
+        return vec![range];
+    }
+    // "Mr" of "Mr and Mrs Grant" is nobody, but "MS" are initials.
+    let shout = |run: &Range<usize>| found[run.clone()] == found[run.clone()].to_uppercase();
+    let nobody = |k: usize| {
+        let own = words(&runs[k]);
+        runs.get(k + 1).is_some_and(|next| {
+            let titled = words(next).first().is_some_and(|w| w.is_title_before());
+            titled && (shout(next) || !shout(&runs[k]))
+        }) && match &own[..] {
+            [one] => one.is_title_before(),
+            all => !all.is_empty() && all.iter().all(|word| word.is_title()),
+        }
+    };
+    (runs.iter().enumerate())
+        .filter(|(k, _)| !nobody(*k))
+        .map(|(_, run)| range.start + run.start..range.start + run.end)
+        .collect()
 }
 
 /// `range` of `source` widened to whole words, without blanks at its ends.

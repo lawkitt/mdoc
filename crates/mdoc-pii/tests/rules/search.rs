@@ -1,7 +1,7 @@
 //! Random steps in up to three letters, and what must hold after each one. A
 //! broken sequence is printed as steps to play again. The judges read the
 //! stored records with word rules of their own, never the ones they judge.
-use super::world::{Is, Letter, Mention, Owner, Stop, World, on_one_line, real, span};
+use super::world::{Is, Letter, Mention, Owner, Stop, World, bare_alias, on_one_line, real, span};
 use mdoc_pii::Category;
 use mdoc_pii::rules::{
     Document, Find, Left, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
@@ -790,7 +790,8 @@ impl Known {
                     .filter(|_| person && !words.contains("<!--"))
                     .filter(long);
                 for words in std::iter::once(&words[..]).chain(each) {
-                    if !stems(words).is_empty() && !knows(world, &owner, words) {
+                    let says = !stems(words).is_empty() && !bare_alias(words);
+                    if says && !knows(world, &owner, words) {
                         return Err(format!("{words:?} of {number} is known no more"));
                     }
                 }
@@ -1077,7 +1078,7 @@ impl Judge {
         };
         let all = all
             .iter()
-            .filter(|(w, _)| !stems(w).is_empty() && !only_letters(w));
+            .filter(|(w, _)| !stems(w).is_empty() && !only_letters(w) && !bare_alias(w));
         for (words, number) in all {
             if said(words, *number) {
                 return Err(format!("{letter} left with a label of {words:?}: {text}"));
@@ -1335,13 +1336,6 @@ impl Judge {
             let places = &world.letters[&sent.letter].d.state.places;
             for (number, said) in voices {
                 let own = places.iter().filter(|p| p.number == number);
-                // A bare alias that the user gave to somebody says nothing.
-                let alias = |w: &&str| {
-                    (w.split_once('_')).is_some_and(|(label, number)| {
-                        Category::ALL.iter().any(|c| c.token() == label)
-                            && number.chars().all(|c| c.is_ascii_digit())
-                    })
-                };
                 // Nobody sees a comment between them.
                 let seen: Vec<String> = (own.clone().filter_map(|p| p.words.as_deref()))
                     .filter_map(|w| match w.split_once("<!--") {
@@ -1352,7 +1346,7 @@ impl Judge {
                         None => Some(w.to_owned()),
                     })
                     .collect();
-                let words = seen.iter().map(String::as_str).filter(|w| !alias(w));
+                let words = seen.iter().map(String::as_str).filter(|w| !bare_alias(w));
                 // The user may take a title for a word of the name: "Lee, Ms".
                 let mut fixed = own.filter(|p| p.corrected);
                 // Between other words "Mx" is one of the name's: "A. Mx. Lee".

@@ -248,7 +248,13 @@ impl EditorState {
                 self.emit_changed(cx);
                 return;
             }
-            // A name goes as one: the first ⌫ selects it, the next deletes it.
+            // The words a name is drawn in lose their last letter. Any other
+            // name goes as one: the first ⌫ selects it, the next deletes it.
+            if let Some(edit) = self.name_without_letter(off, true) {
+                self.replace_exact(edit, cx);
+                self.correcting_name();
+                return;
+            }
             if let Some(name) = self
                 .live_name_spans()
                 .iter()
@@ -284,6 +290,13 @@ impl EditorState {
             return;
         }
         self.replace_text_in_range(None, "", window, cx);
+    }
+
+    /// The edit just made corrects a name: what is typed or deleted on from
+    /// the caret is the same undo step.
+    fn correcting_name(&mut self) {
+        let caret = self.selected_range.end;
+        self.history.set_last_edit(EditKind::Correcting(caret));
     }
 
     /// The caret, at its line's start (`back`) or end where only hidden marks
@@ -387,6 +400,11 @@ impl EditorState {
             }) {
                 self.replace_range(range, "", cx);
                 self.emit_changed(cx);
+                return;
+            }
+            if let Some(edit) = self.name_without_letter(off, false) {
+                self.replace_exact(edit, cx);
+                self.correcting_name();
                 return;
             }
             if let Some(name) = self
@@ -1255,7 +1273,13 @@ impl EntityInputHandler for EditorState {
         // An edit never cuts a name: one it touches inside goes whole.
         let range = self.widen_to_names(range);
         let edit = self.seen_edit(range, new_text);
-        self.replace_exact(edit, cx);
+        let Some(on_name) = self.typed_on_name(&edit) else {
+            return self.replace_exact(edit, cx);
+        };
+        self.replace_exact(on_name, cx);
+        if edit.text.graphemes(true).count() == 1 {
+            self.correcting_name();
+        }
     }
 
     fn replace_and_mark_text_in_range(

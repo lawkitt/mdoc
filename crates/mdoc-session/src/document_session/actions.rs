@@ -371,10 +371,8 @@ impl Document {
                 let text = self.open.text();
                 let range = (self.open.words_to_mark(span(range)))
                     .map_err(|message| ReviewError::Refused { message })?;
-                let category = category.map_or_else(
-                    || mdoc_detect::guess_category(text, range.clone()),
-                    Into::into,
-                );
+                let category = category
+                    .map_or_else(|| self.open.guess_category(text, range.clone()), Into::into);
                 let step = Step::new(
                     StepKind::Mark,
                     &text[range.clone()],

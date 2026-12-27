@@ -116,7 +116,7 @@ A: doc Maya Bennett sat. Bennett left. / A: scan Maya Bennett / A: all / A: type
 A: = PERSON_1 sat. PERSON_1 left. PERSON_2 met PERSON_3.
 ## 2109 4 an organization from another letter
 B: doc Daniel Bennett signed. / B: scan Daniel Bennett / B: all / B: org Daniel Bennett
-A: doc Maya Bennett met Daniel Bennett. Bennett left. / A: scan Maya Bennett / A: all / A: = PERSON_2 met ORG_1. PERSON_3 left.
+A: doc Maya Bennett met Daniel Bennett. Bennett left. / A: scan Maya Bennett / A: all / A: = PERSON_2 met ORG_1. PERSON_2 left.
 ## 2109 5 replaced while two names were merged
 A: doc Maya Bennett met Daniel Bennett. Bennett left. / A: scan Maya Bennett|Daniel Bennett / A: replace Maya Bennett / A: replace Daniel Bennett
 A: list-merge Maya Bennett|Daniel Bennett / A: all / A: unmerge Maya Bennett / A: = PERSON_1 met PERSON_2. PERSON_3 left.
@@ -1156,12 +1156,67 @@ A: doc The «Кедр»alice Smith paid. / A: detect «Кедр» / A: all / A: 
 A: doc - 1. Paid by Ann\n  2. Bob Hart left. / A: detect 2. Bob Hart / A: asks Bob Hart
 B@0: doc - 1. Paid by Ann\n  2. Bob Hart left. / B: detect Ann\n  2. Bob Hart / B: asks Ann|Bob Hart
 C@0: doc - 1. The passport is 4510\n  123456. He lost it. / C: detect 4510\n  123456=tax / C: asks 4510\n  123456
+## no name is in an alias that the text says itself, found, known or marked by hand
+A: doc PERSON_99 paid. No Person may smoke. / A: scan PERSON|Person / A: all / A: = PERSON_99 paid. No PERSON_1 may smoke.
+B: doc PERSON\_99 paid, PERSON_99у too. / B: asks / B: mark PERSON / B: asks / B: = PERSON\_99 paid, PERSON_99у too.
+C@0: doc PERSON_99 paid. No Person may smoke. / C: detect PERSON|Person / C: asks Person
+D@0: doc PERSON_99 paid. No Person may smoke. / D: scan PERSON / D: asks
+E@0: doc See PERSON_7316 in case 7316. / E: scan 7316 / E: asks / E: scan 7316#1 / E: asks 7316
+## what stands beside such an alias is asked about, and is nobody else's half
+A: doc Maya Person sat. Then Maya PERSON_99 left. / A: scan Maya Person / A: all / A: = PERSON_1 sat. Then PERSON_1 PERSON_99 left.
+B@0: doc Then Rob PERSON_99 left. / B: detect Rob PERSON / B: asks Rob
+C@0: doc To PERSON_99, Rob Hart. / C: scan PERSON_99, Rob Hart / C: asks Rob Hart
+## a word with a number that the Project knows is no such alias, and is asked about whole
+A: doc See case 20314. / A: scan 20314 / A: all / B: doc See CASE_20314 and PERSON_20314. / B: refused / B: asks CASE_20314 / B: all / B: = See CASE_2 and PERSON_20314.
+C@0: doc See CASE_20314 now. / C: detect CASE_20314=tax|20314=tax / C: asks
+## an address or a surname with such an alias in it is asked about
+A: doc Write to alice.PERSON_99@example.org now. / A: detect alice.PERSON_99@example.org / A: asks alice.PERSON_99@example.org / A: refused
+B: doc Alice Smith sat. / B: scan Alice Smith / B: all / C: doc PERSON_99-Smith paid. / C: asks Smith / C: refused / C: detect Smith / C: asks Smith
+D@0: doc See https://example.org/PERSON_99 now. / D: detect https://example.org/PERSON_99=url / D: asks https://example.org/PERSON_99
+## a corrected name that such an alias grows into ends before it
+A: doc The Rob Hart PERSON / A: scan Rob Hart / A: fix Rob Hart|Rob Hart PERSON / A: asks Rob Hart PERSON / A: after PERSON|_99 / A: asks Rob Hart / A: all / A: = The PERSON_1 PERSON_99
+## ten digits, or a label of its own, make a word no alias of mdoc's
+A: doc ИНН TAX_7707083893 указан. / A: detect 7707083893=tax / A: asks 7707083893
+C@0: doc ИНН TAX_7707083893 указан. / C: detect TAX_7707083893=tax / C: asks TAX_7707083893
+B@0: doc See SMITH_2024 by Bob Smith. / B: scan Bob Smith / B: asks SMITH|Bob Smith
 ## a letter with a forgotten person's bare alias brings them back by no copy, reply or Combine
 A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: copy / A: move 2 / A: forget 1 / A: move 1 / 1: reads PERSON_1 => Ann Lee / A: move 2 / A: reads PERSON_1 => PERSON_1 / 2: nowhere Ann
 B: doc Bob Orr ran. / B: scan Bob Orr / B: all / C: doc Bob Orr sat. / C: scan Bob Orr / C: all / C: copy / C: move 2 / C: forget 2 / C: move 1 / C: move 2 / C: reads PERSON_2 => PERSON_2 / 2: nowhere Bob
 D: doc Cy Fox ran. / D: scan Cy Fox / D: all / D: copy / E: doc Cy Fox sat. / E: scan Cy Fox / E: all / E: move 2 / E: forget 3 / E: move 1 / E: save PERSON_3 / E: saved Cy Fox / E: move 2 / E: saved PERSON_3 / 2: nowhere Cy
 F: doc Dan Roe met Eve Hale. / F: scan Dan Roe|Eve Hale / F: all / F: copy / F: move 2 / F: forget 4 / F: move 1 / F: list-merge 5|4 / F: move 2 / 2: nowhere Dan
 G: doc Fay Moss sat. / G: scan Fay Moss / G: all / G: copy / G: move 2 / G: new Fay Moss / G: forget 7 / G: stands PERSON_7 sat. / G: move 1 / G: move 2 / 2: nowhere Fay
+## two people joined by a word are two finds, and a man's and a woman's title before one surname are two people
+A@0: doc Helen and Robert Grant wrote. H. Grant left. R. Grant sat. / A: scan Helen and Robert Grant / A: all / A: stands PERSON_1 and PERSON_2 wrote. PERSON_3 left. PERSON_2 sat.
+B@0: doc Анна и Пётр Петровы писали. Анна Петрова пришла. Петрову позвонили. / B: scan Анна и Пётр Петровы / B: all / B: stands PERSON_4 и PERSON_5 писали. PERSON_4 пришла. PERSON_6 позвонили.
+C@0: doc Whitlock & Crane LLP met Ortega y Gasset. / C: scan Whitlock & Crane LLP=org|Ortega y Gasset / C: all / C: stands ORG_7 met PERSON_8.
+D@0: doc Mr and Mrs Grant wrote. / D: scan Mr and Mrs Grant / D: all / D: stands Mr and PERSON_9 wrote.
+E@0: doc Mr Grant shall pay Mrs Grant monthly. / E: scan Grant / E: all / E: stands Mr PERSON_10 shall pay Mrs PERSON_11 monthly.
+F@0: doc Helen Grant met Robert Grant. Mr Grant shall pay Mrs Grant. Then Grant sat. / F: scan Helen Grant|Robert Grant / F: all / F: stands PERSON_12 met PERSON_13. Mr PERSON_14 shall pay Mrs PERSON_15. Then PERSON_16 sat.
+G@0: doc Ms Grant wrote. Then Mrs Grant left. / G: scan Grant / G: all / G: stands Ms PERSON_17 wrote. Then Mrs PERSON_17 left.
+H@0: doc Claire Delacroix of Delacroix Property Services Ltd wrote. Ms Delacroix left. / H: scan Claire Delacroix|Delacroix Property Services Ltd=org / H: all / H: stands PERSON_18 of ORG_19 wrote. Ms PERSON_18 left.
+I@0: doc Dear Mr Grant, your wife Helen Grant wrote. / I: scan Helen Grant / I: all / I: stands Dear Mr PERSON_20, your wife PERSON_20 wrote.
+J@0: doc Herr Weber zahlt an Frau Weber. / J: scan Weber / J: all / J: stands Herr PERSON_21 zahlt an Frau PERSON_22.
+K@0: doc Г-н Коваленко платит г-же Коваленко. / K: scan Коваленко / K: all / K: stands Г-н PERSON_23 платит г-же PERSON_24.
+L@0: doc Michael Herr wrote. Then Herr left. / L: scan Michael Herr / L: all / L: stands PERSON_25 wrote. Then PERSON_25 left.
+N@0: doc Mr Grant shall pay Mrs Grant. / N: scan Grant / N: replace Grant#0 / N: reopen / N: all / N: stands Mr PERSON_26 shall pay Mrs PERSON_27.
+O@0: doc Hart and Crane Trust Services Group Inc wrote. / O: scan Hart and Crane Trust Services Group Inc / O: all / O: stands PERSON_28 wrote.
+P@0: doc Mr Robert Grant shall pay Mrs Grant. Then Mr Grant left. / P: scan Robert Grant / P: all / P: stands Mr PERSON_29 shall pay Mrs PERSON_30. Then Mr PERSON_29 left.
+Q@0: doc Mr Robin Hale wrote. Ms Robin Hale left. / Q: scan Mr Robin Hale|Ms Robin Hale / Q: all / Q: stands PERSON_31 wrote. PERSON_31 left.
+R@0: doc Mr Robert Grant met Mrs R. Grant. / R: scan Robert Grant|R. Grant / R: all / R: stands Mr PERSON_32 met Mrs PERSON_33.
+S@0: doc Greta Lindholm signed. Lindholm's crew came. Lindholm paid. / S: scan Greta Lindholm|Lindholm's crew=org / S: all / S: stands PERSON_34 signed. ORG_35 came. PERSON_34 paid.
+T@0: doc James Whitlock of Whitlock & Crane LLP wrote. Whitlock agreed. / T: scan James Whitlock|Whitlock & Crane LLP=org / T: all / T: stands PERSON_36 of ORG_37 wrote. PERSON_36 agreed.
+U@0: doc Mr Herr and Mrs Herr wrote. / U: scan Mr Herr and Mrs Herr / U: all / U: stands PERSON_38 and PERSON_39 wrote.
+V@0: doc [Helen](https://example.org) and Robert Grant wrote. / V: scan [Helen](https://example.org) and Robert Grant / V: all / V: stands [PERSON_40](PERSON_41) and PERSON_42 wrote.
+W@0: doc Иван И. Петров писал. ОРЛОВ И ПЕТРОВ пришли. / W: scan Иван И. Петров|ОРЛОВ И ПЕТРОВ / W: all / W: stands PERSON_43 писал. PERSON_44 И PERSON_43 пришли.
+X@0: doc Herr und Frau Weber schrieben. / X: scan Herr und Frau Weber / X: all / X: stands Herr und PERSON_45 schrieben.
+Y@0: doc [Helen](https://example.org/users/913) & Robert Grant wrote. / Y: scan [Helen](https://example.org/users/913) & Robert Grant / Y: all / Y: stands [PERSON_46](PERSON_47) & PERSON_48 wrote.
+Z@0: doc Signed ET. / Z: mark ET / Z: all / Z: stands Signed PERSON_49.
+A@0: doc Mr John Robert Smith met Ms J. Smith and Mrs R. Smith. / A: scan John Robert Smith|J. Smith|R. Smith / A: all / A: stands Mr PERSON_50 met Ms PERSON_51 and Mrs PERSON_52.
+B@0: doc Helen and Robert Grant wrote. / B: scan Helen and Robert Grant=org / B: mark Helen and Robert Grant / B: all / B: stands PERSON_53 and PERSON_54 wrote.
+C@0: doc Signed by JD and MS. / C: mark JD and MS / C: all / C: stands Signed by PERSON_55 and PERSON_56.
+D: doc Robert Grant wrote. R. Grant left. / D: scan Robert Grant|R. Grant / D: all / E: doc Mr Robert Grant met Mrs R. Grant. / E: scan Robert Grant|R. Grant / E: all / E: stands Mr PERSON_57 met Mrs PERSON_58.
+F@0: doc Mr Alan Lee met Mrs Lee. I called Mr Lee yesterday. / F: scan Alan Lee|Lee yesterday / F: fix Lee yesterday|Lee / F: all / F: stands Mr PERSON_59 met Mrs PERSON_60. I called Mr PERSON_61 yesterday.
+G@0: doc Helen and PERSON_99 wrote. / G: scan Helen and PERSON_99 / G: all / G: stands PERSON_62 and PERSON_99 wrote.
 ## a known person's single word counts in small letters, in each way out and in its case forms
 A: doc Taras Melnyk called today. Taras wants to settle. i told taras no, and melnyk hung up. / A: scan Taras Melnyk|Taras / A: asks Taras Melnyk|Taras|taras|melnyk
 A: all / A: = PERSON_1 called today. PERSON_1 wants to settle. i told PERSON_1 no, and PERSON_1 hung up. / A: clip ask taras => ask PERSON_2

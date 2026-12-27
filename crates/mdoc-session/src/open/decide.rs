@@ -253,9 +253,18 @@ impl OpenDocument {
                 reach: Reach::All,
             })?),
         };
+        // It may stand nowhere here, so only this sees that another window made
+        // it somebody else since.
+        let was = other
+            .as_ref()
+            .err()
+            .map(|number| self.names().seen(*number));
         self.act(vault, |p, d| {
             let into = match &other {
                 Ok(other) => other.number(p, d)?,
+                Err(number) if was != Some(p.names.seen(*number)) => {
+                    return Err(Refused::Missing);
+                }
                 Err(number) => *number,
             };
             let category = p.names.seen(into).map(|(_, _, category)| category);

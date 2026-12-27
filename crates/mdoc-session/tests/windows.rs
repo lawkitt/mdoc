@@ -1231,6 +1231,53 @@ fn names_of_two_categories_are_not_made_one() {
     letter.took(done).expect("her name there");
 }
 
+/// A name that stands only in other documents is who the list showed, or
+/// nobody: another window may have combined it since.
+#[test]
+fn a_name_combined_in_another_window_is_not_who_was_chosen() {
+    let folder = Folder::new();
+    let (vault, project, [letter, _]) = two_letters(&folder);
+    let owner = Owner::Project(project);
+    let add = |words| {
+        let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, words);
+        vault.act_on_names(&owner, None, add).expect("a name").0
+    };
+    let (daniel, miriam) = (add("Daniel Okafor"), add("Miriam Reed"));
+    let mut open = OpenDocument::open(&vault, &letter).expect("opens");
+    let end = open.text().len();
+    let danno = "Danno";
+    let all = |open: &mut OpenDocument| {
+        open.asks();
+        let mentions = open.mentions();
+        let one = mentions
+            .iter()
+            .find(|one| one.words.as_deref() == Some(danno));
+        Choice {
+            at: one.expect("asked about").at,
+            reach: Reach::All,
+        }
+    };
+    let done = open.act(Some(&vault), |p, d| {
+        p.edit(d, end..end, " Danno called.")?;
+        let at = d.state.text.find(danno).ok_or(Refused::Missing)?;
+        p.point(d, at.into()..(at + danno.len()).into(), Category::Person);
+        Ok(())
+    });
+    done.expect("pointed at");
+    let from = all(&mut open);
+    let combine = |p: &mut rules::Project<'_>| p.combine(daniel, miriam);
+    vault
+        .act_on_names(&owner, None, combine)
+        .expect("one person");
+    let done = open.same_as(Some(&vault), &[from], Whom::Name(daniel));
+    let why = done.expect_err("she was not chosen").why;
+    assert!(matches!(why, Why::Refused(Refused::Missing)), "{why:?}");
+    // Now the list shows her.
+    let from = all(&mut open);
+    let done = open.same_as(Some(&vault), &[from], Whom::Name(miriam));
+    assert_eq!(done.expect("Miriam Reed").answer, miriam);
+}
+
 /// Where no alias can stand, the user is not told of one.
 #[test]
 fn a_rename_of_one_place_says_that_no_alias_fits_there() {
