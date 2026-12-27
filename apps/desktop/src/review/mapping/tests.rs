@@ -62,6 +62,11 @@ impl DocumentView {
         window.focus(&field, cx);
     }
 
+    /// The open card's Replace.
+    pub(crate) fn replace_in_card(&mut self, cx: &mut Context<Self>) -> bool {
+        self.apply_scope(cx)
+    }
+
     pub(crate) fn rename_shown(&mut self, alias: &str, to: &str, cx: &mut Context<Self>) -> bool {
         let name = self.shown_as(alias).and_then(|name| self.all_of(name));
         name.is_some_and(|name| self.rename_in(name, to, cx))

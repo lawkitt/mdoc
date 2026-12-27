@@ -62,6 +62,7 @@ impl DocumentView {
         let active = self.selected_entity();
         let category = self.own_category();
         let alike = active.map_or_else(Vec::new, |id| self.names_like(id, cx));
+        let elsewhere = self.project_targets();
         let mut targets: Vec<_> = (self.pii.shown.names.iter())
             .filter(|name| Some(name.id) != active && name.asked + name.replaced > 0)
             .filter(|name| {
@@ -74,14 +75,19 @@ impl DocumentView {
                 original: name.words().to_string(),
                 category: name.category,
                 suggested: alike.contains(&name.id),
-                words: name.words.clone(),
+                // What other documents call it finds it too.
+                words: (elsewhere.iter())
+                    .filter(|target| target.id == name.id)
+                    .flat_map(|target| &target.words)
+                    .chain(&name.words)
+                    .cloned()
+                    .collect(),
             })
             .filter(|target| target.has(query))
             .collect();
         targets.sort_by_key(|t| (!t.suggested, Some(t.category) != category));
         if !owner {
             let here = |id| Some(id) == active || self.pii.shown.name(id).is_some();
-            let elsewhere = self.project_targets();
             let mut elsewhere: Vec<_> = (elsewhere.iter())
                 .filter(|target| !here(target.id) && target.has(query))
                 .cloned()
@@ -365,6 +371,13 @@ impl DocumentView {
         });
         says
     }
+    /// The other name whose whole alias is typed in the field.
+    fn typed_name(&self, cx: &App) -> Option<u64> {
+        let typed = self.alias_query(cx);
+        let targets = self.alias_targets(&typed, false, cx);
+        let target = targets.iter().find(|target| target.is_alias(&typed))?;
+        Some(target.id)
+    }
     /// Gives the places in scope the alias typed in the field, if one is: the
     /// whole alias of another name means that name.
     /// Whether nothing is left to confirm.
@@ -376,9 +389,8 @@ impl DocumentView {
             return true;
         };
         let value = self.pii.mapping.alias.read(cx).value().trim().to_owned();
-        let targets = self.alias_targets(&value.to_lowercase(), false, cx);
-        if let Some(target) = targets.iter().find(|target| target.is_alias(&value)) {
-            return self.link_to_entity(target.id, cx);
+        if let Some(name) = self.typed_name(cx) {
+            return self.link_to_entity(name, cx);
         }
         let renamed = self.rename_in(choice, &value, cx);
         if renamed {
@@ -456,18 +468,24 @@ impl DocumentView {
             return false;
         };
         let start = self.editor.read(cx).history_id();
-        let words = |this: &Self| -> Vec<Arc<str>> {
-            let places = this.scoped(choice.reach).into_iter();
+        let words = |this: &Self, reach| -> Vec<Arc<str>> {
+            let places = this.scoped(reach).into_iter();
             let places = places.filter(|place| place.kind != Kind::Replaced);
             places.map(Place::label).collect()
         };
-        let replaced = words(self);
+        let replaced = words(self, choice.reach);
+        // All of the name typed would be more than the card showed: what else
+        // that one is asked about stays to decide.
+        let reach = match (self.typed_name(cx), choice.reach) {
+            (Some(_), Scope::All) => Scope::Words,
+            (_, reach) => reach,
+        };
         if replaced.is_empty() || !self.confirm_alias(cx) {
             return false;
         }
         // New names are replaced along with the alias they get.
-        if !words(self).is_empty() {
-            let choice = self.choice_in(choice.reach).unwrap_or(choice);
+        if !words(self, reach).is_empty() {
+            let choice = self.choice_in(reach).unwrap_or(choice);
             if (self.act(cx, |open, vault| open.replace(vault, choice))).is_none() {
                 return false;
             }

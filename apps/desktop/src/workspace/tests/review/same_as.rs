@@ -47,3 +47,31 @@ fn a_name_is_the_same_as_one_of_another_document(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// Replace with another name's alias typed replaces what the card showed, not
+/// what else that person is asked about.
+#[gpui::test]
+fn replace_as_another_name_leaves_that_ones_places(cx: &mut TestAppContext) {
+    use crate::review::shown::Kind;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Daniel Okafor", Person), ("Danno", Person)];
+    let text = "Daniel Okafor signed the statement.";
+    let statement = open_applied(&tabs, cx, dir.path(), "statement.md", text, &names);
+    let project = new_project(&tabs, cx, statement);
+    let daniel = project_names(&tabs, cx, &project)[0].clone();
+    let text = "Danno called. Daniel Okafor will pay.";
+    let tab = open_applied(&tabs, cx, dir.path(), "call.md", text, &[]);
+    move_tab(&tabs, cx, tab, Some(&project));
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.scan_names(&names, cx);
+        view.open_card("Danno", 0, window, cx);
+        view.type_in_card(&daniel.alias, window, cx);
+        assert!(view.replace_in_card(cx), "{:?}", view.pii.error);
+        let danno = view.place_of("Danno", 0);
+        assert_eq!((danno.name, danno.kind), (daniel.number, Kind::Replaced));
+        assert_eq!(view.place_of("Daniel Okafor", 0).kind, Kind::Asked);
+    });
+}
