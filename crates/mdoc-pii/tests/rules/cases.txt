@@ -1166,6 +1166,16 @@ E@0: doc See PERSON_7316 in case 7316. / E: scan 7316 / E: asks / E: scan 7316#1
 A: doc Maya Person sat. Then Maya PERSON_99 left. / A: scan Maya Person / A: all / A: = PERSON_1 sat. Then PERSON_1 PERSON_99 left.
 B@0: doc Then Rob PERSON_99 left. / B: detect Rob PERSON / B: asks Rob
 C@0: doc To PERSON_99, Rob Hart. / C: scan PERSON_99, Rob Hart / C: asks Rob Hart
+## a word with a number that the Project knows is no such alias, and is asked about whole
+A: doc See case 20314. / A: scan 20314 / A: all / B: doc See CASE_20314 and PERSON_20314. / B: refused / B: asks CASE_20314 / B: all / B: = See CASE_2 and PERSON_20314.
+C@0: doc See CASE_20314 now. / C: detect CASE_20314=tax|20314=tax / C: asks
+## an address or a surname with such an alias in it is asked about
+A: doc Write to alice.PERSON_99@example.org now. / A: detect alice.PERSON_99@example.org / A: asks alice.PERSON_99@example.org / A: refused
+B: doc Alice Smith sat. / B: scan Alice Smith / B: all / C: doc PERSON_99-Smith paid. / C: asks Smith / C: refused / C: detect Smith / C: asks Smith
+D@0: doc See https://example.org/PERSON_99 now. / D: detect https://example.org/PERSON_99=url / D: asks https://example.org/PERSON_99
+## a corrected name that such an alias grows into ends before it
+A: doc The Rob Hart PERSON / A: scan Rob Hart / A: fix Rob Hart|Rob Hart PERSON / A: asks Rob Hart PERSON / A: after PERSON|_99 / A: asks Rob Hart / A: all / A: = The PERSON_1 PERSON_99
 ## ten digits, or a label of its own, make a word no alias of mdoc's
 A: doc ИНН TAX_7707083893 указан. / A: detect 7707083893=tax / A: asks 7707083893
+C@0: doc ИНН TAX_7707083893 указан. / C: detect TAX_7707083893=tax / C: asks TAX_7707083893
 B@0: doc See SMITH_2024 by Bob Smith. / B: scan Bob Smith / B: asks SMITH|Bob Smith

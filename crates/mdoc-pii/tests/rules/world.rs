@@ -877,6 +877,7 @@ impl World {
                         Some((words, "bank")) => (words, Category::Bank),
                         Some((words, "tax")) => (words, Category::Tax),
                         Some((words, "phone")) => (words, Category::Phone),
+                        Some((words, "url")) => (words, Category::Url),
                         _ => (words, category(words)),
                     };
                     let words = words.replace("\\n", "\n").replace('¦', "|");

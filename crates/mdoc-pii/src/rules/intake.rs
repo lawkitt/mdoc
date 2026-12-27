@@ -3,7 +3,7 @@
 //! forms of the people in the text are added.
 use super::{
     Document, Find, Project,
-    open::{Open, overlap},
+    open::{Open, cuts_alias, named, overlap},
     words::{Text, Words, only_roles},
 };
 use crate::{
@@ -54,7 +54,8 @@ impl Project<'_> {
                 (people.iter()).flat_map(|name| Words::named(name, Some(Category::Person)).alone());
             words.extend(alone.flat_map(|word| text.occurrences(&word, true)));
         }
-        let aliases = aliases(d);
+        let own = own_aliases(&d.state.text);
+        let aliases = || d.state.places.iter().map(|place| &place.range).chain(&own);
         let mut halves = halves.into_iter();
         forms.retain(|form| {
             let half = halves.next() == Some(true);
@@ -64,7 +65,7 @@ impl Project<'_> {
             // rules ask about his whole name.
             !finds.iter().any(found)
                 && !(half && words.contains(form))
-                && !aliases.iter().any(|alias| overlap(alias, form))
+                && !aliases().any(|alias| overlap(alias, form))
         });
         let person =
             |form: Range<usize>| Find::new(form.start.into()..form.end.into(), Category::Person);
@@ -72,16 +73,6 @@ impl Project<'_> {
         finds.sort_by_key(|find| find.range.start);
         Some(finds)
     }
-}
-
-/// Where aliases stand in the text of `d`: its places, and those it says in
-/// its own words.
-fn aliases(d: &Document) -> Vec<Range<usize>> {
-    let places = d.state.places.iter().map(|place| place.range.clone());
-    let mut all: Vec<_> = places.chain(own_aliases(&d.state.text)).collect();
-    all.sort_by_key(|at| (at.start, at.end));
-    all.dedup();
-    all
 }
 
 fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
@@ -115,7 +106,11 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         one.range = structure.inside_emphasis(one.range.clone());
     }
     detected.retain(|d| !d.range.is_empty());
-    let places = aliases(d);
+    let mut places: Vec<_> = (d.state.places.iter())
+        .map(|place| place.range.clone())
+        .collect();
+    let mut own = own_aliases(source);
+    own.retain(|alias| !places.contains(alias));
     let over = |range: &Range<usize>| places.iter().any(|place| overlap(place, range));
     // An alias ends a word on both sides, in a find or beside it. What stands
     // there reads as beside the words it took: ".lee@example.org" after "ann"
@@ -165,8 +160,12 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     for mut one in detected {
         // An alias is never part of a find. Half a number would be asked about
         // in every other document.
-        if over(&one.range) {
-            let rest = beside(source, &one, &places);
+        let own = own
+            .iter()
+            .filter(|at| cuts_alias(at, &one.range, one.category));
+        let own: Vec<_> = own.cloned().collect();
+        if over(&one.range) || !own.is_empty() {
+            let rest = beside(source, &one, &[&places[..], &own].concat());
             let named = named(one.category);
             if complete(&source[rest.clone()], one.category, &d.state.roles)
                 && (named || alone(&rest, &one.range, one.category))
@@ -206,6 +205,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     // "**Tenant: Ann** Lee": one alias can't take the place of "Ann Lee", nor
     // of an "Ann PERSON_1".
     cut.retain(|one| one.range.len() <= 1024);
+    places.extend(own);
     let text = (!cut.is_empty()).then(|| {
         let cuts: Vec<_> = places.iter().flat_map(|at| [at.start, at.end]).collect();
         Text::of(source, &cuts)
@@ -301,12 +301,6 @@ fn has_label(source: &str, one: &Detection) -> bool {
     let mut words = source[one.range.clone()].split(|c: char| !c.is_alphanumeric());
     !matches!(one.category, Category::Email | Category::Url)
         && words.any(|word| !word.is_empty() && !word.contains(char::is_numeric))
-}
-
-/// What may have some of its words in italics or bold.
-fn named(category: Category) -> bool {
-    use Category::{Address, Organization, Person};
-    matches!(category, Person | Organization | Address)
 }
 
 /// A name or an address with only some of its words in italics or bold,
