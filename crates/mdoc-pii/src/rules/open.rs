@@ -4,7 +4,7 @@ use super::{
     Names,
     records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State},
 };
-use crate::Category;
+use crate::{Category, wordings::own_aliases};
 use std::ops::Range;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -64,6 +64,19 @@ impl Span {
 
 pub(super) fn overlap(a: &Range<usize>, b: &Range<usize>) -> bool {
     a.start < b.end && b.start < a.end
+}
+
+/// Whether a find at `range` has to leave out `alias`, which the text says
+/// itself. In an address it is a part of that.
+pub(super) fn cuts_alias(alias: &Range<usize>, range: &Range<usize>, category: Category) -> bool {
+    let inside = range.start <= alias.start && alias.end <= range.end;
+    overlap(alias, range) && (named(category) || !inside)
+}
+
+/// What may have some of its words in italics or bold.
+pub(super) fn named(category: Category) -> bool {
+    use Category::{Address, Organization, Person};
+    matches!(category, Person | Organization | Address)
 }
 
 impl Mark {
@@ -246,12 +259,45 @@ impl Open {
             || (self.finds.iter()).any(|find| find.corrected && find.range == *at)
     }
 
-    /// Every edge a decision or a find has.
-    pub fn cuts(&self) -> Vec<usize> {
-        (self.marks.iter().map(|mark| &mark.range))
-            .chain(self.finds.iter().map(|find| &find.range))
+    /// A find ends before an alias that the text says itself: one inside it
+    /// is none, and says nothing of the same word elsewhere.
+    pub fn leave_aliases(&mut self) {
+        if self.finds.is_empty() {
+            return;
+        }
+        let own = own_aliases(&self.text);
+        let around = |at: usize| own.iter().find(|alias| alias.start < at && at < alias.end);
+        let text = &self.text;
+        self.finds.retain_mut(|Span { range, .. }| {
+            if own.contains(range) {
+                return false;
+            }
+            if let Some(alias) = around(range.end) {
+                range.end = alias.start.max(range.start);
+                range.end = range.start + text[range.clone()].trim_end().len();
+            }
+            if let Some(alias) = around(range.start) {
+                range.start = alias.end.min(range.end);
+                range.start = range.end - text[range.clone()].trim_start().len();
+            }
+            text[range.clone()].contains(char::is_alphanumeric)
+        });
+    }
+
+    /// Where a word ends whatever stands there: at a decision, and at an alias
+    /// that the text says itself.
+    pub fn edges(&self) -> Vec<usize> {
+        let own = own_aliases(&self.text);
+        (self.marks.iter().map(|mark| &mark.range).chain(&own))
             .flat_map(|range| [range.start, range.end])
             .collect()
+    }
+
+    /// [`Self::edges`], and those of the finds.
+    pub fn cuts(&self) -> Vec<usize> {
+        let mut cuts = self.edges();
+        cuts.extend((self.finds.iter()).flat_map(|find| [find.range.start, find.range.end]));
+        cuts
     }
 
     /// The words at `mark` say `new` now; everything after them moves along.

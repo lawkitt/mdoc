@@ -2,11 +2,11 @@
 //! place is.
 use super::{
     Names, Proposal, Whose,
-    open::{Mark, Open, Span, What, overlap, real},
+    open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
     words::{self, ByPlace, Over, Text, Words},
 };
-use crate::Category;
+use crate::{Category, wordings::own_aliases};
 use std::{
     cell::{OnceCell, RefCell},
     collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
@@ -326,8 +326,9 @@ impl<'a> Seen<'a> {
         all
     }
 
-    /// What was decided here, and where.
-    fn over(&self) -> Vec<Over> {
+    /// What was decided here, and where; an alias that the text says itself,
+    /// one of `own`, is as one of its places.
+    fn over(&self, own: &[Range<usize>]) -> Vec<Over> {
         (self.open.marks.iter())
             .map(|mark| Over {
                 range: mark.range.clone(),
@@ -335,6 +336,10 @@ impl<'a> Seen<'a> {
             })
             .chain(self.fixed().map(|find| Over {
                 range: find.range.clone(),
+                replaced: true,
+            }))
+            .chain(own.iter().map(|alias| Over {
+                range: alias.clone(),
                 replaced: true,
             }))
             .collect()
@@ -349,16 +354,9 @@ impl<'a> Seen<'a> {
     /// What the document still asks about, in order, and why no alias can
     /// stand there.
     pub fn asked(&self) -> Vec<(Span, bool)> {
-        let over = self.over();
-        let marks: Vec<Range<usize>> = over.iter().map(|over| over.range.clone()).collect();
-        let covered = |range: &Range<usize>| self.text.covered(range, &over);
         let mut hints: Vec<(Range<usize>, Span)> = Vec::new();
         let mut beside: Vec<Span> = Vec::new();
         let fixed: Vec<&Span> = self.fixed().collect();
-        let mut found: Vec<Span> = (self.open.finds.iter())
-            .filter(|find| !covered(&find.range))
-            .cloned()
-            .collect();
         // What the exact check finds in the text as it leaves, and the case
         // forms.
         let wordings = self.wordings();
@@ -385,13 +383,34 @@ impl<'a> Seen<'a> {
             let found = self.text.occurrences(words, person).into_iter();
             found.map(|range| (range, *category, words.len() == 1))
         });
+        let mut known: Vec<_> = exact.chain(forms).collect();
+        // "CASE_20314" is no alias where the Project knows that number.
+        let mut own = own_aliases(&self.open.text);
+        own.retain(|alias| {
+            let number = number_label(&self.open.text[alias.clone()]);
+            let mut unknown = true;
+            for (at, ..) in &mut known {
+                if number && alias.start < at.start && at.end == alias.end {
+                    *at = alias.clone();
+                    unknown = false;
+                }
+            }
+            unknown
+        });
+        let over = self.over(&own);
+        let marks: Vec<Range<usize>> = over.iter().map(|over| over.range.clone()).collect();
+        let covered = |range: &Range<usize>| self.text.covered(range, &over);
+        let mut found: Vec<Span> = (self.open.finds.iter())
+            .filter(|find| !covered(&find.range))
+            .cloned()
+            .collect();
         // A guess never takes a word that the user left as it is.
         let left_beside = |near: &Range<usize>, lone: &Range<usize>| {
             let mut left = self.open.marks.iter().filter(|mark| mark.is_left());
             left.any(|mark| overlap(&mark.range, near) && !overlap(&mark.range, lone))
         };
         let mut said = HashSet::new();
-        for (range, category, lone) in exact.chain(forms) {
+        for (range, category, lone) in known {
             let (range, lone) = match category {
                 Category::Person => {
                     let own = self.text.without_next(range.clone());
@@ -461,8 +480,14 @@ impl<'a> Seen<'a> {
         // A replaced place stays as it is, and what is beside it is asked
         // about. Only a name seen whole goes over the places inside it, but
         // not over corrected words or a bare alias.
-        let stays = |range: &Range<usize>| {
-            if fixed.iter().any(|find| overlap(&find.range, range)) {
+        let stays = |&Span {
+                         ref range,
+                         category,
+                         ..
+                     }: &Span| {
+            if fixed.iter().any(|find| overlap(&find.range, range))
+                || own.iter().any(|alias| cuts_alias(alias, range, category))
+            {
                 return true;
             }
             let inside = |at: &Range<usize>| range.start <= at.start && at.end <= range.end;
@@ -473,7 +498,7 @@ impl<'a> Seen<'a> {
         };
         let mut all: Vec<Span> = Vec::new();
         for find in found {
-            match stays(&find.range) {
+            match stays(&find) {
                 false => all.push(find),
                 true => all.extend(self.rest(&find, &marks)),
             }
@@ -620,6 +645,15 @@ impl<'a> Seen<'a> {
             })
             .collect()
     }
+}
+
+/// Whether the alias `text` has the label of what is written in digits.
+fn number_label(text: &str) -> bool {
+    use Category::{Bank, CaseNumber, Date, Identity, Phone, Tax};
+    let of = |category: &Category| text.starts_with(category.token());
+    [Bank, CaseNumber, Date, Identity, Phone, Tax]
+        .iter()
+        .any(of)
 }
 
 /// Ranges, those that overlap as one, by where they start.

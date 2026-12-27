@@ -1156,6 +1156,29 @@ A: doc The «Кедр»alice Smith paid. / A: detect «Кедр» / A: all / A: 
 A: doc - 1. Paid by Ann\n  2. Bob Hart left. / A: detect 2. Bob Hart / A: asks Bob Hart
 B@0: doc - 1. Paid by Ann\n  2. Bob Hart left. / B: detect Ann\n  2. Bob Hart / B: asks Ann|Bob Hart
 C@0: doc - 1. The passport is 4510\n  123456. He lost it. / C: detect 4510\n  123456=tax / C: asks 4510\n  123456
+## no name is in an alias that the text says itself, found, known or marked by hand
+A: doc PERSON_99 paid. No Person may smoke. / A: scan PERSON|Person / A: all / A: = PERSON_99 paid. No PERSON_1 may smoke.
+B: doc PERSON\_99 paid, PERSON_99у too. / B: asks / B: mark PERSON / B: asks / B: = PERSON\_99 paid, PERSON_99у too.
+C@0: doc PERSON_99 paid. No Person may smoke. / C: detect PERSON|Person / C: asks Person
+D@0: doc PERSON_99 paid. No Person may smoke. / D: scan PERSON / D: asks
+E@0: doc See PERSON_7316 in case 7316. / E: scan 7316 / E: asks / E: scan 7316#1 / E: asks 7316
+## what stands beside such an alias is asked about, and is nobody else's half
+A: doc Maya Person sat. Then Maya PERSON_99 left. / A: scan Maya Person / A: all / A: = PERSON_1 sat. Then PERSON_1 PERSON_99 left.
+B@0: doc Then Rob PERSON_99 left. / B: detect Rob PERSON / B: asks Rob
+C@0: doc To PERSON_99, Rob Hart. / C: scan PERSON_99, Rob Hart / C: asks Rob Hart
+## a word with a number that the Project knows is no such alias, and is asked about whole
+A: doc See case 20314. / A: scan 20314 / A: all / B: doc See CASE_20314 and PERSON_20314. / B: refused / B: asks CASE_20314 / B: all / B: = See CASE_2 and PERSON_20314.
+C@0: doc See CASE_20314 now. / C: detect CASE_20314=tax|20314=tax / C: asks
+## an address or a surname with such an alias in it is asked about
+A: doc Write to alice.PERSON_99@example.org now. / A: detect alice.PERSON_99@example.org / A: asks alice.PERSON_99@example.org / A: refused
+B: doc Alice Smith sat. / B: scan Alice Smith / B: all / C: doc PERSON_99-Smith paid. / C: asks Smith / C: refused / C: detect Smith / C: asks Smith
+D@0: doc See https://example.org/PERSON_99 now. / D: detect https://example.org/PERSON_99=url / D: asks https://example.org/PERSON_99
+## a corrected name that such an alias grows into ends before it
+A: doc The Rob Hart PERSON / A: scan Rob Hart / A: fix Rob Hart|Rob Hart PERSON / A: asks Rob Hart PERSON / A: after PERSON|_99 / A: asks Rob Hart / A: all / A: = The PERSON_1 PERSON_99
+## ten digits, or a label of its own, make a word no alias of mdoc's
+A: doc ИНН TAX_7707083893 указан. / A: detect 7707083893=tax / A: asks 7707083893
+C@0: doc ИНН TAX_7707083893 указан. / C: detect TAX_7707083893=tax / C: asks TAX_7707083893
+B@0: doc See SMITH_2024 by Bob Smith. / B: scan Bob Smith / B: asks SMITH|Bob Smith
 ## a letter with a forgotten person's bare alias brings them back by no copy, reply or Combine
 A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: copy / A: move 2 / A: forget 1 / A: move 1 / 1: reads PERSON_1 => Ann Lee / A: move 2 / A: reads PERSON_1 => PERSON_1 / 2: nowhere Ann
 B: doc Bob Orr ran. / B: scan Bob Orr / B: all / C: doc Bob Orr sat. / C: scan Bob Orr / C: all / C: copy / C: move 2 / C: forget 2 / C: move 1 / C: move 2 / C: reads PERSON_2 => PERSON_2 / 2: nowhere Bob
@@ -1193,3 +1216,4 @@ B@0: doc Helen and Robert Grant wrote. / B: scan Helen and Robert Grant=org / B:
 C@0: doc Signed by JD and MS. / C: mark JD and MS / C: all / C: stands Signed by PERSON_55 and PERSON_56.
 D: doc Robert Grant wrote. R. Grant left. / D: scan Robert Grant|R. Grant / D: all / E: doc Mr Robert Grant met Mrs R. Grant. / E: scan Robert Grant|R. Grant / E: all / E: stands Mr PERSON_57 met Mrs PERSON_58.
 F@0: doc Mr Alan Lee met Mrs Lee. I called Mr Lee yesterday. / F: scan Alan Lee|Lee yesterday / F: fix Lee yesterday|Lee / F: all / F: stands Mr PERSON_59 met Mrs PERSON_60. I called Mr PERSON_61 yesterday.
+G@0: doc Helen and PERSON_99 wrote. / G: scan Helen and PERSON_99 / G: all / G: stands PERSON_62 and PERSON_99 wrote.

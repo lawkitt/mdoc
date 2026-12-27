@@ -1,11 +1,12 @@
 //! What a selection by hand takes: whole words, inside one paragraph or cell,
 //! with each piece of formatting it touches whole.
 use crate::{
-    generated_alias, overlaps,
+    overlaps,
     reading::Reading,
     structure::Structure,
     syntax::{self, protected_syntax},
     view,
+    wordings::own_aliases,
 };
 use std::ops::Range;
 
@@ -142,19 +143,11 @@ fn snap_to_words(source: &str, range: Range<usize>) -> Range<usize> {
     start..end
 }
 
-/// Whether `range` of `source` reads as an alias the review made: a
-/// category token, `_`, digits.
-fn holds_alias(source: &str, range: &Range<usize>) -> bool {
-    source[range.clone()]
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-        .any(generated_alias)
-}
-
 /// The words a name's handles select in `source`, `selection` snapped to
 /// whole words and trimmed; refused when nothing
 /// but spaces and punctuation is left, when it crosses Markdown formatting,
 /// a paragraph or a cell, or when it takes in
-/// one of `blocked`, another name's alias.
+/// one of `blocked`, another name's alias, or one that the text says itself.
 pub fn words_target(
     source: &str,
     selection: Range<usize>,
@@ -164,7 +157,8 @@ pub fn words_target(
         .filter(|r| source[r.clone()].chars().any(char::is_alphanumeric))
         .ok_or("Select identifying text.")?;
     let range = marked_range(source, range)?;
-    if blocked.iter().any(|b| overlaps(b, &range)) || holds_alias(source, &range) {
+    let own = own_aliases(source);
+    if blocked.iter().chain(&own).any(|b| overlaps(b, &range)) {
         return Err("Already replaced.".into());
     }
     Ok(range)
@@ -299,6 +293,7 @@ mod tests {
         // Another name's alias is no part of these words.
         let text = "Bob Hart and PERSON_2 met.";
         assert!(words_target(text, at(text, "Hart and PERSON_2"), &[]).is_err());
+        assert!(words_target(text, at(text, "PERSON"), &[]).is_err());
     }
 
     /// Widening to whole words never shrinks a selection nor adds a line break.

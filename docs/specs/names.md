@@ -5,8 +5,8 @@ answer reads ([#2170](https://github.com/lawkitt/mdoc/issues/2170); [ADR
 0135](../adr/0135-a-place-keeps-its-words-and-a-number.md)). A wrong rule
 changes here, with the maintainer; it gets no exception.
 
-The rules are plain functions in `crates/mdoc-pii/src/rules`. The Vault runs
-each under its lock (`crates/mdoc-vault/src/vault/acts.rs`).
+The rules are plain functions in `crates/mdoc-pii/src/rules`, run
+under the Vault's lock (`crates/mdoc-vault/src/vault/acts.rs`).
 
 ## What is stored
 
@@ -38,8 +38,10 @@ In `rules/records.rs`.
 - The user types a label: Latin letters, words joined by `_`. mdoc drops
   digits and adds the number. Two people may share a label. A new label or
   category keeps the number.
-- A label may say no known name and no single word of a known person's. Where
-  such a name becomes known later, the text stays until the label changes.
+- A label may say no known name and no single word of a known person's. Once
+  such a name is known, the text stays until the label changes.
+- No find takes part of an alias, nor of a pasted `PERSON_99` (a category's
+  label).
 
 ## Whose a place is
 
@@ -62,8 +64,7 @@ It is decided once, when a find is accepted. Only the user changes it.
   nowhere in the document. If the word can be the other name's basic
   form, it goes to nobody.
 - **A case form that can be another person's own name** is not joined:
-  "Александра Петрова" beside "Александр Петров". No list of first names
-  decides it.
+  "Александра Петрова" beside "Александр Петров".
 - **One word of a known person beside another capitalized word** may be half of
   somebody else's name: "Daniel Bennett" is asked about whole. At a sentence
   start only the known word is taken. Words that recognition cuts off a name
@@ -92,8 +93,7 @@ match" only suggests it.
   of it.
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links
-  two names of one category and moves no number. Separate, at the joined name,
-  unlinks them. None is in a document's Undo.
+  two names of one category and moves no number. Separate unlinks them. None is in a document's Undo.
 - **Forget** removes the person's words from every document, name, list and
   Undo of the Project. Places stay as bare aliases, and saved replies read
   nobody there. A document outside the Project still has the person and brings
@@ -120,7 +120,7 @@ from it: words the user corrected away or called no name.
   ([#2082](https://github.com/lawkitt/mdoc/issues/2082)).
 - An ordinary word at a sentence start ("Grant of a room") and a known number
   as an amount are asked about, but Replace all leaves them.
-- Copy text, Export and a copy by hand are never refused, but recorded. Replace
+- Copy text, Export and a copy by hand are recorded, never refused. Replace
   Known Names in Clipboard replaces all that is known.
 
 ## Answers
@@ -131,7 +131,7 @@ from it: words the user corrected away or called no name.
 - It shows the words of the document it answers, the person's first
   place with the most words; only without any, the Project's.
 - An alias that stood for two people now apart reads nobody, and mdoc asks who
-  is meant. The user's answer counts for that reply.
+  is meant. The answer counts for that reply.
 - `Person 1` and `person-1` are read as `PERSON_1`. A digit
   after the number, or a letter before the label, makes it another word. What
   the document said that way reads as its own words.

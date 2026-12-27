@@ -171,6 +171,7 @@ impl Project<'_> {
     }
 
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
+        open.leave_aliases();
         let asked: Vec<Span> = {
             let seen = self.seen(id, open);
             let asked = seen.asked().into_iter().map(|(find, _)| find);
@@ -670,8 +671,7 @@ fn find(
     whole: fn(&str, Range<usize>, &[usize]) -> Range<usize>,
     cut: bool,
 ) {
-    let edges = (open.marks.iter()).flat_map(|mark| [mark.range.start, mark.range.end]);
-    let edges: Vec<_> = edges.collect();
+    let edges = open.edges();
     let whole = whole(&open.text, range, &edges);
     let cut = cut && category == Category::Person && !open.corrected(&whole);
     let people = match cut {
@@ -806,6 +806,7 @@ fn put(
 
 /// A find is what is still to decide.
 fn decided(open: &mut Open) {
+    open.leave_aliases();
     if open.finds.is_empty() {
         return;
     }
@@ -932,9 +933,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             what: mark.what,
         })
         .collect();
-    let edges: Vec<usize> = (open.marks.iter())
-        .flat_map(|mark| [mark.range.start, mark.range.end])
-        .collect();
+    let edges = open.edges();
     for find in std::mem::take(&mut open.finds) {
         let Some(range) = moved(&find.range).filter(|range| !range.is_empty()) else {
             continue;
