@@ -1498,7 +1498,12 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             let words = p.words.as_deref().map(stems).unwrap_or_default();
             let longer = |q: &&Place| {
                 let full = q.words.as_deref().map(stems).unwrap_or_default();
-                q.number == p.number && full.len() > words.len() && !q.by_hand
+                // "Elm Row" is the whole name of "Elm Row Ltd".
+                let bare = q.words.as_deref().and_then(without_form).map(stems);
+                q.number == p.number
+                    && full.len() > words.len()
+                    && !q.by_hand
+                    && bare.as_ref() != Some(&words)
             };
             if let Some(q) = now.state.places.iter().find(longer) {
                 return Err(format!("Fix took {:?} for {:?}", p.words, q.words));

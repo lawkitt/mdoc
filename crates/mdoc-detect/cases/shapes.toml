@@ -482,7 +482,7 @@ case = [
   { text = "Договорился с. Петровым о встрече.", model = [["person", "с. Петровым"]], expect = [["с. Петровым", "PERSON"]] },
   { text = "Договорился с П. Петровым о встрече.", model = [["person", "П. Петровым"]], expect = [["П. Петровым", "PERSON"]] },
   { text = "Договор подписан в г. Ольховск Ивановым.", model = [["person", "Ивановым"]], expect = [["Ивановым", "PERSON"]] },
-  { text = "Протокол от 12.03.2026 г. Иванка Петрова подписала.", model = [["person", "Иванка"]], expect = [["Иванка", "PERSON"]] },
+  { text = "Протокол от 12.03.2026 г. Иванка Петрова подписала.", model = [["person", "Иванка"]], expect = [["Иванка Петрова", "PERSON"]] },
   { text = "Свидетель А.С. Петров явился.", model = [["person", "А.С. Петров"]], expect = [["А.С. Петров", "PERSON"]] },
 
   # Placeholders for a party are never marked, whatever the model guessed; a

@@ -1221,6 +1221,20 @@ impl<'s> Text<'s> {
         (self.beside(range)).filter(|whole| words(whole) > words(range))
     }
 
+    /// The lone word at `range` with the surname right after it: "Maeve
+    /// Corrigan" of "Maeve". "Maeve ID" and "Hart Ltd" have none.
+    pub(crate) fn with_surname(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        let near = self.half_of(range)?;
+        let after = self.source[range.end..near.end].strip_prefix(' ')?;
+        let surname = after.starts_with(char::is_alphabetic)
+            && after.chars().filter(|c| c.is_alphabetic()).count() > 2
+            && after.contains(char::is_lowercase)
+            && !super::firm::is_form(after)
+            && !self.past_format(&near, range)
+            && self.takes_alias(&near).is_ok();
+        surname.then_some(near)
+    }
+
     /// A name asked about at `range`, with the first name or the patronymic
     /// that it leaves beside it: "Пётр Андреевич Гусев" where only "Андреевич
     /// Гусев" stands there.
