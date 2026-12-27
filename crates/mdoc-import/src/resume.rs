@@ -14,9 +14,9 @@
 //! [`crate::import::prepare_cancellable`].
 use crate::image_pdf::ImageFormat;
 use crate::import::{
-    ImportError, Imported, LeftOut, OcrFailure, Password, Source, build_images_pdf, check_cancel,
-    hidden_text, image_warning, import_source, is_pdf, pdf_bytes, pdf_error, pdf_warning,
-    prepare_images_cancellable, repeated_lines, with_password,
+    ImportError, Imported, LeftOut, OcrFailure, Password, Scans, Source, build_images_pdf,
+    check_cancel, hidden_text, image_warning, import_source, is_pdf, pdf_bytes, pdf_error,
+    pdf_warning, prepare_images_cancellable, repeated_lines, with_password,
 };
 use pdf_inspector::{MarkdownOptions, vision::OcrRepeatEvidence};
 use sha2::{Digest, Sha256};
@@ -338,6 +338,7 @@ fn recognize_resumable(
         .map_err(|error| pdf_error(error, bytes, password))?;
     let (page_count, mut left_out) = (native.page_count, LeftOut::of_pdf(&native, &[]));
     let annotations = std::mem::take(&mut native.annotations);
+    let scans = Scans::of(&native);
     drop(native);
     check_cancel(cancel)?;
     // A locked source's pages are never kept, nor read back.
@@ -385,6 +386,7 @@ fn recognize_resumable(
     strip_repeats(&mut pages, &markdown_options)
         .map_err(|error| ImportError::OcrFailed(OcrFailure::Engine(error.to_string())))?;
     let (markdown, review) = assemble(&pages);
+    left_out.pictures = left_out.pictures.saturating_sub(scans.read(&review));
     let mut warning = pdf_warning(&markdown, review, page_count, true)?;
     if image {
         warning = image_warning(warning);
@@ -1121,8 +1123,13 @@ mod tests {
             let never = AtomicBool::new(false);
             let desktop = crate::import::prepare(&pdf, Some(&installed), false).unwrap();
             if name.ends_with("handmade-partly-scanned.pdf") {
-                // OCR read the scanned pages, so their pictures count (#949).
+                // Its scanned pages are blank: OCR got nothing it can vouch
+                // for, so their pictures count (#949).
                 assert_eq!(desktop.left_out.pictures, 2, "{name}");
+            }
+            if name.contains("scanned-running-header") {
+                // Each scan became its page's text.
+                assert_eq!(desktop.left_out.pictures, 0, "{name}");
             }
             if name.contains("running-header") {
                 assert!(desktop.left_out.repeated_lines >= 3, "{name}");

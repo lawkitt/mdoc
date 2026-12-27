@@ -11,7 +11,8 @@ pub(crate) const NOT_IN_MDOC_PASTE: &str = "The AI reply could not be saved: its
      in mdoc yet. Type in it first, then paste the reply again.";
 /// A saved reply's title, from the name its document shows.
 pub(crate) fn reply_title(name: &str) -> String {
-    format!("Reply to {}", name.strip_suffix(".md").unwrap_or(name))
+    let name = name.strip_suffix(".md").unwrap_or(name);
+    phrase("Reply to {name}", &[("name", &name)])
 }
 /// The notice when a reply could not be saved, and why (`why`).
 pub(crate) fn could_not_save(why: impl Display) -> String {

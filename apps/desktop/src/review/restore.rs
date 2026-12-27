@@ -102,6 +102,23 @@ impl DocumentView {
         };
         Refusal::NotReady { why, title }
     }
+    fn refusal_now(&self) -> Option<Refusal> {
+        match self.pii.shown.readiness.clone() {
+            Readiness::Ready => None,
+            Readiness::Checking => Some(Refusal::Checking),
+            Readiness::Not(why) => Some(self.refusal_of(why)),
+        }
+    }
+    /// What the document asks about now shows, also in a notice that offers
+    /// a step: one that is done no longer resolves anything.
+    pub(super) fn show_asked(&mut self) {
+        self.pii.show();
+        let step = self.copy_refusal.as_ref().and_then(Refusal::step);
+        let readiness = &self.pii.shown.readiness;
+        if step.is_some() && *readiness != Readiness::Checking && readiness.step() != step {
+            self.copy_refusal = self.refusal_now();
+        }
+    }
     /// The step Copy for AI needs first. `None` when it copies (the Vault's
     /// check still decides) or can't run yet.
     pub(crate) fn copy_step(&self, cx: &App) -> Option<Step> {
@@ -130,11 +147,7 @@ impl DocumentView {
             // A button drawn for another count (a notice shown before more
             // names were marked) replaces nothing: it shows the count now.
             Step::ReplaceAndCopy(_) if self.pii.shown.readiness.step() != Some(step) => {
-                self.copy_refusal = match self.pii.shown.readiness.clone() {
-                    Readiness::Ready => None,
-                    Readiness::Checking => Some(Refusal::Checking),
-                    Readiness::Not(why) => Some(self.refusal_of(why)),
-                };
+                self.copy_refusal = self.refusal_now();
                 true
             }
             Step::ReplaceAndCopy(_) => {

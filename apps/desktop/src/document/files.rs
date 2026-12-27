@@ -1,10 +1,11 @@
 //! Files in and out of a tab: Open and its file dialog, a source or a
 //! conversion taking the tab over, Export Markdown, where links resolve,
 //! and the name the window title shows.
-use super::{DocumentView, LastFolder, Next, document_lifecycle::LifecycleEffect};
+use super::{DocumentView, LastFolder, Next, ReadingView, document_lifecycle::LifecycleEffect};
 use crate::document::text::{self, chooser_unavailable};
 use crate::i18n::t;
-use crate::workspace::{self, Open};
+use crate::review::shown::Kind;
+use crate::workspace::{self, Open, first_line_title};
 use gpui::{App, Context, Focusable, PathPromptOptions, Window, px};
 use mdoc_store::document::{self, Document};
 use std::path::PathBuf;
@@ -35,6 +36,42 @@ impl DocumentView {
         } else {
             self.display_name()
         }
+    }
+
+    /// The title in the header. One that is the document's first line reads as
+    /// that line does now: real names in Text, aliases in For AI.
+    pub(crate) fn title_in_view(&self) -> String {
+        let text = self.pii.open().text();
+        let mut end = 0;
+        let mut lines = text.split_inclusive('\n').map(|line| {
+            end += line.len();
+            (end - line.len(), line)
+        });
+        let untitled = first_line_title("");
+        let first = lines.find(|(_, line)| first_line_title(line) != untitled);
+        let Some((start, first)) = first.filter(|_| self.session.follows_first_line) else {
+            return self.display_title();
+        };
+        let mut real = first.to_owned();
+        if self.reading_view() != ReadingView::ForAi {
+            let places = self.pii.shown().all(Kind::Replaced);
+            let mut here: Vec<_> = places
+                .filter(|place| {
+                    start <= place.range.start && place.range.end <= start + first.len()
+                })
+                .collect();
+            // From the last, so that the others stay where they are.
+            here.sort_by_key(|place| std::cmp::Reverse(place.range.start));
+            for place in here {
+                let at = place.range.start - start..place.range.end - start;
+                if let Some(words) = &place.words
+                    && first.get(at.clone()).is_some()
+                {
+                    real.replace_range(at, words);
+                }
+            }
+        }
+        first_line_title(&real)
     }
 
     pub(crate) fn open_source(

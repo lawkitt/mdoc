@@ -46,9 +46,6 @@ impl From<VaultError> for Refusal {
     }
 }
 
-/// A member open in a tab, with its title.
-pub(super) type OpenMember = (Entity<DocumentView>, String);
-
 impl Workspace {
     /// Project `id`'s names, as the window shows them.
     pub(in crate::workspace) fn project_names(&self, id: &str) -> Option<Rc<Names>> {
@@ -164,7 +161,6 @@ impl Workspace {
     pub(super) fn name_rows(
         &self,
         project: &Project,
-        open: &[OpenMember],
         filter: &str,
         cx: &mut Context<Self>,
     ) -> (Vec<AnyElement>, usize) {
@@ -202,7 +198,7 @@ impl Workspace {
                     .into_any_element(),
             );
             for row in rows {
-                elements.push(self.name_row(&project.id, row, open, cx));
+                elements.push(self.name_row(&project.id, row, cx));
             }
         }
         let shown = rows.len();
@@ -210,13 +206,7 @@ impl Workspace {
     }
 
     /// One row of the list.
-    fn name_row(
-        &self,
-        project: &str,
-        row: &Row,
-        open: &[OpenMember],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn name_row(&self, project: &str, row: &Row, cx: &mut Context<Self>) -> AnyElement {
         let page = self.project_ui.page.as_ref().unwrap();
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
@@ -226,10 +216,6 @@ impl Workspace {
         let id = name.number;
         let first = row.words().next().unwrap_or_default();
         let wordings = row.words().collect::<HashSet<_>>().len();
-        let counts = (open.iter())
-            .map(|(view, title)| text::open_count(title, count(view, id, cx)))
-            .collect::<Vec<_>>()
-            .join(text::DOT);
         let selector = |id: String| {
             move |v: gpui::Stateful<gpui::Div>| {
                 v.when(cfg!(test), move |v| v.debug_selector(move || id.clone()))
@@ -241,7 +227,7 @@ impl Workspace {
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
                 .child(text::identity_line(&alias, &first)),
         );
-        if row.unused {
+        if row.documents == 0 {
             line = line.child(
                 div()
                     .id(SharedString::from(format!("project-unused-{alias}")))
@@ -276,7 +262,7 @@ impl Workspace {
                             div()
                                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
                                 .text_color(p.header_muted)
-                                .child(text::variants(wordings, &counts)),
+                                .child(text::variants(wordings, row.documents)),
                         ),
                 )
                 .child(
@@ -397,8 +383,7 @@ impl Workspace {
                     .child(separate),
             );
         }
-        for duplicate in &row.duplicates {
-            let other = &duplicate.other;
+        for other in &row.duplicates {
             let category =
                 (other.category != name.category).then(|| crate::i18n::t(other.category.label()));
             let (project, into) = (project.to_string(), other.number);
@@ -736,11 +721,4 @@ impl Workspace {
         };
         empty_line(crate::i18n::t(line), theme.pdf_style())
     }
-}
-
-/// In how many places the open member has the alias of name `id`.
-fn count(view: &Entity<DocumentView>, id: Number, cx: &gpui::App) -> usize {
-    let shown = view.read(cx).pii.shown().clone();
-    let mut names = shown.names.iter();
-    (names.find(|name| name.number() == Some(id))).map_or(0, |name| name.replaced)
 }

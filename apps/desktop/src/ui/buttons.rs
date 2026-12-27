@@ -146,7 +146,6 @@ pub fn key_hint(text: impl Into<gpui::SharedString>) -> gpui::Div {
         .border_1()
         .border_color(super::tokens::HINT_EDGE)
         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-        .opacity(0.8)
         .child(text.into())
 }
 

@@ -163,8 +163,9 @@ impl DocumentView {
     pub(super) fn step_alias_choice(&mut self, backwards: bool, cx: &mut Context<Self>) {
         let query = self.alias_query(cx);
         let count = self.alias_targets(&query, false, cx).len();
+        self.pii.mapping.pickers.alias = true;
         if count == 0 {
-            return;
+            return cx.notify();
         }
         let index = match self.pii.mapping.target_index {
             Some(index) if backwards => index.checked_sub(1).unwrap_or(count - 1),
@@ -399,6 +400,7 @@ impl DocumentView {
         renamed
     }
     pub(super) fn correct_category(&mut self, category: Category, cx: &mut Context<Self>) {
+        self.pii.mapping.close_pickers();
         if let Some(choice) = self.selected_choice() {
             self.set_category_in(choice, category, cx);
         }

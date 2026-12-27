@@ -10,7 +10,7 @@ use crate::ui::text_field::SearchInput;
 use crate::ui::text_field::SearchInputEvent;
 use crate::workspace::Workspace;
 use crate::workspace::home;
-use gpui::App;
+use crate::workspace::object_menu::{MenuOf, ObjectMenu};
 use gpui::Context;
 use gpui::Focusable;
 use gpui::Window;
@@ -67,14 +67,14 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn palette_rows(&self, cx: &App) -> Vec<Row> {
+    pub(super) fn palette_rows(&self, cx: &mut Context<Self>) -> Vec<Row> {
         let query = self
             .palette
             .palette
             .as_ref()
             .map(|p| p.input.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
-        let has_document = !self.showing_overview(cx);
+        let has_document = !self.showing_overview(cx) && !self.settings.read(cx).open;
         let mut rows = self.page_rows();
         rows.extend(vec![
             Row {
@@ -373,13 +373,102 @@ impl Workspace {
         if query.is_empty() {
             return rows;
         }
-        // What the query finds in the Vault comes first, then the actions.
-        let mut found = self.vault_rows(&query);
-        found.extend(rows.into_iter().filter(|row| {
+        self.add_menu_rows(&mut rows, cx);
+        rows.retain(|row| {
             let label = row.label.to_lowercase();
             query.split_whitespace().all(|word| label.contains(word))
-        }));
+        });
+        // What the query finds in the Vault comes first, then the actions:
+        // but not before an action that alone starts with it.
+        let mut found = self.vault_rows(&query);
+        let starts = |row: &Row| {
+            row.section != text::GO_TO_HEADING && row.label.to_lowercase().starts_with(&query)
+        };
+        if rows.iter().any(starts) && !found.iter().any(starts) {
+            rows.sort_by_key(|row| !starts(row));
+            std::mem::swap(&mut rows, &mut found);
+        }
+        found.extend(rows);
         found
+    }
+
+    /// What the document's ⋯ menu and the menu bar offer besides `rows`, for
+    /// a search: the list without one stays short.
+    fn add_menu_rows(&self, rows: &mut Vec<Row>, cx: &mut Context<Self>) {
+        let mut add = |label: String, command: Command| {
+            let same = |row: &Row| row.label == label && row.section != text::GO_TO_HEADING;
+            if !rows.iter().any(same) {
+                rows.push(Row {
+                    section: text::ACTIONS,
+                    label,
+                    detail: None,
+                    command,
+                });
+            }
+        };
+        let mut menu = vec![
+            &table::RESTORE_CLIPBOARD,
+            &table::FOCUS,
+            &table::CHECK_FOR_UPDATES,
+            &table::HELP,
+        ];
+        if let Some(view) = self.shown_view(cx) {
+            let tab = self.tabs.active();
+            let document = self.tab_document(tab, cx);
+            let of = match &document {
+                Some(document) => MenuOf::Document(document.clone()),
+                None => MenuOf::Tab(tab),
+            };
+            let more = ObjectMenu {
+                of,
+                at: Default::default(),
+                under_button: true,
+                tab: Some(tab),
+                single: false,
+                button: None,
+            };
+            let mut items = self.document_menu_list(document.as_ref().ok_or(tab), &more, cx);
+            // The one that asks where comes before those that move at once.
+            items.sort_by_key(|item| item.id != "more-move");
+            for item in items.into_iter().filter(|item| item.enabled) {
+                let label = match &*item.id {
+                    "more-move" => crate::i18n::t(table::MOVE_TO_PROJECT.label).into(),
+                    _ => item.label.to_string(),
+                };
+                add(label, Command::More(item.icon, item.run));
+            }
+            menu.extend([
+                &table::FIND,
+                &table::FIND_AND_REPLACE,
+                &table::SHOW_EDIT_VIEW,
+                &table::SHOW_PSEUDONYMIZED_VIEW,
+                &table::ZOOM_IN,
+                &table::ZOOM_OUT,
+                &table::ACTUAL_SIZE,
+            ]);
+            if self.can_move(tab, cx) {
+                menu.push(&table::MOVE_TO_NEW_PROJECT);
+            }
+            let view = view.read(cx);
+            if view.lifecycle.source_only() {
+                menu.push(&table::CONVERT_TO_MARKDOWN);
+            }
+            if view.preview.pdf().is_some() || view.preview.source().is_some() {
+                menu.push(&table::SHOW_ORIGINAL_VIEW);
+            }
+            if view.project.link().is_some() {
+                menu.extend([
+                    &table::ADD_DOCUMENT_TO_PROJECT,
+                    &table::RENAME_PROJECT,
+                    &table::PROJECT_CATEGORIES,
+                    &table::EXPORT_PROJECT,
+                    &table::DELETE_PROJECT,
+                ]);
+            }
+        }
+        for command in menu {
+            add(crate::i18n::t(command.label).into(), Command::Menu(command));
+        }
     }
 
     /// The palette's Documents and Projects for `query`: titles and Project
@@ -464,6 +553,23 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.close_palette(window, cx);
+        // Focus may have gone back to the sidebar, outside the handlers of the
+        // document, whose own these are.
+        if matches!(
+            command,
+            Command::Pseudonymize
+                | Command::GoToNames
+                | Command::CopyForAi
+                | Command::CopyMarkdown
+                | Command::Save
+                | Command::ExportMarkdown
+                | Command::BeforeAfter
+                | Command::CompareOriginal
+                | Command::Menu(_)
+        ) && let Some(view) = self.shown_view(cx)
+        {
+            view.update(cx, |view, cx| view.focus_text(window, cx));
+        }
         let dispatch =
             |window: &mut Window, cx: &mut Context<Self>, action: Box<dyn gpui::Action>| {
                 window.dispatch_action(action, cx)
@@ -504,6 +610,8 @@ impl Workspace {
                     view.update(cx, |view, cx| view.show_notes(window, cx));
                 }
             }
+            Command::More(_, run) => window.defer(cx, move |window, cx| run(window, cx)),
+            Command::Menu(command) => dispatch(window, cx, command.action()),
             Command::Format(command) => {
                 if let Some(view) = self.active_view() {
                     let editor = view.read(cx).editor.read(cx).focus_handle(cx);

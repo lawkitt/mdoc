@@ -95,7 +95,6 @@ impl DocumentView {
                     div()
                         .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                         .text_color(p.header_muted)
-                        .opacity(0.7)
                         .child(t(text::OR_JUST_START_TYPING)),
                 )
                 .child(local_note(theme))
@@ -156,6 +155,10 @@ impl DocumentView {
         if self.pii.scanning() {
             return Primary::Scanning;
         }
+        let empty = self.editor.read(cx).text().trim().is_empty();
+        if self.search_due() && !empty {
+            return Primary::Pseudonymize;
+        }
         if self.pii.reviewing() && self.pii.shown().asked() > 0 {
             // Names, as the Review tab counts, never the places (#1314).
             return Primary::Apply(self.pending_name_count(cx));
@@ -163,10 +166,17 @@ impl DocumentView {
         if self.has_applied_aliases() {
             return Primary::Replaced;
         }
-        if self.editor.read(cx).text().trim().is_empty() {
+        if empty {
             return Primary::None;
         }
         Primary::Pseudonymize
+    }
+
+    fn find_from_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_names(window, cx);
+        // The click removes the focused button, and the setup card has no
+        // search field to focus.
+        window.focus(&self.toolbar_region, cx);
     }
 
     fn apply_from_toolbar(
@@ -175,8 +185,13 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The shortcut and the click can both remove the focused button.
-        window.focus(&self.toolbar_region, cx);
+        if self.only_by_hand() {
+            // Esc in the card goes back to the text.
+            window.focus(&self.editor.read(cx).focus_handle(cx), cx);
+        } else {
+            // The shortcut and the click can both remove the focused button.
+            window.focus(&self.toolbar_region, cx);
+        }
         self.apply_all_pii(action, window, cx);
     }
 
@@ -217,14 +232,13 @@ impl DocumentView {
                         theme,
                     ))
                     .when(cfg!(test), |v| v.debug_selector(|| "Pseudonymize".into()))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_review(window, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.find_from_toolbar(window, cx)))
                     .into_any_element()
             }
             Primary::Apply(n) => {
-                let label = match self.pii.shown().for_all().next() {
-                    // Only what the user decides alone is left.
-                    None => text::review_names_label(self.pending_place_count()),
-                    Some(_) => text::replace_names_label(n, self.pending_place_count()),
+                let label = match self.only_by_hand() {
+                    true => text::review_names_label(self.pending_place_count()),
+                    false => text::replace_names_label(n, self.pending_place_count()),
                 };
                 ui::control("primary-action", "", theme, true)
                     .aria_label(label.clone())
@@ -334,7 +348,7 @@ impl DocumentView {
         } else {
             t(text::SHOW_REPLACEMENTS)
         };
-        let name = self.display_title();
+        let name = self.title_in_view();
         // The traffic lights and navigation are in the inset when the sidebar
         // is hidden. Windows paints three caption buttons alongside this row.
         let captions = if cfg!(target_os = "windows") {
@@ -916,7 +930,7 @@ impl DocumentView {
     }
 
     /// Focus on the text, or on the document while only its source shows.
-    fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.lifecycle.source_only() {
             window.focus(&self.focus, cx);
         } else {

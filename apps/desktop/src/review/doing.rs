@@ -108,7 +108,7 @@ impl DocumentView {
         self.pii.seen = editor.revision();
         self.pii.at = editor.history_id();
         self.pii.open.starts_at(self.pii.at);
-        self.pii.show();
+        self.show_asked();
         self.look(cx);
         self.refresh_review_exclusions(cx);
     }
@@ -126,7 +126,14 @@ impl DocumentView {
             && self.preview.attachment().is_none()
             && !text.trim().is_empty();
         creatable.then(|| NewDocument {
-            project: None,
+            // Unless it was deleted since. One that can't be read now refuses
+            // the document, which stays as typed.
+            project: self.project.starts_in.clone().filter(|id| {
+                let vault = self.pii.vault.as_ref();
+                vault.is_some_and(|v| {
+                    !matches!(v.project(id), Err(mdoc_vault::VaultError::NotFound { .. }))
+                })
+            }),
             title: first_line_title(text),
             source_kind: SourceKind::Text,
             origin: match self.session.pasted {
@@ -178,6 +185,7 @@ impl DocumentView {
         let editor = self.editor.read(cx);
         let (before, was) = (editor.history_id(), editor.text().to_owned());
         let shown = self.pii.shown.clone();
+        let apart = self.waiting_apart();
         let vault = self.pii.vault.clone();
         match action(&mut self.pii.open, vault.as_deref()) {
             Ok(done) => {
@@ -186,6 +194,7 @@ impl DocumentView {
                 let edits = self.land(&done.edits, done.step, cx);
                 self.acted(cx);
                 self.mapping_changed(cx);
+                self.settle_apart(apart, cx);
                 self.flash_decided(&shown, cx);
                 self.roll_replaced(&edits, &was, cx);
                 Some(Did {
@@ -308,7 +317,7 @@ impl DocumentView {
     fn acted(&mut self, cx: &mut Context<Self>) {
         self.title_follows(cx);
         self.pii.open.asks();
-        self.pii.show();
+        self.show_asked();
         self.refresh_review_exclusions(cx);
         self.keep_card(cx);
         cx.notify();
@@ -399,11 +408,11 @@ impl DocumentView {
         if travels {
             // The open card follows its place, which may be asked about again.
             self.pii.open.asks();
-            self.pii.show();
+            self.show_asked();
             self.sync_annotations(cx);
             self.keep_card(cx);
         } else {
-            self.pii.show();
+            self.show_asked();
             self.sync_annotations(cx);
         }
         // Text changes emit Changed next and get its one debounced request.
@@ -417,7 +426,7 @@ impl DocumentView {
 
     /// Reads what the document asks about off the main thread, one look at a
     /// time.
-    pub(super) fn look(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn look(&mut self, cx: &mut Context<Self>) {
         if self.pii.open.is_asked() || self.pii.looking.running {
             return;
         }
@@ -432,7 +441,7 @@ impl DocumentView {
                 if identity != this.session.generation || !this.pii.open.take(asked) {
                     return this.look(cx);
                 }
-                this.pii.show();
+                this.show_asked();
                 this.refresh_review_exclusions(cx);
                 this.resume_edit_scan(cx);
                 if !this.pii.finding_names() {

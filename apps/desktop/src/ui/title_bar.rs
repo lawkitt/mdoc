@@ -56,6 +56,8 @@ pub fn title_drag(area: gpui::Div, armed: std::rc::Rc<std::cell::Cell<bool>>) ->
     }
     let (down, up, out) = (armed.clone(), armed.clone(), armed.clone());
     area.on_mouse_down(gpui::MouseButton::Left, move |event, window, _| {
+        // The text keeps the keyboard: no element behind takes the focus.
+        window.prevent_default();
         if event.click_count == 2 {
             down.set(false);
             if cfg!(target_os = "macos") {

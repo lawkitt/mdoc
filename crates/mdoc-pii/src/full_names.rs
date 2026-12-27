@@ -2,6 +2,19 @@
 
 /// Lowercase courtesy titles that precede a name and never identify anyone.
 pub(crate) const TITLES: [&str; 7] = ["mr", "mrs", "ms", "miss", "mx", "dr", "prof"];
+
+/// Whether a title before a name is a woman's, in lower case. "Herr" is none
+/// of [`TITLES`]: alone it is a surname too.
+pub(crate) fn woman_by_title(title: &str) -> Option<bool> {
+    match title {
+        "mr" | "herr" | "herrn" => Some(false),
+        "mrs" | "ms" | "miss" | "frau" => Some(true),
+        "г-н" | "г-на" | "г-ну" | "г-ном" | "г-не" => Some(false),
+        "г-жа" | "г-жи" | "г-же" | "г-жу" | "г-жой" => Some(true),
+        _ => None,
+    }
+}
+
 /// Whitespace-separated name words, lowercased, without titles or edge
 /// punctuation: "Ms. O'Neil," → `["o'neil"]`.
 pub(crate) fn name_words(value: &str) -> Vec<String> {

@@ -353,6 +353,11 @@ impl Workspace {
             &crate::workspace::sidebar::navigation::Stop::Tab(tab),
             crate::workspace::sidebar::navigation::Stop::Document(id),
         );
+        self.attach_project(tab, cx);
+        // Its Project may know a name in it.
+        if let Some(view) = self.tab_view(tab) {
+            view.update(cx, |view, cx| view.look(cx));
+        }
     }
 
     /// A write into `target` failed: its edit stays in its tab, and a close

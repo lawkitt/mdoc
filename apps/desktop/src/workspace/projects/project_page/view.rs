@@ -11,7 +11,7 @@ use crate::workspace::{
 };
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, Focusable, SharedString, Window, div, prelude::*, px};
-use mdoc_store::document_id::{DocumentId, VaultId};
+use mdoc_store::document_id::VaultId;
 use mdoc_vault::{DocumentSummary, Project, ReplySummary};
 
 use crate::workspace::cards::{Controls, DocumentCard, LIBRARY_WIDTH as PAGE_WIDTH};
@@ -311,7 +311,7 @@ impl Workspace {
         let body = match page.segment {
             Segment::Documents => self.documents_segment(&members, window, cx),
             Segment::Replies => self.replies_segment(project, &replies, cx),
-            Segment::Names => self.names_segment(project, &members, cx),
+            Segment::Names => self.names_segment(project, cx),
             Segment::Activity if self.ai_connector_on() => self.ai_activity_segment(project, cx),
             Segment::Activity => self.documents_segment(&members, window, cx),
         };
@@ -808,12 +808,7 @@ impl Workspace {
 
     /// The Project's names, searchable and grouped by category, with Add a
     /// name, the Always and Never lists and Categories to detect.
-    pub(super) fn names_segment(
-        &self,
-        project: &Project,
-        members: &[DocumentSummary],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn names_segment(&self, project: &Project, cx: &mut Context<Self>) -> AnyElement {
         let page = self.project_ui.page.as_ref().unwrap();
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
@@ -833,15 +828,7 @@ impl Workspace {
             page.filter.read(cx).focus_handle(cx),
             page.scroll.clone(),
         ));
-        // Mentions in each live document of the Project, by alias.
-        let open_members: Vec<_> = (members.iter())
-            .filter_map(|summary| {
-                let document = DocumentId::Vault(VaultId::parse(&summary.id)?);
-                let tab = self.find_document(&document, None, cx)?;
-                Some((self.tabs.get(tab)?.view()?.clone(), summary.title.clone()))
-            })
-            .collect();
-        let (rows, shown) = self.name_rows(project, &open_members, &filter, cx);
+        let (rows, shown) = self.name_rows(project, &filter, cx);
         names = names.children(rows);
         if shown == 0 {
             names = names.child(self.no_names(&project.id, &filter));

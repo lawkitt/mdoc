@@ -594,7 +594,8 @@ impl LeftOut {
     /// this one ([`hidden_text`]). Pictures on the `skipped` pages (left
     /// for OCR that didn't run) don't count: the partial-import notice
     /// already reports those pages whole (#949). Once OCR reads a page, its
-    /// pictures count again, as OCR keeps their text, not the pictures.
+    /// pictures count again, as OCR keeps their text, not the pictures; but
+    /// for the picture of a scanned page ([`Scans`]).
     /// Repeated header lines are not among them: OCR finds its own, so they
     /// come from the result imported ([`repeated_lines`]). Annotations count
     /// as comments, which the Source's rail shows.
@@ -1172,6 +1173,7 @@ fn convert_pdf(
     // Annotations come from the native pass, and OCR renders the pages it
     // reads without them, so their text never reaches the Markdown.
     let annotations = std::mem::take(&mut native.annotations);
+    let scans = Scans::of(&native);
     let (result, used_ocr) = if !skip_ocr && let Some(installed) = installed {
         let _permit = crate::model_work::Permit::acquire_for("text recognition")
             .map_err(|e| ImportError::OcrFailed(e.into()))?;
@@ -1202,6 +1204,7 @@ fn convert_pdf(
                 .filter(|page| !page.provenance.warnings.is_empty())
                 .map(|page| page.page_number),
         );
+        left_out.pictures = left_out.pictures.saturating_sub(scans.read(&warning_pages));
     }
     let warning = pdf_warning(&result.markdown, warning_pages, result.page_count, used_ocr)?;
     left_out.repeated_lines = repeated_lines(&result);
@@ -1223,6 +1226,28 @@ fn convert_pdf(
         is_docx: false,
         is_image: false,
     })
+}
+
+/// The pages that are a picture and have no text of their own.
+pub(crate) struct Scans(Vec<u32>);
+
+impl Scans {
+    pub(crate) fn of(native: &pdf_inspector::vision::OcrPdfResult) -> Self {
+        let pictured = |number| {
+            (native.images_by_page.iter()).any(|page| page.page == number && page.images > 0)
+        };
+        let scans = (native.pages.iter())
+            .filter(|page| native.pages_recommended_for_ocr.contains(&page.page_number))
+            .filter(|page| page.markdown.trim().is_empty() && pictured(page.page_number))
+            .map(|page| page.page_number);
+        Self(scans.collect())
+    }
+
+    /// How many of them OCR read well: that picture is the page's text now.
+    /// One on a page to `review`, such as a photo, is left out.
+    pub(crate) fn read(&self, review: &[u32]) -> u64 {
+        self.0.iter().filter(|page| !review.contains(page)).count() as u64
+    }
 }
 
 /// A PDF warning as an image's import gives it: compare with the image,

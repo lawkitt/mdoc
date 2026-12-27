@@ -251,25 +251,24 @@ pub(crate) const DELETE: &str = "Delete…";
 /// The Names segment: the search field and the add field.
 pub(crate) const SEARCH_NAMES: &str = "Search names";
 pub(crate) const ADD_A_NAME: &str = "Add a name";
-/// An identity's count in one open member.
-pub(crate) fn open_count(title: &str, count: usize) -> String {
-    format!("{title}: {count}")
-}
 /// What joins a row's parts.
 pub(crate) const DOT: &str = " · ";
 /// An identity's alias and its first original.
 pub(crate) fn identity_line(alias: &str, original: &str) -> String {
     format!("{} · {}", alias, original)
 }
-/// An identity's variants, with its counts in the open members.
-pub(crate) fn variants(n: usize, counts: &str) -> String {
+/// An identity's variants, and how many documents have it: "Unused" says none.
+pub(crate) fn variants(n: usize, documents: usize) -> String {
     let variants = localized("{n} variants", &[("n", &n)], || match n {
         1 => "1 variant".into(),
         n => format!("{n} variants"),
     });
-    match counts {
-        "" => variants,
-        counts => format!("{variants}{DOT}{counts}"),
+    match documents {
+        0 => variants,
+        n => format!(
+            "{variants}{DOT}{}",
+            crate::workspace::home::text::document_count(n)
+        ),
     }
 }
 pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget identity…";

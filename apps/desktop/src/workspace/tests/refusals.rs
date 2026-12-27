@@ -77,6 +77,28 @@ fn a_kept_name_copies_as_written(cx: &mut TestAppContext) {
     );
 }
 
+/// #2233: the notice of a refused Copy for AI goes once its last name was
+/// replaced elsewhere: its "Replace 1 and copy" has nothing left to do.
+#[gpui::test]
+fn a_refusal_goes_once_its_names_are_replaced(cx: &mut TestAppContext) {
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = active(&tabs, cx);
+    cx.simulate_input("Anna Petrova left.");
+    view.update(cx, |view, cx| {
+        view.scan_names(&[("Anna Petrova", Person)], cx)
+    });
+    more(cx, "more-copy-for-ai");
+    written(cx);
+    draw(cx);
+    assert!(cx.debug_bounds("copy-refusal-step").is_some());
+    view.update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&PiiApplyAll, window, cx)
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("copy-refusal-step").is_none());
+}
+
 /// Mark `word` by hand in `view`, as Ctrl+Alt+P on its selection does.
 fn mark_by_hand(view: &Entity<DocumentView>, cx: &mut VisualTestContext, word: &str) {
     view.update_in(cx, |view, window, cx| {
