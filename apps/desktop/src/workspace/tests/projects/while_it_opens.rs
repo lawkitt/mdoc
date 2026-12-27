@@ -105,3 +105,47 @@ fn a_document_deleted_with_its_project_while_it_opens_stays_gone(cx: &mut TestAp
     let id = mdoc_store::document_id::DocumentId::Vault(id);
     cx.update(|_, cx| assert_eq!(tabs.read(cx).find_document(&id, None, cx), None));
 }
+
+/// Where it can't be read as it is now, the older one doesn't show: Retry
+/// reads it.
+#[gpui::test]
+fn a_document_that_moved_and_cannot_be_read_is_tried_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, id) = being_read(cx, dir.path());
+    delete_its_project(&tabs, cx, &id, MoveToUnfiled);
+    let record = (dir.path().join("docs").join(id.as_str())).join("doc.enc");
+    let away = record.with_extension("away");
+    std::fs::rename(&record, &away).unwrap();
+    cx.run_until_parked();
+    let view = active(&tabs, cx);
+    view.read_with(cx, |view, _| {
+        assert!(view.lifecycle.unavailable());
+        assert!(view.error.is_some());
+    });
+    std::fs::rename(&away, &record).unwrap();
+    cx.dispatch_action(RetryDocument);
+    lands_in(None, &tabs, cx, &id);
+}
+
+/// Copy for AI waits for the look for names; a change from elsewhere that
+/// answers it first doesn't leave the copy waiting.
+#[gpui::test]
+fn a_copy_that_waits_for_names_goes_on_after_a_change_from_elsewhere(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, id) = being_read(cx, dir.path());
+    let view = active(&tabs, cx);
+    while view.read_with(cx, |view, _| view.lifecycle.loading()) {
+        assert!(cx.executor().tick());
+    }
+    assert!(view.read_with(cx, |view, _| view.pii.finding_names()));
+    view.update_in(cx, |view, window, cx| {
+        view.copy_for_ai(&crate::review::CopyForAi, window, cx)
+    });
+    assert!(cx.read_from_clipboard().is_none(), "it waits");
+    let elsewhere = vault(&tabs, cx).file_document(id.as_str(), None, None);
+    elsewhere.unwrap();
+    view.update(cx, |view, cx| view.follow(cx)).unwrap();
+    cx.run_until_parked();
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert!(copied.is_some_and(|text| text.contains("met Bob")));
+}

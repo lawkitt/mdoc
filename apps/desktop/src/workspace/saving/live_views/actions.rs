@@ -31,6 +31,21 @@ pub(in crate::workspace) struct Loaded {
     sample_reply: Option<String>,
 }
 
+impl Loaded {
+    /// The same with its record as it is now.
+    fn read_again(mut self, vault: &mdoc_vault::Vault) -> Result<Self, String> {
+        let language = crate::i18n::Language::active();
+        let (record, known) = vault
+            .open_document(&self.record.id)
+            .map_err(|error| text::could_not_open(language, &error))?;
+        (*self.record, self.known) = (record, known);
+        if self.unconverted {
+            self.record.markdown.clear();
+        }
+        Ok(self)
+    }
+}
+
 /// Read Vault document `id`; a document with a Source gets a viewing copy
 /// in `viewing`. Off the main thread.
 pub(in crate::workspace) fn load_from_vault(
@@ -317,7 +332,16 @@ impl Workspace {
                 // A dialog, or the recency switcher, keeps the keyboard while
                 // the document loads behind it.
                 let dialog = this.dialog_up(window) || this.switcher.is_some();
+                let vault = this.vault.vault().cloned();
                 let _ = weak.update(cx, |view, cx| {
+                    // Changed while it was read: its record is read again,
+                    // and the older one never shows.
+                    let result = match vault {
+                        Some(vault) if view.lifecycle.take_stale(generation) => {
+                            result.and_then(|loaded| loaded.read_again(&vault))
+                        }
+                        _ => result,
+                    };
                     if !view.lifecycle.finish_load(generation, result.is_ok()) {
                         return;
                     }
@@ -341,9 +365,6 @@ impl Workspace {
                             view.session.left_out = loaded.left_out;
                             view.reset_pii(cx);
                             view.put_record(&record, loaded.known, cx);
-                            if view.lifecycle.take_follow() {
-                                let _ = view.follow(cx);
-                            }
                             let (copy, source_error) = (loaded.copy, loaded.source_error);
                             // Admitted but not converted: its source shows
                             // and converts as an opened file does.

@@ -248,9 +248,9 @@ impl DocumentView {
     }
 
     /// What other windows, documents and lists did to its names, or to all of
-    /// it, shows here too. A tab still loading does it when it has loaded.
+    /// it, shows here too. A tab still loading reads it again.
     pub(crate) fn follow(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        self.lifecycle.follow_when_loaded();
+        self.lifecycle.document_changed();
         let Some(vault) = self.pii.vault.clone() else {
             return Ok(());
         };
@@ -439,7 +439,11 @@ impl DocumentView {
             let asked = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.pii.looking.running = false;
-                if identity != this.session.generation || !this.pii.open.take(asked) {
+                if identity == this.session.generation {
+                    this.pii.open.take(asked);
+                }
+                // An older look is done with where an act looked since.
+                if !this.pii.open.is_asked() {
                     return this.look(cx);
                 }
                 this.show_asked();
