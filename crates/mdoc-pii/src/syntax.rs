@@ -160,12 +160,21 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
             } else {
                 marker + 1
             };
+            let outer = Some(list.map_or(content, |open| open.min(content)));
             while let Some((column, _, last)) = levels.pop_if(|(column, ..)| indent <= *column) {
                 // A bullet between two numbers parts no list.
                 same = last.filter(|_| column == indent).or(same);
             }
-            levels.push((indent, content, number.or(same)));
-            Some(list.map_or(content, |open| open.min(content)))
+            // Of "- 1. Ann" the last marker's number counts.
+            let (mut inner, mut at, mut last) = (body, 0, None);
+            while let Some(width) = marker_width(inner) {
+                at = body.len() - inner.len();
+                last = inner[..width - 1].parse().ok().or(last);
+                inner = inner[width..].trim_start_matches([' ', '\t']);
+            }
+            let content = content.max(indent + at + 1);
+            levels.push((indent, content, last.or(number).or(same)));
+            outer
         } else if ends {
             None
         } else if nested || blank || listed {
@@ -188,6 +197,17 @@ pub(super) fn list_markers(source: &str) -> Vec<Range<usize>> {
         base += line.len();
     }
     markers
+}
+/// The length of the list marker that `body` starts with, before its blank.
+fn marker_width(body: &str) -> Option<usize> {
+    let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+    let mark = body.as_bytes().get(digits)?;
+    let marks = match digits {
+        0 => matches!(mark, b'-' | b'+' | b'*'),
+        _ => digits <= 9 && matches!(mark, b'.' | b')'),
+    };
+    let blank = matches!(body.as_bytes().get(digits + 1), Some(b' ' | b'\t'));
+    (marks && blank).then_some(digits + 1)
 }
 /// The whitespace Markdown's block structure reads; a no-break space is text.
 const MARKDOWN_SPACE: &[char] = &[' ', '\t', '\n', '\r'];
@@ -314,21 +334,8 @@ fn heading_markers(source: &str) -> Vec<Range<usize>> {
     for line in source.split_inclusive('\n') {
         let (_, _, mut start) = block_start(line);
         // A heading may open a list item: read past its marker.
-        loop {
+        while let Some(width) = marker_width(&line[start..]) {
             let body = &line[start..];
-            let digits = body.bytes().take_while(u8::is_ascii_digit).count();
-            let width = if matches!(body.as_bytes().first(), Some(b'-' | b'+' | b'*')) {
-                1
-            } else if (1..=9).contains(&digits)
-                && matches!(body.as_bytes().get(digits), Some(b'.' | b')'))
-            {
-                digits + 1
-            } else {
-                break;
-            };
-            if !matches!(body.as_bytes().get(width), Some(b' ' | b'\t')) {
-                break;
-            }
             start +=
                 width + body[width..].len() - body[width..].trim_start_matches([' ', '\t']).len();
         }

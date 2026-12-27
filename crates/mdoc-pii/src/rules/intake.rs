@@ -8,7 +8,11 @@ use super::{
 };
 use crate::{
     Category, Detection, detected_span, generated_alias, interval_conflict, person_forms_in,
-    placed_initials, structure::Structure, syntax, values::whole_value, view, whole_beside,
+    placed_initials,
+    structure::Structure,
+    syntax,
+    values::{amount, joined},
+    view, whole_beside,
 };
 use std::{
     collections::{BTreeMap, HashSet},
@@ -108,11 +112,13 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     // is no address.
     let edge = |at: usize| (places.iter()).any(|place| place.start <= at && at <= place.end);
     let real = d.real_text();
-    let alone = |range: &Range<usize>| {
+    // Digits joined to others, or in an amount, are another number.
+    let alone = |range: &Range<usize>, category| {
         let [start, end] = [range.start, range.end].map(|at| d.state.real(at.into()));
         let from = if edge(range.start) { start } else { 0 };
         let to = if edge(range.end) { end } else { real.len() };
-        whole_value(&real[from..to], &(start - from..end - from))
+        let (text, at) = (&real[from..to], start - from..end - from);
+        !joined(text, &at) && (is_address(category) || !amount(text, &at))
     };
     let mut accepted = BTreeMap::new();
     let (mut finds, mut cut) = (Vec::new(), Vec::new());
@@ -121,7 +127,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     let whole = |range: &Range<usize>, category| {
         let ended = (edge(range.start), edge(range.end));
         whole_beside(source, range, &source[range.clone()], ended)
-            && (category != Category::CaseNumber || over(range) || alone(range))
+            && (category != Category::CaseNumber || over(range) || alone(range, category))
     };
     let detected = detected.into_iter().flat_map(|one| {
         if whole(&one.range, one.category) {
@@ -139,18 +145,22 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     for mut one in detected {
         // An alias is never part of a find. Half a number would be asked about
         // in every other document.
-        if over(&one.range) && !named(one.category) {
-            one.range = beside(source, &one.range, &places);
-            if !complete(&source[one.range.clone()], one.category) || !alone(&one.range) {
+        if over(&one.range) {
+            let rest = beside(source, &one, &places);
+            let named = named(one.category);
+            if complete(&source[rest.clone()], one.category, &d.state.roles)
+                && (named || alone(&rest, one.category))
+            {
+                one.range = rest;
+            } else if named {
+                cut.push(one);
+                continue;
+            } else {
                 continue;
             }
         }
         let text = &source[one.range.clone()];
         if Category::ALL.iter().any(|c| c.token() == text) || generated_alias(text) {
-            continue;
-        }
-        if over(&one.range) {
-            cut.push(one);
             continue;
         }
         if !detected_span(&structure, &markup, &one)
@@ -221,9 +231,10 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     Some(finds)
 }
 
-/// `found` without the aliases of `places` at its start and its end, nor what
+/// `one` without the aliases of `places` at its start and its end, nor what
 /// parts them from the rest. Empty where one stands between two words of it.
-fn beside(source: &str, found: &Range<usize>, places: &[Range<usize>]) -> Range<usize> {
+fn beside(source: &str, one: &Detection, places: &[Range<usize>]) -> Range<usize> {
+    let found = &one.range;
     let mut rest = found.clone();
     for place in places.iter().filter(|place| overlap(place, found)) {
         let after = place.end.max(rest.start)..rest.end;
@@ -239,17 +250,24 @@ fn beside(source: &str, found: &Range<usize>, places: &[Range<usize>]) -> Range<
         };
     }
     let text = source.get(rest.clone()).unwrap_or_default();
-    // "+44" keeps its sign.
-    let part = |c: char| !c.is_alphanumeric() && c != '+';
+    // "+44" keeps its sign, and "_roman@…" its first mark.
+    let email = one.category == Category::Email;
+    let own = |c: char| c == '+' || email && matches!(c, '_' | '\\');
+    let part = |c: char| !c.is_alphanumeric() && !own(c);
     let start = rest.end - text.trim_start_matches(part).len();
     let text = source[start..rest.end].trim_end_matches(|c: char| !c.is_alphanumeric());
     start..start + text.len()
 }
 
-/// Whether `text` is a value of `category` by itself, and no half of one.
-fn complete(text: &str, category: Category) -> bool {
+/// Whether `text` is a value of `category` by itself, and no half of one: a
+/// name is more than initials and roles.
+fn complete(text: &str, category: Category, roles: &[String]) -> bool {
     let digits = text.chars().filter(|c| c.is_numeric()).count();
     match category {
+        _ if named(category) => {
+            let mut letters = text.split(|c: char| !c.is_alphabetic());
+            letters.any(|run| run.chars().count() > 1) && !only_roles(text, roles)
+        }
         Category::Email => (text.split_once('@'))
             .is_some_and(|(name, host)| !name.is_empty() && host.contains('.')),
         Category::Url => text.contains('.'),
@@ -261,8 +279,13 @@ fn complete(text: &str, category: Category) -> bool {
 /// Whether a word without a digit stands in a number: "**BIC**" between two.
 fn has_label(source: &str, one: &Detection) -> bool {
     let mut words = source[one.range.clone()].split(|c: char| !c.is_alphanumeric());
-    !matches!(one.category, Category::Email | Category::Url)
+    !is_address(one.category)
         && words.any(|word| !word.is_empty() && !word.contains(char::is_numeric))
+}
+
+/// An address on the web, which is no number.
+fn is_address(category: Category) -> bool {
+    matches!(category, Category::Email | Category::Url)
 }
 
 /// What may have some of its words in italics or bold.

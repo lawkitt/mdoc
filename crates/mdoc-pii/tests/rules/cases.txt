@@ -1146,3 +1146,12 @@ B@0: doc 1. Paid by Ann\n1. Bob Hart left. / B: detect Ann\n1. Bob Hart / B: ask
 C@0: doc The case is 4510\n1. Ann Lee / C: detect 4510\n1=tax / C: asks 4510
 D@0: doc 1. Paid by Ann\n   - Maya\n2. Bob Hart left. / D: detect Maya\n2. Bob Hart / D: asks Maya|Bob Hart
 E@0: doc 1. Ann paid.\n\n12. Bob Hart left. / E: detect 12. Bob Hart / E: asks Bob Hart
+## an email address beside an alias keeps its first mark, and is no amount
+A: doc To «Кедр»_roman@kadry.invalid now. / A: detect «Кедр» / A: all / A: detect §_roman@kadry.invalid / A: asks _roman@kadry.invalid / A: refused
+B@0: doc To «Кедр»ann.lee@example.org\nUSD 100 / B: detect «Кедр» / B: all / B: detect §ann.lee@example.org / B: asks ann.lee@example.org / B: refused
+## the rest of a name beside an alias keeps its word in lower case
+A: doc The «Кедр»alice Smith paid. / A: detect «Кедр» / A: all / A: detect §alice Smith / A: asks alice Smith / A: refused
+## a list whose first item stands behind a bullet goes on too
+A: doc - 1. Paid by Ann\n  2. Bob Hart left. / A: detect 2. Bob Hart / A: asks Bob Hart
+B@0: doc - 1. Paid by Ann\n  2. Bob Hart left. / B: detect Ann\n  2. Bob Hart / B: asks Ann|Bob Hart
+C@0: doc - 1. The passport is 4510\n  123456. He lost it. / C: detect 4510\n  123456=tax / C: asks 4510\n  123456
