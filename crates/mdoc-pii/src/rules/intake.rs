@@ -25,8 +25,18 @@ impl Project<'_> {
     /// [`Self::found`] or [`Self::scanned`]. None where a detection is of
     /// another text.
     pub fn finds(&self, d: &Document, detected: Vec<Detection>) -> Option<Vec<Find>> {
-        let mut finds = settled(d, detected)?;
         let open = Open::of(&d.state);
+        // A name that was replaced is no part of a number: "7316209/SMITH".
+        let mut nameless = open.text.clone();
+        for mark in &open.marks {
+            let category = mark.name().and_then(|name| self.names.category(name));
+            // Who a forgotten one's alias was is not known any more.
+            if mark.is_gone() || category.is_some_and(named) {
+                nameless.replace_range(mark.range.clone(), &"*".repeat(mark.range.len()));
+            }
+        }
+        without_words(&mut nameless);
+        let mut finds = settled(d, detected, &open.text, &nameless)?;
         let placed = open.marks.iter().filter_map(|mark| {
             let person = self.names.is_person(mark.name()?);
             person.then(|| &open.text[mark.range.clone()])
@@ -75,7 +85,35 @@ impl Project<'_> {
     }
 }
 
-fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
+/// Stars for the words of `text` that are no part of a number beside them:
+/// "Case No:7316209" and "7316209/Bob", but not "2-cv-7316209".
+fn without_words(text: &mut String) {
+    let mut words = Vec::new();
+    for run in text.split(|c: char| !c.is_alphanumeric()) {
+        let start = run.as_ptr() as usize - text.as_ptr() as usize;
+        let end = start + run.len();
+        let word = run.chars().count() > 1
+            && run.chars().all(char::is_alphabetic)
+            && run.contains(char::is_lowercase);
+        let mark = |c: char| "-/.:_\\@".contains(c);
+        let digit = |c: char| c.is_ascii_digit();
+        let inside = (text[..start].strip_suffix(mark)).is_some_and(|t| t.ends_with(digit))
+            && (text[end..].strip_prefix(mark)).is_some_and(|t| t.starts_with(digit));
+        if word && !inside {
+            words.push(start..end);
+        }
+    }
+    for word in words {
+        text.replace_range(word.clone(), &"*".repeat(word.len()));
+    }
+}
+
+fn settled(
+    d: &Document,
+    mut detected: Vec<Detection>,
+    real: &str,
+    nameless: &str,
+) -> Option<Vec<Find>> {
     let source = &d.state.text;
     let fits = |d: &Detection| {
         d.range.start < d.range.end && source.get(d.range.clone()).is_some() && d.score.is_finite()
@@ -90,6 +128,24 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         if let Some(marker) = markers.get(next).filter(|m| m.start <= range.start) {
             let value = &source[marker.end.min(range.end)..range.end];
             range.start = range.end - value.trim_start_matches([' ', '\t']).len();
+        }
+    }
+    // "31-2999/Bob" beside "Bob Hart" would leave the "Hart".
+    let people = |one: &&Detection| {
+        matches!(one.category, Category::Person | Category::Organization)
+            && source[one.range.clone()].starts_with(char::is_alphabetic)
+    };
+    let names = detected.iter().filter(people).map(|one| one.range.clone());
+    let names: Vec<_> = names.collect();
+    let numbers = (detected.iter_mut()).filter(|one| one.category == Category::CaseNumber);
+    for Detection { range, .. } in numbers {
+        let over = |name: &&Range<usize>| range.contains(&name.start) && range.end < name.end;
+        if let Some(name) = names.iter().find(over) {
+            let number =
+                source[range.start..name.start].trim_end_matches(|c: char| !c.is_alphanumeric());
+            if number.contains(char::is_numeric) {
+                range.end = range.start + number.len();
+            }
         }
     }
     // What a rule found whole wins, then what the model is surest of.
@@ -116,11 +172,15 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     // there reads as beside the words it took: ".lee@example.org" after "ann"
     // is no address.
     let edge = |at: usize| (places.iter()).any(|place| place.start <= at && at <= place.end);
-    let real = d.real_text();
     // Whether `range` is no half of a value: of what was `found`, only where an
     // alias was cut off, but a case number on both sides, and in no amount.
     let alone = |range: &Range<usize>, found: &Range<usize>, category| {
         let case = category == Category::CaseNumber;
+        // ".lee@example.org" after a replaced "ann" is no address.
+        let near = match category {
+            Category::Email | Category::Url => real,
+            _ => nameless,
+        };
         let [start, end] = [range.start, range.end].map(|at| d.state.real(at.into()));
         let from = if edge(range.start) || !case && range.start == found.start {
             start
@@ -132,8 +192,8 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         } else {
             real.len()
         };
-        let (text, at) = (&real[from..to], start - from..end - from);
-        !joined(text, &at) && !(case && amount(text, &at))
+        let at = start - from..end - from;
+        !joined(&near[from..to], &at) && !(case && amount(&real[from..to], &at))
     };
     let mut accepted = BTreeMap::new();
     let (mut finds, mut cut) = (Vec::new(), Vec::new());

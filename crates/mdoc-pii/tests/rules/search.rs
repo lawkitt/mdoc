@@ -461,7 +461,7 @@ fn says(label: &str, words: &str, person: bool) -> bool {
     let apart = |c: char| !c.is_alphanumeric();
     let mut single = (words.split([' ', '-']))
         .filter(|w| !w.trim_matches(apart).contains('.'))
-        .map(letters);
+        .map(|w| letters(w.trim_end_matches("'s").trim_end_matches("\u{2019}s")));
     let says = |w: &str| {
         w.chars().count() > 2
             && w.starts_with(char::is_uppercase)
@@ -835,6 +835,8 @@ pub struct Judge {
     given: BTreeSet<Number>,
     /// The words that ever stood under each.
     stood: BTreeMap<Number, BTreeSet<String>>,
+    /// The words that the user ever said are a name, by the letter.
+    fixed: BTreeMap<String, BTreeSet<String>>,
     /// The same Vault, whose letters keep old aliases as long as they may.
     lazy: Option<World>,
 }
@@ -851,11 +853,17 @@ impl Judge {
                 let d = &world.letters[id].d;
                 let real = |one: &Find| d.state.real(one.range.start)..d.state.real(one.range.end);
                 let finds = d.state.finds.iter().filter(|one| one.corrected);
-                finds
-                    .map(|one| d.real_text()[real(one)].to_owned())
+                let kept = d.state.left.iter().filter(|left| left.corrected);
+                let kept = kept.map(|left| d.state.text[left.range.clone()].to_owned());
+                (finds.map(|one| d.real_text()[real(one)].to_owned()))
+                    .chain(kept)
                     .collect::<Vec<_>>()
             };
-            let fixed: Vec<String> = of.iter().flat_map(fixed).collect();
+            for id in &of {
+                let all = self.fixed.entry(id.clone()).or_default();
+                all.extend(fixed(id));
+            }
+            let fixed: Vec<&String> = of.iter().flat_map(|id| &self.fixed[id]).collect();
             let mut all: BTreeMap<Number, Vec<(&str, bool)>> = BTreeMap::new();
             for id in world.letters_of(owner) {
                 for place in &world.letters[&id].d.state.places {
@@ -882,7 +890,10 @@ impl Judge {
                     if !may_be(a, b)
                         && !glued(a, b)
                         && !glued(b, a)
-                        && !self.stood[&number].iter().chain(&fixed).any(|w| both(w))
+                        && !self.stood[&number]
+                            .iter()
+                            .chain(fixed.iter().copied())
+                            .any(|w| both(w))
                         && !full.any(|w| both(w) && texts.iter().any(|text| text.contains(w)))
                     {
                         return Err(format!("{a:?} and {b:?} are both {number}"));
@@ -934,11 +945,19 @@ impl Judge {
             apart_stays_apart(world, &before, letter)?;
         }
         undone(world, &before, letter, verb)?;
-        self.partner |= verb != "doc" && ["Partner", "Monday"].iter().any(|w| act.contains(w));
+        // Also a find in the middle of one: "scan n".
+        let found = act.strip_prefix("scan ").unwrap_or(act);
+        let mut frame = ["Partner", "Monday"].iter();
+        self.partner |= verb != "doc" && frame.any(|w| act.contains(w) || w.contains(found));
         // Typing may break the format: "**Mr Ann ** Partner".
         self.partner |= (world.letters[letter].d.real_text())
             .replace('\n', " ")
             .contains(" ** ");
+        // Or take it away: "Lee Partner" is a name from then on.
+        self.partner |= world.proposals(letter).iter().any(|p| {
+            let before = p.words.strip_suffix(" Partner");
+            before.is_some_and(|before| before.ends_with(char::is_alphanumeric))
+        });
         let mut asked = world.proposals(letter).into_iter();
         // "PartnerAnn" is what somebody typed there.
         let partner = |p: &Proposal| {
@@ -1073,8 +1092,9 @@ impl Judge {
             .map(|once| (once.words.clone(), once.number));
         // Or a forgotten one's alias, which was given to somebody as a name.
         let alias = |words: &str| {
-            let label = words.rsplit_once('_').map(|(label, _)| label);
-            label.is_some_and(|label| labels.iter().any(|one| one.contains(label)))
+            (words.split_whitespace())
+                .filter_map(|word| word.rsplit_once('_'))
+                .any(|(label, _)| labels.iter().any(|one| one.contains(label)))
         };
         let says_one =
             (all.iter().cloned().chain(once)).any(|(words, n)| said(&words, n) || alias(&words));
@@ -1371,13 +1391,11 @@ impl Judge {
                 let words = seen.iter().map(String::as_str).filter(|w| !bare_alias(w));
                 // The user may take a title for a word of the name: "Lee, Ms".
                 let mut fixed = own.filter(|p| p.corrected);
-                // Between other words "Mx" is one of the name's: "A. Mx. Lee".
+                // After another word "Mx" is one of the name's: "A. Mx. Lee".
                 let inner = |w: &str| {
-                    let parts: Vec<&str> = w.split(' ').collect();
-                    let inside = parts.get(1..parts.len().max(2) - 1).unwrap_or_default();
                     let title =
-                        |w: &&&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
-                    inside.iter().filter(title).count()
+                        |w: &&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
+                    w.split(' ').skip_while(title).filter(title).count()
                 };
                 // Nor is a link's address any of its words.
                 let len = |w: &&str| {
