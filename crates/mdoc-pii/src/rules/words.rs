@@ -1221,18 +1221,42 @@ impl<'s> Text<'s> {
         (self.beside(range)).filter(|whole| words(whole) > words(range))
     }
 
-    /// The lone word at `range` with the surname right after it: "Maeve
-    /// Corrigan" of "Maeve". "Maeve ID" and "Hart Ltd" have none.
+    /// The first name at `range` with the surname after it, and what stands
+    /// between them: "Maeve J. Corrigan" of "Maeve". "Maeve ID" and "Hart
+    /// Ltd" have none.
     pub(crate) fn with_surname(&self, range: &Range<usize>) -> Option<Range<usize>> {
-        let near = self.half_of(range)?;
-        let after = self.source[range.end..near.end].strip_prefix(' ')?;
-        let surname = after.starts_with(char::is_alphabetic)
-            && after.chars().filter(|c| c.is_alphabetic()).count() > 2
-            && after.contains(char::is_lowercase)
-            && !super::firm::is_form(after)
-            && !self.past_format(&near, range)
-            && self.takes_alias(&near).is_ok();
-        surname.then_some(near)
+        let own = self.by_place.touched(range).into_iter();
+        let last = own.clone().max()?;
+        let lone = own.filter(|k| !self.is_title(*k)).count() == 1;
+        if !lone || !self.words[last].word.long {
+            return None;
+        }
+        let text = |k: usize| &self.source[self.words[k].at.clone()];
+        let initial = |k: usize| {
+            !self.words[k].word.long && self.source[self.words[k].at.end..].starts_with('.')
+        };
+        let name = |k: &usize| {
+            self.words[*k].word.letters() > 2
+                && text(*k).contains(char::is_lowercase)
+                && !super::firm::is_form(text(*k))
+        };
+        let follows = |k: &usize| {
+            let (one, next) = (&self.words[k - 1], &self.words[*k]);
+            // A link's target stands elsewhere.
+            let gap = (next.part == one.part)
+                .then(|| self.source.get(one.at.end..next.at.start))
+                .flatten();
+            (gap == Some(" ") || gap == Some(". ") && initial(k - 1))
+                && next.word.capital
+                && next.word.lower != "the"
+                && !self.is_title(*k)
+                && !self.roles.contains(&next.word.lower)
+                && !self.format_ends(k - 1)
+                && (initial(*k) || name(k))
+        };
+        let after = (last + 1..self.words.len()).take(3).take_while(follows);
+        let near = range.start..self.end_of(&self.words[after.filter(name).last()?].at);
+        self.takes_alias(&near).is_ok().then_some(near)
     }
 
     /// A name asked about at `range`, with the first name or the patronymic

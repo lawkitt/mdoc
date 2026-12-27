@@ -1290,3 +1290,8 @@ B@2: doc Defendant Hart signed. / B: detect Hart / B: asks Hart / C@3: doc Hart 
 E@5: doc Maeve  Corrigan / E: detect Maeve / E: asks Maeve / F@6: doc Maeve Corrigan sat. / F: mark Maeve / F: asks Maeve
 ## a firm corrected to its name without the legal form is the firm of that name
 A: doc Elm Row Ltd pays. Elm Row LLP too. / A: scan Elm Row Ltd|Elm Row LLP / A: replace Elm Row LLP#0 / A: replace-one Elm Row Ltd#0 / A: stands ORG_2 pays. ORG_1 too. / A: fix Elm Row LLP#0|Elm Row / A: stands ORG_2 pays. ORG_2 LLP too.
+## also where another capital stands before the first name, and with a middle name
+A: doc On Monday Maeve Corrigan called us. / A: detect Maeve / A: asks Maeve Corrigan / B@2: doc We saw the Defendant Maeve Corrigan sit. / B: detect Maeve / B: asks Maeve Corrigan
+C@3: doc This is Mr Justice Maeve Corrigan now. / C: detect Maeve / C: asks Maeve Corrigan / D@4: doc We wrote to Director Maeve Corrigan. / D: detect Maeve / D: asks Maeve Corrigan
+E@5: doc Вчера Истец Мария Седова пришла. / E: detect Мария / E: asks Мария Седова / F@6: doc We saw the Defendant Hart. / F: detect Hart / F: asks Hart
+A: doc We saw Maeve J. Corrigan. / A: detect Maeve / A: asks Maeve J. Corrigan / B: doc We saw Maeve Ann Corrigan. / B: detect Maeve / B: asks Maeve Ann Corrigan
