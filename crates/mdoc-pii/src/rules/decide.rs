@@ -199,12 +199,18 @@ impl Project<'_> {
         }
         // It is what the user says wherever these words are asked about.
         let words = Words::named(&open.text[at.clone()], Some(category));
+        let mut there: Vec<Range<usize>> = Vec::new();
         for find in &mut open.finds {
             if words.same(&Words::of(&open.text[find.range.clone()])) {
                 find.category = category;
+                there.extend((!find.corrected).then(|| find.range.clone()));
             }
         }
         decide_anew(&mut open, &at);
+        there.retain(|range| *range != at);
+        for range in there {
+            find(&mut open, range, category, words::whole, true);
+        }
         find(&mut open, at, category, words::whole, same.is_none());
         for find in &mut open.finds {
             find.corrected |= Some(&find.range) == same.as_ref();
@@ -668,9 +674,13 @@ fn find(
     let edges: Vec<_> = edges.collect();
     let whole = whole(&open.text, range, &edges);
     let people = match cut && category == Category::Person {
-        true => words::people(&open.text, whole, &edges),
-        false => vec![whole],
+        true => words::people(&open.text, whole.clone(), &edges),
+        false => vec![whole.clone()],
     };
+    if people[..] != [whole.clone()] {
+        // Found as one before.
+        (open.finds).retain(|find| find.range != whole || find.category != category);
+    }
     for one in people {
         if !Words::of(&open.text[one.clone()]).is_empty() {
             open.add_find(one, category);

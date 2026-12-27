@@ -1185,5 +1185,8 @@ T@0: doc James Whitlock of Whitlock & Crane LLP wrote. Whitlock agreed. / T: sca
 U@0: doc Mr Herr and Mrs Herr wrote. / U: scan Mr Herr and Mrs Herr / U: all / U: stands PERSON_38 and PERSON_39 wrote.
 V@0: doc [Helen](https://example.org) and Robert Grant wrote. / V: scan [Helen](https://example.org) and Robert Grant / V: all / V: stands [PERSON_40](PERSON_41) and PERSON_42 wrote.
 W@0: doc Иван И. Петров писал. ОРЛОВ И ПЕТРОВ пришли. / W: scan Иван И. Петров|ОРЛОВ И ПЕТРОВ / W: all / W: stands PERSON_43 писал. PERSON_44 И PERSON_43 пришли.
-X@0: doc Herr, Michael wrote. Then Herr left. / X: scan Herr, Michael / X: all / X: stands PERSON_45 wrote. Then PERSON_45 left.
-Y@0: doc Herr und Frau Weber schrieben. / Y: scan Herr und Frau Weber / Y: all / Y: stands Herr und PERSON_46 schrieben.
+X@0: doc Herr und Frau Weber schrieben. / X: scan Herr und Frau Weber / X: all / X: stands Herr und PERSON_45 schrieben.
+Y@0: doc [Helen](https://example.org/users/913) & Robert Grant wrote. / Y: scan [Helen](https://example.org/users/913) & Robert Grant / Y: all / Y: stands [PERSON_46](PERSON_47) & PERSON_48 wrote.
+Z@0: doc Signed ET. / Z: mark ET / Z: all / Z: stands Signed PERSON_49.
+A@0: doc Mr John Robert Smith met Ms J. Smith and Mrs R. Smith. / A: scan John Robert Smith|J. Smith|R. Smith / A: all / A: stands Mr PERSON_50 met Ms PERSON_51 and Mrs PERSON_52.
+B@0: doc Helen and Robert Grant wrote. / B: scan Helen and Robert Grant=org / B: mark Helen and Robert Grant / B: all / B: stands PERSON_53 and PERSON_54 wrote.

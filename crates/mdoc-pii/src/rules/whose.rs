@@ -895,23 +895,29 @@ impl<'a> Asked<'a> {
         (placed.chain(asked)).map(|(words, at)| (words, seen.text.woman(at)))
     }
 
-    /// Whether only a woman's title, or only a man's, stands before `full` or
-    /// its shorter forms of more than one word but `form`, which is asked
-    /// about. The same name with both is one person, and says nothing.
-    fn woman(&self, full: &Words, form: &Words) -> Option<bool> {
-        let short = |w: &Words| w.len() > 1 && !w.same(form) && w.within(full, true);
-        let theirs = |w: &Words| w.same(full) || short(w);
-        let said: HashSet<bool> = (self.titled())
-            .filter_map(|(w, woman)| woman.filter(|_| theirs(w)))
-            .collect();
-        (said.len() == 1).then(|| said.contains(&true))
+    /// Which titles speak of `full`, a woman's or a man's: those before it, or
+    /// before its shorter forms of more than one word, but for `form`, which is
+    /// asked about. The same name with both is one person, and says nothing.
+    fn titles(&self, full: &Words, form: &Words) -> HashSet<bool> {
+        let said = |theirs: &dyn Fn(&Words) -> bool| -> HashSet<bool> {
+            let titled = self.titled().filter(|(w, _)| theirs(w));
+            titled.filter_map(|(_, woman)| woman).collect()
+        };
+        let own = said(&|w| w.same(full));
+        match own.len() {
+            0 => said(&|w| w.len() > 1 && !w.same(form) && w.within(full, true)),
+            1 => own,
+            _ => HashSet::new(),
+        }
     }
 
     /// Whether `form` with its title may be `longer`: no man's name is a
     /// woman's.
     fn may_be(&self, longer: &Longer, form: &Words, woman: Option<bool>) -> bool {
-        let theirs = || self.woman(longer.words.as_ref()?, form);
-        woman.is_none_or(|woman| theirs().is_none_or(|one| one == woman))
+        let (Some(full), Some(woman)) = (&longer.words, woman) else {
+            return true;
+        };
+        !self.titles(full, form).contains(&!woman)
     }
 
     /// Whose the lone word `words` is where both a man's title and a woman's
@@ -921,23 +927,22 @@ impl<'a> Asked<'a> {
     fn of_couple(&self, words: &Words, woman: Option<bool>) -> Option<Who> {
         let seen = self.seen;
         let lone = |w: &Words| w.len() == 1 && self.wordings.one(w, words);
-        let two = |titles: &HashSet<bool>| titles.len() == 2;
         let mut titles: HashSet<bool> = (self.titled())
             .filter_map(|(w, woman)| woman.filter(|_| lone(w)))
             .collect();
-        let both = two(&titles);
-        let full = self.titled().filter(|(w, _)| words.within(w, true));
-        titles
-            .extend(full.filter_map(|(w, woman)| self.woman(w, words).filter(|_| woman.is_some())));
-        if !two(&titles) {
+        let both = titles.len() == 2;
+        let full = (self.titled()).filter(|(w, woman)| woman.is_some() && words.within(w, true));
+        titles.extend(full.flat_map(|(w, _)| self.titles(w, words)));
+        if titles.len() < 2 {
             return None;
         }
-        if woman.is_some() && seen.given(words, &self.wordings).is_empty() {
+        if let Some(title) = woman
+            && seen.given(words, &self.wordings).is_empty()
+        {
             let mut longer = self.longer(words);
             longer.retain(|one| {
-                let known = || self.woman(one.words.as_ref()?, words);
-                self.may_be(one, words, woman)
-                    && !(both && one.words.is_some() && known().is_none())
+                let couple = both && self.may_be(one, words, Some(!title));
+                self.may_be(one, words, woman) && !(one.words.is_some() && couple)
             });
             if let [
                 Longer {

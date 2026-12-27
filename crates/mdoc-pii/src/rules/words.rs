@@ -410,13 +410,8 @@ impl Words {
     pub fn of(written: &str) -> Self {
         let mut read = reading::flow(written).into_owned();
         let mut found = tokens(&read, &[]);
-        // "Herr, Michael" begins with a surname.
-        let before = |k: usize| found.get(k + 1).is_some_and(|(_, gap)| *gap == Gap::Blank);
-        let titles = (found.iter().enumerate())
-            .take_while(|(k, (at, _))| {
-                let word = read[at.clone()].to_lowercase();
-                TITLES.contains(&word.as_str()) || before(*k) && woman_by_title(&word).is_some()
-            })
+        let titles = (found.iter())
+            .take_while(|(at, _)| TITLES.contains(&read[at.clone()].to_lowercase().as_str()))
             .count();
         // Titles alone stay: a firm may be called "MS".
         if titles < found.len() {
@@ -1510,40 +1505,44 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
         .map(|at| at - range.start)
         .collect();
     let text = Text::of(found, &cuts);
-    // "P&P" is one word.
-    let amid = |gap: &str| {
-        let gap = gap.replace("&nbsp;", " ").replace("&amp;", "&");
-        gap.replace(char::is_whitespace, " ").contains(" & ")
+    // Each "&" between blanks: "P&P" is one word.
+    let ands = |from: usize, to: usize| {
+        let gap = found.get(from..to).unwrap_or_default();
+        gap.match_indices('&').filter_map(move |(at, _)| {
+            let end = at + if gap[at..].starts_with("&amp;") { 5 } else { 1 };
+            let blank = |c: char| c.is_whitespace();
+            let before = gap[..at].ends_with(blank) || gap[..at].ends_with("&nbsp;");
+            let after = gap[end..].starts_with(blank) || gap[end..].starts_with("&nbsp;");
+            (before && after).then(|| from + at..from + end)
+        })
+    };
+    let capitals = |word: &Placed| {
+        let word = &found[word.at.clone()];
+        word == word.to_uppercase()
     };
     let mut joints: Vec<Range<usize>> = Vec::new();
-    for (k, Placed { word, at, .. }) in text.words.iter().enumerate() {
-        let near = k.checked_sub(1).map(|k| &text.words[k]);
-        // "Иван И. Петров" has an initial, "ОРЛОВ И ПЕТРОВ" has none.
-        let capitals = || {
-            near.is_some_and(|w| {
-                w.word.long && found[w.at.clone()] == found[w.at.clone()].to_uppercase()
-            })
-        };
-        let letter = text.words.get(k + 1).is_some_and(|next| !next.word.long);
-        let initial = !word.long
-            && word.capital
-            && (letter || found[at.end..].starts_with('.') || !capitals());
-        if word.is_and() && !initial {
-            joints.push(at.clone());
+    for [near, one, next] in text.words.array_windows() {
+        // Initials are no such word: "Иван И. Петров", "Robert ET Grant", but
+        // "ОРЛОВ И ПЕТРОВ".
+        let two = capitals(near) && near.word.long && next.word.long;
+        let dot = found[one.at.end..].starts_with('.');
+        let letters = one.at.len() < 3 && capitals(one) && (dot || !two);
+        if one.word.is_and() && !letters {
+            joints.push(one.at.clone());
         }
-        // The words of a link's target come after all others.
-        if let Some(near) = near
-            && found.get(near.at.end..at.start).is_some_and(amid)
-        {
-            joints.push(near.at.end..at.start);
-        }
+    }
+    for [near, one] in text.words.array_windows() {
+        joints.extend(ands(near.at.end, one.at.start));
     }
     if joints.is_empty() {
         return vec![range];
     }
+    // Not those of a link's target.
+    let formatted = text.words.iter().any(|word| word.part == Part::Flow);
     let words = |run: &Range<usize>| {
         let touched = text.by_place.touched(run).into_iter();
-        touched.map(|k| &text.words[k].word).collect::<Vec<_>>()
+        let seen = touched.filter(|k| !formatted || text.words[*k].part == Part::Flow);
+        seen.map(|k| &text.words[k].word).collect::<Vec<_>>()
     };
     let runs = text.runs(&(0..found.len()), &joints);
     // No person's name has more than four words.
@@ -1555,7 +1554,7 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
     let titled = |run| (words(run).first()).is_some_and(|word| word.is_title_before());
     let nobody = |k: usize| match &words(&runs[k])[..] {
         [one] => one.is_title() || one.is_title_before() && runs.get(k + 1).is_some_and(titled),
-        all => all.iter().all(|word| word.is_title()),
+        all => !all.is_empty() && all.iter().all(|word| word.is_title()),
     };
     (runs.iter().enumerate())
         .filter(|(k, _)| !nobody(*k))
