@@ -436,7 +436,13 @@ fn a_block_moved_by_its_handle_stays_a_block(cx: &mut gpui::TestAppContext) {
         ),
         ("- a\n- b\n\nOne\n", 0, 5, "- b\n\nOne\n\n- a\n".into()),
         ("- a\n- b\n\nOne\n", 3, 1, "- a\n\nOne\n\n- b\n".into()),
-        // The lines of one paragraph stay one.
+        // The lines of one paragraph stay one, whatever they look like.
+        (
+            "Order\n#123\nDone\n\nOne\n",
+            1,
+            4,
+            "Order\nDone\n\n#123\n\nOne\n".into(),
+        ),
         (
             "Ada\nBob\nCy\n\nOne\n",
             2,
@@ -483,11 +489,32 @@ fn a_table_is_filled_and_cleared_by_keyboard(cx: &mut gpui::TestAppContext) {
     cx.simulate_input("4");
     assert_eq!(text(&editor, cx), format!("{table}\n| 3 |  4|"));
     cx.update(|window, cx| window.dispatch_action(Box::new(EditTable(InsertRowBelow)), cx));
+    // Select all in an empty cell stays in it.
+    press("cmd-a", cx);
     cx.simulate_input("5");
-    assert_eq!(text(&editor, cx), format!("{table}\n| 3 |  4|\n| 5 |  |"));
+    assert_eq!(text(&editor, cx), format!("{table}\n| 3 |  4|\n| 5|  |"));
     press("cmd-a", cx);
     cx.simulate_input("6");
-    assert_eq!(text(&editor, cx), format!("{table}\n| 3 |  4|\n| 6 |  |"));
+    assert_eq!(text(&editor, cx), format!("{table}\n| 3 |  4|\n| 6|  |"));
+    press("cmd-a cmd-a", cx);
+    cx.simulate_input("7");
+    assert_eq!(text(&editor, cx), "7");
+    // A space typed at a cell's end is still that cell's.
+    editor.update(cx, |e, cx| {
+        e.set_text(table, cx);
+        e.set_cursor(table.find("1").unwrap() + 1, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_input(" ");
+    press("tab", cx);
+    cx.simulate_input("9");
+    assert!(text(&editor, cx).contains("92 |"), "{}", text(&editor, cx));
+    // Everything after an empty cell, too.
+    editor.update(cx, |e, cx| {
+        e.set_text("One\n\n| a |\n| - |\n|  |", cx);
+        e.set_cursor("One\n\n| a |\n| - |\n| ".len(), cx);
+    });
+    cx.run_until_parked();
     press("cmd-a cmd-a", cx);
     cx.simulate_input("7");
     assert_eq!(text(&editor, cx), "7");

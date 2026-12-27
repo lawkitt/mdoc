@@ -17,30 +17,41 @@ enum Row {
 }
 
 impl EditorState {
-    fn row_kind(&self, row: usize) -> Row {
-        let starts = self.line_starts();
-        let line = |r: usize| &self.content[starts[r]..self.line_end(r)];
-        let text = line(row).trim();
-        if text.is_empty() {
-            return Row::Blank;
+    /// What row `row` of `lines` is by itself; none for text indented under
+    /// what is above it.
+    fn own_kind(&self, lines: &[&str], row: usize) -> Option<Row> {
+        let line = lines[row];
+        if line.trim().is_empty() {
+            return Some(Row::Blank);
         }
-        let (first, last) = self.drag_block_rows(row);
-        let item = |r: usize| markdown_syntax::list_prefix(line(r)).is_some();
-        if item(first) {
-            return Row::Item;
+        let scan = self.scan_data();
+        let drawn = (scan.tables.iter())
+            .any(|t| t.lines.contains(&row) || t.marker_line == Some(row))
+            || (scan.math.iter()).any(|m| m.range.contains(&row) || m.marker_line == Some(row))
+            || (scan.mermaid.iter()).any(|(rows, _)| rows.contains(&row));
+        let code = scan.fence_odd.get(row) == Some(&true) || line.trim_start().starts_with("```");
+        if drawn || code {
+            return Some(Row::Block);
         }
-        let divider = text.chars().all(|c| "-*_= ".contains(c));
-        let quote = markdown_syntax::blockquote_prefix(line(row)).is_some();
-        if first != last || divider || quote || text.starts_with('#') {
-            return Row::Block;
+        if markdown_syntax::list_prefix(line).is_some() {
+            return Some(Row::Item);
         }
-        // Indented under an item, it is the item's.
-        let indented = |r: &usize| line(*r).starts_with([' ', '\t']) && !line(*r).trim().is_empty();
-        let above = (0..=row).rev().skip_while(|r| indented(r) && !item(*r));
-        match above.into_iter().next().is_some_and(|r| r < row && item(r)) {
-            true => Row::Item,
-            false => Row::Line,
+        let block = markdown_syntax::blockquote_prefix(line).is_some()
+            || markdown_syntax::heading_level(line).is_some()
+            || mdoc_markdown::lines::thematic_break(line);
+        match block {
+            true => Some(Row::Block),
+            false => (!line.starts_with([' ', '\t'])).then_some(Row::Line),
         }
+    }
+
+    /// The same, where indented text is the item's or the paragraph's above.
+    fn row_kind(&self, lines: &[&str], row: usize) -> Row {
+        let own = |row| self.own_kind(lines, row);
+        own(row).unwrap_or_else(|| match (0..row).rev().find_map(own) {
+            Some(Row::Item) => Row::Item,
+            _ => Row::Line,
+        })
     }
 
     /// Land the grabbed block, rows `bs` to `be`, at boundary `t` — one
@@ -65,7 +76,8 @@ impl EditorState {
         if bs >= n || be >= n {
             return; // stale rows
         }
-        let kind = |row: usize| self.row_kind(row);
+        let text: Vec<&str> = self.content.split('\n').collect();
+        let kind = |row: usize| self.row_kind(&text, row);
         // At the end, before the text's last line break.
         let t = match t >= n && kind(n - 1) == Row::Blank {
             true => n - 1,
@@ -91,7 +103,10 @@ impl EditorState {
             end += 1;
         }
         let first = if down { bs } else { t };
-        let lines = (first.min(bs)..end.max(be + 1)).all(|row| kind(row) == Row::Line);
+        let rows = first.min(bs)..end.max(be + 1);
+        let lines = kind(rows.start) == Row::Line
+            && (rows.start + 1..rows.end)
+                .all(|row| matches!(self.own_kind(&text, row), None | Some(Row::Line)));
         let part = |one: Option<usize>, other: Option<usize>, lines: bool| {
             let (Some(one), Some(other)) = (one, other) else {
                 return false;

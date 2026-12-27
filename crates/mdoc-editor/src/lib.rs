@@ -2094,8 +2094,16 @@ impl EditorState {
                 let selected = &self.selected_range;
                 cell.span.start <= selected.start && selected.end <= cell.span.end
             })
-            .map(|cell| cell.content)
-            .filter(|cell| !cell.is_empty() && *cell != self.selected_range);
+            .map(|cell| match cell.content.is_empty() {
+                // Its blanks but the first, so that a second press goes on.
+                true if cell.span.len() > 1 => cell.span.start + 1..cell.span.end,
+                true => cell.span,
+                false => cell.content,
+            })
+            .filter(|cell| cell.is_empty() || *cell != self.selected_range);
+        if cell.as_ref().is_some_and(Range::is_empty) {
+            return;
+        }
         self.move_to(0, cx);
         self.selected_range = cell.unwrap_or(0..self.content.len());
         cx.emit(EditorEvent::SelectionChanged);

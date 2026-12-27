@@ -593,7 +593,9 @@ impl EditorState {
         if t.is_separator {
             return None;
         }
-        let cell = table_cell_at(t, col);
+        // By its pipes: blanks at its end are the cell's own.
+        let cell = mdoc_editor_core::cells::cell_at(&self.content, self.cursor_offset())
+            .map_or_else(|| table_cell_at(t, col), |cell| cell.column);
         let starts = self.line_starts();
         let usable = |tr: &TableRow| !tr.is_separator && !tr.cell_ranges.is_empty();
         if forward {
