@@ -43,15 +43,14 @@ Shapes seen:
 ```json
 [
   { "alias": "PERSON_1", "category": "PERSON", "originals": ["Maya Bennett", "Ms Bennett"] },
-  { "alias": "ORG_1", "category": "ORG", "originals": ["Harrow & Finch Ltd"], "previous": [] }
+  { "alias": "ORG_1", "category": "ORG", "originals": ["Harrow & Finch Ltd"] }
 ]
 ```
 
 `category` is the alias token (`PERSON`, `ORG`, `EMAIL`, `PHONE`, `ADDRESS`,
-`IDENTITY`, `TAX`, `BANK`, `DATE`, `REDACTED`); `previous` lists earlier
-aliases and may be left out. List only originals that were replaced: the test
-replaces them in the demo and puts the aliases it gets into `reply.md`.
-The data is fictional, so the mapping is stored in plaintext.
+`IDENTITY`, `TAX`, `BANK`, `DATE`, `REDACTED`). List only originals that were
+replaced: the test replaces them in the demo and puts the aliases it gets into
+`reply.md`. The data is fictional, so the mapping is stored in plaintext.
 
 ## Capturing
 

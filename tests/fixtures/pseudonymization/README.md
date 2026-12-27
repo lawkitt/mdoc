@@ -7,9 +7,8 @@ is a failed qualification, not a reason to relax the accepted review
 contract.
 
 The user then authorized the pinned GLiNER2 checkpoint **experimentally**
-despite these blockers. [Inline review verification](inline-review.md)
-records that implementation and its safeguards; it neither makes the
-qualification a pass nor accepts the proposed targets below.
+despite these blockers, which neither makes the qualification a pass nor
+accepts the proposed targets below.
 
 The [tool instructions](../../../tools/pseudonymization/README.md) reproduce
 setup, offline inference, scoring and compatibility. The retained
