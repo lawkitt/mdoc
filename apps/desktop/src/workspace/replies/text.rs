@@ -6,9 +6,6 @@ use std::fmt::Display;
 
 // Saving.
 
-/// The notice when a reply box is opened before its document is in mdoc.
-pub(crate) const NOT_IN_MDOC_OPEN: &str = "The AI reply could not be saved: its document is not \
-     in mdoc yet. Type in it first, then open the reply again.";
 /// The notice when Paste AI Reply runs before its document is in mdoc.
 pub(crate) const NOT_IN_MDOC_PASTE: &str = "The AI reply could not be saved: its document is not \
      in mdoc yet. Type in it first, then paste the reply again.";
@@ -118,6 +115,17 @@ pub(crate) fn restored(values: usize, unrecognized: usize) -> String {
         if values == 1 { "value" } else { "values" },
         unrecognized
     )
+}
+/// Under a reply that restores nothing; `first`: no alias left its document or
+/// Project yet.
+pub(crate) fn nothing_restored(first: bool) -> &'static str {
+    crate::i18n::t(match first {
+        true => {
+            "No alias from this document was copied for AI yet, so nothing can be restored. \
+             Copy it for AI first, then paste the answer again."
+        }
+        false => "No alias in this reply could be matched to a name, so nothing can be restored.",
+    })
 }
 /// Between the parts of the page's line about the reply, and of where
 /// it came from.

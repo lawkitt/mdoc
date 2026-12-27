@@ -30,14 +30,8 @@ copy**.
 **Restore**: replacing aliases in a pasted AI reply with the names copies
 carried them for. UI label: **Paste AI Reply** (Title Case in menus).
 
-**Reply box**: the Share panel's "AI reply" field: a paste restores at once
-and is saved as an **AI reply** once it settles.
-
-**Reply view**: the reply box's reply restored live over the document,
-read-only; iPhone's Reply pane.
-
 **Reply page**: a saved AI reply, read-only, restored afresh each time it
-shows.
+shows; a paste opens it. iPhone's Reply pane shows the pasted reply.
 
 **Notes**: a Document's private text, never handed off with it.
 

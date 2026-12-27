@@ -156,14 +156,13 @@ impl Driver for Launched<'_> {
             view.copy_refusal.as_ref().map(|refusal| refusal.reason())
         })
     }
-    fn boxed(&mut self, view: &Entity<DocumentView>) -> (String, String) {
-        view.update(self.cx, |view, _| {
-            view.refresh_reply();
-            (
-                view.reply.text().to_owned(),
-                view.reply.restored().text.clone(),
-            )
-        })
+    fn reply_page(&mut self) -> Option<(String, String, String)> {
+        let (id, shown) = self.cx.update(|_, cx| {
+            let page = self.tabs.read(cx).reply_page.as_ref()?;
+            Some((page.id().to_owned(), page.restored().text.clone()))
+        })?;
+        let reply = self.vault().reply(&id).ok()?;
+        Some((id, reply.markdown, shown))
     }
 
     fn mark(
@@ -228,11 +227,6 @@ impl Driver for Launched<'_> {
             tabs.forget_project_name(project, number, &asked, cx)
                 .is_ok()
         })
-    }
-    fn fill_box(&mut self, view: &Entity<DocumentView>, reply: &str) {
-        view.update_in(self.cx, |view, window, cx| {
-            view.fill_reply(reply, window, cx)
-        });
     }
     fn paste_reply(&mut self, view: &Entity<DocumentView>) {
         view.update_in(self.cx, |view, window, cx| {

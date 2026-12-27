@@ -279,30 +279,13 @@ impl DocumentView {
         })
     }
 
-    /// Opening the destination never invokes Paste. Let Share mount its
-    /// editor before transferring focus. A setup card or a document with
-    /// no reply box keeps focus on the panel instead.
+    /// Opening the destination never invokes Paste.
     pub(crate) fn show_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.inspector = Inspector::Share;
         self.open_inspector(window, cx);
         self.pii.dismiss_popup();
         let panel = self.replacements_focus();
         window.focus(&panel, cx);
-        let view = cx.entity().downgrade();
-        window.on_next_frame(move |window, _| {
-            window.on_next_frame(move |window, cx| {
-                let _ = view.update(cx, |this, cx| {
-                    if panel.is_focused(window)
-                        && this.inspector == Inspector::Share
-                        && this.panel_drawn()
-                        && let Some(editor) = this.reply_box()
-                        && panel.contains(&editor.read(cx).focus_handle(cx), window)
-                    {
-                        this.focus_reply_box(window, cx);
-                    }
-                });
-            });
-        });
     }
 
     pub(crate) fn can_outline(&self) -> bool {

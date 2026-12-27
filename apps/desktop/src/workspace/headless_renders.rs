@@ -449,7 +449,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(document::search::scenes(d, &view))?;
     scene!(review::before_after(d, &view))?;
     scene!(review::applied_alias(d, &view))?;
-    scene!(review::restore::reply_view(d, &view))?;
+    scene!(review::restore::replies(d, &view))?;
     scene!(document::notes::scenes(d, &view))?;
     scene!(document::decisions::scenes(d, &view))?;
     let project = scene!(projects::scenes(d))?;

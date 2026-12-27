@@ -196,8 +196,7 @@ fn notices(d: &mut Driver) -> Result<()> {
             if !was.2 {
                 v.toggle_replacements_panel(window, cx);
             }
-            v.ensure_reply_box(window, cx);
-            v.focus_reply_box(window, cx);
+            v.show_replies(window, cx);
             cx.notify();
             was
         })
@@ -223,7 +222,7 @@ fn notices(d: &mut Driver) -> Result<()> {
             if scene == "notice-temporary-library" {
                 w.reveal_in_library(window, cx);
             } else {
-                view.update(cx, |v, cx| v.focus_reply_box(window, cx));
+                view.update(cx, |v, cx| v.show_replies(window, cx));
             }
         })?;
         d.capture_with(
@@ -314,17 +313,12 @@ fn move_menus(d: &mut Driver, project: &str) -> Result<()> {
         let v = view.read(cx);
         (v.inspector, v.replacements_open())
     })?;
+    let history = d.change(|_, _, cx| view.read(cx).editor.read(cx).history_id())?;
     let share = |d: &mut Driver, name: &str| -> Result<()> {
-        d.change(|_, window, cx| {
-            view.update(cx, |view, cx| {
-                view.inspector = crate::document::Inspector::Share;
-                if !view.replacements_open() {
-                    view.toggle_replacements_panel(window, cx);
-                }
-                cx.notify();
-            })
-        })?;
-        d.capture(name)
+        d.change(|_, window, cx| view.update(cx, |view, cx| view.show_replies(window, cx)))?;
+        d.capture(name)?;
+        // The Tab walk indented the text.
+        super::review::undo_to(d, &view, history)
     };
     let menu = |d: &mut Driver, name: &str| -> Result<()> {
         d.change(|w, window, cx| w.open_move_menu_under_more(tab, window, cx))?;

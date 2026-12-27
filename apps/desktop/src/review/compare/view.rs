@@ -1,7 +1,7 @@
 //! How Compare draws: its columns, each under a fixed heading.
-use super::{CompareMode, HEADING_HEIGHT, text};
+use super::{HEADING_HEIGHT, text};
+use crate::document::DocumentView;
 use crate::i18n::t;
-use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, Entity, Focusable, Pixels, Window, div, prelude::*, px};
 
 /// The space above a column's text.
@@ -54,7 +54,7 @@ fn follow(
 }
 
 impl DocumentView {
-    /// The comparison or the reply over the text. `None` while Text beside
+    /// The comparison over the text. `None` while Text beside
     /// For AI has no room: the text shows until it does.
     pub(crate) fn compare_view(
         &self,
@@ -63,8 +63,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let state = self.compare.as_ref()?;
-        let side = state.mode == CompareMode::Side;
-        let waiting = side && width < crate::document::SIDE_BY_SIDE_WIDTH;
+        let waiting = width < crate::document::SIDE_BY_SIDE_WIDTH;
         if state.waiting.replace(waiting) != waiting {
             // Focus follows what shows, so no key reaches a hidden text.
             let text = self.editor.read(cx).focus_handle(cx);
@@ -186,69 +185,27 @@ impl DocumentView {
                 .track_focus(&state.focus)
                 .on_action(
                     cx.listener(|this, _: &crate::review::CloseCompare, window, cx| {
-                        if this.compare_side() {
-                            this.leave_pair(window, cx)
-                        } else {
-                            this.close_compare(window, cx)
-                        }
+                        this.leave_pair(window, cx)
                     }),
                 )
                 .relative()
                 .size_full()
                 .flex()
-                .when(side, |v| {
-                    v.child(column(
-                        "compare-original",
-                        &state.left,
-                        &state.original,
-                        heading(text::TEXT, Some(text::READ_ONLY)),
-                        None,
-                    ))
-                    .child(div().w(px(1.)).h_full().bg(palette.border))
-                    .child(column(
-                        "compare-current",
-                        &state.right,
-                        &state.current,
-                        heading(text::PSEUDONYMIZED, None),
-                        note,
-                    ))
-                })
-                // The restored reply over the text, read-only.
-                .when(!side, |v| {
-                    v.child(
-                        div()
-                            .when(cfg!(test), |v| v.debug_selector(|| "reply-view".into()))
-                            .absolute()
-                            .inset_0()
-                            .flex()
-                            .bg(palette.bg)
-                            .child(column(
-                                "compare-reply",
-                                &state.reply_scroll,
-                                &state.reply,
-                                heading(text::RESTORED_AI_REPLY, None)
-                                    .child(div().flex_1())
-                                    .child(
-                                        ui::header_icon(
-                                            "close-compare",
-                                            t(text::CLOSE_REPLY),
-                                            ui::Icon::Close,
-                                            theme,
-                                            false,
-                                        )
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "close-compare".into())
-                                        })
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.close_compare(window, cx)
-                                            }),
-                                        ),
-                                    ),
-                                None,
-                            )),
-                    )
-                })
+                .child(column(
+                    "compare-original",
+                    &state.left,
+                    &state.original,
+                    heading(text::TEXT, Some(text::READ_ONLY)),
+                    None,
+                ))
+                .child(div().w(px(1.)).h_full().bg(palette.border))
+                .child(column(
+                    "compare-current",
+                    &state.right,
+                    &state.current,
+                    heading(text::PSEUDONYMIZED, None),
+                    note,
+                ))
                 .into_any_element(),
         )
     }

@@ -1,41 +1,17 @@
-//! Saved replies' actions: saving a reply from its box or Paste AI Reply,
+//! Saved replies' actions: saving a reply from Paste AI Reply,
 //! showing, refreshing, copying, promoting and deleting it on the Reply page.
 use crate::workspace::replies::{ReplyPage, read, text};
 use crate::workspace::{
     Workspace,
     sidebar::navigation::{Arrival, Stop},
 };
-use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
-use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
+use crate::{review::SavedReplyRow, ui::style};
+use gpui::{Context, PromptLevel, Window, prelude::*};
 use mdoc_session::text::RestoredReply;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
 
 impl Workspace {
-    /// The reply in tab `tab`'s box settled, or Open reply asked for it:
-    /// save it, and show it when `open`. False where it could not be saved.
-    pub(in crate::workspace) fn settle_box(
-        &mut self,
-        tab: u64,
-        open: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let saved = self.save_box(tab, cx);
-        let kept = saved.is_ok();
-        match saved {
-            Ok(Some(id)) if open => self.open_reply(&id, window, cx),
-            Ok(None) if open => {
-                self.notices
-                    .post(crate::i18n::t(text::NOT_IN_MDOC_OPEN).to_string());
-            }
-            Ok(_) => {}
-            Err(why) => self.reply_failed(Some(tab), why, window, cx),
-        }
-        cx.notify();
-        kept
-    }
-
     /// Paste AI Reply in tab `tab`: save `markdown`, then show it.
     pub(in crate::workspace) fn paste_reply(
         &mut self,
@@ -70,29 +46,9 @@ impl Workspace {
                 self.refresh_saved_replies(cx);
                 self.open_reply(&reply.id, window, cx);
             }
-            Err(why) => self.reply_failed(None, why, window, cx),
+            Err(why) => self.notices.post(text::could_not_save(why)),
         }
         cx.notify();
-    }
-
-    /// Saves the reply in tab `tab`'s box where it is not. The id of the reply
-    /// it holds.
-    pub(in crate::workspace) fn save_box(
-        &mut self,
-        tab: u64,
-        cx: &mut Context<Self>,
-    ) -> Result<Option<String>, String> {
-        let Some(view) = self.tab_view(tab) else {
-            return Ok(None);
-        };
-        let unsaved = view.read(cx).reply.is_unsaved();
-        let saved = view.update(cx, |view, cx| view.save_reply(cx))?;
-        if unsaved {
-            // Its page shows it as saved, which is what Promote takes.
-            self.refresh_reply_page(cx);
-            self.refresh_saved_replies(cx);
-        }
-        Ok(saved)
     }
 
     /// Tells once what damaged or missing files lost.
@@ -113,50 +69,6 @@ impl Workspace {
         if !told.is_empty() {
             self.notices.post(told.join("\n\n"));
             cx.notify();
-        }
-    }
-
-    /// Something left for an AI: every open box may read an alias by it.
-    pub(crate) fn text_left(&mut self, cx: &mut Context<Self>) {
-        for (_, view) in self.open_views() {
-            view.update(cx, |view, cx| view.reply_outdated(cx));
-        }
-    }
-
-    /// `view`'s box shows its reply as it is now, and is empty where that is
-    /// gone.
-    pub(in crate::workspace) fn reread_box_reply(
-        &mut self,
-        view: &Entity<DocumentView>,
-        cx: &mut Context<Self>,
-    ) {
-        if view.update(cx, |view, cx| view.follow_reply(cx)) {
-            return;
-        }
-        let (view, window) = (view.clone(), self.window.window_handle);
-        cx.defer(move |cx| {
-            let _ = cx.update_window(window, |_, window, cx| {
-                view.update(cx, |view, cx| view.empty_reply(window, cx));
-            });
-        });
-    }
-
-    /// A reply could not be saved: say why. A box keeps its text, and a
-    /// close or quit waiting for it stops, as for a document write.
-    fn reply_failed(
-        &mut self,
-        tab: Option<u64>,
-        why: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.notices.post(text::could_not_save(why));
-        if let Some(tab) = tab {
-            self.tabs.closing_after_write.remove(&tab);
-        }
-        if self.quit_flow.abandon() {
-            Self::quit_cancelled(cx);
-            crate::shelf::menu_bar::reveal_if_hidden(window, cx);
         }
     }
 
@@ -225,6 +137,7 @@ impl Workspace {
             loaded: vault.reply(id).map_err(|error| error.to_string()),
             editor,
             restored: RestoredReply::default(),
+            before_a_copy: false,
             drawn: false,
             next: 0,
             copied: None,
@@ -241,21 +154,20 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A click on the page's annotation `id`: an alias that restores no one
-    /// offers the names it may be given in this reply (#1785).
+    /// A click on the page's annotation `id`: an alias offers the names it may
+    /// be given in this reply (#1785), also one that restores the wrong name.
     fn page_alias_clicked(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.reply_page.as_ref() else {
             return;
         };
-        let Some(alias) = crate::review::unresolved_alias(&page.restored, id) else {
+        let Some(start) = crate::review::mark_start(&page.restored, id) else {
             return;
         };
         let Some(bounds) = page.editor.read(cx).annotation_bounds(id) else {
             return;
         };
         let at = gpui::point(bounds.left(), bounds.bottom() + gpui::px(4.));
-        let reply = page.id.clone();
-        self.open_alias_menu(&reply, alias, at, window, cx);
+        self.open_alias_menu(start, at, window, cx);
     }
 
     /// Reads the shown reply again, and draws it where it or the names it has
@@ -278,6 +190,8 @@ impl Workspace {
             return;
         }
         page.drawn = true;
+        page.before_a_copy = restored.values == 0
+            && (vault.open_reply(&page.id)).is_ok_and(|(_, known)| !known.any_copied());
         page.next = page.next.min(restored.unresolved.len());
         page.restored = restored;
         let marks = crate::review::reply_marks(&page.restored, self.window.theme.get());
@@ -485,11 +399,6 @@ impl Workspace {
                 return;
             }
         }
-        for (_, view) in self.open_views() {
-            if view.read(cx).reply.saved_id() == Some(id) {
-                self.reread_box_reply(&view, cx);
-            }
-        }
         self.navigation.forget(&Stop::Reply(id.to_string()));
         if self.reply_page.as_ref().is_some_and(|page| page.id == id) {
             self.reply_page = None;
@@ -544,13 +453,12 @@ impl Workspace {
                     created: reply.created,
                     id: reply.id,
                     title: reply.title,
+                    start: None,
                 })
                 .collect();
             view.update(cx, |view, cx| {
-                if view.saved_replies != rows {
-                    view.saved_replies = rows;
-                    cx.notify();
-                }
+                view.saved_replies = rows;
+                cx.notify();
             });
         }
     }

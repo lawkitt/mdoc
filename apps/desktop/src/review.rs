@@ -9,12 +9,6 @@ mod compare;
 pub(crate) mod decision_log;
 mod decisions;
 mod project_names;
-#[cfg(all(
-    debug_assertions,
-    feature = "headless-renders",
-    any(target_os = "macos", target_os = "windows")
-))]
-pub(crate) use compare::CompareMode;
 pub(crate) use compare::CompareState;
 mod doing;
 pub(crate) mod drawing;
@@ -28,7 +22,7 @@ mod mapping;
 pub(crate) mod refusal;
 mod reply;
 mod view;
-pub(crate) use reply::{SavedReplyRow, reply_marks, unresolved_alias};
+pub(crate) use reply::{SavedReplyRow, mark_start, reply_marks};
 pub(crate) mod restore;
 pub(crate) mod restored_clipboard;
 pub(crate) mod scan;
@@ -335,7 +329,7 @@ impl ReviewUi {
 /// The Replacements checklist: Space ticks, Enter jumps to the
 /// mention, →/← show and hide mentions, ⌫ keeps the original.
 pub(crate) const LIST: &str =
-    "IdentityPanel && !ReplacementSearch && !SettingsInput && !UiControl && !ReplyBox && !NotesBox";
+    "IdentityPanel && !ReplacementSearch && !SettingsInput && !UiControl && !NotesBox";
 /// The mention bar: Enter applies in the selected scope and moves on, Space
 /// unticks in it, ⌫ / ⌘⌫ / ⇧⌘⌫ keep this / same wording / all.
 pub(crate) const POPUP: &str = "PseudonymReview && !PseudonymReplacement && !UiControl && !UiMenu";
@@ -353,16 +347,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
     let bindings = crate::commands::shortcuts::bindings(crate::commands::shortcuts::Owner::Pii, cx);
     cx.bind_keys(bindings);
     cx.bind_keys([
-        // This multiline field is a Share control: Tab moves between
-        // controls instead of indenting the pasted reply.
-        KeyBinding::new("tab", crate::ui::NextControl, Some("ReplyBox > Editor")),
-        KeyBinding::new(
-            "shift-tab",
-            crate::ui::PreviousControl,
-            Some("ReplyBox > Editor"),
-        ),
-        // The Notes field too: Tab and Shift+Tab move on (Esc closes the
-        // Inspector, from the shortcuts table).
+        // The Notes field is a control: Tab and Shift+Tab move on (Esc closes
+        // the Inspector, from the shortcuts table).
         KeyBinding::new("tab", crate::ui::NextControl, Some("NotesBox > Editor")),
         KeyBinding::new(
             "shift-tab",

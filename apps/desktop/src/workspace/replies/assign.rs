@@ -1,7 +1,6 @@
-//! Giving an alias that restores no one a name, in one saved reply alone
-//! (#1785): a click on it in the Reply page or a box's Reply view opens a
-//! menu of the names it may mean, and the choice is stored for that reply. A
-//! box's draft is saved before its menu opens. Nothing remembers Leave
+//! Saying who an alias is, in one saved reply alone (#1785): a click on it in
+//! the Reply page, or on the name it restores, opens a menu of the names it
+//! may mean, and the choice is stored for that reply. Nothing remembers Leave
 //! unresolved; any navigation closes the menu.
 use super::text;
 use crate::ui::{self, MenuPanel};
@@ -10,50 +9,30 @@ use gpui::{AnyElement, Context, Pixels, Point, Window, div, prelude::*, px};
 use mdoc_pii::rules::Number;
 use mdoc_session::open::OpenReply;
 
-/// The open menu: the reply, the alias as written, and its choices.
+/// The open menu: the reply, where the alias is in it, whether that restores
+/// a name now, and its choices.
 pub(in crate::workspace) struct AliasMenu {
     reply: OpenReply,
-    alias: String,
+    alias: std::ops::Range<usize>,
+    read: bool,
     choices: Vec<(Number, String)>,
     at: Point<Pixels>,
 }
 
 impl Workspace {
-    /// An alias that restores no one, clicked in tab `tab`'s box: the box
-    /// is saved before its menu opens. A draft that could not be saved says
-    /// why, and no menu opens.
-    pub(in crate::workspace) fn open_box_alias_menu(
-        &mut self,
-        tab: u64,
-        alias: String,
-        at: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match self.save_box(tab, cx) {
-            Ok(Some(reply)) => self.open_alias_menu(&reply, alias, at, window, cx),
-            Ok(None) => {}
-            Err(why) => {
-                self.notices.post(text::could_not_save(why));
-                cx.notify();
-            }
-        }
-    }
-
-    /// Offer the names `alias` may be given in saved reply `reply`, in a
-    /// menu at `at`.
+    /// Offer the names that the alias shown at `start` of the page's reply may
+    /// be given, in a menu at `at`.
     pub(in crate::workspace) fn open_alias_menu(
         &mut self,
-        reply: &str,
-        alias: String,
+        start: usize,
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(vault) = self.vault.vault().cloned() else {
+        let (Some(vault), Some(page)) = (self.vault.vault(), self.reply_page.as_ref()) else {
             return;
         };
-        let mut reply = match OpenReply::open(&vault, reply) {
+        let mut reply = match OpenReply::open(vault, &page.id) {
             Ok(reply) => reply,
             Err(error) => {
                 self.notices.post(text::could_not_assign(error));
@@ -61,11 +40,20 @@ impl Workspace {
                 return;
             }
         };
+        // It reads otherwise since: the click was on what is gone.
+        let alias = (reply.restored() == page.restored)
+            .then(|| reply.alias_at(start))
+            .flatten();
+        let Some(alias) = alias else {
+            return self.refresh_reply_page(cx);
+        };
+        let read = !reply.unread().contains(&alias);
         let choices = reply.choices();
         self.menus.menu_return = window.focused(cx);
         self.reply_menu = Some(AliasMenu {
             reply,
             alias,
+            read,
             choices,
             at,
         });
@@ -82,8 +70,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A name chosen: the alias has it in that reply, which the page and every
-    /// box that hold it read again.
+    /// A name chosen: the alias has it in that reply, which is read again.
     pub(in crate::workspace) fn choose_alias_name(
         &mut self,
         name: Number,
@@ -97,15 +84,10 @@ impl Workspace {
         if let Some(focus) = self.menus.menu_return.take() {
             window.focus(&focus, cx);
         }
-        if let Err(error) = menu.reply.tell(&vault, &menu.alias, name) {
+        if let Err(error) = menu.reply.tell(&vault, menu.alias, name) {
             self.notices.post(text::could_not_assign(error));
         }
-        for (_, view) in self.open_views() {
-            if view.read(cx).reply.saved_id() == Some(menu.reply.id()) {
-                self.reread_box_reply(&view, cx);
-            }
-        }
-        self.refresh_reply_page(cx);
+        self.reread_replies(cx);
         cx.notify();
     }
 
@@ -142,7 +124,7 @@ impl Workspace {
                     .py_1()
                     .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                     .text_color(p.header_muted)
-                    .child(text::who_is(&menu.alias)),
+                    .child(text::who_is(&menu.reply.text()[menu.alias.clone()])),
             );
         if menu.choices.is_empty() {
             panel = panel.child(
@@ -177,7 +159,10 @@ impl Workspace {
         panel = panel.child(list).child(ui::menu_divider(theme)).child(
             ui::control(
                 "reply-alias-leave",
-                crate::i18n::t(text::LEAVE_UNRESOLVED),
+                crate::i18n::t(match menu.read {
+                    true => ui::text::CANCEL,
+                    false => text::LEAVE_UNRESOLVED,
+                }),
                 theme,
                 true,
             )

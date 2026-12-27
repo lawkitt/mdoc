@@ -4,7 +4,7 @@
 //! what its own screen changes, so a stray overlay fails on the screen it
 //! strays onto.
 use super::{Driver, HEIGHT, Result, WIDTH, ai, gallery, shelf};
-use crate::{review::CompareMode, workspace::Workspace};
+use crate::workspace::Workspace;
 use mdoc_store::session_store::ThemeChoice;
 use serde_json::{Value, json};
 
@@ -14,8 +14,6 @@ fn resting() -> Value {
         "palette": false,
         "shortcuts": false,
         "find_replace": false,
-        "reply_view": false,
-        "reply_unresolved": null,
         "ocr_consent": false,
         "decision_history": false,
         "settings": false,
@@ -122,8 +120,6 @@ impl Driver {
                     "folder_sheet": w.project_ui.folder_sheets.sheet().map(|s| s.primary_label()),
                     "folder_sheet_ticked": w.project_ui.folder_sheets.sheet().map(|s| s.ticked_count()),
                     "find_replace": w.active_view().is_some_and(|v| v.read(cx).search.open()),
-                    "reply_view": w.active_view().is_some_and(|v| v.read(cx).compare.as_ref().is_some_and(|c| c.mode == CompareMode::Reply)),
-                    "reply_unresolved": w.active_view().map(|v| v.read(cx)).filter(|v| v.reply.exists()).map(|v| v.reply.restored().unresolved.len()),
                     "decision_history": w.active_view().is_some_and(|v| v.read(cx).history.open),
                     // Counts only: labels name originals, which What you
                     // did never writes to disk.

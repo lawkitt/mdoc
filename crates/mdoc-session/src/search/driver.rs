@@ -50,8 +50,9 @@ pub trait Driver {
     fn to_decide(&mut self, view: &Self::View) -> bool;
     /// Why the last Copy for AI was refused.
     fn refusal(&mut self, view: &Self::View) -> Option<String>;
-    /// The reply in its box, and what it restores to now.
-    fn boxed(&mut self, view: &Self::View) -> (String, String);
+    /// The reply on its page, while that shows: its id, its text with
+    /// aliases, and as the page reads.
+    fn reply_page(&mut self) -> Option<(String, String, String)>;
 
     /// Mark `range`'s text by hand.
     fn mark(&mut self, view: &Self::View, range: Range<usize>, category: Category);
@@ -71,7 +72,6 @@ pub trait Driver {
     /// Forget name `number` in the Project's names list, and all that are one
     /// with it.
     fn forget(&mut self, project: &str, number: Number) -> bool;
-    fn fill_box(&mut self, view: &Self::View, reply: &str);
     /// Paste AI Reply, from the clipboard.
     fn paste_reply(&mut self, view: &Self::View);
     /// Whether the Share tab's step replaces what is asked about, then copies.

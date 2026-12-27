@@ -29,7 +29,6 @@ impl DocumentView {
         let text = self.editor.read(cx).text().to_string();
         self.left_by_hand(all, &text, cx);
         self.copied_for_ai = false;
-        self.copied_reply = false;
         self.show_copy_feedback(cx);
     }
 

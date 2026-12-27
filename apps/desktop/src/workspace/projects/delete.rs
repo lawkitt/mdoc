@@ -26,13 +26,6 @@ impl Workspace {
         };
         // What the question asks about: only these may go with it.
         let members = self.project_members(&project_id);
-        // An answer still in a member's box is the Project's reply once it is
-        // saved: the question counts it too.
-        for member in &members {
-            if let Some(tab) = self.find_document(&DocumentId::Vault(member.clone()), None, cx) {
-                let _ = self.save_box(tab, cx);
-            }
-        }
         #[cfg(test)]
         {
             self.test_only.asked_to_delete.push_back(members.clone());
@@ -242,14 +235,7 @@ impl Workspace {
             }
             Err(error) => self.notices.post(text::could_not_delete(&error)),
         }
-        // Its own replies went with it, also from the box of a document that
-        // had left it.
-        for view in (self.tabs.iter())
-            .filter_map(|tab| tab.view().cloned())
-            .collect::<Vec<_>>()
-        {
-            self.reread_box_reply(&view, cx);
-        }
+        // Its own replies went with it.
         self.drop_gone_reply_page(window, cx);
         self.refresh_saved_replies(cx);
         self.checkpoint(window, cx);

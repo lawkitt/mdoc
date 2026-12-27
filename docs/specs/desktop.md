@@ -29,7 +29,6 @@ renders show the screens. Terms are in
   latest 7 and Show all.
 - Project pages separate Documents, Replies and Names.
 - Copy for AI copies once. Ask AI always requires choosing an app.
-- Replies preserves drafts and never reads the clipboard.
 - Every header and ⋯ action also appears in the palette and menu bar.
 - Only temporary Library and Outline cover text, without dimming or reflow.
   Selection, outside press, Escape or pinning ends the overlay.
@@ -89,10 +88,11 @@ renders show the screens. Terms are in
 
 ## Replies
 
-- Replies lists saved answers. With applied aliases or a draft, the box
-  comes first. Document warnings link to Review.
-- The box and Paste AI Reply save settled replies as "Reply to <document
-  title>". Editing replaces the reply, clearing keeps it. The box reopens empty.
+- Replies lists saved answers by their first words. With applied aliases,
+  Paste AI Reply comes first. Document warnings link to Review.
+- Paste AI Reply saves "Reply to <document title>" and opens its page,
+  which links to the document and says when nothing was copied for AI.
+- Clicking an alias or restored name there changes only that reply.
 - The Reply page is read-only and rebuilt from the Vault each time it shows,
   so a move, merge or forget shows at once. Replies are not renamed, and
   Delete reply asks first.

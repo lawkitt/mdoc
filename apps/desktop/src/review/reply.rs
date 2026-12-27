@@ -1,12 +1,6 @@
-//! Restore in place: the inspector's "AI reply" box restores a
-//! pasted reply at once, with Restore's matching rules, and the
-//! view switcher's read-only Reply segment shows the result, following the
-//! mapping live. A reply in the box is saved to the Vault once it settles
-//! (the workspace saves it); edits while the box holds it replace that
-//! saved reply, and clearing the box keeps it.
-mod actions;
+//! Saved replies as a document lists them, and the marks of a restored one.
 use super::restore::UNRESOLVED_ID;
-use mdoc_session::{open::ReplyBox, text::RestoredReply};
+use mdoc_session::{first_line_title, open::OpenReply, text::RestoredReply};
 
 /// The inspector keeps the source facts so language changes reach open tabs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +11,27 @@ pub(crate) struct SavedReplyRow {
     pub document_title: Option<String>,
     pub source_app: Option<String>,
     pub created: u64,
+    /// Its first words as the user reads them, once Replies has shown it.
+    pub start: Option<String>,
+}
+
+impl crate::document::DocumentView {
+    /// Reads the first words of the replies that Replies lists, once each: the
+    /// window drops them where a reply or a name changes.
+    pub(crate) fn read_saved_replies(&mut self) {
+        let Some(vault) = self.pii.vault().cloned() else {
+            return;
+        };
+        for row in self
+            .saved_replies
+            .iter_mut()
+            .filter(|row| row.start.is_none())
+        {
+            let read = OpenReply::open(&vault, &row.id);
+            let text = read.map(|mut reply| reply.shown()).unwrap_or_default();
+            row.start = Some(first_line_title(text).unwrap_or_default());
+        }
+    }
 }
 
 /// A restored reply's marks: a restored name as Text draws one, over a
@@ -57,20 +72,10 @@ pub(crate) fn reply_marks(
         .collect()
 }
 
-/// The alias as written of annotation `id` of [`reply_marks`], when it
-/// marks a token that restores no one.
-pub(crate) fn unresolved_alias(restored: &RestoredReply, id: u64) -> Option<String> {
-    if id & UNRESOLVED_ID == 0 {
-        return None;
+/// Where annotation `id` of [`reply_marks`] starts.
+pub(crate) fn mark_start(restored: &RestoredReply, id: u64) -> Option<usize> {
+    if id & UNRESOLVED_ID != 0 {
+        return Some((id & !UNRESOLVED_ID) as usize);
     }
-    let start = id & !UNRESOLVED_ID;
-    let at = (restored.unresolved.iter()).find(|at| at.start == start)?;
-    restored.text.get(at.range()).map(str::to_string)
-}
-
-/// "N values restored · M unrecognized": distinct names restored and
-/// distinct unread aliases. Next unrecognised still visits every occurrence.
-pub(super) fn summary(reply: &ReplyBox) -> String {
-    let restored = reply.restored();
-    super::text::reply_summary(restored.values as usize, restored.unrecognised as usize)
+    Some(restored.restored.get(id as usize)?.range().start)
 }

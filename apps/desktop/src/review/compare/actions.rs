@@ -1,7 +1,6 @@
-//! What Side by side, the Original, the Pseudonymized and the Reply views
-//! do: opening, switching and closing them, following every change to
+//! What Side by side does: opening, switching and closing them, following every change to
 //! the replacements.
-use super::{CompareMode, CompareState, CopyFrom, compare_texts, to_after, to_before};
+use super::{CompareState, CopyFrom, compare_texts, to_after, to_before};
 use crate::{
     document::DocumentView,
     review::{highlights::replaced_mark, shown::Kind},
@@ -18,19 +17,16 @@ impl DocumentView {
     pub(crate) fn toggle_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_pair(crate::document::comparing::Pair::ForAi, window, cx);
     }
-    /// Text beside For AI.
-    pub(crate) fn open_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_compare(CompareMode::Side, window, cx);
-    }
     /// Text beside For AI is open, shown or waiting for room.
     pub(crate) fn compare_side(&self) -> bool {
-        (self.compare.as_ref()).is_some_and(|state| state.mode == CompareMode::Side)
+        self.compare.is_some()
     }
-    /// A read-only comparison or the reply covers the text now.
+    /// A read-only comparison covers the text now.
     pub(crate) fn comparing_texts(&self) -> bool {
         (self.compare.as_ref()).is_some_and(|state| !state.waiting.get())
     }
-    fn open_compare(&mut self, mode: CompareMode, window: &mut Window, cx: &mut Context<Self>) {
+    /// Text beside For AI.
+    pub(crate) fn open_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.theme.get();
         let pane = |scroll: &gpui::ScrollHandle,
                     from: CopyFrom,
@@ -87,33 +83,6 @@ impl DocumentView {
         let (left_scroll, right_scroll) = (gpui::ScrollHandle::new(), gpui::ScrollHandle::new());
         let (original, left) = pane(&left_scroll, CopyFrom::Original, window, cx);
         let (current, right) = pane(&right_scroll, CopyFrom::Pseudonymized, window, cx);
-        let reply_scroll = gpui::ScrollHandle::new();
-        let reply = cx.new(|cx| {
-            let mut editor = crate::document::new_editor(window, cx);
-            editor.set_markdown_style(crate::ui::style::markdown_style(theme), cx);
-            editor.set_read_only(true, cx);
-            editor.set_autoscroll(reply_scroll.clone());
-            // The restored reply holds originals.
-            editor.set_copy_metadata(Some(crate::review::restored_clipboard::TAG.into()));
-            editor
-        });
-        // An alias that restores no one, clicked: the window offers the
-        // names it may be given in this reply (#1785).
-        let clicks = cx.subscribe_in(&reply, window, |this, editor, event, _, cx| {
-            let mdoc_editor::EditorEvent::ActivateAnnotation(id) = event else {
-                return;
-            };
-            let Some(alias) = crate::review::unresolved_alias(this.reply.restored(), *id) else {
-                return;
-            };
-            let Some(bounds) = editor.read(cx).annotation_bounds(*id) else {
-                return;
-            };
-            let at = gpui::point(bounds.left(), bounds.bottom() + px(4.));
-            cx.emit(crate::workspace::TabEvent::Reply(
-                crate::workspace::ReplyEvent::Unresolved { alias, at },
-            ));
-        });
         self.pii.dismiss_popup();
         // Find works in the text these cover.
         if self.search.open() {
@@ -125,11 +94,8 @@ impl DocumentView {
         self.compare = Some(CompareState {
             original,
             current,
-            reply,
             left: left_scroll,
             right: right_scroll,
-            reply_scroll,
-            reply_key: None,
             last: Default::default(),
             text_leads: Default::default(),
             note_height: Default::default(),
@@ -140,23 +106,8 @@ impl DocumentView {
             marks: Vec::new(),
             hid_preview,
             waiting: Default::default(),
-            mode,
-            _subscriptions: [left, right, clicks],
+            _subscriptions: [left, right],
         });
-        self.refresh_compare(window, cx);
-        cx.notify();
-    }
-    /// The restored reply, in place of the text.
-    pub(in crate::review) fn show_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.reply.exists() {
-            return;
-        }
-        if self.compare.is_none() {
-            self.open_compare(CompareMode::Reply, window, cx);
-        }
-        if let Some(state) = self.compare.as_mut() {
-            state.mode = CompareMode::Reply;
-        }
         self.refresh_compare(window, cx);
         cx.notify();
     }
@@ -183,16 +134,6 @@ impl DocumentView {
         // for room the editor shows, and keeps it.
         if !state.waiting.get() && self.editor.read(cx).focus_handle(cx).is_focused(window) {
             window.focus(&state.focus, cx);
-        }
-        // The Reply view without a reply goes back to the editor. Only the
-        // showing view is refreshed: switching to Reply refreshes it then.
-        if state.mode == CompareMode::Reply {
-            if self.reply.exists() {
-                self.refresh_reply_view(cx);
-            } else {
-                self.close_compare(window, cx);
-            }
-            return;
         }
         let editor = self.editor.read(cx);
         let key = Some((editor.revision(), self.pii.shown.revision, self.theme.get()));
@@ -321,62 +262,6 @@ impl DocumentView {
         state.shown = shown;
         state.before = before;
         state.marks = spans;
-    }
-    /// The Reply view follows the reply and the mapping; cheap
-    /// when neither changed.
-    fn refresh_reply_view(&mut self, cx: &mut Context<Self>) {
-        self.refresh_reply();
-        let Some(state) = self.compare.as_ref() else {
-            return;
-        };
-        let key = Some((self.reply.restorations(), self.theme.get()));
-        if key == state.reply_key {
-            return;
-        }
-        let theme = self.theme.get();
-        let text = self.reply.restored().text.clone();
-        let marks = self.reply_annotations();
-        state.reply.clone().update(cx, |editor, cx| {
-            editor.set_markdown_style(crate::ui::style::markdown_style(theme), cx);
-            if editor.text() != text {
-                editor.set_text(text, cx);
-            }
-            let revision = editor.revision();
-            editor.set_annotations(revision, marks, cx);
-        });
-        if let Some(state) = self.compare.as_mut() {
-            state.reply_key = key;
-        }
-    }
-    /// Scroll the Reply view to `offset` in the restored text and flash the
-    /// token there. The editor scrolls once it has painted the text, so a
-    /// view opened by this same click, not laid out yet, still reveals it.
-    pub(in crate::review) fn reveal_in_reply(&mut self, offset: usize, cx: &mut Context<Self>) {
-        let Some(state) = self.compare.as_ref() else {
-            return;
-        };
-        state
-            .reply
-            .clone()
-            .update(cx, |editor, cx| editor.reveal_offset(offset, cx));
-        if !cx.reduce_motion() {
-            let red = crate::ui::style::markdown_style(self.theme.get()).alert_caution;
-            let id = super::restore::UNRESOLVED_ID | offset as u64;
-            state.reply.clone().update(cx, |editor, cx| {
-                let strong = (Hsla { a: 0.45, ..red }, Hsla { a: 0.95, ..red });
-                editor.flash_annotations(
-                    mdoc_editor::AnnotationFlash {
-                        ids: HashSet::from([id]),
-                        from: strong,
-                        peak: strong,
-                        duration: std::time::Duration::from_millis(900),
-                        mark: None,
-                    },
-                    cx,
-                );
-            });
-        }
-        cx.notify();
     }
     /// Show the replacement at `offset` (in the editor text) in both columns:
     /// scroll it into view when it is outside, then mark and flash it.

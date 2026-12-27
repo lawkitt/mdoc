@@ -2,12 +2,11 @@
 //! worked out each time it is shown.
 use crate::text::RestoredReply;
 use mdoc_pii::rules::{Names, Number, Reply, ReplyState};
-use mdoc_vault::{Known, Reply as Record, ReplyOwner, Vault, VaultError};
+use mdoc_vault::{Known, Reply as Record, SharedFrom, Vault, VaultError};
 use std::{collections::BTreeSet, ops::Range};
 
 pub struct OpenReply {
     id: String,
-    owner: ReplyOwner,
     reply: Reply,
     known: Known,
     /// As this window last read or wrote it.
@@ -23,7 +22,6 @@ impl OpenReply {
     pub fn opened(record: &Record, known: Known) -> Self {
         let mut opened = Self {
             id: record.id.clone(),
-            owner: record.owner.clone(),
             stored: record.open().state,
             reply: record.open(),
             known: known.clone(),
@@ -34,11 +32,6 @@ impl OpenReply {
 
     pub fn id(&self) -> &str {
         &self.id
-    }
-
-    /// Whose it is.
-    pub fn owner(&self) -> &ReplyOwner {
-        &self.owner
     }
 
     /// As it came, with aliases.
@@ -56,7 +49,21 @@ impl OpenReply {
         RestoredReply::of(&mut self.known, &self.reply)
     }
 
-    /// Whom an alias that reads nobody may mean, by their words here.
+    /// The alias, in [`Self::text`], that the user reads from `at` on.
+    pub fn alias_at(&mut self, at: usize) -> Option<Range<usize>> {
+        let shown = self.restored();
+        let marks = shown.restored.iter().chain(&shown.unresolved);
+        let before = marks.filter(|mark| mark.range().start < at).count();
+        let project = self.known.project();
+        let read = project.voices(&self.reply).into_iter();
+        let mut aliases: Vec<_> = (read.map(|voice| voice.range))
+            .chain(project.unread(&self.reply))
+            .collect();
+        aliases.sort_by_key(|alias| alias.start);
+        aliases.into_iter().nth(before)
+    }
+
+    /// Whom an alias may mean, by their words here.
     pub fn choices(&mut self) -> Vec<(Number, String)> {
         let project = self.known.project();
         let roots = (project.names.iter()).filter(|(_, name)| name.into.is_none());
@@ -75,21 +82,28 @@ impl OpenReply {
         self.known.project().unread(&self.reply)
     }
 
-    /// Text typed over `range` of [`Self::text`], in memory.
-    pub fn edit(&mut self, range: Range<usize>, new: &str) {
-        self.reply.step();
-        (self.known.project()).edit_reply(&mut self.reply, range, new);
-    }
-
-    /// Who is: `alias` means `number` wherever it reads nobody here. Stored at
-    /// once. Refused as [`VaultError::Changed`] where another window wrote the
-    /// answer since, or made that name another, which this one shows now.
-    pub fn tell(&mut self, vault: &Vault, alias: &str, number: Number) -> Result<(), VaultError> {
+    /// Who is: the alias at `at` means `number`, here and wherever else in
+    /// this answer it is read as it is there. Stored at once. Refused as
+    /// [`VaultError::Changed`] where another window wrote the answer since, or
+    /// made that name another, which this one shows now.
+    pub fn tell(
+        &mut self,
+        vault: &Vault,
+        at: Range<usize>,
+        number: Number,
+    ) -> Result<(), VaultError> {
         let seen = self.known.names().seen(number);
         let other = self.follow(vault)?;
-        let mut places = self.unread();
-        places.retain(|range| self.text()[range.clone()] == *alias);
-        if other || places.is_empty() || self.known.names().get(number).is_none() {
+        let state = &self.reply.state;
+        let read = |at: &Range<usize>| {
+            let mut names = state.names.iter();
+            names.find(|(range, _)| range == at).map(|(_, who)| *who)
+        };
+        let (alias, was) = (state.text.get(at.clone()), read(&at));
+        let mut places = self.known.project().unread(&self.reply);
+        places.extend(state.names.iter().map(|(range, _)| range.clone()));
+        places.retain(|range| state.text.get(range.clone()) == alias && read(range) == was);
+        if other || !places.contains(&at) || self.known.names().get(number).is_none() {
             return Err(VaultError::Changed);
         }
         let before = self.reply.clone();
@@ -97,7 +111,7 @@ impl OpenReply {
         for range in places {
             (self.known.project()).tell(&mut self.reply, range, number);
         }
-        let done = self.store(vault, None, |names| names.seen(number) == seen);
+        let done = self.store(vault, |names| names.seen(number) == seen);
         if done.is_err() {
             self.reply = before;
             self.follow(vault)?;
@@ -105,22 +119,16 @@ impl OpenReply {
         done
     }
 
-    /// Stores it, under `title` where one is given. Somebody forgotten
-    /// meanwhile is read no more. Refused as [`VaultError::Changed`] where
-    /// another window wrote it since.
-    pub fn save(&mut self, vault: &Vault, title: Option<String>) -> Result<(), VaultError> {
-        self.store(vault, title, |_| true)
-    }
-
-    /// `fits`: whether it may be stored with the names as they are.
+    /// Stores it. Somebody forgotten meanwhile is read no more. Refused as
+    /// [`VaultError::Changed`] where another window wrote it since. `fits`:
+    /// whether it may be stored with the names as they are.
     fn store(
         &mut self,
         vault: &Vault,
-        title: Option<String>,
         fits: impl FnOnce(&Names) -> bool,
     ) -> Result<(), VaultError> {
         let (state, was) = (&self.reply.state, &self.stored);
-        let (record, known) = vault.act_on_reply(&self.id, title, |project, reply| {
+        let (record, known) = vault.act_on_reply(&self.id, None, |project, reply| {
             let same = read_by(&reply.state, project.names) == read_by(was, project.names);
             if !same || !fits(project.names) {
                 return Err(VaultError::Changed);
@@ -134,16 +142,12 @@ impl OpenReply {
     }
 
     /// The names as they are now, and the answer where another window wrote
-    /// it: whether it did. [`VaultError::Changed`] where that would lose what
-    /// the user typed here.
+    /// it: whether it did.
     pub fn follow(&mut self, vault: &Vault) -> Result<bool, VaultError> {
         let (record, known) = vault.open_reply(&self.id)?;
         let there = Self::opened(&record, known);
         self.learn(there.known.clone());
         let other = there.stored != self.stored;
-        if other && self.reply.state != self.stored {
-            return Err(VaultError::Changed);
-        }
         if other {
             *self = there;
         }
@@ -161,6 +165,16 @@ impl OpenReply {
         self.stored = read_by(&self.stored, known.names());
         self.known = known;
     }
+}
+
+/// `text` read as a reply to what left from `from` is.
+pub fn read_as_reply(
+    vault: &Vault,
+    from: &SharedFrom,
+    text: &str,
+) -> Result<RestoredReply, VaultError> {
+    let (reply, mut known) = vault.read_answer(from, text)?;
+    Ok(RestoredReply::of(&mut known, &reply))
 }
 
 /// `state` without those whom `names` don't have.

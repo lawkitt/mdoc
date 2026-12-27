@@ -80,24 +80,17 @@ impl Workspace {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let (titles, place) = self.reply_place(reply);
+        let answers = reply.answers.as_ref().and_then(|id| {
+            let title = titles.get(id)?;
+            Some((mdoc_store::document_id::VaultId::parse(id)?, title.clone()))
+        });
         let meta = [
             place.map(|place| match &reply.owner {
                 ReplyOwner::Project(_) => text::in_project(place),
                 ReplyOwner::Document(_) if place == text::UNFILED => place,
                 ReplyOwner::Document(_) => text::in_project(place),
             }),
-            Some({
-                let detail = reply_detail(
-                    &reply.owner,
-                    reply.source_app.as_deref(),
-                    reply.created,
-                    &titles,
-                );
-                // The place already names the Project.
-                (detail.strip_prefix(t(text::FROM_THE_PROJECT)))
-                    .and_then(|rest| rest.strip_prefix(text::SEPARATOR))
-                    .map_or(detail.clone(), str::to_string)
-            }),
+            Some(source_and_day(reply.source_app.as_deref(), reply.created)),
         ]
         .into_iter()
         .flatten()
@@ -150,6 +143,23 @@ impl Workspace {
                     .text_color(p.header_muted)
                     .child(meta),
             )
+            .children(answers.map(|(document, title)| {
+                ui::link_button(
+                    "reply-page-document",
+                    text::from_document(title),
+                    theme,
+                    true,
+                )
+                .px_0()
+                .max_w_full()
+                .truncate()
+                .when(cfg!(test), |v| {
+                    v.debug_selector(|| "reply-page-document".into())
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_vault_document(document.clone(), window, cx)
+                }))
+            }))
             .child(
                 div()
                     .id("reply-page-summary")
@@ -164,6 +174,17 @@ impl Workspace {
                     })
                     .child(page.summary()),
             )
+            .when(page.restored.values == 0, |v| {
+                v.child(
+                    div()
+                        .id("reply-page-nothing")
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "reply-page-nothing".into())
+                        })
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                        .child(text::nothing_restored(page.before_a_copy)),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -266,15 +287,15 @@ fn format_detail(
         }
         ReplyOwner::Project(_) => t(text::FROM_THE_PROJECT).to_string(),
     };
-    [
-        Some(from),
-        source_app.map(crate::ai::connector::display_name),
-        Some(crate::workspace::projects::project_page::created_date(
-            created,
-        )),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join(text::SEPARATOR)
+    [from, source_and_day(source_app, created)].join(text::SEPARATOR)
+}
+
+/// "Claude · 23 Nov".
+fn source_and_day(source_app: Option<&str>, created: u64) -> String {
+    let day = crate::workspace::projects::project_page::created_date(created);
+    (source_app.map(crate::ai::connector::display_name))
+        .into_iter()
+        .chain([day])
+        .collect::<Vec<_>>()
+        .join(text::SEPARATOR)
 }

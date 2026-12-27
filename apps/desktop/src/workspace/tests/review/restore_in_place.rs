@@ -1,88 +1,6 @@
-//! Restore in place: the Share panel's reply box saves its reply to the Vault,
-//! a move keeps who a reply names, and a restored copy is marked.
-use crate::workspace::tests::*;
-
-/// Open the Inspector's Share tab and draw it, so the reply box exists.
-fn open_share(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
-    view.update_in(cx, |view, window, cx| {
-        if !view.replacements_open() {
-            view.toggle_replacements_panel(window, cx);
-        }
-        view.inspector = crate::document::Inspector::Share;
-        cx.notify();
-    });
-    draw(cx);
-    cx.update(|_, cx| assert!(view.read(cx).reply_box().is_some()));
-}
-
-fn fill(view: &Entity<DocumentView>, text: &str, cx: &mut VisualTestContext) {
-    copy_text(view, cx);
-    view.update_in(cx, |view, window, cx| view.fill_reply(text, window, cx));
-    cx.run_until_parked();
-    draw(cx);
-}
-
-/// A reply pasted in the box is saved once it settles, as received; edits
-/// while the box holds it replace it, clearing keeps it, and the session
-/// holds none of its text.
-#[gpui::test]
-fn a_reply_in_the_box_is_saved_once_it_settles(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let project = new_project(&tabs, cx, tab);
-    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-    let view = active(&tabs, cx);
-    open_share(&view, cx);
-    let settle = |cx: &mut VisualTestContext| {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(800));
-        cx.run_until_parked();
-    };
-    fill(&view, "PERSON_1 replied", cx);
-    assert!(
-        vault(&tabs, cx).replies().is_empty(),
-        "not before it settles"
-    );
-    settle(cx);
-    let first = vault(&tabs, cx).replies();
-    assert_eq!(first.len(), 1);
-    // A document in a Project gives the Project's reply.
-    assert_eq!(
-        first[0].owner,
-        mdoc_vault::ReplyOwner::Project(project.clone())
-    );
-    fill(&view, "PERSON_1 replied, from the box.", cx);
-    settle(cx);
-    let edited = vault(&tabs, cx).replies();
-    assert_eq!(edited.len(), 1, "an edit replaces the reply it saved");
-    // In place: a document promoted from it still finds it.
-    assert_eq!(edited[0].id, first[0].id);
-    let markdown = vault(&tabs, cx).reply(&edited[0].id).unwrap().markdown;
-    assert_eq!(markdown, "PERSON_1 replied, from the box.");
-    // Cleared, the box keeps the saved reply; a new paste is a new reply.
-    fill(&view, "", cx);
-    settle(cx);
-    assert_eq!(vault(&tabs, cx).replies().len(), 1);
-    fill(&view, "ORG_2 wrote again.", cx);
-    settle(cx);
-    assert_eq!(vault(&tabs, cx).replies().len(), 2);
-    let manifest = dir.path().join("session.json");
-    cx.update(|_, cx| session_store::save(&manifest, &tabs.read(cx).snapshot(cx)).unwrap());
-    assert!(
-        !std::fs::read_to_string(&manifest)
-            .unwrap()
-            .contains("from the box")
-    );
-}
-
-/// The reply restored against the tab's names now.
-fn restored_reply(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
-    view.update(cx, |view, _| {
-        view.refresh_reply();
-        view.reply.restored().text.clone()
-    })
-}
+//! Restoring a pasted reply: it is saved to the Vault, a move keeps who it
+//! names, and a restored copy is marked.
+use crate::workspace::{PasteAiResponse, tests::*};
 
 /// The reply still names the same people after a move, its Undo and a
 /// second move (#1453).
@@ -110,12 +28,20 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     let reply = "PERSON_2 signs by DATE_5, then writes to ORG_3 and ORG_4.";
     let restored =
         "Boris Ivanov signs by 14 March 1988, then writes to Northwind Ltd and Elm Row LLP.";
-    open_share(&view, cx);
-    fill(&view, reply, cx);
+    copy_text(&view, cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
+    view.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&PasteAiResponse, window, cx)
+    });
+    cx.run_until_parked();
+    let store = vault(&tabs, cx);
+    let id = store.replies()[0].id.clone();
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
     let check = |step: &str, project: Option<&str>, cx: &mut VisualTestContext| {
         assert_eq!(project_of_tab(&tabs, cx, tab).as_deref(), project, "{step}");
-        cx.update(|_, cx| assert_eq!(view.read(cx).reply.text(), reply, "{step}"));
-        assert_eq!(restored_reply(&view, cx), restored, "{step}");
+        let (saved, read) = crate::workspace::replies::read(&store, &id).unwrap();
+        assert_eq!(saved.markdown, reply, "{step}");
+        assert_eq!(read.text, restored, "{step}");
     };
     let project = new_project(&tabs, cx, tab);
     check("the move", Some(&project), cx);
@@ -191,5 +117,11 @@ fn ai_reply_round_trip_saves_the_reply_and_shows_it_restored(cx: &mut TestAppCon
         let item = cx.read_from_clipboard().unwrap();
         assert_eq!(item.text().unwrap(), restored);
         assert!(crate::review::restored_clipboard::is_restored(&item));
+    });
+    // Its page leads back to the document it answers.
+    click_toolbar(cx, "reply-page-document");
+    cx.update(|_, cx| {
+        let w = tabs.read(cx);
+        assert!(w.reply_page.is_none() && w.tabs.active() == first_id);
     });
 }

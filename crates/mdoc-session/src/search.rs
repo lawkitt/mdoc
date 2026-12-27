@@ -162,7 +162,6 @@ pub enum Kind {
     /// A Project's delete that a crash stops at its write `a`, then a
     /// launch.
     CutDelete,
-    FillBox,
     PasteReply,
     Close,
     Reopen,
@@ -179,13 +178,13 @@ pub enum Kind {
     Forget,
 }
 use Kind::{
-    Apply, Cancel, Close, CopyOut, CopyText, CutDelete, DeleteProject, FillBox, Forget, Mark,
-    Merge, Move, MoveNew, PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, ReplaceClipboard,
-    Restart, Save, Scan, Undo, UndoMove,
+    Apply, Cancel, Close, CopyOut, CopyText, CutDelete, DeleteProject, Forget, Mark, Merge, Move,
+    MoveNew, PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, ReplaceClipboard, Restart, Save,
+    Scan, Undo, UndoMove,
 };
 
 /// How often each step comes.
-pub const WEIGHTS: [(Kind, u64); 23] = [
+pub const WEIGHTS: [(Kind, u64); 22] = [
     (Mark, 18),
     (Cancel, 6),
     (Undo, 10),
@@ -197,8 +196,7 @@ pub const WEIGHTS: [(Kind, u64); 23] = [
     (MoveNew, 6),
     (UndoMove, 6),
     (DeleteProject, 5),
-    (FillBox, 10),
-    (PasteReply, 6),
+    (PasteReply, 16),
     (Close, 3),
     (Reopen, 4),
     (Restart, 1),
@@ -431,7 +429,7 @@ pub struct Reached {
     pub refusals: usize,
     pub aliases: usize,
     pub restored: usize,
-    pub boxed: usize,
+    pub paged: usize,
     pub saved: usize,
     pub cancels: usize,
     pub moves_undone: usize,
@@ -448,7 +446,7 @@ impl Reached {
             &mut self.refusals,
             &mut self.aliases,
             &mut self.restored,
-            &mut self.boxed,
+            &mut self.paged,
             &mut self.saved,
             &mut self.cancels,
             &mut self.moves_undone,
@@ -655,16 +653,12 @@ impl<D: Driver> Run<'_, D> {
                     }
                 }
             }
-            FillBox | PasteReply => {
+            PasteReply => {
                 if let Some(view) = self.show(document)
                     && let Some(reply) = self.reply_to(document)
                 {
-                    if op.kind == FillBox {
-                        self.app.fill_box(&view, &reply);
-                    } else {
-                        self.app.set_clipboard(&reply);
-                        self.app.paste_reply(&view);
-                    }
+                    self.app.set_clipboard(&reply);
+                    self.app.paste_reply(&view);
                 }
             }
             Close | Reopen => {
@@ -748,7 +742,7 @@ impl<D: Driver> Run<'_, D> {
     }
 
     /// Renames one of `document`'s names; past the sixth pick, a reply written
-    /// before that fills the box.
+    /// before that is pasted.
     fn rename(&mut self, document: usize, pick: usize) {
         let aliases = self.aliases(document);
         let Some(view) = self.show(document).filter(|_| !aliases.is_empty()) else {
@@ -760,7 +754,8 @@ impl<D: Driver> Run<'_, D> {
             self.world.reached.renames += 1;
         }
         if let Some(reply) = earlier {
-            self.app.fill_box(&view, &reply);
+            self.app.set_clipboard(&reply);
+            self.app.paste_reply(&view);
         }
     }
 
@@ -1018,20 +1013,17 @@ impl<D: Driver> Run<'_, D> {
                     }
                 }
             }
-            if let Some(view) = self.app.view(&id) {
-                let (reply, restored) = self.app.boxed(&view);
-                if !reply.is_empty() {
-                    self.world.reached.boxed += 1;
-                    self.check_reply("the box", None, &reply, &restored)?;
-                }
-            }
+        }
+        if let Some((id, reply, restored)) = self.app.reply_page() {
+            self.world.reached.paged += 1;
+            self.check_reply("the Reply page", &id, &reply, &restored)?;
         }
         let vault = self.app.vault();
         for reply in vault.replies() {
             let (reply, mut known) = vault.open_reply(&reply.id).map_err(|e| e.to_string())?;
             let restored = RestoredReply::of(&mut known, &reply.open()).text;
             self.world.reached.saved += 1;
-            self.check_reply("a saved reply", Some(&reply.id), &reply.markdown, &restored)?;
+            self.check_reply("a saved reply", &reply.id, &reply.markdown, &restored)?;
         }
         Ok(())
     }
@@ -1040,7 +1032,7 @@ impl<D: Driver> Run<'_, D> {
     fn check_reply(
         &mut self,
         what: &str,
-        id: Option<&str>,
+        id: &str,
         reply: &str,
         restored: &str,
     ) -> Result<(), String> {
@@ -1085,7 +1077,7 @@ impl<D: Driver> Run<'_, D> {
                     whose.iter().map(|who| NAMES[*who].0).collect::<Vec<_>>()
                 ));
             }
-            if id.is_some_and(|id| self.world.gone.contains(&(id.to_owned(), number))) {
+            if self.world.gone.contains(&(id.to_owned(), number)) {
                 return Err(format!(
                     "{what} to document {document} restores {now}, which was forgotten"
                 ));

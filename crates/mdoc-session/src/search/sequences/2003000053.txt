@@ -1,1 +1,1 @@
-(2003000053, &[op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(FillBox, 2, 0, true), op(UndoMove, 0, 0, true), op(Rename, 0, 0, true), op(Forget, 0, 0, true), ])
+(2003000053, &[op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(PasteReply, 2, 0, true), op(UndoMove, 0, 0, true), op(Rename, 0, 0, true), op(Forget, 0, 0, true), ])

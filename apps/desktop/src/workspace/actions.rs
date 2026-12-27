@@ -283,14 +283,8 @@ impl Workspace {
             }
             TabEvent::Tabs(TabsEvent::Open(paths)) => self.open_paths(paths.clone(), window, cx),
             TabEvent::Reply(event) if !self.quit_flow.quitting() => match event {
-                ReplyEvent::Settled { open } => {
-                    self.settle_box(id, *open, window, cx);
-                }
                 ReplyEvent::Pasted(text) => self.paste_reply(id, text, window, cx),
                 ReplyEvent::Open(reply) => self.open_reply(reply, window, cx),
-                ReplyEvent::Unresolved { alias, at } => {
-                    self.open_box_alias_menu(id, alias.clone(), *at, window, cx);
-                }
             },
             TabEvent::Import(ImportEvent::State) => {
                 self.refresh_import(window, cx);
@@ -323,7 +317,6 @@ impl Workspace {
                 self.finish_rename(*save, window, cx)
             }
             TabEvent::CopyForAi => self.copy_tab_for_ai(id, cx),
-            TabEvent::Left => self.text_left(cx),
             TabEvent::Menu(at) => self.toggle_tab_menu(id, *at, window, cx),
             TabEvent::Ask {
                 with,

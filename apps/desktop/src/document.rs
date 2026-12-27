@@ -224,16 +224,6 @@ pub(crate) struct DocumentView {
     /// Why the last Copy for AI copied nothing, and its step: the "Not
     /// copied" notice, until dismissed, a copy or its step.
     pub(crate) copy_refusal: Option<crate::review::refusal::Refusal>,
-    /// The running copy feedback belongs to Copy reply.
-    pub(crate) copied_reply: bool,
-    /// The tab's AI reply and its restoration.
-    pub(crate) reply: mdoc_session::open::ReplyBox,
-    /// The reply box, made when Replies first draws.
-    pub(crate) reply_box: Option<(Entity<EditorState>, Subscription)>,
-    /// The reply box's scroll, which keeps its caret in view.
-    pub(crate) reply_scroll: gpui::ScrollHandle,
-    /// Saves the box's reply once it settles.
-    pub(crate) reply_save: Option<gpui::Task<()>>,
     /// Saved answers in Replies: the Project's, or this document's own
     /// while Unfiled; the workspace keeps them current.
     pub(crate) saved_replies: Vec<review::SavedReplyRow>,
@@ -460,11 +450,6 @@ impl DocumentView {
             sample_reply: None,
             copied_for_ai: false,
             copy_refusal: None,
-            copied_reply: false,
-            reply: Default::default(),
-            reply_box: None,
-            reply_scroll: gpui::ScrollHandle::new(),
-            reply_save: None,
             saved_replies: Vec::new(),
             project: Default::default(),
             autosave: None,

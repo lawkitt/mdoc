@@ -49,7 +49,6 @@ pub(crate) use projects::{
     bind_keys as bind_project_keys,
 };
 mod replies;
-pub(crate) use replies::text::reply_title;
 mod saving;
 pub(crate) use saving::{DOCUMENTS_UNAVAILABLE, autosave::first_line_title};
 // The tests read these through `use super::*`.
@@ -121,9 +120,6 @@ pub(super) enum TabEvent {
     /// Copy for AI, from the header, the menu or its shortcut: the
     /// window checks it as the shelf does before anything is copied.
     CopyForAi,
-    /// Text left the tab as it is (a hand copy, Copy text, Export text):
-    /// another document's reply may read its aliases now.
-    Left,
     /// The header's ⋯, its bottom right corner here: the window opens the
     /// document's menu, or closes it (#1431).
     Menu(gpui::Point<gpui::Pixels>),
@@ -157,19 +153,10 @@ pub(super) enum TabsEvent {
 
 /// AI replies to the tab's document (`replies`).
 pub(super) enum ReplyEvent {
-    /// The reply box's text settled, or Open reply asked for it: save it,
-    /// and show it when `open`.
-    Settled { open: bool },
     /// Paste AI Reply: save this text and show it.
     Pasted(String),
     /// Show saved reply `id`.
     Open(String),
-    /// An alias that restores no one was clicked in the Reply view: offer
-    /// the names it may be given, in a menu at `at` (#1785).
-    Unresolved {
-        alias: String,
-        at: gpui::Point<gpui::Pixels>,
-    },
 }
 
 /// Conversions and OCR setup.
