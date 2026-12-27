@@ -97,7 +97,7 @@ impl Word {
         }
         Self {
             parts,
-            bases: match capital && lower.chars().any(is_cyrillic) {
+            bases: match lower.chars().any(is_cyrillic) {
                 true => bases(&lower),
                 false => Vec::new(),
             },
@@ -376,6 +376,12 @@ fn possessive(after: &str) -> bool {
         .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
 }
 
+/// Whether `word` in small letters is no name. "don't" is no Don, and with a
+/// capital "The" stays what a scan took for a part of a name.
+fn ordinary(word: &str) -> bool {
+    common_word(word) || ["and", "don", "the"].contains(&word)
+}
+
 /// A name's words, without its title, formatting and line breaks.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Words {
@@ -475,9 +481,12 @@ impl Words {
         }
     }
 
-    /// A lone word is a name by its capital; so is "Rose Hill".
+    /// Whether it is a name in small letters too. An ordinary word is one by
+    /// its capital, as are "Rose Hill", a firm's lone word and a short one.
     fn any_case(&self) -> bool {
-        self.len() > 1 && !self.lower().all(common_word)
+        let long = |word: &str| word.chars().filter(|c| c.is_alphabetic()).count() > 2;
+        let name = self.len() > 1 || !self.thing && self.lower().all(long);
+        name && !self.lower().all(ordinary)
     }
 
     fn lower(&self) -> impl Iterator<Item = &str> {
@@ -1251,6 +1260,10 @@ impl<'s> Text<'s> {
                 return Some(range.start..last.at.end + 1);
             }
         }
+        // "i told taras Monday" says no longer name.
+        if self.source[one.at.clone()].starts_with(char::is_lowercase) {
+            return None;
+        }
         // No sentence opens with "3Anna" or "Anna3".
         let opens = |w: &Placed| {
             !noted(&self.source[w.at.clone()]) && sentence_start_near(part_text, w.read.start)
@@ -1378,7 +1391,8 @@ fn occurrences(
             if (!soft || stands(&here[0]))
                 && here[n - 1].part == here[0].part
                 && read(&want, turn != 0, |k| &here[k].word)
-                && (name.any_case() || capitals(&want, |k| &here[k].word))
+                && (name.any_case() && !(n == 1 && ordinary(&here[0].word.lower))
+                    || capitals(&want, |k| &here[k].word))
                 // "и" is no initial of "И. Иванов", nor is "И" of "И Иванов".
                 && (want.iter().zip(here)).all(|(w, h)| w.long || !w.capital || h.word.capital)
                 && (0..n).all(|k| {

@@ -93,7 +93,7 @@ Everything else gets its own alias; the user combines it once per Project. "Poss
   Separate, at the joined name, unlinks them. None is in a document's Undo.
 - **Forget** removes the person's words from every document, name, list and
   Undo of the Project. Places stay as bare aliases, and saved
-  replies read nobody there. A document outside the Project then still has
+  replies read nobody there. A document outside the Project still has
   the person and brings them back when filed.
 - **A move** asks nothing and keeps numbers and links. Then the rules apply
   as if the document were scanned there: who has the same words there is
@@ -104,7 +104,7 @@ Everything else gets its own alias; the user combines it once per Project. "Poss
 
 The words of its documents' places and finds, words once replaced there, and
 those its names hold; of a person also each single word of three letters or
-more. Not known from it: words the user corrected away or called no name.
+more. Not known: words the user corrected away or called no name.
 
 ## What leaves
 
@@ -113,13 +113,14 @@ One function (`let_out`) lets a text out and writes its copy.
 - Copy for AI, Share, the shelf, the connector and Ask's label are refused
   while a known name stands undecided, a Keep stands in a Project's document,
   or a scan is due.
-- A known name counts in its case forms, across formatting, and where Latin
-  and Cyrillic letters meet. Other scripts are not covered
-  ([#2082](https://github.com/lawkitt/mdoc/issues/2082)).
-- An ordinary word at a sentence start ("Grant of a room") and a known number
-  that stands as an amount are asked about, but Replace all leaves them.
-- Copy text, Export and a copy by hand are the user's own: never refused, but
-  recorded. Replace Known Names in Clipboard replaces all that is known.
+- A known name counts in its case forms, in small letters, across formatting,
+  and where Latin and Cyrillic letters meet; not in other scripts
+  ([#2082](https://github.com/lawkitt/mdoc/issues/2082)). An ordinary word
+  ("grace") and a firm's single word need their capital.
+- Replace all leaves an ordinary word at a sentence start ("Grant of a
+  room") and a known number that stands as an amount to the user.
+- Copy text, Export and copies by hand are the user's own: recorded, never
+  refused. Replace Known Names in Clipboard replaces all known.
 
 ## Answers
 
@@ -128,12 +129,12 @@ One function (`let_out`) lets a text out and writes its copy.
   reads only what that app got of the documents it names.
 - It shows the words of the document it answers, the person's first
   place with the most words; only without any, the Project's.
-- An alias that stood for two people who are apart now reads nobody, and mdoc
-  asks who is meant. The user's answer counts for that reply.
+- An alias that stood for two people now apart reads nobody; mdoc asks who is
+  meant. The answer counts for that reply.
 - `Person 1` and `person-1` are read as `PERSON_1`. A digit
   after the number, or a letter before the label, makes it another word. What
   the document said that way reads as its own words.
-- An edit reads only the aliases it touches again.
+- An edit rereads only the aliases it touches.
 
 ## The commit
 
