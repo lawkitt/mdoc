@@ -556,7 +556,7 @@ fn fuller(full: &str, words: &str) -> bool {
 /// Whether a new document that says only `words` is held back.
 fn knows(world: &mut World, owner: &Owner, words: &str) -> bool {
     // What a quoted mail wraps stands in one.
-    let quote = if words.contains("\n> ") { "> " } else { "" };
+    let quote = if words.contains("\n>") { "> " } else { "" };
     let mut d = Document::new("new", format!("{quote}{words}"));
     d.state.needs_scan = false;
     world.within(owner, |project, _| project.ready(&d).is_err())
@@ -609,7 +609,7 @@ impl Sent {
                     .any(|c| text[..at].ends_with(c.token()))
             };
             // "FOR._2" has no label.
-            let word = |at: usize| text[..at].ends_with(char::is_alphanumeric);
+            let word = |at: usize| text[..at].ends_with(char::is_alphabetic);
             let all = (text.match_indices(number)).filter(|(at, _)| word(*at) && !other(*at));
             let all = all.map(|(at, _)| at + number.len());
             let all = all.filter(|end| !text[*end..].starts_with(|c: char| c.is_ascii_digit()));
@@ -1130,7 +1130,8 @@ impl Judge {
             // A person's full name, and each longer word of it alone.
             let known = (words.contains([' ', '@']).then_some(number)).and_then(|number| {
                 let person = names.get(names.root(number))?.category == Category::Person;
-                let alone = words.split(' ').filter(move |w| {
+                let line = on_one_line(words);
+                let alone = line.split(' ').filter(|w| {
                     person
                         // What a comment says is no part of a name.
                         && !words.contains("<!--")
@@ -1138,7 +1139,12 @@ impl Judge {
                         && w.chars().all(char::is_alphabetic)
                         && w.chars().count() > 2
                 });
-                Some(std::iter::once(words).chain(alone))
+                let alone = alone.map(str::to_owned);
+                Some(
+                    std::iter::once(words.to_owned())
+                        .chain(alone)
+                        .collect::<Vec<_>>(),
+                )
             });
             for words in known.into_iter().flatten() {
                 let left = |at: usize| {
@@ -1152,9 +1158,14 @@ impl Judge {
                     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
                     !text[..at].ends_with(part) && !text[at + words.len()..].starts_with(part)
                 };
+                // After a line that is in no quote, a "> " begins one.
+                let quoted = |at: usize| {
+                    let line = text[..at].rsplit('\n').next();
+                    !words.contains("\n>") || line.is_some_and(|line| line.starts_with('>'))
+                };
                 if text
-                    .match_indices(words)
-                    .any(|(at, _)| whole(at) && !left(at))
+                    .match_indices(&words)
+                    .any(|(at, _)| whole(at) && !left(at) && quoted(at))
                 {
                     return Err(format!(
                         "{words:?}, known in {id}, left in {letter}: {text}"

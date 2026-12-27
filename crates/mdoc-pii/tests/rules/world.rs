@@ -144,7 +144,8 @@ pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
 
 /// A name as it reads, wherever a line ends in it, in a quoted mail too.
 pub fn on_one_line(words: &str) -> String {
-    let words = words.replace("\n> ", "\n").replace("-\n", "-");
+    let words = words.replace("\n>", "\n").replace("\n ", "\n");
+    let words = words.replace("-\n", "-");
     words.replace('\n', " ")
 }
 
@@ -1121,6 +1122,7 @@ impl World {
                 } else {
                     other.to_owned()
                 };
+                let new = new.replace("\\n", "\n");
                 self.on(letter, |project, d| {
                     let (at, was) = (span(d, real), d.real_text());
                     // Typed inside a name, it is inside the alias.
