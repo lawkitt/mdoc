@@ -6,7 +6,7 @@ use mdoc_pii::{
     rules::{self, Number, Refused},
 };
 use mdoc_vault::{Known, Owner, Project, Vault, VaultError};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// One name of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,20 +26,22 @@ pub struct Listed {
 /// All names of `known`, in the order they were made.
 pub fn list(known: &mut Known) -> Vec<Listed> {
     let project = known.project();
-    let documents = |number| {
-        let stands = |used: &rules::Used| used.number == number && !used.ids.is_empty();
-        (project.documents.iter())
-            .filter(|one| one.places.iter().any(stands))
-            .map(|one| one.document.clone())
-            .collect()
-    };
+    let mut documents: HashMap<Number, BTreeSet<String>> = HashMap::new();
+    for one in project.documents.iter() {
+        for used in one.places.iter().filter(|used| !used.ids.is_empty()) {
+            let of = documents.entry(used.number).or_default();
+            if !of.contains(&one.document) {
+                of.insert(one.document.clone());
+            }
+        }
+    }
     let name = |(number, name): (Number, &rules::Name)| Listed {
         number,
         alias: format!("{}_{number}", name.label),
         category: name.category,
         words: project.words_of(&[number]),
         into: name.into,
-        documents: documents(number),
+        documents: documents.remove(&number).unwrap_or_default(),
     };
     project.names.iter().map(name).collect()
 }
