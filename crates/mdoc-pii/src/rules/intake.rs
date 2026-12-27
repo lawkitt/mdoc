@@ -25,8 +25,16 @@ impl Project<'_> {
     /// [`Self::found`] or [`Self::scanned`]. None where a detection is of
     /// another text.
     pub fn finds(&self, d: &Document, detected: Vec<Detection>) -> Option<Vec<Find>> {
-        let mut finds = settled(d, detected)?;
         let open = Open::of(&d.state);
+        // A name that was replaced is no part of a number: "7316209/Smith".
+        let mut nameless = open.text.clone();
+        for mark in &open.marks {
+            let category = mark.name().and_then(|name| self.names.category(name));
+            if category.is_some_and(named) {
+                nameless.replace_range(mark.range.clone(), &"*".repeat(mark.range.len()));
+            }
+        }
+        let mut finds = settled(d, detected, &open.text, &nameless)?;
         let placed = open.marks.iter().filter_map(|mark| {
             let person = self.names.is_person(mark.name()?);
             person.then(|| &open.text[mark.range.clone()])
@@ -75,7 +83,12 @@ impl Project<'_> {
     }
 }
 
-fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
+fn settled(
+    d: &Document,
+    mut detected: Vec<Detection>,
+    real: &str,
+    nameless: &str,
+) -> Option<Vec<Find>> {
     let source = &d.state.text;
     let fits = |d: &Detection| {
         d.range.start < d.range.end && source.get(d.range.clone()).is_some() && d.score.is_finite()
@@ -116,11 +129,15 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     // there reads as beside the words it took: ".lee@example.org" after "ann"
     // is no address.
     let edge = |at: usize| (places.iter()).any(|place| place.start <= at && at <= place.end);
-    let real = d.real_text();
     // Whether `range` is no half of a value: of what was `found`, only where an
     // alias was cut off, but a case number on both sides, and in no amount.
     let alone = |range: &Range<usize>, found: &Range<usize>, category| {
         let case = category == Category::CaseNumber;
+        // ".lee@example.org" after a replaced "ann" is no address.
+        let real = match category {
+            Category::Email | Category::Url => real,
+            _ => nameless,
+        };
         let [start, end] = [range.start, range.end].map(|at| d.state.real(at.into()));
         let from = if edge(range.start) || !case && range.start == found.start {
             start
