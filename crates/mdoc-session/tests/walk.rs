@@ -750,6 +750,11 @@ fn typed_beside(world: &World, letter: &str, dice: &mut search::Dice) -> Vec<Str
         }
         _ => word,
     };
+    // There it would be part of an address, or of another number.
+    let joined = |c: char| c.is_numeric() || "-/.:_\\@".contains(c);
+    if value == "7316209" && after.trim_end().ends_with(joined) {
+        return Vec::new();
+    }
     if after.trim().is_empty() || after.contains(['|', '#', '\n']) {
         return Vec::new();
     }

@@ -112,13 +112,23 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     // is no address.
     let edge = |at: usize| (places.iter()).any(|place| place.start <= at && at <= place.end);
     let real = d.real_text();
-    // Digits joined to others, or in an amount, are another number.
-    let alone = |range: &Range<usize>, category| {
+    // Whether `range` is no half of a value: of what was `found`, only where an
+    // alias was cut off, but a case number on both sides, and in no amount.
+    let alone = |range: &Range<usize>, found: &Range<usize>, category| {
+        let case = category == Category::CaseNumber;
         let [start, end] = [range.start, range.end].map(|at| d.state.real(at.into()));
-        let from = if edge(range.start) { start } else { 0 };
-        let to = if edge(range.end) { end } else { real.len() };
+        let from = if edge(range.start) || !case && range.start == found.start {
+            start
+        } else {
+            0
+        };
+        let to = if edge(range.end) || !case && range.end == found.end {
+            end
+        } else {
+            real.len()
+        };
         let (text, at) = (&real[from..to], start - from..end - from);
-        !joined(text, &at) && (is_address(category) || !amount(text, &at))
+        !joined(text, &at) && !(case && amount(text, &at))
     };
     let mut accepted = BTreeMap::new();
     let (mut finds, mut cut) = (Vec::new(), Vec::new());
@@ -127,7 +137,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
     let whole = |range: &Range<usize>, category| {
         let ended = (edge(range.start), edge(range.end));
         whole_beside(source, range, &source[range.clone()], ended)
-            && (category != Category::CaseNumber || over(range) || alone(range, category))
+            && (category != Category::CaseNumber || over(range) || alone(range, range, category))
     };
     let detected = detected.into_iter().flat_map(|one| {
         if whole(&one.range, one.category) {
@@ -149,7 +159,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
             let rest = beside(source, &one, &places);
             let named = named(one.category);
             if complete(&source[rest.clone()], one.category, &d.state.roles)
-                && (named || alone(&rest, one.category))
+                && (named || alone(&rest, &one.range, one.category))
             {
                 one.range = rest;
             } else if named {
@@ -279,13 +289,8 @@ fn complete(text: &str, category: Category, roles: &[String]) -> bool {
 /// Whether a word without a digit stands in a number: "**BIC**" between two.
 fn has_label(source: &str, one: &Detection) -> bool {
     let mut words = source[one.range.clone()].split(|c: char| !c.is_alphanumeric());
-    !is_address(one.category)
+    !matches!(one.category, Category::Email | Category::Url)
         && words.any(|word| !word.is_empty() && !word.contains(char::is_numeric))
-}
-
-/// An address on the web, which is no number.
-fn is_address(category: Category) -> bool {
-    matches!(category, Category::Email | Category::Url)
 }
 
 /// What may have some of its words in italics or bold.

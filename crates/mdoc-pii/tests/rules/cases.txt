@@ -1149,6 +1149,7 @@ E@0: doc 1. Ann paid.\n\n12. Bob Hart left. / E: detect 12. Bob Hart / E: asks B
 ## an email address beside an alias keeps its first mark, and is no amount
 A: doc To «Кедр»_roman@kadry.invalid now. / A: detect «Кедр» / A: all / A: detect §_roman@kadry.invalid / A: asks _roman@kadry.invalid / A: refused
 B@0: doc To «Кедр»ann.lee@example.org\nUSD 100 / B: detect «Кедр» / B: all / B: detect §ann.lee@example.org / B: asks ann.lee@example.org / B: refused
+C@0: doc To «Кедр»ann.lee@example.org/Bob now. / C: detect «Кедр» / C: all / C: detect §ann.lee@example.org / C: asks ann.lee@example.org / C: refused
 ## the rest of a name beside an alias keeps its word in lower case
 A: doc The «Кедр»alice Smith paid. / A: detect «Кедр» / A: all / A: detect §alice Smith / A: asks alice Smith / A: refused
 ## a list whose first item stands behind a bullet goes on too
