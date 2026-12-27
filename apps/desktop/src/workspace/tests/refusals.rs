@@ -233,7 +233,7 @@ fn a_mark_by_hand_alone_is_not_reviewed(cx: &mut TestAppContext) {
     cx.run_until_parked();
     view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
     draw(cx);
-    assert!(cx.debug_bounds("share-reply-box").is_some());
+    assert!(cx.debug_bounds("replies-paste").is_some());
     assert!(cx.debug_bounds("replies-unchecked").is_none());
     let (_, refused, copied) = leaves(&view, cx);
     assert_eq!(refused, None);
@@ -279,7 +279,7 @@ fn replies_warns_about_a_name_found_after_another_was_replaced(cx: &mut TestAppC
     cx.run_until_parked();
     view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
     draw(cx);
-    assert!(cx.debug_bounds("share-reply-box").is_some());
+    assert!(cx.debug_bounds("replies-paste").is_some());
     assert!(cx.debug_bounds("replies-written-out").is_some());
     click_toolbar(cx, "replies-review");
     draw(cx);

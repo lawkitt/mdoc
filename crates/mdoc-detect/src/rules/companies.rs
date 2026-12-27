@@ -1,10 +1,10 @@
 //! Organizations: legal forms, company nouns and short names, and names
 //! in nested quotes.
-use super::defined::{JOINERS, SPELLED_FORMS, definitions, plain_words};
+use super::defined::{JOINERS, definitions, plain_words};
 use super::references::soft_break;
 use super::shapes::bare;
 use super::{Pack, Span};
-use mdoc_pii::{Category, Detection, Recognizer};
+use mdoc_pii::{Category, Detection, Recognizer, legal_forms};
 use regex::Regex;
 
 /// The two-letter codes of the US states, the District of Columbia and
@@ -289,9 +289,8 @@ impl Pack {
             })
             .filter(|company| !company.words.is_empty() && !entrepreneur(&company.words))
             .collect();
-        let form = |word: &String| {
-            self.legal_form(word) || SPELLED_FORMS.contains(&word.to_lowercase().as_str())
-        };
+        let form =
+            |word: &String| self.legal_form(word) || legal_forms::is_spelled(&word.to_lowercase());
         // Definitions right after a company: (its words, the term).
         let mut defined: Vec<(&Company, Vec<String>)> = Vec::new();
         for definition in definitions(text) {
@@ -538,20 +537,11 @@ impl Pack {
         found
     }
 
-    /// Whether `text` has an organization's legal form (the ORG shape's
-    /// `guess_words`: Ltd, LLC, ООО…).
+    /// Whether `text` has an organization's legal form in short: Ltd, LLC,
+    /// ООО…
     pub(super) fn legal_form(&self, text: &str) -> bool {
-        self.shapes
-            .iter()
-            .filter(|shape| shape.category == Category::Organization)
-            .any(|shape| {
-                text.split(|c: char| !c.is_alphanumeric()).any(|word| {
-                    shape
-                        .guess_words
-                        .iter()
-                        .any(|form| form.eq_ignore_ascii_case(word))
-                })
-            })
+        text.split(|c: char| !c.is_alphanumeric())
+            .any(legal_forms::is_short)
     }
 
     /// Whether `text` holds a company's legal form by any of the pack's

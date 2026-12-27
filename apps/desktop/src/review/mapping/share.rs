@@ -9,7 +9,7 @@ use crate::{
     ui::style,
     ui::tokens,
 };
-use gpui::{AnyElement, App, Context, Focusable, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, Window, div, prelude::*, px};
 
 impl DocumentView {
     /// Review | Replies | Notes, the Inspector's tabs.
@@ -131,9 +131,7 @@ impl DocumentView {
                     .flex_col()
                     .gap_3()
                     .children(self.reply_guidance(aliases, cx))
-                    .when(aliases || self.reply.exists(), |v| {
-                        v.children(self.reply_section(window, cx))
-                    })
+                    .when(aliases, |v| v.child(self.paste_section(cx)))
                     .when(!self.saved_replies.is_empty(), |v| {
                         v.child(self.saved_answers(cx))
                     })
@@ -268,6 +266,7 @@ impl DocumentView {
                 let id = row.id.clone();
                 let key = format!("share-saved-reply-{index}");
                 let detail = row.detail();
+                let small = || div().w_full().text_size(tokens::text(tokens::TEXT_SMALL));
                 ui::control(gpui::SharedString::from(key.clone()), "", theme, true)
                     .map(|control| self.share_control(control, true, cx))
                     .when(cfg!(test), move |v| v.debug_selector(move || key.clone()))
@@ -278,10 +277,11 @@ impl DocumentView {
                     .py_1()
                     .px_0()
                     .child(div().w_full().truncate().child(row.title.clone()))
+                    // Answers to one document share a title: its first words
+                    // tell them apart.
+                    .children((row.start.clone()).map(|start| small().truncate().child(start)))
                     .child(
-                        div()
-                            .w_full()
-                            .text_size(tokens::text(tokens::TEXT_SMALL))
+                        small()
                             .text_color(theme.pdf_style().header_muted)
                             .child(detail),
                     )
@@ -293,199 +293,35 @@ impl DocumentView {
             }))
     }
 
-    fn reply_section(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let editor = self.reply_box()?.clone();
+    fn paste_section(&self, cx: &mut Context<Self>) -> gpui::Div {
         let theme = self.theme.get();
-        let p = theme.pdf_style();
-        let focus = editor.read(cx).focus_handle(cx);
-        let exists = self.reply.exists();
-        let restorable = self.reply.restorable();
-        let unresolved = self.reply.restored().unresolved.len();
-        let copied = self.copy_feedback.is_some() && self.copied_reply;
-        let muted = |text: String| {
-            div()
-                .text_size(tokens::text(tokens::TEXT_SMALL))
-                .text_color(p.header_muted)
-                .child(text)
-        };
-        let input = div()
+        div()
+            .flex_shrink_0()
             .flex()
             .flex_col()
+            .items_start()
             .gap_2()
             .child(
-                div()
-                    .text_size(tokens::text(tokens::TEXT_TITLE))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(t(text::AI_REPLY_HEADING)),
+                ui::primary_button(
+                    "replies-paste",
+                    t(crate::commands::table::PASTE_AI_REPLY.label),
+                    theme,
+                    true,
+                )
+                .px_2()
+                .whitespace_nowrap()
+                .map(|control| self.share_control(control, true, cx))
+                .when(cfg!(test), |v| v.debug_selector(|| "replies-paste".into()))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.paste_ai_response(&crate::workspace::PasteAiResponse, window, cx)
+                })),
             )
             .child(
-                ui::focus_ring("share-reply-box", theme)
-                    .ring_for(&focus)
-                    .aria_label(t(text::AI_REPLY))
-                    .when(cfg!(test), |v| {
-                        v.debug_selector(|| "share-reply-box".into())
-                    })
-                    .key_context("ReplyBox")
-                    .min_h(px(104.))
-                    .max_h(px(if window.viewport_size().height <= px(520.) {
-                        112.
-                    } else {
-                        180.
-                    }))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.reply_scroll)
-                    .px_3()
-                    .py_2()
-                    .rounded(px(tokens::RADIUS_ROW))
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.bg)
-                    .text_size(tokens::text(tokens::TEXT_BODY))
-                    .cursor_text()
-                    .on_click(cx.listener(|this, _, window, cx| this.focus_reply_box(window, cx)))
-                    .relative()
-                    .when(editor.read(cx).text().is_empty(), |v| {
-                        v.child(
-                            div()
-                                .absolute()
-                                .top_2()
-                                .left_3()
-                                .right_3()
-                                .text_color(p.header_muted)
-                                .child(t(text::PASTE_THE_AIS_REPLY)),
-                        )
-                    })
-                    .child(editor),
-            );
-        Some(
-            div()
-                .flex_shrink_0()
-                .flex()
-                .flex_col()
-                .gap_2()
-                // Reveal the field without pushing document warnings out
-                // of short windows just to show the hint below it.
-                .child(ui::reveal_focus(
-                    input,
-                    focus,
-                    self.pii.mapping.share_scroll.clone(),
-                ))
-                .when(!exists, |v| {
-                    v.child(muted(t(text::PASTE_THE_AIS_ANSWER).into()))
-                })
-                .when(exists, |v| {
-                    v.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_start()
-                            .gap_1()
-                            // An alias left unrecognized needs the user: the
-                            // count reads as a caution, not a footnote.
-                            .child(
-                                muted(localized(
-                                    "{restored} values restored · {unrecognized} unrecognized",
-                                    &[
-                                        ("restored", &self.reply.restored().values),
-                                        ("unrecognized", &self.reply.restored().unrecognised),
-                                    ],
-                                    || crate::review::reply::summary(&self.reply),
-                                ))
-                                .when(unresolved > 0, |v| {
-                                    v.text_color(
-                                        crate::ui::style::markdown_style(self.theme.get())
-                                            .alert_caution,
-                                    )
-                                })
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "share-reply-summary".into())
-                                }),
-                            )
-                            .when(!restorable, |v| {
-                                v.child(
-                                    muted(
-                                        text::nothing_restored(self.reply.comes_before_a_copy())
-                                            .into(),
-                                    )
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(|| "share-reply-nothing".into())
-                                    }),
-                                )
-                            }),
-                    )
-                })
-                .when(exists, |v| {
-                    v.child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                ui::primary_button(
-                                    "share-copy-reply",
-                                    t(ui::copy_label(copied, text::COPY_REPLY)),
-                                    theme,
-                                    restorable,
-                                )
-                                .px_2()
-                                .whitespace_nowrap()
-                                .map(|control| self.share_control(control, restorable, cx))
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "share-copy-reply".into())
-                                })
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        if restorable {
-                                            this.copy_reply(cx)
-                                        }
-                                    },
-                                )),
-                            )
-                            .child(
-                                ui::primary_button(
-                                    "share-open-reply",
-                                    t(text::OPEN_REPLY),
-                                    theme,
-                                    restorable,
-                                )
-                                .px_2()
-                                .whitespace_nowrap()
-                                .map(|control| self.share_control(control, restorable, cx))
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "share-open-reply".into())
-                                })
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        if restorable {
-                                            this.open_saved_reply(cx)
-                                        }
-                                    },
-                                )),
-                            )
-                            // Bordered like its neighbors, not a bare text
-                            // control beside them (U25).
-                            .when(unresolved > 0, |v| {
-                                v.child(
-                                    ui::primary_button(
-                                        "share-next-unrecognised",
-                                        t(text::NEXT_UNRECOGNIZED),
-                                        theme,
-                                        true,
-                                    )
-                                    .px_2()
-                                    .map(|control| self.share_control(control, true, cx))
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(|| "share-next-unrecognised".into())
-                                    })
-                                    .on_click(cx.listener(
-                                        |this, _, window, cx| this.next_unrecognised(window, cx),
-                                    )),
-                                )
-                            }),
-                    )
-                })
-                .into_any_element(),
-        )
+                div()
+                    .text_size(tokens::text(tokens::TEXT_SMALL))
+                    .text_color(theme.pdf_style().header_muted)
+                    .child(t(text::PASTE_THE_AIS_ANSWER)),
+            )
     }
 
     /// Hovering a replacement shows what it is; a click opens the mention

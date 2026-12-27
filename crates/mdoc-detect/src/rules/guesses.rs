@@ -3,15 +3,15 @@
 //! would hold up the window for seconds.
 use super::FILES;
 use super::load::{File, rust_classes};
-use mdoc_pii::Category;
+use mdoc_pii::{Category, legal_forms};
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// A category's `guess` patterns and `guess_words`. `Pack::load` checks them.
+/// A category's `guess` patterns, which `Pack::load` checks. A legal form is
+/// an organization's.
 pub(super) struct Guess {
     pub(super) category: Category,
     pub(super) patterns: Vec<Regex>,
-    pub(super) words: Vec<String>,
 }
 
 impl Guess {
@@ -20,9 +20,9 @@ impl Guess {
     }
 
     fn takes(&self, text: &str) -> bool {
-        let listed = |word: &str| (self.words.iter()).any(|one| one.eq_ignore_ascii_case(word));
+        let mut words = text.split(|c: char| !c.is_alphanumeric());
         self.patterns.iter().any(|pattern| pattern.is_match(text))
-            || text.split(|c: char| !c.is_alphanumeric()).any(listed)
+            || self.category == Category::Organization && words.any(legal_forms::is_short)
     }
 }
 

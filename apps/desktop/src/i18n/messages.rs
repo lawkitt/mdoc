@@ -8790,19 +8790,6 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
                 "프로젝트를 삭제하지 못했습니다. “{name}”을(를) 먼저 저장하지 못해 아무것도 이동하지 않았습니다. {error}",
             ]
         }
-        "The AI reply could not be saved: its document is not in mdoc yet. Type in it first, then open the reply again." => {
-            &[
-                "Не удалось сохранить ответ ИИ: его документа ещё нет в mdoc. Сначала введите в нём текст, затем снова откройте ответ.",
-                "No se pudo guardar la respuesta de IA: su documento aún no está en mdoc. Escribe primero en él y vuelve a abrir la respuesta.",
-                "Não foi possível salvar a resposta de IA: o documento ainda não está no mdoc. Digite nele primeiro e abra a resposta novamente.",
-                "Impossible d’enregistrer la réponse IA : son document n’est pas encore dans mdoc. Saisissez-y d’abord du texte, puis rouvrez la réponse.",
-                "Die KI-Antwort konnte nicht gespeichert werden: Ihr Dokument ist noch nicht in mdoc. Geben Sie zuerst Text darin ein und öffnen Sie die Antwort erneut.",
-                "无法保存 AI 回复：其文档尚未加入 mdoc。请先在文档中输入内容，然后重新打开回复。",
-                "AI の返信を保存できませんでした。文書がまだ mdoc にありません。先に文書に入力してから、返信を開き直してください。",
-                "AI जवाब सहेजा नहीं जा सका: उसका दस्तावेज़ अभी mdoc में नहीं है। पहले उसमें लिखें, फिर जवाब दोबारा खोलें।",
-                "AI 답변을 저장하지 못했습니다. 해당 문서가 아직 mdoc에 없습니다. 먼저 문서에 입력한 다음 답변을 다시 여세요.",
-            ]
-        }
         "The AI reply could not be saved: its document is not in mdoc yet. Type in it first, then paste the reply again." => {
             &[
                 "Не удалось сохранить ответ ИИ: его документа ещё нет в mdoc. Сначала введите в нём текст, затем снова вставьте ответ.",
@@ -11878,17 +11865,19 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "AI का जवाब",
             "AI 답변",
         ],
-        "No alias from this document was copied for AI yet, so nothing can be restored." => &[
-            "Из этого документа ещё не копировали для ИИ ни одного псевдонима, поэтому восстанавливать нечего.",
-            "Aún no se ha copiado para IA ningún alias de este documento, así que no hay nada que restaurar.",
-            "Nenhum pseudônimo deste documento foi copiado para IA ainda. Não há o que restaurar.",
-            "Aucun alias de ce document n’a encore été copié pour l’IA. Il n’y a donc rien à rétablir.",
-            "Aus diesem Dokument wurde noch kein Pseudonym für KI kopiert. Es gibt nichts wiederherzustellen.",
-            "尚未从此文档中为 AI 复制任何别名，因此没有可还原的内容。",
-            "この文書の別名はまだ AI 用にコピーされていないため、復元できるものはありません。",
-            "इस दस्तावेज़ से अभी तक AI के लिए कोई उपनाम कॉपी नहीं हुआ, इसलिए कुछ भी बहाल नहीं किया जा सकता।",
-            "이 문서의 별칭이 아직 AI용으로 복사되지 않아 복원할 내용이 없습니다.",
-        ],
+        "No alias from this document was copied for AI yet, so nothing can be restored. Copy it for AI first, then paste the answer again." => {
+            &[
+                "Из этого документа ещё не копировали для ИИ ни одного псевдонима, поэтому восстанавливать нечего. Сначала скопируйте его для ИИ, затем вставьте ответ ещё раз.",
+                "Aún no se ha copiado para IA ningún alias de este documento, así que no hay nada que restaurar. Cópialo primero para IA y vuelve a pegar la respuesta.",
+                "Nenhum pseudônimo deste documento foi copiado para IA ainda. Não há o que restaurar. Copie-o primeiro para IA e cole a resposta de novo.",
+                "Aucun alias de ce document n’a encore été copié pour l’IA. Il n’y a donc rien à rétablir. Copiez-le d’abord pour l’IA, puis collez de nouveau la réponse.",
+                "Aus diesem Dokument wurde noch kein Pseudonym für KI kopiert. Es gibt nichts wiederherzustellen. Kopieren Sie es zuerst für KI und fügen Sie die Antwort dann erneut ein.",
+                "尚未从此文档中为 AI 复制任何别名，因此没有可还原的内容。请先将其复制给 AI，然后再次粘贴回复。",
+                "この文書の別名はまだ AI 用にコピーされていないため、復元できるものはありません。先に AI 用にコピーしてから、回答をもう一度貼り付けてください。",
+                "इस दस्तावेज़ से अभी तक AI के लिए कोई उपनाम कॉपी नहीं हुआ, इसलिए कुछ भी बहाल नहीं किया जा सकता। पहले इसे AI के लिए कॉपी करें, फिर जवाब दोबारा पेस्ट करें।",
+                "이 문서의 별칭이 아직 AI용으로 복사되지 않아 복원할 내용이 없습니다. 먼저 AI용으로 복사한 다음 답변을 다시 붙여넣으세요.",
+            ]
+        }
         "No alias in this reply could be matched to a name, so nothing can be restored." => &[
             "Ни один псевдоним в этом ответе не удалось сопоставить с именем, поэтому восстанавливать нечего.",
             "Ningún alias de esta respuesta se pudo asociar a un nombre, así que no hay nada que restaurar.",
@@ -11899,17 +11888,6 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "この回答には名前に対応する別名がないため、復元できるものはありません。",
             "इस जवाब का कोई भी उपनाम किसी नाम से नहीं मिला, इसलिए कुछ भी बहाल नहीं किया जा सकता।",
             "이 답변에는 이름과 일치하는 별칭이 없어 복원할 내용이 없습니다.",
-        ],
-        "Paste the AI's reply here" => &[
-            "Вставьте сюда ответ ИИ",
-            "Pega aquí la respuesta de la IA",
-            "Cole aqui a resposta da IA",
-            "Collez ici la réponse de l’IA",
-            "KI-Antwort hier einfügen",
-            "在此粘贴 AI 的回复",
-            "ここに AI の回答を貼り付けます",
-            "AI का जवाब यहाँ पेस्ट करें",
-            "여기에 AI 답변 붙여넣기",
         ],
         "Names are restored as you paste." => &[
             "При вставке имена вернутся.",
@@ -11932,17 +11910,6 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "回答をコピー",
             "जवाब कॉपी करें",
             "답변 복사",
-        ],
-        "Open reply" => &[
-            "Открыть ответ",
-            "Abrir respuesta",
-            "Abrir resposta",
-            "Ouvrir la réponse",
-            "Antwort öffnen",
-            "打开回复",
-            "回答を開く",
-            "जवाब खोलें",
-            "답변 열기",
         ],
         "Next unrecognized" => &[
             "Следующий нераспознанный псевдоним",
@@ -12075,28 +12042,6 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "読み取り専用",
             "सिर्फ़ पढ़ने के लिए",
             "읽기 전용",
-        ],
-        "Close reply (Esc)" => &[
-            "Закрыть ответ (Esc)",
-            "Cerrar respuesta (Esc)",
-            "Fechar resposta (Esc)",
-            "Fermer la réponse (Échap)",
-            "Antwort schließen (Esc)",
-            "关闭回复 (Esc)",
-            "回答を閉じる (Esc)",
-            "जवाब बंद करें (Esc)",
-            "답변 닫기 (Esc)",
-        ],
-        "Restored AI reply" => &[
-            "Ответ ИИ с восстановленными именами",
-            "Respuesta de la IA con nombres restaurados",
-            "Resposta da IA com nomes restaurados",
-            "Réponse de l’IA avec les noms rétablis",
-            "KI-Antwort mit wiederhergestellten Namen",
-            "已还原的 AI 回复",
-            "復元済みの AI の回答",
-            "बहाल किए गए नामों के साथ AI का जवाब",
-            "복원된 AI 답변",
         ],
         "Promote to Document" => &[
             "Создать документ из ответа",

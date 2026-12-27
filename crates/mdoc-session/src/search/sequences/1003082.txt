@@ -1,1 +1,1 @@
-(1003082, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Mark, 1, 1, true), op(Apply, 1, 0, true), op(Mark, 2, 5, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(FillBox, 1, 0, true), op(Rename, 0, 1, true), op(DeleteProject, 0, 0, true), ])
+(1003082, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Mark, 1, 1, true), op(Apply, 1, 0, true), op(Mark, 2, 5, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(PasteReply, 1, 0, true), op(Rename, 0, 1, true), op(DeleteProject, 0, 0, true), ])

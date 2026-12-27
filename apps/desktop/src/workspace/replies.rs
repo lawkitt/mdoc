@@ -1,5 +1,4 @@
-//! Saved AI Replies: a reply pasted into a document's reply box, or by
-//! Paste AI Reply, is saved through the Vault as received
+//! Saved AI Replies: a reply pasted by Paste AI Reply is saved through the Vault as received
 //! (`receive_reply`: a Project's document gives the Project's reply, an
 //! Unfiled one its own), and the Reply page shows a saved reply restored
 //! from the names it was read with as they are now. The page is rebuilt
@@ -25,6 +24,8 @@ pub(super) struct ReplyPage {
     loaded: Result<Reply, String>,
     editor: Entity<mdoc_editor::EditorState>,
     restored: RestoredReply,
+    /// It restores nothing, and no alias left its document or Project yet.
+    before_a_copy: bool,
     /// The editor shows `restored`.
     drawn: bool,
     /// The unresolved token Next unrecognized moves to after the last.
@@ -37,7 +38,8 @@ pub(super) struct ReplyPage {
     next_focus: FocusHandle,
     promote_focus: FocusHandle,
     delete_focus: FocusHandle,
-    /// A click on an alias that restores no one opens its menu.
+    text_focus: FocusHandle,
+    /// A click on an alias opens its menu.
     _clicks: gpui::Subscription,
 }
 
@@ -56,7 +58,13 @@ impl ReplyPage {
         &self.restored
     }
 
-    /// "N values restored · M unrecognized", as the reply box counts.
+    /// Whether it says that nothing was copied for AI yet.
+    #[cfg(test)]
+    pub(super) fn before_a_copy(&self) -> bool {
+        self.before_a_copy
+    }
+
+    /// "N values restored · M unrecognized".
     pub(super) fn summary(&self) -> String {
         let restored = &self.restored;
         text::restored(restored.values as usize, restored.unrecognised as usize)

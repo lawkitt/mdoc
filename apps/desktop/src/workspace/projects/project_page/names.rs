@@ -94,7 +94,7 @@ impl Workspace {
             // Its own panel says why not.
             let _ = view.update(cx, |view, cx| view.follow(cx));
         }
-        self.reread_replies(Some(id), cx);
+        self.reread_replies(cx);
         let names = self.project_names(id);
         for view in members {
             view.update(cx, |view, cx| {
@@ -105,27 +105,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The reply boxes that show names of Project `id` read their replies
-    /// again: its open members', and any whose saved reply was sent there
-    /// before its document left. Without `id`, every box
-    /// with a saved reply. The Reply page does too.
-    fn reread_replies(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
-        let views: Vec<Entity<DocumentView>> = (self.tabs.iter())
-            .filter_map(|tab| tab.view())
-            .filter(|view| {
-                let view = view.read(cx);
-                let member = view
-                    .project
-                    .link()
-                    .is_some_and(|link| Some(&*link.id) == id);
-                member || view.reply.saved_id().is_some()
-            })
-            .cloned()
-            .collect();
-        for view in views {
-            self.reread_box_reply(&view, cx);
-        }
+    /// The saved replies on show are read again: their names are others now.
+    pub(in crate::workspace) fn reread_replies(&mut self, cx: &mut Context<Self>) {
+        self.refresh_saved_replies(cx);
         self.refresh_reply_page(cx);
+        self.refresh_alias_menu();
     }
 
     /// The window became active again: what the connector or another mdoc
@@ -152,7 +136,7 @@ impl Workspace {
             self.follow_stored_names(&id, cx);
         }
         // A reply may read a Project with no open document.
-        self.reread_replies(None, cx);
+        self.reread_replies(cx);
     }
 
     /// Project `id`'s names are read again; its open documents follow when

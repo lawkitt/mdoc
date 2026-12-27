@@ -139,7 +139,13 @@ impl Vault {
         name: String,
     ) -> Result<RestoredReply, CoreError> {
         let mut reply = OpenReply::open(&self.store, &id)?;
-        match reply.tell(&self.store, &alias, number(&name)?) {
+        let mut unread = reply.unread().into_iter();
+        let at = unread.find(|at| reply.text()[at.clone()] == *alias);
+        let told = match at {
+            Some(at) => reply.tell(&self.store, at, number(&name)?),
+            None => Err(VaultError::Changed),
+        };
+        match told {
             Ok(()) => Ok(reply.restored()),
             Err(VaultError::Changed) => Err(CoreError::project("That name changed meanwhile.")),
             Err(error) => Err(error.into()),

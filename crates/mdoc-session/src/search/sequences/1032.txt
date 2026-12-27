@@ -1,1 +1,1 @@
-(1032, &[op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(Merge, 2, 0, true), op(FillBox, 2, 0, true), op(Undo, 2, 0, true), op(Merge, 2, 5, true), ])
+(1032, &[op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(Merge, 2, 0, true), op(PasteReply, 2, 0, true), op(Undo, 2, 0, true), op(Merge, 2, 5, true), ])

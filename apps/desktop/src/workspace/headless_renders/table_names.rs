@@ -523,15 +523,16 @@ pub(super) fn over_lines(d: &mut Driver) -> Result<()> {
     d.settle()?;
     d.capture_with("names-over-lines", json!({}))?;
     d.change(|w, window, cx| {
-        w.active_view().unwrap().update(cx, |v, cx| {
-            v.fill_reply("PERSON_99 agrees to the terms.", window, cx)
-        });
+        let tab = w.tabs.active();
+        w.paste_reply(tab, "PERSON_99 agrees to the terms.", window, cx);
+        w.fix_reply_date(1791763200);
+    })?;
+    // The page takes the focus first.
+    d.settle()?;
+    d.change(|w, window, cx| {
         let at = gpui::point(gpui::px(300.), gpui::px(200.));
-        w.open_box_alias_menu(w.tabs.active(), "PERSON_99".into(), at, window, cx);
+        w.open_alias_menu(0, at, window, cx);
     })?;
     d.settle()?;
-    d.capture_with(
-        "reply-alias-menu",
-        json!({"reply_view": true, "reply_unresolved": 1}),
-    )
+    d.capture("reply-alias-menu")
 }

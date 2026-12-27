@@ -1,1 +1,1 @@
-(3305000064, &[op(Scan, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(MoveNew, 1, 0, true), op(Apply, 1, 0, true), op(FillBox, 1, 0, true), op(UndoMove, 1, 0, true), op(ReplaceClipboard, 1, 0, true), ])
+(3305000064, &[op(Scan, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(MoveNew, 1, 0, true), op(Apply, 1, 0, true), op(PasteReply, 1, 0, true), op(UndoMove, 1, 0, true), op(ReplaceClipboard, 1, 0, true), ])

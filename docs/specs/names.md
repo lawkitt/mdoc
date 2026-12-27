@@ -5,7 +5,7 @@ answer reads ([#2170](https://github.com/lawkitt/mdoc/issues/2170); [ADR
 0135](../adr/0135-a-place-keeps-its-words-and-a-number.md)). A wrong rule
 changes here, with the maintainer; it gets no exception.
 
-The rules are plain functions in `crates/mdoc-pii/src/rules`, run
+Plain functions in `crates/mdoc-pii/src/rules`, run
 under the Vault's lock (`crates/mdoc-vault/src/vault/acts.rs`).
 
 ## What is stored
@@ -19,7 +19,7 @@ In `rules/records.rs`.
 - **Document**: one value with one version: the text with aliases, its *places*
   (number, the words that stand there, chosen by hand, words corrected), the
   words once replaced there, what is left as is, and its finds. One function
-  changes them, and Undo brings it all back.
+  changes them; Undo brings all back.
 - **Reply**: the text as received, what it answers, and the number each alias
   read. Never a restored text.
 - **Copy**: written once when a text leaves: the document, its Project then,
@@ -31,8 +31,8 @@ In `rules/records.rs`.
 
 ## Aliases
 
-- An alias is a label, `_` and a number: `PERSON_7`, `TENANT_7`. The Vault has
-  one series. A number is one person's for good, also after a Forget. Each
+- An alias is a label, `_` and a number: `TENANT_7`. The Vault has
+  one series. A number is one person's for good, even after Forget. Each
   device counts its own block in `device.enc`; a lost one takes an unused
   block.
 - The user types a label: Latin letters, words joined by `_`. mdoc drops
@@ -45,7 +45,7 @@ In `rules/records.rs`.
 
 ## Whose a place is
 
-It is decided once, when a find is accepted. Only the user changes it.
+Decided once, when a find is accepted; only the user changes it.
 
 - **The same words in one Project** are one person, in any case form or
   capitals, with initials before or after the surname. The first category
@@ -55,6 +55,10 @@ It is decided once, when a find is accepted. Only the user changes it.
   A joined short form says nothing about other documents.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if
   each side can be a person's name: four words at most. A firm is never cut.
+- **The legal form** is no part of a firm's name; one word ("Apple
+  Ltd") or a known person's name says nothing without it. "Ltd" and
+  "Limited" are one form, "Ltd" and "LLP" two firms: "Elm Row" beside both is
+  nobody's.
 - **A man's and a woman's title** never belong to one person in a document,
   except before the same full name. Neither of "Mr Grant" and "Mrs Grant" joins
   a full name both fit; an untitled "Grant" there is nobody's.
@@ -71,7 +75,6 @@ It is decided once, when a find is accepted. Only the user changes it.
   ("Judge", "Ltd") are no half of one. What mdoc adds to a find never runs past
   bold, a link or a tag.
 - **Up to two initials beside a known surname** belong to it, on either side.
-  "Daniel A Hart" is "Daniel A. Hart"; "A Hart" is Hart.
 - **A choice by hand** counts for its place. If it is somebody else than mdoc
   would say, new finds of a full name in the Project, or of a single word in
   that document, get their own alias.
@@ -96,8 +99,8 @@ match" only suggests it.
   two names of one category and moves no number. Separate unlinks them. None is in a document's Undo.
 - **Forget** removes the person's words from every document, name, list and
   Undo of the Project. Places stay as bare aliases, and saved replies read
-  nobody there. A document outside the Project still has the person and brings
-  them back when filed.
+  nobody there. A document outside the Project brings the person back when
+  filed.
 - **A move** asks nothing and keeps numbers and links. Then the rules apply as
   in a scan there: who has the same words there is combined, and Separate
   undoes it. A Keep asks again in a Project. Undo Move moves back.
@@ -159,12 +162,10 @@ None reads as empty; mdoc says so.
 
 ## Known limits
 
-- A full name after its replaced short form gets its own alias. Two windows
-  deciding the same words at once can give two aliases. One Combine fixes each.
+- A full name after its replaced short form gets its own alias; so can the
+  same words decided in two windows at once. One Combine fixes each.
 - Two people taken for one name in two documents share an alias until
   separated.
 - An answer to an older copy can repeat or miss a word after a correction.
-- With the copies and copied document gone, an answer to a Project can read
-  one of two people since separated.
-- After an Undo instead of Separate, an answer to an older copy can read the
-  wrong one of two people.
+- An answer can read the wrong one of two people after an Undo instead of
+  Separate, or once the copies and the copied document are gone.

@@ -100,7 +100,6 @@ pub(super) const FIELD_NO_LONGER_AVAILABLE: &str = "Field no longer available";
 pub(super) const TEXT: &str = crate::commands::table::SHOW_EDIT_VIEW.label;
 pub(super) const READ_ONLY: &str = "Read-only";
 pub(super) const PSEUDONYMIZED: &str = crate::commands::table::SHOW_PSEUDONYMIZED_VIEW.label;
-pub(super) const CLOSE_REPLY: &str = "Close reply (Esc)";
 
 // ---- The Replacements panel and its setup card --------------------------------------
 
@@ -438,30 +437,8 @@ pub(super) const CHOOSE_NAMES: &str =
     "Choose which names to replace with aliases, so a reply can restore them.";
 pub(super) const NO_REPLY_ALIASES: &str =
     "There are no aliases to restore. Mark any missed names in the document.";
-pub(super) const AI_REPLY_HEADING: &str = "Paste AI reply";
-pub(super) const AI_REPLY: &str = "AI reply";
-/// Under a reply that restores nothing; `first`: no alias left the document or
-/// its Project yet.
-pub(super) fn nothing_restored(first: bool) -> &'static str {
-    t(match first {
-        true => "No alias from this document was copied for AI yet, so nothing can be restored.",
-        false => "No alias in this reply could be matched to a name, so nothing can be restored.",
-    })
-}
 pub(super) const PASTE_THE_AIS_ANSWER: &str = "Names are restored as you paste.";
-pub(super) const COPY_REPLY: &str = "Copy reply";
-pub(super) const OPEN_REPLY: &str = "Open reply";
-pub(super) const NEXT_UNRECOGNIZED: &str = "Next unrecognized";
 pub(super) const SAVED_REPLIES_HEADING: &str = "Saved replies";
-pub(super) const PASTE_THE_AIS_REPLY: &str = "Paste the AI's reply here";
-
-/// "N values restored · M unrecognized".
-pub(super) fn reply_summary(restored: usize, unresolved: usize) -> String {
-    format!(
-        "{restored} {} restored · {unresolved} unrecognized",
-        if restored == 1 { "value" } else { "values" }
-    )
-}
 
 // ---- The Project's names ------------------------------------------------------------------------
 
@@ -718,8 +695,6 @@ pub(super) fn kept_as_written(original: &str) -> String {
 pub(super) const KEEP_AS_WRITTEN: &str = "Keep as written";
 /// Back to Needs review, from Replaced or Kept.
 pub(super) const REVIEW_AGAIN: &str = "Review again";
-/// The restored reply's label over its text.
-pub(super) const RESTORED_AI_REPLY: &str = "Restored AI reply";
 
 /// A name short enough for a button: its first 20 characters and "…".
 fn short_name(original: &str) -> String {

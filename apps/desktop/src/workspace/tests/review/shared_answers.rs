@@ -1,24 +1,9 @@
 //! What the open document and the Vault answer counts, not what the window
 //! guesses: no work is lost and no name read wrong where they refuse, or know
 //! more than it shows.
-use crate::document::Inspector;
 use crate::workspace::tests::*;
 use mdoc_pii::Category::Person;
 use mdoc_vault::Owner;
-
-/// Fill the reply box of `view`, as typed there.
-fn fill(view: &Entity<DocumentView>, text: &str, cx: &mut VisualTestContext) {
-    view.update_in(cx, |view, window, cx| {
-        if !view.replacements_open() {
-            view.toggle_replacements_panel(window, cx);
-        }
-        view.inspector = Inspector::Share;
-        cx.notify();
-    });
-    draw(cx);
-    view.update_in(cx, |view, window, cx| view.fill_reply(text, window, cx));
-    cx.run_until_parked();
-}
 
 fn clipboard(cx: &mut VisualTestContext) -> String {
     (cx.read_from_clipboard().and_then(|item| item.text())).unwrap_or_default()
@@ -56,24 +41,6 @@ fn a_new_document_that_cannot_be_saved_stays_open(cx: &mut TestAppContext) {
     // Once it can be saved, it closes.
     assert!(!close(cx));
     assert_eq!(vault(&tabs, cx).documents().len(), 1);
-}
-
-/// What was typed in a reply that a move leaves behind is saved there first.
-#[gpui::test]
-fn a_move_saves_what_was_typed_in_the_reply_box(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    new_project(&tabs, cx, tab);
-    let view = active(&tabs, cx);
-    fill(&view, "First answer.", cx);
-    wait(cx, 800);
-    fill(&view, "First answer, with my note.", cx);
-    move_tab(&tabs, cx, tab, None);
-    let replies = vault(&tabs, cx).replies();
-    assert_eq!(replies.len(), 1);
-    let saved = vault(&tabs, cx).reply(&replies[0].id).unwrap();
-    assert_eq!(saved.markdown, "First answer, with my note.");
 }
 
 /// A copy of an alias that the user typed as an example says so: an answer
@@ -129,42 +96,6 @@ fn a_hand_copy_with_a_name_and_a_typed_alias_reads_nobody(cx: &mut TestAppContex
     assert_eq!(read.unwrap().text, "PERSON_1 signs.");
 }
 
-/// #2092: what is pasted before an alias and starts as it does leaves whom
-/// the user chose for it, also when it is undone.
-#[gpui::test]
-fn a_paste_before_an_alias_keeps_who_it_is(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let view = active(&tabs, cx);
-    copy_text(&view, cx);
-    fill(&view, "PERSON_9 agreed.", cx);
-    wait(cx, 800);
-    let id = view.read_with(cx, |view, _| view.reply.saved_id().unwrap().to_owned());
-    let vault = vault(&tabs, cx);
-    let mut reply = mdoc_session::open::OpenReply::open(&vault, &id).unwrap();
-    reply.tell(&vault, "PERSON_9", 2).unwrap();
-    let shown = |cx: &mut VisualTestContext| {
-        cx.run_until_parked();
-        view.update(cx, |view, _| {
-            let _ = view.reply.follow(&vault, None);
-            view.refresh_reply();
-            view.reply.restored().text.clone()
-        })
-    };
-    let before = shown(cx);
-    assert!(!before.contains("PERSON_9"), "{before}");
-    let editor = view.read_with(cx, |view, _| view.reply_box().unwrap().clone());
-    editor.update(cx, |editor, cx| {
-        editor.replace_range(0..0, "PERSON_1 and ", cx)
-    });
-    let after = shown(cx);
-    assert!(after.ends_with(&format!(" and {before}")), "{after}");
-    editor.update_in(cx, |editor, window, cx| {
-        editor.undo(&mdoc_editor::Undo, window, cx)
-    });
-    assert_eq!(shown(cx), before);
-}
-
 /// Combining two people of an Unfiled document shows in its reply at once.
 #[gpui::test]
 fn a_combined_name_shows_in_an_unfiled_reply(cx: &mut TestAppContext) {
@@ -177,12 +108,15 @@ fn a_combined_name_shows_in_an_unfiled_reply(cx: &mut TestAppContext) {
     open_applied(&tabs, cx, dir.path(), "letter.md", text, &names);
     let view = active(&tabs, cx);
     copy_text(&view, cx);
-    fill(&view, "PERSON_1 agrees.", cx);
-    wait(cx, 800);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 agrees.".into()));
+    view.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&crate::workspace::PasteAiResponse, window, cx)
+    });
+    cx.run_until_parked();
     let shown = |cx: &mut VisualTestContext| {
-        view.update(cx, |view, _| {
-            view.refresh_reply();
-            view.reply.restored().text.clone()
+        cx.update(|_, cx| {
+            let page = tabs.read(cx).reply_page.as_ref().unwrap();
+            page.restored().text.clone()
         })
     };
     assert_eq!(shown(cx), "Ann Lee agrees.");

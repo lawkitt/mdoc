@@ -368,8 +368,6 @@
 #                       word; one per category in the whole pack
 #   guess   = [regex…]  a manual selection that matches one in full is this
 #                       category
-#   guess_words = […]   a manual selection with one of these words (ASCII
-#                       case ignored) is this category
 #   forbid_quotes = ["«»"…]  a model span wrapped exactly in one of these
 #                       quote pairs is not this category
 #   quotes_after  = […] lowercase stems: then only after a word written in
@@ -453,7 +451,7 @@ forbid = ['\p{N}{16,}', '^\s*04\d{7}\s*$']
 guess = ['[ +()\-\x{a0}]*(?:[0-9][ +()\-\x{a0}]*){7,}']
 
 # Organizations: a capital or digit, and a word that is not a never word
-# ("the Employer" is not one). Continental legal forms mark one. A bare site
+# ("the Employer" is not one). A legal form marks one. A bare site
 # domain is no organization ("NALOG.GOV.RU", "example.invalid", "сайт.рф",
 # "Grants.gov"; issue #488): two letters or more before a common zone, so
 # "E.ON" and "Alfa.Bank" stay.
@@ -462,7 +460,6 @@ category = "ORG"
 require = ['[\p{Uppercase}\p{N}]']
 forbid = ['(?i)^\s*[«"]?(?:https?://)?(?:[a-z0-9а-яё-]+\.)*[a-z0-9а-яё-]{2,}\.(?:ru|su|рф|рус|com|org|net|info|biz|io|pro|online|site|app|dev|me|eu|uk|us|de|by|kz|ua|gov|edu|mil|int|invalid|example|test)/?[»"]?\s*$']
 word = '.'
-guess_words = ["GmbH", "AG", "SA", "BV"]
 
 # People: a capitalized word that is not a never word ("Ms Bennett", not
 # "Ms" or "husband"). A manual selection of 1–4 capitalized words is a

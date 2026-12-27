@@ -13,8 +13,6 @@ use std::{
 /// `Pack::load` checks the same entries.
 #[derive(Default)]
 pub(super) struct Roles {
-    /// Companies' legal forms ("Ltd"), in any case.
-    pub(super) forms: Vec<String>,
     /// The `person_role` entries.
     pub(super) never: Vec<Never>,
     /// Lowercase words of the span fixes: titles, person documents' words and
@@ -68,9 +66,7 @@ impl Roles {
             let rest = found.as_ref().and_then(|found| found.name("rest"));
             rest.is_some_and(|rest| rest.start() == word.len() + 1)
         };
-        self.forms
-            .iter()
-            .any(|form| form.eq_ignore_ascii_case(word))
+        mdoc_pii::legal_forms::is_short(word)
             || self.never.iter().any(role)
             || self.words.contains(&lower)
             || self.prefixes.iter().any(titled)

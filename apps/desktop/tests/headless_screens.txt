@@ -73,10 +73,7 @@ find-replace
 before-after
 applied-alias-selected
 replies-empty
-reply-view
-share-reply
-replies-draft
-replies-long
+reply-early
 replies-large-ru
 document-notes-large-ru
 inspector-review-large-ru

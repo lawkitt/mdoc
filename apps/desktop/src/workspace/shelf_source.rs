@@ -155,7 +155,6 @@ impl Workspace {
                 let project = view.read(cx).pii.open().project().map(str::to_owned);
                 self.store_members(project, Some(&view), cx)?;
                 let handed = view.update(cx, |view, cx| view.hand_out(&Way::Shelf, cx));
-                self.text_left(cx);
                 return handed;
             }
             ShelfKey::Document(id) => id,
@@ -169,10 +168,7 @@ impl Workspace {
         self.store_members(project, None, cx)?;
         let mut open = OpenDocument::open(vault, id.as_str()).map_err(failed)?;
         match open.let_out(vault, &Way::Shelf, None) {
-            Ok(done) => {
-                self.text_left(cx);
-                Ok(open.note() + &done.answer)
-            }
+            Ok(done) => Ok(open.note() + &done.answer),
             Err(undone) => Err(match open.not_ready(&undone.why) {
                 Some(why) => Refusal::NotReady { why, title: None },
                 None => Refusal::Failed(undone.why.to_string()),
@@ -268,7 +264,6 @@ impl Workspace {
                 Err(why) => view.copy_for_ai_refused(why, cx),
             }
         });
-        self.text_left(cx);
     }
 
     /// Run a refused Copy for AI's step in tab `id`, unless its document is

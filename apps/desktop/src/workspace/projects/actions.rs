@@ -260,9 +260,8 @@ impl Workspace {
             && let Some(link) = view.read(cx).project.link().cloned()
         {
             self.project_names_changed_but(&link.id, Some(&view), cx);
-        } else if let Some(view) = self.tab_view(id) {
-            self.reread_box_reply(&view, cx);
-            self.refresh_reply_page(cx);
+        } else {
+            self.reread_replies(cx);
         }
     }
 

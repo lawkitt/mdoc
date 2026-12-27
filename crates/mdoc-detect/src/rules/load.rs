@@ -356,8 +356,6 @@ struct ShapeEntry {
     word: Option<String>,
     #[serde(default)]
     guess: Vec<String>,
-    #[serde(default)]
-    guess_words: Vec<String>,
     /// Quote pairs ("«»"): a model span wrapped exactly in one is a title,
     /// not this category.
     #[serde(default)]
@@ -553,25 +551,18 @@ impl File {
                 guesses.push(Guess {
                     category,
                     patterns: Vec::new(),
-                    words: Vec::new(),
                 });
                 guesses.len() - 1
             });
             let patterns = entry.guess.iter();
             let patterns = patterns.map(|pattern| Guess::pattern(pattern).expect("rule pack"));
             guesses[at].patterns.extend(patterns);
-            guesses[at].words.extend(entry.guess_words);
         }
     }
 
     /// Adds what [`Roles`] needs of these entries, which `Pack::load` checks.
     pub(super) fn add_roles(self, roles: &mut Roles) {
         let of = |token: &str, one: Category| category(token) == Ok(one);
-        for entry in self.shape {
-            if of(&entry.category, Category::Organization) {
-                roles.forms.extend(entry.guess_words);
-            }
-        }
         for entry in self.never.into_iter().filter(|entry| entry.person_role) {
             roles.never.push(Never {
                 form: entry.form,
@@ -915,7 +906,6 @@ impl Pack {
                     && entry.unless_in.is_empty()
                     && entry.word.is_none()
                     && entry.guess.is_empty()
-                    && entry.guess_words.is_empty()
                     && entry.forbid_quotes.is_empty()
                     && entry.quotes_after.is_empty()
                     && entry.quotes_after_words.is_empty()
@@ -954,13 +944,6 @@ impl Pack {
                         || **stem != stem.to_lowercase()
                 }) {
                     return Err(at(format!("{stem:?} is not a lowercase stem")));
-                }
-                if let Some(word) = entry
-                    .guess_words
-                    .iter()
-                    .find(|word| word.is_empty() || !word.chars().all(char::is_alphanumeric))
-                {
-                    return Err(at(format!("{word:?} is not one word")));
                 }
                 let forbid_unlabelled = compile_all(&entry.forbid_unlabelled)?;
                 let require = compile_all(&entry.require)?;
@@ -1005,7 +988,6 @@ impl Pack {
                             forbid_in: Vec::new(),
                             unless_in: Vec::new(),
                             word: None,
-                            guess_words: Vec::new(),
                             quotes: Vec::new(),
                             quotes_after: Vec::new(),
                             quotes_after_words: Vec::new(),
@@ -1025,7 +1007,6 @@ impl Pack {
                 shape.forbid_in.extend(forbid_in);
                 shape.unless_in.extend(unless_in);
                 shape.word = shape.word.take().or(word);
-                shape.guess_words.extend(entry.guess_words);
                 shape.quotes.extend(quotes);
                 shape.quotes_after.extend(entry.quotes_after);
                 shape.quotes_after_words.extend(entry.quotes_after_words);
