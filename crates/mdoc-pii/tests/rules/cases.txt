@@ -1305,3 +1305,9 @@ C@3: doc Пришёл Мирон Ильич Тарасов. / C: detect Миро
 E@5: doc We saw Maeve **Corrigan** sit. / E: detect Maeve / E: all / E: stands We saw PERSON_1 sit. / F@6: doc We saw **Maeve** Corrigan sit. / F: detect Maeve / F: asks Maeve
 A: doc Bob Elm Ltd paid. / A: scan Elm Ltd / A: all / A: over Bob |Maeve Corrigan / A: detect Maeve / A: asks Maeve Corrigan
 B@2: doc Иванов Акционерное общество «Кедр» / B: detect Иванов / B: asks Иванов / C@3: doc Мария В Москве. / C: detect Мария / C: asks Мария
+## what nobody sees in one word ends no other word at its hyphen
+A: doc Zo‎e saw Ann Smith-Jones. / A: detect Ann / A: asks Ann Smith-Jones / B@2: doc N**o**te: Ann O'Hart sat. / B: detect Ann / B: asks Ann O'Hart
+C@3: doc Zo<!-- a -->e saw Анна Петрова-Водкина. / C: detect Анна / C: asks Анна Петрова-Водкина / D@4: doc Ann Smith-Jones‎and Bob. / D: detect Ann / D: asks Ann Smith-Jones
+## a forgotten one's alias, given away and asked about again, is an alias of the text's own
+B@1: doc *Maya*\nHart / B: add Daniel A. Hart / B: all / B: stands *Maya*\nPERSON_2 / B: asks / B: forget 2 / B: stands *Maya*\nPERSON_2 / B: asks
+B: give PERSON_2#0|1 / B: stands *Maya*\nPERSON_1 / B: asks / B: ask PERSON_2#0 / B: stands *Maya*\nPERSON_2 / B: asks / B: detect Maya*\nPERSON_2 / B: asks Maya

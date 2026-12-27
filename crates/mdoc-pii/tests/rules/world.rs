@@ -142,7 +142,9 @@ pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
 /// about it.
 pub fn bare_alias(words: &str) -> bool {
     (words.split_once('_')).is_some_and(|(label, number)| {
+        // "TAX_7707083893" is a number of somebody's.
         Category::ALL.iter().any(|c| c.token() == label)
+            && (1..10).contains(&number.len())
             && number.chars().all(|c| c.is_ascii_digit())
     })
 }
@@ -760,6 +762,35 @@ impl World {
         self.letters[letter].found.iter().find(bare).cloned()
     }
 
+    /// What nobody sees in a word of another paragraph changes no question
+    /// about what a scan `found` in `text`.
+    fn unseen_elsewhere(&mut self, letter: &str, text: &str, found: &[Detection]) -> Played {
+        let owner = self.owner(letter);
+        let [plain, mark, bold] = ["Note.", "No\u{200e}te.", "N**o**te."].map(|first| {
+            let first = format!("{first}\n\n");
+            let mut d = Document::new("new", format!("{first}{text}"));
+            let mut found = found.to_vec();
+            for one in &mut found {
+                one.range = one.range.start + first.len()..one.range.end + first.len();
+            }
+            self.within(&owner, |project, _| {
+                let finds = project.finds(&d, found);
+                project.found(&mut d, &finds.expect("they are of its text"));
+                // "Note" may be a name of the Project.
+                let asked = project.proposals(&d).into_iter();
+                let asked = asked.filter(|p| first.trim_end().len() < p.range.end);
+                let asked = asked.map(|p| (p.range.start.checked_sub(first.len()), p.words));
+                asked.collect::<Vec<_>>()
+            })
+        });
+        match [mark, bold].into_iter().find(|asked| *asked != plain) {
+            Some(asked) => Err(Stop::Broken(format!(
+                "something unseen elsewhere asks about {asked:?}, not {plain:?}"
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// A name over a line end of `text` is no more names there than on one line.
     fn one_over_lines(&mut self, letter: &str, text: &str, found: Vec<Detection>) -> Played {
         let owner = self.owner(letter);
@@ -917,11 +948,13 @@ impl World {
                 }
                 let whole = detected.clone();
                 let state = self.letters[letter].d.state.clone();
+                let real_text = self.letters[letter].d.real_text();
                 let read: Vec<_> = (detected.iter())
                     .filter(|one| named(one.category))
                     .flat_map(|one| must_ask(&state.text, one))
                     .filter(|at| !state.roles.contains(&state.text[at.clone()].to_lowercase()))
                     .map(|at| state.real(at.start.into())..state.real(at.end.into()))
+                    .filter(|at| !bare_alias(&real_text[at.clone()]))
                     .collect();
                 self.on(letter, |project, d| {
                     let finds = project.finds(d, detected).expect("they are of its text");
@@ -929,6 +962,7 @@ impl World {
                     Ok(())
                 })?;
                 self.all_asked(letter, &read)?;
+                self.unseen_elsewhere(letter, &state.text, &whole)?;
                 self.one_over_lines(letter, &state.text, whole)
             }
             "all" => self.on(letter, |project, d| {
