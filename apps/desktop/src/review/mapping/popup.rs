@@ -763,6 +763,24 @@ impl DocumentView {
         cx.notify();
     }
 
+    /// `typed` while the card itself has the keys goes into the text, after
+    /// the name, and so does what follows. False for what isn't text there.
+    fn type_past_card(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.pii.focus.is_focused(window) {
+            return self.editor.read(cx).focus_handle(cx).is_focused(window);
+        }
+        let Some(name) = self.active_replacement_range() else {
+            return false;
+        };
+        if typed.trim().is_empty() || self.editor.read(cx).is_read_only() {
+            return false;
+        }
+        self.close_pii_popup(&PiiClosePopup, window, cx);
+        window.focus(&self.editor.read(cx).focus_handle(cx), cx);
+        (self.editor).update(cx, |editor, cx| editor.set_cursor(name.end, cx));
+        true
+    }
+
     /// Enter in the popup: the alias field opens its choices; after a manual
     /// addition, Apply.
     pub(super) fn confirm_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -780,5 +798,88 @@ impl DocumentView {
             self.apply_scope(cx);
         }
         cx.stop_propagation();
+    }
+}
+
+/// The card's keyboard input is the text's, so that typing with a card open
+/// corrects its name, also with an accent or an input method.
+impl gpui::EntityInputHandler for DocumentView {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted: &mut Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        (self.editor).update(cx, |e, cx| e.text_for_range(range, adjusted, window, cx))
+    }
+
+    fn selected_text_range(
+        &mut self,
+        ignore_disabled: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::UTF16Selection> {
+        (self.editor).update(cx, |e, cx| {
+            e.selected_text_range(ignore_disabled, window, cx)
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Range<usize>> {
+        (self.editor).update(cx, |e, cx| e.marked_text_range(window, cx))
+    }
+
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |e, cx| e.unmark_text(window, cx));
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.type_past_card(text, window, cx) {
+            (self.editor).update(cx, |e, cx| e.replace_text_in_range(range, text, window, cx));
+        }
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.type_past_card(text, window, cx) {
+            self.editor.update(cx, |e, cx| {
+                e.replace_and_mark_text_in_range(range, text, selected, window, cx)
+            });
+        }
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _: Range<usize>,
+        card: gpui::Bounds<gpui::Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<gpui::Bounds<gpui::Pixels>> {
+        Some(card)
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _: gpui::Point<gpui::Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
     }
 }

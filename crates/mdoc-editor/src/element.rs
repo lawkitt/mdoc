@@ -4086,8 +4086,16 @@ fn shape_document(
             };
             // First visible code line of the block rounds the box's top corners.
             let top = code_block.is_empty();
+            let names = line_local_names(substitutions, line_start, line_end);
+            let (text, runs, map) = if names.is_empty() {
+                (line.to_string(), runs, None)
+            } else {
+                let as_is: Vec<usize> = (0..=line.len()).collect();
+                let (text, runs, map) = markdown_syntax::splice_names(line, &runs, &as_is, &names);
+                (text, runs, Some(std::rc::Rc::new(map)))
+            };
             (
-                SharedString::from(line.to_string()),
+                SharedString::from(text),
                 std::rc::Rc::new(runs),
                 Some(CodeBg {
                     color: st.code_bg,
@@ -4095,7 +4103,7 @@ fn shape_document(
                     top,
                     bottom: false,
                 }),
-                None,
+                map,
             )
         } else if let Some(st) = md.filter(|_| widget.is_none() && table.is_none()) {
             // Markers hidden: shape the display string + keep a map back to

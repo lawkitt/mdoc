@@ -25,6 +25,9 @@ pub struct Snapshot {
 pub enum EditKind {
     Insert(usize),
     Delete,
+    /// A name is being corrected, the caret here: letters typed and deleted
+    /// there are one step with it.
+    Correcting(usize),
     Other,
 }
 
@@ -112,7 +115,11 @@ impl History {
     /// typing isn't undone one character at a time.
     pub fn record(&mut self, content: &str, caret: usize, range: &Range<usize>, new_text: &str) {
         let kind = EditKind::of(range, new_text);
+        let typed = matches!(kind, EditKind::Insert(_) | EditKind::Delete);
+        let corrects = matches!(self.last_edit, EditKind::Correcting(at)
+            if typed && (range.start == at || range.end == at));
         let coalesce = match (self.last_edit, kind) {
+            _ if corrects => true,
             (EditKind::Insert(end), EditKind::Insert(_)) => end == range.start,
             (EditKind::Delete, EditKind::Delete) => true,
             _ => false,
@@ -126,7 +133,10 @@ impl History {
             content,
             caret,
         );
-        self.last_edit = kind;
+        self.last_edit = match corrects {
+            true => EditKind::Correcting(range.start + new_text.len()),
+            false => kind,
+        };
     }
 
     /// Start a new history state for `edits` to `content` (the text before
