@@ -69,7 +69,9 @@ impl Panel {
         let muted = p.header_muted;
         let shown = self.recovery.shown.as_ref();
         let button = if shown.is_some() {
-            self.scrolled_quiet("recovery-key-hide", text::HIDE, theme, true, cx)
+            // Show's id: the keyboard stays on the button that a click turns
+            // into the other.
+            self.scrolled_quiet("recovery-key-show", text::HIDE, theme, true, cx)
                 .when(cfg!(test), |v| {
                     v.debug_selector(|| "recovery-key-hide".into())
                 })

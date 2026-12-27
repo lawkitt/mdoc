@@ -7,6 +7,7 @@
 use super::mapping::PanelFilter;
 use super::refusal::Step;
 use crate::i18n::{localized, phrase, t};
+use mdoc_editor::on_one_line;
 use mdoc_pii::{Category, wordings::InTextCause};
 use mdoc_session::open::NotReady;
 use mdoc_store::settings;
@@ -526,10 +527,10 @@ pub(crate) fn not_ready(why: &NotReady, title: Option<&str>) -> String {
         NotReady::Undecided { proposals, .. } => {
             phrase("{n} proposals are left to review.", &[("n", proposals)])
         }
-        NotReady::ChangeInText { wording, cause } => change_in_text(wording, *cause),
+        NotReady::ChangeInText { wording, cause } => change_in_text(&on_one_line(wording), *cause),
         NotReady::Kept { wording } => phrase(
             "“{wording}” was kept. A document in a Project leaves only with its names replaced.",
-            &[("wording", wording)],
+            &[("wording", &on_one_line(wording))],
         ),
         NotReady::AliasIsAName { alias } => alias_is_a_name(alias),
         NotReady::NameLost => {

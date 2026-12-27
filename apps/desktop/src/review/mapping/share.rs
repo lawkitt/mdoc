@@ -518,7 +518,7 @@ impl DocumentView {
                     return None;
                 }
                 match &place.words {
-                    Some(original) => phrase("Original: {original}", &[("original", original)]),
+                    Some(_) => phrase("Original: {original}", &[("original", &place.label())]),
                     None => t("Replaced").to_owned(),
                 }
             }

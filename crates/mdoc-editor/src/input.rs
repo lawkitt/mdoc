@@ -1497,6 +1497,7 @@ mod tests {
                 .map(|(at, alias)| crate::NameSpan {
                     range: at..at + alias.len(),
                     display: Some("Anna".into()),
+                    markdown: Some("Anna".into()),
                 })
                 .collect();
             editor.set_name_spans(editor.revision(), spans, cx);

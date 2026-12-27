@@ -44,6 +44,7 @@ mod markdown_syntax;
 pub use markdown_syntax::{Heading, SyntaxStyle, headings};
 
 mod search_geometry;
+pub use mdoc_editor_core::hidden::on_one_line;
 pub use mdoc_editor_core::search::{SearchIndex, SearchMatch, SearchOptions};
 pub use mdoc_editor_core::spell_exclusions::spell_exclusions;
 
@@ -399,12 +400,14 @@ fn caret_off_marker_line(content: &str, offset: usize) -> usize {
 /// A name the host treats as one unit: the caret never rests inside it, and
 /// an edit that would cut into it takes it whole. `display`, when set, is
 /// drawn in place of the source bytes, which the buffer keeps (a replaced
-/// name shown in its real wording). Valid only for the revision passed to
-/// [`EditorState::set_name_spans`].
+/// name shown in its real wording): one line, no Markdown marks. `markdown`
+/// is what it copies as for a paste in this app. Valid only for the revision
+/// passed to [`EditorState::set_name_spans`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NameSpan {
     pub range: Range<usize>,
     pub display: Option<SharedString>,
+    pub markdown: Option<SharedString>,
 }
 
 /// How an annotation's underline is drawn, so states differ by shape and
@@ -1266,10 +1269,10 @@ impl EditorState {
             .collect()
     }
 
-    /// `range` of the Markdown, each name in its drawn wording. A name cut by
-    /// the range is drawn whole (the caret can't split one).
+    /// `range` of the Markdown, each name in its own words. A name cut by
+    /// the range is taken whole (the caret can't split one).
     pub fn display_text(&self, range: Range<usize>) -> String {
-        self.with_names(range, Vec::new(), |_, name| name)
+        self.with_names(range, Vec::new(), |name| name.markdown.clone())
     }
 
     /// `range` as it reads on screen: names in their drawn wording, no
@@ -1281,33 +1284,22 @@ impl EditorState {
         } else {
             hidden::unseen(&self.content, self.scan_data().blocks(), range.clone())
         };
-        self.with_names(range, cuts, |at, name| {
-            let scan = self.scan_data();
-            if !scan.blocks().row_in_table_cell(self.row_col(at).0) {
-                return name;
-            }
-            // A name's own `<br>` breaks its cell's line, as the text's does.
-            let mut seen = name.to_string();
-            for tag in tables::cell_breaks(&name).into_iter().rev() {
-                seen.replace_range(tag, " ");
-            }
-            seen.into()
-        })
+        self.with_names(range, cuts, |name| name.display.clone())
     }
 
-    /// `range` with `cuts` made and each name as `shown` gives its wording.
+    /// `range` with `cuts` made and each name in the words that `shown` gives.
     fn with_names(
         &self,
         range: Range<usize>,
         cuts: hidden::Edits,
-        shown: impl Fn(usize, SharedString) -> SharedString,
+        shown: impl Fn(&NameSpan) -> Option<SharedString>,
     ) -> String {
         let range = self.widen_to_names(range);
         let mut out = String::with_capacity(range.len());
         let mut at = range.start;
-        let names = (self.display_substitutions().into_iter())
-            .filter(|(r, _)| r.end > range.start && r.start < range.end)
-            .map(|(r, name)| (r.clone(), shown(r.start, name)));
+        let names = (self.live_name_spans().iter())
+            .filter(|s| s.range.end > range.start && s.range.start < range.end)
+            .filter_map(|s| Some((s.range.clone(), shown(s)?)));
         let cuts = cuts.into_iter().map(|(r, text)| (r, text.into()));
         let mut edits: Vec<(Range<usize>, SharedString)> = names.chain(cuts).collect();
         edits.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));

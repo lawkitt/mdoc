@@ -483,3 +483,55 @@ pub(super) fn linked(d: &mut Driver) -> Result<()> {
     d.settle()?;
     d.capture_with("linked-names", json!({}))
 }
+
+/// Replaced names over a line end and with formatting inside, in Text and in
+/// the list as they read before Replace; then the names that an alias in a
+/// reply may be given.
+pub(super) fn over_lines(d: &mut Driver) -> Result<()> {
+    let text = "# Statement of **Maya** Bennett\n\n\
+        1. The claimant is Maya\n   Bennett of Leeds.\n\
+        2. Her account is 4070281090000000\n   1234 and her bank is in York.\n\n\
+        The deposit is held by Northwind\nTraders Ltd and stays there.\n\n\
+        > Paid to Northwind\n> Traders Ltd in May.\n\n\
+        | Who | Role |\n| --- | --- |\n| Maya **Bennett** | Claimant |\n";
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.put_text(text.into(), cx);
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let names = [
+                ("**Maya** Bennett", Category::Person),
+                ("Maya\n   Bennett", Category::Person),
+                ("Maya **Bennett**", Category::Person),
+                ("4070281090000000\n   1234", Category::Bank),
+                ("Northwind\nTraders Ltd", Category::Organization),
+                ("Northwind\n> Traders Ltd", Category::Organization),
+            ];
+            v.scan_names(&names, cx);
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.set_all_identities_expanded(true, cx);
+            if !v.replacements_open() {
+                v.toggle_replacements_panel(window, cx);
+            }
+            v.inspector = crate::document::Inspector::Review;
+        });
+    })?;
+    d.settle()?;
+    d.capture_with("names-over-lines", json!({}))?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.fill_reply("PERSON_99 agrees to the terms.", window, cx)
+        });
+        let at = gpui::point(gpui::px(300.), gpui::px(200.));
+        w.open_box_alias_menu(w.tabs.active(), "PERSON_99".into(), at, window, cx);
+    })?;
+    d.settle()?;
+    d.capture_with(
+        "reply-alias-menu",
+        json!({"reply_view": true, "reply_unresolved": 1}),
+    )
+}

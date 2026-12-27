@@ -174,7 +174,7 @@ impl Workspace {
                     })),
             );
         }
-        panel = panel.child(ui::menu_divider(theme)).child(
+        panel = panel.child(list).child(ui::menu_divider(theme)).child(
             ui::control(
                 "reply-alias-leave",
                 crate::i18n::t(text::LEAVE_UNRESOLVED),
