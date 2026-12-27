@@ -333,6 +333,9 @@ impl SearchInput {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
+        if event.click_count >= 3 {
+            return self.select_all(cx);
+        }
         self.is_selecting = true;
         let offset = self.index_for_mouse_position(event.position);
         if event.modifiers.shift {

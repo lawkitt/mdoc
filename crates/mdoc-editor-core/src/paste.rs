@@ -16,8 +16,10 @@ pub fn normalize_paste(text: String, target: PasteTarget) -> String {
     // Normalize foreign line endings — a Windows/browser copy
     // carries \r\n (or bare \r), and a literal \r in the buffer
     // garbles rendering + desyncs the \n-based column math.
-    let mut text = if text.contains('\r') {
-        text.replace("\r\n", "\n").replace('\r', "\n")
+    // Safari and Word part lines with characters that draw as nothing.
+    let foreign = ['\r', '\u{b}', '\u{2028}', '\u{2029}'];
+    let mut text = if text.contains(foreign) {
+        text.replace("\r\n", "\n").replace(foreign, "\n")
     } else {
         text
     };

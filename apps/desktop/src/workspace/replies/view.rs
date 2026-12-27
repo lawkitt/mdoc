@@ -2,8 +2,8 @@
 //! and where it came from, and its controls. It calls the owner's methods,
 //! never the Vault.
 use crate::i18n::t;
-use crate::workspace::Workspace;
 use crate::workspace::replies::text;
+use crate::workspace::{Workspace, home};
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, FocusHandle, SharedString, Window, div, prelude::*, px};
 use mdoc_vault::{Reply, ReplyOwner};
@@ -299,7 +299,7 @@ fn format_detail(
 
 /// "Claude · 23 Nov".
 fn source_and_day(source_app: Option<&str>, created: u64) -> String {
-    let day = crate::workspace::projects::project_page::created_date(created);
+    let day = home::date_of(created, home::now());
     (source_app.map(crate::ai::connector::display_name))
         .into_iter()
         .chain([day])

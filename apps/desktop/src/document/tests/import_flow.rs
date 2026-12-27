@@ -80,6 +80,22 @@ fn an_export_never_overwrites_the_imported_source(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read_to_string(source).unwrap(), "source bytes");
 }
 
+/// #2275: a name that Export can't write is asked for again, in its folder.
+#[gpui::test]
+fn an_export_as_word_asks_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, cx) = boot(cx);
+    cx.simulate_input("Lease.");
+    cx.dispatch_action(ExportMarkdown);
+    cx.run_until_parked();
+    cx.simulate_new_path_selection(|_| Some(dir.path().join("Lease 4.docx")));
+    cx.run_until_parked();
+    cx.simulate_new_path_selection(|folder| Some(folder.join("Lease 4.md")));
+    cx.run_until_parked();
+    let written = std::fs::read_to_string(dir.path().join("Lease 4.md"));
+    assert_eq!(written.unwrap(), "Lease.");
+}
+
 #[gpui::test]
 fn import_failure_and_stale_completion_keep_current_document(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

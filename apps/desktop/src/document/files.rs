@@ -285,8 +285,18 @@ impl DocumentView {
         if !document::is_markdown(std::path::Path::new(&name)) {
             name.push_str(".md");
         }
-        let directory = self.export_directory(cx);
-        let path = crate::app::native_picker::new_path(cx, &directory, Some(&name));
+        self.export_as(&self.export_directory(cx), &name, window, cx);
+    }
+
+    /// Asks where to export to, `name` in `directory` suggested.
+    fn export_as(
+        &mut self,
+        directory: &std::path::Path,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = crate::app::native_picker::new_path(cx, directory, Some(name));
         cx.spawn_in(window, async move |this, cx| {
             let result = path.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -304,6 +314,15 @@ impl DocumentView {
                             .and_then(std::path::Path::parent);
                         if !document::is_markdown(&path) {
                             this.error = Some(t(text::EXPORT_EXTENSION).into());
+                            cx.notify();
+                            // Again, in that folder and with that name.
+                            path.set_extension("md");
+                            if let (Some(folder), Some(name)) = (path.parent(), path.file_name())
+                                && this.lifecycle.export().is_some()
+                            {
+                                let name = name.to_string_lossy();
+                                return this.export_as(folder, &name, window, cx);
+                            }
                         } else if viewing.is_some_and(|dir| path.starts_with(dir)) {
                             this.error = Some(t(text::CHOOSE_YOUR_OWN_FOLDER).into());
                         } else if source.is_some_and(|source| {

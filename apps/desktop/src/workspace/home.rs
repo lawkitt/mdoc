@@ -10,8 +10,8 @@ pub(super) mod text;
 mod view;
 
 pub(super) use state::{
-    Card, Library, ProjectCard, Strip, age, day_of, library, needs_review, now, proposals, search,
-    strip,
+    Card, Library, ProjectCard, Strip, age, date_of, day_of, library, needs_review, now, proposals,
+    search, strip,
 };
 
 use gpui::actions;

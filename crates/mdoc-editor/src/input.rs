@@ -869,10 +869,13 @@ impl EditorState {
     /// spaces at a caret in other text.
     pub(super) fn tab(&mut self, _: &Tab, window: &mut Window, cx: &mut Context<Self>) {
         if self.caret_in_table() {
-            if !self.read_only
-                && let Some(offset) = self.table_cell_nav(true)
-            {
-                self.move_to(offset, cx);
+            match self.table_cell_nav(true).filter(|_| !self.read_only) {
+                // The last cell: on into a new row.
+                Some(offset) if offset == self.cursor_offset() => {
+                    self.insert_table_row(true, cx);
+                }
+                Some(offset) => self.move_to(offset, cx),
+                None => {}
             }
         } else if !self.shift_rows(false, cx) && self.selected_range.is_empty() {
             self.replace_text_in_range(None, &" ".repeat(TAB_INDENT), window, cx);

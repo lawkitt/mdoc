@@ -260,6 +260,7 @@ impl Render for DocumentView {
             .id("markdown-search-bar")
             .key_context("FindBar")
             .track_focus(&self.find_region)
+            .tab_group()
             .on_action(cx.listener(|this, action: &mdoc_editor::Undo, window, cx| {
                 this.editor
                     .update(cx, |editor, cx| editor.undo(action, window, cx))
@@ -736,7 +737,8 @@ fn search_bar_control(
         .when(cfg!(test), |v| v.debug_selector(move || id.into()))
         .role(gpui::Role::Button)
         .key_context("UiControl")
-        .tab_index(0)
+        // After the bar's fields.
+        .tab_index(1)
         .aria_label(label)
         .aria_keyshortcuts(shortcut)
         .tooltip(style::tooltip(format!("{label}  {shortcut}"), theme))

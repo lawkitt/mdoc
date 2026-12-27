@@ -188,6 +188,31 @@ fn open_replace(
     cx.run_until_parked();
 }
 
+/// #2275: Tab goes from the search to "Replace with", and a triple click
+/// takes all of a field.
+#[gpui::test]
+fn the_find_bar_is_filled_field_by_field(cx: &mut TestAppContext) {
+    let (app, cx) = boot(cx);
+    cx.update(|_, cx| crate::bind_app_keys(cx));
+    open_replace(&app, "a contract", "contract", "", cx);
+    let search = cx.debug_bounds("markdown-search-input").unwrap().center();
+    cx.simulate_event(gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position: search,
+        modifiers: Default::default(),
+        click_count: 3,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_up(search, gpui::MouseButton::Left, Default::default());
+    cx.simulate_input("act");
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("deed");
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.markdown_search.read(cx).value(), "act");
+        assert_eq!(app.markdown_replace.read(cx).value(), "deed");
+    });
+}
+
 fn replace_all_keys() -> &'static str {
     if cfg!(target_os = "macos") {
         "cmd-enter"

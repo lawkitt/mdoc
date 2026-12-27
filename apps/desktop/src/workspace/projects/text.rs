@@ -408,15 +408,6 @@ pub(crate) fn project_counts(
         created
     )
 }
-/// A date as the page writes it: "3 Nov".
-pub(crate) fn day_month(day: impl std::fmt::Display, month: usize) -> String {
-    format!(
-        "{day} {}",
-        [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-        ][month]
-    )
-}
 
 // ---- Loading, moves and delete --------------------------------------------
 
