@@ -250,7 +250,8 @@ function Stop-Mdoc([switch] $Quit) {
     $script:app = $null
 }
 
-# The name, the whole text, by its alias.
+# The name, the whole text, by its alias. Its number follows the sample's:
+# there is one series for the whole Vault.
 function Replace-Name {
     Click-Control '^Find names$'
     Assert-Text "^\s*$name\s*$" 'before replacing'
@@ -259,15 +260,16 @@ function Replace-Name {
     Send-Keys '^%p'
     Wait-For 'proposed replacement' { Find-Control '^Replace 1 name$' } | Out-Null
     Send-Keys '^{ENTER}'
-    Assert-Text '^\s*PERSON_1\s*$' 'after replacing'
+    Assert-Text '^\s*PERSON_\d+\s*$' 'after replacing'
+    $script:alias = [System.Windows.Forms.Clipboard]::GetText().Trim()
 }
 
 function Assert-NamesBack([string] $when) {
     Wait-Document $documentTitle $when
-    Assert-Text '^\s*PERSON_1\s*$' $when
+    Assert-Text "^\s*$alias\s*$" $when
     $panel = Wait-For "side panel button $when" { Find-Control '^(Show|Hide) Review, Replies and Notes$' }
     if ($panel.Current.Name -match '^Show') { Click-Control $panel.Current.Name }
-    Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to PERSON_1, 1 mentions, 1 applied" } | Out-Null
+    Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to $alias, 1 mentions, 1 applied" } | Out-Null
 }
 
 # One call by a test MCP client, through the shim Settings gave the AI app.
@@ -316,6 +318,7 @@ function Get-StartEntries {
 }
 
 $before = $null
+$alias = $null
 $app = $null
 $window = $null
 $passed = $false
