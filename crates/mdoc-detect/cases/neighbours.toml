@@ -13,9 +13,9 @@ case = [
   { text = "Tenant and Paul Weber signed. Mr and Mrs Paul Weber came.", model = [["person", "Paul Weber"]], weak = [["person", "Tenant"], ["person", "Mr"]], expect = [["Paul Weber", "PERSON"], ["Paul Weber", "PERSON", 1]] },
   { text = "Ms Bennett met Dr. Ysolde Qhenn, KC and Jorin P.", model = [["person", "Bennett"], ["person", "Ysolde Qhenn"], ["person", "Jorin P."]], weak = [["person", "KC"]], expect = [["Bennett", "PERSON"], ["Ysolde Qhenn", "PERSON"], ["Jorin P.", "PERSON"]] },
   # A person after a title.
-  { text = "INVOICE 2291\nTo: Mr Daniel Okafor\nFlat 4", weak = [["person", "Daniel Okafor"]], expect = [["Daniel Okafor", "PERSON"]] },
-  { text = "INVOICE 2291\nTo: Mr Daniel Okafor\nFlat 4", weak = [["person", "Mr Daniel Okafor"]], expect = [["Daniel Okafor", "PERSON"]] },
-  { text = "To: Daniel Okafor\nFlat 4", weak = [["person", "Daniel Okafor"]], expect = [] },
+  { text = "INVOICE 2291\nTo: Mr Edwin Harcastle\nFlat 4", weak = [["person", "Edwin Harcastle"]], expect = [["Edwin Harcastle", "PERSON"]] },
+  { text = "INVOICE 2291\nTo: Mr Edwin Harcastle\nFlat 4", weak = [["person", "Mr Edwin Harcastle"]], expect = [["Edwin Harcastle", "PERSON"]] },
+  { text = "To: Edwin Harcastle\nFlat 4", weak = [["person", "Edwin Harcastle"]], expect = [] },
   { text = "Estimado Sr. Quintana: el piso. Gentile Sig.ra Moretto, la casa.", weak = [["person", "Quintana"], ["person", "Moretto"]], expect = [["Quintana", "PERSON"], ["Moretto", "PERSON"]] },
   { text = "Napiszę do Panu Zawadzkiemu, г-ну Ветрову.", weak = [["person", "Zawadzkiemu"], ["person", "Ветрову"]], expect = [["Zawadzkiemu", "PERSON"], ["Ветрову", "PERSON"]] },
   { text = "Luca e Chiara Bellandi hanno firmato.", model = [["person", "Chiara Bellandi"]], weak = [["person", "Luca"]], expect = [["Luca", "PERSON"], ["Chiara Bellandi", "PERSON"]] },

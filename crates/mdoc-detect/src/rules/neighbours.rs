@@ -11,7 +11,7 @@ use std::{ops::Range, sync::LazyLock};
 
 /// The least score of a weak name. Lower, more places and ordinary words
 /// come in with a firm's name ("Thames" beside "Thames Roofing"); higher,
-/// names of real documents stay out ("Mr Daniel Okafor" of an invoice).
+/// a firm's short name in a long letter stays out ("Ashdown", 0.13).
 pub(crate) const WEAK: f32 = 0.1;
 
 /// Titles before a weak name, lowercase and without their last period,
@@ -69,7 +69,7 @@ impl Pack {
     ///
     /// - the first of a couple, before a joiner and a person's full name
     ///   ("Anna and Paul Weber");
-    /// - a person after a title ("To: Mr Daniel Okafor");
+    /// - a person after a title ("To: Mr Edwin Harcastle");
     /// - a company's first word, elsewhere ("Hartnell" beside "Hartnell
     ///   Marine Surveys").
     pub(crate) fn beside_sure(
