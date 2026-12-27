@@ -7,7 +7,8 @@ use crate::{
     Category,
     full_names::{TITLES, cyrillic, is_particle, woman_by_title},
     name_forms::{
-        common_word, form_of, given_forms, nicknames, sentence_start_near, woman_by_patronymic,
+        common_word, form_of, given_forms, nicknames, patronymic_after_name, sentence_start_near,
+        woman_by_patronymic,
     },
     reading::{self, Part, Reading},
     values::amount,
@@ -1231,35 +1232,48 @@ impl<'s> Text<'s> {
         if !lone || !self.words[last].word.long {
             return None;
         }
-        let text = |k: usize| &self.source[self.words[k].at.clone()];
+        let near = |k: usize| self.words.get(k).map(|w| &w.word);
         let initial = |k: usize| {
-            !self.words[k].word.long && self.source[self.words[k].at.end..].starts_with('.')
+            let dotted = self.source[self.words[k].at.end..].starts_with('.');
+            !self.words[k].word.long && (dotted || !letter_word(near, k, false))
         };
-        let name = |k: &usize| {
-            self.words[*k].word.letters() > 2
-                && text(*k).contains(char::is_lowercase)
-                && !super::firm::is_form(text(*k))
+        let name = |k: usize| {
+            let at = &self.words[k].at;
+            let line = self.source[at.start..].lines().next().unwrap_or_default();
+            self.words[k].word.letters() > 2
+                && self.source[at.clone()].contains(char::is_lowercase)
+                && !super::firm::is_form(line)
         };
-        let follows = |k: &usize| {
-            let (one, next) = (&self.words[k - 1], &self.words[*k]);
+        // One space, and none after "J.": two columns are two texts.
+        let beside = |k: usize| {
+            let (one, next) = (&self.words[k - 1], &self.words[k]);
             // A link's target stands elsewhere.
             let gap = (next.part == one.part)
                 .then(|| self.source.get(one.at.end..next.at.start))
-                .flatten();
-            (gap == Some(" ") || gap == Some(". ") && initial(k - 1))
-                && next.word.capital
-                && next.word.lower != "the"
-                && !self.is_title(*k)
-                && !self.roles.contains(&next.word.lower)
-                && !self.format_ends(k - 1)
-                && (initial(*k) || name(k))
+                .flatten()
+                .filter(|gap| !gap.contains(['\n', '\t']));
+            let blanks = gap.map(|gap| gap.chars().filter(|c| c.is_whitespace()).count());
+            match &next.word.gap {
+                Gap::Blank => blanks == Some(1),
+                Gap::Mark(mark) => mark == "." && initial(k - 1) && blanks.is_some_and(|n| n < 2),
+                _ => false,
+            }
         };
-        let patronymic = |k: &usize| woman_by_patronymic(&self.words[*k].word.lower).is_some();
+        let follows = |k: &usize| {
+            let next = &self.words[*k].word;
+            beside(*k)
+                && next.capital
+                && next.lower != "the"
+                && !self.is_title(*k)
+                && !self.roles.contains(&next.lower)
+                && !self.format_ends(k - 1)
+                && (initial(*k) || name(*k))
+        };
         let mut end = None;
         for k in (last + 1..self.words.len()).take_while(follows) {
             if !initial(k) {
                 end = Some(k);
-                if !patronymic(&k) {
+                if !patronymic_after_name(&self.words[k].word.lower) {
                     break;
                 }
             }

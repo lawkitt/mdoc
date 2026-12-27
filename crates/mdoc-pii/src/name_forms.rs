@@ -293,6 +293,18 @@ pub(crate) fn woman_by_patronymic(word: &str) -> Option<bool> {
         .map(|(woman, ..)| woman)
 }
 
+/// Whether `word`, after a first name, is a Russian patronymic in any case,
+/// "ильич" and "кузьмич" too, which may be other words elsewhere.
+pub(crate) fn patronymic_after_name(word: &str) -> bool {
+    let mut endings = ["ем", "ом", "а", "у", "е"].iter();
+    let base = endings
+        .find_map(|end| word.strip_suffix(end))
+        .unwrap_or(word);
+    let short = ["ьич", "мич", "кич", "тич"];
+    woman_by_patronymic(word).is_some()
+        || cyrillic(word) && short.iter().any(|end| base.ends_with(end))
+}
+
 /// A Russian patronymic and its case forms ("сергеевна" → "сергеевны", …).
 pub(crate) fn patronymic_forms(word: &str) -> Vec<String> {
     with_endings(word, patronymic_endings(word))

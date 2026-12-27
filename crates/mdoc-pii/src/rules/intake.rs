@@ -37,10 +37,11 @@ impl Project<'_> {
         }
         without_words(&mut nameless);
         let mut finds = settled(d, detected, &open.text, &nameless)?;
-        let mut text = Text::of(&d.state.text, &[]);
-        text.roles = &d.state.roles;
         let own = own_aliases(&d.state.text);
         let aliases = || d.state.places.iter().map(|place| &place.range).chain(&own);
+        let cuts: Vec<usize> = aliases().flat_map(|at| [at.start, at.end]).collect();
+        let mut text = Text::of(&d.state.text, &cuts);
+        text.roles = &d.state.roles;
         // The model may read a first name and miss the surname.
         let shown = |find: &Find| find.range.start.offset..find.range.end.offset;
         let found: Vec<_> = finds.iter().map(shown).collect();
