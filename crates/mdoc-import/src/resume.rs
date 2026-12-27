@@ -386,7 +386,7 @@ fn recognize_resumable(
     strip_repeats(&mut pages, &markdown_options)
         .map_err(|error| ImportError::OcrFailed(OcrFailure::Engine(error.to_string())))?;
     let (markdown, review) = assemble(&pages);
-    left_out.pictures -= scans.read(&review);
+    left_out.pictures = left_out.pictures.saturating_sub(scans.read(&review));
     let mut warning = pdf_warning(&markdown, review, page_count, true)?;
     if image {
         warning = image_warning(warning);

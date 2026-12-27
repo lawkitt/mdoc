@@ -1204,7 +1204,7 @@ fn convert_pdf(
                 .filter(|page| !page.provenance.warnings.is_empty())
                 .map(|page| page.page_number),
         );
-        left_out.pictures -= scans.read(&warning_pages);
+        left_out.pictures = left_out.pictures.saturating_sub(scans.read(&warning_pages));
     }
     let warning = pdf_warning(&result.markdown, warning_pages, result.page_count, used_ocr)?;
     left_out.repeated_lines = repeated_lines(&result);
