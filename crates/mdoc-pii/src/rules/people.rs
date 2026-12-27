@@ -2,7 +2,7 @@
 use super::{
     Document, Number, Project, Refused,
     open::{Open, Span, What, overlap, shown},
-    records::{Held, Left, Name, Reply, Source, Summary},
+    records::{Held, Left, Name, Once, Reply, Source, Summary},
     whose::{Seen, Wordings},
     words::{Text, Words, latin},
 };
@@ -284,10 +284,19 @@ impl Project<'_> {
                 .or_default()
                 .push(*number);
         }
-        // It is back, with what the user said of its words meanwhile.
-        for name in to.names.0.values_mut() {
-            (name.words).retain(|held| held.from != Source::Gone(d.id.clone()));
+        // It is back, with what the user said of its words meanwhile: those
+        // taken back stay for the answers here.
+        let gone = Source::Gone(d.id.clone());
+        let mut were = Vec::new();
+        for (number, name) in &mut to.names.0 {
+            let words = name.words.extract_if(.., |held| held.from == gone);
+            were.extend(words.map(|held| Once {
+                number: *number,
+                words: held.words,
+                by_hand: held.by_hand,
+            }));
         }
+        to.answers_keep(were, &open);
         let meets = meeting(from, to, d, &open, &groups);
         let here: BTreeSet<Number> = open.held().map(|one| one.number).collect();
         for number in &all {
