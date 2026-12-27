@@ -1221,9 +1221,9 @@ impl<'s> Text<'s> {
         (self.beside(range)).filter(|whole| words(whole) > words(range))
     }
 
-    /// The first name at `range` with the surname after it, and what stands
-    /// between them: "Maeve J. Corrigan" of "Maeve". "Maeve ID" and "Hart
-    /// Ltd" have none.
+    /// The first name at `range` with the surname after it, over initials and
+    /// a patronymic: "Maeve J. Corrigan" of "Maeve". "Maeve ID" and "Hart Ltd"
+    /// have none.
     pub(crate) fn with_surname(&self, range: &Range<usize>) -> Option<Range<usize>> {
         let own = self.by_place.touched(range).into_iter();
         let last = own.clone().max()?;
@@ -1254,8 +1254,17 @@ impl<'s> Text<'s> {
                 && !self.format_ends(k - 1)
                 && (initial(*k) || name(k))
         };
-        let after = (last + 1..self.words.len()).take(3).take_while(follows);
-        let near = range.start..self.end_of(&self.words[after.filter(name).last()?].at);
+        let patronymic = |k: &usize| woman_by_patronymic(&self.words[*k].word.lower).is_some();
+        let mut end = None;
+        for k in (last + 1..self.words.len()).take_while(follows) {
+            if !initial(k) {
+                end = Some(k);
+                if !patronymic(&k) {
+                    break;
+                }
+            }
+        }
+        let near = range.start..self.end_of(&self.words[end?].at);
         self.takes_alias(&near).is_ok().then_some(near)
     }
 
