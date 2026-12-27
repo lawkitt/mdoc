@@ -7,7 +7,8 @@ import os
 let editingSignposter = OSSignposter(subsystem: "io.github.lawkitt.mdoc", category: "Editing")
 
 /// A key the editor core decides (ADR 0109): Return, and ⌫ or ⌦ of one
-/// character with nothing selected. Any other change is plain typing.
+/// character with nothing selected, or of selected lines. Any other change
+/// is plain typing.
 enum StructuralKey: Equatable {
     case enter
     case backspace
@@ -21,7 +22,12 @@ enum StructuralKey: Equatable {
             self = .enter
             return
         }
-        guard text.isEmpty, selection.length == 0, range.length > 0, NSMaxRange(range) <= mirror.length else { return nil }
+        guard text.isEmpty, range.length > 0, NSMaxRange(range) <= mirror.length else { return nil }
+        if range == selection, mirror.substring(with: range).contains("\n") {
+            self = .backspace
+            return
+        }
+        guard selection.length == 0 else { return nil }
         if NSMaxRange(range) == selection.location,
            mirror.rangeOfComposedCharacterSequence(at: range.location) == range {
             self = .backspace
@@ -72,13 +78,15 @@ enum StructuralKeys {
         case .deleteForward: editorDeleteForward(text: source, selection: selected, rendered: rendered)
         }
         guard let change else { return .native }
+        // Selected lines go as UIKit deletes them, unless a list counts again.
+        let selects = key != .enter && selection.length > 0
+        if selects, change.edits.count < 2 { return .native }
         let outcome = change.edits.count > 1 ? .edits(change) : replacement(for: change, in: source)
         guard key != .enter, !change.edits.isEmpty else { return outcome }
         let map = UTF8Map(source)
         let ranges = change.edits.map { map.range(of: SourceRange($0.range)) }
-        if protected.contains(where: { table in (ranges + [native]).contains { NSIntersectionRange(table, $0).length > 0 } }) {
-            return .ignored
-        }
+        let reaches = protected.contains { table in (ranges + [native]).contains { NSIntersectionRange(table, $0).length > 0 } }
+        if reaches { return selects ? .native : .ignored }
         if case .replace(let range, let text, _) = outcome, text.isEmpty, range == native { return .native }
         return outcome
     }

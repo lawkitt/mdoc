@@ -183,7 +183,7 @@ impl EditorState {
         let landed = caret..caret + block.len();
         let own = EditResult::one(from..to, new, caret);
         let after = own.apply(&self.content);
-        let numbers = lists::recount(&self.content, &after, Some((block, landed)));
+        let numbers = lists::recount_moved(&self.content, &after, &block, &landed);
         // A number written anew is no copy: what is around it is.
         let copied = copied.into_iter().flat_map(|copy| {
             let shift = |at: usize| at - copy.to + copy.from.start;

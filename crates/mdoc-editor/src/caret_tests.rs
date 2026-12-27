@@ -539,6 +539,17 @@ fn a_list_counts_again_in_the_same_step(cx: &mut gpui::TestAppContext) {
         (4, "enter enter", "8. a\n\n\n9. b\n10. c\n\nOne\n\n3. d\n"),
         (9, "tab", "8. a\n    1. b\n9. c\n\nOne\n\n3. d\n"),
         (9, "tab shift-tab", list),
+        (
+            4,
+            "shift-down shift-down tab",
+            "    1. a\n    2. b\n    3. c\n\nOne\n\n3. d\n",
+        ),
+        (
+            9,
+            "shift-down tab",
+            "8. a\n    1. b\n    2. c\n\nOne\n\n3. d\n",
+        ),
+        (9, "shift-down tab shift-tab", list),
         // From "a" to the end of "b": its item goes.
         (4, "shift-down backspace", "8. a\n9. c\n\nOne\n\n3. d\n"),
     ] {
@@ -584,4 +595,22 @@ fn a_list_counts_again_in_the_same_step(cx: &mut gpui::TestAppContext) {
         press("cmd-z", cx);
         assert_eq!(text(&editor, cx), list, "{row} to {to}, undone");
     }
+    // Delete before an empty line joins the item below, whose number goes.
+    let apart = "1. a\n\n2. b\n\n3. c";
+    let (editor, cx) = mac_editor(cx, apart, 4);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx)
+    });
+    cx.run_until_parked();
+    press("delete", cx);
+    assert_eq!(text(&editor, cx), "1. ab\n\n2. c");
+    press("cmd-z", cx);
+    assert_eq!(text(&editor, cx), apart);
+    // A number that is pasted over items stays as it was written.
+    let (editor, cx) = mac_editor(cx, "1. a\n2. b\n3. c", 0);
+    editor.update_in(cx, |e, window, cx| {
+        e.selected_range = 5..14;
+        e.replace_text_in_range(None, "42. d", window, cx);
+    });
+    assert_eq!(text(&editor, cx), "1. a\n42. d");
 }

@@ -80,38 +80,64 @@ struct Was {
     counted: bool,
 }
 
-/// The numbers to write in `after`, which an action made of `before`: a list
-/// that counted without a gap does so again, from its own first number. One
-/// with a gap keeps its numbers, which are content. `moved` is what the
-/// action only moved, in each of the two; else what differs is its doing.
-pub fn recount(before: &str, after: &str, moved: Option<(Range<usize>, Range<usize>)>) -> Edits {
+/// The numbers to write in `after`, which a move of the lines `from` to the
+/// lines `to` made of `before` ([`recount`]).
+pub fn recount_moved(before: &str, after: &str, from: &Range<usize>, to: &Range<usize>) -> Edits {
     let (old, new) = (items(before), items(after));
-    let theirs: (Vec<bool>, Vec<bool>) = match moved {
-        Some((from, to)) => {
-            let outside = |items: &[Item], block: &Range<usize>| {
-                (items.iter())
-                    .map(|item| !block.contains(&item.marker.start))
-                    .collect()
-            };
-            (outside(&old, &from), outside(&new, &to))
-        }
-        None => {
-            let (cut, put) = differing(before, after);
-            let begins = |text: &str, at: usize| at == 0 || text.as_bytes()[at - 1] == b'\n';
-            // A line that begins right after it in both is as it was.
-            let whole = begins(before, cut.end) && begins(after, put.end);
-            let untouched = |items: &[Item], range: &Range<usize>| {
-                (items.iter().map(|item| &item.marker))
-                    .map(|marker| {
-                        marker.end <= range.start
-                            || marker.start > range.end
-                            || marker.start == range.end && whole
-                    })
-                    .collect::<Vec<bool>>()
-            };
-            (untouched(&old, &cut), untouched(&new, &put))
-        }
+    let outside = |items: &[Item], block: &Range<usize>| {
+        (items.iter())
+            .map(|item| !block.contains(&item.marker.start))
+            .collect()
     };
+    let theirs = (outside(&old, from), outside(&new, to));
+    recount((&old, &new), &theirs, &[])
+}
+
+/// The numbers to write in the text that `edits` (sorted) make of `source`.
+fn recount_edited(source: &str, edits: &[Edit]) -> Edits {
+    let after = EditResult {
+        edits: edits.to_vec(),
+        selection: 0..0,
+    }
+    .apply(source);
+    let mut moved = 0isize;
+    let mut puts = Vec::new();
+    for edit in edits {
+        let start = edit.range.start.saturating_add_signed(moved);
+        puts.push(start..start + edit.text.len());
+        moved += edit.text.len() as isize - edit.range.len() as isize;
+    }
+    let begins = |text: &str, at: usize| at == 0 || text.as_bytes()[at - 1] == b'\n';
+    // A line that begins right after an edit in both is as it was.
+    let whole: Vec<bool> = (edits.iter().zip(&puts))
+        .map(|(cut, put)| begins(source, cut.range.end) && begins(&after, put.end))
+        .collect();
+    let untouched = |items: &[Item], ranges: &[Range<usize>]| {
+        (items.iter().map(|item| &item.marker))
+            .map(|marker| {
+                (ranges.iter().zip(&whole)).all(|(range, whole)| {
+                    marker.end <= range.start
+                        || marker.start > range.end
+                        || marker.start == range.end && *whole
+                })
+            })
+            .collect::<Vec<bool>>()
+    };
+    let cuts: Vec<Range<usize>> = edits.iter().map(|edit| edit.range.clone()).collect();
+    let (old, new) = (items(source), items(&after));
+    let theirs = (untouched(&old, &cuts), untouched(&new, &puts));
+    recount((&old, &new), &theirs, &puts)
+}
+
+/// The numbers to write among the items `new`, which an action made of `old`:
+/// a list that counted without a gap does so again, from its own first
+/// number. One with a gap keeps its numbers, which are content. `theirs` says
+/// of each item whether the action left it alone, and `puts` is what it wrote.
+fn recount(
+    (old, new): (&[Item], &[Item]),
+    theirs: &(Vec<bool>, Vec<bool>),
+    puts: &[Range<usize>],
+) -> Edits {
     let kept = |flags: &[bool]| flags.iter().filter(|kept| **kept).count();
     if kept(&theirs.0) != kept(&theirs.1) {
         return Vec::new();
@@ -187,20 +213,22 @@ pub fn recount(before: &str, after: &str, moved: Option<(Range<usize>, Range<usi
         }
         next.insert(origin, number);
     }
+    // Rows shifted together into a list of their own, each written as its
+    // first: they count on.
+    for rows in loose.into_values() {
+        let mut number = new[rows[0]].number;
+        for row in &rows[1..] {
+            let digits = &new[*row].digits;
+            number = number.saturating_add(1);
+            let written = |put: &Range<usize>| put.start <= digits.start && digits.end <= put.end;
+            if !puts.iter().any(written) {
+                break;
+            }
+            edits.push((digits.clone(), number.to_string()));
+        }
+    }
     edits.sort_by_key(|(range, _)| range.start);
     edits
-}
-
-/// The one stretch in which two texts differ, in each of them.
-fn differing(before: &str, after: &str) -> (Range<usize>, Range<usize>) {
-    let (a, b) = (before.as_bytes(), after.as_bytes());
-    let head = a.iter().zip(b).take_while(|(a, b)| a == b).count();
-    let most = a.len().min(b.len()) - head;
-    let tail = (a.iter().rev().zip(b.iter().rev()))
-        .take(most)
-        .take_while(|(a, b)| a == b)
-        .count();
-    (head..a.len() - tail, head..b.len() - tail)
 }
 
 /// As [`counted`], for a deletion: only with a line break goes an item.
@@ -215,11 +243,11 @@ pub(crate) fn counted_deletion(source: &str, result: EditResult) -> EditResult {
 /// `result`, which adds, takes or shifts items of `source`, with the numbers
 /// it leaves to count again.
 pub fn counted(source: &str, result: EditResult) -> EditResult {
-    let numbers = recount(source, &result.apply(source), None);
+    let numbers = recount_edited(source, &result.edits);
     with_numbers(result, &numbers)
 }
 
-/// `result` with `numbers` ([`recount`]) as part of it: each an edit of its
+/// `result` with `numbers` ([`recount_moved`]) as part of it: each an edit of its
 /// own, or in the text that an edit writes. The caret stays at its place.
 pub fn with_numbers(result: EditResult, numbers: &[(Range<usize>, String)]) -> EditResult {
     if numbers.is_empty() {
@@ -356,6 +384,12 @@ mod tests {
             ),
             ("1. a\n|2. b\n3. c\n4. d", CUT, "1. a\n|2. c\n3. d"),
             ("|1. a\n2. b\n3. c\n4. d", CUT, "|1. c\n2. d"),
+            // What two numbers share says nothing of whose list is left.
+            (
+                "1. a\n\n|10. b\n11. c\n12. d",
+                |s, at| backspace(s, at..s.find("11.").unwrap(), true).unwrap(),
+                "1. a\n\n|10. c\n11. d",
+            ),
             // Two halves of a number make one that is nobody's.
             ("1. a\n1|0. b\n23. c", CUT, "1. a\n1|3. c"),
         ] {

@@ -513,9 +513,9 @@ impl EditorState {
             return;
         }
         let (range, text, caret) = self.enter_edit();
-        self.adds_item = true;
+        self.counts = true;
         self.edit(range, &text, caret, window, cx);
-        self.adds_item = false;
+        self.counts = false;
     }
 
     /// `edits`, an action's own, as one undo step and one change: what is
@@ -608,12 +608,9 @@ impl EditorState {
     /// Apply [`Self::break_delete_range`] as its own undo step, not part of a
     /// preceding ⌫/⌦ run.
     fn delete_break(&mut self, range: Range<usize>, caret: usize, cx: &mut Context<Self>) {
+        let own = EditResult::one(range, "", caret);
+        self.apply_counted(lists::counted(&self.content, own), cx);
         self.history.set_last_edit(EditKind::Other);
-        self.replace_range(range, "", cx);
-        if self.cursor_offset() != caret {
-            self.move_to(caret, cx);
-        }
-        self.emit_changed(cx);
     }
 
     /// Toggle an inline wrapping marker (`**` bold, `*` italic, `` ` `` code)
@@ -738,9 +735,7 @@ impl EditorState {
         }
         let range = self.widen_to_names(edit.range);
         let caret = range.start + edit.caret;
-        // With a line break goes the item below it, or its place in a list.
-        let takes = self.content[range.clone()].contains('\n') && !edit.text.contains('\n');
-        if (self.adds_item || takes) && !self.plain {
+        if self.counts && !self.plain {
             let own = EditResult::one(range.clone(), edit.text.clone(), caret);
             let counted = lists::counted(&self.content, own.clone());
             if counted != own {
@@ -1303,12 +1298,13 @@ impl EntityInputHandler for EditorState {
             .unwrap_or(self.selected_range.clone());
         // An edit never cuts a name: one it touches inside goes whole.
         let range = self.widen_to_names(range);
+        // With a line break goes the item below it, or its place in a list.
+        self.counts |= new_text.is_empty() && self.content[range.clone()].contains('\n');
         let edit = self.seen_edit(range, new_text);
-        let Some(on_name) = self.typed_on_name(&edit) else {
-            return self.replace_exact(edit, cx);
-        };
-        self.replace_exact(on_name, cx);
-        if edit.text.graphemes(true).count() == 1 {
+        let on_name = self.typed_on_name(&edit);
+        self.replace_exact(on_name.clone().unwrap_or_else(|| edit.clone()), cx);
+        self.counts = false;
+        if on_name.is_some() && edit.text.graphemes(true).count() == 1 {
             self.correcting_name();
         }
     }

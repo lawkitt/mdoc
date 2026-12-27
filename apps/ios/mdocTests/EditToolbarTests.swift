@@ -94,6 +94,16 @@ final class EditToolbarTests: XCTestCase, TextViewHarnessTests {
         check("after Return in the empty item")
         for _ in 0..<4 { harness.model.undo() }
         XCTAssertEqual(coreText(harness), before)
+        // A selected item, deleted.
+        show(harness)
+        let item = harness.string.range(of: "8. The fee\n")
+        select(harness, item)
+        change(harness, item, "")
+        XCTAssertTrue(harness.shown.hasPrefix("8. Write to "), harness.shown)
+        XCTAssertTrue(harness.shown.contains("\n9. Then to "), harness.shown)
+        check("after a deleted item")
+        harness.model.undo()
+        XCTAssertEqual(coreText(harness), before)
     }
 
     /// A list or task made of several paragraphs edits their line prefixes
