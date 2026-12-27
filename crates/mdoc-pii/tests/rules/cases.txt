@@ -1161,3 +1161,4 @@ A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: copy / A: move 2 / A: forget
 B: doc Bob Orr ran. / B: scan Bob Orr / B: all / C: doc Bob Orr sat. / C: scan Bob Orr / C: all / C: copy / C: move 2 / C: forget 2 / C: move 1 / C: move 2 / C: reads PERSON_2 => PERSON_2 / 2: nowhere Bob
 D: doc Cy Fox ran. / D: scan Cy Fox / D: all / D: copy / E: doc Cy Fox sat. / E: scan Cy Fox / E: all / E: move 2 / E: forget 3 / E: move 1 / E: save PERSON_3 / E: saved Cy Fox / E: move 2 / E: saved PERSON_3 / 2: nowhere Cy
 F: doc Dan Roe met Eve Hale. / F: scan Dan Roe|Eve Hale / F: all / F: copy / F: move 2 / F: forget 4 / F: move 1 / F: list-merge 5|4 / F: move 2 / 2: nowhere Dan
+G: doc Fay Moss sat. / G: scan Fay Moss / G: all / G: copy / G: move 2 / G: new Fay Moss / G: forget 7 / G: stands PERSON_7 sat. / G: move 1 / G: move 2 / 2: nowhere Fay

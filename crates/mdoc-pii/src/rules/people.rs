@@ -2,7 +2,7 @@
 use super::{
     Document, Number, Project, Refused,
     open::{Open, Span, What, overlap, shown},
-    records::{Held, Left, Name, Once, Reply, Source, Summary},
+    records::{Held, Left, Name, Once, Place, PlaceId, Reply, Source, Summary},
     whose::{Seen, Wordings},
     words::{Text, Words, latin},
 };
@@ -265,7 +265,7 @@ impl Project<'_> {
     pub fn move_document(&mut self, to: &mut Project<'_>, d: &mut Document, replies: &[Reply]) {
         let from = self;
         let mut open = Open::of(&d.state);
-        let forgotten = forgotten_in(d);
+        let forgotten = forgotten_in(from, d);
         let mine = coming(from, d, replies, &forgotten);
         // Whom they are combined into comes as a name only.
         let mut kept = BTreeSet::new();
@@ -359,17 +359,30 @@ impl Project<'_> {
     }
 }
 
-/// Who has a bare alias in `d` since a Forget, and words nowhere in it or its
-/// Undo.
-fn forgotten_in(d: &Document) -> BTreeSet<Number> {
-    let places = || d.states().flat_map(|state| &state.places);
+/// Who stood at the places of `d` that are bare since a Forget, whatever number
+/// is there now: by its copies, and by the place itself where none tells. Not
+/// those it still has words for, in its Undo too.
+fn forgotten_in(from: &Project, d: &Document) -> BTreeSet<Number> {
+    let (said, bare): (Vec<&Place>, Vec<&Place>) =
+        (d.states().flat_map(|state| &state.places)).partition(|place| place.words.is_some());
     let once = d.states().flat_map(|state| &state.once);
-    let said: BTreeSet<Number> = (places().filter(|place| place.words.is_some()))
-        .map(|place| place.number)
+    let said: BTreeSet<Number> = (said.iter().map(|place| place.number))
         .chain(once.map(|once| once.number))
         .collect();
-    let bare = places().map(|place| place.number);
-    bare.filter(|number| !said.contains(number)).collect()
+    let ids: BTreeSet<PlaceId> = bare.iter().map(|place| place.id).collect();
+    let told = sent_of(from, d).filter(|(_, id)| ids.contains(id));
+    (told.map(|(number, _)| *number))
+        .chain(bare.iter().map(|place| place.number))
+        .filter(|number| !said.contains(number))
+        .collect()
+}
+
+/// Who stood where in what was sent of `d`.
+fn sent_of<'a>(from: &'a Project, d: &'a Document) -> impl Iterator<Item = &'a (Number, PlaceId)> {
+    (from.copies.iter())
+        .filter(|copy| copy.document.as_ref() == Some(&d.id))
+        .flat_map(|copy| &copy.aliases)
+        .flat_map(|sent| &sent.stood)
 }
 
 /// The names that go along with `d`: those in it, in its Undo, in its replies
@@ -381,10 +394,7 @@ fn coming(
     replies: &[Reply],
     forgotten: &BTreeSet<Number>,
 ) -> BTreeSet<Number> {
-    let sent = (from.copies.iter())
-        .filter(|copy| copy.document.as_ref() == Some(&d.id))
-        .flat_map(|copy| &copy.aliases)
-        .flat_map(|sent| sent.stood.iter().map(|(number, _)| *number));
+    let sent = sent_of(from, d).map(|(number, _)| *number);
     let own = (from.names.iter())
         .filter(|(_, name)| from.id.is_none() && !name.words.is_empty())
         .map(|(number, _)| number);
