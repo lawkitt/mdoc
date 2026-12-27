@@ -1698,7 +1698,13 @@ fn fits_one(
             fit.map(|p| names.root(p.number)).collect()
         };
         let root = names.root(number);
-        if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) {
+        // Words that the user corrected are a whole name, and once were this
+        // person's.
+        let state = &world.letters[letter].d.state;
+        let own = state.finds.iter().any(|f| f.corrected && f.range == p.at)
+            && (state.once.iter())
+                .any(|once| names.root(once.number) == root && stems(&once.words) == words);
+        if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {
             return Err(format!("{:?} fits two, but is {number}", p.words));
         }
     }

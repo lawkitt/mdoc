@@ -849,7 +849,7 @@ pub(super) struct Text<'s> {
     hyphens: Vec<Placed>,
     hyphens_index: Index,
     by_place: ByPlace,
-    /// Where the first piece of `split` ends, by where it starts.
+    /// Where a word ends before what nobody sees in it, by where it starts.
     pieces: HashMap<usize, usize>,
     /// Its replaced places, and those whose words the user corrected.
     pub named: Vec<Range<usize>>,
@@ -867,6 +867,7 @@ impl<'s> Text<'s> {
         let has = |which: Part| reading.parts().any(|(part, _)| part == which);
         let (formatted, asides) = (has(Part::Flow), has(Part::Asides));
         let (mut words, mut split, mut hyphens) = (Vec::new(), Vec::new(), Vec::new());
+        let mut pieces = HashMap::new();
         for (part, text) in reading.parts() {
             // The flow reads all but the links' targets, tags and comments.
             let beside_only = part == Part::Plain && formatted;
@@ -922,13 +923,18 @@ impl<'s> Text<'s> {
                 .collect();
             if !unseen.is_empty() {
                 cuts.extend(&unseen);
-                split.extend(place(&cuts, &unseen));
+                let parted = place(&cuts, &unseen);
+                for &mark in &unseen {
+                    let word = &placed[placed.partition_point(|w| w.read.start < mark) - 1];
+                    let ended = parted.partition_point(|piece| piece.read.end <= mark);
+                    let piece = ended.checked_sub(1).map(|i| &parted[i]);
+                    if let Some(piece) = piece.filter(|p| word.read.start <= p.read.start) {
+                        pieces.entry(word.at.start).or_insert(piece.at.end);
+                    }
+                }
+                split.extend(parted);
             }
             words.extend(placed);
-        }
-        let mut pieces = HashMap::new();
-        for piece in &split {
-            pieces.entry(piece.at.start).or_insert(piece.at.end);
         }
         Self {
             source,
