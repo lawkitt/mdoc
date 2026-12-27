@@ -38,4 +38,16 @@ case = [
   { text = "Eva Lang, geb. von der Heide, wohnt in Köln, née la veille, geb. von wem.", model = [["person", "Eva Lang"]], expect = [["Eva Lang", "PERSON"], ["von der Heide", "PERSON"]] },
   { text = "Anna Weber, geb. Schreiber, wohnt in Köln, geb. am 3. Mai, geb. Mai 1980.", model = [["person", "Anna Weber"]], expect = [["Anna Weber", "PERSON"], ["Schreiber", "PERSON"]] },
   { text = "Анна Верхова (урождённая Павлова) и Урожденная Шахова, урожденная в Казани.", model = [["person", "Анна Верхова"]], expect = [["Анна Верхова", "PERSON"], ["Павлова", "PERSON"], ["Шахова", "PERSON"]] },
+  # A surname with a hyphen or an apostrophe stays whole beside another word
+  # with something unseen in it, and its first half elsewhere is another name.
+  { text = "N**o**te: Dear Mr Smith-Jones, thank you.", weak = [["person", "Smith-Jones"]], expect = [["Smith-Jones", "PERSON"]] },
+  { text = "No\u200Ete: Dear Mr Tom Smith-Jones, thank you.", weak = [["person", "Tom"]], expect = [["Tom Smith-Jones", "PERSON"]] },
+  { text = "N**o**te: Ms Ann O'Hart called.", weak = [["person", "Ann"]], expect = [["Ann O'Hart", "PERSON"]] },
+  { text = "N**o**te: Lee paid. Frau Anna Lee-Brandt kam.", weak = [["person", "Anna"]], expect = [["Anna Lee-Brandt", "PERSON"]] },
+  { text = "N**o**te: Ann and Tom O'Hart signed.", model = [["person", "Tom O'Hart"]], weak = [["person", "Ann"]], expect = [["Ann", "PERSON"], ["Tom O'Hart", "PERSON"]] },
+  { text = "No\u200Ete: Ann and Tom Smith-Jones signed.", model = [["person", "Tom Smith-Jones"]], weak = [["person", "Ann"]], expect = [["Ann", "PERSON"], ["Tom Smith-Jones", "PERSON"]] },
+  { text = "No\u200Ete: Weber paid. Frau Anna Weber-Lang kam.", weak = [["person", "Anna"]], expect = [["Anna Weber-Lang", "PERSON"]] },
+  { text = "N**o**te: García pagó. Sr. Luis García-Márquez firmó.", weak = [["person", "Luis"]], expect = [["Luis García-Márquez", "PERSON"]] },
+  { text = "Д**ого**вор: ПЕТРОВ оплатил. г-н Иван Петров-Водкин пришёл.", weak = [["person", "Иван"]], expect = [["Иван Петров-Водкин", "PERSON"]] },
+  { text = "Д**ого**вор: Анна и Пётр Римский-Корсаков пришли.", model = [["person", "Пётр Римский-Корсаков"]], weak = [["person", "Анна"]], expect = [["Анна", "PERSON"], ["Пётр Римский-Корсаков", "PERSON"]] },
 ]
