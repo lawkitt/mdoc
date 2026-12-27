@@ -47,8 +47,8 @@ pub(in crate::workspace) fn place(window: &Window, cx: &App) -> WindowPlace {
     }
 }
 
-/// How the window opens: as it was, or in the middle where that display is
-/// gone or smaller now.
+/// How the window opens: where it was, all of it on that display, or in the
+/// middle where the display is gone.
 pub(crate) fn opening(place: Option<WindowPlace>, cx: &App) -> (WindowBounds, Option<DisplayId>) {
     let middle = |width, height| Bounds::centered(None, size(px(width), px(height)), cx);
     let Some(place) = place else {
@@ -64,7 +64,12 @@ pub(crate) fn opening(place: Option<WindowPlace>, cx: &App) -> (WindowBounds, Op
         id.is_some() && id == place.display && display.bounds().contains(&was.center())
     });
     let bounds = match &display {
-        Some(_) => was,
+        Some(display) => {
+            let room = display.visible_bounds();
+            let size = was.size.min(&room.size);
+            let most = room.bottom_right() - point(size.width, size.height);
+            Bounds::new(was.origin.min(&most).max(&room.origin), size)
+        }
         None => middle(place.width, place.height),
     };
     let open = match place.maximized {

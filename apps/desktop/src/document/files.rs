@@ -39,38 +39,39 @@ impl DocumentView {
     }
 
     /// The title in the header. One that is the document's first line reads as
-    /// that line does: real names in Text, aliases in For AI.
+    /// that line does now: real names in Text, aliases in For AI.
     pub(crate) fn title_in_view(&self) -> String {
-        let title = self.display_title();
         let text = self.pii.open().text();
-        if !self.session.follows_first_line || self.reading_view() == ReadingView::ForAi {
-            return title;
-        }
         let mut end = 0;
-        for line in text.split_inclusive('\n') {
-            let start = end;
+        let mut lines = text.split_inclusive('\n').map(|line| {
             end += line.len();
-            if first_line_title(line) != title {
-                continue;
-            }
-            let mut real = line.to_owned();
+            (end - line.len(), line)
+        });
+        let untitled = first_line_title("");
+        let first = lines.find(|(_, line)| first_line_title(line) != untitled);
+        let Some((start, first)) = first.filter(|_| self.session.follows_first_line) else {
+            return self.display_title();
+        };
+        let mut real = first.to_owned();
+        if self.reading_view() != ReadingView::ForAi {
             let places = self.pii.shown().all(Kind::Replaced);
             let mut here: Vec<_> = places
-                .filter(|place| start <= place.range.start && place.range.end <= end)
+                .filter(|place| {
+                    start <= place.range.start && place.range.end <= start + first.len()
+                })
                 .collect();
             // From the last, so that the others stay where they are.
             here.sort_by_key(|place| std::cmp::Reverse(place.range.start));
             for place in here {
                 let at = place.range.start - start..place.range.end - start;
                 if let Some(words) = &place.words
-                    && line.get(at.clone()).is_some()
+                    && first.get(at.clone()).is_some()
                 {
                     real.replace_range(at, words);
                 }
             }
-            return first_line_title(&real);
         }
-        title
+        first_line_title(&real)
     }
 
     pub(crate) fn open_source(

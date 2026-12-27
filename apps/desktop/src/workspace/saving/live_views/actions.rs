@@ -485,10 +485,19 @@ impl Workspace {
     /// An empty document, of the Project whose page shows.
     pub(crate) fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> u64 {
         let page = self.project_ui.page.as_ref();
-        let project = page.map(|page| page.id().to_owned());
+        let project = page.and_then(|page| self.projects.project(page.id()));
+        let project = project.map(|p| (p.id.clone(), p.skipped(), p.lists.clone()));
         let id = self.blank_tab(window, cx);
         if let Some(view) = self.tab_view(id) {
-            view.update(cx, |view, _| view.project.starts_in = project);
+            view.update(cx, |view, _| {
+                let (starts_in, skip, lists) = match project {
+                    Some((id, skip, lists)) => (Some(id), skip, lists),
+                    None => Default::default(),
+                };
+                view.project.starts_in = starts_in;
+                view.project.set_skip(skip);
+                view.project.set_lists(lists);
+            });
         }
         id
     }

@@ -181,7 +181,7 @@ fn new_on_a_projects_page_makes_a_document_of_it(cx: &mut TestAppContext) {
         settle(cx);
         cx.dispatch_action(New);
         cx.run_until_parked();
-        cx.simulate_input("Typed here");
+        cx.simulate_input("Anna Petrova");
         settle(cx);
         let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
         let of = on_page.then(|| project.clone());
@@ -191,6 +191,11 @@ fn new_on_a_projects_page_makes_a_document_of_it(cx: &mut TestAppContext) {
             view.project.link().map(|link| link.id.clone())
         });
         assert_eq!(linked, of);
+        // The Project knows her.
+        let asked = view.read_with(cx, |view, _| {
+            view.pii.shown().count(crate::review::shown::Kind::Asked)
+        });
+        assert_eq!(asked, usize::from(on_page));
     }
 }
 
@@ -271,6 +276,13 @@ fn the_window_opens_where_it_was(cx: &mut TestAppContext) {
         let (opens, display) = crate::workspace::opening(Some(place.clone()), cx);
         assert_eq!(opens, Windowed(was));
         assert!(display.is_some());
+        // All of it is on the display, also where that is smaller now.
+        let room = cx.displays()[0].visible_bounds();
+        place.x = f32::from(room.right()) - 500.;
+        let (opens, _) = crate::workspace::opening(Some(place.clone()), cx);
+        assert_eq!(opens.get_bounds().right(), room.right());
+        assert_eq!(opens.get_bounds().size, was.size);
+        place.x = 40.;
         place.maximized = true;
         assert_eq!(
             crate::workspace::opening(Some(place.clone()), cx).0,

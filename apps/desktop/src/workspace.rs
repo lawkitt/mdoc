@@ -398,6 +398,11 @@ impl Workspace {
             this.window.place = Some(window::place(window, cx));
         })
         .detach();
+        // The display changes after the bounds do.
+        cx.observe_window_display(window, |this, window, cx| {
+            this.window.place = Some(window::place(window, cx));
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 crate::shelf::menu_bar::window_activated(cx);
