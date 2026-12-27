@@ -614,3 +614,73 @@ fn a_list_counts_again_in_the_same_step(cx: &mut gpui::TestAppContext) {
     });
     assert_eq!(text(&editor, cx), "1. a\n42. d");
 }
+
+/// #2267: a double-click on the word that the selection's pill covers selects
+/// that word, and doesn't do the pill's action to the one before.
+#[gpui::test]
+fn a_double_click_on_the_pill_is_for_the_word_under_it(cx: &mut gpui::TestAppContext) {
+    let lines = "Penhallow paid\nPenhallow signed\nPenhallow left";
+    let (editor, cx) = mac_editor(cx, lines, 0);
+    let done = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = done.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&editor, move |_, event, _| {
+            let action = matches!(event, EditorEvent::SelectionAction);
+            count.set(count.get() + usize::from(action));
+        })
+        .detach();
+    });
+    let last = lines.rfind("Penhallow").unwrap();
+    let word = last..last + "Penhallow".len();
+    let offer = |cx: &mut gpui::VisualTestContext| {
+        editor.update(cx, |e, cx| {
+            e.set_selection(word.clone(), cx);
+            let action = SelectionAction {
+                range: word.clone(),
+                label: "Replace".into(),
+                menu_label: "Replace".into(),
+                shortcut: "".into(),
+                disabled: None,
+                accent: gpui::black(),
+                choice: None,
+            };
+            e.set_selection_action(Some(action), cx);
+        });
+        for _ in 0..3 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        }
+        cx.debug_bounds("selection-action-main").expect("the pill")
+    };
+    let press = |at, click_count, cx: &mut gpui::VisualTestContext| {
+        let (button, modifiers) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: at,
+            modifiers,
+            button,
+            click_count,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_up(at, button, modifiers);
+    };
+    let wait = |cx: &mut gpui::VisualTestContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+    };
+    let pill = offer(cx);
+    press(pill.center(), 1, cx);
+    press(pill.center(), 2, cx);
+    wait(cx);
+    assert_eq!(done.get(), 0, "a double-click");
+    let selected = editor.read_with(cx, |e, _| e.selection());
+    assert!(
+        selected.end < word.start && !selected.is_empty(),
+        "{selected:?}"
+    );
+    // One press is the pill's.
+    let pill = offer(cx);
+    press(pill.center(), 1, cx);
+    wait(cx);
+    assert_eq!(done.get(), 1, "one press");
+}

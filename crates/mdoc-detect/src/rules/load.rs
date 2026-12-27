@@ -584,6 +584,7 @@ impl File {
         for entry in self.span {
             roles.words.extend(entry.person_before);
             if of(&entry.category, Category::Person) {
+                roles.titles.extend(entry.trim.iter().cloned());
                 roles.words.extend(entry.trim);
                 roles.words.extend(entry.person_nouns);
                 let prefixes = entry.trim_start.iter();

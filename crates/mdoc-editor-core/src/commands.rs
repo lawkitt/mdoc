@@ -19,7 +19,7 @@ use crate::markdown::{image_row, toggle_task_checkbox};
 use crate::tables::{self as table_rules, TableEdit};
 use crate::text::{line_end, line_starts, next_boundary, previous_boundary, row_col};
 use crate::turn_into::TurnKind;
-use crate::{BlockScan, Blocks, EditResult, TAB_INDENT, delete, enter, format, lists};
+use crate::{BlockScan, Blocks, EditResult, TAB_INDENT, delete, enter, format, hidden, lists};
 
 /// An inline format a toggle wraps around the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,12 +318,24 @@ fn delete_forward_edit(
         let caret = range.start;
         return Some(delete_range(range, caret));
     }
+    // What joins this line comes without its mark, as on the desktop.
+    let joined = |range: Range<usize>| {
+        let (below, col) = row_col(source, range.end);
+        let bare = !rendered || col > 0 || source[..range.start].ends_with('\n');
+        match bare || range.start == 0 {
+            true => range,
+            false => range.start..range.end + hidden::prefix_len(source, blocks, below),
+        }
+    };
     if off == line_end(source, row)
         && let Some((range, caret)) = delete::break_delete_range(source, blocks, row, true)
     {
-        return Some(delete_range(range, caret));
+        return Some(delete_range(joined(range), caret));
     }
     let next = next_boundary(source, off);
+    if next != off && off == line_end(source, row) {
+        return Some(delete_range(joined(off..next), off));
+    }
     (next != off).then(|| {
         let range = rendered
             .then(|| emptied_pair(source, blocks, off..next))
@@ -561,6 +573,19 @@ mod tests {
             run(s, delete_forward(s, caret(3), false)),
             Some(("onetwo".into(), caret(3)))
         );
+        // The item below joins without its number, which nobody can see to
+        // delete; with Markdown shown it stays.
+        for (s, rendered, is) in [
+            ("1. a\n\n2. b\n\n3. c", true, "1. ab\n\n2. c"),
+            ("1. a\n2. b\n3. c", true, "1. ab\n2. c"),
+            ("- a\n- [ ] b", true, "- ab"),
+            ("one\n\n## two", true, "onetwo"),
+            ("- a\n- b", false, "- a- b"),
+        ] {
+            let at = s.find('\n').unwrap();
+            let is = Some((is.into(), caret(at)));
+            assert_eq!(run(s, delete_forward(s, caret(at), rendered)), is, "{s:?}");
+        }
         let s = "a **b** c";
         // The caret touching the bold shows its markers (CaretSpan), so ⌫
         // deletes the visible `*` in both views.

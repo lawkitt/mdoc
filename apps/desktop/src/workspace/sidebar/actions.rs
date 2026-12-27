@@ -698,9 +698,16 @@ impl Workspace {
             Stop::Tab(self.tabs.active())
         }
     }
-    pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
-        // The menu of names belongs to the reply it was opened over.
+    /// A menu belongs to the page it was opened over.
+    fn close_page_menus(&mut self) {
+        self.sidebar_controls.document_menu = None;
+        self.sidebar_controls.move_menu = None;
+        self.object_menu = None;
+        self.project_ui.ask_menu = None;
         self.reply_menu = None;
+    }
+    pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
+        self.close_page_menus();
         self.sidebar.dismiss();
         self.tree.set_cursor(None);
         let stop = self.place(cx);
@@ -801,11 +808,7 @@ impl Workspace {
         };
         let stop = self.navigation.go(index);
         self.close_shortcuts(window, cx);
-        // A menu belongs to the page it was opened over.
-        self.sidebar_controls.document_menu = None;
-        self.object_menu = None;
-        self.project_ui.ask_menu = None;
-        self.reply_menu = None;
+        self.close_page_menus();
         self.menus.menu_return = None;
         // The cursor is already on this stop, so the destination's own
         // visit is a no-op and preserves the forward branch.

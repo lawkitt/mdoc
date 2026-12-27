@@ -117,3 +117,35 @@ fn a_documents_projects_and_replys_two_menus_match(cx: &mut TestAppContext) {
     assert_eq!(from_more, REPLY, "the destructive row last");
     assert_eq!(right_click(cx, "project-reply-row-0", REPLY), from_more);
 }
+
+/// #2267: a menu goes with the page it was opened over, also when a file
+/// from the Finder brings the next one.
+#[gpui::test]
+fn an_arriving_file_closes_the_menu(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lease.md");
+    std::fs::write(&path, "A lease.").unwrap();
+    let vault = mdoc_vault::Vault::open(dir.path().join("vault"), &[3; 32]).unwrap();
+    (vault.create_document(mdoc_vault::NewDocument {
+        project: None,
+        title: "First".into(),
+        source_kind: mdoc_vault::SourceKind::Text,
+        origin: mdoc_vault::DocumentOrigin::Ordinary,
+        markdown: "First text.".into(),
+    }))
+    .unwrap();
+    drop(vault);
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    draw(cx);
+    let add = cx.debug_bounds("home-add").expect("Add").center();
+    cx.simulate_click(add, gpui::Modifiers::none());
+    draw(cx);
+    assert!(cx.debug_bounds("object-menu").is_some());
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_paths(vec![path], window, cx)
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("object-menu").is_none());
+}

@@ -85,7 +85,8 @@ const ROLE_INITIALS_SCORE: f32 = 0.95;
 /// Guess a manual selection's category without a model, correctable in the
 /// popup: a structured rule covering exactly the selection
 /// (evaluated on its line, so labels count), else the rule pack's guesses (a
-/// date, a phone, a legal form, a name shape for Person), else Other.
+/// date, a phone, a legal form, a name shape for Person), else a person where
+/// a title stands before it ("mrs penhallow"), else Other.
 pub fn guess_category(source: &str, range: std::ops::Range<usize>) -> Category {
     let line_start = source[..range.start].rfind('\n').map_or(0, |i| i + 1);
     let line_end = source[range.end..]
@@ -102,7 +103,14 @@ pub fn guess_category(source: &str, range: std::ops::Range<usize>) -> Category {
     if urls::whole(&source[range.clone()]) {
         return Category::Url;
     }
-    rules::guess(&source[range]).unwrap_or(Category::Other)
+    let marked = &source[range];
+    rules::guess(marked).unwrap_or_else(|| {
+        let word = marked.starts_with(char::is_alphabetic);
+        match word && rules::ends_with_title(&line[..local.start]) {
+            true => Category::Person,
+            false => Category::Other,
+        }
+    })
 }
 
 const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;
@@ -2568,6 +2576,20 @@ mod tests {
             Category::Person
         );
         assert_eq!(guess("J.R. Smith", "J.R. Smith"), Category::Person);
+        // #2267: after a title, in small letters too; the title itself, or a
+        // number after it, is nobody.
+        for (source, value, category) in [
+            ("ask mrs penhallow", "penhallow", Category::Person),
+            ("(Mr. penhallow)", "penhallow", Category::Person),
+            ("the judge penhallow", "penhallow", Category::Person),
+            ("для г-жа павлова", "павлова", Category::Person),
+            ("mrs 4471", "4471", Category::Other),
+            ("ask mrs penhallow", "mrs", Category::Other),
+            ("the red penhallow", "penhallow", Category::Other),
+            ("mrs\npenhallow", "penhallow", Category::Other),
+        ] {
+            assert_eq!(guess(source, value), category, "{source}");
+        }
         assert_eq!(
             guess("ООО «Ромашка» agreed", "ООО «Ромашка»"),
             Category::Organization
