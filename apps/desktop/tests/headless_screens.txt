@@ -296,6 +296,7 @@ ai-delivery-badge
 ai-reply-delivered
 project-page-activity
 ai-project-rail
+ai-project-menu
 companion-nothing-shared
 companion-shared
 companion-reply-hidden

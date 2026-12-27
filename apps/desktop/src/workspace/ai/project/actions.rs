@@ -197,6 +197,9 @@ impl Workspace {
             return false;
         };
         let mut activity = false;
+        // An app that asks again and again costs the companion one look, and
+        // none where it shows that request already.
+        let (asked, mut asked_new) = (self.ai.project.review_ask().cloned(), false);
         for event in running.events() {
             match event {
                 crate::ai::connector::Event::Asked { app } => self.ai_app_asked(app, window, cx),
@@ -221,8 +224,11 @@ impl Workspace {
                     app,
                     document,
                     label,
-                } => self.ai_review_requested(&app, document, &label, cx),
+                } => asked_new |= self.ai_review_requested(&app, document, &label, cx),
             }
+        }
+        if asked_new || self.ai.project.review_ask() != asked.as_ref() {
+            self.ai_arrived(asked_new, window, cx);
         }
         if activity {
             // A delivered Document is a new member: it scans once it opens.

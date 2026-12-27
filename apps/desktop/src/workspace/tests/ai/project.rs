@@ -428,3 +428,49 @@ fn a_review_request_is_refused_and_notifies_by_its_ai_label(cx: &mut TestAppCont
     assert_private(&notes.borrow());
     crate::document::DocumentView::hold_scans(false);
 }
+
+/// #2258: after Not now, the Project's menu still shares it, and the question
+/// shows over Settings, where the connector is set up.
+#[gpui::test]
+fn a_project_is_shared_from_its_menu_after_not_now(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    set_preview(&tabs, cx, true);
+    tabs.update_in(cx, |tabs, window, cx| tabs.show_settings(window, cx));
+    list(&tabs, cx);
+    click_toolbar(cx, "ai-share-not-now");
+    tabs.update(cx, |tabs, cx| {
+        tabs.settings.update(cx, |panel, _| panel.open = false)
+    });
+    for (project, now) in [
+        (&fixture.lease, Some(&fixture.lease)),
+        // Another one takes its place, and Stop ends it.
+        (&fixture.estate, Some(&fixture.estate)),
+        (&fixture.estate, None),
+    ] {
+        show_page(&tabs, cx, project);
+        click_toolbar(cx, "project-page-menu");
+        click_toolbar(cx, "project-action-share");
+        assert_eq!(shared(&tabs, cx).as_ref(), now);
+    }
+}
+
+/// #2258: a request for review opens Review, also where Replies showed last.
+#[gpui::test]
+fn needs_review_opens_review(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let (tabs, cx, _) = shared_lease(cx, &fixture);
+    let doc_id = lease_document(&tabs, cx, &fixture, "Clara Moss rents.", &["Clara Moss"]);
+    open_member(&tabs, cx, &doc_id);
+    let view = cx.update(|_, cx| tabs.read(cx).active_view().unwrap());
+    view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
+    show_page(&tabs, cx, &fixture.lease);
+    call(&tabs, cx, Call::GetDocument { doc_id, part: None });
+    draw(cx);
+    click_toolbar(cx, "ai-badge");
+    view.read_with(cx, |view, _| {
+        assert!(view.inspector == crate::document::Inspector::Review)
+    });
+    crate::document::DocumentView::hold_scans(false);
+}

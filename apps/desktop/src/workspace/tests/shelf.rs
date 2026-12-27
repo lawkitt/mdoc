@@ -253,3 +253,26 @@ fn the_clipboard_rows_replace_and_restore(cx: &mut TestAppContext) {
         assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), read);
     }
 }
+
+/// #2258: a title that names somebody without a number yet shows none: the
+/// next free one would be another person in the next row.
+#[gpui::test]
+fn a_title_shows_no_number_that_is_not_saved(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let anna = [("Anna Petrova", Person)];
+    let text = "Anna Petrova met Northwind Ltd.";
+    let letter = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "Daniel Petrova letter.md",
+        text,
+        &anna,
+    );
+    let label = crate::shelf::shelf_ui::row_label(&row_of(&tabs, letter, cx));
+    assert!(
+        !label.contains("PERSON_") && !label.contains("Daniel"),
+        "{label}"
+    );
+}

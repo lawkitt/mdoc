@@ -599,13 +599,18 @@ impl OpenDocument {
 
     /// `line`, such as its title, as others may see it: with the names it knows
     /// replaced. None where it says one of this text all the same, also run
-    /// together ("AnnaFox") or in capitals.
+    /// together ("AnnaFox") or in capitals, or somebody without a number yet:
+    /// the next free one would be another person in the next line.
     pub fn masked(&self, line: &str) -> Option<String> {
         let mut known = self.known.clone();
         let replaced = known
             .project()
             .clipboard(line, mdoc_detect::role_words(line));
-        let (line, _) = replaced.ok()?;
+        let (line, copy) = replaced.ok()?;
+        let mut stood = copy.aliases.iter().flat_map(|alias| &alias.stood);
+        if stood.any(|(number, _)| self.known.names().get(*number).is_none()) {
+            return None;
+        }
         // A title may be a file's name: "AnnaFox_lease" says her too, which no
         // rule for a text asks about.
         let said = words_of(&line);
