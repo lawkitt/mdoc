@@ -141,7 +141,8 @@ fn settled(
     for Detection { range, .. } in numbers {
         let over = |name: &&Range<usize>| range.contains(&name.start) && range.end < name.end;
         if let Some(name) = names.iter().find(over) {
-            let number = source[range.start..name.start].trim_end_matches(['-', '/', '.', ':']);
+            let number =
+                source[range.start..name.start].trim_end_matches(|c: char| !c.is_alphanumeric());
             if number.contains(char::is_numeric) {
                 range.end = range.start + number.len();
             }

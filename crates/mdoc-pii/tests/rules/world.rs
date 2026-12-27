@@ -884,6 +884,7 @@ impl World {
                     let (words, category) = match words.split_once('=') {
                         Some((words, "org")) => (words, Category::Organization),
                         Some((words, "bank")) => (words, Category::Bank),
+                        Some((words, "case")) => (words, Category::CaseNumber),
                         Some((words, "tax")) => (words, Category::Tax),
                         Some((words, "phone")) => (words, Category::Phone),
                         Some((words, "url")) => (words, Category::Url),
