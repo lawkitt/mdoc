@@ -36,9 +36,6 @@ pub struct RestoredReply {
     pub values: u64,
     /// Distinct unresolved tokens.
     pub unrecognised: u64,
-    /// Whether the mapping had identities to restore: Copy and Share are
-    /// off without them.
-    pub restorable: bool,
 }
 
 impl RestoredReply {
@@ -46,7 +43,6 @@ impl RestoredReply {
     /// names, so one that says none of them can still be copied.
     pub fn of(known: &mut Known, reply: &Reply) -> Self {
         let project = known.project();
-        let restorable = project.names.iter().next().is_some();
         let given = &reply.state.text;
         let voices = project.voices(reply);
         let values: BTreeSet<_> = (voices.iter())
@@ -82,7 +78,6 @@ impl RestoredReply {
             unresolved,
             values,
             unrecognised,
-            restorable,
         }
     }
 }

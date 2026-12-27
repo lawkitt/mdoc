@@ -2050,5 +2050,4 @@ fn an_open_answer_reads_nobody_who_was_forgotten_and_is_back() {
     vault.forget(&owner, 1, None).expect("a Forget");
     open.save(vault, None).expect("a save");
     assert_eq!(open.shown(), "So. PERSON_1 agrees.");
-    assert!(!open.undo(), "an Undo from before");
 }

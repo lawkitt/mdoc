@@ -367,12 +367,12 @@ impl DocumentSession {
         )
     }
 
-    /// At Done, after `end_typing`, and before Copy for AI or Share if the
-    /// snapshot's `edits_unscanned` says so: what was typed since it was
-    /// scanned is scanned as a fresh document is, by the name finder with
-    /// `detector`, or by the rules alone without one, which on a phone that
-    /// finds no names leaves them to the user. A new name becomes a proposal.
-    /// The text changing meanwhile leaves it all for the next call.
+    /// At Done, after `end_typing`, and before Copy for AI or Share: what was
+    /// typed since it was scanned is scanned as a fresh document is, by the
+    /// name finder with `detector`, or by the rules alone without one, which
+    /// on a phone that finds no names leaves them to the user. A new name
+    /// becomes a proposal. The text changing meanwhile leaves it all for the
+    /// next call.
     pub fn scan_edits(
         &self,
         detector: Option<DetectorPaths>,

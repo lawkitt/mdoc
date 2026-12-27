@@ -163,9 +163,8 @@ fn typed_names_are_found_at_done() {
     assert_eq!(session.scan(None, None).unwrap().proposed, 1);
     replace(&session, "ann@example.com");
     type_at_end(&session, " Copy bob@example.com.");
-    assert!(session.discover().unwrap().edits_unscanned);
+    session.discover().unwrap();
     let done = session.scan_edits(None, None).unwrap();
-    assert!(!done.edits_unscanned);
     assert_eq!((done.proposed, done.replaced), (1, 1));
     let again = session.scan(None, None).unwrap();
     assert_eq!((again.proposed, again.replaced), (1, 1));

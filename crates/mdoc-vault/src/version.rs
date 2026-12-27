@@ -1,4 +1,4 @@
-//! How often each device changed a record (docs/specs/names.md, Versions).
+//! How often each device changed a record (docs/specs/names.md, What is stored).
 use serde::{Deserialize, Serialize};
 
 /// One count per device: of two copies, one whose every count is at least

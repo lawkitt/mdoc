@@ -638,8 +638,6 @@ struct Person {
     /// «суд», "U.S. Bank" beside "the Bank"). Its bare surname is no form
     /// of it; its initialled wordings still are (#749).
     ordinary: bool,
-    /// The wording as known, so its own variant is not its target.
-    wording: String,
     surname_forms: HashSet<String>,
     own_surname_forms: HashSet<String>,
     /// The first name's forms and its nicknames' (full names only).
@@ -703,7 +701,6 @@ impl Person {
                 source: true,
                 decomposed: false,
                 ordinary: false,
-                wording: String::new(),
             };
         }
         let first_forms = match given.first() {
@@ -740,7 +737,6 @@ impl Person {
             source: true,
             decomposed: false,
             ordinary: false,
-            wording: String::new(),
             first_forms,
             patronymic_forms,
         }
@@ -903,7 +899,6 @@ impl People {
             {
                 let mut person = Person::new(owner, surname, given, true, written);
                 person.decomposed = !unicode_normalization::is_nfc(wording);
-                person.wording = wording.to_owned();
                 people.push(person);
             } else if let Some((surname, given)) = initialed_name(&read_name(wording)) {
                 // Written as initials, each with its period: "C1 Penrow"
@@ -925,7 +920,6 @@ impl People {
                     .map_or(owner, |p| p.owner);
                 let mut person = Person::new(owner, surname, given, false, None);
                 person.source = source;
-                person.wording = wording.to_owned();
                 people.push(person);
             }
         }

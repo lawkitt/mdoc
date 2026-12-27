@@ -82,11 +82,6 @@ impl<W> DocumentWriter<W> {
         self.next()
     }
 
-    /// A write runs or waits.
-    pub fn busy(&self) -> bool {
-        self.writing.is_some() || !self.pending.is_empty()
-    }
-
     /// A write into `target` runs or waits.
     pub fn has(&self, target: &Target) -> bool {
         self.writing.as_ref() == Some(target) || self.pending.iter().any(|(t, _)| t == target)
@@ -95,11 +90,5 @@ impl<W> DocumentWriter<W> {
     /// The writes still waiting, in the order they run.
     pub fn waiting(&self) -> impl Iterator<Item = &(Target, W)> {
         self.pending.iter()
-    }
-
-    /// A change of Project `id` runs or waits.
-    pub fn has_project(&self, id: &str) -> bool {
-        let of = |target: &Target| matches!(target, Target::Project(project, _) if project == id);
-        self.writing.as_ref().is_some_and(of) || self.pending.iter().any(|(t, _)| of(t))
     }
 }

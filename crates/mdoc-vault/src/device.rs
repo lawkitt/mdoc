@@ -1,5 +1,5 @@
 //! `device.enc`: this device's id in the Vault, and the numbers it gave
-//! generated aliases (docs/specs/names.md, Numbers). Read and written under
+//! generated aliases (docs/specs/names.md, Aliases). Read and written under
 //! `.lock`, and written before what uses a number of it, so no crash gives
 //! one twice.
 use crate::{

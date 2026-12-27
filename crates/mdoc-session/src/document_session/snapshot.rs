@@ -223,9 +223,6 @@ pub struct ReviewSnapshot {
     /// A scan, or the user, looked through all of it, even if nothing was
     /// found; kept with the document.
     pub scanned: bool,
-    /// An edit changed paragraphs not scanned since: the document is not
-    /// Ready, even with nothing proposed, until `DocumentSession::scan_edits`.
-    pub edits_unscanned: bool,
     pub phase: DocumentPhase,
     /// Words that were kept, which no identity in `identities` has. In order
     /// of first mention.
@@ -366,7 +363,6 @@ impl Document {
             mentions,
             project_id: self.project().map(str::to_owned),
             scanned,
-            edits_unscanned: scanned && self.open.needs_scan(),
             phase: DocumentPhase::of(scanned, proposed),
             refused: self.refused.clone(),
         }

@@ -334,14 +334,6 @@ impl Reply {
         true
     }
 
-    pub fn redo(&mut self) -> bool {
-        let Some(state) = self.redo.pop() else {
-            return false;
-        };
-        self.undo.push(std::mem::replace(&mut self.state, state));
-        true
-    }
-
     /// `gone` are read no more, nor after an Undo.
     pub fn forget(&mut self, gone: &BTreeSet<Number>) {
         let hers = |(_, number): &(_, Number)| gone.contains(number);

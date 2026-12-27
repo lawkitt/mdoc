@@ -1,7 +1,4 @@
-//! Where a web address starts and ends. The detector
-//! (`mdoc_detect`) and the rules share these rules, so a repeat of a known
-//! address counts exactly where a scan would have found that address, and
-//! nowhere inside a longer one.
+//! Where a web address starts and ends, for the detector (`mdoc_detect`).
 use crate::view;
 
 /// Characters a web address never holds: spaces, quotes, angle brackets, a
@@ -154,13 +151,6 @@ pub fn end(source: &str, start: usize) -> usize {
         len = trimmed_len(&text[..len]);
     }
     start + len
-}
-
-/// Whether `range` is a whole web address where it stands: not glued to
-/// what is before it, and ending where a scan would end it, so not the
-/// start of a longer address ("…/doc" of "…/doc(token)" or "…/doc;id=7").
-pub fn whole(source: &str, range: &std::ops::Range<usize>) -> bool {
-    !glued_before(source, range.start) && end(source, range.start) == range.end
 }
 
 /// A bare domain's extent: labels of letters, digits, `_` and `-` joined by

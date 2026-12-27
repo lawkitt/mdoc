@@ -317,10 +317,6 @@ impl OpenDocument {
         self.document.real_text()
     }
 
-    pub fn known(&self) -> &Known {
-        &self.known
-    }
-
     /// The names it reads.
     pub fn names(&self) -> &rules::Names {
         self.known.names()

@@ -67,7 +67,7 @@ renders show the screens. Terms are in
   the same bytes twice in one open import once.
 - Export text starts in the folder of the last file imported or exported
   in this run, else Documents, never the working directory.
-- Any Vault document can start a Project. Moves reset review and rescan.
+- Any Vault document can start a Project.
 - Toasts float bottom centre for 4s (6s with Undo). Identical plain results
   merge per source.
 - Document and Project move menus list every Project and Unfiled

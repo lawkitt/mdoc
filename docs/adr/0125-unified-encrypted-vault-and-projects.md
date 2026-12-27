@@ -1,6 +1,6 @@
 # Unified encrypted Vault and Projects
 
-Status: Accepted, 2026-11-22.
+Status: Accepted, 2026-11-22. Superseded in part by [ADR 0135](0135-a-place-keeps-its-words-and-a-number.md): a name has a number, not a stable id.
 
 ## Why
 

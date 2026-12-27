@@ -1,5 +1,5 @@
 //! A commit of several records, all or nothing (docs/specs/names.md,
-//! #1527 Decision 38). The Vault replaces one sealed file at a time, so the
+//! The commit). The Vault replaces one sealed file at a time, so the
 //! records are staged in `commit/`, then published by `commit.enc`, one
 //! small record whose rename is the commit point. Whoever takes `.lock`
 //! next finishes a commit a crash left; without `commit.enc`, what
