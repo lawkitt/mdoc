@@ -84,9 +84,8 @@ fn restored_reply(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> St
     })
 }
 
-/// A move reloads the tab with the review it keeps (#1531): the reply
-/// still names the same people, after the move, its Undo and a second move
-/// (#1453).
+/// The reply still names the same people after a move, its Undo and a
+/// second move (#1453).
 #[gpui::test]
 fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     use mdoc_pii::Category::{Date, Organization, Person};

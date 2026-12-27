@@ -678,9 +678,8 @@ fn a_project_delete_stops_when_a_member_cannot_be_written(cx: &mut TestAppContex
     });
 }
 
-/// A name applied while Delete Project › Move to
-/// Unfiled waits joins the Project's names before anything moves, so the
-/// member takes it to Unfiled and restores it.
+/// A name applied while Delete Project › Move to Unfiled waits goes with the
+/// member, which restores it.
 #[gpui::test]
 fn a_name_applied_while_a_project_delete_waits_moves_with_its_member(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;
@@ -845,9 +844,8 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
     });
 }
 
-/// A name applied while a move waits joins
-/// the source Project's names before the move reads the document, so it
-/// is renumbered clear of the alias the destination gives someone else.
+/// A name applied while a move waits is in the document that moves, with
+/// a number that nobody has.
 #[gpui::test]
 fn a_name_applied_while_a_move_waits_moves_with_its_document(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;

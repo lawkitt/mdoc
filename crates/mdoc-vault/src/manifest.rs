@@ -222,10 +222,9 @@ impl Record for Document {
         &mut manifest.documents
     }
     /// A Document's Project changes only by a move, so a stale copy saved
-    /// after a move cannot undo it; in a Project it keeps no mapping of its
-    /// own; its original's source (hash, length, file name) never changes,
-    /// while a conversion may note its warning, what it left out and that
-    /// it took a password; once converted it stays so.
+    /// after a move cannot undo it; its original's source (hash, length, file
+    /// name) never changes, while a conversion may note its warning, what it
+    /// left out and that it took a password; once converted it stays so.
     fn settle(&mut self, stored: &Self, revision: u64, now: u64) {
         self.id.clone_from(&stored.id);
         self.project.clone_from(&stored.project);

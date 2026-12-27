@@ -35,7 +35,7 @@ pub(crate) const MAX_ALIAS_NUMBER: u64 = 999_999_999;
 
 /// `PERSON_3` → (Person, 3). Only the canonical shape: uppercase token, `_`, digits
 /// (nine at most, so [`MAX_ALIAS_NUMBER`] at most): the one reading of a
-/// generated alias, for numbering and for what a mapping keeps of it.
+/// generated alias.
 pub(crate) fn parse_alias(value: &str) -> Option<(Category, u64)> {
     let (prefix, digits) = value.split_once('_')?;
     let category = *Category::ALL.iter().find(|c| c.token() == prefix)?;
