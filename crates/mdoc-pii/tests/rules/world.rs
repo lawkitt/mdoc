@@ -49,9 +49,6 @@ pub struct World {
     pub replies: Vec<(Option<u32>, Reply)>,
 }
 
-/// Proposals, by the real words.
-type Looked = Vec<(Range<usize>, Proposal)>;
-
 #[derive(Clone, Default)]
 pub struct Letter {
     pub d: Document,
@@ -60,9 +57,8 @@ pub struct Letter {
     pub found: Vec<String>,
     /// Whether the last typing or Undo waited for a scan.
     pub waits: bool,
-    /// What another window still asks about, by the real words, and of which
-    /// text.
-    pub looked: Option<(String, Looked)>,
+    /// Where another window still asks, in the real words, and of which text.
+    pub looked: Option<(String, Vec<Range<usize>>)>,
 }
 
 /// A place, words left as is, or a proposal, by its real words.
@@ -943,8 +939,8 @@ impl World {
                 let asked = Proposal::for_all(self.proposals(letter));
                 let held = self.letters.get_mut(letter).expect("it is there");
                 let state = &held.d.state;
-                let real = |p: &Proposal| state.real(p.at.start)..state.real(p.at.end);
-                let asked = asked.into_iter().map(|p| (real(&p), p)).collect();
+                let real = |p: Proposal| state.real(p.at.start)..state.real(p.at.end);
+                let asked = asked.into_iter().map(real).collect();
                 held.looked = Some((held.d.real_text(), asked));
                 Ok(())
             }
@@ -956,17 +952,12 @@ impl World {
                 if text != held.d.real_text() {
                     return missing("it was typed in");
                 }
-                // What the user decided since is asked about no more.
-                let now = self.proposals(letter);
+                // The app asks anew, and what the user decided since is gone.
+                let now = Proposal::for_all(self.proposals(letter));
                 self.on(letter, |project, d| {
-                    let there = |(real, mut asked): (_, Proposal)| {
-                        asked.at = span(d, real);
-                        asked.range = d.state.shown(&asked.at);
-                        asked
-                    };
-                    let mut asked: Vec<_> = asked.into_iter().map(there).collect();
-                    asked.retain(|one| now.iter().any(|p| p.at == one.at));
-                    project.accept(d, &asked)
+                    let places: Vec<_> = asked.into_iter().map(|at| span(d, at)).collect();
+                    let asked = now.into_iter().filter(|p| places.contains(&p.at));
+                    project.accept(d, &asked.collect::<Vec<_>>())
                 })
             }
             // The role words that detection saw.

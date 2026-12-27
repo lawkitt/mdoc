@@ -30,7 +30,8 @@ impl Project<'_> {
         let mut nameless = open.text.clone();
         for mark in &open.marks {
             let category = mark.name().and_then(|name| self.names.category(name));
-            if category.is_some_and(named) {
+            // Who a forgotten one's alias was is not known any more.
+            if mark.is_gone() || category.is_some_and(named) {
                 nameless.replace_range(mark.range.clone(), &"*".repeat(mark.range.len()));
             }
         }
@@ -127,6 +128,23 @@ fn settled(
         if let Some(marker) = markers.get(next).filter(|m| m.start <= range.start) {
             let value = &source[marker.end.min(range.end)..range.end];
             range.start = range.end - value.trim_start_matches([' ', '\t']).len();
+        }
+    }
+    // "31-2999/Bob" beside "Bob Hart" would leave the "Hart".
+    let people = |one: &&Detection| {
+        matches!(one.category, Category::Person | Category::Organization)
+            && source[one.range.clone()].starts_with(char::is_alphabetic)
+    };
+    let names = detected.iter().filter(people).map(|one| one.range.clone());
+    let names: Vec<_> = names.collect();
+    let numbers = (detected.iter_mut()).filter(|one| one.category == Category::CaseNumber);
+    for Detection { range, .. } in numbers {
+        let over = |name: &&Range<usize>| range.contains(&name.start) && range.end < name.end;
+        if let Some(name) = names.iter().find(over) {
+            let number = source[range.start..name.start].trim_end_matches(['-', '/', '.', ':']);
+            if number.contains(char::is_numeric) {
+                range.end = range.start + number.len();
+            }
         }
     }
     // What a rule found whole wins, then what the model is surest of.

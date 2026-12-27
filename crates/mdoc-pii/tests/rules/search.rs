@@ -813,8 +813,8 @@ pub struct Judge {
     given: BTreeSet<Number>,
     /// The words that ever stood under each.
     stood: BTreeMap<Number, BTreeSet<String>>,
-    /// The words that the user ever said are a name.
-    fixed: BTreeSet<String>,
+    /// The words that the user ever said are a name, by the letter.
+    fixed: BTreeMap<String, BTreeSet<String>>,
     /// The same Vault, whose letters keep old aliases as long as they may.
     lazy: Option<World>,
 }
@@ -837,7 +837,11 @@ impl Judge {
                     .chain(kept)
                     .collect::<Vec<_>>()
             };
-            self.fixed.extend(of.iter().flat_map(fixed));
+            for id in &of {
+                let all = self.fixed.entry(id.clone()).or_default();
+                all.extend(fixed(id));
+            }
+            let fixed: Vec<&String> = of.iter().flat_map(|id| &self.fixed[id]).collect();
             let mut all: BTreeMap<Number, Vec<(&str, bool)>> = BTreeMap::new();
             for id in world.letters_of(owner) {
                 for place in &world.letters[&id].d.state.places {
@@ -866,7 +870,7 @@ impl Judge {
                         && !glued(b, a)
                         && !self.stood[&number]
                             .iter()
-                            .chain(&self.fixed)
+                            .chain(fixed.iter().copied())
                             .any(|w| both(w))
                         && !full.any(|w| both(w) && texts.iter().any(|text| text.contains(w)))
                     {

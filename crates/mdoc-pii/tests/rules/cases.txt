@@ -1244,3 +1244,4 @@ E: doc met taras van melnyk. / E: add taras van melnyk / E: all / F: doc i told 
 ## nor is a word a part of the number beside it
 A: doc See Case No:7316209. / A: detect 7316209 / A: asks 7316209 / B@2: doc 7316209/Bob Hart paid. / B: scan Bob Hart / B: detect 7316209 / B: asks 7316209|Bob Hart
 C@3: doc See 2-cv-7316209. / C: detect 7316209 / C: asks / D@4: doc See 7316209-AB. / D: detect 7316209 / D: asks
+E@5: doc Claim 7316209.SMITH / E: scan SMITH / E: all / E: forget 1 / E: detect 7316209 / E: asks 7316209
