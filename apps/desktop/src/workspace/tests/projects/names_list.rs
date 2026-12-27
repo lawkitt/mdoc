@@ -143,3 +143,54 @@ fn forget_stops_when_its_name_was_combined_elsewhere(cx: &mut TestAppContext) {
     let said = cx.update(|_, cx| tabs.read(cx).notices.message().is_some());
     assert!(said);
 }
+
+/// #2267: Merge and Separate go with what they did; the shortcuts work on.
+#[gpui::test]
+fn shortcuts_work_after_merge_and_separate(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = names_list(cx, dir.path());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    cx.update(|_, cx| {
+        crate::bind_app_keys(cx);
+        crate::workspace::bind_keys(cx)
+    });
+    let vault = vault(&tabs, cx);
+    add_name(&vault, &id, Organization, "Hartley Heating");
+    let large = add_name(&vault, &id, Person, "HARTLEY HEATING");
+    let owner = mdoc_vault::Owner::Project(id.clone());
+    let correct =
+        |names: &mut mdoc_pii::rules::Project<'_>| names.set_category(large, Organization);
+    vault.act_on_names(&owner, None, correct).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
+    draw(cx);
+    let palette = |cx: &mut VisualTestContext| {
+        key(cx, "secondary-k");
+        let open = tabs.read_with(cx, |tabs, _| tabs.palette.palette.is_some());
+        key(cx, "escape");
+        open
+    };
+    let row = tabs.read_with(cx, |tabs, _| {
+        let names = tabs.project_names(&id).unwrap();
+        let mut rows = names.rows.iter().filter(|row| !row.duplicates.is_empty());
+        let row = rows.next().expect("two of one name");
+        (row.name.alias.clone(), row.duplicates[0].alias.clone())
+    });
+    // A press shows, focused, before its release takes the button away.
+    let press = |cx: &mut VisualTestContext, name: String| {
+        let at = cx.debug_bounds(name.leak()).expect("the button").center();
+        cx.simulate_mouse_down(at, gpui::MouseButton::Left, Default::default());
+        draw(cx);
+        cx.simulate_mouse_up(at, gpui::MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        draw(cx);
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        draw(cx);
+    };
+    press(cx, format!("project-merge-{}-{}", row.0, row.1));
+    assert!(palette(cx), "after Merge");
+    let separate = [row.0, row.1].map(|alias| format!("project-separate-{alias}"));
+    let mut shown = |name: &String| cx.debug_bounds(name.clone().leak()).is_some();
+    let separate = separate.iter().find(|name| shown(name)).unwrap().clone();
+    press(cx, separate);
+    assert!(palette(cx), "after Separate");
+}

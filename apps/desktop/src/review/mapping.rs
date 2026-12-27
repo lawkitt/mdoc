@@ -113,6 +113,17 @@ pub(super) enum DropTarget {
     NewEntity,
 }
 
+/// The alias menu's row that Return takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Marked {
+    /// What is typed says: the first name it begins, else the new alias.
+    #[default]
+    Typed,
+    Alias,
+    /// Of the names listed.
+    Name(usize),
+}
+
 #[cfg(test)]
 mod tests;
 /// Replacements panel and word-popup state. Every transition is a method here.
@@ -128,7 +139,7 @@ pub(super) struct MappingUi {
     project_names: std::cell::RefCell<Option<(u64, Arc<[popup::AliasTarget]>)>>,
     scope: Scope,
     pub(super) pickers: Pickers,
-    pub(super) target_index: Option<usize>,
+    pub(super) marked: Marked,
     pub(super) target_scroll: gpui::UniformListScrollHandle,
     pub(in crate::review) field_error: Option<String>,
     /// Keep as written asked to confirm, for this card's mention: a Keep
@@ -285,7 +296,7 @@ impl MappingUi {
     pub(super) fn select(&mut self, selected: Spot) {
         self.selected = Some(selected);
         self.pickers = Pickers::default();
-        self.target_index = None;
+        self.marked = Marked::default();
         self.field_error = None;
         self.confirm_keep = None;
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
@@ -314,15 +325,17 @@ impl MappingUi {
         std::mem::take(&mut self.pickers).any()
     }
     pub(super) fn highlight_target(&mut self, index: usize) {
-        self.target_index = Some(index);
+        self.marked = Marked::Name(index);
         self.pickers.alias = true;
         self.target_scroll
             .scroll_to_item(index, gpui::ScrollStrategy::Nearest);
     }
     /// A changed draft invalidates the highlighted target and its explanation.
     fn draft_changed(&mut self) {
-        self.target_index = None;
+        self.marked = Marked::default();
         self.field_error = None;
+        self.target_scroll
+            .scroll_to_item(0, gpui::ScrollStrategy::Nearest);
     }
     pub(super) fn set_field_error(&mut self, error: Option<String>) {
         self.field_error = error;
@@ -472,7 +485,7 @@ impl MappingUi {
             pickers: Pickers::default(),
             confirm_keep: None,
             list_keep: None,
-            target_index: None,
+            marked: Marked::default(),
             target_scroll: gpui::UniformListScrollHandle::new(),
             field_error: None,
             remembered: Default::default(),

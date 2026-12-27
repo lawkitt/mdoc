@@ -1293,7 +1293,7 @@ pub static SHORTCUTS: &[Shortcut] = &[
     row(
         Popup,
         text::KEEP_THE_ORIGINAL_HERE,
-        &[on!(Pii, Some(pii::POPUP), &["backspace"], pii::KeepThis).also(&["delete"])],
+        &[on!(Pii, Some(pii::POPUP), &["delete"], pii::KeepThis)],
     ),
     row(
         Popup,

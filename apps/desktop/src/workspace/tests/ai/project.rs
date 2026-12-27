@@ -533,3 +533,78 @@ fn repeated_reads_are_one_line_of_activity(cx: &mut TestAppContext) {
     let kept = vault(&tabs, cx).ai_activity(&fixture.lease).unwrap();
     assert_eq!(kept.len(), 4);
 }
+
+/// #2267: every Project can be shared from the question, however many.
+#[gpui::test]
+fn every_project_can_be_chosen_to_share(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    {
+        let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
+        for n in 0..12 {
+            let name = format!("Matter {n}");
+            let new = mdoc_vault::NewProject {
+                name,
+                colour: None,
+                pinned: false,
+            };
+            vault.create_project(new).unwrap();
+        }
+        vault.flush().unwrap();
+    }
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    set_preview(&tabs, cx, true);
+    list(&tabs, cx);
+    let choices = prompt(&tabs, cx).unwrap();
+    assert_eq!(choices.len(), 14);
+    // By keyboard, the focused one is in sight.
+    let list = cx.debug_bounds("ai-share-choices").unwrap();
+    click_toolbar(cx, "ai-share-choice-0");
+    for _ in 0..13 {
+        cx.update(|window, cx| window.focus_next(cx));
+        draw(cx);
+        draw(cx);
+    }
+    let last = cx.debug_bounds("ai-share-choice-13").unwrap();
+    assert!(last.top() >= list.top() && last.bottom() <= list.bottom());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(2000.))),
+        ..Default::default()
+    });
+    draw(cx);
+    // The last one, past what shows at once.
+    let list = cx.debug_bounds("ai-share-choices").unwrap();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
+        ..Default::default()
+    });
+    draw(cx);
+    click_toolbar(cx, "ai-share-choice-13");
+    click_toolbar(cx, "ai-share");
+    assert_eq!(shared(&tabs, cx).as_ref(), choices.last());
+}
+
+/// #2267: Settings keeps the keyboard when the question over it goes away.
+#[gpui::test]
+fn settings_has_the_keyboard_after_not_now(cx: &mut TestAppContext) {
+    let fixture = fixture();
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    cx.update(|_, cx| crate::settings::bind_keys(cx));
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.new_tab(window, cx);
+    });
+    set_preview(&tabs, cx, true);
+    list(&tabs, cx);
+    tabs.update_in(cx, |tabs, window, cx| tabs.show_settings(window, cx));
+    draw(cx);
+    let not_now = cx.debug_bounds("ai-share-not-now").unwrap().center();
+    cx.simulate_mouse_down(not_now, gpui::MouseButton::Left, Default::default());
+    draw(cx);
+    cx.simulate_mouse_up(not_now, gpui::MouseButton::Left, Default::default());
+    draw(cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    draw(cx);
+    cx.simulate_keystrokes("escape");
+    assert!(!tabs.read_with(cx, |tabs, cx| tabs.settings.read(cx).open));
+}

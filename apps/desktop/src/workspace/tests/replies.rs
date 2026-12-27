@@ -379,3 +379,32 @@ fn an_answer_pasted_too_early_is_pasted_again(cx: &mut TestAppContext) {
     let vault = vault(&tabs, cx);
     assert_eq!(vault.reply(&early).unwrap().markdown, "PERSON_1 agrees.");
 }
+
+/// #2267: "Who is …" stands on its first name; the arrows go on from there and
+/// Return takes the name, but not the Return that opened it.
+#[gpui::test]
+fn who_is_meant_is_chosen_by_keyboard(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    cx.update(|_, cx| crate::bind_app_keys(cx));
+    paste_reply(&tabs, cx, "PERSON_7 signs.");
+    let at = gpui::point(px(300.), px(200.));
+    let up = |cx: &mut VisualTestContext| {
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        });
+        draw(cx);
+    };
+    key(cx, "enter");
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_alias_menu(0, at, window, cx)
+    });
+    draw(cx);
+    key(cx, "enter");
+    up(cx);
+    assert_eq!(page_text(&tabs, cx), "PERSON_7 signs.");
+    key(cx, "down");
+    key(cx, "enter");
+    up(cx);
+    assert_eq!(page_text(&tabs, cx), "Northwind Traders Ltd signs.");
+}
