@@ -411,6 +411,7 @@ impl DocumentView {
             .tab_stop(false)
             .track_focus(&self.pii.focus)
             .map(|v| self.popup_decision_actions(v, cx))
+            .child(self.typing_past_card(cx))
             // A card a name's decision fits in, narrower in a narrow view.
             .w(px(336.).min(max_width))
             // The floating surface: in Dark a step above the page, so the
@@ -1481,6 +1482,20 @@ impl DocumentView {
     /// Category correction: each category with the alias choosing it gives,
     /// or none where the alias stays (#179); last, Not a name,
     /// alone for a kept mention.
+    /// Takes what is typed while the card itself has the keys.
+    fn typing_past_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (view, focus) = (cx.entity(), self.pii.focus.clone());
+        gpui::canvas(
+            |_, _, _| {},
+            move |bounds, _, window, cx| {
+                let input = gpui::ElementInputHandler::new(bounds, view);
+                window.handle_input(&focus, input, cx);
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
     fn category_menu(
         &self,
         window: &Window,

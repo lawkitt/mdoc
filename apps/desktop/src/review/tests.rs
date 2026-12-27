@@ -1,5 +1,6 @@
 use super::*;
 use crate::document::DocumentView;
+use crate::review::shown::Kind;
 use gpui::{Context, Focusable, Window};
 use mdoc_pii::Category;
 use mdoc_store::{document::Document, settings};
@@ -207,24 +208,178 @@ fn a_copy_from_a_table_holds_what_the_table_draws(cx: &mut gpui::TestAppContext)
     assert_eq!(copied, "Anna\tClaimant");
 }
 
+/// A replaced name is corrected by typing at it as at any word: the place is
+/// dropped, the corrected word is asked about, and one Undo brings it back.
 #[gpui::test]
-fn backspace_after_a_bold_name_takes_the_name_whole(cx: &mut gpui::TestAppContext) {
+fn a_replaced_name_is_corrected_by_typing(cx: &mut gpui::TestAppContext) {
+    let undo = if cfg!(target_os = "macos") {
+        "cmd-z"
+    } else {
+        "ctrl-z"
+    };
     let (app, cx) = crate::document::tests::boot(cx);
-    app.update(cx, |app, cx| replaced(app, "**Anna** signed.", cx));
+    // What is typed, with the card open or the caret at an edge of the name.
+    for (source, at_end, card, keys, word) in [
+        ("Anna signed.", true, false, "b e", "Annabe"),
+        ("Anna signed.", true, false, "backspace", "Ann"),
+        ("Anna signed.", true, false, "backspace backspace", "An"),
+        ("Anna signed.", true, false, "backspace e", "Anne"),
+        ("Anna signed.", false, false, "delete", "nna"),
+        ("Anna signed.", true, true, "b e", "Annabe"),
+        ("**Anna** signed.", true, false, "b e", "Annabe"),
+        ("**Anna** signed.", true, false, "backspace", "Ann"),
+        ("```\nAnna signed.\n```", true, false, "b e", "Annabe"),
+        ("See `Anna` now.", true, false, "b e", "Annabe"),
+        ("See `Anna` now.", true, false, "backspace", "Ann"),
+        (
+            "See [Anna](https://example.com) now.",
+            true,
+            false,
+            "b e",
+            "Annabe",
+        ),
+        (
+            "See [Anna](https://example.com) now.",
+            true,
+            false,
+            "backspace",
+            "Ann",
+        ),
+    ] {
+        app.update(cx, |app, cx| replaced(app, source, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let text = |cx: &mut gpui::VisualTestContext| {
+            app.read_with(cx, |app, cx| app.editor.read(cx).text().to_owned())
+        };
+        let before = text(cx);
+        assert!(before.contains("PERSON_"), "{before}");
+        app.update_in(cx, |app, window, cx| {
+            let name = app.place_of("Anna", 0).range.clone();
+            let at = if at_end { name.end } else { name.start };
+            app.editor.update(cx, |e, cx| e.set_cursor(at, cx));
+            window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+            if card {
+                app.open_card("Anna", 0, window, cx);
+            }
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        assert_eq!(text(cx), source.replace("Anna", word), "{keys}");
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.place_of(word, 0).kind, Kind::Asked, "{keys}");
+        });
+        cx.simulate_keystrokes(undo);
+        cx.run_until_parked();
+        assert_eq!(text(cx), before, "{keys}");
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.place_of("Anna", 0).kind, Kind::Replaced, "{keys}");
+        });
+    }
+}
+
+/// An accent composed on to a name corrects it as a typed letter does.
+#[gpui::test]
+fn a_letter_composed_on_to_a_replaced_name_corrects_it(cx: &mut gpui::TestAppContext) {
+    use gpui::EntityInputHandler;
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| replaced(app, "Anna signed.", cx));
+    cx.run_until_parked();
+    let editor = app.update_in(cx, |app, window, cx| {
+        let end = app.place_of("Anna", 0).range.end;
+        app.editor.update(cx, |e, cx| e.set_cursor(end, cx));
+        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+        app.editor.clone()
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    editor.update_in(cx, |e, window, cx| {
+        e.replace_and_mark_text_in_range(None, "´", None, window, cx);
+    });
+    cx.run_until_parked();
+    editor.update_in(cx, |e, window, cx| {
+        e.replace_text_in_range(None, "é", window, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.editor.read(cx).text(), "Annaé signed.");
+        assert_eq!(app.place_of("Annaé", 0).kind, Kind::Asked);
+    });
+    // The first Undo goes back to what was being composed, as in any text.
+    for text in ["PERSON_1´ signed.", "PERSON_1 signed."] {
+        editor.update_in(cx, |e, window, cx| e.undo_step(window, cx));
+        cx.run_until_parked();
+        app.read_with(cx, |app, cx| {
+            assert_eq!(app.editor.read(cx).text(), text);
+            assert_eq!(app.place_of("Anna", 0).kind, Kind::Replaced);
+        });
+    }
+}
+
+/// Only the corrected place is asked about, as what the name was.
+#[gpui::test]
+fn a_corrected_name_keeps_its_category_and_its_other_places(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Acme paid. Acme left.";
+    app.update(cx, |app, cx| {
+        scanned(app, source, &[("Acme", Category::Organization)], true, cx)
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let end = app.place_of("Acme", 0).range.end;
+        app.editor.update(cx, |e, cx| e.set_cursor(end, cx));
+        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_input("s");
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let corrected = app.place_of("Acmes", 0);
+        assert_eq!(corrected.kind, Kind::Asked);
+        assert_eq!(corrected.category, Category::Organization);
+        assert_eq!(app.place_of("Acme", 0).kind, Kind::Replaced);
+    });
+}
+
+/// Other words pasted over a name are not that name, whatever they begin
+/// with.
+#[gpui::test]
+fn a_paste_over_a_replaced_name_is_not_that_name(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| replaced(app, "Anna signed.", cx));
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     app.update_in(cx, |app, window, cx| {
-        let text = app.editor.read(cx).text().to_owned();
-        let after = text.find(" signed").unwrap();
-        app.editor.update(cx, |e, cx| e.set_cursor(after, cx));
-        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+        app.editor.update(cx, |e, cx| {
+            e.set_selection(0..e.text().len(), cx);
+            e.insert_pasted("Annapolis report".into(), window, cx);
+        });
     });
-    cx.dispatch_action(mdoc_editor::Backspace);
-    cx.dispatch_action(mdoc_editor::Backspace);
     cx.run_until_parked();
     app.read_with(cx, |app, cx| {
-        let text = app.editor.read(cx).text();
-        assert!(!text.contains("PERSON") && !text.contains("Anna"), "{text}");
+        assert_eq!(app.editor.read(cx).text(), "Annapolis report");
+        assert_eq!(app.pii.shown().asked(), 0);
+    });
+}
+
+/// What is typed after a name and is no letter leaves it replaced.
+#[gpui::test]
+fn a_mark_typed_after_a_replaced_name_leaves_it(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| replaced(app, "Anna signed.", cx));
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let end = app.place_of("Anna", 0).range.end;
+        app.editor.update(cx, |e, cx| e.set_cursor(end, cx));
+        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_input("'s");
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.editor.read(cx).text(), "PERSON_1's signed.");
+        assert_eq!(app.place_of("Anna", 0).kind, Kind::Replaced);
     });
 }
 
