@@ -317,6 +317,9 @@ fn run(seed: u64, ops: &[Op]) -> Result<Reached, Failure> {
                     cx.quit();
                 });
                 cx.run_until_parked();
+                // Frees the launches' windows and Vaults; the `App::quit`
+                // above does nothing on the test platform.
+                cx.quit();
                 drop(cx);
                 dispatcher.drain_tasks();
                 result
