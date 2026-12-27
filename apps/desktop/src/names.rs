@@ -4,9 +4,12 @@
 
 pub(crate) use mdoc_session::names::Listed;
 
-use mdoc_pii::rules::{Number, Refused};
+use mdoc_pii::{
+    rules::{Number, Refused},
+    view::as_read,
+};
 use mdoc_vault::Known;
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 /// What the window shows of a Project's names.
 pub(crate) struct Names {
@@ -69,9 +72,9 @@ impl Row {
         std::iter::once(&self.name).chain(&self.members)
     }
 
-    /// Its words, those of the name it shows as first.
-    pub(crate) fn words(&self) -> impl Iterator<Item = &str> {
-        self.all().flat_map(|one| &one.words).map(String::as_str)
+    /// Its words as they read, those of the name it shows as first.
+    pub(crate) fn words(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        (self.all().flat_map(|one| &one.words)).map(|words| as_read(words))
     }
 
     pub(crate) fn ids(&self) -> impl Iterator<Item = Number> + '_ {
@@ -111,7 +114,7 @@ fn rows(list: Vec<Listed>, names: &mdoc_pii::rules::Names) -> Vec<Row> {
     let mut having: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (at, row) in rows.iter().enumerate() {
         for words in row.words() {
-            let rows = having.entry(words.to_owned()).or_default();
+            let rows = having.entry(words.into_owned()).or_default();
             if rows.last() != Some(&at) {
                 rows.push(at);
             }

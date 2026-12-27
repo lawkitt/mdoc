@@ -1,0 +1,1 @@
+- **Choose who an alias in a reply is.** The menu for an alias that mdoc couldn't restore lists the names again; it only offered "Leave unresolved" (fixes #2222).

@@ -1,0 +1,1 @@
+- **Esc closes Settings after you show the recovery key.** The keyboard used to stop working there after **Show recovery key** or **Hide**.

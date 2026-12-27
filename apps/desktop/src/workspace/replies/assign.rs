@@ -7,7 +7,7 @@ use super::text;
 use crate::ui::{self, MenuPanel};
 use crate::workspace::Workspace;
 use gpui::{AnyElement, Context, Pixels, Point, Window, div, prelude::*, px};
-use mdoc_pii::rules::Number;
+use mdoc_pii::{rules::Number, view::as_read};
 use mdoc_session::open::OpenReply;
 
 /// The open menu: the reply, the alias as written, and its choices.
@@ -163,7 +163,7 @@ impl Workspace {
             .max_h(px(320.))
             .overflow_y_scroll();
         for (at, choice) in menu.choices.iter().enumerate() {
-            let (name, words) = choice.clone();
+            let (name, words) = (choice.0, as_read(&choice.1).into_owned());
             list = list.child(
                 ui::control(("reply-alias-choice", at), words, theme, true)
                     .when(cfg!(test), move |v| {
@@ -174,7 +174,7 @@ impl Workspace {
                     })),
             );
         }
-        panel = panel.child(ui::menu_divider(theme)).child(
+        panel = panel.child(list).child(ui::menu_divider(theme)).child(
             ui::control(
                 "reply-alias-leave",
                 crate::i18n::t(text::LEAVE_UNRESOLVED),

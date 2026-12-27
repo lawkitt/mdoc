@@ -5,6 +5,7 @@ use super::{APPLIED_ID, KEPT_ID, refusal::Readiness};
 use mdoc_pii::{
     Category,
     rules::{Number, Proposal},
+    view::as_read,
     wordings::InTextCause,
 };
 use mdoc_session::open::{Is, Mention, OpenDocument, Row, Spot, Who};
@@ -34,7 +35,8 @@ pub(crate) struct Place {
     /// Where it is in the real words: the same whatever is decided.
     pub at: Spot,
     pub range: Range<usize>,
-    /// None where somebody was forgotten.
+    /// As the text writes them, marks and line ends too; None where somebody
+    /// was forgotten.
     pub words: Option<Arc<str>>,
     pub alias: String,
     pub category: Category,
@@ -46,10 +48,11 @@ pub(crate) struct Place {
 }
 
 impl Place {
-    /// "Maya Bennett", or its alias where that was forgotten.
+    /// "Maya Bennett" on one line without marks, or its alias where that was
+    /// forgotten.
     pub fn label(&self) -> Arc<str> {
         match &self.words {
-            Some(words) => words.clone(),
+            Some(words) => as_read(words).into(),
             None => self.alias.as_str().into(),
         }
     }
@@ -62,7 +65,7 @@ pub(crate) struct Name {
     pub who: Who,
     pub alias: String,
     pub category: Category,
-    /// The first has the most words.
+    /// As they read, each once; the first has the most words.
     pub words: Vec<Arc<str>>,
     pub asked: usize,
     pub replaced: usize,
@@ -143,16 +146,22 @@ impl Shown {
             false => Readiness::Checking,
         };
         let names = (rows.iter())
-            .map(|row| Name {
+            .map(|row| {
+                let mut words: Vec<Arc<str>> = Vec::new();
+                for one in &row.words {
+                    let one = as_read(one);
+                    if !words.iter().any(|seen| **seen == *one) {
+                        words.push(one.into());
+                    }
+                }
+                (row, words)
+            })
+            .map(|(row, words)| Name {
                 id: name_id(&row.who),
                 who: row.who.clone(),
                 alias: row.alias.clone(),
                 category: row.category,
-                words: row
-                    .words
-                    .iter()
-                    .map(|words| words.as_str().into())
-                    .collect(),
+                words,
                 asked: row.asked,
                 replaced: row.placed,
                 kept: row.kept,

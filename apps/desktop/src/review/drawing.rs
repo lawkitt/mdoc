@@ -198,11 +198,12 @@ impl DocumentView {
         (self.pii.shown().all(Kind::Replaced))
             .filter_map(|place| {
                 let alias = text.get(place.range.clone())?;
-                let words = place.words.as_deref().filter(|words| *words != alias);
+                let words = place.words.as_ref();
+                let words = words.filter(|words| !for_ai && &***words != alias);
                 Some(NameSpan {
                     range: place.range.clone(),
-                    display: (words.filter(|_| !for_ai))
-                        .map(|words| gpui::SharedString::from(words.to_owned())),
+                    display: words.map(|_| place.label().into()),
+                    markdown: words.map(|words| words.clone().into()),
                 })
             })
             .collect()

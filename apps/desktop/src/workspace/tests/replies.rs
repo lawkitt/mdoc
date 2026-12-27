@@ -334,3 +334,17 @@ fn a_reply_page_restores_its_reply_as_stored_now(cx: &mut TestAppContext) {
         "Later that day, Anna Petrova wrote back."
     );
 }
+
+/// An alias that nobody has here gets the name picked in its menu.
+#[gpui::test]
+fn an_alias_gets_the_name_picked_for_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let id = paste_reply(&tabs, cx, "PERSON_7 signs.");
+    let at = gpui::point(px(300.), px(200.));
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_alias_menu(&id, "PERSON_7".into(), at, window, cx)
+    });
+    click_toolbar(cx, "reply-alias-choice-0");
+    assert_eq!(page_text(&tabs, cx), "Anna Petrova signs.");
+}

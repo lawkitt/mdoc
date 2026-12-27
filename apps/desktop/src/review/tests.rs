@@ -309,7 +309,7 @@ fn a_source_copy_of_a_known_name_over_two_lines_is_marked(cx: &mut gpui::TestApp
 /// does the refused copy, whose "Replace 1 name and copy" would do nothing.
 #[gpui::test]
 fn replace_says_why_it_leaves_a_name_that_a_link_starts_in(cx: &mut gpui::TestAppContext) {
-    const WHY: &str = "“Elm [Row Ltd” can't be replaced, because a link starts or ends inside it. \
+    const WHY: &str = "“Elm Row Ltd” can't be replaced, because a link starts or ends inside it. \
                        Remove the link, or change the words.";
     let source = "Elm Row Ltd paid Oak Hill Ltd. Then Elm [Row Ltd left](https://x.invalid).";
     let (app, cx) = crate::document::tests::boot(cx);

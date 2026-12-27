@@ -1,0 +1,1 @@
+- **Replaced names read as they did before.** A name that runs over a line end or has bold or italic inside no longer hides the text beside it or shows asterisks (fixes #2223).

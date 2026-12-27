@@ -17,6 +17,7 @@ use gpui::{AnyElement, Context, Entity, Focusable, SharedString, Window, div, pr
 use mdoc_pii::{
     Category,
     rules::{self, Number, Refused},
+    view::as_read,
 };
 use mdoc_vault::{Owner, Project, VaultError};
 use std::{collections::HashSet, rc::Rc};
@@ -192,9 +193,9 @@ impl Workspace {
             .filter(|row| {
                 filter.is_empty() || {
                     let aliases = std::iter::once(&row.name).chain(&row.members);
-                    let words: Vec<_> = (aliases.map(|one| one.alias.as_str()))
+                    let words: Vec<_> = (aliases.map(|one| one.alias.as_str().into()))
                         .chain(row.words())
-                        .chain([row.name.category.label()])
+                        .chain([row.name.category.label().into()])
                         .collect();
                     words.join(" ").to_lowercase().contains(filter)
                 }
@@ -240,7 +241,7 @@ impl Workspace {
         let name = &row.name;
         let alias = name.alias.clone();
         let id = name.number;
-        let first = row.words().next().unwrap_or("");
+        let first = row.words().next().unwrap_or_default();
         let wordings = row.words().collect::<HashSet<_>>().len();
         let counts = (open.iter())
             .map(|(view, title)| text::open_count(title, count(view, id, cx)))
@@ -255,7 +256,7 @@ impl Workspace {
             div()
                 .min_w_0()
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                .child(text::identity_line(&alias, first)),
+                .child(text::identity_line(&alias, &first)),
         );
         if row.unused {
             line = line.child(
@@ -384,7 +385,7 @@ impl Workspace {
             }
         }
         for member in &row.members {
-            let wording = member.words.first().map_or("", String::as_str);
+            let wording = &*as_read(member.words.first().map_or("", String::as_str));
             let (project, member_id) = (project.to_string(), member.number);
             let separate = self
                 .page_control(

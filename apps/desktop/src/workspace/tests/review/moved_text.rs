@@ -172,3 +172,31 @@ fn a_keep_moves_with_its_name_but_is_not_doubled(cx: &mut TestAppContext) {
     });
     assert_eq!(to_review(&view, cx), 1, "the copy");
 }
+
+/// A replaced name over a line end or with formatting inside reads as it did
+/// before Replace, and hides nothing beside it. A copy keeps its Markdown.
+#[gpui::test]
+fn a_replaced_name_reads_as_before(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    let text = "# Lease of **Anna** Petrova\n\n2. Pay Northwind\n   Traders Ltd and leave.\n";
+    let names = [
+        ("**Anna** Petrova", Person),
+        ("Northwind\n   Traders Ltd", Organization),
+    ];
+    open_applied(&tabs, cx, dir.path(), "lease.md", text, &names);
+    let view = active(&tabs, cx);
+    assert_eq!(real(&view, cx), text);
+    view.read_with(cx, |view, cx| {
+        let editor = view.editor.read(cx);
+        assert_eq!(
+            editor.text(),
+            "# Lease of PERSON_1\n\n2. Pay ORG_2 and leave.\n"
+        );
+        let seen = editor.visible_text(0..editor.text().len());
+        assert_eq!(
+            seen,
+            "Lease of Anna Petrova\n\n2. Pay Northwind Traders Ltd and leave.\n"
+        );
+    });
+}

@@ -80,6 +80,7 @@ fn scan_qr(cx: &mut VisualTestContext) -> String {
 
 #[gpui::test]
 fn settings_vault_shows_the_recovery_key_and_its_qr_and_forgets_them(cx: &mut TestAppContext) {
+    cx.update(crate::settings::bind_keys);
     let store = key_store(Some(KEY));
     let (tabs, cx) = boot_home_with(cx, Session::default(), {
         let store = store.clone();
@@ -100,7 +101,8 @@ fn settings_vault_shows_the_recovery_key_and_its_qr_and_forgets_them(cx: &mut Te
     assert_eq!(shown.split(' ').count(), 13);
     // A scanner reads the same key from the code as painted.
     assert_eq!(recovery::parse(&scan_qr(cx)), Ok(KEY));
-    // Hide, another category and closing Settings all drop it.
+    // Hide, another category and closing Settings all drop it. The keyboard
+    // still reaches Settings after Show turned into Hide.
     click(cx, "recovery-key-hide");
     cx.update(|_, cx| assert_eq!(panel.read(cx).recovery_key_shown(), None));
     click(cx, "recovery-key-show");
@@ -110,7 +112,7 @@ fn settings_vault_shows_the_recovery_key_and_its_qr_and_forgets_them(cx: &mut Te
     cx.update(|_, cx| assert_eq!(panel.read(cx).recovery_key_shown(), None));
     show_vault_settings(&tabs, cx);
     click(cx, "recovery-key-show");
-    panel.update_in(cx, |panel, window, cx| panel.close(window, cx));
+    cx.simulate_keystrokes("escape");
     cx.update(|_, cx| assert_eq!(panel.read(cx).recovery_key_shown(), None));
     // Nothing was stored, and the key never reached a notice.
     assert!(store.lock().unwrap().stored.is_empty());

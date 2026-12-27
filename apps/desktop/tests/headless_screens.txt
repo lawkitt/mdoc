@@ -348,3 +348,5 @@ name-card-narrow
 name-card-keep-confirm
 name-card-kept
 for-ai-kept-narrow
+names-over-lines
+reply-alias-menu
