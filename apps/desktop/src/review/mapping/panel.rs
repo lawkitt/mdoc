@@ -143,7 +143,7 @@ impl DocumentView {
             .collect();
         let mut hints = HashMap::<u64, Vec<Arc<Hint>>>::new();
         for mut hint in self.pii.open.hints(&shown.rows, |_, _| false) {
-            hint.words = mdoc_pii::view::as_read(&hint.words).into_owned();
+            hint.words = mdoc_editor::on_one_line(&hint.words);
             hints.entry(hint.from).or_default().push(Arc::new(hint));
         }
         let projection = Arc::new(PanelProjection {

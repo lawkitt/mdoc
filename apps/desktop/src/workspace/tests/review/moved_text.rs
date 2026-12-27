@@ -1,7 +1,7 @@
 //! Text the editor copies or moves keeps its names: a duplicated table row
 //! and a paragraph dragged by its handle.
 use crate::workspace::tests::*;
-use mdoc_pii::Category::{Organization, Person};
+use mdoc_pii::Category::{Email, Organization, Person};
 
 const TEXT: &str = "Anna Petrova met Northwind Traders Ltd.
 
@@ -179,10 +179,11 @@ fn a_keep_moves_with_its_name_but_is_not_doubled(cx: &mut TestAppContext) {
 fn a_replaced_name_reads_as_before(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_home(cx, Session::default());
-    let text = "# Lease of **Anna** Petrova\n\n2. Pay Northwind\n   Traders Ltd and leave.\n";
+    let text = "# Lease of **Anna** Petrova\n\n2. Pay Northwind\n   Traders Ltd and write to ann_@x.invalid.\n";
     let names = [
         ("**Anna** Petrova", Person),
         ("Northwind\n   Traders Ltd", Organization),
+        ("ann_@x.invalid", Email),
     ];
     open_applied(&tabs, cx, dir.path(), "lease.md", text, &names);
     let view = active(&tabs, cx);
@@ -191,12 +192,12 @@ fn a_replaced_name_reads_as_before(cx: &mut TestAppContext) {
         let editor = view.editor.read(cx);
         assert_eq!(
             editor.text(),
-            "# Lease of PERSON_1\n\n2. Pay ORG_2 and leave.\n"
+            "# Lease of PERSON_1\n\n2. Pay ORG_2 and write to EMAIL_3.\n"
         );
         let seen = editor.visible_text(0..editor.text().len());
         assert_eq!(
             seen,
-            "Lease of Anna Petrova\n\n2. Pay Northwind Traders Ltd and leave.\n"
+            "Lease of Anna Petrova\n\n2. Pay Northwind Traders Ltd and write to ann_@x.invalid.\n"
         );
     });
 }

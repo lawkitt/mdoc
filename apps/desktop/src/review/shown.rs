@@ -2,10 +2,10 @@
 //! question, a row for each name, and whether the text may leave. Read once
 //! after each change; the drawing code reads it as often as it likes.
 use super::{APPLIED_ID, KEPT_ID, refusal::Readiness};
+use mdoc_editor::on_one_line;
 use mdoc_pii::{
     Category,
     rules::{Number, Proposal},
-    view::as_read,
     wordings::InTextCause,
 };
 use mdoc_session::open::{Is, Mention, OpenDocument, Row, Spot, Who};
@@ -52,7 +52,7 @@ impl Place {
     /// forgotten.
     pub fn label(&self) -> Arc<str> {
         match &self.words {
-            Some(words) => as_read(words).into(),
+            Some(words) => on_one_line(words).into(),
             None => self.alias.as_str().into(),
         }
     }
@@ -149,7 +149,7 @@ impl Shown {
             .map(|row| {
                 let mut words: Vec<Arc<str>> = Vec::new();
                 for one in &row.words {
-                    let one = as_read(one);
+                    let one = on_one_line(one);
                     if !words.iter().any(|seen| **seen == *one) {
                         words.push(one.into());
                     }

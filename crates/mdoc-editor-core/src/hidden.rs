@@ -282,6 +282,44 @@ pub fn unseen(source: &str, blocks: Blocks, range: Range<usize>) -> Edits {
     cuts
 }
 
+/// `words`, a name as Markdown writes it, as they read on one line: no marks,
+/// and a line end or `<br>` is a space.
+pub fn on_one_line(words: &str) -> String {
+    // After a word, so no mark of a block starts the line.
+    let mut line = String::from("x ");
+    for (row, text) in words.lines().enumerate() {
+        if row == 0 {
+            line.push_str(text);
+            continue;
+        }
+        let text = text.trim_start();
+        let quote = blockquote_prefix(text).unwrap_or(0);
+        if hard_break(&line) {
+            line.pop();
+        }
+        if !line.ends_with('-') {
+            line.truncate(line.trim_end().len());
+            line.push(' ');
+        }
+        line.push_str(text[quote..].trim_start());
+    }
+    for tag in table_cell_breaks(&line).into_iter().rev() {
+        line.replace_range(tag, " ");
+    }
+    let shown = 2..line.len();
+    let mut out = line.clone();
+    let blocks = Blocks {
+        fence_odd: &[],
+        math: &[],
+        tables: &[],
+    };
+    for (cut, text) in unseen(&line, blocks, shown).into_iter().rev() {
+        out.replace_range(cut, &text);
+    }
+    // An encoded line end is one too.
+    out[2..].replace(['\n', '\r'], " ")
+}
+
 /// The divider next to row `row` with only blank lines between, and those
 /// lines: ⌫ at the start of the row, or ⌦ at its end, takes it away.
 pub fn divider_beside(

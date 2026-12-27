@@ -17,7 +17,6 @@ use gpui::{AnyElement, Context, Entity, Focusable, SharedString, Window, div, pr
 use mdoc_pii::{
     Category,
     rules::{self, Number, Refused},
-    view::as_read,
 };
 use mdoc_vault::{Owner, Project, VaultError};
 use std::{collections::HashSet, rc::Rc};
@@ -385,7 +384,8 @@ impl Workspace {
             }
         }
         for member in &row.members {
-            let wording = &*as_read(member.words.first().map_or("", String::as_str));
+            let wording =
+                &mdoc_editor::on_one_line(member.words.first().map_or("", String::as_str));
             let (project, member_id) = (project.to_string(), member.number);
             let separate = self
                 .page_control(
