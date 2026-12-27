@@ -81,6 +81,7 @@ mod tests {
             label: label.into(),
             score: 0.8,
             text: text.into(),
+            weak: false,
         }
     }
     /// What is asked about in `source`, each with its alias.

@@ -1,0 +1,33 @@
+# #2240: the model scores a lone name just under the threshold in a longer
+# text. A `weak` one is a find only where a sure one beside it says so.
+case = [
+  # The first of a couple, before a joiner and a full name.
+  { text = "Anna and Paul Weber bought the flat together.", model = [["person", "Paul Weber"]], weak = [["person", "Anna"]], expect = [["Anna", "PERSON"], ["Paul Weber", "PERSON"]] },
+  { text = "Yesterday Anna & Mr Paul Weber signed the lease.", model = [["person", "Paul Weber"]], weak = [["person", "Anna"]], expect = [["Anna", "PERSON"], ["Paul Weber", "PERSON"]] },
+  { text = "Вчера Анна и\nПавел Верхов подписали договор.", model = [["person", "Павел Верхов"]], weak = [["person", "Анна"]], expect = [["Анна", "PERSON"], ["Павел Верхов", "PERSON"]] },
+  { text = "Gestern waren Anna und Paul Weber da. Hier Anne et Luc Moreau sont venus.", model = [["person", "Paul Weber"], ["person", "Luc Moreau"]], weak = [["person", "Anna"], ["person", "Anne"]], expect = [["Anna", "PERSON"], ["Paul Weber", "PERSON"], ["Anne", "PERSON"], ["Luc Moreau", "PERSON"]] },
+  # Not before one word alone, nor over a new paragraph or a comma.
+  { text = "Anna and Weber left.", model = [["person", "Weber"]], weak = [["person", "Anna"]], expect = [["Weber", "PERSON"]] },
+  { text = "We saw Anna and\n\nPaul Weber left.", model = [["person", "Paul Weber"]], weak = [["person", "Anna"]], expect = [["Paul Weber", "PERSON"]] },
+  # Every filter of a sure find holds for a weak one: a role, a title, a post-nominal.
+  { text = "Tenant and Paul Weber signed. Mr and Mrs Paul Weber came.", model = [["person", "Paul Weber"]], weak = [["person", "Tenant"], ["person", "Mr"]], expect = [["Paul Weber", "PERSON"], ["Paul Weber", "PERSON", 1]] },
+  { text = "Ms Bennett met Dr. Ysolde Qhenn, KC and Jorin P.", model = [["person", "Bennett"], ["person", "Ysolde Qhenn"], ["person", "Jorin P."]], weak = [["person", "KC"]], expect = [["Bennett", "PERSON"], ["Ysolde Qhenn", "PERSON"], ["Jorin P.", "PERSON"]] },
+  # A person after a title.
+  { text = "INVOICE 2291\nTo: Mr Daniel Okafor\nFlat 4", weak = [["person", "Daniel Okafor"]], expect = [["Daniel Okafor", "PERSON"]] },
+  { text = "INVOICE 2291\nTo: Mr Daniel Okafor\nFlat 4", weak = [["person", "Mr Daniel Okafor"]], expect = [["Daniel Okafor", "PERSON"]] },
+  { text = "To: Daniel Okafor\nFlat 4", weak = [["person", "Daniel Okafor"]], expect = [] },
+  { text = "Estimado Sr. Quintana: el piso. Gentile Sig.ra Moretto, la casa.", weak = [["person", "Quintana"], ["person", "Moretto"]], expect = [["Quintana", "PERSON"], ["Moretto", "PERSON"]] },
+  { text = "Napiszę do Panu Zawadzkiemu, г-ну Ветрову.", weak = [["person", "Zawadzkiemu"], ["person", "Ветрову"]], expect = [["Zawadzkiemu", "PERSON"], ["Ветрову", "PERSON"]] },
+  { text = "Luca e Chiara Bellandi hanno firmato.", model = [["person", "Chiara Bellandi"]], weak = [["person", "Luca"]], expect = [["Luca", "PERSON"], ["Chiara Bellandi", "PERSON"]] },
+  # A company's first word, elsewhere.
+  { text = "The crew reported to Hartnell Marine Surveys.\n\nHannah Pascoe met Hartnell at the office.", model = [["organization", "Hartnell Marine Surveys"], ["person", "Hannah Pascoe"]], weak = [["organization", "Hartnell", 1]], expect = [["Hartnell Marine Surveys", "ORG"], ["Hannah Pascoe", "PERSON"], ["Hartnell", "ORG", 1]] },
+  { text = "The crew reported to London Marine Surveys.\n\nHannah Pascoe flew to London.", model = [["organization", "London Marine Surveys"], ["person", "Hannah Pascoe"]], expect = [["London Marine Surveys", "ORG"], ["Hannah Pascoe", "PERSON"]] },
+  { text = "Hartnell Marine Surveys came. The Marine office called.", model = [["organization", "Hartnell Marine Surveys"]], weak = [["organization", "Marine", 1]], expect = [["Hartnell Marine Surveys", "ORG"]] },
+  # Nothing beside it.
+  { text = "Please ring Maeve on Monday.", weak = [["person", "Maeve"]], expect = [] },
+  # A maiden name after its word, with no model.
+  { text = "Claire Dubois, née Moreau, signed. She was née on 3 May. Nee Moreau-Smith.", model = [["person", "Claire Dubois"]], expect = [["Claire Dubois", "PERSON"], ["Moreau", "PERSON"], ["Moreau-Smith", "PERSON"]] },
+  { text = "Claire Dubois nee Moreau signed.", model = [["full_name", "Claire Dubois nee Moreau"]], expect = [["Claire Dubois", "PERSON"], ["Moreau", "PERSON"]] },
+  { text = "Anna Weber, geb. Schreiber, wohnt in Köln, geb. am 3. Mai, geb. Mai 1980.", model = [["person", "Anna Weber"]], expect = [["Anna Weber", "PERSON"], ["Schreiber", "PERSON"]] },
+  { text = "Анна Верхова (урождённая Павлова) и Урожденная Шахова, урожденная в Казани.", model = [["person", "Анна Верхова"]], expect = [["Анна Верхова", "PERSON"], ["Павлова", "PERSON"], ["Шахова", "PERSON"]] },
+]

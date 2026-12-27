@@ -918,6 +918,7 @@ mod tests {
                     label: "person".into(),
                     score: 0.9,
                     text: (*text).into(),
+                    weak: false,
                 }
             })
             .collect();
@@ -1043,6 +1044,7 @@ mod tests {
                 label: "person".into(),
                 score: 0.876_543_2,
                 text: "Ann".into(),
+                weak: false,
             }],
         };
         let dir = tempfile::tempdir().unwrap();

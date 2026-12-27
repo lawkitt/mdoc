@@ -7,6 +7,8 @@
 //! - `model`: the model's spans, `[label, text]`, the text found at its
 //!   first place, `[label, text, n]` at its `n`th (from 0), or
 //!   `[label, text, n, score]` (0.9 by default);
+//! - `weak`: the model's weak spans, written as `model`'s are: finds only
+//!   beside a sure one;
 //! - `stage = "correct"`: the correction stage alone (`mdoc_detect::correct`),
 //!   before the review adds each wording's other mentions;
 //! - `only`: the categories compared (all by default);
@@ -136,6 +138,7 @@ fn model_span(text: &str, span: &Value) -> Result<RawEntity, String> {
         label: label.to_owned(),
         score: score as f32,
         text: span.to_owned(),
+        weak: false,
     })
 }
 
@@ -153,6 +156,8 @@ struct Entry {
     text: String,
     #[serde(default)]
     model: Vec<Value>,
+    #[serde(default)]
+    weak: Vec<Value>,
     stage: Option<String>,
     only: Option<Vec<String>>,
     expect: Option<Vec<Value>>,
@@ -166,6 +171,10 @@ fn case(file: &str, index: usize, entry: Entry) -> Result<Case, String> {
         .model
         .iter()
         .map(|span| model_span(&text, span))
+        .chain(entry.weak.iter().map(|span| {
+            let weak = true;
+            model_span(&text, span).map(|span| RawEntity { weak, ..span })
+        }))
         .collect::<Result<_, _>>()?;
     let correct_only = match entry.stage.as_deref() {
         None => false,

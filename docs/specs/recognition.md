@@ -67,6 +67,10 @@ recognition quality is measured. Terms are in [CONTEXT.md](../../CONTEXT.md).
 - A scan reads the source in windows of whole paragraphs, each heading
   starting one, because a section must scan the same wherever it sits.
 - The no-model path (`scan_rules`) is not a pipeline target.
+- A name the model scores under the threshold, from 0.10, counts only beside a
+  sure sign: a title ("Mr Daniel Okafor"), the full name after it in a couple
+  ("Anna and Paul Weber"), or a company that starts with it ("Hartnell" beside
+  "Hartnell Marine Surveys"). A snapshot marks it `weak`.
 
 ## Categories
 
