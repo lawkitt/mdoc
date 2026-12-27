@@ -1238,3 +1238,12 @@ D: doc Ann Lee owns Ann Lee Ltd. Ann Lee left. / D: scan Ann Lee|Ann Lee Ltd=org
 A: doc Elm Quay Ltd lets it. / A: scan Elm Quay Ltd=org / A: all / A: add Elm Quay / B: doc Now Elm Quay paid. / B: scan Elm Quay=org / B: all / B: = Now ORG_1 paid.
 C@0: doc Elm Quay left. / C: scan Elm Quay=org / C: all / C: move 1 / C: = ORG_1 left.
 D@0: doc Elm Quay Ltd sued Elm Quay LLP. / D: scan Elm Quay Ltd=org|Elm Quay LLP=org / D: all / D: move 1 / D: = ORG_1 sued ORG_4.
+## a firm beside another form of its name is asked about with it, and an accepted name without one decides nothing beside two forms
+A: doc Elm Row Ltd wrote. Elm Row left. / A: scan Elm Row Ltd=org / A: all / A: = ORG_1 wrote. ORG_1 left.
+B: doc Elm Row Ltd sued Elm Row LLP. Elm Row paid. / B: scan Elm Row Ltd=org|Elm Row LLP=org / B: all / B: = ORG_1 sued ORG_2. ORG_3 paid. / B: type Elm Row won. / B: replace Elm Row / B: = ORG_1 sued ORG_2. ORG_3 paid. ORG_3 won.
+C: doc So “Elm Row” LLP and Elm Row inc VAT, and ПАО «Elm Row» too. / C: asks “Elm Row” LLP|Elm Row|ПАО «Elm Row»
+## every spelling of a firm's form is one firm, again and again
+A: doc Quennell Estates plc wrote. Quennell Estates left. / A: scan Quennell Estates plc=org / A: all / A: = ORG_1 wrote. ORG_1 left.
+B: doc Elm Row Ltd and Elm Row Limited. / B: scan Elm Row Ltd=org|Elm Row Limited=org / B: all / B: type Elm Row Ltd left. / B: replace Elm Row Ltd / B: = ORG_2 and ORG_2. ORG_2 left.
+C: doc Fern Quay Co Ltd wrote. / C: scan Fern Quay Co Ltd=org / C: all / C: = ORG_3 wrote. / C: clip Pay Fern Quay Co. Limited now. => Pay ORG_3 now.
+D: doc So Elm Row\nLLP paid. / D: asks Elm Row\nLLP / E: doc # On Elm Row\nLLP paid. / E: asks Elm Row / F: doc So Elm Row\n\nLLP paid. / F: asks Elm Row

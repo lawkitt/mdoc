@@ -435,7 +435,12 @@ impl<'a> Seen<'a> {
                 // A scan's own find ends where the scan says.
                 let scanned = || self.open.finds.iter().any(|f| overlap(&f.range, &range));
                 let range = match category {
-                    Category::Organization if !scanned() => firm::with_form(&self.open.text, range),
+                    Category::Organization if !scanned() => {
+                        let wide = firm::with_form(&self.open.text, range.clone());
+                        // Not from a heading into the text below it.
+                        let one = self.text.takes_alias(&wide).is_ok();
+                        if one { wide } else { range }
+                    }
                     _ => range,
                 };
                 if category == Category::Person
@@ -911,9 +916,12 @@ impl<'a> Asked<'a> {
             }
         }
         let mut exact = seen.holders(words, &self.wordings);
+        let firm = || match exact.is_empty() {
+            true => self.firm(words),
+            false => self.of_two_firms(words),
+        };
         if category == Category::Organization
-            && exact.is_empty()
-            && let Some(who) = self.firm(words)
+            && let Some(who) = firm()
         {
             return match who {
                 Ok(one) if !sure(one) => Err(format!("which {}", self.first(words))),
@@ -1064,6 +1072,11 @@ impl<'a> Asked<'a> {
     fn by_hand(&self, find: &Span) -> bool {
         let mut marks = self.seen.open.marks.iter();
         marks.any(|mark| mark.by_hand() && mark.over(&find.range))
+    }
+
+    /// The names that `words` themselves have in the document.
+    pub fn said_here(&self, words: &Words) -> Vec<Number> {
+        self.named(|at| self.seen.teaches[at] && self.wordings.one(&self.seen.words[at], words))
     }
 
     /// Whether `number` stands in the document, not only by hand.
@@ -1357,7 +1370,12 @@ impl Seen<'_> {
 fn fit(all: &[&Rc<Words>], words: &Words, person: bool) -> bool {
     (all.iter())
         .filter(|w| !all.iter().any(|full| w.within(full, person)))
-        .all(|w| words.same(w) || words.within(w, person) || w.within(words, person))
+        .all(|w| {
+            words.same(w)
+                || words.within(w, person)
+                || w.within(words, person)
+                || !person && firm::one_firm(w, words)
+        })
 }
 
 /// `all`, and the words of a person's name that give them away alone.

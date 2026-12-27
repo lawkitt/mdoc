@@ -61,6 +61,15 @@ impl Words {
     }
 }
 
+/// Whether both name one firm, one of them perhaps without its form.
+pub(super) fn one_firm(a: &Words, b: &Words) -> bool {
+    let (Some(a), Some(b)) = (a.firm(), b.firm()) else {
+        return false;
+    };
+    let forms = a.forms == b.forms || a.forms.is_empty() || b.forms.is_empty();
+    forms && a.bare.same(&b.bare)
+}
+
 /// What the firms among `known` are called without their forms, where that is
 /// no person's name.
 pub(super) fn without_forms(known: &[(Rc<Words>, Category)]) -> Vec<Rc<Words>> {
@@ -83,46 +92,75 @@ pub(super) fn without_forms(known: &[(Rc<Words>, Category)]) -> Vec<Rc<Words>> {
         .collect()
 }
 
-/// The known firm at `range` of `text` with the form beside it: "Elm Row" of
+/// The known firm at `range` of `text` with the forms beside it: "Elm Row" of
 /// "Elm Row LLP" may be another one than "Elm Row Ltd".
 pub(super) fn with_form(text: &str, range: Range<usize>) -> Range<usize> {
-    let (quotes, all) = (['«', '"', '“', '„'], text);
-    let named = Words::of(&all[range.clone()]).firm();
+    const OPEN: [char; 4] = ['«', '"', '“', '„'];
+    const CLOSE: [char; 4] = ['»', '"', '”', '“'];
+    let named = Words::of(&text[range.clone()]).firm();
     if named.is_none_or(|firm| !firm.forms.is_empty()) {
         return range;
     }
-    let near = |text: &mut dyn Iterator<Item = char>| -> usize {
-        let line = text.take(80).take_while(|c| *c != '\n');
-        line.map(char::len_utf8).sum()
-    };
+    // Over a line break, but not into the next paragraph.
     let beside = |gap: &str, marks: &[char]| {
         gap.contains(char::is_whitespace)
+            && gap.matches('\n').count() < 2
             && gap.chars().all(|c| c.is_whitespace() || marks.contains(&c))
     };
-    let after = &all[range.end..];
-    let after = &after[..near(&mut after.chars())];
-    let at = ranges(after);
-    let words: Vec<&str> = at.iter().map(|at| &after[at.clone()]).collect();
-    if let Some((_, n)) = form_at(&words, false)
-        && beside(&after[..at[0].start], &[',', '»', '"', '”', '“'])
-    {
-        return range.start..range.end + at[n - 1].end;
-    }
-    let before = &all[..range.start];
-    let from = before.len() - near(&mut before.chars().rev());
-    let before = &before[from..];
-    let at = ranges(before);
-    let words: Vec<&str> = at.iter().map(|at| &before[at.clone()]).collect();
-    if let Some((_, n)) = form_at(&words, true) {
-        let gap = &before[at[at.len() - 1].end..];
-        if beside(gap, &quotes) {
-            let close = |c: &char| gap.contains(quotes) && ['»', '"', '”', '“'].contains(c);
-            let close = all[range.end..].chars().next().filter(close);
-            let end = range.end + close.map_or(0, char::len_utf8);
-            return from + at[at.len() - n].start..end;
+    let mut wide = range.clone();
+    loop {
+        let (at, after) = beyond(text, wide.end, true);
+        let words: Vec<&str> = at.iter().map(|at| &after[at.clone()]).collect();
+        // "Elm Row inc VAT".
+        let form = form_at(&words, false).filter(|_| words[0] != "inc");
+        let marks: &[char] = match wide.end == range.end {
+            true => &[',', '»', '"', '”', '“'],
+            false => &[',', '.'],
+        };
+        match form {
+            Some((_, n)) if beside(&after[..at[0].start], marks) => wide.end += at[n - 1].end,
+            _ => break,
         }
     }
-    range
+    let opened = text[..range.start].chars().next_back();
+    if text[range.end..wide.end].starts_with(CLOSE)
+        && let Some(open) = opened.filter(|c| OPEN.contains(c))
+    {
+        wide.start -= open.len_utf8();
+    }
+    if wide != range {
+        return wide;
+    }
+    let (at, before) = beyond(text, range.start, false);
+    let words: Vec<&str> = at.iter().map(|at| &before[at.clone()]).collect();
+    let Some((_, n)) = form_at(&words, true) else {
+        return range;
+    };
+    let gap = &before[at[at.len() - 1].end..];
+    if !beside(gap, &OPEN) {
+        return range;
+    }
+    let close = |c: &char| gap.contains(OPEN) && CLOSE.contains(c);
+    let close = text[range.end..].chars().next().filter(close);
+    let start = range.start - before.len() + at[at.len() - n].start;
+    start..range.end + close.map_or(0, char::len_utf8)
+}
+
+/// The text just before or `after` the place `at`, as far as the longest form
+/// goes, and where its words are.
+fn beyond(text: &str, at: usize, after: bool) -> (Vec<Range<usize>>, &str) {
+    let long = |all: &mut dyn Iterator<Item = char>| all.take(80).map(char::len_utf8).sum();
+    let part = match after {
+        true => {
+            let n: usize = long(&mut text[at..].chars());
+            &text[at..at + n]
+        }
+        false => {
+            let n: usize = long(&mut text[..at].chars().rev());
+            &text[at - n..at]
+        }
+    };
+    (ranges(part), part)
 }
 
 impl Seen<'_> {
@@ -159,6 +197,28 @@ impl Asked<'_> {
                 .filter_map(|(at, (_, words))| Some((at, words.firm()?)))
                 .collect()
         })
+    }
+
+    /// Whose `words` without a form are where firms of two forms stand in the
+    /// document, whoever has these words elsewhere: "Elm Row" beside "Elm Row
+    /// Ltd" and "Elm Row LLP". None: there are no two.
+    pub(super) fn of_two_firms(&self, words: &Words) -> Option<Who> {
+        let own = words.firm().filter(|own| own.forms.is_empty())?;
+        let known = self.seen.firms().iter();
+        let known = known.filter(|(n, _)| self.stands_here(*n));
+        let asked = self.firms().iter().map(|(_, firm)| firm);
+        let forms: BTreeSet<&Forms> = (known.map(|(_, firm)| firm).chain(asked))
+            .filter(|firm| !firm.forms.is_empty() && firm.bare.same(&own.bare))
+            .map(|firm| &firm.forms)
+            .collect();
+        if forms.len() < 2 {
+            return None;
+        }
+        let here = self.said_here(words);
+        match self.seen.names.one_of(&here) {
+            Some(one) => Some(Ok(one)),
+            None => self.firm(words),
+        }
     }
 
     /// Whose `words`, an organization's that nobody has, are by the firm they
