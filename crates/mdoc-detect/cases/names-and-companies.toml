@@ -207,7 +207,7 @@ case = [
   { text = "Party: Мега Ф0н\n", model = [["organization", "Мега Ф0н"]], expect = [["Мега Ф0н", "ORG"]] },
   { text = "Party: Газ0ром Нефть\n", model = [["organization", "Газ0ром Нефть"]], expect = [["Газ0ром Нефть", "ORG"]] },
   { text = "Party: Ро3сия Сегодня\n", model = [["organization", "Ро3сия Сегодня"]], expect = [["Ро3сия Сегодня", "ORG"]] },
-  { text = "Поставщик: ООО «Ко3лов Плюс». Ко3лов Плюс поставил товар.\n", model = [["organization", "Ко3лов Плюс"]], expect = [["ООО «Ко3лов Плюс»", "ORG"]] },
+  { text = "Поставщик: ООО «Ко3лов Плюс». Ко3лов Плюс поставил товар.\n", model = [["organization", "Ко3лов Плюс"]], expect = [["ООО «Ко3лов Плюс»", "ORG"], ["Ко3лов Плюс", "ORG", 1]] },
   { text = "Поставщик «Ко3лов Плюс» отгрузил товар.\n", model = [["organization", "Ко3лов Плюс"]], expect = [["Ко3лов Плюс", "ORG"]] },
   { text = "Broker: Morgan Stanley Ltd. Later M0rgan Stanley agreed.\n", model = [["organization", "Morgan Stanley Ltd"], ["organization", "M0rgan Stanley"]], expect = [["Morgan Stanley Ltd", "ORG"], ["M0rgan Stanley", "ORG"]] },
   { text = "Broker: Morgan Stanley. Later M0rgan Stan1ey agreed.\n", model = [["organization", "Morgan Stanley"], ["organization", "M0rgan Stan1ey"]], expect = [["Morgan Stanley", "ORG"], ["M0rgan Stan1ey", "ORG"]] },

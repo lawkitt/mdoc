@@ -1655,12 +1655,6 @@ trim = ["in re", "in the matter of", "ex parte", "ex p", "estate of"]
 category = "ORG"
 trim = ["in re", "in the matter of", "ex parte", "ex p"]
 
-# English legal forms mark a manual selection as an organization
-# ("Acme Ltd.").
-[[shape]]
-category = "ORG"
-guess_words = ["LLC", "LLP", "Ltd", "Inc", "Corp", "Co", "PLC"]
-
 # "U.S." and "U.K." alone are a country, never a company or a person: "527
 # U.S. 706", "U.S. District Court" (guide rules 1, 2 and 8, issue #499).
 # "U.S. Bank" keeps its name.

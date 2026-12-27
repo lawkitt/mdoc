@@ -354,7 +354,6 @@ struct Shape {
     forbid_in: Vec<Regex>,
     unless_in: Vec<Regex>,
     word: Option<Regex>,
-    guess_words: Vec<String>,
     quotes: Vec<(char, char)>,
     quotes_after: Vec<String>,
     quotes_after_words: Vec<String>,

@@ -384,6 +384,11 @@ fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
         .collect()
 }
 
+/// Where the words of `text` are.
+pub(super) fn ranges(text: &str) -> Vec<Range<usize>> {
+    tokens(text, &[]).into_iter().map(|(at, _)| at).collect()
+}
+
 /// Whether `after`, right after an apostrophe, is the "s" of a possessive.
 fn possessive(after: &str) -> bool {
     after

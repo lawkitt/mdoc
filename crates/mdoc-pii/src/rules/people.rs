@@ -62,7 +62,9 @@ impl Project<'_> {
             {
                 let read = Rc::new(read.clone());
                 let all = Wordings::of(&[&seen], std::slice::from_ref(&read));
-                self.names.one_of(&seen.holders(&read, &all))
+                let held = self.names.one_of(&seen.holders(&read, &all));
+                let firm = category == Category::Organization;
+                held.or_else(|| seen.firm(&read).filter(|_| firm))
             }
         };
         if let Some(known) = known.filter(|n| self.names.category(*n) == Some(category)) {
@@ -483,7 +485,12 @@ fn meeting(
             let full = (all.iter().filter(|w| lone || w.len() > 1))
                 .filter(|w| !all.iter().any(|other| w.within(other, person)));
             for words in full.filter(|words| !shared(words, *root)) {
-                let held: BTreeSet<Number> = (there.holders(words, &wordings).into_iter())
+                let firm = || (!person).then(|| there.firm(words)).flatten();
+                let mut held = there.holders(words, &wordings);
+                if held.is_empty() {
+                    held.extend(firm());
+                }
+                let held: BTreeSet<Number> = (held.into_iter())
                     .map(|n| to.names.root(n))
                     .filter(|n| to.names.category(*n) == from.names.category(*root))
                     .collect();
