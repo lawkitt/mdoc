@@ -383,3 +383,121 @@ fn a_caret_moved_in_a_table_stays_on_a_character(cx: &mut gpui::TestAppContext) 
         typed(at, true, "down", cx);
     }
 }
+
+/// #2273: a block moved by its handle stays apart from what it lands beside.
+#[gpui::test]
+fn a_block_moved_by_its_handle_stays_a_block(cx: &mut gpui::TestAppContext) {
+    let table = "| a | b |\n| - | - |\n| 1 | 2 |";
+    // The text, the row grabbed, the row before which it is dropped.
+    for (was, row, to, is) in [
+        (
+            "One\n\nTwo\n\nSix\n",
+            4,
+            0,
+            "Six\n\nOne\n\nTwo\n".to_owned(),
+        ),
+        ("One\n\nTwo\n\nSix\n", 4, 2, "One\n\nSix\n\nTwo\n".into()),
+        ("One\n\nTwo\n\nSix\n", 4, 1, "One\n\nSix\n\nTwo\n".into()),
+        ("One\n\nTwo\n\nSix\n", 0, 4, "Two\n\nOne\n\nSix\n".into()),
+        ("One\n\nTwo\n\nSix\n", 0, 3, "Two\n\nOne\n\nSix\n".into()),
+        ("One\n\nTwo\n\nSix\n", 0, 6, "Two\n\nSix\n\nOne\n".into()),
+        ("One\n\nTwo\n\nSix", 0, 5, "Two\n\nSix\n\nOne".into()),
+        ("One\n\nTwo\n\nSix", 4, 0, "Six\n\nOne\n\nTwo".into()),
+        // Only over the empty line beside it, or past the end.
+        ("One\n\nTwo\n\nSix", 2, 1, "One\n\nTwo\n\nSix".into()),
+        ("One\n\nTwo\n\nSix", 2, 4, "One\n\nTwo\n\nSix".into()),
+        ("One\n\nTwo\n", 2, 4, "One\n\nTwo\n".into()),
+        // A table, and what it stood between.
+        (
+            &format!("{table}\n\nOne\nTwo\n"),
+            0,
+            7,
+            format!("One\nTwo\n\n{table}\n"),
+        ),
+        (
+            &format!("One\n{table}\n\nTwo\n"),
+            1,
+            7,
+            format!("One\n\nTwo\n\n{table}\n"),
+        ),
+        (
+            &format!("One\n\n{table}\nTwo\n"),
+            2,
+            0,
+            format!("{table}\n\nOne\n\nTwo\n"),
+        ),
+        // Items go line by line; a paragraph among them does not.
+        ("- a\n- b\n- c\n", 2, 0, "- c\n- a\n- b\n".into()),
+        (
+            "- a\n  - b\n- c\n\nOne\n",
+            0,
+            3,
+            "- c\n- a\n  - b\n\nOne\n".into(),
+        ),
+        ("- a\n- b\n\nOne\n", 0, 5, "- b\n\nOne\n\n- a\n".into()),
+        ("- a\n- b\n\nOne\n", 3, 1, "- a\n\nOne\n\n- b\n".into()),
+        // The lines of one paragraph stay one.
+        (
+            "Ada\nBob\nCy\n\nOne\n",
+            2,
+            0,
+            "Cy\nAda\nBob\n\nOne\n".into(),
+        ),
+        (
+            "Ada\nBob\nCy\n\nOne\n",
+            1,
+            4,
+            "Ada\nCy\n\nBob\n\nOne\n".into(),
+        ),
+    ] {
+        let (editor, cx) = mac_editor(cx, was, 0);
+        editor.update(cx, |e, cx| {
+            let (first, last) = e.drag_block_rows(row);
+            e.line_drag_gen = e.content_gen;
+            let to = e.snap_drop_boundary(to);
+            e.apply_line_drag(first, last, to, cx);
+        });
+        assert_eq!(text(&editor, cx), is, "{was:?} {row} to {to}");
+        let undo = is != was;
+        if undo {
+            press("cmd-z", cx);
+        }
+        assert_eq!(text(&editor, cx), was, "{was:?} {row} to {to}, undone");
+    }
+}
+
+/// #2275: a new row is typed from its first cell, Tab in the last cell adds
+/// one, and Select all takes the cell before the document.
+#[gpui::test]
+fn a_table_is_filled_and_cleared_by_keyboard(cx: &mut gpui::TestAppContext) {
+    use table_menu::{EditTable, TableAction::*};
+    let table = "One\n\n| a | b |\n| - | - |\n| 1 | 2 |";
+    let at = table.find('2').unwrap();
+    let (editor, cx) = mac_editor(cx, table, at);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx)
+    });
+    press("tab", cx);
+    cx.simulate_input("3");
+    press("tab", cx);
+    cx.simulate_input("4");
+    assert_eq!(text(&editor, cx), format!("{table}\n| 3 |  4|"));
+    cx.update(|window, cx| window.dispatch_action(Box::new(EditTable(InsertRowBelow)), cx));
+    cx.simulate_input("5");
+    assert_eq!(text(&editor, cx), format!("{table}\n| 3 |  4|\n| 5 |  |"));
+    press("cmd-a", cx);
+    cx.simulate_input("6");
+    assert_eq!(text(&editor, cx), format!("{table}\n| 3 |  4|\n| 6 |  |"));
+    press("cmd-a cmd-a", cx);
+    cx.simulate_input("7");
+    assert_eq!(text(&editor, cx), "7");
+    // From above the table into it: more than the cell already.
+    editor.update(cx, |e, cx| {
+        e.set_text(table, cx);
+        e.set_selection(0..at, cx);
+    });
+    cx.run_until_parked();
+    press("cmd-a", cx);
+    cx.simulate_input("8");
+    assert_eq!(text(&editor, cx), "8");
+}

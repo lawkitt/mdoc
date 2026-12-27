@@ -701,6 +701,9 @@ impl EditorState {
             return;
         };
         self.apply_table_edit(edit);
+        let (row, _) = self.row_col(self.cursor_offset());
+        let first = table_rules::caret_pos_for_cell(&self.content, row, 0, 0);
+        self.selected_range = first..first;
         self.emit_changed(cx);
         cx.notify();
     }

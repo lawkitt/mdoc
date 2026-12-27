@@ -226,45 +226,38 @@ pub(in crate::workspace) fn age(at: u64, now: u64) -> String {
         3_600..86_400 => text::hours_ago(seconds / 3_600),
         86_400..172_800 => crate::i18n::t(text::YESTERDAY).into(),
         172_800..604_800 => text::days_ago(seconds / 86_400),
-        _ => chrono::DateTime::from_timestamp(at as i64, 0).map_or_else(String::new, |date| {
-            let date = date.with_timezone(&chrono::Local);
-            let year = |d: &chrono::DateTime<chrono::Local>| chrono::Datelike::year(d);
-            let this_year = chrono::DateTime::from_timestamp(now as i64, 0)
-                .is_some_and(|today| year(&today.with_timezone(&chrono::Local)) == year(&date));
-            date.format(if this_year {
-                crate::i18n::t(text::DATE_THIS_YEAR)
-            } else {
-                crate::i18n::t(text::DATE_OTHER_YEAR)
-            })
-            .to_string()
-        }),
+        _ => date_of(at, now),
     }
 }
 
-/// The local day `at` falls on, seen at `now`: "Today", "Yesterday", "27
-/// Nov", or "27 Nov 2025" in another year. A card's date (#1434).
-pub(in crate::workspace) fn day_of(at: u64, now: u64) -> String {
+/// The day of this computer that `at` falls on; none past the calendar's end.
+fn local(at: u64) -> Option<chrono::DateTime<chrono::Local>> {
+    let date = chrono::DateTime::from_timestamp(i64::try_from(at).ok()?, 0)?;
+    Some(date.with_timezone(&chrono::Local))
+}
+
+/// The local date of `at`, seen at `now`: "27 Nov", or "27 Nov 2025" in
+/// another year.
+pub(in crate::workspace) fn date_of(at: u64, now: u64) -> String {
     use chrono::Datelike;
-    let local = |s: u64| {
-        chrono::DateTime::from_timestamp(s as i64, 0).map(|d| d.with_timezone(&chrono::Local))
-    };
     let (Some(date), Some(today)) = (local(at), local(now)) else {
         return String::new();
     };
-    let days = today
-        .date_naive()
-        .signed_duration_since(date.date_naive())
-        .num_days();
+    let format = match date.year() == today.year() {
+        true => text::DATE_THIS_YEAR,
+        false => text::DATE_OTHER_YEAR,
+    };
+    date.format(crate::i18n::t(format)).to_string()
+}
+
+/// The same with "Today" and "Yesterday". A card's date (#1434).
+pub(in crate::workspace) fn day_of(at: u64, now: u64) -> String {
+    let day = |at| local(at).map(|at| at.date_naive());
+    let days = (day(now).zip(day(at))).map(|(today, day)| (today - day).num_days());
     match days {
-        0 => crate::i18n::t(text::TODAY).into(),
-        1 => crate::i18n::t(text::YESTERDAY_DAY).into(),
-        _ => date
-            .format(if date.year() == today.year() {
-                crate::i18n::t(text::DATE_THIS_YEAR)
-            } else {
-                crate::i18n::t(text::DATE_OTHER_YEAR)
-            })
-            .to_string(),
+        Some(0) => crate::i18n::t(text::TODAY).into(),
+        Some(1) => crate::i18n::t(text::YESTERDAY_DAY).into(),
+        _ => date_of(at, now),
     }
 }
 

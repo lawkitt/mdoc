@@ -686,5 +686,13 @@ mod tests {
             run("ab", Some(paste("ab", 0..1, "x\r\ny".into(), false))),
             Some(("x\nyb".into(), caret(3)))
         );
+        // As Safari and Word part lines (#2275).
+        assert_eq!(
+            run(
+                "ab",
+                Some(paste("ab", 0..1, "x\u{2028}y\u{b}".into(), false))
+            ),
+            Some(("x\ny\nb".into(), caret(4)))
+        );
     }
 }

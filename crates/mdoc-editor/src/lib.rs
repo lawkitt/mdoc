@@ -50,11 +50,11 @@ pub use mdoc_editor_core::spell_exclusions::spell_exclusions;
 
 mod input;
 mod links;
+mod moves;
 pub use links::Link;
 use mdoc_editor_core::history::{EditKind, History};
 pub use mdoc_editor_core::turn_into::TurnKind;
 use mdoc_editor_core::{Blocks, TAB_INDENT, hidden, text, turn_into, words};
-use mdoc_history::Copied;
 pub use mdoc_history::{EditorTransaction, HistoryChange, HistoryPath, SourceEdit, inverse_edits};
 pub use table_menu::{EditTable, TableAction};
 mod transactions;
@@ -2085,9 +2085,19 @@ impl EditorState {
         self.finish_vertical_step(&step);
     }
 
+    /// In a table's cell, first what the cell holds.
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
+        let cell = (self.caret_in_table())
+            .then(|| mdoc_editor_core::cells::cell_at(&self.content, self.cursor_offset()))
+            .flatten()
+            .filter(|cell| {
+                let selected = &self.selected_range;
+                cell.span.start <= selected.start && selected.end <= cell.span.end
+            })
+            .map(|cell| cell.content)
+            .filter(|cell| !cell.is_empty() && *cell != self.selected_range);
         self.move_to(0, cx);
-        self.selected_range = 0..self.content.len();
+        self.selected_range = cell.unwrap_or(0..self.content.len());
         cx.emit(EditorEvent::SelectionChanged);
         cx.notify();
     }
@@ -3341,75 +3351,6 @@ impl EditorState {
             b = if b - open <= close - b { open } else { close };
         }
         b
-    }
-
-    /// Land the grabbed block at boundary `t` — one undoable splice of the
-    /// span between the block and the target, caret seated on the block.
-    fn apply_line_drag(&mut self, bs: usize, be: usize, t: usize, cx: &mut Context<Self>) {
-        // The drag's rows name the text it started on; an edit since (an
-        // undo, a host's `set_text`) would move other lines.
-        if self.read_only || self.line_drag_gen != self.content_gen {
-            return;
-        }
-        let starts = self.line_starts();
-        let n = starts.len();
-        if bs >= n || be >= n || (t >= bs && t <= be + 1) {
-            return; // dropped onto itself (or stale rows) — no-op
-        }
-        let block_start = starts[bs];
-        let block_end = self.line_end(be);
-        let block_text = self.content[block_start..block_end].to_string();
-        if t > be {
-            // Down: [block \n between...] → [between... block (\n)]
-            let target_off = if t >= n {
-                self.content.len()
-            } else {
-                starts[t]
-            };
-            let after_block = (block_end + 1).min(self.content.len());
-            let mut new = self.content[after_block..target_off].to_string();
-            if !new.is_empty() && !new.ends_with('\n') {
-                new.push('\n');
-            }
-            let rest_len = new.len();
-            new.push_str(&block_text);
-            if t < n {
-                new.push('\n');
-            }
-            self.history.copying(vec![
-                Copied {
-                    from: after_block..target_off,
-                    to: block_start,
-                },
-                Copied {
-                    from: block_start..block_end,
-                    to: block_start + rest_len,
-                },
-            ]);
-            self.replace_range(block_start..target_off, &new, cx);
-            let caret = block_start + rest_len;
-            self.selected_range = caret..caret;
-        } else {
-            // Up: [between... block] → [block \n between...]
-            let target_off = starts[t];
-            let between = &self.content[target_off..block_start];
-            let mut new = block_text.clone();
-            new.push('\n');
-            new.push_str(&between[..between.len().saturating_sub(1)]);
-            self.history.copying(vec![
-                Copied {
-                    from: block_start..block_end,
-                    to: target_off,
-                },
-                Copied {
-                    from: target_off..block_start.saturating_sub(1),
-                    to: target_off + block_text.len() + 1,
-                },
-            ]);
-            self.replace_range(target_off..block_end, &new, cx);
-            self.selected_range = target_off..target_off;
-        }
-        self.emit_changed(cx);
     }
 
     // --- Selection helpers ---------------------------------------------------
