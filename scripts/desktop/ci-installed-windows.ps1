@@ -166,12 +166,14 @@ function Click-Document {
 # The open document's text as it is stored, by Copy text: the window shows the
 # real names, and Ctrl+C copies what it shows.
 function Assert-Text([string] $pattern, [string] $when) {
-    Wait-For "text matching $pattern $when" {
-        # A copy that does nothing must not pass on earlier text.
-        [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
-        Send-Keys '^+m'
-        [System.Windows.Forms.Clipboard]::GetText() -match $pattern
-    } | Out-Null
+    try {
+        Wait-For "text matching $pattern $when" {
+            # A copy that does nothing must not pass on earlier text.
+            [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
+            Send-Keys '^+m'
+            [System.Windows.Forms.Clipboard]::GetText() -match $pattern
+        } | Out-Null
+    } catch { throw "$_ Copied last: $([System.Windows.Forms.Clipboard]::GetText())" }
 }
 
 function Find-Dialog {
