@@ -1173,4 +1173,9 @@ A: doc Maya Hart sat. / A: scan Maya Hart / A: all / B: doc i told maya Monday. 
 ## an ordinary word, a short one and a firm's lone word need their capital
 A: doc Grace Day met Don Bond. / A: scan Grace Day|Don Bond / A: all / B: doc the grace of a day is a bond. i don't know. / B: asks
 C: doc Марк Ли тут. / C: scan Марк Ли / C: all / D: doc новая марка, если ли. С марком. / D: asks марком
-E: doc Harrow Ltd paid. / E: scan Harrow Ltd=org / E: all / F: doc a harrow, harrow ltd. / F: asks harrow ltd
+E: doc Elm Ltd paid. Harrow won. / E: scan Elm Ltd=org|Harrow=org / E: all / F: doc an elm, elm ltd, a harrow. / F: asks elm ltd
+G: doc Ann Harrow paid. / G: scan Ann Harrow / G: all / F: asks elm ltd|harrow
+## a full name of ordinary words, and one learned in another form or in small letters
+A: doc Grace Day sat. / A: scan Grace Day / A: all / B: doc i called grace day. / B: asks grace day
+C: doc Договор Марка Ли. / C: scan Марка Ли / C: all / D: doc я говорил с марком. / D: asks марком
+E: doc met taras van melnyk. / E: add taras van melnyk / E: all / F: doc i told taras no. Melnyk has a van. / F: asks taras|Melnyk
