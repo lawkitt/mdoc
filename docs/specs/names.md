@@ -6,8 +6,7 @@ answer reads ([#2170](https://github.com/lawkitt/mdoc/issues/2170);
 out wrong, it changes here, with the maintainer; it gets no exception.
 
 The rules are plain functions in `crates/mdoc-pii/src/rules`. The Vault runs
-each under its lock (`crates/mdoc-vault/src/vault/acts.rs`), for the apps and
-the connector.
+each under its lock (`crates/mdoc-vault/src/vault/acts.rs`).
 
 ## What is stored
 
@@ -27,20 +26,22 @@ Types: `rules/records.rs`.
   the way out, and who really stood under each alias, at which places. No
   name's words. A connected app is its share and the name it gives itself.
 - Names, documents and replies count their changes by device, so that a
-  transfer ([ADR 0127](../adr/0127-cross-device-p2p-vault-transfer.md)) can
-  tell which side changed.
+  transfer ([ADR 0127](../adr/0127-cross-device-p2p-vault-transfer.md)) sees
+  which side changed.
 
 ## Aliases
 
-- An alias is a label, `_` and a number: `PERSON_7`, `TENANT_7`. There is one
+- An alias is a label, `_` and a number: `PERSON_7`, `TENANT_7`, in one
   series for the whole Vault. A number is one person's for good, also after a
-  Forget. Each device has a block of its own, counted
+  Forget. Each device has its own block, counted
   in `device.enc`; a lost one takes a block never used.
 - The user types a label: Latin letters, words joined by `_`. mdoc drops
   digits and adds the number. Two people may share a label. A new label or
   category keeps the number.
-- A label may say no known name and no single word of a known person's. Where
-  such a name becomes known later, the text stays until the label changes.
+- A label may say no known name and no single word of a known person's. Once
+  such a name is known, the text stays until the label changes.
+- No find takes part of an alias, nor of a pasted `PERSON_99` (a category's
+  label).
 
 ## Whose a place is
 
@@ -124,7 +125,7 @@ One function (`let_out`) lets a text out and writes its copy.
 ## Answers
 
 - An answer is matched when it arrives, by number: with the copies of the
-  document it answers, then with its Project's. What a connected app delivers
+  document it answers, then its Project's. What a connected app delivers
   reads only what that app got of the documents it names.
 - It shows the words of the document it answers, the person's first
   place with the most words; only without any, the Project's.
@@ -138,7 +139,7 @@ One function (`let_out`) lets a text out and writes its copy.
 ## The commit
 
 - One action is one commit of every record it changes. They are staged in
-  `commit/`, then published by the rename of `commit.enc`. Whoever takes
+  `commit/`, then published by renaming `commit.enc`. Whoever takes
   `.lock` next finishes one that a crash left; without `commit.enc`, what is
   staged never happened.
 - An action on an outdated version writes nothing.
@@ -160,8 +161,8 @@ None reads as empty; mdoc says so.
 - A full name that comes after its short form was replaced gets its own
   alias. Two windows that decide the same words at once can give two aliases.
   One Combine fixes each.
-- Two people taken for one name in two documents share an alias until they
-  are separated.
+- Two people taken for one name in two documents share an alias until
+  separated.
 - An answer to an older copy can repeat or miss a word after a correction.
 - With the copies and the copied document gone, an answer to a Project can
   read one of two people since separated.

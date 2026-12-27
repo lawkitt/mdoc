@@ -6,7 +6,7 @@ use super::{
     records::{Left, Number, Summary},
     words::{self, ByPlace, Over, Text, Words},
 };
-use crate::Category;
+use crate::{Category, wordings::own_aliases};
 use std::{
     cell::{OnceCell, RefCell},
     collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
@@ -326,8 +326,10 @@ impl<'a> Seen<'a> {
         all
     }
 
-    /// What was decided here, and where.
+    /// What was decided here, and where; an alias that the text says itself
+    /// is as one of its places.
     fn over(&self) -> Vec<Over> {
+        let own = own_aliases(&self.open.text).into_iter();
         (self.open.marks.iter())
             .map(|mark| Over {
                 range: mark.range.clone(),
@@ -335,6 +337,10 @@ impl<'a> Seen<'a> {
             })
             .chain(self.fixed().map(|find| Over {
                 range: find.range.clone(),
+                replaced: true,
+            }))
+            .chain(own.map(|range| Over {
+                range,
                 replaced: true,
             }))
             .collect()
@@ -461,8 +467,11 @@ impl<'a> Seen<'a> {
         // A replaced place stays as it is, and what is beside it is asked
         // about. Only a name seen whole goes over the places inside it, but
         // not over corrected words or a bare alias.
+        let own = own_aliases(&self.open.text);
         let stays = |range: &Range<usize>| {
-            if fixed.iter().any(|find| overlap(&find.range, range)) {
+            if fixed.iter().any(|find| overlap(&find.range, range))
+                || own.iter().any(|alias| overlap(alias, range))
+            {
                 return true;
             }
             let inside = |at: &Range<usize>| range.start <= at.start && at.end <= range.end;

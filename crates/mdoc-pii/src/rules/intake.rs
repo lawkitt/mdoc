@@ -13,6 +13,7 @@ use crate::{
     syntax,
     values::{amount, joined},
     view, whole_beside,
+    wordings::own_aliases,
 };
 use std::{
     collections::{BTreeMap, HashSet},
@@ -53,6 +54,7 @@ impl Project<'_> {
                 (people.iter()).flat_map(|name| Words::named(name, Some(Category::Person)).alone());
             words.extend(alone.flat_map(|word| text.occurrences(&word, true)));
         }
+        let aliases = aliases(d);
         let mut halves = halves.into_iter();
         forms.retain(|form| {
             let half = halves.next() == Some(true);
@@ -62,7 +64,7 @@ impl Project<'_> {
             // rules ask about his whole name.
             !finds.iter().any(found)
                 && !(half && words.contains(form))
-                && !(d.state.places.iter()).any(|place| overlap(&place.range, form))
+                && !aliases.iter().any(|alias| overlap(alias, form))
         });
         let person =
             |form: Range<usize>| Find::new(form.start.into()..form.end.into(), Category::Person);
@@ -70,6 +72,16 @@ impl Project<'_> {
         finds.sort_by_key(|find| find.range.start);
         Some(finds)
     }
+}
+
+/// Where aliases stand in the text of `d`: its places, and those it says in
+/// its own words.
+fn aliases(d: &Document) -> Vec<Range<usize>> {
+    let places = d.state.places.iter().map(|place| place.range.clone());
+    let mut all: Vec<_> = places.chain(own_aliases(&d.state.text)).collect();
+    all.sort_by_key(|at| (at.start, at.end));
+    all.dedup();
+    all
 }
 
 fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
@@ -103,9 +115,7 @@ fn settled(d: &Document, mut detected: Vec<Detection>) -> Option<Vec<Find>> {
         one.range = structure.inside_emphasis(one.range.clone());
     }
     detected.retain(|d| !d.range.is_empty());
-    let places: Vec<_> = (d.state.places.iter())
-        .map(|place| place.range.clone())
-        .collect();
+    let places = aliases(d);
     let over = |range: &Range<usize>| places.iter().any(|place| overlap(place, range));
     // An alias ends a word on both sides, in a find or beside it. What stands
     // there reads as beside the words it took: ".lee@example.org" after "ann"

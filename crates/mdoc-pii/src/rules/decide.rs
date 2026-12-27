@@ -171,6 +171,7 @@ impl Project<'_> {
     }
 
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
+        open.drop_in_aliases();
         let asked: Vec<Span> = {
             let seen = self.seen(id, open);
             let asked = seen.asked().into_iter().map(|(find, _)| find);
@@ -787,6 +788,7 @@ fn put(
 
 /// A find is what is still to decide.
 fn decided(open: &mut Open) {
+    open.drop_in_aliases();
     if open.finds.is_empty() {
         return;
     }

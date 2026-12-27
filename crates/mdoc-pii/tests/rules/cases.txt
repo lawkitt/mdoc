@@ -1156,3 +1156,16 @@ A: doc The «Кедр»alice Smith paid. / A: detect «Кедр» / A: all / A: 
 A: doc - 1. Paid by Ann\n  2. Bob Hart left. / A: detect 2. Bob Hart / A: asks Bob Hart
 B@0: doc - 1. Paid by Ann\n  2. Bob Hart left. / B: detect Ann\n  2. Bob Hart / B: asks Ann|Bob Hart
 C@0: doc - 1. The passport is 4510\n  123456. He lost it. / C: detect 4510\n  123456=tax / C: asks 4510\n  123456
+## no name is in an alias that the text says itself, found, known or marked by hand
+A: doc PERSON_99 paid. No Person may smoke. / A: scan PERSON|Person / A: all / A: = PERSON_99 paid. No PERSON_1 may smoke.
+B: doc PERSON\_99 paid, PERSON_99у too. / B: asks / B: mark PERSON / B: asks / B: = PERSON\_99 paid, PERSON_99у too.
+C@0: doc PERSON_99 paid. No Person may smoke. / C: detect PERSON|Person / C: asks Person
+D@0: doc PERSON_99 paid. No Person may smoke. / D: scan PERSON / D: asks
+E@0: doc See PERSON_7316 in case 7316. / E: scan 7316 / E: asks / E: scan 7316#1 / E: asks 7316
+## what stands beside such an alias is asked about, and is nobody else's half
+A: doc Maya Person sat. Then Maya PERSON_99 left. / A: scan Maya Person / A: all / A: = PERSON_1 sat. Then PERSON_1 PERSON_99 left.
+B@0: doc Then Rob PERSON_99 left. / B: detect Rob PERSON / B: asks Rob
+C@0: doc To PERSON_99, Rob Hart. / C: scan PERSON_99, Rob Hart / C: asks Rob Hart
+## ten digits, or a label of its own, make a word no alias of mdoc's
+A: doc ИНН TAX_7707083893 указан. / A: detect 7707083893=tax / A: asks 7707083893
+B@0: doc See SMITH_2024 by Bob Smith. / B: scan Bob Smith / B: asks SMITH|Bob Smith

@@ -4,7 +4,7 @@ use super::{
     Names,
     records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State},
 };
-use crate::Category;
+use crate::{Category, wordings::own_aliases};
 use std::ops::Range;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -244,6 +244,20 @@ impl Open {
     pub fn corrected(&self, at: &Range<usize>) -> bool {
         (self.marks.iter()).any(|mark| mark.corrected() && mark.range == *at)
             || (self.finds.iter()).any(|find| find.corrected && find.range == *at)
+    }
+
+    /// A find in an alias that the text says itself is none, and says nothing
+    /// of the same word elsewhere.
+    pub fn drop_in_aliases(&mut self) {
+        if self.finds.is_empty() {
+            return;
+        }
+        let own = own_aliases(&self.text);
+        let inside = |find: &Range<usize>| {
+            let next = own.partition_point(|alias| alias.end < find.end);
+            own.get(next).is_some_and(|alias| alias.start <= find.start)
+        };
+        self.finds.retain(|find| !inside(&find.range));
     }
 
     /// Every edge a decision or a find has.
