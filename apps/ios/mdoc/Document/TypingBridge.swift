@@ -106,6 +106,10 @@ final class TypingBridge {
         if !applying, view.markedTextRange == nil,
            let key = StructuralKey(range: range, text: text, selection: view.selectedRange, in: mirror) {
             let outcome = structural(key, range, view.selectedRange)
+            if case .edits(let change) = outcome {
+                command(in: view) { _, _ in change }
+                return false
+            }
             if outcome != .native {
                 apply(outcome, in: view)
                 return false
@@ -144,7 +148,7 @@ final class TypingBridge {
         applying = true
         defer { applying = false }
         switch outcome {
-        case .native, .ignored:
+        case .native, .ignored, .edits:
             return
         case .select(let selection):
             view.selectedRange = selection
@@ -240,8 +244,9 @@ final class TypingBridge {
     }
 
     /// An editor command (a toolbar or formatting-keyboard button, a
-    /// shortcut, the link sheet; ADR 0109): `make` gets the core's text and
-    /// the view's selection in UTF-8 and answers with the core's change. Its
+    /// shortcut, the link sheet; ADR 0109) or a key that makes several edits:
+    /// `make` gets the core's text and the view's selection in UTF-8 and
+    /// answers with the core's change. Its
     /// edits are made through the view's own `replace(_:withText:)`, last
     /// first, so each stays in the offsets of the text before them; then
     /// they reach the core together, one "Formatting" step, and the core's

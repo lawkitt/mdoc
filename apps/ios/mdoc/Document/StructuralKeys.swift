@@ -44,6 +44,9 @@ enum KeyOutcome: Equatable {
     case select(NSRange)
     /// One replacement in the view's UTF-16 offsets, then the selection.
     case replace(range: NSRange, text: String, selection: NSRange)
+    /// Several edits, as a list that counts again: made one by one, so the
+    /// names between them stay.
+    case edits(EditorChange)
 }
 
 /// Asks the editor core (`mdoc-ffi`'s `editor_*` calls) what Return, ⌫ and
@@ -69,12 +72,14 @@ enum StructuralKeys {
         case .deleteForward: editorDeleteForward(text: source, selection: selected, rendered: rendered)
         }
         guard let change else { return .native }
-        let outcome = replacement(for: change, in: source)
-        guard key != .enter, case .replace(let range, let text, _) = outcome else { return outcome }
-        if protected.contains(where: { NSIntersectionRange($0, range).length > 0 || NSIntersectionRange($0, native).length > 0 }) {
+        let outcome = change.edits.count > 1 ? .edits(change) : replacement(for: change, in: source)
+        guard key != .enter, !change.edits.isEmpty else { return outcome }
+        let map = UTF8Map(source)
+        let ranges = change.edits.map { map.range(of: SourceRange($0.range)) }
+        if protected.contains(where: { table in (ranges + [native]).contains { NSIntersectionRange(table, $0).length > 0 } }) {
             return .ignored
         }
-        if text.isEmpty && range == native { return .native }
+        if case .replace(let range, let text, _) = outcome, text.isEmpty, range == native { return .native }
         return outcome
     }
 

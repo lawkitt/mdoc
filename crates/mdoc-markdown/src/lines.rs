@@ -119,7 +119,8 @@ pub fn html_block(line: &str) -> bool {
 
 /// The ordered labels the editor and the mobile apps paint: `(number, level)`
 /// of every ordered list item, the number as written in the source (a clause
-/// number is content) and the level STRUCTURAL (how many lists are
+/// number is content; `mdoc_editor_core::lists` writes it anew where an action
+/// changes a list) and the level STRUCTURAL (how many lists are
 /// open above, not an indent-width guess), plus, for each ordered item, the
 /// list it belongs to: siblings share an id (a nested list, a new marker type
 /// at the same indent, or a new list after a break gets its own), so their

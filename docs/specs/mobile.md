@@ -78,7 +78,8 @@ implementation rules are in `apps/ios/README.md`.
 - iOS draws tables, lists, quotes, alerts, code and rules in one TextKit 2
   view, never a web view.
 - Ordered items show the number written in the text, never a count, because
-  a clause number is content.
+  a clause number is content. When Return, Tab or a deletion changes a list
+  that had no gap, its numbers are written anew.
 - Test documents copy the structure of real ones, never their names or
   numbers.
 

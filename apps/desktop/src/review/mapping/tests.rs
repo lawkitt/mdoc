@@ -553,3 +553,55 @@ fn replace_links_nobody_by_the_start_of_a_name(cx: &mut gpui::TestAppContext) {
     let text = app.read_with(cx, |app, cx| app.editor.read(cx).text().to_owned());
     assert_eq!(text, "OKAF_1 met PERSON_2.");
 }
+
+/// #2274: where a list counts again, a replaced name and a Keep in a later
+/// item stay on their words, also after Undo and Redo.
+#[gpui::test]
+fn names_stay_in_place_where_a_list_counts_again(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    cx.update(|_, cx| crate::bind_app_keys(cx));
+    let source = "7. Fee\n8. Term\n9. Maya Bennett pays Acme\n10. End";
+    app.update_in(cx, |app, window, cx| {
+        let found = [
+            ("Maya Bennett", Category::Person),
+            ("Acme", Category::Organization),
+        ];
+        app.show_scanned(source, &found, cx);
+        app.keep_shown("Acme", cx);
+        app.apply_replacements(cx);
+        app.editor.update(cx, |editor, cx| {
+            editor.set_cursor("7. Fee".len(), cx);
+            editor.focus(window, cx);
+        });
+    });
+    cx.run_until_parked();
+    let replaced = "7. Fee\n8. Term\n9. PERSON_1 pays Acme\n10. End";
+    let counted = "7. Fee\n8. \n9. Term\n10. PERSON_1 pays Acme\n11. End";
+    let (undo, redo) = if cfg!(target_os = "macos") {
+        ("cmd-z", "cmd-shift-z")
+    } else {
+        ("ctrl-z", "ctrl-shift-z")
+    };
+    for (key, is) in [("enter", counted), (undo, replaced), (redo, counted)] {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        app.read_with(cx, |app, cx| {
+            let text = app.editor.read(cx).text();
+            assert_eq!(text, is, "{key}");
+            for (words, shown) in [("Maya Bennett", "PERSON_1"), ("Acme", "Acme")] {
+                let place = app.place_of(words, 0);
+                assert_eq!(&text[place.range.clone()], shown, "{key}");
+            }
+        });
+    }
+    cx.simulate_input("New");
+    app.update(cx, |app, cx| {
+        assert!(app.rename_shown("PERSON_1", "TENANT", cx));
+        let text = app.editor.read(cx).text();
+        assert!(
+            text.contains("8. New\n9. Term\n10. TENANT_1 pays Acme"),
+            "{text}"
+        );
+    });
+}

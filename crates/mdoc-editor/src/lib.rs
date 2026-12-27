@@ -764,6 +764,8 @@ pub struct EditorState {
     /// kind decides what the next one coalesces with.
     history: History,
     last_transaction: Option<Arc<EditorTransaction>>,
+    /// Return is at work: what it writes may be a new item of a list.
+    adds_item: bool,
     /// Whether the last content edit was a single typed grapheme or a single-char
     /// backspace — the only edits auto-pairing should react to, so programmatic /
     /// structural edits (table ops, etc.) don't trip it.
@@ -986,6 +988,7 @@ impl EditorState {
             selection_choice_bounds: Default::default(),
             history: History::default(),
             last_transaction: None,
+            adds_item: false,
             last_edit_keystroke: false,
             goal_x: None,
             upstream_caret: None,

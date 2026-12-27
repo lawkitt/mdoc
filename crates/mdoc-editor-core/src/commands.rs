@@ -19,7 +19,7 @@ use crate::markdown::{image_row, toggle_task_checkbox};
 use crate::tables::{self as table_rules, TableEdit};
 use crate::text::{line_end, line_starts, next_boundary, previous_boundary, row_col};
 use crate::turn_into::TurnKind;
-use crate::{BlockScan, Blocks, EditResult, TAB_INDENT, delete, enter, format};
+use crate::{BlockScan, Blocks, EditResult, TAB_INDENT, delete, enter, format, lists};
 
 /// An inline format a toggle wraps around the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,7 +135,7 @@ pub fn enter(source: &str, selection: Range<usize>, rendered: bool) -> EditResul
     }
     let (range, text, offset) = enter::enter_edit(source, caret);
     let to = range.start + offset;
-    EditResult::one(range, text, to)
+    lists::counted(source, EditResult::one(range, text, to))
 }
 
 /// The phones' typing helper: Return at the end of an opening
@@ -211,6 +211,11 @@ fn delete_range(range: Range<usize>, caret: usize) -> EditResult {
 /// character of a formatting construct (`**a**`) deletes its markers too,
 /// as desktop does.
 pub fn backspace(source: &str, selection: Range<usize>, rendered: bool) -> Option<EditResult> {
+    let result = backspace_edit(source, selection, rendered)?;
+    Some(lists::counted_deletion(source, result))
+}
+
+fn backspace_edit(source: &str, selection: Range<usize>, rendered: bool) -> Option<EditResult> {
     if selection.start != selection.end
         && !(rendered && cells::cell_at(source, selection.end).is_some())
     {
@@ -280,6 +285,15 @@ fn emptied_pair(source: &str, blocks: Blocks, deleted: Range<usize>) -> Option<R
 /// ⌦: as [`backspace`], forward — a rendered image row, the paragraph break
 /// at a paragraph's end, or one character. `None` at the document end.
 pub fn delete_forward(source: &str, selection: Range<usize>, rendered: bool) -> Option<EditResult> {
+    let result = delete_forward_edit(source, selection, rendered)?;
+    Some(lists::counted_deletion(source, result))
+}
+
+fn delete_forward_edit(
+    source: &str,
+    selection: Range<usize>,
+    rendered: bool,
+) -> Option<EditResult> {
     if selection.start != selection.end
         && !(rendered && cells::cell_at(source, selection.end).is_some())
     {
@@ -343,7 +357,9 @@ pub fn indent(source: &str, selection: Range<usize>, rendered: bool) -> Option<E
     }
     Some(match format::indent(source, caret, TAB_INDENT) {
         format::IndentEdit::Spaces(spaces) => type_over(&selection, &spaces),
-        format::IndentEdit::Item { range, text, caret } => EditResult::one(range, text, caret),
+        format::IndentEdit::Item { range, text, caret } => {
+            lists::counted(source, EditResult::one(range, text, caret))
+        }
     })
 }
 
@@ -356,7 +372,7 @@ pub fn outdent(source: &str, selection: Range<usize>, rendered: bool) -> Option<
         return None;
     }
     let (range, caret) = format::outdent(source, caret, TAB_INDENT)?;
-    Some(delete_range(range, caret))
+    Some(lists::counted(source, delete_range(range, caret)))
 }
 
 /// Turn every block the selection touches into `kind`; when each is one
