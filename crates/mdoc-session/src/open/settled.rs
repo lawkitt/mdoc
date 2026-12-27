@@ -370,21 +370,24 @@ fn retyped(was: &State, names: &Names, edits: &[(Range<usize>, &str)]) -> Vec<Fo
         let real = place(range.start)..place(range.end);
         let start = real.start.wrapping_add_signed(moved);
         moved += new.len() as isize - real.len() as isize;
-        // What was being composed after the name goes with it.
-        let mut places = was.places.iter();
-        let one = places.find(|one| one.range.start == range.start && one.range.end <= range.end);
+        let one = was.places.iter().find(|one| one.range.start == range.start);
         let Some((one, words)) = one.and_then(|one| Some((one, one.words.as_deref()?))) else {
             continue;
         };
+        // Beside the name, only what was being composed on to it goes.
+        let Some(beside) = was.text.get(one.range.end..range.end) else {
+            continue;
+        };
+        let one_word = |text: &str| !text.contains(char::is_whitespace);
         let len = match new.strip_prefix(words) {
-            Some(typed) => {
+            Some(typed) if one_word(typed) && one_word(beside) => {
                 let letters = typed.find(|c: char| !c.is_alphanumeric());
                 words.len() + letters.unwrap_or(typed.len())
             }
-            None if one.range == *range && (words.starts_with(new) || words.ends_with(new)) => {
+            None if beside.is_empty() && (words.starts_with(new) || words.ends_with(new)) => {
                 new.len()
             }
-            None => 0,
+            _ => 0,
         };
         if let Some(name) = names.get(names.root(one.number)).filter(|_| len > 0) {
             found.push((start..start + len, name.category));

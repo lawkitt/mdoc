@@ -1262,39 +1262,56 @@ impl EditorState {
         start..end
     }
 
+    /// The name drawn in its words that ends (`backwards`) or starts at
+    /// `offset`, as it is seen: marks may lie between.
+    fn name_beside(&self, offset: usize, backwards: bool) -> Option<(&NameSpan, &SharedString)> {
+        let name = self.live_name_spans().iter().find(|name| {
+            let between = match backwards {
+                true => name.range.end..offset,
+                false => offset..name.range.start,
+            };
+            between.start == between.end
+                || between.start < between.end
+                    && !self.content[between.clone()].contains(char::is_whitespace)
+                    && self.visible_text(between).is_empty()
+        })?;
+        Some((name, name.markdown.as_ref()?))
+    }
+
     /// `edit`, where it types a letter on to the end of a name drawn in its
     /// words, composed there or not: these are the text from then on.
     fn typed_on_name(&self, edit: &hidden::Replacement) -> Option<hidden::Replacement> {
-        let letter = edit.text.chars().next().is_some_and(char::is_alphanumeric);
-        let mut names = self.live_name_spans().iter();
-        let name = names.find(|name| name.range.end == edit.range.start)?;
-        let words = name.markdown.as_ref()?;
-        let typed = edit.range.is_empty() || self.marked_range.as_ref() == Some(&edit.range);
-        (letter && typed).then(|| hidden::Replacement {
-            range: name.range.start..edit.range.end,
+        if !edit.text.chars().next().is_some_and(char::is_alphanumeric) {
+            return None;
+        }
+        let composed = !edit.range.is_empty();
+        if composed && self.marked_range.as_ref() != Some(&edit.range) {
+            return None;
+        }
+        let (name, words) = self.name_beside(edit.range.start, true)?;
+        let mut text = format!("{words}{}", edit.text);
+        let mut range = name.range.clone();
+        if composed {
+            text.push_str(&self.content[range.end..edit.range.start]);
+            range.end = edit.range.end;
+        }
+        Some(hidden::Replacement {
+            range,
             caret: words.len() + edit.caret,
-            text: format!("{words}{}", edit.text),
+            text,
         })
     }
 
     /// The name at `offset`, its end for ⌫ (`backwards`) or its start for ⌦,
     /// without the letter that key takes. None where that isn't a letter as
-    /// drawn: the key selects the name whole.
+    /// drawn, or the only one: the key selects the name whole.
     fn name_without_letter(&self, offset: usize, backwards: bool) -> Option<hidden::Replacement> {
-        let mut names = self.live_name_spans().iter();
-        let name = names.find(|name| match backwards {
-            true => name.range.end == offset,
-            false => name.range.start == offset,
-        })?;
-        let words = name.markdown.as_ref()?;
-        if name.display.as_ref() != Some(words) {
-            return None;
-        }
+        let (name, words) = self.name_beside(offset, backwards)?;
         let left = match backwards {
             true => 0..text::previous_boundary(words, words.len()),
             false => text::next_boundary(words, 0)..words.len(),
         };
-        Some(hidden::Replacement {
+        (name.display.as_ref() == Some(words) && !left.is_empty()).then(|| hidden::Replacement {
             range: name.range.clone(),
             caret: if backwards { left.len() } else { 0 },
             text: words[left].to_owned(),

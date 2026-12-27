@@ -223,11 +223,28 @@ fn a_replaced_name_is_corrected_by_typing(cx: &mut gpui::TestAppContext) {
         ("Anna signed.", true, false, "b e", "Annabe"),
         ("Anna signed.", true, false, "backspace", "Ann"),
         ("Anna signed.", true, false, "backspace backspace", "An"),
+        ("Anna signed.", true, false, "backspace e", "Anne"),
         ("Anna signed.", false, false, "delete", "nna"),
         ("Anna signed.", true, true, "b e", "Annabe"),
         ("**Anna** signed.", true, false, "b e", "Annabe"),
         ("**Anna** signed.", true, false, "backspace", "Ann"),
         ("```\nAnna signed.\n```", true, false, "b e", "Annabe"),
+        ("See `Anna` now.", true, false, "b e", "Annabe"),
+        ("See `Anna` now.", true, false, "backspace", "Ann"),
+        (
+            "See [Anna](https://example.com) now.",
+            true,
+            false,
+            "b e",
+            "Annabe",
+        ),
+        (
+            "See [Anna](https://example.com) now.",
+            true,
+            false,
+            "backspace",
+            "Ann",
+        ),
     ] {
         app.update(cx, |app, cx| replaced(app, source, cx));
         cx.run_until_parked();
@@ -298,6 +315,52 @@ fn a_letter_composed_on_to_a_replaced_name_corrects_it(cx: &mut gpui::TestAppCon
             assert_eq!(app.place_of("Anna", 0).kind, Kind::Replaced);
         });
     }
+}
+
+/// Only the corrected place is asked about, as what the name was.
+#[gpui::test]
+fn a_corrected_name_keeps_its_category_and_its_other_places(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Acme paid. Acme left.";
+    app.update(cx, |app, cx| {
+        scanned(app, source, &[("Acme", Category::Organization)], true, cx)
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let end = app.place_of("Acme", 0).range.end;
+        app.editor.update(cx, |e, cx| e.set_cursor(end, cx));
+        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_input("s");
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let corrected = app.place_of("Acmes", 0);
+        assert_eq!(corrected.kind, Kind::Asked);
+        assert_eq!(corrected.category, Category::Organization);
+        assert_eq!(app.place_of("Acme", 0).kind, Kind::Replaced);
+    });
+}
+
+/// Other words pasted over a name are not that name, whatever they begin
+/// with.
+#[gpui::test]
+fn a_paste_over_a_replaced_name_is_not_that_name(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| replaced(app, "Anna signed.", cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    app.update_in(cx, |app, window, cx| {
+        app.editor.update(cx, |e, cx| {
+            e.set_selection(0..e.text().len(), cx);
+            e.insert_pasted("Annapolis report".into(), window, cx);
+        });
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.editor.read(cx).text(), "Annapolis report");
+        assert_eq!(app.pii.shown().asked(), 0);
+    });
 }
 
 /// What is typed after a name and is no letter leaves it replaced.

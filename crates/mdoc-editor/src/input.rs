@@ -252,7 +252,7 @@ impl EditorState {
             // name goes as one: the first ⌫ selects it, the next deletes it.
             if let Some(edit) = self.name_without_letter(off, true) {
                 self.replace_exact(edit, cx);
-                self.history.set_last_edit(EditKind::Delete);
+                self.correcting_name();
                 return;
             }
             if let Some(name) = self
@@ -290,6 +290,13 @@ impl EditorState {
             return;
         }
         self.replace_text_in_range(None, "", window, cx);
+    }
+
+    /// The edit just made corrects a name: what is typed or deleted on from
+    /// the caret is the same undo step.
+    fn correcting_name(&mut self) {
+        let caret = self.selected_range.end;
+        self.history.set_last_edit(EditKind::Correcting(caret));
     }
 
     /// The caret, at its line's start (`back`) or end where only hidden marks
@@ -397,7 +404,7 @@ impl EditorState {
             }
             if let Some(edit) = self.name_without_letter(off, false) {
                 self.replace_exact(edit, cx);
-                self.history.set_last_edit(EditKind::Delete);
+                self.correcting_name();
                 return;
             }
             if let Some(name) = self
@@ -1271,8 +1278,7 @@ impl EntityInputHandler for EditorState {
         };
         self.replace_exact(on_name, cx);
         if edit.text.graphemes(true).count() == 1 {
-            let typing = EditKind::Insert(self.selected_range.end);
-            self.history.set_last_edit(typing);
+            self.correcting_name();
         }
     }
 
