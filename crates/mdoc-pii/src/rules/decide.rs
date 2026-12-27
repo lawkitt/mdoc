@@ -673,7 +673,8 @@ fn find(
     let edges = (open.marks.iter()).flat_map(|mark| [mark.range.start, mark.range.end]);
     let edges: Vec<_> = edges.collect();
     let whole = whole(&open.text, range, &edges);
-    let people = match cut && category == Category::Person {
+    let cut = cut && category == Category::Person && !open.corrected(&whole);
+    let people = match cut {
         true => words::people(&open.text, whole.clone(), &edges),
         false => vec![whole.clone()],
     };

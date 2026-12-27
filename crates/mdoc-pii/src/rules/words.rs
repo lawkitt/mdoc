@@ -1550,11 +1550,17 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
     if runs.iter().any(long) {
         return vec![range];
     }
-    // "Mr" of "Mr and Mrs Grant" is nobody, "Herr" only beside a title.
-    let titled = |run| (words(run).first()).is_some_and(|word| word.is_title_before());
-    let nobody = |k: usize| match &words(&runs[k])[..] {
-        [one] => one.is_title() || one.is_title_before() && runs.get(k + 1).is_some_and(titled),
-        all => !all.is_empty() && all.iter().all(|word| word.is_title()),
+    // "Mr" of "Mr and Mrs Grant" is nobody, but "MS" are initials.
+    let shout = |run: &Range<usize>| found[run.clone()] == found[run.clone()].to_uppercase();
+    let nobody = |k: usize| {
+        let own = words(&runs[k]);
+        runs.get(k + 1).is_some_and(|next| {
+            let titled = words(next).first().is_some_and(|w| w.is_title_before());
+            titled && (shout(next) || !shout(&runs[k]))
+        }) && match &own[..] {
+            [one] => one.is_title_before(),
+            all => !all.is_empty() && all.iter().all(|word| word.is_title()),
+        }
     };
     (runs.iter().enumerate())
         .filter(|(k, _)| !nobody(*k))

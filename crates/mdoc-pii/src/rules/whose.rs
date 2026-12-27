@@ -800,7 +800,7 @@ impl<'a> Asked<'a> {
         let (seen, names, open) = (self.seen, self.seen.names, self.seen.open);
         if category == Category::Person
             && words.len() == 1
-            && let Some(who) = self.of_couple(words, woman)
+            && let Some(who) = self.of_couple(words, corrected, woman)
         {
             return who;
         }
@@ -815,9 +815,18 @@ impl<'a> Asked<'a> {
         }
         let by_hand = seen.given(words, &self.wordings);
         let sure = |one: Number| by_hand.iter().all(|n| names.root(*n) == names.root(one));
+        // Who has the other title here, also by these words elsewhere.
+        let mut never: Vec<Number> = Vec::new();
         if category == Category::Person && !corrected {
             let mut longer = self.longer(words);
-            longer.retain(|one| self.may_be(one, words, woman));
+            longer.retain(|one| {
+                let may = self.may_be(one, words, woman);
+                if !may && let Some(Ok(one)) = (one.words.as_ref()).and_then(|w| self.is(w, words))
+                {
+                    never.push(names.root(one));
+                }
+                may
+            });
             let mut half = None;
             if let [
                 Longer {
@@ -850,7 +859,7 @@ impl<'a> Asked<'a> {
             }
         }
         let mut exact = seen.holders(words, &self.wordings);
-        exact.retain(|n| seen.fits(*n, words));
+        exact.retain(|n| seen.fits(*n, words) && !never.contains(&names.root(*n)));
         if !exact.is_empty() && names.one_of(&exact).is_none() {
             // Two people of the same words: the one of this document.
             let here = self.named(|at| {
@@ -924,7 +933,7 @@ impl<'a> Asked<'a> {
     /// stand in the document before it or a full name with it: the only full
     /// name that it may be and its couple may not, or whoever has it here with
     /// the same title. None where it is no such couple's.
-    fn of_couple(&self, words: &Words, woman: Option<bool>) -> Option<Who> {
+    fn of_couple(&self, words: &Words, corrected: bool, woman: Option<bool>) -> Option<Who> {
         let seen = self.seen;
         let lone = |w: &Words| w.len() == 1 && self.wordings.one(w, words);
         let mut titles: HashSet<bool> = (self.titled())
@@ -936,7 +945,7 @@ impl<'a> Asked<'a> {
         if titles.len() < 2 {
             return None;
         }
-        if let Some(title) = woman
+        if let Some(title) = woman.filter(|_| !corrected)
             && seen.given(words, &self.wordings).is_empty()
         {
             let mut longer = self.longer(words);

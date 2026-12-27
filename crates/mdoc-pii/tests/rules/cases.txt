@@ -1190,3 +1190,6 @@ Y@0: doc [Helen](https://example.org/users/913) & Robert Grant wrote. / Y: scan 
 Z@0: doc Signed ET. / Z: mark ET / Z: all / Z: stands Signed PERSON_49.
 A@0: doc Mr John Robert Smith met Ms J. Smith and Mrs R. Smith. / A: scan John Robert Smith|J. Smith|R. Smith / A: all / A: stands Mr PERSON_50 met Ms PERSON_51 and Mrs PERSON_52.
 B@0: doc Helen and Robert Grant wrote. / B: scan Helen and Robert Grant=org / B: mark Helen and Robert Grant / B: all / B: stands PERSON_53 and PERSON_54 wrote.
+C@0: doc Signed by JD and MS. / C: mark JD and MS / C: all / C: stands Signed by PERSON_55 and PERSON_56.
+D: doc Robert Grant wrote. R. Grant left. / D: scan Robert Grant|R. Grant / D: all / E: doc Mr Robert Grant met Mrs R. Grant. / E: scan Robert Grant|R. Grant / E: all / E: stands Mr PERSON_57 met Mrs PERSON_58.
+F@0: doc Mr Alan Lee met Mrs Lee. I called Mr Lee yesterday. / F: scan Alan Lee|Lee yesterday / F: fix Lee yesterday|Lee / F: all / F: stands Mr PERSON_59 met Mrs PERSON_60. I called Mr PERSON_61 yesterday.
