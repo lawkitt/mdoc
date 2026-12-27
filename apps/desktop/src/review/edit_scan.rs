@@ -99,6 +99,12 @@ impl DocumentView {
         self.pii.open.is_looked_through()
     }
 
+    /// Whether it waits for Find names: nobody looked through all of it, and
+    /// no scan of its own is about to. Known names that show are no search.
+    pub(crate) fn search_due(&self) -> bool {
+        !self.names_searched() && !self.pii.edit_scan.pending()
+    }
+
     /// A Vault document just loaded: one with names, which was changed after
     /// its scan, may have been left mid-edit. One never reviewed waits for
     /// Find names.

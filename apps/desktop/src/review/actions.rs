@@ -102,14 +102,12 @@ impl DocumentView {
     }
     /// Whether the replacements panel is open.
     /// Pseudonymize's click, and an AI notification's (Milestone 2 item
-    /// 9): scan once, unless a scan runs, and open the Review panel; it
-    /// never closes it.
+    /// 9): scan where a search is due or nothing shows, unless a scan runs,
+    /// and open the Review panel; it never closes it.
     pub(crate) fn open_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shown = &self.pii.shown;
-        let fresh = !self.pii.reviewing()
-            && !self.pii.scanning()
-            && shown.asked() + shown.count(Kind::Replaced) == 0;
-        if fresh {
+        let fresh = !self.pii.reviewing() && shown.asked() + shown.count(Kind::Replaced) == 0;
+        if !self.pii.scanning() && (fresh || self.search_due()) {
             self.start_pii_scan(cx);
         }
         // A scan is reviewed in Review, not beside Notes.
