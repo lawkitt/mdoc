@@ -12,10 +12,10 @@ each under its lock (`crates/mdoc-vault/src/vault/acts.rs`).
 
 In `rules/records.rs`.
 
-- **Name**: a number, a label, a category and the number it is combined into.
-  A Project has one set of names, an Unfiled document its own. A name holds
-  words only from Add name, of a document deleted or moved away, and, for
-  answers alone, words taken back after a copy with them had left.
+- **Name**: a number, a label, a category and the number it is combined into. A
+  Project has one set of names, an Unfiled document its own. A name holds words
+  only from Add name, of a document deleted or moved away, and, for answers
+  alone, those taken back after a copy left.
 - **Document**: one value with one version: the text with aliases, its *places*
   (number, the words that stand there, chosen by hand, words corrected), the
   words once replaced there, what is left as is, and its finds. One function
@@ -45,18 +45,17 @@ In `rules/records.rs`.
 
 It is decided once, when a find is accepted. Only the user changes it.
 
-- **The same words in one Project** are one person, in any case form or in
+- **The same words in one Project** are one person, in any case form or
   capitals, with initials before or after the surname. The first category
   counts for all.
-- **A shorter form in one document** is the only full name there that it
-  fits; a person's is never a firm's. A surname with initials counts as a
-  full name. Where it fits two, or somebody forgotten there, it joins nobody.
+- **A shorter form in one document** is the only full name there that it fits; a
+  person's fits people only. A surname with initials counts as a full name. Where it fits two, or somebody forgotten there, it joins nobody.
   A joined short form says nothing about other documents.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if
   each side can be a person's name: four words at most. A firm is never cut.
-- **"Mr Grant" and "Mrs Grant"** in one document are two people. Neither joins
-  a full name, an untitled "Grant" there is nobody's, and a titled word is no
-  firm's.
+- **A man's and a woman's title** never belong to one person in a document,
+  except before the same full name. Neither of "Mr Grant" and "Mrs Grant" joins
+  a full name both fit; an untitled "Grant" there is nobody's.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
@@ -78,7 +77,7 @@ It is decided once, when a find is accepted. Only the user changes it.
 - **Belongs to** (an address, a phone) is one field of the document and
   decides nothing.
 
-Everything else gets its own alias, to combine once per Project. "Possible
+Everything else gets its own alias, to combine once per Project; "Possible
 match" only suggests it.
 
 ## What the user does
@@ -159,9 +158,8 @@ None reads as empty; mdoc says so.
 
 ## Known limits
 
-- A full name that comes after its short form was replaced gets its own alias.
-  Two windows deciding the same words at once can give two aliases. One Combine
-  fixes each.
+- A full name after its replaced short form gets its own alias. Two windows
+  deciding the same words at once can give two aliases. One Combine fixes each.
 - Two people taken for one name in two documents share an alias until
   separated.
 - An answer to an older copy can repeat or miss a word after a correction.

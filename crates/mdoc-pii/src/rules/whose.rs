@@ -549,15 +549,6 @@ impl<'a> Seen<'a> {
             }
         }
         for ((find, _), words) in asked.iter_mut().zip(&words) {
-            // "Mr Grant" is no firm "Grant", unless a find says so right there.
-            let lone = matches!(find.category, Category::Person | Category::Organization)
-                && words.len() == 1;
-            if lone && self.text.title(&find.range).is_some() {
-                if !(self.open.finds.iter()).any(|one| one.range == find.range) {
-                    find.category = Category::Person;
-                }
-                continue;
-            }
             let alike = first.entry(words.letters()).or_default();
             match alike.iter().find(|(one, _)| wordings.one(one, words)) {
                 Some((_, category)) => find.category = *category,
@@ -660,8 +651,9 @@ impl Under {
     }
 }
 
-/// The title of a lone word: whether it is a woman's, if it says so.
-type Title = Option<Option<bool>>;
+/// Words with a category, whether they were corrected, and whether the title
+/// before them is a woman's.
+type Titled = (String, Category, bool, Option<bool>);
 
 /// A document's proposals beside all that is known, to say whose each is.
 pub(super) struct Asked<'a> {
@@ -672,7 +664,7 @@ pub(super) struct Asked<'a> {
     /// What [`Self::whose`] said before: longer names ask for each other's.
     said: RefCell<HashMap<(usize, bool), Who>>,
     /// What [`Self::whose_words`] said of the same words before.
-    of_words: RefCell<HashMap<(String, Category, bool, Title), Who>>,
+    of_words: RefCell<HashMap<Titled, Who>>,
     /// [`Self::grown`], read once.
     grown: OnceCell<Vec<(Rc<Words>, Number)>>,
 }
@@ -785,17 +777,14 @@ impl<'a> Asked<'a> {
         {
             return Err(format!("half {}", Words::of(&open.text[near]).key()));
         }
-        let title = (category == Category::Person && words.len() == 1)
-            .then(|| seen.text.title(range))
+        let woman = (category == Category::Person)
+            .then(|| seen.text.woman(range))
             .flatten();
-        let key = (words.written.clone(), category, corrected, title);
+        let key = (words.written.clone(), category, corrected, woman);
         if let Some(who) = self.of_words.borrow().get(&key) {
             return who.clone();
         }
-        // "Mr Grant" is not whoever a firm "Grant" becomes.
-        let thing = category != Category::Person;
-        let who = (self.whose_words(words, category, corrected, title))
-            .map_err(|key| if thing { format!("thing {key}") } else { key });
+        let who = self.whose_words(words, category, corrected, woman);
         self.of_words.borrow_mut().insert(key, who.clone());
         who
     }
@@ -806,12 +795,12 @@ impl<'a> Asked<'a> {
         words: &Rc<Words>,
         category: Category,
         corrected: bool,
-        title: Title,
+        woman: Option<bool>,
     ) -> Who {
         let (seen, names, open) = (self.seen, self.seen.names, self.seen.open);
         if category == Category::Person
             && words.len() == 1
-            && let Some(who) = self.of_couple(words, title.flatten())
+            && let Some(who) = self.of_couple(words, woman)
         {
             return who;
         }
@@ -827,7 +816,8 @@ impl<'a> Asked<'a> {
         let by_hand = seen.given(words, &self.wordings);
         let sure = |one: Number| by_hand.iter().all(|n| names.root(*n) == names.root(one));
         if category == Category::Person && !corrected {
-            let longer = self.longer(words, title.is_some());
+            let mut longer = self.longer(words);
+            longer.retain(|one| self.may_be(one, words, woman));
             let mut half = None;
             if let [
                 Longer {
@@ -860,7 +850,7 @@ impl<'a> Asked<'a> {
             }
         }
         let mut exact = seen.holders(words, &self.wordings);
-        exact.retain(|n| seen.fits(*n, words) && (title.is_none() || names.is_person(*n)));
+        exact.retain(|n| seen.fits(*n, words));
         if !exact.is_empty() && names.one_of(&exact).is_none() {
             // Two people of the same words: the one of this document.
             let here = self.named(|at| {
@@ -892,37 +882,90 @@ impl<'a> Asked<'a> {
         }
     }
 
-    /// Whose the lone word `words` is where it has a man's title in the
-    /// document and a woman's: whoever has it here with the same one, and
-    /// nobody's full name. None where it is no such couple's.
+    /// The persons' places and finds of the document, each with its title:
+    /// whether it is a woman's.
+    fn titled(&self) -> impl Iterator<Item = (&Rc<Words>, Option<bool>)> {
+        let seen = self.seen;
+        let placed = (seen.named())
+            .filter(|(_, number, _)| seen.names.is_person(*number))
+            .map(|(at, _, words)| (words, &seen.open.marks[at].range));
+        let asked = (self.spans.iter().zip(&self.words))
+            .filter(|(find, _)| find.category == Category::Person)
+            .map(|(find, words)| (words, &find.range));
+        (placed.chain(asked)).map(|(words, at)| (words, seen.text.woman(at)))
+    }
+
+    /// Whether only a woman's title, or only a man's, stands before `full` or
+    /// its shorter forms of more than one word but `form`, which is asked
+    /// about. The same name with both is one person, and says nothing.
+    fn woman(&self, full: &Words, form: &Words) -> Option<bool> {
+        let short = |w: &Words| w.len() > 1 && !w.same(form) && w.within(full, true);
+        let theirs = |w: &Words| w.same(full) || short(w);
+        let said: HashSet<bool> = (self.titled())
+            .filter_map(|(w, woman)| woman.filter(|_| theirs(w)))
+            .collect();
+        (said.len() == 1).then(|| said.contains(&true))
+    }
+
+    /// Whether `form` with its title may be `longer`: no man's name is a
+    /// woman's.
+    fn may_be(&self, longer: &Longer, form: &Words, woman: Option<bool>) -> bool {
+        let theirs = || self.woman(longer.words.as_ref()?, form);
+        woman.is_none_or(|woman| theirs().is_none_or(|one| one == woman))
+    }
+
+    /// Whose the lone word `words` is where both a man's title and a woman's
+    /// stand in the document before it or a full name with it: the only full
+    /// name that it may be and its couple may not, or whoever has it here with
+    /// the same title. None where it is no such couple's.
     fn of_couple(&self, words: &Words, woman: Option<bool>) -> Option<Who> {
         let seen = self.seen;
         let lone = |w: &Words| w.len() == 1 && self.wordings.one(w, words);
-        let titled = |range: &Range<usize>| seen.text.title(range).flatten();
-        let placed: Vec<(usize, Number, Option<bool>)> = (seen.named())
-            .filter(|(_, number, w)| seen.names.is_person(*number) && lone(w))
-            .map(|(at, number, _)| (at, number, titled(&seen.open.marks[at].range)))
+        let two = |titles: &HashSet<bool>| titles.len() == 2;
+        let mut titles: HashSet<bool> = (self.titled())
+            .filter_map(|(w, woman)| woman.filter(|_| lone(w)))
             .collect();
-        let asked = (self.spans.iter().zip(&self.words))
-            .filter(|(find, w)| find.category == Category::Person && lone(w))
-            .map(|(find, _)| titled(&find.range));
-        let titles: HashSet<_> = (placed.iter().map(|(.., woman)| *woman))
-            .chain(asked)
-            .collect();
-        if !(titles.contains(&Some(true)) && titles.contains(&Some(false))) {
+        let both = two(&titles);
+        let full = self.titled().filter(|(w, _)| words.within(w, true));
+        titles
+            .extend(full.filter_map(|(w, woman)| self.woman(w, words).filter(|_| woman.is_some())));
+        if !two(&titles) {
             return None;
         }
-        // Without a title it is none of the people whose full name stands here.
+        if woman.is_some() && seen.given(words, &self.wordings).is_empty() {
+            let mut longer = self.longer(words);
+            longer.retain(|one| {
+                let known = || self.woman(one.words.as_ref()?, words);
+                self.may_be(one, words, woman)
+                    && !(both && one.words.is_some() && known().is_none())
+            });
+            if let [
+                Longer {
+                    words: Some(full),
+                    lends: true,
+                    ..
+                },
+            ] = &longer[..]
+                && let Some(who) = self.is(full, words)
+                && (who.as_ref()).map_or(true, |n| seen.names.is_person(*n))
+            {
+                return Some(who);
+            }
+        }
+        // Without a title, none whose full name stands here.
         let full = |number: Number| {
             let mut all = seen.named().filter(|(_, n, _)| *n == number);
             all.any(|(.., w)| words.within(w, true))
         };
-        let same: Vec<Number> = (placed.into_iter())
-            .filter(|(at, number, theirs)| {
-                seen.teaches[*at] && *theirs == woman && (woman.is_some() || !full(*number))
-            })
-            .map(|(_, number, _)| number)
-            .collect();
+        let same = self.named(|at| {
+            let mark = &seen.open.marks[at];
+            seen.teaches[at]
+                && lone(&seen.words[at])
+                && seen.text.woman(&mark.range) == woman
+                && mark
+                    .name()
+                    .is_some_and(|n| seen.names.is_person(n) && (woman.is_some() || !full(n)))
+        });
         let key = || format!("{woman:?} {}", self.first(words));
         Some(seen.names.one_of(&same).ok_or_else(key))
     }
@@ -1034,9 +1077,9 @@ impl<'a> Asked<'a> {
         self.whose_fuller(asked?, form)
     }
 
-    /// Each longer name with `words` in it that the document has or only
-    /// hints at. `titled`: a person's title is before them.
-    fn longer(&self, words: &Words, titled: bool) -> Vec<Longer> {
+    /// Each longer person's name with `words` in it that the document has or
+    /// only hints at. A firm's doesn't count: "Whitlock & Crane LLP".
+    fn longer(&self, words: &Words) -> Vec<Longer> {
         let seen = self.seen;
         let mut out: Vec<Longer> = Vec::new();
         let mut add = |full: &Rc<Words>, who: Option<Number>, lends: bool| {
@@ -1060,12 +1103,7 @@ impl<'a> Asked<'a> {
                 }),
             }
         };
-        // "Bennett" may be short for "Bennett Ltd"; a whole name is not.
-        let may = |category: Category| match category {
-            Category::Person => true,
-            Category::Url => false,
-            _ => words.len() == 1 && !titled,
-        };
+        let may = |category: Category| category == Category::Person;
         for (mark, full) in seen.open.marks.iter().zip(&seen.words) {
             let who = mark.name().map(|n| seen.names.root(n));
             let category = match mark.what {
