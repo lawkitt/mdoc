@@ -1631,6 +1631,16 @@ impl Judge {
             .collect()
     }
 
+    /// Whether any place that had the alias in what was sent is there still.
+    fn stands(&self, world: &World, letter: &str, alias: &str) -> bool {
+        let places = &world.letters[letter].d.state.places;
+        let copies = self.sent.iter().filter(|s| s.letter == letter);
+        let mut ids = copies
+            .filter_map(|s| s.stood.get(alias))
+            .flat_map(|who| who.values().flatten());
+        ids.any(|id| places.iter().any(|p| p.id == *id))
+    }
+
     /// The same, each under the number of its own.
     fn own_numbers(&self, world: &World, letter: &str, alias: &str) -> BTreeSet<Number> {
         let d = &world.letters[letter].d;
@@ -1679,9 +1689,9 @@ impl Judge {
         }
     }
 
-    /// A saved answer shows whom it showed, or whom the user said; nobody
-    /// where two stood under the alias who are apart now, nor whoever was
-    /// forgotten.
+    /// A saved answer shows whom the user said, and else whoever is at the
+    /// places of the alias now: one, or nobody. Where they are gone, it shows
+    /// whom it read; nobody who was forgotten.
     fn still_reads(&mut self, world: &mut World) -> Result<(), String> {
         let mut saved = std::mem::take(&mut self.saved);
         for one in &mut saved {
@@ -1704,11 +1714,20 @@ impl Judge {
                 group.iter().any(held) || stood.any(|number| group.contains(&number))
             };
             let mut want = one.reads.clone();
-            want.retain(|_, number| number.as_ref().is_some_and(says));
-            want.retain(|alias, _| {
-                let alias_is = strict(alias);
-                one.told.contains(alias) || self.all_who(world, &one.letter, &alias_is).len() < 2
-            });
+            for (alias, read) in &mut want {
+                let all = self.all_who(world, &one.letter, &strict(alias));
+                if read.is_none() || one.told.contains(alias) || all.is_empty() {
+                    continue;
+                }
+                let stands = self.stands(world, &one.letter, &strict(alias));
+                *read = match all.len() {
+                    1 if stands => all.first().copied(),
+                    1 => *read,
+                    _ => None,
+                };
+            }
+            let known = |number: &Number| names.get(*number).is_some() && says(number);
+            want.retain(|_, number| number.as_ref().is_some_and(known));
             let want: BTreeMap<_, _> = (want.into_iter())
                 .filter_map(|(alias, number)| Some((alias, names.root(number?))))
                 .collect();

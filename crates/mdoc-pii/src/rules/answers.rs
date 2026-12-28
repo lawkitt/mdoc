@@ -248,7 +248,7 @@ impl Project<'_> {
 
     /// Who stood under an alias in `copies`; nobody for a text's own words.
     fn stood(&self, copies: &[&Copy], label: &str, number: Number) -> Stood {
-        let people = self.people(copies, label, number).into_iter();
+        let people = self.people(copies, label, number).0.into_iter();
         let mut stood: Stood = people.map(|number| self.named(number)).collect();
         let sent = copies.iter().flat_map(|copy| &copy.aliases);
         let mut own = sent.filter(|sent| sent.number == number && sent.own);
@@ -259,8 +259,9 @@ impl Project<'_> {
     }
 
     /// The numbers that stood under an alias in `copies`: of whoever is at
-    /// each of its places now, or, where that is gone, was there.
-    fn people(&self, copies: &[&Copy], label: &str, number: Number) -> BTreeSet<Number> {
+    /// each of its places now, or, where that is gone, was there. And whether
+    /// any of the places is there still.
+    fn people(&self, copies: &[&Copy], label: &str, number: Number) -> (BTreeSet<Number>, bool) {
         // Most copies of a document have the same places.
         let mut stood = HashSet::new();
         for copy in copies {
@@ -270,13 +271,15 @@ impl Project<'_> {
                 stood.extend(places.map(|(was, id)| (copy.document.as_deref(), *was, *id)));
             }
         }
+        let mut stand = false;
         let now = stood.into_iter().map(|(document, was, id)| {
             let there = document.and_then(|id| self.summary_of(id)).into_iter();
             let mut places = there.flat_map(|d| &d.places);
             let now = places.find(|used| used.ids.contains(&id));
+            stand |= now.is_some();
             now.map_or(was, |used| used.number)
         });
-        now.collect()
+        (now.collect(), stand)
     }
 
     fn named(&self, number: Number) -> Option<Number> {
@@ -287,29 +290,39 @@ impl Project<'_> {
         self.documents.iter().find(|summary| summary.document == id)
     }
 
-    /// The aliases of an answer that read a name. One under which two stood,
-    /// who are apart now, reads nobody, but where the user said who is meant.
-    fn heard<'r>(&self, reply: &'r Reply) -> Vec<&'r Read> {
+    /// Whom the aliases of an answer read now, as in a new one to the same
+    /// copies: whoever is at the places of each, and nobody where two are. Whom
+    /// the user told stays, and, where those places are gone, whom it read.
+    pub fn heard(&self, reply: &Reply) -> Vec<(Range<usize>, Number)> {
         let (mine, all) = self.copies_of(reply.answers.as_deref());
         let mut known = HashMap::new();
-        let mut apart = |read: &Read| {
+        let mut now = |read: &Read| -> Option<Number> {
             // As it was read: the labels may be others now.
-            let Some((label, number)) = written(&reply.state.text[read.at.clone()]) else {
-                return false;
+            let alias = written(&reply.state.text[read.at.clone()]).filter(|_| !read.told);
+            let Some(alias) = alias else {
+                return Some(read.number);
             };
-            *known
-                .entry((label, number))
-                .or_insert_with_key(|(label, number)| {
-                    let mut people = self.people(&mine, label, *number);
-                    if people.is_empty() {
-                        people = self.people(&all, label, *number);
-                    }
-                    let who: HashSet<_> = people.iter().map(|n| self.names.root(*n)).collect();
-                    who.len() > 1
-                })
+            let (people, stand) = known.entry(alias).or_insert_with_key(|(label, number)| {
+                let (people, stand) = self.people(&mine, label, *number);
+                match people.is_empty() {
+                    true => self.people(&all, label, *number),
+                    false => (people, stand),
+                }
+            });
+            let people: Vec<Number> = people.iter().copied().collect();
+            match people.is_empty() {
+                true => Some(read.number),
+                false => {
+                    let one = self.names.one_of(&people)?;
+                    let one = if *stand { one } else { read.number };
+                    self.named(one)
+                }
+            }
         };
         let names = reply.state.names.iter();
-        names.filter(|read| read.told || !apart(read)).collect()
+        names
+            .filter_map(|read| Some((read.at.clone(), now(read)?)))
+            .collect()
     }
 
     /// The aliases of an answer that read nobody: the user may say who is
@@ -353,18 +366,17 @@ impl Project<'_> {
     pub fn voices(&self, reply: &Reply) -> Vec<Voice> {
         let mut speakers = HashMap::new();
         (self.heard(reply).into_iter())
-            .filter_map(|read| {
-                let (range, number) = (&read.at, &read.number);
-                let speaker = speakers.entry(*number);
+            .filter_map(|(range, number)| {
+                let speaker = speakers.entry(number);
                 let speaker =
-                    speaker.or_insert_with(|| self.speaker(*number, reply.answers.as_deref()));
+                    speaker.or_insert_with(|| self.speaker(number, reply.answers.as_deref()));
                 let (number, mut words) = speaker.clone()?;
                 // "Ltd." doubles no full stop that the answer has already.
                 if words.ends_with('.') && reply.state.text[range.end..].starts_with('.') {
                     words.pop();
                 }
                 Some(Voice {
-                    range: range.clone(),
+                    range,
                     number,
                     words,
                 })

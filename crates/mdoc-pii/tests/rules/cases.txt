@@ -1470,7 +1470,11 @@ B@2: doc С Анной Ли говорили. / B: scan Анной Ли / B: all
 ## a saved answer reads nobody where two stood under its alias who are apart now, but whom the user said
 A: doc Ann Lee sat. Ann Lee left. / A: scan Ann Lee / A: all / A: copy / A: save PERSON_1 agrees. / A: saved Ann Lee agrees. / A: new Ann Lee#1 / A: saved PERSON_1 agrees.
 A: tell PERSON_1|2 / A: saved Ann Lee agrees. / A: new Ann Lee#0 / A: saved Ann Lee agrees.
-B@2: doc Eva Stein met Nora Blum. / B: scan Eva Stein|Nora Blum / B: all / B: copy / B: save PERSON_4 met PERSON_5. / B: give Nora Blum|4 / B: saved Eva Stein met Nora Blum. / B: give Nora Blum|5 / B: saved Eva Stein met Nora Blum.
+B@2: doc Eva Stein met Nora Blum. / B: scan Eva Stein|Nora Blum / B: all / B: copy / B: save PERSON_4 met PERSON_5. / B: give Nora Blum|4 / B: saved Eva Stein met Eva Stein. / B: give Nora Blum|5 / B: saved Eva Stein met Nora Blum.
 B: give Nora Blum|4 / B: copy / B: give Nora Blum|5 / B: saved PERSON_4 met Nora Blum. / B: tell PERSON_4|4 / B: list-merge 4|5 / B: unmerge 4 / B: saved Eva Stein met Nora Blum. / B: forget 4 / B: saved PERSON_4 met Nora Blum.
 C@3: doc Ann Lee sat. Ann Lee left. / C: scan Ann Lee / C: all / C: copy / C: save The PERSON_6 agrees, as person 6 said. / C: rename Ann Lee|The person / C: saved The Ann Lee agrees, as Ann Lee said.
 D@3: doc Person 6 came. / D: copy / C: new Ann Lee#1 / C: saved The PERSON_6 agrees, as person 6 said. / C: saved-asks PERSON_6|person 6
+## a saved answer reads whoever is at the places of its alias now
+B: doc Lena Marsh called. / B: scan Lena Marsh / B: all / A: doc Greta Holm paid. Ivor Dunn signs. / A: scan Greta Holm|Ivor Dunn / A: all / A: give Greta Holm|1 / A: stands PERSON_1 paid. PERSON_3 signs. / A: copy
+A: save PERSON_1 paid the deposit. / A: saved Greta Holm paid the deposit. / A: give Greta Holm|2 / A: saved Greta Holm paid the deposit. / A: new Greta Holm / A: saved Greta Holm paid the deposit.
+A: give Greta Holm|3 / A: saved Ivor Dunn paid the deposit. / A: tell PERSON_1|1 / A: saved Lena Marsh paid the deposit. / A: new Greta Holm / A: saved Lena Marsh paid the deposit.

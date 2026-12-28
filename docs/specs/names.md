@@ -129,13 +129,13 @@ from it: words the user corrected away or called no name.
 
 ## Answers
 
-- An answer is matched when it arrives, by number: with the copies of the
+- An answer, saved or new, is matched by number: with the copies of the
   document it answers, then its Project's. What a connected app delivers reads
   only what that app got of the documents it names.
 - It shows the person's first place with the most words in that document, basic
   forms first, after Combine the kept name's, else in the Project.
-- An alias that two people, now apart, had in a copy reads nobody, in saved
-  replies too, until the user says who, for each reply.
+- An alias reads whoever is now at its places in the copies, else its number;
+  nobody where two are, until the user says who, for each reply.
 - `Person 1`, `person-1` and the user's `Agent 1` read as aliases, unless the
   document says so itself. `Person 12` and `xPerson 1` are other words;
   `XPERSON_1` reads.
@@ -168,4 +168,4 @@ None reads as empty; mdoc says so.
   separated.
 - An answer to an older copy can repeat or miss a word after a correction.
 - An answer can read the wrong one of two people after an Undo instead of
-  Separate, or once the copies and the copied document are gone.
+  Separate, or once the copies or places are gone.

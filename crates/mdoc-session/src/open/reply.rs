@@ -103,9 +103,10 @@ impl OpenReply {
         let seen = self.known.names().seen(number);
         let other = self.follow(vault)?;
         let state = &self.reply.state;
+        let heard = self.known.project().heard(&self.reply);
         let read = |at: &Range<usize>| {
-            let mut names = state.names.iter();
-            names.find(|read| read.at == *at).map(|read| read.number)
+            let mut heard = heard.iter();
+            heard.find(|(read, _)| read == at).map(|(_, who)| *who)
         };
         let alias = |at: &Range<usize>| written(state.text.get(at.clone())?);
         let (told, was) = (alias(&at), read(&at));
