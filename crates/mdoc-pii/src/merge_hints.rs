@@ -4,9 +4,10 @@ use super::{
     Category,
     full_names::{cyrillic, name_words, split_full_name, surname_forms},
     name_forms::{Form, People, parse_form},
+    rules::case_forms,
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::{Arc, LazyLock},
 };
 
@@ -29,6 +30,9 @@ pub enum Signal {
     /// A short or inflected form, first name + patronymic or a surname with
     /// every initial matching, with exactly one candidate full name.
     ShortForm,
+    /// A full Russian name in a case that may also be another person's own
+    /// name: "Олега Титова" beside "Олег Титов".
+    CaseForm,
     /// Wordings that differ only in case, whitespace or punctuation.
     Spelling,
     /// The same Russian name words in another order.
@@ -39,11 +43,13 @@ pub enum Signal {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MergeHint {
-    /// The shorter (or later) identity, under which the hint shows.
+    /// The shorter (or later) identity, or the case form, under which the
+    /// hint shows.
     pub from: u64,
-    /// The fuller identity, which keeps its alias and primary wording.
+    /// The fuller identity or the basic form, which keeps its alias and
+    /// primary wording.
     pub into: u64,
-    /// The fuller identity's primary wording: "Looks like …".
+    /// The primary wording of `into`, or its basic form: "Looks like …".
     pub wording: Arc<str>,
     pub signal: Signal,
 }
@@ -51,9 +57,12 @@ pub struct MergeHint {
 struct Found {
     from: usize,
     into: usize,
+    wording: Arc<str>,
     signal: Signal,
 }
 
+/// Two identities, the earlier first.
+type Pair = (usize, usize);
 type Wording<'a> = (usize, &'a Arc<str>);
 type SpellingGroups<'a> = HashMap<(Category, String), Vec<Wording<'a>>>;
 type OrderGroups<'a> = HashMap<Vec<String>, Vec<(usize, &'a Arc<str>, Vec<String>)>>;
@@ -61,12 +70,17 @@ type OrderGroups<'a> = HashMap<Vec<String>, Vec<(usize, &'a Arc<str>, Vec<String
 /// Every hint between `identities`, at most one per pair (the strongest
 /// signal), ordered by the identity that shows it.
 pub fn merge_hints(identities: &[HintIdentity]) -> Vec<MergeHint> {
-    let mut found: HashMap<(usize, usize), Found> = HashMap::new();
+    let (mut found, cases) = case_hints(identities);
     let mut record = |from: (usize, &Arc<str>), into: (usize, &Arc<str>), signal| {
         if from.0 != into.0 {
             let key = (from.0.min(into.0), from.0.max(into.0));
             let (from, into) = orient(identities, from.0, into.0);
-            found.entry(key).or_insert(Found { from, into, signal });
+            found.entry(key).or_insert_with(|| Found {
+                from,
+                into,
+                wording: identities[into].wordings[0].clone(),
+                signal,
+            });
         }
     };
     let all = || {
@@ -228,6 +242,7 @@ pub fn merge_hints(identities: &[HintIdentity]) -> Vec<MergeHint> {
         for (n, a) in group.iter().enumerate() {
             for b in &group[n + 1..] {
                 if a.0 != b.0
+                    && !cases.contains(&(a.0.min(b.0), a.0.max(b.0)))
                     && compared.insert((a.0, a.1.clone(), b.0, b.1.clone()))
                     && near_duplicate(a.1, b.1, identities[a.0].category)
                 {
@@ -244,10 +259,62 @@ pub fn merge_hints(identities: &[HintIdentity]) -> Vec<MergeHint> {
         .map(|f| MergeHint {
             from: identities[f.from].id,
             into: identities[f.into].id,
-            wording: identities[f.into].wordings[0].clone(),
+            wording: f.wording,
             signal: f.signal,
         })
         .collect()
+}
+
+/// Full names that are a case form of one other name, by the pair of
+/// identities; a form of two people's names gets none. And every pair where
+/// one is a case form of the other, or both of a third: no slips.
+fn case_hints(identities: &[HintIdentity]) -> (HashMap<Pair, Found>, HashSet<Pair>) {
+    let full: Vec<Wording> = (identities.iter().enumerate())
+        .filter(|(_, identity)| identity.category == Category::Person)
+        .flat_map(|(i, identity)| identity.wordings.iter().map(move |w| (i, w)))
+        .filter(|(_, wording)| !has_initials(wording))
+        .collect();
+    let names: Vec<&str> = full.iter().map(|(_, wording)| wording.as_ref()).collect();
+    // Of each form, the names it is a case of.
+    let mut forms: BTreeMap<usize, Vec<(usize, bool)>> = BTreeMap::new();
+    let mut of: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (form, name, two) in case_forms(&names) {
+        forms.entry(form).or_default().push((name, two));
+        of.entry(name).or_insert_with(|| vec![name]).push(form);
+    }
+    let pair = |a: usize, b: usize| (a.min(b), a.max(b));
+    let mut cases = HashSet::new();
+    for one in of.values() {
+        for a in one {
+            cases.extend(one.iter().map(|b| pair(full[*a].0, full[*b].0)));
+        }
+    }
+    let mut found = HashMap::new();
+    for (form, of) in &forms {
+        // "Ивану Петрову" fits "Ивана Петрова" too, herself a form of "Иван
+        // Петров": he is the one meant.
+        let (basic, others): (Vec<_>, Vec<_>) = of
+            .iter()
+            .copied()
+            .partition(|(name, _)| !forms.contains_key(name));
+        // A form that only he has was joined to him, and separated since.
+        let apart = !others.is_empty() || of.iter().any(|(_, two)| *two);
+        let mut basic = basic.into_iter().map(|(name, _)| full[name]);
+        let from = full[*form].0;
+        if apart
+            && let Some((into, wording)) = basic.next()
+            && into != from
+            && basic.all(|(other, _)| other == into)
+        {
+            found.entry(pair(from, into)).or_insert_with(|| Found {
+                from,
+                into,
+                wording: wording.clone(),
+                signal: Signal::CaseForm,
+            });
+        }
+    }
+    (found, cases)
 }
 
 /// (shorter, fuller): compare whole identities, not the variants providing
@@ -400,6 +467,65 @@ mod tests {
             [(1, 2, Signal::ShortForm)],
             "the shorter identity shows the hint, even when it came first"
         );
+    }
+
+    #[test]
+    fn a_case_form_that_may_be_another_name_hints_at_the_basic_form() {
+        let hint = |from, into| (from, into, Signal::CaseForm);
+        let all = merge_hints(&people(&["Олега Титова", "Олег Титов"]));
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].from, all[0].into), (1, 2));
+        assert_eq!(all[0].wording.as_ref(), "Олег Титов");
+        for (names, wanted) in [
+            (&["Олег Титов", "Олега Титова"][..], &[hint(2, 1)][..]),
+            (&["Александр Петров", "Александра Петрова"], &[hint(2, 1)]),
+            (&["Титова Олега", "Олег Титов"], &[hint(1, 2)]),
+            // Three forms of one man.
+            (
+                &["Ивану Петрову", "Ивана Петрова", "Иван Петров"],
+                &[hint(1, 3), hint(2, 3)],
+            ),
+            (
+                &[
+                    "Коваленко Александр",
+                    "Коваленко Александра",
+                    "Коваленко Александру",
+                ],
+                &[hint(2, 1), hint(3, 1)],
+            ),
+            // With a Latin T.
+            (&["Олег Титов", "Олега Tитова"], &[hint(2, 1)]),
+            // Two people have the basic form.
+            (
+                &["Коваленко Игорь", "Коваленко Игорь", "Коваленко Игоря"],
+                &[],
+            ),
+            (&["Иван Петров", "Иван Петров", "Ивана Петрова"], &[]),
+            // No basic form, or another number of words.
+            (&["Ивана Петрова", "Ивану Петрову"], &[]),
+            (&["Иван Сергеевич Петров", "Ивана Петрова"], &[]),
+            // Such a form joins by itself: the user separated it.
+            (&["Иван Петров", "Ивану Петрову"], &[]),
+        ] {
+            assert_eq!(hints(&people(names)), wanted, "{names:?}");
+        }
+        // One combined already: the other form still hints, and nothing else.
+        let list = identities(&[
+            (Category::Person, &["Ивана Петрова", "Иван Петров"]),
+            (Category::Person, &["Ивану Петрову"]),
+        ]);
+        assert_eq!(hints(&list), [hint(2, 1)]);
+        assert_eq!(merge_hints(&list)[0].wording.as_ref(), "Иван Петров");
+        let list = identities(&[
+            (Category::Person, &["Иван Петров", "ИВАН ПЕТРОВ"]),
+            (Category::Person, &["Ивану Петрову"]),
+        ]);
+        assert!(hints(&list).is_empty(), "separated by the user");
+        let firms = identities(&[
+            (Category::Organization, &["Олег Титов"]),
+            (Category::Organization, &["Олега Титова"]),
+        ]);
+        assert!(hints(&firms).is_empty());
     }
 
     #[test]
