@@ -71,9 +71,8 @@ pub struct Row {
     /// one of a combined name and then the fullest first. Where none here is
     /// its own, what the Project calls it comes before them.
     pub words: Vec<String>,
-    /// Those of `words` that it goes by here; the others stand only where the
-    /// user put them under it, or not in this document.
-    pub called: Range<usize>,
+    /// What it goes by in this document alone, for "Looks like …".
+    pub called: Vec<String>,
     pub asked: usize,
     pub placed: usize,
     pub kept: usize,
@@ -221,7 +220,7 @@ impl OpenDocument {
                         alias: one.alias.clone(),
                         category: one.category,
                         words: Vec::new(),
-                        called: 0..0,
+                        called: Vec::new(),
                         asked: 0,
                         placed: 0,
                         kept: 0,
@@ -254,16 +253,22 @@ impl OpenDocument {
                 }
                 _ => None,
             };
-            let known = known.map(|(_, words)| words);
             // A combined name keeps what it goes by.
             let called = said.values().flat_map(|said| own(said));
             let called: Vec<_> = called.map(|words| (words, false)).collect();
             let mut called = own(&called);
-            let kept = (known.as_deref()).or_else(|| own(said.get(&None)?).first().copied());
-            called.sort_by_key(|words| Some(*words) != kept);
-            let elsewhere = known.filter(|known| !called.contains(&known.as_str()));
-            row.words.extend(elsewhere);
-            row.called = row.words.len()..row.words.len() + called.len();
+            if let (Who::Known(root), true) = (&row.who, said.len() > 1) {
+                let first = |number| own(said.get(&number)?).first().copied();
+                // Under its own number, or the one it had before a move.
+                let kept = first(None).or_else(|| {
+                    let project = self.known.project();
+                    let (number, _) = project.speaker(*root, Some(&self.document.id))?;
+                    first(Some(number))
+                });
+                called.sort_by_key(|words| Some(*words) != kept);
+            }
+            row.called = called.iter().map(|words| (*words).to_owned()).collect();
+            row.words.extend(known.map(|(_, words)| words));
             for words in called
                 .into_iter()
                 .chain(said.values().flatten().map(|(words, _)| *words))
@@ -286,9 +291,7 @@ impl OpenDocument {
                 Who::Known(id) if row.placed + row.asked > 0 => Some(HintIdentity {
                     id,
                     category: row.category,
-                    wordings: (row.words[row.called.clone()].iter())
-                        .map(|w| Arc::from(w.as_str()))
-                        .collect(),
+                    wordings: (row.called.iter()).map(|w| Arc::from(w.as_str())).collect(),
                 }),
                 _ => None,
             })

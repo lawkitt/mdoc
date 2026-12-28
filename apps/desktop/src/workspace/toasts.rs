@@ -18,6 +18,7 @@ const SHOWN_WITH_UNDO: Duration = Duration::from_secs(6);
 const MOST: usize = 3;
 
 /// What a toast's Undo reverses.
+#[derive(Clone)]
 pub(in crate::workspace) enum Undo {
     /// Move the document back; a Project the move created goes with it
     /// once empty.
@@ -27,6 +28,7 @@ pub(in crate::workspace) enum Undo {
 }
 
 /// A name that was merged into another.
+#[derive(Clone)]
 pub(in crate::workspace) struct Merge {
     pub of: MergedIn,
     pub name: Number,
@@ -34,6 +36,7 @@ pub(in crate::workspace) struct Merge {
 }
 
 /// Whose names they are.
+#[derive(Clone)]
 pub(in crate::workspace) enum MergedIn {
     Project(String),
     /// An Unfiled document's.
@@ -127,8 +130,11 @@ impl Workspace {
         match &merge.of {
             MergedIn::Project(project) => (self.project_names(project))
                 .is_some_and(|names| names.is_into(merge.name, merge.root)),
-            MergedIn::Tab(tab) => (self.tab_view(*tab))
-                .is_some_and(|view| view.read(cx).is_combined(merge.name, merge.root)),
+            // Once it is filed, its names are others.
+            MergedIn::Tab(tab) => (self.tab_view(*tab)).is_some_and(|view| {
+                let view = view.read(cx);
+                view.project.link().is_none() && view.is_combined(merge.name, merge.root)
+            }),
         }
     }
 
@@ -143,6 +149,19 @@ impl Workspace {
                     view.update(cx, |view, cx| view.separate_name(merge.name, cx));
                 }
             }
+        }
+    }
+
+    /// The button of toast `id`.
+    fn take_back(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let toast = self.toasts.shown.iter().find(|toast| toast.id == id);
+        if let Some(Undo::Merge(merge)) = toast.and_then(|toast| toast.undo.clone()) {
+            // The toast goes once the two are apart; refused, it stays.
+            self.separate_merged(merge, cx);
+            return cx.notify();
+        }
+        if let Some(Undo::Move(undo)) = self.close_toast(id, window, cx) {
+            self.undo_move_with(undo, window, cx);
         }
     }
 
@@ -272,18 +291,17 @@ impl Workspace {
 
     pub(in crate::workspace) fn toasts_view(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let gone = |t: &Toast| {
-            t.timeout.is_ready()
+            t.timeout.is_ready() && !t.held(window)
                 || matches!(&t.undo, Some(Undo::Merge(merge)) if !self.still_merged(merge, cx))
         };
-        let gone: Vec<u64> = (self.toasts.shown.iter())
-            .filter(|t| gone(t) && !t.held(window))
-            .map(|t| t.id)
-            .collect();
-        self.toasts.shown.retain(|t| !gone.contains(&t.id));
+        let gone = self.toasts.shown.iter().filter(|t| gone(t)).map(|t| t.id);
+        for id in gone.collect::<Vec<_>>() {
+            self.close_toast(id, window, cx);
+        }
         if self.toasts.shown.is_empty() {
             return None;
         }
@@ -336,11 +354,7 @@ impl Workspace {
                                 v.debug_selector(|| "move-toast-undo".into())
                             })
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                match this.close_toast(id, window, cx) {
-                                    Some(Undo::Move(undo)) => this.undo_move_with(undo, window, cx),
-                                    Some(Undo::Merge(merge)) => this.separate_merged(merge, cx),
-                                    None => {}
-                                }
+                                this.take_back(id, window, cx);
                             })),
                     )
                 })

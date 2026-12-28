@@ -106,8 +106,19 @@ fn the_toast_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
     draw(cx);
     assert!(cx.debug_bounds("move-toast-undo").is_none());
 
-    // Also where both still wait, and no text changes.
+    // Filed, the document has the Project's names: they are not taken back.
+    merge(cx);
     let project = new_project(&tabs, cx, first);
+    draw(cx);
+    let toasts = tabs.read_with(cx, |tabs, _| tabs.toasts.texts());
+    assert!(!toasts.iter().any(|toast| toast.contains("is now")));
+    let vault = vault(&tabs, cx);
+    let owner = mdoc_vault::Owner::Project(project.clone());
+    let apart = |names: &mut mdoc_pii::rules::Project<'_>| names.separate(2);
+    vault.act_on_names(&owner, None, apart).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.project_names_changed(&project, cx));
+
+    // Also where both still wait, and no text changes.
     let text = "Maya Bennett wrote to Maya Benett.";
     let second = open_applied(&tabs, cx, dir.path(), "b.md", text, &[]);
     move_tab(&tabs, cx, second, Some(&project));
@@ -120,12 +131,12 @@ fn the_toast_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
     draw(cx);
     assert!(cx.debug_bounds("move-toast-undo").is_none());
 
-    // Nor does it take back what another window made of the name since.
+    // Nor does it take back what another window made of the name since, also
+    // with the pointer on it.
     merge(cx);
-    assert!(cx.debug_bounds("move-toast-undo").is_some());
-    let vault = vault(&tabs, cx);
+    let toast = cx.debug_bounds("move-toast").unwrap().center();
+    cx.simulate_mouse_move(toast, None, Default::default());
     let nora = add_name(&vault, &project, Person, "Nora Blum");
-    let owner = mdoc_vault::Owner::Project(project.clone());
     let moved = |names: &mut mdoc_pii::rules::Project<'_>| {
         names.separate(2)?;
         names.combine(2, nora)?;
