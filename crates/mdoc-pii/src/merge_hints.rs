@@ -4,6 +4,7 @@ use super::{
     Category,
     full_names::{cyrillic, name_words, split_full_name, surname_forms},
     name_forms::{Form, People, parse_form},
+    rules::case_forms,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -29,6 +30,9 @@ pub enum Signal {
     /// A short or inflected form, first name + patronymic or a surname with
     /// every initial matching, with exactly one candidate full name.
     ShortForm,
+    /// A full Russian name in a case that may also be another person's own
+    /// name: "Олега Титова" beside "Олег Титов".
+    CaseForm,
     /// Wordings that differ only in case, whitespace or punctuation.
     Spelling,
     /// The same Russian name words in another order.
@@ -39,11 +43,13 @@ pub enum Signal {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MergeHint {
-    /// The shorter (or later) identity, under which the hint shows.
+    /// The shorter (or later) identity, or the case form, under which the
+    /// hint shows.
     pub from: u64,
-    /// The fuller identity, which keeps its alias and primary wording.
+    /// The fuller identity or the basic form, which keeps its alias and
+    /// primary wording.
     pub into: u64,
-    /// The fuller identity's primary wording: "Looks like …".
+    /// The primary wording of `into`, or its basic form: "Looks like …".
     pub wording: Arc<str>,
     pub signal: Signal,
 }
@@ -51,6 +57,7 @@ pub struct MergeHint {
 struct Found {
     from: usize,
     into: usize,
+    wording: Arc<str>,
     signal: Signal,
 }
 
@@ -61,12 +68,19 @@ type OrderGroups<'a> = HashMap<Vec<String>, Vec<(usize, &'a Arc<str>, Vec<String
 /// Every hint between `identities`, at most one per pair (the strongest
 /// signal), ordered by the identity that shows it.
 pub fn merge_hints(identities: &[HintIdentity]) -> Vec<MergeHint> {
-    let mut found: HashMap<(usize, usize), Found> = HashMap::new();
+    let mut found = case_hints(identities);
+    // Two case forms are not slips of each other.
+    let cased: HashSet<usize> = found.values().map(|f| f.from).collect();
     let mut record = |from: (usize, &Arc<str>), into: (usize, &Arc<str>), signal| {
         if from.0 != into.0 {
             let key = (from.0.min(into.0), from.0.max(into.0));
             let (from, into) = orient(identities, from.0, into.0);
-            found.entry(key).or_insert(Found { from, into, signal });
+            found.entry(key).or_insert_with(|| Found {
+                from,
+                into,
+                wording: identities[into].wordings[0].clone(),
+                signal,
+            });
         }
     };
     let all = || {
@@ -228,6 +242,7 @@ pub fn merge_hints(identities: &[HintIdentity]) -> Vec<MergeHint> {
         for (n, a) in group.iter().enumerate() {
             for b in &group[n + 1..] {
                 if a.0 != b.0
+                    && !(cased.contains(&a.0) && cased.contains(&b.0))
                     && compared.insert((a.0, a.1.clone(), b.0, b.1.clone()))
                     && near_duplicate(a.1, b.1, identities[a.0].category)
                 {
@@ -244,10 +259,58 @@ pub fn merge_hints(identities: &[HintIdentity]) -> Vec<MergeHint> {
         .map(|f| MergeHint {
             from: identities[f.from].id,
             into: identities[f.into].id,
-            wording: identities[f.into].wordings[0].clone(),
+            wording: f.wording,
             signal: f.signal,
         })
         .collect()
+}
+
+/// Full names that are a case form of one other name, by the pair of
+/// identities. A form of two people's names gets none.
+fn case_hints(identities: &[HintIdentity]) -> HashMap<(usize, usize), Found> {
+    // A case form keeps the first letter of each word.
+    let mut alike: HashMap<Vec<Option<char>>, Vec<Wording>> = HashMap::new();
+    for (i, identity) in identities.iter().enumerate() {
+        let people = identity.category == Category::Person;
+        for wording in identity.wordings.iter().filter(|_| people) {
+            let words = name_words(wording);
+            if words.len() > 1 && words.iter().all(|w| cyrillic(w) && !initial(w)) {
+                let mut key: Vec<_> = words.iter().map(|w| w.chars().next()).collect();
+                key.sort_unstable();
+                alike.entry(key).or_default().push((i, wording));
+            }
+        }
+    }
+    let mut found = HashMap::new();
+    for group in alike.values().filter(|group| group.len() > 1) {
+        let names: Vec<&str> = group.iter().map(|(_, wording)| wording.as_ref()).collect();
+        let forms = case_forms(&names);
+        for form in 0..names.len() {
+            let of = || forms.iter().filter(move |(from, ..)| *from == form);
+            // "Ивану Петрову" fits "Ивана Петрова" too, herself a form of
+            // "Иван Петров": he is the one meant.
+            let mut basic = of()
+                .filter(|(_, name, _)| !forms.iter().any(|(from, ..)| from == name))
+                .map(|(_, name, _)| group[*name]);
+            // A form that only he has was joined to him, and separated since.
+            let apart = of().count() > 1 || of().any(|(.., two)| *two);
+            let from = group[form].0;
+            if apart
+                && let Some((into, wording)) = basic.next()
+                && into != from
+                && basic.all(|(other, _)| other == into)
+            {
+                let hint = Found {
+                    from,
+                    into,
+                    wording: wording.clone(),
+                    signal: Signal::CaseForm,
+                };
+                found.insert((from.min(into), from.max(into)), hint);
+            }
+        }
+    }
+    found
 }
 
 /// (shorter, fuller): compare whole identities, not the variants providing
@@ -400,6 +463,54 @@ mod tests {
             [(1, 2, Signal::ShortForm)],
             "the shorter identity shows the hint, even when it came first"
         );
+    }
+
+    #[test]
+    fn a_case_form_that_may_be_another_name_hints_at_the_basic_form() {
+        let hint = |from, into| (from, into, Signal::CaseForm);
+        let all = merge_hints(&people(&["Олега Титова", "Олег Титов"]));
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].from, all[0].into), (1, 2));
+        assert_eq!(all[0].wording.as_ref(), "Олег Титов");
+        for (names, wanted) in [
+            (&["Олег Титов", "Олега Титова"][..], &[hint(2, 1)][..]),
+            (&["Александр Петров", "Александра Петрова"], &[hint(2, 1)]),
+            (&["Титова Олега", "Олег Титов"], &[hint(1, 2)]),
+            // Three forms of one man.
+            (
+                &["Ивану Петрову", "Ивана Петрова", "Иван Петров"],
+                &[hint(1, 3), hint(2, 3)],
+            ),
+            (
+                &[
+                    "Коваленко Александр",
+                    "Коваленко Александра",
+                    "Коваленко Александру",
+                ],
+                &[hint(2, 1), hint(3, 1)],
+            ),
+            // Two people have the basic form.
+            (&["Иван Петров", "Иван Петров", "Ивана Петрова"], &[]),
+            // No basic form, or another number of words.
+            (&["Ивана Петрова", "Ивану Петрову"], &[]),
+            (&["Иван Сергеевич Петров", "Ивана Петрова"], &[]),
+            // Such a form joins by itself: the user separated it.
+            (&["Иван Петров", "Ивану Петрову"], &[]),
+        ] {
+            assert_eq!(hints(&people(names)), wanted, "{names:?}");
+        }
+        // One combined already: the other form still hints, and nothing else.
+        let list = identities(&[
+            (Category::Person, &["Ивана Петрова", "Иван Петров"]),
+            (Category::Person, &["Ивану Петрову"]),
+        ]);
+        assert_eq!(hints(&list), [hint(2, 1)]);
+        assert_eq!(merge_hints(&list)[0].wording.as_ref(), "Иван Петров");
+        let firms = identities(&[
+            (Category::Organization, &["Олег Титов"]),
+            (Category::Organization, &["Олега Титова"]),
+        ]);
+        assert!(hints(&firms).is_empty());
     }
 
     #[test]
