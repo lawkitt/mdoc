@@ -1320,6 +1320,8 @@ B: give PERSON_2#0|1 / B: stands *Maya*\nPERSON_1 / B: asks / B: ask PERSON_2#0 
 ## a word of Latin and Cyrillic letters is one word of a name: none of it is a shorter form
 A: doc Мирнова Анна и Cмирнова Анна. Cмирнову ждут. / A: detect Мирнова Анна|Cмирнова Анна|Cмирнову / A: all / A: stands PERSON_1 и PERSON_2. PERSON_2 ждут.
 B@2: doc нны Петровой и Аxнна Петрова. / B: detect нны Петровой|Аxнна Петрова / B: all / B: stands PERSON_3 и PERSON_4.
+C@3: doc Tоm met Tимур Олегович Miller. / C: detect Tоm|Tимур Олегович Miller / C: all / C: stands PERSON_5 met PERSON_6.
+D@4: doc Drагунов Иван met Агунов Иван. / D: detect Drагунов Иван|Агунов Иван / D: all / D: stands PERSON_7 met PERSON_8.
 ## a forgotten one's alias that a correction cuts off is an alias of the text's own
 A: doc met Hart. Daniel / A: mark Daniel / A: all / A: forget 1 / A: mark Hart / A: all / A: fix Hart|met Hart. PERSON_1 / A: fix met Hart. PERSON_1#0|Hart.
 A: stands met PERSON_2 PERSON_1 / A: asks met

@@ -939,7 +939,10 @@ impl Judge {
                     .is_some_and(|name| name.category == Category::Organization);
                 let by_form = |a: &str, b: &str| {
                     let mut stood = self.stood[&number].iter();
-                    is_firm && stood.any(|w| one_firm(&stems(a), &stems(w)) && may_be(w, b))
+                    let other = firm(&stems(b)).1;
+                    is_firm
+                        && (other.is_none() || other == firm(&stems(a)).1)
+                        && stood.any(|w| one_firm(&stems(a), &stems(w)) && may_be(w, b))
                 };
                 let mdoc = || {
                     words
@@ -1778,6 +1781,10 @@ fn fits_one(
             && (state.once.iter())
                 .filter(|once| !once.by_hand)
                 .any(|once| names.root(once.number) == root && stems(&once.words) == words);
+        let fixed = state.finds.iter().any(|f| f.corrected && f.range == p.at);
+        if other(root) && !of(true).contains(&root) && !fixed {
+            return Err(format!("{:?} has the other title than {number}", p.words));
+        }
         if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {
             return Err(format!("{:?} fits two, but is {number}", p.words));
         }

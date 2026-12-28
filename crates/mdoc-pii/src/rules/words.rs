@@ -448,8 +448,12 @@ impl Words {
     pub fn of(written: &str) -> Self {
         let mut read = reading::flow(written).into_owned();
         let mut found = tokens(&read, &[]);
-        let titles = (found.iter())
-            .take_while(|(at, _)| TITLES.contains(&read[at.clone()].to_lowercase().as_str()))
+        // "Dr" of "Drагунов" is none.
+        let apart = |k: usize| found.get(k + 1).is_none_or(|(_, gap)| *gap != Gap::Joined);
+        let titles = (found.iter().enumerate())
+            .take_while(|(k, (at, _))| {
+                TITLES.contains(&read[at.clone()].to_lowercase().as_str()) && apart(*k)
+            })
             .count();
         // Titles alone stay: a firm may be called "MS".
         if titles < found.len() {
@@ -695,7 +699,7 @@ impl Words {
         {
             return true;
         }
-        if self.initials() {
+        if self.whole().all(|word| word.len() == 1 && !word[0].long) {
             return (2..=left.len()).contains(&self.len())
                 && (self.words.iter().zip(&left)).all(|(a, b)| a.initial_of(&b[0]));
         }
