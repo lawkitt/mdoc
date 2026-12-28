@@ -820,6 +820,25 @@ fn an_answer_reads_no_place_of_the_clipboard_as_one_of_its_document() {
     assert_eq!(reply.names[0].number, carl);
 }
 
+/// A document called "PERSON_1" is no alias: whom the user says is meant in an
+/// answer to it changes no title that mdoc gave.
+#[test]
+fn a_title_of_mdocs_own_reads_no_alias() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let letter = add(&vault, None, "PERSON_1", "Dora Hill paid Carl Dent.");
+    replace(&vault, &letter, &["Dora Hill", "Carl Dent"]);
+    let from = SharedFrom::Document(letter);
+    let title = "Reply to PERSON_1".to_owned();
+    let (reply, _) = (vault.receive_reply(&from, title.clone(), None, "PERSON_1 agrees.")).unwrap();
+    let tell = |p: &Rules<'_>, reply: &mut mdoc_pii::rules::Reply| {
+        p.tell(reply, 0..8, 2);
+        Ok(())
+    };
+    vault.act_on_reply(&reply.id, None, tell).unwrap();
+    assert_eq!(vault.promote_answer(&reply.id).unwrap().title, title);
+}
+
 #[test]
 fn a_document_nobody_can_say_the_names_of_stops_its_project() {
     // Its Project isn't known either: the names may be of any.

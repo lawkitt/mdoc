@@ -204,7 +204,8 @@ impl Vault {
         if let Some(title) = title {
             reply.title = title;
             reply.title_names.clear();
-        } else {
+        } else if reply.read.is_some() {
+            // Only a connected app gives one with aliases.
             let mut title = reply.open_title();
             known.project().tell_title(&mut title, &answer);
             reply.title_names = title.state.names;

@@ -1697,8 +1697,18 @@ impl Judge {
         for one in &mut saved {
             let names = world.names.get(&world.owner(&one.letter)).cloned();
             let names = names.unwrap_or_default();
-            for read in one.reads.values_mut() {
-                *read = read.filter(|number| names.get(*number).is_some());
+            for (alias, read) in &mut one.reads {
+                let known = |number: &Number| names.get(*number).is_some();
+                if read.as_ref().is_none_or(known) {
+                    continue;
+                }
+                // Forgotten: only somebody else at its places is left.
+                let alias_is = strict(alias);
+                let all = self.all_who(world, &one.letter, &alias_is);
+                let left = !one.told.contains(alias)
+                    && all.len() == 1
+                    && self.stands(world, &one.letter, &alias_is);
+                *read = all.first().copied().filter(|number| left && known(number));
             }
             // Of a name whose only place is somebody else's now, nothing is left.
             let says = |number: &Number| {

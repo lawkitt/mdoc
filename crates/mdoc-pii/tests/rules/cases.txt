@@ -1478,3 +1478,4 @@ D@3: doc Person 6 came. / D: copy / C: new Ann Lee#1 / C: saved The PERSON_6 agr
 B: doc Lena Marsh called. / B: scan Lena Marsh / B: all / A: doc Greta Holm paid. Ivor Dunn signs. / A: scan Greta Holm|Ivor Dunn / A: all / A: give Greta Holm|1 / A: stands PERSON_1 paid. PERSON_3 signs. / A: copy
 A: save PERSON_1 paid the deposit. / A: saved Greta Holm paid the deposit. / A: give Greta Holm|2 / A: saved Greta Holm paid the deposit. / A: new Greta Holm / A: saved Greta Holm paid the deposit.
 A: give Greta Holm|3 / A: saved Ivor Dunn paid the deposit. / A: tell PERSON_1|1 / A: saved Lena Marsh paid the deposit. / A: new Greta Holm / A: saved Lena Marsh paid the deposit.
+D@2: doc Lena Marsh called. / D: scan Lena Marsh / D: all / C@2: doc Greta Holm paid. / C: scan Greta Holm / C: all / C: give Greta Holm|6 / C: copy / C: save PERSON_6 paid. / C: give Greta Holm|7 / C: forget 6 / C: saved Greta Holm paid.
