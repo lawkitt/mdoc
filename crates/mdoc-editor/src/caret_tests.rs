@@ -699,3 +699,58 @@ fn a_double_click_on_the_pill_acts_once(cx: &mut gpui::TestAppContext) {
         lines.replace("- [ ] Penhallow won", "- [x] Penhallow won")
     );
 }
+
+/// #2267: a click on the line between two cells goes into the cell on its
+/// side and writes nothing; only a drag sets the column's width.
+#[gpui::test]
+fn a_click_between_two_cells_goes_into_one(cx: &mut gpui::TestAppContext) {
+    let table = "Before.\n\n| aa | bb |\n| --- | --- |\n| cc | dd |\n";
+    let (editor, cx) = mac_editor(cx, table, 0);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx)
+    });
+    let draw = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    };
+    draw(cx);
+    // The table shows its lines' handles while the pointer is over it.
+    let cell = editor.read_with(cx, |e, _| {
+        let row = e.row_col(table.find("cc").unwrap()).0;
+        let bounds = e.last_bounds.unwrap();
+        point(
+            bounds.left() + px(20.),
+            bounds.top() + e.line_tops[row] + e.line_h(row) / 2.,
+        )
+    });
+    cx.simulate_mouse_move(cell, None, Default::default());
+    draw(cx);
+    let line = editor.read_with(cx, |e, _| {
+        let (band, ..) = e
+            .table_col_resize_rects
+            .iter()
+            .find(|one| one.2 == 0)
+            .unwrap();
+        point(band.center().x, cell.y)
+    });
+    for (x, word) in [(px(-1.), "cc"), (px(1.), "dd")] {
+        editor.update(cx, |e, cx| e.set_cursor(0, cx));
+        draw(cx);
+        cx.simulate_click(line + point(x, px(0.)), Default::default());
+        draw(cx);
+        assert_eq!(text(&editor, cx), table);
+        let caret = selection(&editor, cx);
+        let at = table.find(word).unwrap();
+        assert!(
+            caret.is_empty() && (at..=at + 2).contains(&caret.start),
+            "{word}: {caret:?}"
+        );
+    }
+    let to = line + point(px(40.), px(0.));
+    cx.simulate_mouse_down(line, gpui::MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(to, gpui::MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, Default::default());
+    assert!(text(&editor, cx).contains("cols="));
+}

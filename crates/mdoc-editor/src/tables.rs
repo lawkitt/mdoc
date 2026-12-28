@@ -1830,6 +1830,11 @@ impl TableColResize {
         self.width = (self.orig + f32::from(x - self.start_x)).max(24.);
     }
 
+    /// Whether the column is to be another width than before.
+    pub(crate) fn moved(&self) -> bool {
+        self.width != self.orig
+    }
+
     pub(crate) fn header_row(&self) -> usize {
         self.header_row
     }
