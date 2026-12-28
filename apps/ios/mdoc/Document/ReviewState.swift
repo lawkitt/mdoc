@@ -115,6 +115,9 @@ struct ReviewState: Equatable {
     private(set) var scope: Scope = .all
     /// The identity the scope was chosen for.
     private(set) var scopeIdentity: IdentityID?
+    /// It was chosen for a place that the user put under that identity: it
+    /// holds for no other.
+    private var scopeAlone = false
     /// Pulled up: the identity's mentions, one row each.
     private(set) var expanded = false
     /// Stepping limited to one identity or category.
@@ -239,10 +242,11 @@ struct ReviewState: Equatable {
         guard let candidate = document.candidate(id) else { return }
         // A name outside the focused group ends the focus.
         if let focus, !focus.contains(candidate) { setFocus(nil) }
-        if candidate.identityID != scopeIdentity || (candidate.alone && id != reviewing) {
+        if candidate.identityID != scopeIdentity || (id != reviewing && (candidate.alone || scopeAlone)) {
             scope = candidate.alone ? .this : .all
             scopeIdentity = candidate.identityID
         }
+        scopeAlone = candidate.alone
         // A new card, not the same one found again after its range moved.
         if counts && id != reviewing { cardsSeen += 1 }
         // The bar opens: a new visit.
@@ -288,7 +292,7 @@ struct ReviewState: Equatable {
         guard let candidate = reviewedCandidate else { return false }
         let mentions = sortedMentions(of: candidate.identityID)
         guard mentions.count > 1, let index = mentions.firstIndex(where: { $0.id == candidate.id }) else { return false }
-        reviewing = mentions[(index + 1) % mentions.count].id
+        select(mentions[(index + 1) % mentions.count].id)
         return true
     }
 

@@ -6,7 +6,11 @@ use mdoc_pii::{
     merge_hints::{HintIdentity, merge_hints},
     rules::{Left, Number, PlaceId, Proposal, State, Whose, goes_by},
 };
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+    sync::Arc,
+};
 
 /// Whom a mention is of.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -193,8 +197,9 @@ impl OpenDocument {
     /// The names in `mentions`, by category and then by first mention.
     pub fn rows(&self, mentions: &[Mention]) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
-        // The words of each row, and whether the user put them there.
-        let mut said: Vec<Vec<(&str, bool)>> = Vec::new();
+        // The words of each row, by the name that has them there, and whether
+        // the user put them under it.
+        let mut said: Vec<BTreeMap<Option<Number>, Vec<(&str, bool)>>> = Vec::new();
         let mut at: HashMap<&Who, usize> = HashMap::new();
         for one in mentions {
             let Some(words) = &one.words else {
@@ -219,7 +224,7 @@ impl OpenDocument {
                         kept: 0,
                         belongs,
                     });
-                    said.push(Vec::new());
+                    said.push(BTreeMap::new());
                     rows.len() - 1
                 }
             };
@@ -230,14 +235,21 @@ impl OpenDocument {
                 Is::Kept => row.kept += 1,
             }
             let by_hand = matches!(one.is, Is::Placed { by_hand: true, .. });
-            said[at].push((words, by_hand));
+            said[at]
+                .entry(one.joined)
+                .or_default()
+                .push((words, by_hand));
         }
         for (row, said) in rows.iter_mut().zip(&said) {
-            let called = goes_by(said, Some(row.category));
+            // A combined name keeps what it goes by; the fullest come first.
+            let own = |said| goes_by(said, Some(row.category));
+            let called = said.values().flat_map(|said| own(said));
+            let called: Vec<_> = called.map(|words| (words, false)).collect();
+            let called = own(&called);
             row.called = called.len();
             for words in called
                 .into_iter()
-                .chain(said.iter().map(|(words, _)| *words))
+                .chain(said.values().flatten().map(|(words, _)| *words))
             {
                 if !row.words.iter().any(|seen| seen == words) {
                     row.words.push(words.to_owned());

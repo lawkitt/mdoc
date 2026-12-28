@@ -398,13 +398,16 @@ impl Project<'_> {
     /// [`Self::words_of`], and how many of them, the first, are what the name
     /// goes by ([`goes_by`]).
     pub fn listed(&self, numbers: &[Number]) -> (Vec<String>, usize) {
-        let places = self.documents.iter().flat_map(|one| &one.places);
-        let mut all: Vec<(&str, bool)> = (places.filter(|used| numbers.contains(&used.number)))
-            .filter_map(|used| Some((used.words.as_deref()?, used.by_hand)))
-            .collect();
-        for name in (numbers.iter()).filter_map(|number| self.names.get(*number)) {
-            all.extend((name.known()).map(|held| (held.words.as_str(), held.by_hand)));
-        }
+        let of = |number: &Number| {
+            let places = self.documents.iter().flat_map(|one| &one.places);
+            let mut words: Vec<(&str, bool)> = (places.filter(|used| used.number == *number))
+                .filter_map(|used| Some((used.words.as_deref()?, used.by_hand)))
+                .collect();
+            let held = self.names.get(*number).into_iter().flat_map(Name::known);
+            words.extend(held.map(|held| (held.words.as_str(), held.by_hand)));
+            words
+        };
+        let all: Vec<Vec<(&str, bool)>> = numbers.iter().map(of).collect();
         let mut words: Vec<String> = Vec::new();
         let mut add = |new: &str| {
             if !words.iter().any(|words| words == new) {
@@ -416,10 +419,11 @@ impl Project<'_> {
         let spoken = first
             .and_then(|number| self.speaker(number, None))
             .filter(|(number, _)| numbers.contains(number));
-        let own = goes_by(&all, first.and_then(|number| self.names.category(number)));
+        let category = first.and_then(|number| self.names.category(number));
+        let own = all.iter().flat_map(|words| goes_by(words, category));
         let spoken = spoken.iter().map(|(_, words)| words.as_str());
         let called = spoken.chain(own).map(&mut add).last().unwrap_or_default();
-        all.iter().for_each(|(words, _)| {
+        all.iter().flatten().for_each(|(words, _)| {
             add(words);
         });
         (words, called)

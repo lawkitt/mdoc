@@ -43,6 +43,11 @@ impl DocumentView {
         self.activate_annotation(id, window, cx);
     }
 
+    /// Whether the open card is about its place alone.
+    pub(crate) fn is_only_here(&self) -> bool {
+        self.selected_choice()
+            .is_some_and(|choice| choice.reach == mapping::Scope::This)
+    }
     /// The card's "Only here".
     pub(crate) fn only_here(&mut self) {
         self.pii.mapping.set_scope(mapping::Scope::This);

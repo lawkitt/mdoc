@@ -126,6 +126,15 @@ fn a_wrong_choice_for_one_place_is_put_right_alone(cx: &mut TestAppContext) {
 
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(first, window, cx));
     draw(cx);
+    // What the card starts with there holds for no other place of hers.
+    m1.update_in(cx, |view, window, cx| {
+        view.open_card("Nora Blum", 0, window, cx);
+        assert!(view.is_only_here());
+        view.close_pii_popup(&PiiClosePopup, window, cx);
+        view.open_card("Eva Stein", 0, window, cx);
+        assert!(!view.is_only_here());
+        view.close_pii_popup(&PiiClosePopup, window, cx);
+    });
     choose(cx, 3, false);
     let text = m1.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned());
     assert!(

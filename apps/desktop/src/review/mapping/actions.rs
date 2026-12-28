@@ -118,18 +118,20 @@ impl DocumentView {
         }
     }
     pub(in crate::review) fn select_occurrence(&mut self, selected: Spot, cx: &mut Context<Self>) {
-        let previous = self.active_place().map(|place| (place.name, place.at));
+        let active =
+            |this: &Self| (this.active_place()).map(|place| (place.name, place.at, place.alone));
+        let previous = active(self);
         self.pii.mapping.select(selected);
         // A newly selected entity's group opens and the scope returns to the
         // whole entity; within an entity the chosen scope stays. A place that
-        // the user put under its name starts with itself alone.
-        let now = (self.active_place()).map(|place| (place.name, place.at, place.alone));
-        if let Some((id, at, alone)) = now {
-            let other = previous.is_none_or(|(name, _)| name != id);
+        // the user put under its name starts with itself alone, and what is
+        // chosen for it holds for no other.
+        if let Some((id, at, alone)) = active(self) {
+            let other = previous.is_none_or(|(name, ..)| name != id);
             if other {
                 self.pii.mapping.expanded.insert(id);
             }
-            if other || alone && previous.is_none_or(|(_, was)| was != at) {
+            if other || previous.is_some_and(|(_, was, before)| was != at && (alone || before)) {
                 self.pii.mapping.set_scope(self.first_scope());
             }
         }
