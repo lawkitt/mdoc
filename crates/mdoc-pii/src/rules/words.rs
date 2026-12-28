@@ -757,11 +757,7 @@ impl Words {
     /// are names by their capital: with Марка Ли known, "марком" is one.
     fn any_case(&self, person: bool, here: &str) -> bool {
         match self.words.as_slice() {
-            [word] => {
-                let of = surnames::without_s(here);
-                let plain = |word: &str| ordinary(word) || common_word(word);
-                person && word.letters() > 2 && !ordinary(here) && !of.iter().any(|w| plain(w))
-            }
+            [word] => person && word.letters() > 2 && !ordinary(here),
             _ => !self.lower().all(common_word),
         }
     }
@@ -1217,7 +1213,8 @@ pub(super) struct KnownPeople {
 
 impl KnownPeople {
     /// `names`: each with whose it is; none for one that was only found.
-    pub fn of(names: &[(Rc<Words>, Option<Number>)]) -> Self {
+    /// `added`: whether the user added it to the names.
+    pub fn of(names: &[(Rc<Words>, Option<Number>)], added: impl Fn(&Words) -> bool) -> Self {
         let mut having: HashMap<&str, Vec<usize>> = HashMap::new();
         for (at, (name, _)) in names.iter().enumerate() {
             for word in name.lowers() {
@@ -1234,9 +1231,15 @@ impl KnownPeople {
                     .map(|at| &names[*at]);
                 // "Müllers" of Sabine Müller is hers, and one that was only
                 // found says nothing yet. In "Lucas Meyer" it is a first name.
+                // "The Grants" with their alias make no name of "grants".
+                let family = || !added(name) && word.with_s.iter().any(|base| ordinary(base));
                 let case = match name.len() {
-                    1 => number.is_none() || others.any(|(_, other)| other == number),
-                    _ => word.surname && others.any(|(other, _)| name.case_of(other)),
+                    1 => number.is_none() || others.any(|(_, other)| other == number || family()),
+                    _ => {
+                        number.is_none()
+                            && word.surname
+                            && others.any(|(other, _)| name.case_of(other))
+                    }
                 };
                 if !case {
                     own.insert(word.lower.clone());

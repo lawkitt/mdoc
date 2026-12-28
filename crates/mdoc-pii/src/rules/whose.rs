@@ -1,7 +1,7 @@
 //! What a Project knows, what a document still asks about, and whose each
 //! place is.
 use super::{
-    Names, Proposal, Whose,
+    Names, Proposal, Source, Whose,
     firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
@@ -312,7 +312,11 @@ impl<'a> Seen<'a> {
             .filter(|(_, category, only)| person(*category) && self.others(*only))
             .map(|(words, ..)| words.clone());
         let found = finds.chain(others).chain(found).map(|words| (words, None));
-        KnownPeople::of(&named.chain(found).collect::<Vec<_>>())
+        let added = |words: &Words| {
+            let mut held = self.names.0.values().flat_map(|name| &name.words);
+            held.any(|held| held.from == Source::Added && held.words == words.written)
+        };
+        KnownPeople::of(&named.chain(found).collect::<Vec<_>>(), added)
     }
 
     /// All that anybody is called in the Project, or that was found.
