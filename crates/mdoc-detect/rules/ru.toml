@@ -2449,7 +2449,8 @@ pattern = '(?i)(?P<lead>\bуч[её]тный[\p{Zs}\t]+номер[\p{Zs}\t]+в[\
 # look-alikes as their Cyrillic letters, as one of these words or a
 # `never` word is dropped in Russian text (rules/ocr.rs `lookalike_word`).
 # The letters are the shapes OCR confuses: capitals and lowercase letters
-# drawn alike in both scripts, and the lowercase r, n and u of an italic or
+# drawn alike in Latin and Cyrillic (`mdoc_pii::LOOKALIKES`, not listed here)
+# or in Greek, and the lowercase r, n and u of an italic or
 # worn «г», «п» and «и». A name with a letter of its own stays («Ивaнов»
 # with a Latin a, "Hans", "Smith", «ООО «Abc»»), and so do a capital alone
 # (an initial), a word in capitals ("BCE"), a word in quotes («Bce»), a
@@ -2462,8 +2463,7 @@ pattern = '(?i)(?P<lead>\bуч[её]тный[\p{Zs}\t]+номер[\p{Zs}\t]+в[\
 # «но» for "Ho", «ко» for "Ko") are left out.
 [[lookalike]]
 letters = [
-    "AА", "BВ", "CС", "EЕ", "HН", "KК", "MМ", "OО", "PР", "TТ", "XХ", "YУ",
-    "aа", "cс", "eе", "kк", "oо", "pр", "xх", "yу", "rг", "nп", "uи",
+    "rг", "nп", "uи",
     "ΑА", "ΒВ", "ΕЕ", "ΗН", "ΚК", "ΜМ", "ΟО", "ΡР", "ΤТ", "ΧХ",
     "αа", "κк", "οо", "ρр", "τт", "πп", "χх",
 ]

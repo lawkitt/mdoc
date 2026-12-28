@@ -2,16 +2,16 @@
 //! broken sequence is printed as steps to play again. The judges read the
 //! stored records with word rules of their own, never the ones they judge.
 use super::world::{Is, Letter, Mention, Owner, Stop, World, bare_alias, on_one_line, real, span};
-use mdoc_pii::Category;
 use mdoc_pii::rules::{
     Document, Find, Left, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
 };
+use mdoc_pii::{Category, LOOKALIKES};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 30] = [
+const NAMES: [&[&str]; 34] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
@@ -65,6 +65,16 @@ const NAMES: [&[&str]; 30] = [
         "C\u{43c}ирнова",
         "C\u{43c}ирнову Анну",
     ],
+    &["Смирнова Анна", "Смирнову", "СМИРНОВА АННА"],
+    // The Latin "T" and "H" may be Cyrillic, but nothing says so, and "ё" and
+    // "r" are of two scripts.
+    &[
+        "T\u{410}\u{41c}\u{410}\u{420}\u{410} Лин",
+        "Тамара Лин",
+        "Тамару",
+    ],
+    &["Bob H\u{430}rt", "Hart", "Har\u{442}", "Hart\u{443}"],
+    &["X\u{451}rox Иванов", "Иванов", "Xerox"],
     // Two firms and what both are called, so that they meet.
     &["Elm Row Ltd", "Elm Row Limited", "Elm Row", "Elm Row LLP"],
     &[
@@ -499,21 +509,59 @@ fn stems(words: &str) -> Vec<String> {
     stems_of(words, true)
 }
 
+/// `words` with a Latin letter that looks like a Cyrillic one as that one in a
+/// word that has a letter only Cyrillic has, and the other way round; but
+/// "Smith" with a Cyrillic "у" may be Smith with a Russian ending.
+fn unmixed(words: &str) -> String {
+    let letter = |c: char| c.is_alphabetic() || is_combining_mark(c);
+    let latin = |c: char| c < '\u{250}';
+    let like = |c: char| {
+        let pair = LOOKALIKES.iter().find(|(a, b)| c == *a || c == *b);
+        pair.map(|&(a, b)| if c == a { b } else { a })
+    };
+    let runs = words.split_inclusive(|c| !letter(c));
+    runs.map(|run| {
+        let own = |is: bool| {
+            let mut letters = run.chars().filter(|c| c.is_alphabetic());
+            letters.any(|c| latin(c) == is && like(c).is_none())
+        };
+        let to = own(true);
+        let fold = |c: char| like(c).filter(|_| latin(c) != to).unwrap_or(c);
+        let mut end = (run.chars().filter(|c| c.is_alphabetic())).skip_while(|c| latin(*c));
+        let ending = to && end.all(|c| !latin(c));
+        match to == own(false) || ending {
+            true => run.to_owned(),
+            false => run.chars().map(fold).collect(),
+        }
+    })
+    .collect()
+}
+
+/// "Анну" of "[Анну](https://x.invalid)".
+fn without_targets(words: &str) -> String {
+    let mut parts = words.split("](");
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |said, part| {
+        said + part.split_once(')').map_or(part, |(_, rest)| rest)
+    })
+}
+
 /// `apart`: letters of two scripts are two words.
 fn stems_of(words: &str, apart: bool) -> Vec<String> {
     let latin = |c: char| c < '\u{250}';
     let mut bare = String::new();
-    for c in on_one_line(words)
+    let words = on_one_line(&without_targets(words))
         .replace("<b>", "")
         .replace("</b>", "")
         .replace("'s", "")
         // The frames' own word, which the matcher takes for a part of the name.
         .replace("_\u{200e}and", "")
         .replace("\u{200e}and", "")
-        .replace('\u{200e}', "")
+        .replace('\u{200e}', "");
+    for c in unmixed(&words)
         .chars()
         .map(|c| if "._".contains(c) { ' ' } else { c })
-        .filter(|c| !"*,&?~=«»`".contains(*c))
+        .filter(|c| !"[*,&?~=«»`".contains(*c))
     {
         if apart
             && (bare.chars().next_back())

@@ -1011,11 +1011,18 @@ A: doc Отдать Анне Smith. Иван Smith ушёл. Дело Smith за
 ## 2088 the same full name in two places, one of them replaced in part, is one person
 A@0: doc Mr Ann Lee came. / A: scan Lee / A: all / A: type So Mr Ann Lee ran. / A: scan Ann Lee#1 / A: all / A: = Mr PERSON_1 came. So Mr PERSON_1 ran.
 ## a name over a place the user chose says nothing of the same words elsewhere
-A: doc Then Ann Lee Ltd came. Ann Lee Ltd wrote to Bob Lee Ltd. / A: mark Lee#1 / A: same Ann Lee#0|Bob Lee#0
-A: mark Ann Lee Ltd#0 / A: all / A: stands Then PERSON_1 came. ORG_2 wrote to PERSON_1 Ltd.
+A: doc Then Ann Lee Hart came. Ann Lee Hart wrote to Bob Lee Ltd. / A: mark Lee#1 / A: same Ann Lee#0|Bob Lee#0
+A: mark Ann Lee Hart#0 / A: all / A: stands Then PERSON_1 came. PERSON_2 wrote to PERSON_1 Ltd.
 ## nor whom its short forms mean
 A: doc ANN LEE Maria signed. Bob sat. Ann Lee. M. Lee too. / A: scan Bob / A: all / A: mark LEE Maria / A: give LEE Maria|1
 A: scan ANN LEE Maria|Ann Lee|M. Lee / A: all / A: stands PERSON_1 signed. PERSON_1 sat. PERSON_2. PERSON_3 too.
+## a firm over a person the user chose is that firm, there and elsewhere
+A: doc Then Ann Lee Ltd came. Ann Lee Ltd wrote to Bob Lee Ltd. / A: mark Lee#1 / A: same Ann Lee#0|Bob Lee#0
+A: mark Ann Lee Ltd#0 / A: all / A: stands Then ORG_2 came. ORG_2 wrote to PERSON_1 Ltd.
+## also where only a scan finds the firm
+A: doc Ann Lee Ltd sat. Ann Lee Ltd left. / A: scan Ann Lee / A: new Ann Lee#0 / A: scan Ann Lee Ltd / A: all / A: stands ORG_2 sat. ORG_2 left.
+## also under a name the user gave to two places
+B: doc Elm Row LLP Elm\nRow Elm Row LLP / B: mark Row / B: same Elm Row#1|Elm\nRow#0 / B: mark Elm Row LLP#0 / B: all / B: stands ORG_2 PERSON_1 ORG_2
 ## a letter that is a word is no initial where it opens a sentence
 A: doc Займ дал Сергей Орлов. Деньги взял Виктор Орлов. С Орлова взыскать 40 000 руб. / A: detect Сергей Орлов|Виктор Орлов / A: all
 A: stands Займ дал PERSON_1. Деньги взял PERSON_2. С PERSON_3 взыскать 40 000 руб.
@@ -1322,6 +1329,25 @@ A: doc Мирнова Анна и Cмирнова Анна. Cмирнову жд
 B@2: doc нны Петровой и Аxнна Петрова. / B: detect нны Петровой|Аxнна Петрова / B: all / B: stands PERSON_3 и PERSON_4.
 C@3: doc Tоm met Tимур Олегович Miller. / C: detect Tоm|Tимур Олегович Miller / C: all / C: stands PERSON_5 met PERSON_6.
 D@4: doc Drагунов Иван met Агунов Иван. / D: detect Drагунов Иван|Агунов Иван / D: all / D: stands PERSON_7 met PERSON_8.
+## a letter that looks like one of the other script is that one in a word with letters of it
+A: doc Смирнова Анна и Cмирнова Анна. Cмирнову ждут. / A: detect Смирнова Анна|Cмирнова Анна|Cмирнову / A: all / A: stands PERSON_1 и PERSON_1. PERSON_1 ждут.
+B: doc Пришла Cмирнова, дело AB12Смирнова. / B: asks Cмирнова|Смирнова
+C@2: doc Cмирнова Анна. / C: scan Cмирнова Анна / C: all / D@2: doc Смирнову ждут. / D: asks Смирнову
+E@3: doc Bob Hart. / E: scan Bob Hart / E: all / F@3: doc We saw Нart, Xёrox and Cop. / F: asks Нart
+## what is typed onto a name leaves it a name
+A: doc Анна Петрова. / A: scan Анна Петрова / A: all / B: doc Это cАнна и xАнна Сидорова. / B: asks Анна|Анна Сидорова
+## a word of look-alikes only may be of either script, and joins nobody
+A: doc Тамара Ли. / A: scan Тамара Ли / A: all / B: doc Это TАМАРА. / B: asks TАМАРА / B: all / B: stands Это PERSON_2.
+C@2: doc TАМАРА Ли. / C: scan TАМАРА Ли / C: all / D@2: doc Это Тамара. / D: asks Тамара
+## each such word of a name may be of the other script, also where both the name and the text have one
+A: doc РОСА HOME. / A: scan РОСА HOME=org / A: all / B: doc We met PОСА НOME and Нart. / B: asks PОСА НOME
+C@2: doc TАМАРА. / C: scan TАМАРА / C: all / D@2: doc We met ТАМАРA. / D: asks ТАМАРA
+E@3: doc Home-Bell. / E: scan Home-Bell / E: all / F@3: doc We met НOME-Bell. / F: asks НOME-Bell
+## a word that is read whole hides no name in it
+A: doc Annеtte. / A: scan Annеtte / A: all / B: doc We met Ann. / B: asks Ann
+C@2: doc Мирнова Анна. / C: scan Мирнова Анна / C: all / D@2: doc Дело AB12Cмирнова. / D: asks мирнова
+## nor does a Latin name with what may be its Russian ending: that is he, and a woman with a wrong letter
+A: doc Anna Smith тут. Передали Smithу и Annа. / A: scan Anna Smith / A: asks Anna Smith|Smith|Annа / A: all / A: stands PERSON_1 тут. Передали PERSON_1у и PERSON_2.
 ## a forgotten one's alias that a correction cuts off is an alias of the text's own
 A: doc met Hart. Daniel / A: mark Daniel / A: all / A: forget 1 / A: mark Hart / A: all / A: fix Hart|met Hart. PERSON_1 / A: fix met Hart. PERSON_1#0|Hart.
 A: stands met PERSON_2 PERSON_1 / A: asks met
