@@ -41,7 +41,7 @@ pub(super) struct AliasTarget {
 impl AliasTarget {
     fn has(&self, query: &str) -> bool {
         query.is_empty()
-            || self.alias.to_lowercase().contains(query)
+            || crate::names::alias_has(&self.alias, self.category, query)
             || (self.words.iter()).any(|words| words.to_lowercase().contains(query))
     }
     /// Whether it is called something with a word that begins with `typed`.

@@ -215,15 +215,29 @@ fn a_name_is_merged_with_any_other_of_its_category(cx: &mut TestAppContext) {
     for not in [3, firm] {
         assert!(cx.debug_bounds(into(not)).is_none(), "{not} is offered");
     }
-    cx.simulate_input("lind");
+    // An alias is found whole or by its number, not by the word in all.
+    for (typed, found) in [
+        ("per", false),
+        (rosa.to_string().leak(), true),
+        ("lind", true),
+    ] {
+        key(cx, "secondary-a");
+        cx.simulate_input(typed);
+        draw(cx);
+        assert_eq!(cx.debug_bounds(into(rosa)).is_some(), found, "{typed}");
+    }
     key(cx, "enter");
     cx.run_until_parked();
-    let row = tabs.read_with(cx, |tabs, _| {
-        tabs.project_names(&id).unwrap().row(3).unwrap().clone()
-    });
-    assert_eq!(row.name.number, rosa);
+    let shows_as = |cx: &mut VisualTestContext| {
+        tabs.read_with(cx, |tabs, _| {
+            tabs.project_names(&id).unwrap().row(3).unwrap().name.number
+        })
+    };
+    assert_eq!(shows_as(cx), rosa);
     draw(cx);
     assert!(cx.debug_bounds("project-merge-menu").is_none());
+    click(cx, "move-toast-undo");
+    assert_eq!(shows_as(cx), 3);
 }
 
 /// What another window combined since the menu opened is not merged with it.

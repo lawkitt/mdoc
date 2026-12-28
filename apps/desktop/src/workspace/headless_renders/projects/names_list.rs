@@ -32,14 +32,17 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
     d.capture_with("project-names-duplicate", page())?;
 
     // Merge asks for one category first.
-    d.change(|w, _, cx| w.merge_project_name(id, twin, org.number, cx))?;
+    d.change(|w, window, cx| w.merge_project_name(id, twin, org.number, window, cx))?;
     d.capture_with("project-names-merge-category", page())?;
     // #607: once merged, the name shows under the firm with Separate.
-    d.change(|w, _, cx| {
+    d.change(|w, window, cx| {
         w.recategorize_project_name(id, twin, Category::Organization, cx);
-        w.merge_project_name(id, twin, org.number, cx);
+        w.merge_project_name(id, twin, org.number, window, cx);
     })?;
-    d.capture_with("project-names-merged", page())?;
+    let says = format!("ORG_{twin} is now {}", org.alias);
+    let merged = json!({"project_page": true, "move_toast": says});
+    d.capture_with("project-names-merged", merged)?;
+    d.change(|w, _, cx| w.dismiss_toast(cx))?;
 
     // A label no alias can have.
     d.change(|w, window, cx| {

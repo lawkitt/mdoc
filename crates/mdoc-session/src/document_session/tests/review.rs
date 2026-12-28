@@ -351,6 +351,48 @@ fn a_kept_name_comes_first_while_one_of_the_two_waits() {
     }
 }
 
+/// Somebody given to one who stands only in another document, one place or
+/// all of the name, shows as that one here too. What looks alike is told by
+/// this document's words alone.
+#[test]
+fn a_place_given_to_one_of_another_document_says_whose_it_is() {
+    for whole in [false, true] {
+        let phone = Phone::new();
+        let project = phone.vault.create_project("Lease".into()).unwrap().id;
+        let saved = [
+            ("Ada Kern signed.", ["Ada Kern"].as_slice()),
+            (
+                "Clara Voss called. Ada Kerm wrote.",
+                &["Clara Voss", "Ada Kerm"],
+            ),
+        ]
+        .map(|(text, names)| {
+            let session = phone.scanned(text, names, Some(&project));
+            session.review(ReviewAction::ReplaceAll).unwrap();
+            let known = identity(&session.snapshot().unwrap(), names[0]);
+            (known, session.save_into_vault().unwrap().id)
+        });
+        let [(ada, _), (clara, call)] = saved;
+        let session = phone.reopened(&call);
+        let given = match whole {
+            true => ReviewAction::Link {
+                from: vec![clara],
+                into: ada.clone(),
+            },
+            false => ReviewAction::SameAs {
+                mention: mention(&session, "Clara Voss", 0),
+                scope: Scope::This,
+                target: ada.clone(),
+            },
+        };
+        let shown = session.review(given).unwrap();
+        assert_eq!(shown.identities[0].id, ada);
+        assert_eq!(shown.identities[0].originals, ["Ada Kern", "Clara Voss"]);
+        assert_eq!(shown.mentions[0].original, "Clara Voss");
+        assert!(shown.link_hints.is_empty(), "{:?}", shown.link_hints);
+    }
+}
+
 /// A label that says a name known since leaves with the user's own copy only,
 /// which is then marked.
 #[test]

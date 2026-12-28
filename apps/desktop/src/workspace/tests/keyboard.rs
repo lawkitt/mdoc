@@ -95,6 +95,69 @@ fn a_document_moves_to_the_project_typed(cx: &mut TestAppContext) {
     assert_eq!(project_of_tab(&tabs, cx, tab).as_ref(), Some(&projects[2]));
 }
 
+/// Found by hand: scrolled to its end once, the list of Projects opened there
+/// the next time, and nothing said that more stood above.
+#[gpui::test]
+fn the_list_of_projects_opens_at_its_top(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    cx.update(|_, cx| {
+        crate::bind_app_keys(cx);
+        crate::workspace::bind_keys(cx)
+    });
+    let names = [("Boris Ivanov", mdoc_pii::Category::Person)];
+    let text = "Boris Ivanov wrote.";
+    let tab = open_applied(&tabs, cx, dir.path(), "letter.md", text, &names);
+    let vault = vault(&tabs, cx);
+    for name in 'A'..='N' {
+        let new = mdoc_vault::NewProject {
+            name: format!("{name} file"),
+            colour: None,
+            pinned: false,
+        };
+        let project = vault.create_project(new).unwrap();
+        tabs.update(cx, |tabs, _| tabs.projects.moved(project));
+    }
+    let first = tabs.read_with(cx, |tabs, _| tabs.projects.summaries()[0].id.clone());
+    // Its own Project is the first row, and it opens on the second.
+    move_tab(&tabs, cx, tab, Some(&first));
+    wait(cx, 800);
+    let first: &'static str = format!("context-move-{first}").leak();
+    let last = tabs.read_with(cx, |tabs, _| tabs.projects.summaries().pop().unwrap());
+    let open = |cx: &mut VisualTestContext| {
+        tabs.update_in(cx, |tabs, window, cx| {
+            tabs.open_move_menu_under_more(tab, window, cx)
+        });
+        draw(cx);
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        draw(cx);
+        let list = cx.debug_bounds("context-move-projects").unwrap();
+        (list, cx.debug_bounds(first).unwrap().top() - list.top())
+    };
+    let (list, top) = open(cx);
+    for typed in [false, true] {
+        if typed {
+            cx.simulate_input(&last.name[..1].to_lowercase());
+        } else {
+            cx.simulate_event(gpui::ScrollEvent {
+                position: list.center(),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-900.))),
+                ..Default::default()
+            });
+        }
+        draw(cx);
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        draw(cx);
+        assert!(
+            cx.debug_bounds(first).unwrap().top() < list.top(),
+            "{typed}"
+        );
+        key(cx, "escape");
+        assert_eq!(open(cx).1, top, "{typed}");
+    }
+}
+
 /// Search knows the document's menu, and a command comes before a document
 /// that only has its word somewhere.
 #[gpui::test]

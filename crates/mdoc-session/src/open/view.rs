@@ -68,11 +68,11 @@ pub struct Row {
     pub alias: String,
     pub category: Category,
     /// As they stand in the document: first those the name goes by, the kept
-    /// one of a combined name and then the fullest first.
+    /// one of a combined name and then the fullest first. Where none here is
+    /// its own, what the Project calls it comes before them.
     pub words: Vec<String>,
-    /// How many of `words` it goes by; the others stand only where the user
-    /// put them under it.
-    pub called: usize,
+    /// What it goes by in this document alone, for "Looks like …".
+    pub called: Vec<String>,
     pub asked: usize,
     pub placed: usize,
     pub kept: usize,
@@ -220,7 +220,7 @@ impl OpenDocument {
                         alias: one.alias.clone(),
                         category: one.category,
                         words: Vec::new(),
-                        called: 0,
+                        called: Vec::new(),
                         asked: 0,
                         placed: 0,
                         kept: 0,
@@ -243,8 +243,17 @@ impl OpenDocument {
                 .push((words, by_hand));
         }
         for (row, said) in rows.iter_mut().zip(&said) {
-            // A combined name keeps what it goes by.
             let own = |said| goes_by(said, Some(row.category));
+            let found = |said: &Vec<(&str, bool)>| said.iter().any(|(_, by_hand)| !by_hand);
+            // All that stands here the user put under it, or combined into it:
+            // it goes by what the Project calls it.
+            let known = match row.who {
+                Who::Known(root) if !said.get(&None).is_some_and(found) => {
+                    self.known.project().speaker(root, None)
+                }
+                _ => None,
+            };
+            // A combined name keeps what it goes by.
             let called = said.values().flat_map(|said| own(said));
             let called: Vec<_> = called.map(|words| (words, false)).collect();
             let mut called = own(&called);
@@ -258,7 +267,8 @@ impl OpenDocument {
                 });
                 called.sort_by_key(|words| Some(*words) != kept);
             }
-            row.called = called.len();
+            row.called = called.iter().map(|words| (*words).to_owned()).collect();
+            row.words.extend(known.map(|(_, words)| words));
             for words in called
                 .into_iter()
                 .chain(said.values().flatten().map(|(words, _)| *words))
@@ -281,9 +291,7 @@ impl OpenDocument {
                 Who::Known(id) if row.placed + row.asked > 0 => Some(HintIdentity {
                     id,
                     category: row.category,
-                    wordings: (row.words[..row.called].iter())
-                        .map(|w| Arc::from(w.as_str()))
-                        .collect(),
+                    wordings: (row.called.iter()).map(|w| Arc::from(w.as_str())).collect(),
                 }),
                 _ => None,
             })

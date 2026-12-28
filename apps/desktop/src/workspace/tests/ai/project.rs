@@ -401,9 +401,15 @@ fn deliveries_notify_without_names(cx: &mut TestAppContext) {
     crate::document::DocumentView::hold_scans(true);
     let fixture = fixture();
     let (tabs, cx, notes) = shared_lease(cx, &fixture);
+    open_member(&tabs, cx, &fixture.lease_doc);
+    cx.deactivate_window();
+    active(&tabs, cx).update_in(cx, |view, window, cx| view.show_replies(window, cx));
     let (_, document) = deliver(&tabs, cx, &fixture, Kind::Reply);
     assert_eq!(document, None);
     assert_eq!(notes.borrow().len(), 1);
+    // The open document lists it at once.
+    draw(cx);
+    assert!(cx.debug_bounds("share-saved-reply-0").is_some());
     let (_, document) = deliver(&tabs, cx, &fixture, Kind::Document);
     assert!(document.is_some(), "landed as a Document");
     assert_eq!(notes.borrow().len(), 2);

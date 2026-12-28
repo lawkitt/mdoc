@@ -8,6 +8,7 @@ use super::view::empty_line;
 use crate::names::{Listed, Names, Row};
 use crate::workspace::Workspace;
 use crate::workspace::projects::{AddProjectName, ClearProjectName, text};
+use crate::workspace::toasts::{Merge, MergedIn};
 use crate::{
     document::DocumentView,
     ui::text_field::{SearchInput, SearchInputEvent},
@@ -430,9 +431,11 @@ impl Workspace {
                             crate::i18n::t(text::MERGE),
                             cx,
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.merge_project_name(&project, id, into, cx)
-                        })),
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.merge_project_name(&project, id, into, window, cx)
+                            },
+                        )),
                     ),
             );
         }
@@ -646,12 +649,14 @@ impl Workspace {
         self.answer(project, id, did.map_err(Refusal::from), cx)
     }
 
-    /// The row's Merge: name `id` and all of its row show as `into`.
+    /// The row's Merge: name `id` and all of its row show as `into`, and a
+    /// toast says so.
     pub(in crate::workspace) fn merge_project_name(
         &mut self,
         project: &str,
         id: Number,
         into: Number,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let rows = self.project_names(project);
@@ -666,7 +671,17 @@ impl Workspace {
             return;
         }
         let seen = [this.listed(), other.listed()].concat();
-        self.act_on_names(project, id, &seen, cx, |project| project.combine(id, into));
+        if self.act_on_names(project, id, &seen, cx, |project| project.combine(id, into)) {
+            let [from, to] = [this, other].map(|row| row.words().next().unwrap_or_default());
+            let merge = Merge {
+                of: MergedIn::Project(project.to_owned()),
+                name: id,
+                root: into,
+            };
+            let aliases = [&this.name.alias, &other.name.alias].map(String::as_str);
+            let line = crate::review::text::now_is([&from, &to], aliases);
+            self.show_merged(line, merge, window, cx);
+        }
     }
 
     /// A combined name's Separate: it shows apart again.

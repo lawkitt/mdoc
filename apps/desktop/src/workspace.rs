@@ -203,6 +203,13 @@ pub(super) enum ProjectEvent {
     /// Keep a dismissed merge hint, as its (shorter, fuller) names, in the
     /// tab's Project.
     DismissHint(Number, Number),
+    /// The user merged a name into another.
+    Merged {
+        /// "Clara Voss is now Ada Kern".
+        line: String,
+        name: Number,
+        root: Number,
+    },
     /// The breadcrumb's Project name field ends: saved, or not (Esc).
     FinishRename { save: bool },
     /// Restoring or pseudonymizing found no mapping in the tab; a locked

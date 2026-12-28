@@ -3,7 +3,8 @@
 use super::{Popup, Scope};
 use crate::document::DocumentView;
 use crate::review::card_place;
-use crate::review::{decision_log::Decision, shown::number_of};
+use crate::review::{decision_log::Decision, shown::number_of, text};
+use crate::workspace::{ProjectEvent, TabEvent};
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
 use mdoc_pii::{Category, rules::Number};
 use mdoc_session::open::Spot;
@@ -190,6 +191,7 @@ impl DocumentView {
         let named = words(self, from.at).zip(self.words_of_name(into));
         let whole = (self.pii.shown.at(from.at)).filter(|_| from.reach == Scope::All);
         let whole = whole.and_then(|place| number_of(place.name));
+        let alias = whole.and_then(|name| self.pii.open.names().alias(name));
         let did = self.act(cx, |open, vault| open.same_as(vault, &[from], to));
         let Some(did) = did else {
             return false;
@@ -197,15 +199,13 @@ impl DocumentView {
         if let Some((from, into)) = named {
             let combined = |name| Some((name, self.pii.open.names().get(name)?.into?));
             if let Some((name, root)) = whole.and_then(combined) {
-                let history = self.editor.read(cx).history_id();
-                self.pii.mapping.record_merged(super::Merged {
-                    from: from.clone(),
-                    into: into.clone(),
+                let now = self.pii.open.names().alias(root);
+                let aliases = [&alias, &now].map(|alias| alias.as_deref().unwrap_or_default());
+                cx.emit(TabEvent::Project(ProjectEvent::Merged {
+                    line: text::now_is([&from, &into], aliases),
                     name,
                     root,
-                    history,
-                });
-                self.flash_notice(cx);
+                }));
             }
             self.record_decision(did.before, Decision::Merge { from, into }, cx);
         }
@@ -282,8 +282,12 @@ impl DocumentView {
     pub(super) fn set_owner(&mut self, id: Number, owner: Option<Number>, cx: &mut Context<Self>) {
         self.act(cx, |open, vault| open.set_belongs(vault, id, owner));
     }
+    /// Whether name `name` is still combined into `root` itself.
+    pub(crate) fn is_combined(&self, name: Number, root: Number) -> bool {
+        crate::names::is_into(self.pii.open.names(), name, root)
+    }
     /// The name that the user combined into another is itself again.
-    pub(in crate::review) fn separate_name(&mut self, name: Number, cx: &mut Context<Self>) {
+    pub(crate) fn separate_name(&mut self, name: Number, cx: &mut Context<Self>) {
         self.act(cx, |open, vault| match vault {
             Some(vault) => open.separate(vault, name),
             None => Err(Why::NotStored.into()),
