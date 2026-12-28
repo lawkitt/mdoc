@@ -106,8 +106,11 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// Every open menu of the document closes: one is open at a time.
+    /// Every open menu of the document closes: one is open at a time. What
+    /// opens next gives the keyboard back to the text, not to a menu's button.
     pub(crate) fn close_menus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let from_header =
+            self.ask.open || self.ask.unfiled.is_some() || self.comparing.open || self.history.open;
         if self.ask.open || self.ask.unfiled.is_some() {
             self.close_ask(window, cx);
         }
@@ -116,6 +119,9 @@ impl DocumentView {
         }
         if self.history.open {
             self.close_decision_history(window, cx);
+        }
+        if from_header {
+            self.focus_text(window, cx);
         }
         self.close_link(window, cx);
         self.close_review_menus(window, cx);

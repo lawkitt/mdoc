@@ -68,10 +68,10 @@ fn find_names_searches_a_document_with_known_names(cx: &mut TestAppContext) {
     }
 }
 
-/// A merge changes only the names: its notice takes back the merge, not the
-/// step before it.
+/// A merge changes only the names: its toast takes back the merge, not the
+/// step before it, also with Replies beside the text.
 #[gpui::test]
-fn the_notice_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
+fn the_toast_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_home(cx, Session::default());
@@ -89,8 +89,10 @@ fn the_notice_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
         });
         wait(cx, 500);
         let merge = cx.debug_bounds("merge-hint-merge-2").unwrap().center();
+        tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
         cx.simulate_click(merge, Default::default());
         cx.run_until_parked();
+        view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
         draw(cx);
     };
     let view = active(&tabs, cx);
@@ -99,10 +101,10 @@ fn the_notice_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
     };
     merge(cx);
     assert_eq!(read(cx), "PERSON_1 met PERSON_1.");
-    click_toolbar(cx, "replacement-notice-undo");
+    click_toolbar(cx, "move-toast-undo");
     assert_eq!(read(cx), "PERSON_1 met PERSON_2.");
     draw(cx);
-    assert!(cx.debug_bounds("replacement-notice-undo").is_none());
+    assert!(cx.debug_bounds("move-toast-undo").is_none());
 
     // Also where both still wait, and no text changes.
     let project = new_project(&tabs, cx, first);
@@ -113,25 +115,26 @@ fn the_notice_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     merge(cx);
     assert_eq!(read(cx), "PERSON_1 met PERSON_1.");
-    click_toolbar(cx, "replacement-notice-undo");
+    click_toolbar(cx, "move-toast-undo");
     assert_eq!(read(cx), "PERSON_1 met PERSON_2.");
     draw(cx);
-    assert!(cx.debug_bounds("replacement-notice-undo").is_none());
+    assert!(cx.debug_bounds("move-toast-undo").is_none());
 
     // Nor does it take back what another window made of the name since.
     merge(cx);
-    assert!(cx.debug_bounds("replacement-notice-undo").is_some());
+    assert!(cx.debug_bounds("move-toast-undo").is_some());
     let vault = vault(&tabs, cx);
     let nora = add_name(&vault, &project, Person, "Nora Blum");
     let owner = mdoc_vault::Owner::Project(project.clone());
     let moved = |names: &mut mdoc_pii::rules::Project<'_>| {
         names.separate(2)?;
-        names.combine(2, nora)
+        names.combine(2, nora)?;
+        names.combine(1, nora)
     };
     vault.act_on_names(&owner, None, moved).unwrap();
     tabs.update(cx, |tabs, cx| tabs.project_names_changed(&project, cx));
     draw(cx);
-    assert!(cx.debug_bounds("replacement-notice-undo").is_none());
+    assert!(cx.debug_bounds("move-toast-undo").is_none());
 }
 
 /// Local headers can identify people. The excerpts beside them must not.

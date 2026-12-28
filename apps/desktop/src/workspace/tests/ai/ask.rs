@@ -109,6 +109,19 @@ fn a_menu_that_opens_closes_the_one_before(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(shown(cx, "document-context-menu"));
     assert!(!shown(cx, "ask-menu"), "Ask AI stays open under it");
+    // The keyboard goes back to the text, not to Ask AI's button.
+    key(cx, "escape");
+    assert!(!shown(cx, "document-context-menu"));
+    let view = active(&tabs, cx);
+    let in_text = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let text = view.read(cx).editor.read(cx).focus_handle(cx);
+            text.is_focused(window)
+        })
+    };
+    assert!(in_text(cx));
+    cx.dispatch_action(MoveToProject);
+    cx.run_until_parked();
     // The palette closes the window's menus and the document's.
     active(&tabs, cx).update_in(cx, |view, window, cx| {
         view.open_decision_history(window, cx)

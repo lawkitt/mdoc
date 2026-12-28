@@ -5,7 +5,10 @@
 pub(crate) use mdoc_session::names::Listed;
 
 use mdoc_editor::on_one_line;
-use mdoc_pii::rules::{Number, Refused};
+use mdoc_pii::{
+    Category,
+    rules::{Number, Refused},
+};
 use mdoc_vault::Known;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,10 +56,30 @@ impl Names {
         mdoc_session::names::renamed(&self.known, number, label)
     }
 
+    /// Whether name `number` is combined into `root` itself.
+    pub(crate) fn is_into(&self, number: Number, root: Number) -> bool {
+        is_into(self.known.names(), number, root)
+    }
+
     /// The row of name `number`, also of one combined into another.
     pub(crate) fn row(&self, number: Number) -> Option<&Row> {
         (self.rows.iter()).find(|row| row.ids().any(|one| one == number))
     }
+}
+
+/// Whether the user combined name `number` into `root` itself, whatever `root`
+/// was combined into since.
+pub(crate) fn is_into(names: &mdoc_pii::rules::Names, number: Number, root: Number) -> bool {
+    names.get(number).and_then(|name| name.into) == Some(root)
+}
+
+/// Whether the search for `typed`, in small letters, finds a name by its
+/// `alias`: by the number, or by a label the user gave. "per" is no search for
+/// every "PERSON_12".
+pub(crate) fn alias_has(alias: &str, category: Category, typed: &str) -> bool {
+    let label = alias.trim_end_matches(|c: char| c.is_ascii_digit());
+    let given = label.trim_end_matches('_') != category.token();
+    (given || typed.contains(char::is_numeric)) && alias.to_lowercase().contains(typed)
 }
 
 impl Row {

@@ -1974,7 +1974,8 @@ impl DocumentView {
                             .collect()
                     }),
                 )
-                .h(px((count as f32 * 30.).clamp(0., 180.)))
+                // Half of the seventh shows that the rest scroll.
+                .h(px((count as f32).min(6.5) * 30.))
                 .flex_shrink_0()
                 .track_scroll(&self.pii.mapping.target_scroll),
             )

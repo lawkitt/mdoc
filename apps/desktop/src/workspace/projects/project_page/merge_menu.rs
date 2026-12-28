@@ -1,7 +1,8 @@
 //! "Merge with…" of a row in the names list: the Project's other names of
-//! its category, searched by their words or their alias. The row then shows
-//! as the one chosen, as with its Merge.
+//! its category, searched by their words, their number or a label the user gave.
+//! The row then shows as the one chosen, as with its Merge.
 use super::names::Refusal;
+use crate::names::alias_has;
 use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::ui::{self, MenuPanel};
 use crate::workspace::Workspace;
@@ -76,8 +77,8 @@ impl Workspace {
                 row.name.category == own.name.category && row.name.number != own.name.number
             })
             .filter(|row| {
-                (row.words().chain([row.name.alias.clone()]))
-                    .any(|words| words.to_lowercase().contains(&typed))
+                alias_has(&row.name.alias, row.name.category, &typed)
+                    || (row.words()).any(|words| words.to_lowercase().contains(&typed))
             })
             .map(|row| {
                 let words = row.words().next().unwrap_or_default();
@@ -109,7 +110,7 @@ impl Workspace {
             self.answer(&menu.project, menu.id, Err(Refusal::Changed), cx);
             return self.focus_rename(&menu.project, menu.id, window, cx);
         }
-        self.merge_project_name(&menu.project, menu.id, into, cx);
+        self.merge_project_name(&menu.project, menu.id, into, window, cx);
         self.focus_rename(&menu.project, into, window, cx);
     }
 

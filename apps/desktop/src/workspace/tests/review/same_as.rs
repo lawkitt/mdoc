@@ -177,6 +177,16 @@ fn a_name_that_stands_elsewhere_is_changed_only_here_when_asked(cx: &mut TestApp
     cx.run_until_parked();
     assert_eq!(read(&call, cx), "PERSON_2 called.");
     assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_2 paid.");
+    // He stands nowhere else here: the card and the list say who it is now.
+    let called = |cx: &mut VisualTestContext| {
+        call.read_with(cx, |view, _| {
+            let name = view.place_of("Danno", 0).name;
+            view.pii.shown().name(name).unwrap().words().to_string()
+        })
+    };
+    assert_eq!(called(cx), "Daniel Okafor");
+    draw(cx);
+    assert!(cx.debug_bounds("direct-same-as").is_some());
 
     // Put there by hand, it starts with itself alone. Separate is for all.
     let menu = |typed: &str, cx: &mut VisualTestContext| {
@@ -194,12 +204,16 @@ fn a_name_that_stands_elsewhere_is_changed_only_here_when_asked(cx: &mut TestApp
         click_toolbar(cx, "scope-2");
         draw(cx);
     };
+    // The word in every alias finds nobody.
+    menu("person", cx);
+    assert!(cx.debug_bounds("target-1").is_none());
     menu("person_1", cx);
     let row = cx.debug_bounds("target-1").expect("the other name");
     cx.simulate_click(row.center(), Default::default());
     cx.run_until_parked();
     assert_eq!(read(&call, cx), "PERSON_1 called.");
     assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_1 paid.");
+    assert_eq!(called(cx), "Danno");
     menu("person", cx);
     click_toolbar(cx, "direct-separate");
     assert_eq!(read(&call, cx), "PERSON_2 called.");

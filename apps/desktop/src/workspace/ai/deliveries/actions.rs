@@ -64,6 +64,7 @@ impl Workspace {
             Some(document) => Arrived::Document(document),
             None => Arrived::Reply(reply),
         };
+        self.refresh_saved_replies(cx);
         if self.ai.project.arrived(item.clone(), Instant::now()) {
             self.notify_os(&Note::of(&item, app, ""), cx);
         }

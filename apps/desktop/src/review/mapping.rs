@@ -45,17 +45,6 @@ impl Pickers {
     }
 }
 
-/// A name combined into another, for the notice that says so.
-pub(super) struct Merged {
-    /// The words of both.
-    pub from: Arc<str>,
-    pub into: Arc<str>,
-    /// Which one Separate makes itself again, and what it was combined into.
-    pub name: Number,
-    pub root: Number,
-    pub history: u64,
-}
-
 /// A manual addition while it (and an immediate Apply) is the latest history.
 #[derive(Clone)]
 pub(super) struct Added {
@@ -235,8 +224,6 @@ pub(super) struct MappingUi {
     /// Names taken out of one that had no number yet, by its key: no hint for
     /// the two once it has one.
     apart: Vec<(Number, String)>,
-    /// The fuller wording of the last hint Merge and the state it created.
-    merged: Option<Merged>,
     /// Each shown hint's Merge and × Tab stops, by (from, into) identity.
     pub(super) hint_focus:
         std::cell::RefCell<std::collections::HashMap<(u64, u64), [FocusHandle; 2]>>,
@@ -364,15 +351,6 @@ impl MappingUi {
     }
     pub(super) fn record_kept(&mut self, count: usize, history: u64) {
         self.kept = Some((count, history));
-    }
-    pub(super) fn record_merged(&mut self, merged: Merged) {
-        // No step of the editor: the one before is still the latest.
-        (self.added, self.kept, self.applied) = (None, None, None);
-        self.merged = Some(merged);
-    }
-    /// The latest merge, while no step came after it.
-    pub(super) fn merged_at(&self, history: u64) -> Option<&Merged> {
-        (self.merged.as_ref()).filter(|merged| merged.history == history)
     }
     /// Hide the hint between the names `a` and `b`; false when it was
     /// hidden already.
@@ -542,7 +520,6 @@ impl MappingUi {
             category_scroll: gpui::ScrollHandle::new(),
             dismissed_hints: Default::default(),
             apart: Vec::new(),
-            merged: None,
             hint_focus: Default::default(),
         }
     }

@@ -1,13 +1,14 @@
 //! The toast stack: what an action just did, at the bottom centre of the
-//! reading area for 4 seconds, 6 with Undo, at most three at once (#1357,
+//! reading area for 4 seconds, 6 with a way back, at most three at once (#1357,
 //! decision 35). A notice, by contrast, waits behind the bell for
 //! something only the user can do.
 
 use crate::ui;
-use crate::workspace::{Workspace, projects::MoveBack};
+use crate::workspace::{Workspace, projects::MoveBack, projects::text};
 use gpui::{
     AnyElement, Context, FocusHandle, Focusable, MouseButton, Task, Window, div, prelude::*, px,
 };
+use mdoc_pii::rules::Number;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -21,6 +22,22 @@ pub(in crate::workspace) enum Undo {
     /// Move the document back; a Project the move created goes with it
     /// once empty.
     Move(MoveBack),
+    /// Separate the two names again.
+    Merge(Merge),
+}
+
+/// A name that was merged into another.
+pub(in crate::workspace) struct Merge {
+    pub of: MergedIn,
+    pub name: Number,
+    pub root: Number,
+}
+
+/// Whose names they are.
+pub(in crate::workspace) enum MergedIn {
+    Project(String),
+    /// An Unfiled document's.
+    Tab(u64),
 }
 
 struct Toast {
@@ -83,6 +100,7 @@ impl Toasts {
             .rposition(|toast| matches!(toast.undo, Some(Undo::Move(_))))?;
         match self.shown.remove(index)?.undo? {
             Undo::Move(undo) => Some(undo),
+            Undo::Merge(_) => None,
         }
     }
 
@@ -93,6 +111,41 @@ impl Toasts {
 }
 
 impl Workspace {
+    /// `line` says who is who now, with Separate.
+    pub(in crate::workspace) fn show_merged(
+        &mut self,
+        line: String,
+        merge: Merge,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_toast("merge", line, Some(Undo::Merge(merge)), window, cx);
+    }
+
+    /// Whether the two of `merge` are one still, wherever they were separated.
+    fn still_merged(&self, merge: &Merge, cx: &gpui::App) -> bool {
+        match &merge.of {
+            MergedIn::Project(project) => (self.project_names(project))
+                .is_some_and(|names| names.is_into(merge.name, merge.root)),
+            MergedIn::Tab(tab) => (self.tab_view(*tab))
+                .is_some_and(|view| view.read(cx).is_combined(merge.name, merge.root)),
+        }
+    }
+
+    fn separate_merged(&mut self, merge: Merge, cx: &mut Context<Self>) {
+        if !self.still_merged(&merge, cx) {
+            return;
+        }
+        match merge.of {
+            MergedIn::Project(project) => self.separate_project_name(&project, merge.name, cx),
+            MergedIn::Tab(tab) => {
+                if let Some(view) = self.tab_view(tab) {
+                    view.update(cx, |view, cx| view.separate_name(merge.name, cx));
+                }
+            }
+        }
+    }
+
     /// Report what an action just did, with an Undo when it can be undone.
     pub(in crate::workspace) fn show_toast(
         &mut self,
@@ -222,9 +275,15 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.toasts
-            .shown
-            .retain(|t| !t.timeout.is_ready() || t.held(window));
+        let gone = |t: &Toast| {
+            t.timeout.is_ready()
+                || matches!(&t.undo, Some(Undo::Merge(merge)) if !self.still_merged(merge, cx))
+        };
+        let gone: Vec<u64> = (self.toasts.shown.iter())
+            .filter(|t| gone(t) && !t.held(window))
+            .map(|t| t.id)
+            .collect();
+        self.toasts.shown.retain(|t| !gone.contains(&t.id));
         if self.toasts.shown.is_empty() {
             return None;
         }
@@ -260,28 +319,29 @@ impl Workspace {
                 .flex_shrink_0()
                 .items_center()
                 .when(width >= px(160.), |v| v.gap_2())
-                .when(toast.undo.is_some(), |v| {
+                .when_some(toast.undo.as_ref(), |v, undo| {
+                    let back = match undo {
+                        Undo::Move(_) => crate::ui::text::UNDO,
+                        Undo::Merge(_) => text::SEPARATE,
+                    };
                     v.child(
-                        ui::control(
-                            ("toast-undo", id),
-                            crate::i18n::t(crate::ui::text::UNDO),
-                            theme,
-                            true,
-                        )
-                        .track_focus(&toast.undo_focus)
-                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                        .when(width < px(160.), |v| v.px_1())
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .when(cfg!(test) && newest, |v| {
-                            v.debug_selector(|| "move-toast-undo".into())
-                        })
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                if let Some(Undo::Move(undo)) = this.close_toast(id, window, cx) {
-                                    this.undo_move_with(undo, window, cx);
+                        ui::control(("toast-undo", id), crate::i18n::t(back), theme, true)
+                            .track_focus(&toast.undo_focus)
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.prevent_default()
+                            })
+                            .when(width < px(160.), |v| v.px_1())
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .when(cfg!(test) && newest, |v| {
+                                v.debug_selector(|| "move-toast-undo".into())
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                match this.close_toast(id, window, cx) {
+                                    Some(Undo::Move(undo)) => this.undo_move_with(undo, window, cx),
+                                    Some(Undo::Merge(merge)) => this.separate_merged(merge, cx),
+                                    None => {}
                                 }
-                            },
-                        )),
+                            })),
                     )
                 })
                 .child(

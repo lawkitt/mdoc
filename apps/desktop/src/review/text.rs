@@ -175,8 +175,16 @@ pub(super) fn added(original: impl Display) -> String {
 pub(super) fn kept(kept: usize) -> String {
     format!("Kept {kept}")
 }
-pub(super) fn now_is(from: impl Display, into: impl Display) -> String {
-    format!("{from} is now {into}")
+/// The toast after a merge, of the words of both; of the aliases where the
+/// words are the same.
+pub(crate) fn now_is(words: [&str; 2], aliases: [&str; 2]) -> String {
+    let [from, into] = if words[0] == words[1] { aliases } else { words };
+    let english = || format!("{from} is now {into}");
+    crate::i18n::localized(
+        "{from} is now {into}",
+        &[("from", &from), ("into", &into)],
+        english,
+    )
 }
 pub(super) fn applied(n: usize) -> String {
     format!("Replaced {n}")

@@ -867,6 +867,7 @@ impl Workspace {
     ) {
         let first = self.move_target(document, "");
         self.sidebar_controls.move_typed.clear();
+        (self.sidebar_controls.move_menu_scroll).set_offset(Default::default());
         self.menus.open_on(first.as_deref(), window, cx);
     }
     /// The first Project `document` can go to whose name starts with `typed`.
