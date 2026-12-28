@@ -201,11 +201,16 @@ impl Vault {
         let (mut reply, mut known) = self.open_reply_locked(id)?;
         let mut answer = reply.open();
         action(&known.project(), &mut answer)?;
-        reply.close(answer);
         if let Some(title) = title {
             reply.title = title;
             reply.title_names.clear();
+        } else if reply.read.is_some() {
+            // Only a connected app gives one with aliases.
+            let mut title = reply.open_title();
+            known.project().tell_title(&mut title, &answer);
+            reply.title_names = title.state.names;
         }
+        reply.close(answer);
         self.write_reply(&lock, &mut reply)?;
         Ok((reply, known))
     }
@@ -475,10 +480,10 @@ fn only_given(known: &mut Known, read: &Given) {
 /// A title of at most [`TITLE_CHARS`], that ends in no part of an alias.
 fn cut(title: &mut rules::ReplyState) {
     let end = (title.text.char_indices().nth(TITLE_CHARS)).map_or(title.text.len(), |(at, _)| at);
-    let within = title.names.iter().find(|(at, _)| at.end > end);
-    let end = within.map_or(end, |(at, _)| at.start.min(end));
+    let within = title.names.iter().find(|read| read.at.end > end);
+    let end = within.map_or(end, |read| read.at.start.min(end));
     title.text.truncate(end);
-    title.names.retain(|(at, _)| at.end <= end);
+    title.names.retain(|read| read.at.end <= end);
 }
 
 fn new_reply(

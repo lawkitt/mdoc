@@ -1,6 +1,6 @@
 //! "Same as…" means anybody of the Project, also one who stands only in its
 //! other documents.
-use crate::workspace::tests::*;
+use crate::workspace::{PasteAiResponse, tests::*};
 use mdoc_pii::Category::Person;
 
 /// Notes say "daniel" of Daniel Okafor, whom only the statement names: the
@@ -109,6 +109,24 @@ fn a_wrong_choice_for_one_place_is_put_right_alone(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     choose(cx, 2, true);
+    // An answer to a copy that has both under Eva's alias.
+    copy_text(&m1, cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_2 agrees.".into()));
+    m1.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&PasteAiResponse, window, cx)
+    });
+    cx.run_until_parked();
+    // What its page shows, and how many aliases it marks as unread.
+    let page = |cx: &mut VisualTestContext| {
+        tabs.read_with(cx, |tabs, _| {
+            let shown = tabs.reply_page.as_ref().expect("the Reply page").restored();
+            (shown.text.clone(), shown.unresolved.len())
+        })
+    };
+    assert_eq!(page(cx), ("Eva Stein agrees.".into(), 0));
+    let reply = vault(&tabs, cx).replies()[0].id.clone();
+    let file = vault(&tabs, cx).root().join(format!("replies/{reply}.enc"));
+    let stored = std::fs::read(&file).unwrap();
     let text = "Nora Blum called today. Eva Stein sent a letter.";
     let second = open_applied(&tabs, cx, dir.path(), "m2.md", text, &names);
     move_tab(&tabs, cx, second, Some(&project));
@@ -144,6 +162,19 @@ fn a_wrong_choice_for_one_place_is_put_right_alone(cx: &mut TestAppContext) {
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(second, window, cx));
     draw(cx);
     assert_eq!(shown(cx), "PERSON_3 called today. PERSON_2 sent a letter.");
+
+    // Nobody knows now whom the answer meant: mdoc asks, and stores nothing
+    // until the user says so.
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&reply, window, cx));
+    draw(cx);
+    assert_eq!(page(cx), ("PERSON_2 agrees.".into(), 1));
+    assert_eq!(std::fs::read(&file).unwrap(), stored);
+    let at = gpui::point(px(300.), px(200.));
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_alias_menu(0, at, window, cx)
+    });
+    click_toolbar(cx, "reply-alias-choice-1");
+    assert_eq!(page(cx), ("Eva Stein agrees.".into(), 0));
 }
 
 /// A name with one place here and more in another document: the menu says that

@@ -10,7 +10,7 @@ use common::{Editor, Folder};
 use mdoc_history::{Copied, EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{self, Number, Place, PlaceId, Refused, State, Way},
+    rules::{self, Number, Place, PlaceId, Read, Refused, State, Way},
 };
 use mdoc_session::names::{Listed, list};
 use mdoc_session::open::{
@@ -88,7 +88,7 @@ const SPURIOUS: &str = "nothing changed elsewhere";
 struct Answer {
     open: OpenReply,
     /// Whom it read, as stored when this window last read or wrote it.
-    base: Vec<(Range<usize>, Number)>,
+    base: Vec<Read>,
 }
 
 struct Window {

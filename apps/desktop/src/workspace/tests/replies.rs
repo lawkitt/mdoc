@@ -278,7 +278,7 @@ fn a_wrong_name_is_corrected_in_its_reply_alone(cx: &mut TestAppContext) {
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     // An AI writes one alias in two ways.
-    let answer = "ORG_2 paid. PERSON_1 signs, and Person 1 leaves.";
+    let answer = "ORG_2 paid. PERSON_1 signs, and Person 01 leaves.";
     let other = paste_reply(&tabs, cx, answer);
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
     let id = paste_reply(&tabs, cx, answer);

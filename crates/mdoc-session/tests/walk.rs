@@ -15,7 +15,7 @@ mod world;
 use common::{Editor, Folder};
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{Left, Refused, State, Way},
+    rules::{Left, Refused, Reply, State, Way},
 };
 use mdoc_session::open::{
     Choice, Done, Looked, OpenDocument, OpenReply, Reach, Spot, Undone, Whom, Why,
@@ -653,6 +653,21 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                 }
                 Err(undone) => Err(undone),
             }
+        }
+        "save" => {
+            let from = SharedFrom::Document(app.letters[letter].id.clone());
+            let reply = app.vault.receive_reply(&from, "R".into(), None, rest);
+            let (reply, known) = reply.map_err(|e| format!("{e:?}"))?;
+            app.replies.push(OpenReply::opened(&reply, known));
+            Ok(())
+        }
+        "tell" => {
+            let mine = |(_, reply): &(_, Reply)| reply.answers.as_deref() == Some(letter);
+            let last = world.replies.iter().rposition(mine).unwrap_or_default();
+            let reply = &mut app.replies[last];
+            let at = world::said(reply.text(), one).next().unwrap_or_default();
+            let told = reply.tell(&app.vault, at, b.unwrap_or_default());
+            told.map_err(|error| Why::from(error).into())
         }
         _ => return Err(format!("{verb} is no step of the app")),
     };

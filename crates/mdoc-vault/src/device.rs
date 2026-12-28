@@ -148,7 +148,7 @@ impl Access {
                 lost = true;
                 continue;
             };
-            (reply.names.iter().chain(&reply.title_names)).for_each(|(_, number)| note(*number));
+            (reply.names.iter().chain(&reply.title_names)).for_each(|read| note(read.number));
         }
         Ok(rules::Numbers {
             block: last.map_or(0, |last| last / rules::BLOCK + 1) + u64::from(lost),

@@ -139,7 +139,7 @@ A: answer-over |PERSON_2 and  / A: saved Boris Lee and Anna Orr agreed.
 ## 2110 the nightly sequence
 C@0: doc Letter 2 opens with Clara Moss, goes on to Dmitry Orlov, turns to Anna Petrova, and closes with Elm Row LLP at last.
 C: mark Anna Petrova / C: mark Elm Row LLP / C: mark Dmitry Orlov / C: all / C: mark Clara Moss / C: list-merge Anna Petrova|Dmitry Orlov
-C: hand / C: save PERSON_1 met ORG_3. / C: undo / C: hand / C: undo / C: unmerge 2 / C: saved Dmitry Orlov met Elm Row LLP.
+C: hand / C: save PERSON_1 met ORG_3. / C: undo / C: hand / C: undo / C: unmerge 2 / C: saved PERSON_1 met Elm Row LLP.
 ## 2017 a character reference, an underscore and a word left as is
 A: doc snake_ case of Ann Lee &amp; Bob. Bob sat. / A: scan Ann Lee|Bob / A: all / A: not Bob / A: = snake_ case of PERSON_1 &amp; Bob. Bob sat.
 ## 2042 a name found elsewhere is asked about at once, with nothing to reopen
@@ -165,8 +165,8 @@ A: list-merge Cy|Bob / A: = TENANT_1 met PERSON_2. PERSON_2 sat. / A: save TENAN
 B: stands TENANT_1 ran. TENANT_1 paid.
 -- 29 separated again: everybody back, in every document
 A: unmerge Bob / A: unmerge Cy / A: stands TENANT_1 met PERSON_2. PERSON_3 sat. / B: stands PERSON_3 ran. TENANT_1 paid.
--- 29 a reply saved while combined keeps the name shown then
-A: saved Ann Lee met Bob. Bob sat.
+-- 29 a reply saved while combined reads nobody where two stood under one alias
+A: saved Ann Lee met PERSON_2. PERSON_2 sat.
 ## 29 a saved reply follows a name combined later, and Separate gives it back
 A: doc Priya Shah wrote. Ms Shah left. / A: scan Priya Shah / A: all / B: doc Priya Shah and Cy Orr. / B: scan Cy Orr / B: all
 B: = PERSON_1 and PERSON_2. / B: save PERSON_1 and PERSON_2. / B: list-merge Cy Orr|Priya Shah / B: saved Priya Shah and Priya Shah.
@@ -274,8 +274,8 @@ A: = PERSON_1 ran. PERSON_2 sat. PERSON_3 met Ms PERSON_4. / A: fix Rob Hart|Har
 ## sent under one alias, then split: an answer names neither
 A: doc Dee Park met Robert Hill. / A: scan Dee Park|Robert Hill / A: all / A: same Robert Hill|Dee Park / A: = PERSON_1 met PERSON_1. / A: save PERSON_1 agreed.
 A: new Robert Hill / A: stands PERSON_1 met PERSON_3. / A: reads PERSON_1 agreed. => PERSON_1 agreed.
--- an answer that came before keeps whom it showed
-A: saved Dee Park agreed.
+-- nor does an answer that came before
+A: saved PERSON_1 agreed.
 -- after a new copy the new alias reads, and the old one still asks
 A: = PERSON_1 met PERSON_3. / A: reads PERSON_3 told PERSON_1. => Robert Hill told PERSON_1.
 -- Undo of the split, and it reads again
@@ -1408,13 +1408,15 @@ A: doc Nora Blum lent the money in March. Eva Stein paid it back in May. Blum is
 A: stands PERSON_2 lent the money in March. PERSON_2 paid it back in May. PERSON_1 is content. PERSON_2 is not. / A: lists 2 => Eva Stein|Stein|Nora Blum
 B: doc Nora Blum called today. Eva Stein sent a letter. / B: scan Nora Blum|Eva Stein / B: all / B: stands PERSON_3 called today. PERSON_2 sent a letter. / A: hand / B: hand
 A: lists 2 => Eva Stein|Stein|Nora Blum / A: lists 3 => Nora Blum / A: reads PERSON_2 and PERSON_3 agree. => Eva Stein and Nora Blum agree. / B: reads PERSON_2 agrees. => Eva Stein agrees.
-A: save PERSON_2 agrees. / A: saved Eva Stein agrees. / A: give Nora Blum|3 / A: saved Eva Stein agrees. / A: lists 2 => Eva Stein|Stein / A: lists 3 => Nora Blum
+A: save PERSON_2 agrees. / A: saved Eva Stein agrees. / A: give Nora Blum|3 / A: saved PERSON_2 agrees. / A: tell PERSON_2|2 / A: saved Eva Stein agrees. / A: lists 2 => Eva Stein|Stein / A: lists 3 => Nora Blum
 B: stands PERSON_3 called today. PERSON_2 sent a letter. / B: reads PERSON_2 agrees. => Eva Stein agrees.
 ## but it says more of the name that is there, and is the name where nothing else is
 A: doc Stein is content. / A: scan Stein / A: all / B: doc Nora Blum called. / B: scan Nora Blum / B: all / B: give Nora Blum|1 / B: hand / B: reads PERSON_1 agrees. => Nora Blum agrees.
 A: hand / A: lists 1 => Stein|Nora Blum / C: doc Eva Stein paid. / C: scan Eva Stein / C: all / C: give Eva Stein|1 / A: lists 1 => Eva Stein|Stein|Nora Blum / A: reads PERSON_1 agrees. => Stein agrees.
 ## nor does an address, which says no more of a person
 A@0: doc Lee ann@lee.x.invalid signed. / A: scan ann@lee.x.invalid|Lee / A: same ann@lee.x.invalid|Lee / A: all / A: hand / A: reads PERSON_1 agrees. => Lee agrees.
+B@2: doc On ann@lee.x.invalid sat. ann@lee.x.invalid left. / B: scan ann@lee.x.invalid#1 / B: all / B: mark On ann@lee.x.invalid / B: same On ann@lee.x.invalid|ann@lee.x.invalid#1 / B: hand / B: lists 2 => ann@lee.x.invalid|On ann@lee.x.invalid
+C@3: doc Bob Hart met Eva Stein. eva@stein.x.invalid left. / C: scan Bob Hart|Eva Stein|eva@stein.x.invalid / C: same Eva Stein|Bob Hart / C: same eva@stein.x.invalid|Bob Hart / C: all / C: new Bob Hart / C: hand / C: reads PERSON_3 agrees. => Eva Stein agrees.
 ## a known name in Latin letters has its "s", as German writes its genitive: a surname is the known person, with its capital
 A: doc Sabine Müller, Karl Dietz, Peter Vogt, Jürgen Grote. Müllers Vertrag endet. Wir haben Dietzens Brief und Sabines Antwort. Vogts Rechnung. Grotes Hund und müllers. / A: scan Sabine Müller|Karl Dietz|Peter Vogt|Jürgen Grote
 A: asks Sabine Müller|Karl Dietz|Peter Vogt|Jürgen Grote|Müllers|Dietzens|Sabines|Vogts|Grotes / A: all
@@ -1454,3 +1456,26 @@ B@2: doc John Mark Hart and Mark John Hart. Then M. J. Hart left. / B: scan John
 ## a legal form alone is no find
 A: doc Martin Brandt runs Martin Brandt Ltd now. / A: detect Martin Brandt|Ltd=org / A: all / A: stands PERSON_1 runs PERSON_1 Ltd now.
 B@2: doc Martin Brandt runs a Ltd now. / B: detect Ltd=always / B: asks Ltd
+## a label that the user gave is read loosely too, but never what a sent text says itself
+A: doc Ann Lee met Bob Hart. / A: scan Ann Lee|Bob Hart / A: all / A: rename Ann Lee|Agent / A: rename Bob Hart|Managing director / A: copy
+A: reads Agent 1, agent-1 and agent_1 met Managing director 2 and MANAGING\_DIRECTOR\_2. => Ann Lee, Ann Lee and Ann Lee met Bob Hart and Bob Hart.
+A: reads Agent 12, Agents 1 and subagent 1 met Agent 2. => Agent 12, Agents 1 and subagent 1 met Agent 2.
+B: doc Agent 1 called Ann Lee. / B: scan Ann Lee / B: all / B: copy / B: reads Agent 1 called AGENT_1. => Agent 1 called Ann Lee.
+C@2: doc Ann Lee sat. / D@2: doc Contact PERSON_3 called. / C: scan Ann Lee / C: all / C: rename Ann Lee|Contact person / C: copy / D: copy
+C: reads Contact Person 3 sat. Contact PERSON_3 left. => Ann Lee sat. Contact PERSON_3 left. / D: reads Contact PERSON_3 sat. => Contact PERSON_3 sat.
+E@2: doc Then CONTACT\_PERSON\_3 called. / E: copy / E: reads CONTACT\_PERSON\_3 sat. => CONTACT\_PERSON\_3 sat.
+## the basic form of a name comes first among those with as many words
+A: doc С Олегом Титовым говорили. Олег Титов подписал. / A: scan Олегом Титовым|Олег Титов / A: all / A: copy / A: reads PERSON_1 подписал. => Олег Титов подписал. / A: lists 1 => Олег Титов|Олегом Титовым
+B@2: doc С Анной Ли говорили. / B: scan Анной Ли / B: all / B: copy / B: reads PERSON_2 подписала. => Анной Ли подписала.
+## a saved answer reads nobody where two stood under its alias who are apart now, but whom the user said
+A: doc Ann Lee sat. Ann Lee left. / A: scan Ann Lee / A: all / A: copy / A: save PERSON_1 agrees. / A: saved Ann Lee agrees. / A: new Ann Lee#1 / A: saved PERSON_1 agrees.
+A: tell PERSON_1|2 / A: saved Ann Lee agrees. / A: new Ann Lee#0 / A: saved Ann Lee agrees.
+B@2: doc Eva Stein met Nora Blum. / B: scan Eva Stein|Nora Blum / B: all / B: copy / B: save PERSON_4 met PERSON_5. / B: give Nora Blum|4 / B: saved Eva Stein met Eva Stein. / B: give Nora Blum|5 / B: saved Eva Stein met Nora Blum.
+B: give Nora Blum|4 / B: copy / B: give Nora Blum|5 / B: saved PERSON_4 met Nora Blum. / B: tell PERSON_4|4 / B: list-merge 4|5 / B: unmerge 4 / B: saved Eva Stein met Nora Blum. / B: forget 4 / B: saved PERSON_4 met Nora Blum.
+C@3: doc Ann Lee sat. Ann Lee left. / C: scan Ann Lee / C: all / C: copy / C: save The PERSON_6 agrees, as person 6 said. / C: rename Ann Lee|The person / C: saved The Ann Lee agrees, as Ann Lee said.
+D@3: doc Person 6 came. / D: copy / C: new Ann Lee#1 / C: saved The PERSON_6 agrees, as person 6 said. / C: saved-asks PERSON_6|person 6
+## a saved answer reads whoever is at the places of its alias now
+B: doc Lena Marsh called. / B: scan Lena Marsh / B: all / A: doc Greta Holm paid. Ivor Dunn signs. / A: scan Greta Holm|Ivor Dunn / A: all / A: give Greta Holm|1 / A: stands PERSON_1 paid. PERSON_3 signs. / A: copy
+A: save PERSON_1 paid the deposit. / A: saved Greta Holm paid the deposit. / A: give Greta Holm|2 / A: saved Greta Holm paid the deposit. / A: new Greta Holm / A: saved Greta Holm paid the deposit.
+A: give Greta Holm|3 / A: saved Ivor Dunn paid the deposit. / A: tell PERSON_1|1 / A: saved Lena Marsh paid the deposit. / A: new Greta Holm / A: saved Lena Marsh paid the deposit.
+D@2: doc Lena Marsh called. / D: scan Lena Marsh / D: all / C@2: doc Greta Holm paid. / C: scan Greta Holm / C: all / C: give Greta Holm|6 / C: copy / C: save PERSON_6 paid. / C: give Greta Holm|7 / C: forget 6 / C: saved Greta Holm paid.

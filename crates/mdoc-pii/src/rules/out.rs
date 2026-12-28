@@ -6,11 +6,11 @@ use super::{
     records::{Left, PlaceId, Sent, State},
 };
 use crate::Category;
-use std::{ops::Range, sync::LazyLock};
+use std::{collections::HashMap, ops::Range, sync::LazyLock};
 
 /// A text's own words that a reader could take for an alias.
 static SAYS: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"(\p{L}+(?:_\p{L}+)*)\\?_([0-9]+)").expect("a valid pattern")
+    regex::Regex::new(r"(\p{L}+(?:\\?_\p{L}+)*)\\?_([0-9]+)").expect("a valid pattern")
 });
 
 impl Project<'_> {
@@ -52,7 +52,7 @@ impl Project<'_> {
             document: Some(d.id.clone()),
             project: self.id.map(str::to_owned),
             way,
-            aliases: sent(&d.state, &shown),
+            aliases: sent(&d.state, &shown, &self.labels()),
         };
         let texts = shown.into_iter().map(|part| d.state.text[part].to_owned());
         Ok((texts.collect(), copy))
@@ -126,7 +126,7 @@ impl Project<'_> {
 }
 
 /// The aliases in `parts` of the text, and its own words that read like one.
-fn sent(state: &State, parts: &[Range<usize>]) -> Vec<Sent> {
+fn sent(state: &State, parts: &[Range<usize>], labels: &Labels) -> Vec<Sent> {
     fn of<'a>(all: &'a mut Vec<Sent>, label: &str, number: u64) -> &'a mut Sent {
         let label = label.to_uppercase();
         let at = all
@@ -170,7 +170,7 @@ fn sent(state: &State, parts: &[Range<usize>]) -> Vec<Sent> {
                 continue;
             };
             if !ends.contains(&all_of_it.end()) {
-                let word = said[1].to_uppercase();
+                let word = said[1].to_uppercase().replace('\\', "");
                 let token = (Category::ALL.iter().map(|c| c.token())).find(|t| word.ends_with(t));
                 if let Some(token) = token {
                     of(&mut all, token, number).own = true;
@@ -180,20 +180,25 @@ fn sent(state: &State, parts: &[Range<usize>]) -> Vec<Sent> {
                 }
             }
         }
-        for (at, category, number) in loose(text) {
+        for (at, label, number) in loose(text, labels) {
             if !ends.contains(&at.end) {
-                of(&mut all, category.token(), number).own_loose = true;
+                of(&mut all, &label, number).own_loose = true;
             }
         }
     }
     all
 }
 
-/// The loose spellings of a category's alias in `text`: "Person 1",
-/// "person-1". Those with `_` are read by their number.
-pub(super) fn loose(text: &str) -> Vec<(Range<usize>, Category, u64)> {
+/// The labels of each number, the longest first.
+pub(super) type Labels = HashMap<Number, Vec<String>>;
+
+/// The loose spellings of an alias in `text`, under each of `labels` and each
+/// category's: "Person 1", "person-1", "Managing director 1". Those with `_`
+/// before the number are written so throughout: "Contact PERSON_1" is
+/// PERSON_1.
+pub(super) fn loose(text: &str, labels: &Labels) -> Vec<(Range<usize>, String, Number)> {
     let mut found = Vec::new();
-    for (at, separator) in text.match_indices([' ', '-', '\u{a0}']) {
+    for (at, separator) in text.match_indices(BLANKS) {
         let digits = &text[at + separator.len()..];
         let len = digits.len()
             - digits
@@ -203,18 +208,46 @@ pub(super) fn loose(text: &str) -> Vec<(Range<usize>, Category, u64)> {
         if len == 0 || len > 9 {
             continue;
         }
-        let token = Category::ALL.into_iter().find_map(|category| {
-            let start = at.checked_sub(category.token().len())?;
-            let word = text.get(start..at)?;
-            word.eq_ignore_ascii_case(category.token())
-                .then_some((start, category))
-        });
-        if let Some((start, category)) = token
-            && crate::wordings::alias_stands(text, &(start..end))
-            && let Ok(number) = digits[..len].parse()
-        {
-            found.push((start..end, category, number));
+        let Ok(number) = digits[..len].parse() else {
+            continue;
+        };
+        let given = labels.get(&number).into_iter().flatten();
+        let all = (given.map(String::as_str))
+            .chain(Category::ALL.iter().map(|category| category.token()));
+        for label in all {
+            if let Some(start) = starts(&text[..at], label, true)
+                && crate::wordings::alias_stands(text, &(start..end))
+            {
+                found.push((start..end, label.to_owned(), number));
+            }
         }
     }
     found
+}
+
+const BLANKS: [char; 3] = [' ', '-', '\u{a0}'];
+
+/// Where `label` starts that `text` ends with, in any case; `is_loose`: also
+/// with a blank or a hyphen for its `_`.
+pub(super) fn starts(text: &str, label: &str, is_loose: bool) -> Option<usize> {
+    let mut left = text;
+    for letter in label.chars().rev() {
+        let one = left.chars().next_back()?;
+        let blank = is_loose && letter == '_' && BLANKS.contains(&one);
+        let same = one.eq_ignore_ascii_case(&letter) || blank;
+        left = same.then(|| &left[..left.len() - one.len_utf8()])?;
+        if letter == '_' && one == '_' {
+            left = left.strip_suffix('\\').unwrap_or(left);
+        }
+    }
+    Some(left.len())
+}
+
+/// The label and the number that `alias` says, however it is written:
+/// "Person 01" is PERSON_1.
+pub fn written(alias: &str) -> Option<(String, Number)> {
+    let label = alias.trim_end_matches(|c: char| c.is_ascii_digit());
+    let number = alias[label.len()..].parse().ok()?;
+    let label = label.to_uppercase().replace('\\', "").replace(BLANKS, "_");
+    Some((label.strip_suffix('_')?.to_owned(), number))
 }

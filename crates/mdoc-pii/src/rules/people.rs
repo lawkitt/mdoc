@@ -2,13 +2,13 @@
 use super::{
     Document, Number, Project, Refused,
     open::{Open, Span, What, overlap, shown},
-    records::{Held, Left, Name, Once, Place, PlaceId, Reply, Source, Summary},
+    records::{Held, Left, Name, Once, Place, PlaceId, Read, Reply, Source, Summary},
     whose::{Seen, Wordings},
     words::{Text, Words, latin},
 };
 use crate::Category;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
     rc::Rc,
 };
@@ -178,6 +178,14 @@ impl Project<'_> {
             self.forget_in(&group, d);
         }
         for reply in replies {
+            // One that reads somebody else at its places now keeps that one.
+            let heard: HashMap<_, _> = (self.heard(reply).into_iter())
+                .map(|(at, number)| (at.start, number))
+                .collect();
+            let hers = |read: &&mut Read| !read.told && group.contains(&read.number);
+            for read in reply.state.names.iter_mut().filter(hers) {
+                read.number = *heard.get(&read.at.start).unwrap_or(&read.number);
+            }
             reply.forget(&group);
         }
         self.names.0.retain(|number, _| !group.contains(number));
@@ -411,7 +419,7 @@ fn coming(
         .map(|place| place.number))
     .chain(once)
     .chain(
-        (replied.map(|(_, number)| *number))
+        (replied.map(|read| read.number))
             .chain(sent)
             .filter(|number| !forgotten.contains(number)),
     )

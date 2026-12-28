@@ -103,7 +103,8 @@ const NAMES: [&[&str]; 47] = [
         "Elmstead LLP",
     ],
 ];
-const FRAMES: [&str; 18] = [
+const FRAMES: [&str; 19] = [
+    "Contact PERSON_1 today. {} called {}. {} left.",
     "{} met {}. {} paid.",
     "Then {} came. {} wrote to {}.",
     "Her son, {}, saw {}.\\n\\n{} left.",
@@ -123,7 +124,7 @@ const FRAMES: [&str; 18] = [
     "On 30 January {} told {}. January was cold. {} left.",
     "Bitte teilen Sie {} einen Termin mit. Haben Sie {} gesehen? Le 4 juin {} kam.",
 ];
-const VERBS: [&str; 43] = [
+const VERBS: [&str; 45] = [
     "all",
     "all",
     "all",
@@ -167,10 +168,15 @@ const VERBS: [&str; 43] = [
     "look",
     "late",
     "late",
+    "save",
+    "tell",
 ];
 
-/// Own words in a frame that read like an alias.
-const SAYS_ITSELF: [&str; 2] = ["FORM_2", "Case 1"];
+/// Whether a letter's own words read like an alias: "FORM_2".
+fn says_itself(real: &str) -> bool {
+    let number = |rest: &str| rest.starts_with(|c: char| c.is_ascii_digit());
+    real.contains("Case 1") || real.split('_').skip(1).any(number)
+}
 
 pub struct Dice(pub u64);
 impl Dice {
@@ -243,7 +249,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     }
     let words = dice.of(&names).words.replace('\n', "\\n");
     let typed = format!("{one}: over {words}|She");
-    match dice.below(3) {
+    match dice.below(5) {
         0 => {
             let project = world.letters[&one].project.unwrap_or_default();
             let Is::Replaced(number, ..) = names[0].is else {
@@ -264,6 +270,33 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
             format!("{one}: move {}", dice.below(3)),
             format!("{one}: redo"),
         ],
+        // An answer from before two were told apart, or combined.
+        2 | 3 => {
+            let Is::Replaced(number, ..) = dice.of(&names).is else {
+                return Vec::new();
+            };
+            let aliases = sent_aliases(world, &one);
+            let alias = |dice: &mut Dice| match aliases.is_empty() {
+                true => "nothing".to_owned(),
+                false => {
+                    let alias = dice.of(&aliases).clone();
+                    bare(&spelt(dice, &alias)).to_owned()
+                }
+            };
+            let mut steps = vec![format!("{one}: save {}", says_all(dice, &aliases))];
+            for _ in 0..2 + dice.below(4) {
+                let nth = dice.below(2);
+                let other = &dice.of(&names).words.replace('\n', "\\n");
+                steps.push(match dice.below(6) {
+                    0 | 1 => format!("{one}: new {words}#{nth}"),
+                    2 => format!("{one}: same {words}#{nth}|{other}"),
+                    3 => format!("{one}: unmerge {number}"),
+                    4 => format!("{one}: give {other}#{nth}|{number}"),
+                    _ => format!("{one}: tell {}|{number}", alias(dice)),
+                });
+            }
+            steps
+        }
         _ => {
             let project = world.letters[&one].project.unwrap_or_default();
             vec![
@@ -276,6 +309,33 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
             ]
         }
     }
+}
+
+/// The aliases that a letter last left with.
+fn sent_aliases(world: &World, letter: &str) -> Vec<String> {
+    let mut copies = world.copies.iter().rev();
+    let last = copies.find(|copy| copy.document.as_deref() == Some(letter));
+    let all = last.into_iter().flat_map(|copy| &copy.aliases);
+    (all.filter(|sent| !sent.stood.is_empty()))
+        .map(|sent| format!("{}_{}", sent.label, sent.number))
+        .collect()
+}
+
+/// An alias as an AI writes it: at times "person 1", or a word before it that
+/// some label starts with.
+fn spelt(dice: &mut Dice, alias: &str) -> String {
+    match dice.below(6) {
+        0 => alias.replace('_', " ").to_lowercase(),
+        1 => format!("The {alias}"),
+        2 => format!("Contact {alias}"),
+        _ => alias.to_owned(),
+    }
+}
+
+/// An answer that says each of `aliases` once.
+fn says_all(dice: &mut Dice, aliases: &[String]) -> String {
+    let all: Vec<_> = aliases.iter().map(|alias| spelt(dice, alias)).collect();
+    format!("{}.", all.join(" met "))
 }
 
 pub fn step(world: &mut World, dice: &mut Dice) -> String {
@@ -373,7 +433,9 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
                 "Managing director",
                 "Lee",
                 "Smith-Jones",
-                "Co tenant"
+                "Co tenant",
+                "The person",
+                "Contact person"
             ])
         ),
         "fix" => {
@@ -397,6 +459,14 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
                 dice.of(&["x", "", " ", "Bob ", "Ann Lee", "."])
             )
         }
+        "save" => says_all(dice, &sent_aliases(world, &letter)),
+        "tell" => match sent_aliases(world, &letter) {
+            all if all.is_empty() => "nothing|0".to_owned(),
+            all => {
+                let alias = dice.of(&all).clone();
+                format!("{}|{}", bare(&spelt(dice, &alias)), number(dice))
+            }
+        },
         "type" => format!("{} called.", any_form(dice)),
         "move" => dice.below(3).to_string(),
         "all" | "undo" | "redo" | "copy" | "look" | "late" => String::new(),
@@ -695,11 +765,11 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
         bare.filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
             .collect()
     };
-    // "A" of "A Hart" is read as a word, and may be an initial.
+    // "A" of "A Hart" is read as a word, and may be an initial; so is "И".
     let mut own = (words.split_whitespace())
         .map(str::to_lowercase)
         .skip_while(|w| TITLES.contains(&w.trim_matches('.')));
-    let opens = own.next().is_some_and(|w| w == "a")
+    let opens = own.next().is_some_and(|w| w == "a" || w == "и")
         && own
             .next()
             .is_some_and(|w| w.trim_matches('.').chars().count() > 1);
@@ -809,8 +879,12 @@ impl Sent {
     /// Whether the letter's own words say `alias` too.
     fn says_itself(&self, alias: &str) -> bool {
         let text = self.text.to_uppercase();
-        let ends = |at: &usize| !text[at + alias.len()..].starts_with(|c: char| c.is_ascii_digit());
-        let said = text.match_indices(alias).map(|(at, _)| at).filter(ends);
+        let digit = |c: char| c.is_ascii_digit();
+        let ends = |at: &usize| !text[at + alias.len()..].starts_with(digit);
+        // CONTACT_PERSON_1 is no PERSON_1.
+        let starts = |at: &usize| !text[..*at].ends_with('_');
+        let said = text.match_indices(alias).map(|(at, _)| at);
+        let said = said.filter(ends).filter(starts);
         // Of other words it keeps no letter: "FORM_2" may be a TENANT_2.
         let label = alias.rsplit('_').nth(1).unwrap_or_default();
         let plain = |alias: &str| {
@@ -819,24 +893,51 @@ impl Sent {
         };
         if !label.is_empty() && !plain(alias) {
             let number = &alias[alias.rfind('_').unwrap_or_default()..];
-            // "ORG_1" is no other label's.
-            let other = |at: usize| {
-                Category::ALL
-                    .iter()
-                    .any(|c| text[..at].ends_with(c.token()))
-            };
+            let part = |c: char| c.is_alphabetic() || c == '_';
+            let all = text.match_indices(number).map(|(at, _)| at);
+            let all = all.filter(|at| !text[at + number.len()..].starts_with(digit));
             // "FOR._2" has no label.
-            let word = |at: usize| text[..at].ends_with(char::is_alphabetic);
-            let all = (text.match_indices(number)).filter(|(at, _)| word(*at) && !other(*at));
-            let all = all.map(|(at, _)| at + number.len());
-            let all = all.filter(|end| !text[*end..].starts_with(|c: char| c.is_ascii_digit()));
-            let mine = (self.stood.iter()).filter(|(a, _)| a.ends_with(number) && !plain(a));
-            let mine = mine.flat_map(|(_, places)| places.values());
-            return all.count() > mine.map(BTreeSet::len).sum();
+            let all = all.filter(|at| text[..*at].ends_with(char::is_alphabetic));
+            let label = |at: usize| {
+                let label = &text[text[..at].trim_end_matches(part).len()..at];
+                label.trim_start_matches('_')
+            };
+            let said: Vec<&str> = all.map(label).collect();
+            let stood = |is: &dyn Fn(&str) -> bool| -> usize {
+                let mine = self.stood.iter().filter(|(a, _)| is(a));
+                let places = mine.flat_map(|(_, places)| places.values());
+                places.map(BTreeSet::len).sum()
+            };
+            // "ORG_1" is no other label's.
+            let tokens = Category::ALL.iter().map(|c| {
+                let own = said.iter().filter(|label| **label == c.token()).count();
+                own.saturating_sub(stood(&|a| a == format!("{}{number}", c.token())))
+            });
+            return said.len() > stood(&|a| a.ends_with(number)) + tokens.sum::<usize>();
         }
         let places = self.stood.get(alias).into_iter().flat_map(BTreeMap::values);
         said.count() > places.map(BTreeSet::len).sum()
     }
+}
+
+/// "The PERSON_1" without what is before it.
+fn bare(alias: &str) -> &str {
+    let alias = alias.strip_prefix("The ").unwrap_or(alias);
+    alias.strip_prefix("Contact ").unwrap_or(alias)
+}
+
+/// "person 1" as mdoc writes it.
+fn strict(alias: &str) -> String {
+    alias.replace(' ', "_").to_uppercase()
+}
+
+/// A saved answer to a letter: whom each alias read when it came, or whom the
+/// user said since.
+struct Saved {
+    at: usize,
+    letter: String,
+    reads: BTreeMap<String, Option<Number>>,
+    told: BTreeSet<String>,
 }
 
 type Pairs = BTreeSet<(Number, String)>;
@@ -1028,6 +1129,7 @@ pub struct Judge {
     known: Known,
     turn: usize,
     sent: Vec<Sent>,
+    saved: Vec<Saved>,
     /// Whether a step took "Partner" or "Monday", which stand in the frames
     /// right beside a format, for a name.
     partner: bool,
@@ -1188,7 +1290,9 @@ impl Judge {
         if let Some(p) = asked.find(|p| stuck(p) && !self.partner) {
             return Err(format!("no alias can take {:?}", p.words));
         }
+        self.saves(world, letter, verb, act);
         self.leaves(world, letter)?;
+        self.still_reads(world)?;
         lazy.copies.clone_from(&world.copies);
         self.lazy = Some(lazy);
         self.answers(world)
@@ -1442,7 +1546,7 @@ impl Judge {
                 .filter(|q| names.root(q.number) == names.root(p.number));
             names.group(p.number).len() == 1 && all.all(|q| q.words == p.words)
         };
-        let own = SAYS_ITSELF.iter().any(|w| text.contains(w));
+        let own = says_itself(&d.real_text());
         if d.state.places.iter().all(one) && !own {
             // One forgotten here may still be known where the letter is now.
             let bare = d.state.places.iter().any(|p| p.words.is_none());
@@ -1499,6 +1603,165 @@ impl Judge {
         Ok(())
     }
 
+    /// Who stood under an alias in all that was sent of a letter: whoever is at
+    /// each of its places now, or, where that is gone, the one with that
+    /// number. Nobody where they are two, or it says the alias itself.
+    fn who(&self, world: &World, letter: &str, alias: &str) -> Option<Number> {
+        let names = world.names.get(&world.owner(letter))?;
+        let now = self.all_who(world, letter, alias);
+        let mut copies = self.sent.iter().filter(|s| s.letter == letter);
+        let own = copies.any(|s| s.says_itself(alias));
+        let one = now.first().copied().filter(|n| names.get(*n).is_some());
+        one.filter(|_| now.len() == 1 && !own)
+    }
+
+    /// Whether a sent text says "person 1" itself.
+    fn says_loosely(&self, alias: &str) -> bool {
+        self.sent.iter().any(|sent| {
+            let text = sent.text.to_lowercase();
+            text.replace(['-', '\u{a0}'], " ").contains(alias)
+        })
+    }
+
+    /// All of them, combined ones as one.
+    fn all_who(&self, world: &World, letter: &str, alias: &str) -> BTreeSet<Number> {
+        let names = world.names.get(&world.owner(letter));
+        let all = self.own_numbers(world, letter, alias).into_iter();
+        all.map(|number| names.map_or(number, |names| names.root(number)))
+            .collect()
+    }
+
+    /// Whether any place that had the alias in what was sent is there still.
+    fn stands(&self, world: &World, letter: &str, alias: &str) -> bool {
+        let places = &world.letters[letter].d.state.places;
+        let copies = self.sent.iter().filter(|s| s.letter == letter);
+        let mut ids = copies
+            .filter_map(|s| s.stood.get(alias))
+            .flat_map(|who| who.values().flatten());
+        ids.any(|id| places.iter().any(|p| p.id == *id))
+    }
+
+    /// The same, each under the number of its own.
+    fn own_numbers(&self, world: &World, letter: &str, alias: &str) -> BTreeSet<Number> {
+        let d = &world.letters[letter].d;
+        let copies = self.sent.iter().filter(|s| s.letter == letter);
+        (copies.filter_map(|s| s.stood.get(alias)).flatten())
+            .flat_map(|(number, ids)| {
+                ids.iter().map(|id| {
+                    let at = d.state.places.iter().find(|p| p.id == *id);
+                    at.map_or(*number, |p| p.number)
+                })
+            })
+            .collect()
+    }
+
+    /// Notes an answer that the step saved, or whom it said that one means.
+    fn saves(&mut self, world: &World, letter: &str, verb: &str, act: &str) {
+        let rest = act.split_once(' ').unwrap_or_default().1;
+        if verb == "save" {
+            let aliases = rest.trim_end_matches('.').split(" met ").map(bare);
+            // Combined ones may be separated later.
+            let read = |alias: &str| {
+                let one = self.who(world, letter, &strict(alias));
+                let own = self.own_numbers(world, letter, &strict(alias));
+                (alias.to_owned(), one.and(own.first().copied()))
+            };
+            // "Person 1" that a sent text says itself is no alias.
+            let own = |alias: &str| !alias.contains('_') && self.says_loosely(alias);
+            let had = |alias: &str| {
+                let mut mine = self.sent.iter().filter(|sent| sent.letter == letter);
+                mine.any(|sent| sent.stood.contains_key(&strict(alias)))
+            };
+            let aliases = aliases.filter(|alias| had(alias) && !own(alias));
+            let reads = aliases.map(read).collect();
+            self.saved.push(Saved {
+                at: world.replies.len() - 1,
+                letter: letter.to_owned(),
+                reads,
+                told: BTreeSet::new(),
+            });
+        }
+        let (alias, number) = rest.split_once('|').unwrap_or_default();
+        let last = self.saved.iter_mut().rev().find(|one| one.letter == letter);
+        if let Some(last) = last.filter(|_| verb == "tell") {
+            last.reads.insert(alias.to_owned(), number.parse().ok());
+            last.told.insert(alias.to_owned());
+        }
+    }
+
+    /// A saved answer shows whom the user said, and else whoever is at the
+    /// places of the alias now: one, or nobody. Where they are gone, it shows
+    /// whom it read; nobody who was forgotten.
+    fn still_reads(&mut self, world: &mut World) -> Result<(), String> {
+        let mut saved = std::mem::take(&mut self.saved);
+        for one in &mut saved {
+            let names = world.names.get(&world.owner(&one.letter)).cloned();
+            let names = names.unwrap_or_default();
+            for (alias, read) in &mut one.reads {
+                let known = |number: &Number| names.get(*number).is_some();
+                if read.as_ref().is_none_or(known) {
+                    continue;
+                }
+                // Forgotten: only somebody else at its places is left.
+                let alias_is = strict(alias);
+                let all = self.all_who(world, &one.letter, &alias_is);
+                let left = !one.told.contains(alias)
+                    && all.len() == 1
+                    && self.stands(world, &one.letter, &alias_is);
+                *read = all.first().copied().filter(|number| left && known(number));
+            }
+            // Of a name whose only place is somebody else's now, nothing is left.
+            let says = |number: &Number| {
+                let group = names.group(*number);
+                let held = |n: &Number| names.get(*n).is_some_and(|name| !name.words.is_empty());
+                let letters = world.letters_of(&world.owner(&one.letter)).into_iter();
+                let mut stood = letters
+                    .map(|id| &world.letters[&id].d.state)
+                    .flat_map(|state| {
+                        let places = state.places.iter().filter(|p| p.words.is_some());
+                        (places.map(|p| p.number)).chain(state.once.iter().map(|once| once.number))
+                    });
+                group.iter().any(held) || stood.any(|number| group.contains(&number))
+            };
+            let mut want = one.reads.clone();
+            for (alias, read) in &mut want {
+                let all = self.all_who(world, &one.letter, &strict(alias));
+                if read.is_none() || one.told.contains(alias) || all.is_empty() {
+                    continue;
+                }
+                let stands = self.stands(world, &one.letter, &strict(alias));
+                *read = match all.len() {
+                    1 if stands => all.first().copied(),
+                    1 => *read,
+                    _ => None,
+                };
+            }
+            let known = |number: &Number| names.get(*number).is_some() && says(number);
+            want.retain(|_, number| number.as_ref().is_some_and(known));
+            let want: BTreeMap<_, _> = (want.into_iter())
+                .filter_map(|(alias, number)| Some((alias, names.root(number?))))
+                .collect();
+            let shown = world.saved(one.at).into_iter();
+            let shown: BTreeMap<_, _> = shown.map(|(a, n)| (a, names.root(n))).collect();
+            if shown != want {
+                return Err(format!("a saved answer shows {shown:?}, not {want:?}"));
+            }
+            // It asks about each that it read before, or that was sent so.
+            let asked = world.unread(one.at);
+            let mut all = one
+                .reads
+                .iter()
+                .filter(|(alias, _)| !shown.contains_key(*alias));
+            if let Some((alias, _)) = all.find(|(alias, read)| {
+                (alias.contains('_') || read.is_some()) && !asked.contains(alias)
+            }) {
+                return Err(format!("a saved answer does not ask about {alias:?}"));
+            }
+        }
+        self.saved = saved;
+        Ok(())
+    }
+
     /// An answer to what was sent reads whoever is at its places now, and
     /// nobody where two are or somebody was forgotten.
     fn answers(&self, world: &mut World) -> Result<(), String> {
@@ -1521,35 +1784,27 @@ impl Judge {
                 .unwrap_or_default();
             let reply = world.receive(&sent.letter, &sent.text, |_| true);
             for alias in sent.stood.keys() {
-                let d = &world.letters[&sent.letter].d;
-                // Whoever is at each of its places now, or, where that is gone,
-                // the one with that number.
-                let known = |n: Number| names.get(n).map(|_| names.root(n));
-                let copies = || self.sent.iter().filter(|s| s.letter == sent.letter);
-                let own = copies().any(|s| s.says_itself(alias));
-                let now: BTreeSet<Option<Number>> = copies()
-                    .filter_map(|s| s.stood.get(alias))
-                    .flatten()
-                    .flat_map(|(number, ids)| {
-                        ids.iter().map(|id| {
-                            let at = d.state.places.iter().find(|p| p.id == *id);
-                            known(at.map_or(*number, |p| p.number))
-                        })
-                    })
-                    .collect();
                 let read: BTreeSet<Number> = (reply.state.names.iter())
-                    .filter(|(range, _)| sent.text[range.clone()] == **alias)
-                    .map(|(_, n)| names.root(*n))
+                    .filter(|read| sent.text[read.at.clone()] == **alias)
+                    .map(|read| names.root(read.number))
                     .collect();
-                let want: BTreeSet<Number> = match now.len() {
-                    1 if !own => now.into_iter().flatten().collect(),
-                    _ => BTreeSet::new(),
-                };
+                let want: BTreeSet<Number> =
+                    self.who(world, &sent.letter, alias).into_iter().collect();
                 if read != want {
                     return Err(format!(
                         "an answer to {} reads {alias} as {read:?}, not {want:?}",
                         sent.letter
                     ));
+                }
+                // "Managing director 1", which no sent text says itself.
+                let loose = alias.replace('_', " ").to_lowercase();
+                if !self.says_loosely(&loose) {
+                    let reply = world.receive(&sent.letter, &format!("{loose} agreed"), |_| true);
+                    let read = reply.state.names.iter().map(|read| names.root(read.number));
+                    let read: BTreeSet<Number> = read.collect();
+                    if read != want {
+                        return Err(format!("{loose:?} reads {read:?}, not {want:?}"));
+                    }
                 }
             }
             // Typed or at once, an answer reads the same.
@@ -1604,12 +1859,15 @@ impl Judge {
                 // name that was found; where only its letters differ, it may.
                 let person =
                     (names.get(number)).is_none_or(|name| name.category == Category::Person);
+                // Nor does an address count beside other words, where he put all.
+                let address = |p: &Place| p.words.iter().any(|w| w.contains('@'));
+                let plain = (places.iter().filter(has)).any(|p| says(p) && !address(p));
                 let counts = |p: &Place, sure: bool| {
                     let more = |w: &&str| {
                         (p.words.as_deref()).is_some_and(|full| says_more_of(full, w, person, sure))
                     };
                     !p.by_hand
-                        || found.is_empty()
+                        || found.is_empty() && !(plain && address(p))
                         || sure && found.iter().all(more)
                         || !sure && found.iter().any(more)
                 };
@@ -1905,7 +2163,8 @@ fn fits_one(
     stood: &BTreeMap<Number, BTreeSet<String>>,
 ) -> Result<(), String> {
     let names = (world.names.get(&world.owner(letter)).cloned()).unwrap_or_default();
-    let places = &world.letters[letter].d.state.places;
+    let state = &world.letters[letter].d.state;
+    let places = &state.places;
     for p in asked {
         // "Miss" taken for a first name: "Miss A. L." and "Miss Ann Lee" are
         // somebody known, with the title.
@@ -1953,7 +2212,9 @@ fn fits_one(
             let fits = |all: &BTreeSet<String>| all.iter().any(|w| may_be(w, &p.words));
             q.words.is_none() && stood.get(&q.number).is_none_or(fits)
         });
-        if person && gone && !inside && under(false) && !under(true) {
+        // "Hart Daniel" was replaced for him there before.
+        let known = (state.once.iter()).any(|o| o.number == number && stems(&o.words) == words);
+        if person && gone && !inside && under(false) && !under(true) && !known {
             return Err(format!("{:?} may be the forgotten one", p.words));
         }
         if !person || words.len() != 1 || words[0].len() < 3 || !words[0].is_ascii() {
@@ -1962,8 +2223,16 @@ fn fits_one(
         // No man's name is a woman's.
         let text = &world.letters[letter].d.state.text;
         let woman = title(&text[..p.range.start], &p.words);
+        // "Mr Ann Lee" put by hand under "Lee, saw" gives that one no title.
+        let only_there = |q: &Place| {
+            let all = places.iter().filter(|o| o.number == q.number && !o.by_hand);
+            let mut found = all.filter_map(|o| o.words.as_deref());
+            let full = q.words.as_deref().unwrap_or_default();
+            q.by_hand && found.any(|words| !says_more_of(full, words, true, false))
+        };
         let other = |number: Number| {
             let theirs = places.iter().filter(|q| names.root(q.number) == number);
+            let theirs = theirs.filter(|q| !only_there(q));
             let titles: BTreeSet<bool> = theirs
                 .filter_map(|q| Some((q, q.words.as_deref()?)))
                 .filter(|(_, words)| stems(words).len() > 1)
