@@ -122,6 +122,22 @@ impl Project<'_> {
         names.sort_by_key(|read| read.at.start);
     }
 
+    /// Whom the user said that an alias of `answer` means, it means in its
+    /// `title`, too.
+    pub fn tell_title(&self, title: &mut Reply, answer: &Reply) {
+        let text = |reply: &Reply, at: &Range<usize>| written(&reply.state.text[at.clone()]);
+        let told = answer.state.names.iter().filter(|read| read.told);
+        let told: HashMap<_, _> =
+            (told.filter_map(|read| Some((text(answer, &read.at)?, read.number)))).collect();
+        let mut all = self.unread(title);
+        all.extend(title.state.names.iter().map(|read| read.at.clone()));
+        for at in all {
+            if let Some(number) = text(title, &at).and_then(|alias| told.get(&alias)) {
+                self.tell(title, at, *number);
+            }
+        }
+    }
+
     /// The aliases of `text`, each with the one person it stood for: in what
     /// was sent of the document it answers, or, where that never held one, in
     /// all.
@@ -523,6 +539,7 @@ pub fn goes_by<'w>(all: &[(&'w str, bool)], category: Option<Category>) -> Vec<&
     let own = read
         .iter()
         .position(|(_, by_hand, _, len)| !by_hand && *len > 0);
+    let plain = (read.iter()).any(|(words, .., len)| *len > 0 && !words.contains('@'));
     let person = category == Some(Category::Person);
     let counts = |(words, by_hand, name, _): &(&str, bool, Words, usize)| {
         let more = |own: &(&str, bool, Words, usize)| {
@@ -530,7 +547,11 @@ pub fn goes_by<'w>(all: &[(&'w str, bool)], category: Option<Category>) -> Vec<&
             // of the address.
             !words.contains('@') && own.2.within(name, person)
         };
-        !by_hand || own.is_none_or(|own| more(&read[own]))
+        !by_hand
+            || match own {
+                Some(own) => more(&read[own]),
+                None => !(plain && words.contains('@')),
+            }
     };
     let own = read.iter().filter(|one| counts(one));
     own.map(|(words, ..)| *words).collect()

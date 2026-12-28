@@ -1416,6 +1416,7 @@ A: hand / A: lists 1 => Stein|Nora Blum / C: doc Eva Stein paid. / C: scan Eva S
 ## nor does an address, which says no more of a person
 A@0: doc Lee ann@lee.x.invalid signed. / A: scan ann@lee.x.invalid|Lee / A: same ann@lee.x.invalid|Lee / A: all / A: hand / A: reads PERSON_1 agrees. => Lee agrees.
 B@2: doc On ann@lee.x.invalid sat. ann@lee.x.invalid left. / B: scan ann@lee.x.invalid#1 / B: all / B: mark On ann@lee.x.invalid / B: same On ann@lee.x.invalid|ann@lee.x.invalid#1 / B: hand / B: lists 2 => ann@lee.x.invalid|On ann@lee.x.invalid
+C@3: doc Bob Hart met Eva Stein. eva@stein.x.invalid left. / C: scan Bob Hart|Eva Stein|eva@stein.x.invalid / C: same Eva Stein|Bob Hart / C: same eva@stein.x.invalid|Bob Hart / C: all / C: new Bob Hart / C: hand / C: reads PERSON_3 agrees. => Eva Stein agrees.
 ## a known name in Latin letters has its "s", as German writes its genitive: a surname is the known person, with its capital
 A: doc Sabine Müller, Karl Dietz, Peter Vogt, Jürgen Grote. Müllers Vertrag endet. Wir haben Dietzens Brief und Sabines Antwort. Vogts Rechnung. Grotes Hund und müllers. / A: scan Sabine Müller|Karl Dietz|Peter Vogt|Jürgen Grote
 A: asks Sabine Müller|Karl Dietz|Peter Vogt|Jürgen Grote|Müllers|Dietzens|Sabines|Vogts|Grotes / A: all

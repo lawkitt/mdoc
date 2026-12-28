@@ -457,6 +457,41 @@ fn a_delivered_alias_no_read_carried_restores_no_one_until_it_is_named() {
     );
 }
 
+/// Two people had one alias when the answer came, and are apart now: its title
+/// asks as its text does, and one choice in the text answers both.
+#[test]
+fn who_the_user_says_is_meant_is_named_in_the_title_too() {
+    let f = fixture();
+    let shared = f.project("Shared");
+    let letter = f.ready(Some(&shared), "Letter", "Anna Petrova met Tom Reed.");
+    let owner = Owner::Project(shared.clone());
+    let names = |act: fn(&mut rules::Project<'_>) -> Result<(), rules::Refused>| {
+        f.vault.act_on_names(&owner, None, act).unwrap();
+    };
+    names(|p| p.combine(2, 1));
+    f.connector.share(&shared).unwrap();
+    f.read(CLAUDE, &letter);
+    let answer = Delivery {
+        title: Some("What PERSON_1 says".into()),
+        ..reply(&[&letter], "PERSON_1 agrees.")
+    };
+    let id = f.deliver(answer).unwrap().reply;
+    let reads = || (f.title(&id), f.shown(&id));
+    let both = |name: &str| (format!("What {name} says"), format!("{name} agrees."));
+    assert_eq!(reads(), both("Anna Petrova"));
+    names(|p| p.separate(2));
+    assert_eq!(reads(), both("PERSON_1"));
+
+    let tell = |p: &rules::Project<'_>, reply: &mut rules::Reply| {
+        p.tell(reply, 0..8, 2);
+        Ok(())
+    };
+    f.vault.act_on_reply(&id, None, tell).unwrap();
+    assert_eq!(reads(), both("Tom Reed"));
+    let made = f.vault.promote_answer(&id).unwrap();
+    assert_eq!(made.title, "What Tom Reed says");
+}
+
 const TWELVE: [&str; 12] = [
     "Anna Petrova",
     "Tom Reed",

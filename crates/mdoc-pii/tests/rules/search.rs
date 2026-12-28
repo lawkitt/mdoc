@@ -172,8 +172,11 @@ const VERBS: [&str; 45] = [
     "tell",
 ];
 
-/// Own words in a frame that read like an alias.
-const SAYS_ITSELF: [&str; 3] = ["FORM_2", "Case 1", "Contact PERSON_1"];
+/// Whether a letter's own words read like an alias: "FORM_2".
+fn says_itself(real: &str) -> bool {
+    let number = |rest: &str| rest.starts_with(|c: char| c.is_ascii_digit());
+    real.contains("Case 1") || real.split('_').skip(1).any(number)
+}
 
 pub struct Dice(pub u64);
 impl Dice {
@@ -1543,7 +1546,7 @@ impl Judge {
                 .filter(|q| names.root(q.number) == names.root(p.number));
             names.group(p.number).len() == 1 && all.all(|q| q.words == p.words)
         };
-        let own = SAYS_ITSELF.iter().any(|w| d.real_text().contains(w));
+        let own = says_itself(&d.real_text());
         if d.state.places.iter().all(one) && !own {
             // One forgotten here may still be known where the letter is now.
             let bare = d.state.places.iter().any(|p| p.words.is_none());
@@ -1827,12 +1830,15 @@ impl Judge {
                 // name that was found; where only its letters differ, it may.
                 let person =
                     (names.get(number)).is_none_or(|name| name.category == Category::Person);
+                // Nor does an address count beside other words, where he put all.
+                let address = |p: &Place| p.words.iter().any(|w| w.contains('@'));
+                let plain = (places.iter().filter(has)).any(|p| says(p) && !address(p));
                 let counts = |p: &Place, sure: bool| {
                     let more = |w: &&str| {
                         (p.words.as_deref()).is_some_and(|full| says_more_of(full, w, person, sure))
                     };
                     !p.by_hand
-                        || found.is_empty()
+                        || found.is_empty() && !(plain && address(p))
                         || sure && found.iter().all(more)
                         || !sure && found.iter().any(more)
                 };
@@ -2188,8 +2194,16 @@ fn fits_one(
         // No man's name is a woman's.
         let text = &world.letters[letter].d.state.text;
         let woman = title(&text[..p.range.start], &p.words);
+        // "Mr Ann Lee" put by hand under "Lee, saw" gives that one no title.
+        let only_there = |q: &Place| {
+            let all = places.iter().filter(|o| o.number == q.number && !o.by_hand);
+            let mut found = all.filter_map(|o| o.words.as_deref());
+            let full = q.words.as_deref().unwrap_or_default();
+            q.by_hand && found.any(|words| !says_more_of(full, words, true, false))
+        };
         let other = |number: Number| {
             let theirs = places.iter().filter(|q| names.root(q.number) == number);
+            let theirs = theirs.filter(|q| !only_there(q));
             let titles: BTreeSet<bool> = theirs
                 .filter_map(|q| Some((q, q.words.as_deref()?)))
                 .filter(|(_, words)| stems(words).len() > 1)

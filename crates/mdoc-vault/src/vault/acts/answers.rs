@@ -201,11 +201,15 @@ impl Vault {
         let (mut reply, mut known) = self.open_reply_locked(id)?;
         let mut answer = reply.open();
         action(&known.project(), &mut answer)?;
-        reply.close(answer);
         if let Some(title) = title {
             reply.title = title;
             reply.title_names.clear();
+        } else {
+            let mut title = reply.open_title();
+            known.project().tell_title(&mut title, &answer);
+            reply.title_names = title.state.names;
         }
+        reply.close(answer);
         self.write_reply(&lock, &mut reply)?;
         Ok((reply, known))
     }
