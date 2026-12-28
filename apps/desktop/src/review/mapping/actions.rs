@@ -188,11 +188,25 @@ impl DocumentView {
             })
         };
         let named = words(self, from.at).zip(self.words_of_name(into));
+        let whole = (self.pii.shown.at(from.at)).filter(|_| from.reach == Scope::All);
+        let whole = whole.and_then(|place| number_of(place.name));
         let did = self.act(cx, |open, vault| open.same_as(vault, &[from], to));
         let Some(did) = did else {
             return false;
         };
         if let Some((from, into)) = named {
+            let combined = |name| Some((name, self.pii.open.names().get(name)?.into?));
+            if let Some((name, root)) = whole.and_then(combined) {
+                let history = self.editor.read(cx).history_id();
+                self.pii.mapping.record_merged(super::Merged {
+                    from: from.clone(),
+                    into: into.clone(),
+                    name,
+                    root,
+                    history,
+                });
+                self.flash_notice(cx);
+            }
             self.record_decision(did.before, Decision::Merge { from, into }, cx);
         }
         true

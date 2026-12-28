@@ -3,6 +3,7 @@
 //! Projects and the Vault's summaries; it opens no document. The
 //! page's struct is here; its state, view and actions each have their file.
 mod actions;
+pub(in crate::workspace) mod merge_menu;
 mod names;
 mod state;
 mod view;

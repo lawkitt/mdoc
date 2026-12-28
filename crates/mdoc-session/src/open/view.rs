@@ -67,8 +67,8 @@ pub struct Row {
     pub who: Who,
     pub alias: String,
     pub category: Category,
-    /// As they stand in the document: first those the name goes by, the
-    /// fullest first.
+    /// As they stand in the document: first those the name goes by, the kept
+    /// one of a combined name and then the fullest first.
     pub words: Vec<String>,
     /// How many of `words` it goes by; the others stand only where the user
     /// put them under it.
@@ -166,7 +166,7 @@ impl OpenDocument {
         }
         for one in &mut all {
             let by_hand = matches!(one.is, Is::Placed { by_hand: true, .. });
-            one.alone = by_hand && (places[&one.who] > 1 || self.stands_elsewhere(&one.who));
+            one.alone = by_hand && (places[&one.who] > 1 || self.elsewhere(&one.who) > 0);
         }
         all.sort_by_key(|one| (one.range.start, one.range.end));
         let starts = to_real(state);
@@ -186,16 +186,17 @@ impl OpenDocument {
         all
     }
 
-    /// Whether another document of the Project has a place of `who`.
-    fn stands_elsewhere(&self, who: &Who) -> bool {
+    /// How many other documents of the Project have a place of `who`.
+    pub fn elsewhere(&self, who: &Who) -> usize {
         let Who::Known(number) = who else {
-            return false;
+            return 0;
         };
-        (self.known.standing(*number)).any(|document| document != self.document.id)
+        let all = self.known.standing(*number);
+        all.filter(|document| *document != self.document.id).count()
     }
 
     /// The names in `mentions`, by category and then by first mention.
-    pub fn rows(&self, mentions: &[Mention]) -> Vec<Row> {
+    pub fn rows(&mut self, mentions: &[Mention]) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
         /// The words of a row, by the name that has them there, and whether
         /// the user put them under it.
@@ -242,11 +243,21 @@ impl OpenDocument {
                 .push((words, by_hand));
         }
         for (row, said) in rows.iter_mut().zip(&said) {
-            // A combined name keeps what it goes by; the fullest come first.
+            // A combined name keeps what it goes by.
             let own = |said| goes_by(said, Some(row.category));
             let called = said.values().flat_map(|said| own(said));
             let called: Vec<_> = called.map(|words| (words, false)).collect();
-            let called = own(&called);
+            let mut called = own(&called);
+            if let (Who::Known(root), true) = (&row.who, said.len() > 1) {
+                let first = |number| own(said.get(&number)?).first().copied();
+                // Under its own number, or the one it had before a move.
+                let kept = first(None).or_else(|| {
+                    let project = self.known.project();
+                    let (number, _) = project.speaker(*root, Some(&self.document.id))?;
+                    first(Some(number))
+                });
+                called.sort_by_key(|words| Some(*words) != kept);
+            }
             row.called = called.len();
             for words in called
                 .into_iter()

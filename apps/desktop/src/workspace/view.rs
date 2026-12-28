@@ -415,6 +415,7 @@ impl Render for Workspace {
             .children(self.object_menu_view(cx))
             .children(self.alias_menu_view(window, cx))
             .children(self.project_ask_menu(cx))
+            .children(self.merge_menu_view(window, cx))
             .children(self.folder_sheet_view(window, cx))
             .children(self.new_project_view(window, cx))
             .children(self.keychain_explainer(window, cx))

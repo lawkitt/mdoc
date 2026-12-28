@@ -130,7 +130,8 @@ pub struct IdentityRow {
     /// Empty for words that were kept.
     pub alias: String,
     pub category: Category,
-    /// As they stand in the document, the fullest first.
+    /// As they stand in the document: the kept one of a combined name, and
+    /// then the fullest first.
     pub originals: Vec<String>,
     /// Proposed and replaced mentions.
     pub mentions: u64,

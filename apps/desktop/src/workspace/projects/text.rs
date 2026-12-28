@@ -345,6 +345,7 @@ pub(crate) fn same_name_as(alias: &str, category: Option<&str>) -> String {
     }
 }
 pub(crate) const MERGE: &str = "Merge";
+pub(crate) const MERGE_WITH: &str = "Merge with…";
 /// A name linked into the row's, with its Separate.
 pub(crate) fn merged_name(alias: &str, wording: &str) -> String {
     phrase(

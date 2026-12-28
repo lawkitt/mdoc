@@ -45,6 +45,8 @@ pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) page: Option<crate::workspace::projects::project_page::ProjectPage>,
     /// The Project page's Ask menu (Milestone 2 item 10).
     pub(in crate::workspace) ask_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
+    /// Merge with… of a row in the names list.
+    pub(in crate::workspace) merge_menu: Option<project_page::merge_menu::MergeMenu>,
     pub(in crate::workspace) renaming: Option<(String, Entity<text_field::SearchInput>)>,
     /// Saves the rename when focus leaves its field.
     rename_blur: Option<gpui::Subscription>,
@@ -72,6 +74,7 @@ impl ProjectsState {
         Self {
             page: None,
             ask_menu: None,
+            merge_menu: None,
             renaming: None,
             rename_blur: None,
             list_open: false,

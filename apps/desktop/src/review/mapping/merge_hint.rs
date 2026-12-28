@@ -20,13 +20,8 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(from) = self.all_of(hint.from)
-            && self.merge_names(from, hint.into, cx)
-        {
-            let after = self.editor.read(cx).history_id();
-            let words = hint.words.as_str().into();
-            self.pii.mapping.record_merged(words, after);
-            self.flash_notice(cx);
+        if let Some(from) = self.all_of(hint.from) {
+            self.merge_names(from, hint.into, cx);
         }
         self.pii.mapping.cursor = Some(PanelCursor::Header(hint.into));
         window.focus(&self.pii.mapping.focus, cx);
@@ -125,6 +120,11 @@ impl DocumentView {
             .or_insert_with(|| [cx.focus_handle(), cx.focus_handle()].map(|f| f.tab_stop(true)))
             .clone();
         let wording = hint.words.clone();
+        let label = localized("Merge with {wording}", &[("wording", &wording)], || {
+            text::merge_with(&wording)
+        });
+        // It is `from` that changes in other documents.
+        let reach = self.everywhere(&Who::Known(from));
         let merge = hint.clone();
         let dismiss = hint;
         div()
@@ -158,11 +158,13 @@ impl DocumentView {
                 .when(cfg!(test), |v| {
                     v.debug_selector(move || format!("merge-hint-merge-{from}"))
                 })
-                .aria_label(localized(
-                    "Merge with {wording}",
-                    &[("wording", &wording)],
-                    || text::merge_with(&wording),
-                ))
+                .aria_label(match &reach {
+                    Some(reach) => format!("{label} · {reach}"),
+                    None => label,
+                })
+                .when_some(reach, |v, reach| {
+                    v.tooltip(ui::style::tooltip(reach, theme))
+                })
                 .px_1()
                 .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                 .on_click(cx.listener(move |this, _, window, cx| {

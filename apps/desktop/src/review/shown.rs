@@ -68,7 +68,8 @@ pub(crate) struct Name {
     pub who: Who,
     pub alias: String,
     pub category: Category,
-    /// As they read, each once; the first has the most words.
+    /// As they read, each once: the kept one of a combined name, then the one
+    /// with the most words.
     pub words: Vec<Arc<str>>,
     pub asked: usize,
     pub replaced: usize,
@@ -82,6 +83,10 @@ impl Name {
             Who::Known(number) => Some(number),
             _ => None,
         }
+    }
+    /// How many places it has here, whatever was decided there.
+    pub fn places(&self) -> usize {
+        self.asked + self.replaced + self.kept
     }
     pub fn words(&self) -> Arc<str> {
         (self.words.first().cloned()).unwrap_or_else(|| self.alias.as_str().into())

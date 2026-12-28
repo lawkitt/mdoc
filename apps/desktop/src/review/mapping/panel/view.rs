@@ -7,12 +7,23 @@ use crate::review::text::{self, SetupCopy};
 use crate::review::view::localized;
 use crate::{document::DocumentView, ui, ui::style};
 use gpui::{AnyElement, Context, Hsla, SharedString, Window, div, prelude::*, px, uniform_list};
+use mdoc_pii::rules::Number;
 use mdoc_store::settings;
 use std::ops::Range;
 
 /// The side panel's width range.
 const MIN_PANEL: f32 = 260.;
 const MAX_PANEL: f32 = 480.;
+
+/// What the notice's button takes back.
+#[derive(Clone, Copy)]
+enum Back {
+    Addition,
+    /// The editor's last step.
+    Step,
+    /// The merge of this name, which is no step of the editor.
+    Merge(Number),
+}
 
 impl DocumentView {
     /// The panel while the selected model is missing: consent, progress and
@@ -403,6 +414,10 @@ impl DocumentView {
             t(crate::document::text::FIND_NAMES)
         };
         let history = self.editor.read(cx).history_id();
+        // Wherever the two were separated since, it says nothing any more.
+        let names = self.pii.open.names();
+        let merged = (mapping.merged_at(history))
+            .filter(|one| names.get(one.name).and_then(|name| name.into) == Some(one.root));
         // The latest step's after-action notice, newest kind first.
         let notice = mapping
             .notice_visible()
@@ -414,29 +429,32 @@ impl DocumentView {
                             &[("original", &added.original)],
                             || text::added(&added.original),
                         ),
-                        Some(t(crate::ui::text::CANCEL)),
-                        true,
+                        t(crate::ui::text::CANCEL),
+                        Back::Addition,
                     ))
                 } else if let Some(kept) = mapping.kept_at(history) {
                     Some((
                         crate::review::view::counted("Kept {n}", kept, text::kept),
-                        Some(t(text::UNDO)),
-                        false,
+                        t(text::UNDO),
+                        Back::Step,
                     ))
-                } else if let Some(wording) = mapping.merged_at(history) {
+                } else if let Some(merged) = merged {
+                    let (from, into) = (&merged.from, &merged.into);
                     Some((
-                        localized("Merged into {wording}", &[("wording", &wording)], || {
-                            text::merged_into(wording)
-                        }),
-                        None,
-                        false,
+                        localized(
+                            "{from} is now {into}",
+                            &[("from", from), ("into", into)],
+                            || text::now_is(from, into),
+                        ),
+                        t("Separate"),
+                        Back::Merge(merged.name),
                     ))
                 } else {
                     mapping.applied_at(history).map(|n| {
                         (
                             crate::review::view::counted("Replaced {n}", n, text::applied),
-                            Some(t(text::UNDO)),
-                            false,
+                            t(text::UNDO),
+                            Back::Step,
                         )
                     })
                 }
@@ -749,7 +767,7 @@ impl DocumentView {
                                     })),
                             ),
                     )
-                    .when_some(notice, |v, (text, action, addition)| {
+                    .when_some(notice, |v, (text, action, back)| {
                         v.child(
                             div()
                                 .flex()
@@ -766,19 +784,19 @@ impl DocumentView {
                                         .text_color(palette.header_muted)
                                         .child(text),
                                 )
-                                .children(action.map(|action| {
+                                .child(
                                     ui::link_button("replacement-notice-undo", action, theme, true)
                                         .when(cfg!(test), |v| {
                                             v.debug_selector(|| "replacement-notice-undo".into())
                                         })
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            if addition {
-                                                this.cancel_addition(window, cx)
-                                            } else {
-                                                this.undo_last_step(window, cx)
-                                            }
-                                        }))
-                                })),
+                                        .on_click(cx.listener(
+                                            move |this, _, window, cx| match back {
+                                                Back::Addition => this.cancel_addition(window, cx),
+                                                Back::Step => this.undo_last_step(window, cx),
+                                                Back::Merge(name) => this.separate_name(name, cx),
+                                            },
+                                        )),
+                                ),
                         )
                     })
                     .when_some(self.pii.error.clone(), |v, error| {
