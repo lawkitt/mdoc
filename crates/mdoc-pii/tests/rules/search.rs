@@ -671,6 +671,17 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
         bare.filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
             .collect()
     };
+    // "A" of "A Hart" is read as a word, and may be an initial.
+    let mut own = (words.split_whitespace())
+        .map(str::to_lowercase)
+        .skip_while(|w| TITLES.contains(&w.trim_matches('.')));
+    let opens = own.next().is_some_and(|w| w == "a")
+        && own
+            .next()
+            .is_some_and(|w| w.trim_matches('.').chars().count() > 1);
+    if sure && opens {
+        return false;
+    }
     let read = |text: &str| if sure { letters(text) } else { stems(text) };
     let (mut left, words) = (read(full), read(words));
     let long = |all: &[String]| all.iter().filter(|w| w.chars().count() > 1).count();
