@@ -197,9 +197,10 @@ impl OpenDocument {
     /// The names in `mentions`, by category and then by first mention.
     pub fn rows(&self, mentions: &[Mention]) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
-        // The words of each row, by the name that has them there, and whether
-        // the user put them under it.
-        let mut said: Vec<BTreeMap<Option<Number>, Vec<(&str, bool)>>> = Vec::new();
+        /// The words of a row, by the name that has them there, and whether
+        /// the user put them under it.
+        type Said<'m> = BTreeMap<Option<Number>, Vec<(&'m str, bool)>>;
+        let mut said: Vec<Said> = Vec::new();
         let mut at: HashMap<&Who, usize> = HashMap::new();
         for one in mentions {
             let Some(words) = &one.words else {
@@ -224,7 +225,7 @@ impl OpenDocument {
                         kept: 0,
                         belongs,
                     });
-                    said.push(BTreeMap::new());
+                    said.push(Said::new());
                     rows.len() - 1
                 }
             };
