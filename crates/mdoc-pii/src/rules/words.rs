@@ -658,6 +658,12 @@ impl Words {
             {
                 (surname, given) = (first.lower.clone(), vec![last.lower.clone()]);
             }
+            // The Нина of "Нина Сорока" only ends like a surname.
+            let unsure = matches!(&words[..], [one, other] if one.lower.ends_with("ина")
+                && other.bases.iter().all(|base| nicknames(base).is_empty()));
+            if unsure && words[0].lower == surname {
+                surname.clear();
+            }
             for word in &mut words {
                 let of = |base: &String| *base == word.lower || word.bases.contains(base);
                 word.given |= given.iter().any(of);
