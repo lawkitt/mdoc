@@ -1,10 +1,7 @@
 //! An answer from an AI, open: its aliases stay in it, and the names are
 //! worked out each time it is shown.
 use crate::text::RestoredReply;
-use mdoc_pii::{
-    rules::{Names, Number, Reply, ReplyState},
-    wordings::generated_alias,
-};
+use mdoc_pii::rules::{Names, Number, Reply, ReplyState};
 use mdoc_vault::{Known, Reply as Record, SharedFrom, Vault, VaultError};
 use std::{collections::BTreeSet, ops::Range};
 
@@ -108,16 +105,16 @@ impl OpenReply {
         let state = &self.reply.state;
         let read = |at: &Range<usize>| {
             let mut names = state.names.iter();
-            names.find(|(range, _)| range == at).map(|(_, who)| *who)
+            names.find(|read| read.at == *at).map(|read| read.number)
         };
         // However it writes the alias: "Person 1" is PERSON_1.
         let alias = |at: &Range<usize>| {
-            let written = state.text.get(at.clone())?;
-            Some(generated_alias(written).unwrap_or_else(|| written.to_owned()))
+            let label = state.text.get(at.clone())?.to_uppercase();
+            Some(label.replace([' ', '-', '\u{a0}'], "_").replace('\\', ""))
         };
         let (told, was) = (alias(&at), read(&at));
         let mut places = self.known.project().unread(&self.reply);
-        places.extend(state.names.iter().map(|(range, _)| range.clone()));
+        places.extend(state.names.iter().map(|read| read.at.clone()));
         places.retain(|range| alias(range) == told && read(range) == was);
         if other || !places.contains(&at) || self.known.names().get(number).is_none() {
             return Err(VaultError::Changed);
@@ -173,7 +170,7 @@ impl OpenReply {
     /// Whom `known` has no more is read here no more, nor after an Undo.
     fn learn(&mut self, known: Known) {
         let states = self.reply.states().chain([&self.stored]);
-        let read = states.flat_map(|state| state.names.iter().map(|(_, number)| *number));
+        let read = states.flat_map(|state| state.names.iter().map(|read| read.number));
         let gone: BTreeSet<Number> = read
             .filter(|number| known.names().get(*number).is_none())
             .collect();
@@ -196,6 +193,6 @@ pub fn read_as_reply(
 /// `state` without those whom `names` don't have.
 fn read_by(state: &ReplyState, names: &Names) -> ReplyState {
     let mut state = state.clone();
-    (state.names).retain(|(_, number)| names.get(*number).is_some());
+    (state.names).retain(|read| names.get(read.number).is_some());
     state
 }

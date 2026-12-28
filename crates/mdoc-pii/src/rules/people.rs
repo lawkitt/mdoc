@@ -411,7 +411,7 @@ fn coming(
         .map(|place| place.number))
     .chain(once)
     .chain(
-        (replied.map(|(_, number)| *number))
+        (replied.map(|read| read.number))
             .chain(sent)
             .filter(|number| !forgotten.contains(number)),
     )

@@ -314,8 +314,18 @@ pub struct Reply {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplyState {
     pub text: String,
-    /// Where an alias reads a name, and whose, in order.
-    pub names: Vec<(Range<usize>, Number)>,
+    /// The aliases that read a name, in order.
+    pub names: Vec<Read>,
+}
+
+/// An alias of an answer that reads a name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Read {
+    pub at: Range<usize>,
+    pub number: Number,
+    /// The user said whom it means; mdoc read any other.
+    #[serde(default)]
+    pub told: bool,
 }
 
 impl Reply {
@@ -336,7 +346,7 @@ impl Reply {
 
     /// `gone` are read no more, nor after an Undo.
     pub fn forget(&mut self, gone: &BTreeSet<Number>) {
-        let hers = |(_, number): &(_, Number)| gone.contains(number);
+        let hers = |read: &Read| gone.contains(&read.number);
         if self.states().any(|state| state.names.iter().any(hers)) {
             self.undo.clear();
             self.redo.clear();

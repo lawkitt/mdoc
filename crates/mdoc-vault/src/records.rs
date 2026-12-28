@@ -539,10 +539,10 @@ pub struct Reply {
     pub answers: Option<String>,
     /// Where an alias in it reads a name, and whose, in order.
     #[serde(default)]
-    pub names: Vec<(std::ops::Range<usize>, rules::Number)>,
+    pub names: Vec<rules::Read>,
     /// The same of its title.
     #[serde(default)]
-    pub title_names: Vec<(std::ops::Range<usize>, rules::Number)>,
+    pub title_names: Vec<rules::Read>,
     /// None for an answer that no connected app delivered.
     #[serde(default)]
     pub read: Option<Given>,
@@ -584,11 +584,7 @@ impl Reply {
     }
 }
 
-fn titled(
-    answers: &Option<String>,
-    title: &str,
-    names: &[(std::ops::Range<usize>, rules::Number)],
-) -> rules::Reply {
+fn titled(answers: &Option<String>, title: &str, names: &[rules::Read]) -> rules::Reply {
     rules::Reply {
         answers: answers.clone(),
         state: rules::ReplyState {
@@ -611,7 +607,7 @@ pub struct ReplySummary {
     #[serde(default)]
     pub answers: Option<String>,
     #[serde(default)]
-    pub title_names: Vec<(std::ops::Range<usize>, rules::Number)>,
+    pub title_names: Vec<rules::Read>,
 }
 
 impl ReplySummary {

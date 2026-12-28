@@ -1,12 +1,12 @@
 # Names
 
-Whose a place is, what mdoc asks, what leaves and how answers
-read ([#2170](https://github.com/lawkitt/mdoc/issues/2170); [ADR
+Whose a place is, what mdoc asks, what leaves and how answers read
+([#2170](https://github.com/lawkitt/mdoc/issues/2170); [ADR
 0135](../adr/0135-a-place-keeps-its-words-and-a-number.md)). A wrong rule
 changes here, with the maintainer.
 
-Plain functions in `crates/mdoc-pii/src/rules`, run
-under the Vault's lock (`crates/mdoc-vault/src/vault/acts.rs`).
+In `crates/mdoc-pii/src/rules`, run under the Vault's lock
+(`crates/mdoc-vault/src/vault/acts.rs`).
 
 ## What is stored
 
@@ -19,8 +19,8 @@ In `rules/records.rs`.
 - **Document**: one value with one version: the text with aliases, its *places*
   (number, the words that stand there, chosen by hand, words corrected), the
   words once replaced there, what is left as is, and its finds.
-- **Reply**: the text received, what it answers, and the number each alias
-  read. Never a restored text.
+- **Reply**: the text received, what it answers, and each alias's number, read
+  or told by the user. Never a restored text.
 - **Copy**: written once when a text leaves: the document, its Project then,
   the way out, and who stood under each alias, at which places, without
   words. A connected app is its share and the name it gives itself.
@@ -46,8 +46,7 @@ In `rules/records.rs`.
 Decided once, when a find is accepted; only the user changes it.
 
 - **The same words in one Project** are one person, in any case form or
-  capitals, with initials on either side. The first category
-  counts for all.
+  capitals, with initials on either side. The first category counts.
 - **A shorter form in one document** is the only full name there that it fits; a
   person's fits people only. A surname with initials counts as a full name.
   "Cмирнова" with a Latin C is "Смирнова". Fitting two, or somebody
@@ -59,8 +58,8 @@ Decided once, when a find is accepted; only the user changes it.
   "Limited" are one form, "Ltd" and "LLP" two firms: "Elm Row" beside both is
   nobody's.
 - **A man's and a woman's title** never belong to one person in a document,
-  except before the same full name. Neither "Mr Grant" nor "Mrs Grant" joins
-  a full name both fit; nor does an untitled "Grant".
+  except before the same full name. Neither "Mr Grant", "Mrs Grant" nor "Grant" joins
+  a full name both fit.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
@@ -71,8 +70,8 @@ Decided once, when a find is accepted; only the user changes it.
 - **One word of a known person beside another capitalized word** may be half of
   somebody else's name: "Daniel Bennett" is asked about whole, as is "Maeve
   Le Roy" where a scan finds "Maeve". At a sentence start only the known word
-  counts. Words recognition cuts off ("Judge", "Ltd") are no half. Nothing mdoc
-  adds runs past bold, a link or a tag.
+  counts. Words recognition cuts off ("Judge") are no half. Nothing
+  added runs past bold, a link or a tag.
 - **Up to two initials beside a known surname** belong to it.
 - **A choice by hand** counts for its place, not for a firm's name over it. Its
   words name that person only if they say more of the name or stand alone. If
@@ -80,7 +79,7 @@ Decided once, when a find is accepted; only the user changes it.
   single word in that document, get their own alias.
 - **Belongs to** (an address, a phone) is one field and decides nothing.
 
-Everything else gets its own alias, to combine.
+All else gets its own alias.
 
 ## What the user does
 
@@ -120,7 +119,7 @@ from it: words the user corrected away or called no name.
 - A known name counts in every case form, small letters, across formatting,
   and where Latin and Cyrillic letters meet; not in other scripts
   ([#2082](https://github.com/lawkitt/mdoc/issues/2082)). An ordinary word
-  ("grace", "белого"), a firm's single word and a Latin name with "s"
+  ("grace"), a firm's single word and a Latin name with "s"
   ("Müllers") need their capital. "Ивановы" and "the Grants" join nobody.
 - "Le" of "Le Bihan", "Sie" and "30 January" are no names.
 - Replace all leaves the user ordinary words at a sentence start ("Grant of a
@@ -133,13 +132,13 @@ from it: words the user corrected away or called no name.
 - An answer is matched when it arrives, by number: with the copies of the
   document it answers, then its Project's. What a connected app delivers reads
   only what that app got of the documents it names.
-- It shows the person's first place with the most words in that document, after
-  Combine the kept name's, else in the Project.
-- An alias that stood for two people now apart reads nobody; mdoc asks who is
-  meant, for that reply.
-- `Person 1` and `person-1` read as `PERSON_1`. A digit
-  after or a letter before makes it another word. What
-  the document said so stays its own.
+- It shows the person's first place with the most words in that document, basic
+  forms first, after Combine the kept name's, else in the Project.
+- An alias that two people, now apart, had in a copy reads nobody, in saved
+  replies too, until the user says who, for each reply.
+- `Person 1`, `person-1` and the user's `Agent 1` read as aliases, unless the
+  document says so itself. `Person 12` and `xPerson 1` are other words;
+  `XPERSON_1` reads.
 - An edit rereads only the aliases it touches.
 
 ## The commit

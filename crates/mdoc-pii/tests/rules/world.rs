@@ -178,6 +178,14 @@ pub fn no_find(word: &str, category: Category) -> bool {
     }
 }
 
+/// Where `text` says `alias`, and no longer one.
+pub fn said<'t>(text: &'t str, alias: &'t str) -> impl Iterator<Item = Range<usize>> + 't {
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    (text.match_indices(alias))
+        .map(|(at, _)| at..at + alias.len())
+        .filter(move |at| !text[..at.start].ends_with(part) && !text[at.end..].starts_with(part))
+}
+
 /// The words that `one` must be asked about with: all of a firm or a street
 /// that nothing parts, and else those with a capital.
 fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
@@ -496,7 +504,8 @@ impl World {
         let (owner, answers) = self.answered(to);
         self.reading(&owner, reads, |project, _| {
             let reply = project.receive(text, answers);
-            let read = |at: &Range<usize>| reply.state.names.iter().any(|(is, _)| is == at);
+            let voices = project.voices(&reply);
+            let read = |at: &Range<usize>| voices.iter().any(|voice| voice.range == *at);
             assert!(!project.unread(&reply).iter().any(read));
             reply
         })
@@ -528,6 +537,19 @@ impl World {
         let (owner, _) = self.answered(to);
         let voices = self.within(&owner, |project, _| project.voices(reply));
         voices.into_iter().map(|v| (v.number, v.words)).collect()
+    }
+
+    /// Whom each alias of a saved answer to a letter shows.
+    pub fn saved(&mut self, i: usize) -> BTreeMap<String, Number> {
+        let reply = self.replies[i].1.clone();
+        let owner = self
+            .answered(reply.answers.as_deref().unwrap_or_default())
+            .0;
+        let voices = self.within(&owner, |project, _| project.voices(&reply));
+        let alias = |at: Range<usize>| reply.state.text[at].to_owned();
+        (voices.into_iter())
+            .map(|v| (alias(v.range), v.number))
+            .collect()
     }
 
     pub fn save(&mut self, to: &str, reply: Reply) {
@@ -1291,7 +1313,23 @@ impl World {
                     project.leave(d, &[range], Left::NotAName(Category::Other))
                 })
             }
-            "tell" | "answer-over" | "answer-undo" => {
+            // Wherever the answer says it.
+            "tell" => {
+                let i = self.last_reply(letter)?;
+                let mut reply = self.replies[i].1.clone();
+                let (number, owner) = (self.listed(letter, other)?, self.answered(letter).0);
+                let all: Vec<_> = said(&reply.state.text, one).collect();
+                if all.is_empty() {
+                    return missing(one);
+                }
+                self.within(&owner, |project, _| {
+                    all.into_iter()
+                        .for_each(|at| project.tell(&mut reply, at, number));
+                });
+                self.replies[i].1 = reply;
+                Ok(())
+            }
+            "answer-over" | "answer-undo" => {
                 let i = self.last_reply(letter)?;
                 let mut reply = self.replies[i].1.clone();
                 let (owner, _) = self.answered(letter);
@@ -1301,13 +1339,7 @@ impl World {
                     .find(one)
                     .ok_or(Stop::Missing(one.into()))?;
                 let range = at..at + one.len();
-                let number = if verb == "tell" {
-                    self.listed(letter, other)?
-                } else {
-                    0
-                };
                 self.within(&owner, |project, _| match verb {
-                    "tell" => project.tell(&mut reply, range, number),
                     "answer-undo" => drop(reply.undo()),
                     _ => {
                         reply.step();

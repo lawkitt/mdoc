@@ -475,10 +475,10 @@ fn only_given(known: &mut Known, read: &Given) {
 /// A title of at most [`TITLE_CHARS`], that ends in no part of an alias.
 fn cut(title: &mut rules::ReplyState) {
     let end = (title.text.char_indices().nth(TITLE_CHARS)).map_or(title.text.len(), |(at, _)| at);
-    let within = title.names.iter().find(|(at, _)| at.end > end);
-    let end = within.map_or(end, |(at, _)| at.start.min(end));
+    let within = title.names.iter().find(|read| read.at.end > end);
+    let end = within.map_or(end, |read| read.at.start.min(end));
     title.text.truncate(end);
-    title.names.retain(|(at, _)| at.end <= end);
+    title.names.retain(|read| read.at.end <= end);
 }
 
 fn new_reply(

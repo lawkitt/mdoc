@@ -817,7 +817,7 @@ fn an_answer_reads_no_place_of_the_clipboard_as_one_of_its_document() {
     let (reply, _) = vault
         .receive_reply(&from, "A".into(), None, &answer)
         .unwrap();
-    assert_eq!(reply.names[0].1, carl);
+    assert_eq!(reply.names[0].number, carl);
 }
 
 #[test]

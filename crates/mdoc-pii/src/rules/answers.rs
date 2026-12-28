@@ -3,8 +3,8 @@
 use super::{
     Copy, DocumentId, Names, Number, Project, Reply,
     open::overlap,
-    out::loose,
-    records::{Held, Name, ReplyState, Sent, Source, Summary},
+    out::{Labels, loose, starts},
+    records::{Held, Name, Read, ReplyState, Sent, Source, Summary},
     words::Words,
 };
 use crate::{Category, generated_alias, reading};
@@ -31,9 +31,6 @@ pub struct Voice {
 
 /// Who stood under an alias: a name, or nobody the Project can say.
 type Stood = BTreeSet<Option<Number>>;
-
-/// The labels that each number was sent under or has now, the longest first.
-type Labels = HashMap<Number, Vec<String>>;
 
 /// What may be an alias in an answer.
 struct Said {
@@ -80,14 +77,14 @@ impl Project<'_> {
                 (after.take(BESIDE).take_while(|c| !blank(*c))).collect::<String>(),
             )
         };
-        let was: Vec<_> = names.iter().map(|(at, _)| beside(text, at)).collect();
+        let was: Vec<_> = names.iter().map(|one| beside(text, &one.at)).collect();
         text.replace_range(range.clone(), new);
         let end = range.start + new.len();
         let near = |at: &Range<usize>| at.start <= end + to && from <= at.end;
         let read = self.read(text, reply.answers.as_deref());
         let now: HashSet<_> = read.iter().map(|(at, _)| at.clone()).collect();
         let mut was = was.into_iter();
-        names.retain_mut(|(at, _)| {
+        names.retain_mut(|Read { at, .. }| {
             let cut = match range.is_empty() {
                 true => at.start < range.start && range.start < at.end,
                 false => at.start < range.end && range.start < at.end,
@@ -98,15 +95,16 @@ impl Project<'_> {
             let was = was.next();
             !cut && (was == Some(beside(text, at)) || now.contains(at))
         });
-        let mut all: BTreeMap<usize, (Range<usize>, Number)> =
-            (names.drain(..).map(|one| (one.0.start, one))).collect();
+        let mut all: BTreeMap<usize, Read> =
+            (names.drain(..).map(|one| (one.at.start, one))).collect();
         for (at, number) in read {
             // No two of them overlap, so only the last before its end may be
             // at it.
             let last = all.range(..at.end).next_back();
-            let there = last.is_some_and(|(_, (old, _))| overlap(old, &at));
+            let there = last.is_some_and(|(_, old)| overlap(&old.at, &at));
             if let Some(number) = number.filter(|_| near(&at) && !there) {
-                all.insert(at.start, (at, number));
+                let told = false;
+                all.insert(at.start, Read { at, number, told });
             }
         }
         names.extend(all.into_values());
@@ -115,19 +113,20 @@ impl Project<'_> {
     /// The user says whom the alias at `range` of an answer means.
     pub fn tell(&self, reply: &mut Reply, range: Range<usize>, number: Number) {
         let names = &mut reply.state.names;
-        names.retain(|(at, _)| at.end <= range.start || range.end <= at.start);
-        names.push((range, number));
-        names.sort_by_key(|(at, _)| at.start);
+        names.retain(|Read { at, .. }| at.end <= range.start || range.end <= at.start);
+        names.push(Read {
+            at: range,
+            number,
+            told: true,
+        });
+        names.sort_by_key(|read| read.at.start);
     }
 
     /// The aliases of `text`, each with the one person it stood for: in what
     /// was sent of the document it answers, or, where that never held one, in
     /// all.
     fn read(&self, text: &str, answers: Option<&str>) -> Vec<(Range<usize>, Option<Number>)> {
-        let all: Vec<&Copy> = self.copies.iter().collect();
-        let mine: Vec<&Copy> = (all.iter().copied())
-            .filter(|copy| answers.is_some() && copy.document.as_deref() == answers)
-            .collect();
+        let (mine, all) = self.copies_of(answers);
         let one = |label: &str, number: Number, is_loose: bool| {
             // "Case 1" that a sent text says itself is no alias anywhere.
             let own = |sent: &Sent| sent.own_loose && sent.number == number && sent.label == label;
@@ -158,6 +157,15 @@ impl Project<'_> {
         read.collect()
     }
 
+    /// The copies of the document that is answered, and all.
+    fn copies_of(&self, answers: Option<&str>) -> (Vec<&Copy>, Vec<&Copy>) {
+        let mine = |copy: &&Copy| answers.is_some() && copy.document.as_deref() == answers;
+        (
+            self.copies.iter().filter(mine).collect(),
+            self.copies.iter().collect(),
+        )
+    }
+
     /// All that may be an alias in `text`: under a label that was sent or
     /// that the name has, in any case and beside any letter; under one of
     /// mdoc's own only where it stands alone.
@@ -168,23 +176,22 @@ impl Project<'_> {
             let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
                 continue;
             };
-            let known = |label: &&String| {
-                let start = at.start().checked_sub(label.len());
-                let there = start.and_then(|start| text.get(start..at.start()));
-                there.is_some_and(|there| there.to_uppercase() == **label)
+            let known = |label: &String| {
+                let start = starts(&text[..at.start()], label)?;
+                Some((start, label.clone()))
             };
-            let own = |label: &&str| {
-                let before = text[..at.start()].strip_suffix(label);
-                before.is_some_and(|before| !before.ends_with(char::is_alphanumeric))
+            let own = |label: &str| {
+                let before = text[..at.start()].strip_suffix(label)?;
+                (!before.ends_with(char::is_alphanumeric)).then(|| (before.len(), label.to_owned()))
             };
-            let known = labels.get(&number).into_iter().flatten().find(known);
-            let label = known.cloned().or_else(|| {
+            let known = labels.get(&number).into_iter().flatten().find_map(known);
+            let label = known.or_else(|| {
                 let mut tokens = Category::ALL.iter().map(|category| category.token());
-                tokens.find(own).map(str::to_owned)
+                tokens.find_map(own)
             });
-            if let Some(label) = label {
+            if let Some((start, label)) = label {
                 found.push(Said {
-                    range: at.start() - label.len()..at.end(),
+                    range: start..at.end(),
                     label,
                     number,
                     is_loose: false,
@@ -192,11 +199,11 @@ impl Project<'_> {
             }
         }
         found.extend(
-            loose(text)
+            loose(text, &labels)
                 .into_iter()
-                .map(|(range, category, number)| Said {
+                .map(|(range, label, number)| Said {
                     range,
-                    label: category.token().to_owned(),
+                    label,
                     number,
                     is_loose: true,
                 }),
@@ -205,7 +212,7 @@ impl Project<'_> {
         found
     }
 
-    fn labels(&self) -> Labels {
+    pub(super) fn labels(&self) -> Labels {
         let mut all = Labels::new();
         let sent = self.copies.iter().flat_map(|copy| &copy.aliases);
         for sent in sent.filter(|sent| !sent.stood.is_empty()) {
@@ -221,27 +228,37 @@ impl Project<'_> {
         all
     }
 
-    /// Who stood under an alias in `copies`: whoever is at each of its places
-    /// now, or, where that is gone, the one with that number.
+    /// Who stood under an alias in `copies`; nobody for a text's own words.
     fn stood(&self, copies: &[&Copy], label: &str, number: Number) -> Stood {
-        let mut stood = Stood::new();
-        for copy in copies {
-            let there = copy.document.as_deref().and_then(|id| self.summary_of(id));
-            for sent in copy.aliases.iter().filter(|sent| sent.number == number) {
-                if sent.own && (sent.label == label || sent.label.is_empty() && !token(label)) {
-                    stood.insert(None);
-                }
-                if sent.label != label {
-                    continue;
-                }
-                for (was, id) in &sent.stood {
-                    let mut places = there.iter().flat_map(|d| &d.places);
-                    let now = places.find(|used| used.ids.contains(id));
-                    stood.insert(self.named(now.map_or(*was, |used| used.number)));
-                }
-            }
+        let people = self.people(copies, label, number).into_iter();
+        let mut stood: Stood = people.map(|number| self.named(number)).collect();
+        let sent = copies.iter().flat_map(|copy| &copy.aliases);
+        let mut own = sent.filter(|sent| sent.number == number && sent.own);
+        if own.any(|sent| sent.label == label || sent.label.is_empty() && !token(label)) {
+            stood.insert(None);
         }
         stood
+    }
+
+    /// The numbers that stood under an alias in `copies`: of whoever is at
+    /// each of its places now, or, where that is gone, was there.
+    fn people(&self, copies: &[&Copy], label: &str, number: Number) -> BTreeSet<Number> {
+        // Most copies of a document have the same places.
+        let mut stood = HashSet::new();
+        for copy in copies {
+            let sent = copy.aliases.iter();
+            for sent in sent.filter(|sent| sent.number == number && sent.label == label) {
+                let places = sent.stood.iter();
+                stood.extend(places.map(|(was, id)| (copy.document.as_deref(), *was, *id)));
+            }
+        }
+        let now = stood.into_iter().map(|(document, was, id)| {
+            let there = document.and_then(|id| self.summary_of(id)).into_iter();
+            let mut places = there.flat_map(|d| &d.places);
+            let now = places.find(|used| used.ids.contains(&id));
+            now.map_or(was, |used| used.number)
+        });
+        now.collect()
     }
 
     fn named(&self, number: Number) -> Option<Number> {
@@ -252,14 +269,36 @@ impl Project<'_> {
         self.documents.iter().find(|summary| summary.document == id)
     }
 
+    /// The aliases of an answer that read a name. One under which two stood,
+    /// who are apart now, reads nobody, but where the user said who is meant.
+    fn heard<'r>(&self, reply: &'r Reply) -> Vec<&'r Read> {
+        let ReplyState { text, names } = &reply.state;
+        let (mine, all) = self.copies_of(reply.answers.as_deref());
+        let mut known = HashMap::new();
+        let apart = self.aliases(text).into_iter().filter(|said| {
+            let alias = (said.label.clone(), said.number);
+            *known.entry(alias).or_insert_with(|| {
+                let mut people = self.people(&mine, &said.label, said.number);
+                if people.is_empty() {
+                    people = self.people(&all, &said.label, said.number);
+                }
+                let who: HashSet<_> = people.iter().map(|n| self.names.root(*n)).collect();
+                who.len() > 1
+            })
+        });
+        let apart: HashSet<_> = apart.map(|said| said.range).collect();
+        let heard = names.iter();
+        (heard.filter(|read| read.told || !apart.contains(&read.at))).collect()
+    }
+
     /// The aliases of an answer that read nobody: the user may say who is
     /// meant.
     pub fn unread(&self, reply: &Reply) -> Vec<Range<usize>> {
-        let ReplyState { text, names } = &reply.state;
         // They are in order, and no two overlap.
+        let voices = self.voices(reply);
         let is_read = |range: &Range<usize>| {
-            let last = names.partition_point(|(read, _)| read.start < range.end);
-            let last = last.checked_sub(1).map(|last| &names[last].0);
+            let last = voices.partition_point(|read| read.range.start < range.end);
+            let last = last.checked_sub(1).map(|last| &voices[last].range);
             last.is_some_and(|read| overlap(read, range))
         };
         // A loose one that was sent, and that no sent text says itself.
@@ -270,7 +309,7 @@ impl Project<'_> {
         let own: HashSet<_> = (sent().filter(|sent| sent.own_loose))
             .map(|sent| (&sent.label[..], sent.number))
             .collect();
-        let mut found = self.aliases(text);
+        let mut found = self.aliases(&reply.state.text);
         found.retain(|said| {
             let alias = (&said.label[..], said.number);
             !is_read(&said.range)
@@ -285,8 +324,9 @@ impl Project<'_> {
     /// it answers.
     pub fn voices(&self, reply: &Reply) -> Vec<Voice> {
         let mut speakers = HashMap::new();
-        (reply.state.names.iter())
-            .filter_map(|(range, number)| {
+        (self.heard(reply).into_iter())
+            .filter_map(|read| {
+                let (range, number) = (&read.at, &read.number);
                 let speaker = speakers.entry(*number);
                 let speaker =
                     speaker.or_insert_with(|| self.speaker(*number, reply.answers.as_deref()));
@@ -433,7 +473,8 @@ impl Project<'_> {
 /// What a name goes by, the fullest first: those of its words, each with
 /// whether the user put that place under it. Such a place gives it no other
 /// name: its words count where they say more of the same name, or where the
-/// name has nothing else. A title or a bare alias says nothing.
+/// name has nothing else. A title or a bare alias says nothing. Of its forms
+/// the basic one is first: "Олег Титов" before "Олегом Титовым".
 pub fn goes_by<'w>(all: &[(&'w str, bool)], category: Option<Category>) -> Vec<&'w str> {
     let mut read: Vec<(&str, bool, Words, usize)> = Vec::new();
     for (words, by_hand) in all {
@@ -450,15 +491,24 @@ pub fn goes_by<'w>(all: &[(&'w str, bool)], category: Option<Category>) -> Vec<&
         }
     }
     read.sort_by_key(|(.., len)| std::cmp::Reverse(*len));
+    for at in 0..read.len() {
+        let is_basic = |one: &(&str, bool, Words, usize)| {
+            let form = &read[at].2;
+            one.3 == read[at].3 && form.case_of(&one.2) && !one.2.case_of(form)
+        };
+        if let Some(basic) = (at + 1..read.len()).find(|other| is_basic(&read[*other])) {
+            read[at..=basic].rotate_right(1);
+        }
+    }
     let own = read
         .iter()
         .position(|(_, by_hand, _, len)| !by_hand && *len > 0);
     let person = category == Some(Category::Person);
     let counts = |(words, by_hand, name, _): &(&str, bool, Words, usize)| {
         let more = |own: &(&str, bool, Words, usize)| {
-            // "ann@lee.example" says no more of "Lee".
-            let address = words.contains('@') && !own.0.contains('@');
-            !address && own.2.within(name, person)
+            // "ann@lee.example" says no more of "Lee", nor "On ann@lee.example"
+            // of the address.
+            !words.contains('@') && own.2.within(name, person)
         };
         !by_hand || own.is_none_or(|own| more(&read[own]))
     };

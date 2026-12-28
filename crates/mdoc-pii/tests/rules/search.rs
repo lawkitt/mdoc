@@ -123,7 +123,7 @@ const FRAMES: [&str; 18] = [
     "On 30 January {} told {}. January was cold. {} left.",
     "Bitte teilen Sie {} einen Termin mit. Haben Sie {} gesehen? Le 4 juin {} kam.",
 ];
-const VERBS: [&str; 43] = [
+const VERBS: [&str; 45] = [
     "all",
     "all",
     "all",
@@ -167,6 +167,8 @@ const VERBS: [&str; 43] = [
     "look",
     "late",
     "late",
+    "save",
+    "tell",
 ];
 
 /// Own words in a frame that read like an alias.
@@ -243,7 +245,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     }
     let words = dice.of(&names).words.replace('\n', "\\n");
     let typed = format!("{one}: over {words}|She");
-    match dice.below(3) {
+    match dice.below(5) {
         0 => {
             let project = world.letters[&one].project.unwrap_or_default();
             let Is::Replaced(number, ..) = names[0].is else {
@@ -264,6 +266,30 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
             format!("{one}: move {}", dice.below(3)),
             format!("{one}: redo"),
         ],
+        // An answer from before two were told apart, or combined.
+        2 | 3 => {
+            let Is::Replaced(number, ..) = dice.of(&names).is else {
+                return Vec::new();
+            };
+            let aliases = sent_aliases(world, &one);
+            let alias = |dice: &mut Dice| match aliases.is_empty() {
+                true => "nothing".to_owned(),
+                false => dice.of(&aliases).clone(),
+            };
+            let mut steps = vec![format!("{one}: save {}.", aliases.join(" met "))];
+            for _ in 0..2 + dice.below(4) {
+                let nth = dice.below(2);
+                let other = &dice.of(&names).words.replace('\n', "\\n");
+                steps.push(match dice.below(6) {
+                    0 | 1 => format!("{one}: new {words}#{nth}"),
+                    2 => format!("{one}: same {words}#{nth}|{other}"),
+                    3 => format!("{one}: unmerge {number}"),
+                    4 => format!("{one}: give {other}#{nth}|{number}"),
+                    _ => format!("{one}: tell {}|{number}", alias(dice)),
+                });
+            }
+            steps
+        }
         _ => {
             let project = world.letters[&one].project.unwrap_or_default();
             vec![
@@ -276,6 +302,16 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
             ]
         }
     }
+}
+
+/// The aliases that a letter last left with.
+fn sent_aliases(world: &World, letter: &str) -> Vec<String> {
+    let mut copies = world.copies.iter().rev();
+    let last = copies.find(|copy| copy.document.as_deref() == Some(letter));
+    let all = last.into_iter().flat_map(|copy| &copy.aliases);
+    (all.filter(|sent| !sent.stood.is_empty()))
+        .map(|sent| format!("{}_{}", sent.label, sent.number))
+        .collect()
 }
 
 pub fn step(world: &mut World, dice: &mut Dice) -> String {
@@ -397,6 +433,11 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
                 dice.of(&["x", "", " ", "Bob ", "Ann Lee", "."])
             )
         }
+        "save" => format!("{}.", sent_aliases(world, &letter).join(" met ")),
+        "tell" => match sent_aliases(world, &letter) {
+            all if all.is_empty() => "nothing|0".to_owned(),
+            all => format!("{}|{}", dice.of(&all), number(dice)),
+        },
         "type" => format!("{} called.", any_form(dice)),
         "move" => dice.below(3).to_string(),
         "all" | "undo" | "redo" | "copy" | "look" | "late" => String::new(),
@@ -839,6 +880,15 @@ impl Sent {
     }
 }
 
+/// A saved answer to a letter: whom each alias read when it came, or whom the
+/// user said since.
+struct Saved {
+    at: usize,
+    letter: String,
+    reads: BTreeMap<String, Option<Number>>,
+    told: BTreeSet<String>,
+}
+
 type Pairs = BTreeSet<(Number, String)>;
 
 /// Who stood in a letter once, under which words, and was not said to be no
@@ -1028,6 +1078,7 @@ pub struct Judge {
     known: Known,
     turn: usize,
     sent: Vec<Sent>,
+    saved: Vec<Saved>,
     /// Whether a step took "Partner" or "Monday", which stand in the frames
     /// right beside a format, for a name.
     partner: bool,
@@ -1188,7 +1239,9 @@ impl Judge {
         if let Some(p) = asked.find(|p| stuck(p) && !self.partner) {
             return Err(format!("no alias can take {:?}", p.words));
         }
+        self.saves(world, letter, verb, act);
         self.leaves(world, letter)?;
+        self.still_reads(world)?;
         lazy.copies.clone_from(&world.copies);
         self.lazy = Some(lazy);
         self.answers(world)
@@ -1499,6 +1552,98 @@ impl Judge {
         Ok(())
     }
 
+    /// Who stood under an alias in all that was sent of a letter: whoever is at
+    /// each of its places now, or, where that is gone, the one with that
+    /// number. Nobody where they are two, or it says the alias itself.
+    fn who(&self, world: &World, letter: &str, alias: &str) -> Option<Number> {
+        let names = world.names.get(&world.owner(letter))?;
+        let now = self.all_who(world, letter, alias);
+        let mut copies = self.sent.iter().filter(|s| s.letter == letter);
+        let own = copies.any(|s| s.says_itself(alias));
+        let one = now.first().copied().filter(|n| names.get(*n).is_some());
+        one.filter(|_| now.len() == 1 && !own)
+    }
+
+    /// All of them, combined ones as one.
+    fn all_who(&self, world: &World, letter: &str, alias: &str) -> BTreeSet<Number> {
+        let names = world.names.get(&world.owner(letter));
+        let d = &world.letters[letter].d;
+        let copies = self.sent.iter().filter(|s| s.letter == letter);
+        (copies.filter_map(|s| s.stood.get(alias)).flatten())
+            .flat_map(|(number, ids)| {
+                ids.iter().map(|id| {
+                    let at = d.state.places.iter().find(|p| p.id == *id);
+                    let now = at.map_or(*number, |p| p.number);
+                    names.map_or(now, |names| names.root(now))
+                })
+            })
+            .collect()
+    }
+
+    /// Notes an answer that the step saved, or whom it said that one means.
+    fn saves(&mut self, world: &World, letter: &str, verb: &str, act: &str) {
+        let rest = act.split_once(' ').unwrap_or_default().1;
+        if verb == "save" {
+            let aliases = rest.trim_end_matches('.').split(" met ");
+            let read = |alias: &str| (alias.to_owned(), self.who(world, letter, alias));
+            let reads = aliases.filter(|a| a.contains('_')).map(read).collect();
+            self.saved.push(Saved {
+                at: world.replies.len() - 1,
+                letter: letter.to_owned(),
+                reads,
+                told: BTreeSet::new(),
+            });
+        }
+        let (alias, number) = rest.split_once('|').unwrap_or_default();
+        let last = self.saved.iter_mut().rev().find(|one| one.letter == letter);
+        if let Some(last) = last.filter(|_| verb == "tell") {
+            last.reads.insert(alias.to_owned(), number.parse().ok());
+            last.told.insert(alias.to_owned());
+        }
+    }
+
+    /// A saved answer shows whom it showed, or whom the user said; nobody
+    /// where two stood under the alias who are apart now, nor whoever was
+    /// forgotten.
+    fn still_reads(&mut self, world: &mut World) -> Result<(), String> {
+        let mut saved = std::mem::take(&mut self.saved);
+        for one in &mut saved {
+            let names = world.names.get(&world.owner(&one.letter)).cloned();
+            let names = names.unwrap_or_default();
+            for read in one.reads.values_mut() {
+                *read = read.filter(|number| names.get(*number).is_some());
+            }
+            // Of a name whose only place is somebody else's now, nothing is left.
+            let says = |number: &Number| {
+                let group = names.group(*number);
+                let held = |n: &Number| names.get(*n).is_some_and(|name| !name.words.is_empty());
+                let letters = world.letters_of(&world.owner(&one.letter)).into_iter();
+                let mut stood = letters
+                    .map(|id| &world.letters[&id].d.state)
+                    .flat_map(|state| {
+                        let places = state.places.iter().filter(|p| p.words.is_some());
+                        (places.map(|p| p.number)).chain(state.once.iter().map(|once| once.number))
+                    });
+                group.iter().any(held) || stood.any(|number| group.contains(&number))
+            };
+            let mut want = one.reads.clone();
+            want.retain(|_, number| number.as_ref().is_some_and(says));
+            want.retain(|alias, _| {
+                one.told.contains(alias) || self.all_who(world, &one.letter, alias).len() < 2
+            });
+            let want: BTreeMap<_, _> = (want.into_iter())
+                .filter_map(|(alias, number)| Some((alias, names.root(number?))))
+                .collect();
+            let shown = world.saved(one.at).into_iter();
+            let shown: BTreeMap<_, _> = shown.map(|(a, n)| (a, names.root(n))).collect();
+            if shown != want {
+                return Err(format!("a saved answer shows {shown:?}, not {want:?}"));
+            }
+        }
+        self.saved = saved;
+        Ok(())
+    }
+
     /// An answer to what was sent reads whoever is at its places now, and
     /// nobody where two are or somebody was forgotten.
     fn answers(&self, world: &mut World) -> Result<(), String> {
@@ -1521,35 +1666,31 @@ impl Judge {
                 .unwrap_or_default();
             let reply = world.receive(&sent.letter, &sent.text, |_| true);
             for alias in sent.stood.keys() {
-                let d = &world.letters[&sent.letter].d;
-                // Whoever is at each of its places now, or, where that is gone,
-                // the one with that number.
-                let known = |n: Number| names.get(n).map(|_| names.root(n));
-                let copies = || self.sent.iter().filter(|s| s.letter == sent.letter);
-                let own = copies().any(|s| s.says_itself(alias));
-                let now: BTreeSet<Option<Number>> = copies()
-                    .filter_map(|s| s.stood.get(alias))
-                    .flatten()
-                    .flat_map(|(number, ids)| {
-                        ids.iter().map(|id| {
-                            let at = d.state.places.iter().find(|p| p.id == *id);
-                            known(at.map_or(*number, |p| p.number))
-                        })
-                    })
-                    .collect();
                 let read: BTreeSet<Number> = (reply.state.names.iter())
-                    .filter(|(range, _)| sent.text[range.clone()] == **alias)
-                    .map(|(_, n)| names.root(*n))
+                    .filter(|read| sent.text[read.at.clone()] == **alias)
+                    .map(|read| names.root(read.number))
                     .collect();
-                let want: BTreeSet<Number> = match now.len() {
-                    1 if !own => now.into_iter().flatten().collect(),
-                    _ => BTreeSet::new(),
-                };
+                let want: BTreeSet<Number> =
+                    self.who(world, &sent.letter, alias).into_iter().collect();
                 if read != want {
                     return Err(format!(
                         "an answer to {} reads {alias} as {read:?}, not {want:?}",
                         sent.letter
                     ));
+                }
+                // "Managing director 1", which no sent text says itself.
+                let loose = alias.replace('_', " ").to_lowercase();
+                let says = |s: &Sent| {
+                    let text = s.text.to_lowercase().replace(['-', '\u{a0}'], " ");
+                    text.contains(&loose)
+                };
+                if !self.sent.iter().any(says) {
+                    let reply = world.receive(&sent.letter, &format!("{loose} agreed"), |_| true);
+                    let read = reply.state.names.iter().map(|read| names.root(read.number));
+                    let read: BTreeSet<Number> = read.collect();
+                    if read != want {
+                        return Err(format!("{loose:?} reads {read:?}, not {want:?}"));
+                    }
                 }
             }
             // Typed or at once, an answer reads the same.
