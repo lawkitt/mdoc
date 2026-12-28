@@ -29,18 +29,27 @@ pub use whose::Documents;
 pub use words::no_name;
 
 use crate::{Category, wordings::InTextCause};
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 /// Which of `names`, full names of people, are a case form of which other
 /// one, as (form, basic form), and whether each may be somebody's own name:
 /// "Олега Титова" beside "Олег Титов".
 pub(crate) fn case_forms(names: &[&str]) -> Vec<(usize, usize, bool)> {
     let names: Vec<_> = names.iter().map(|name| words::Words::of(name)).collect();
+    let mut alike: HashMap<String, Vec<usize>> = HashMap::new();
+    for (at, name) in names.iter().enumerate() {
+        if name.len() > 1 && name.declines() {
+            alike.entry(name.letters()).or_default().push(at);
+        }
+    }
     let mut found = Vec::new();
-    for (form, a) in names.iter().enumerate().filter(|(_, a)| a.len() > 1) {
-        for (basic, b) in names.iter().enumerate() {
-            if a.case_of(b) && !b.case_of(a) {
-                found.push((form, basic, a.two_own(b)));
+    for alike in alike.values() {
+        for &form in alike {
+            for &basic in alike {
+                let (a, b) = (&names[form], &names[basic]);
+                if a.case_of(b) && !b.case_of(a) {
+                    found.push((form, basic, a.two_own(b)));
+                }
             }
         }
     }
