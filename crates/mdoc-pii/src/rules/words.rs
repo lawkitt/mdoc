@@ -51,6 +51,8 @@ struct Word {
     bases: Vec<String>,
     /// The surnames it may be another case of ([`surnames::basic`]).
     cases: Vec<String>,
+    /// The names in Latin letters that it may be with an "s": "Müllers".
+    with_s: Vec<String>,
     /// The surnames of a family it may name, which is none of them alone.
     family: Vec<String>,
     /// A first name or a patronymic: "Иванов" is no family of one.
@@ -134,6 +136,10 @@ impl Word {
             surname: false,
             bases,
             cases,
+            with_s: match capital && !russian {
+                true => surnames::without_s(&lower),
+                false => Vec::new(),
+            },
             family,
             long: lower.chars().count() > 1,
             apart: false,
@@ -196,6 +202,8 @@ impl Word {
         };
         self.either_way(other, |a, b| {
             a.lower == b.lower
+                // "Daniels" may be somebody's surname.
+                || b.surname && a.with_s.contains(&b.lower)
                 || one_of(a, b)
                 || one_of(b, a)
                 || !family(a, b)
@@ -217,6 +225,7 @@ impl Word {
             // "Бельские" and "Бельских", but no "Кредиторы" and "Кредиторов".
             let one = |base: &String| surnames::own_kind(base) && name.family.contains(base);
             known(&a.lower)
+                || a.with_s.contains(&name.lower)
                 || a.bases.iter().chain(&a.cases).any(known)
                 || !of_first_name && (a.family.iter()).any(|base| known(base) || one(base))
         })
@@ -235,7 +244,7 @@ impl Word {
     fn keys(&self) -> impl Iterator<Item = &String> {
         self.readings().flat_map(|word| {
             let bases = word.bases.iter().filter(|base| **base != word.lower);
-            let more = word.cases.iter().chain(&word.family);
+            let more = word.cases.iter().chain(&word.family).chain(&word.with_s);
             std::iter::once(&word.lower).chain(bases).chain(more)
         })
     }
@@ -652,6 +661,17 @@ impl Words {
         for k in 0..words.len() {
             words[k].apart = letter_word(|k| words.get(k), k, k == 0);
         }
+        if words.len() > 1 && words.iter().all(|word| word.bases.is_empty()) {
+            // "Müller, Sabine" and "S. Müller".
+            let first = matches!(&words[1].gap, Gap::Mark(mark) if mark == ",");
+            let surname = match first {
+                true => Some(0),
+                false => words.iter().rposition(|word| word.long),
+            };
+            if let Some(k) = surname {
+                words[k].surname = true;
+            }
+        }
         if words.iter().any(|word| !word.bases.is_empty()) {
             let (mut surname, mut given) = split_full_name(&read).unwrap_or_default();
             if let [one, other] = &words[..]
@@ -817,7 +837,8 @@ impl Words {
         let of = |turn: usize| {
             (self.words.iter().enumerate()).all(|(i, w)| {
                 let name = &name.words[(i + turn) % n].lower;
-                w.lower == *name || w.bases.contains(name) || w.cases.contains(name)
+                let mut all = w.bases.iter().chain(&w.cases).chain(&w.with_s);
+                w.lower == *name || all.any(|base| base == name)
             })
         };
         n == name.len() && (0..n).any(of)
@@ -828,6 +849,14 @@ impl Words {
     /// no woman's name has ("Ивановича", "Петрову") says that it is a case.
     fn two_own_names(&self, other: &Self, turn: usize) -> bool {
         let n = self.len();
+        // So may "Daniel Roberts" beside "Daniel Robert".
+        let with_s = |(i, w): (usize, &Word)| {
+            let other = &other.words[(i + turn) % n];
+            w.with_s.contains(&other.lower) || other.with_s.contains(&w.lower)
+        };
+        if self.words.iter().enumerate().any(with_s) {
+            return true;
+        }
         let differ = (self.words.iter().enumerate())
             .map(|(i, w)| (&w.lower, &other.words[(i + turn) % n].lower))
             .filter(|(a, b)| a != b);
@@ -853,14 +882,23 @@ impl Words {
         self.is_case(known, |_| true) && !self.plain_case(known)
     }
 
-    /// The same where a small letter makes it that word: "белого", but
-    /// "кравцу" is "Кравец".
+    /// The same where a small letter makes it that word: "белого" and
+    /// "grants", but "кравцу" is "Кравец".
     pub(super) fn small_case(&self, known: &HashSet<String>) -> bool {
-        self.is_case(known, surnames::like_adjective) && !self.plain_case(known)
+        (self.is_case(known, surnames::like_adjective) || self.has_s(known))
+            && !self.plain_case(known)
     }
 
     fn plain_case(&self, known: &HashSet<String>) -> bool {
-        (self.words.iter()).any(|word| word.bases.iter().any(|base| known.contains(base)))
+        let plain = |word: &Word| {
+            known.contains(&word.lower) || word.bases.iter().any(|base| known.contains(base))
+        };
+        self.words.iter().any(plain)
+    }
+
+    /// Whether it is one word, one of `known` with an "s": "Müllers".
+    pub(super) fn has_s(&self, known: &HashSet<String>) -> bool {
+        matches!(&self.words[..], [word] if word.with_s.iter().any(|w| known.contains(w)))
     }
 
     /// Whether it is one word and such a case, whatever else it may be.
@@ -874,6 +912,14 @@ impl Words {
             && bases.any(|base| known.contains(base) && of(base) && !surnames::like_ivanov(base))
     }
 
+    /// The words of `all` people's names, in small letters.
+    pub(super) fn of_people(all: &[(Rc<Self>, Category)]) -> HashSet<String> {
+        (all.iter()
+            .filter(|(_, category)| *category == Category::Person))
+        .flat_map(|(words, _)| words.lowers().map(str::to_owned))
+        .collect()
+    }
+
     /// Its words in lower case.
     pub(super) fn lowers(&self) -> impl Iterator<Item = &str> {
         self.lower()
@@ -882,6 +928,11 @@ impl Words {
     /// Whether another case form of it may be written.
     pub(crate) fn declines(&self) -> bool {
         self.words.iter().any(|word| !word.bases.is_empty())
+    }
+
+    /// Whether it may be a case form of another name.
+    pub(crate) fn may_be_case(&self) -> bool {
+        self.declines() || self.words.iter().any(|word| !word.with_s.is_empty())
     }
 
     fn russian(&self) -> bool {
@@ -951,13 +1002,15 @@ impl Words {
         };
         let (long, letters): (Vec<&[Word]>, Vec<&[Word]>) =
             (self.whole()).partition(|word| word.len() > 1 || word[0].long);
-        long.into_iter().chain(letters).all(|word| {
-            let hit = left.iter().position(|w| match word {
-                [letter] if !letter.long => letter.initial_of(&w[0]),
-                _ => word.len() == w.len() && word.iter().zip(*w).all(|(a, b)| is(a, b)),
-            });
+        let written = long.into_iter().all(|word| {
+            let hit = left
+                .iter()
+                .position(|w| word.len() == w.len() && word.iter().zip(*w).all(|(a, b)| is(a, b)));
             hit.map(|at| left.remove(at)).is_some()
-        })
+        });
+        // "J. M. Hart" is John Mark, not Mark John.
+        let mut rest = left.iter();
+        written && (letters.iter()).all(|letter| rest.any(|w| letter[0].initial_of(&w[0])))
     }
 
     /// Whether a full name's patronymic says that it is a woman's.
@@ -985,6 +1038,7 @@ impl Words {
                 w.bases.is_empty() && w.lower == word.lower
                     || word.bases.contains(&w.lower)
                     || word.cases.contains(&w.lower)
+                    || word.with_s.contains(&w.lower)
                     || w.cases.contains(&word.lower)
                     || w.basic(woman).any(|base| *base == word.lower)
             })
@@ -1147,6 +1201,8 @@ pub(super) struct Text<'s> {
     pub found: Vec<Range<usize>>,
     /// Words of it, in lower case, that are no half of a name.
     pub roles: &'s [String],
+    /// The words of the known people's names, in small letters.
+    pub people: HashSet<String>,
 }
 
 impl<'s> Text<'s> {
@@ -1266,6 +1322,7 @@ impl<'s> Text<'s> {
             found: Vec::new(),
             corrected: Vec::new(),
             roles: &[],
+            people: HashSet::new(),
         }
     }
 
@@ -1425,7 +1482,11 @@ impl<'s> Text<'s> {
         let digits = |word: &String| word.chars().all(char::is_numeric);
         lone.is_some_and(|word| match digits(word) {
             true => amount(self.source, range),
-            false => common_word(word) && self.opens_sentence(range),
+            false => {
+                let of = surnames::without_s(word);
+                (common_word(word) || of.iter().any(|name| common_word(name)))
+                    && self.opens_sentence(range)
+            }
         })
     }
 
@@ -1571,6 +1632,26 @@ impl<'s> Text<'s> {
         !self.source[..around.start].ends_with('@') && no_name(&self.source[around], self.roles)
     }
 
+    /// Whether the word `k` is one of [`Self::people`] with an "s".
+    fn has_s(&self, k: usize) -> bool {
+        self.words[k]
+            .word
+            .with_s
+            .iter()
+            .any(|name| self.people.contains(name))
+    }
+
+    /// Whether the lone word at `range` is such a one after "the", which
+    /// makes a family of it: "The Grants".
+    pub(crate) fn family(&self, range: &Range<usize>) -> bool {
+        let own = self.by_place.touched(range);
+        let [k] = own[..] else { return false };
+        let the = k.checked_sub(1).map(|k| &self.words[k]);
+        self.words[k].word.gap == Gap::Blank
+            && !self.words[k].word.with_s.is_empty()
+            && the.is_some_and(|the| the.word.lower == "the" && the.part == self.words[k].part)
+    }
+
     /// The name that the lone word at `range` may be half of: it and the
     /// capitalized word it leans on, before or after it ("Daniel" of Hart in
     /// "Daniel Hart"). A word that only opens the sentence is none, but where
@@ -1632,6 +1713,7 @@ impl<'s> Text<'s> {
         let follows = |k: &usize| {
             let next = &self.words[*k].word;
             beside(*k)
+                && !self.has_s(k - 1)
                 && next.capital
                 && next.lower != "the"
                 && !self.is_title(*k)
@@ -1820,7 +1902,9 @@ impl<'s> Text<'s> {
                     },
                     _ => false,
                 });
+        // "Müllers Vertrag" is no name.
         let after = named(i + 1)
+            .filter(|_| !self.has_s(i))
             .filter(|w| w.word.gap == Gap::Blank && w.word.long)
             .filter(|_| !self.format_ends(i))
             .map(|w| range.start..self.end_of(&w.at));
@@ -1913,7 +1997,10 @@ fn occurrences(
                 name.len() == 1 && (here[0].soft || words.get(i + n).is_some_and(|w| w.soft));
             if (!soft || stands(&here[0]))
                 && here[n - 1].part == here[0].part
-                && read(&want, turn != 0, |k| &here[k].word, Word::may_be)
+                && read(&want, turn != 0, |k| &here[k].word, |here, want| {
+                    // A firm's name has no "s".
+                    here.may_be(want) && (person || !here.with_s.contains(&want.lower))
+                })
                 && (capitals(&want, |k| &here[k].word)
                     || name.any_case(person, &here[0].word.lower))
                 // "и" is no initial of "И. Иванов", nor is "И" of "И Иванов".

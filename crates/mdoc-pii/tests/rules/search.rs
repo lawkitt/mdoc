@@ -1,7 +1,10 @@
 //! Random steps in up to three letters, and what must hold after each one. A
 //! broken sequence is printed as steps to play again. The judges read the
 //! stored records with word rules of their own, never the ones they judge.
-use super::world::{Is, Letter, Mention, Owner, Stop, World, bare_alias, on_one_line, real, span};
+use super::world::{
+    Is, Letter, Mention, Owner, Stop, World, bare_alias, category as kind_of, on_one_line, real,
+    span,
+};
 use mdoc_pii::rules::{
     Document, Find, Left, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
 };
@@ -11,7 +14,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 41] = [
+const NAMES: [&[&str]; 44] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
@@ -83,6 +86,10 @@ const NAMES: [&[&str]; 41] = [
     &["Madame Le Bihan", "Le Bihan", "Bihan"],
     &["Van Morrison", "Morrison", "Van"],
     &["Maria Van Dyke", "Maria van Dyke", "Van Dyke"],
+    // With the "s" of a genitive, and two whose initials are turned around.
+    &["Sabine Müller", "Müllers", "Müller"],
+    &["John Mark Hart", "J. M. Hart", "Hart"],
+    &["Mark John Hart", "M. J. Hart", "Harts"],
     // Two firms and what both are called, so that they meet.
     &["Elm Row Ltd", "Elm Row Limited", "Elm Row", "Elm Row LLP"],
     &[
@@ -208,11 +215,23 @@ pub fn letter(dice: &mut Dice) -> String {
 
 /// A step that fits the world as it is, or one that names nothing.
 /// Steps that only show something one after another: typing that is done again
-/// in another Project, a name typed over that somebody else has too, and one
-/// that is asked about still when it is forgotten.
+/// in another Project, a name typed over that somebody else has too, one that
+/// is asked about still when it is forgotten, and part of a name that was none.
 fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     let letters: Vec<String> = world.letters.keys().cloned().collect();
     let (one, other) = (dice.of(&letters).clone(), dice.of(&letters).clone());
+    let asked = |m: &&Mention| matches!(m.is, Is::Asked(_)) && m.words.contains(' ');
+    let seen = world.mentions(&one);
+    if let Some(name) = seen.iter().find(asked)
+        && dice.below(3) == 0
+    {
+        let words: Vec<&str> = name.words.split(' ').collect();
+        let from = dice.below(words.len());
+        let part = words[from..=from + dice.below(words.len() - from)].join(" ");
+        let not = format!("{one}: not {}", name.words).replace('\n', "\\n");
+        let mark = format!("{one}: mark {part}#{}", dice.below(3)).replace('\n', "\\n");
+        return vec![not, mark];
+    }
     let full = |m: &Mention| matches!(m.is, Is::Replaced(..)) && m.words.contains(' ');
     let names: Vec<_> = world.mentions(&one).into_iter().filter(full).collect();
     if names.is_empty() {
@@ -563,8 +582,7 @@ fn without_targets(words: &str) -> String {
 fn stems_of(words: &str, apart: bool) -> Vec<String> {
     let latin = |c: char| c < '\u{250}';
     let mut bare = String::new();
-    // The mark of a quote before a name is none of it.
-    let words = on_one_line(&without_targets(words.trim_start_matches("> ")))
+    let words = on_one_line(&without_targets(words))
         .replace("<b>", "")
         .replace("</b>", "")
         .replace("'s", "")
@@ -589,7 +607,8 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     let all = bare
         .split_whitespace()
         .map(|w| w.trim_end_matches('\'').to_lowercase())
-        .filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
+        // The mark of a quote is no word of a name.
+        .filter(|w| !w.is_empty() && w != ">" && !TITLES.contains(&w.as_str()))
         // One legal form.
         .map(|w| if w == "limited" { "ltd".into() } else { w });
     all.map(|w| {
@@ -608,6 +627,7 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
         };
         match russian && long > 3 {
             true => ending.to_owned(),
+            false if ["müllers", "harts"].contains(&&w[..]) => w.trim_end_matches('s').to_owned(),
             false => w,
         }
     })
@@ -1022,8 +1042,9 @@ impl Judge {
     fn one_person_each(&mut self, world: &World) -> Result<(), String> {
         for (owner, names) in &world.names {
             let of = world.letters_of(owner);
-            let texts: Vec<String> =
-                (of.iter().map(|id| world.letters[id].d.real_text())).collect();
+            let texts: Vec<String> = (of.iter())
+                .map(|id| on_one_line(&world.letters[id].d.real_text()))
+                .collect();
             // What the user said is a name, though nothing was replaced yet.
             let fixed = |id: &String| {
                 let d = &world.letters[id].d;
@@ -1698,6 +1719,34 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
         let names = w.names.get(&w.owner(letter))?;
         Some(names.get(names.root(n))?.category)
     };
+    let marked = rest.split(['#', '=']).next().unwrap_or_default();
+    if verb == "mark" && kind_of(marked) == Category::Person && !marked.contains('\u{200e}') {
+        // The later choice counts, for each shorter form of the name, too.
+        let text = was.real_text();
+        let nth = rest.split_once('#').and_then(|(_, nth)| nth.parse().ok());
+        let part = |c: char| c.is_alphanumeric();
+        // "Hart" of "HartAnn" is that word.
+        let alone = (text.match_indices(marked).nth(nth.unwrap_or(0))).is_some_and(|(at, _)| {
+            !text[..at].ends_with(part) && !text[at + marked.len()..].starts_with(part)
+        });
+        let marked = marked.to_lowercase();
+        let marked: Vec<&str> = marked.split_whitespace().collect();
+        let words = |at: &Range<usize>| on_one_line(&now.state.text[at.clone()]).to_lowercase();
+        let asked =
+            || (now.state.finds.iter()).map(|find| find.range.start.offset..find.range.end.offset);
+        let whole =
+            alone && asked().any(|at| words(&at).split_whitespace().eq(marked.iter().copied()));
+        for left in now.state.left.iter().filter(|_| whole) {
+            let short = words(&left.range);
+            let its = short.chars().filter(|c| c.is_alphabetic()).count() > 2
+                && short.split_whitespace().count() <= marked.len()
+                && short.split_whitespace().all(|word| marked.contains(&word));
+            let covered = asked().any(|at| at.start < left.range.end && left.range.start < at.end);
+            if its && !covered && matches!(left.how, Left::NotAName(_)) {
+                return Err(format!("{short:?} is still no name"));
+            }
+        }
+    }
     let old = |id| was.state.places.iter().find(|p| p.id == id);
     let fixed = rest.split('|').next().unwrap_or_default();
     let fixed = before.clone().mention(letter, fixed).map(|m| m.is);
@@ -1810,7 +1859,10 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
                         if world.names[&owner].get(number)
  .is_some_and(|name| name.category != Category::Person))
             };
-            let small = address && !now.iter().any(firm);
+            // A mark on part of it cuts "and" off an address.
+            let marked = rest.split('#').next().unwrap_or_default();
+            let cut = verb == "mark" && m.words.contains(marked);
+            let small = address && !cut && !now.iter().any(firm);
             let bared = bare.chars().count() > 1
                 && (bare.starts_with(char::is_uppercase) || small)
                 && !glued

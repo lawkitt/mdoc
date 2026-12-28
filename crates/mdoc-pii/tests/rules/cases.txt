@@ -1415,3 +1415,22 @@ A: doc Stein is content. / A: scan Stein / A: all / B: doc Nora Blum called. / B
 A: hand / A: lists 1 => Stein|Nora Blum / C: doc Eva Stein paid. / C: scan Eva Stein / C: all / C: give Eva Stein|1 / A: lists 1 => Eva Stein|Stein|Nora Blum / A: reads PERSON_1 agrees. => Stein agrees.
 ## nor does an address, which says no more of a person
 A@0: doc Lee ann@lee.x.invalid signed. / A: scan ann@lee.x.invalid|Lee / A: same ann@lee.x.invalid|Lee / A: all / A: hand / A: reads PERSON_1 agrees. => Lee agrees.
+## a known name in Latin letters has its "s", as German writes its genitive: a surname is the known person, with its capital
+A: doc Sabine Müller, Karl Dietz, Peter Vogt, Jürgen Grote. Müllers Vertrag endet. Wir haben Dietzens Brief und Sabines Antwort. Vogts Rechnung. Grotes Hund und müllers. / A: scan Sabine Müller|Karl Dietz|Peter Vogt|Jürgen Grote
+A: asks Sabine Müller|Karl Dietz|Peter Vogt|Jürgen Grote|Müllers|Dietzens|Sabines|Vogts|Grotes / A: all
+A: stands PERSON_1, PERSON_2, PERSON_3, PERSON_4. PERSON_1 Vertrag endet. Wir haben PERSON_2 Brief und PERSON_5 Antwort. PERSON_3 Rechnung. PERSON_4 Hund und müllers.
+B@2: doc Daniel Hart sat. Mr Daniels left. Finch Ltd ran, not Finchs. / B: scan Daniel Hart|Finch Ltd / B: asks Daniel Hart|Daniels|Finch Ltd / B: all / B: stands PERSON_6 sat. Mr PERSON_7 left. ORG_8 ran, not Finchs.
+C@3: doc Daniel Robert met Daniel Roberts. / C: scan Daniel Robert|Daniel Roberts / C: all / C: stands PERSON_9 met PERSON_10.
+## after "the" it is the family, which is none of its people
+A: doc David Hart sat. Then the Harts left. Harts paid. / A: scan David Hart / A: all / A: stands PERSON_1 sat. Then the PERSON_2 left. PERSON_1 paid.
+B@2: doc David Grant and Ellen Grant sat. Then the Grants left. / B: scan David Grant|Ellen Grant / B: all / B: stands PERSON_3 and PERSON_4 sat. Then the PERSON_5 left.
+## a mark on a part of a find that waits corrects it
+A: doc Paula Reed Acme wrote. Reed left. / A: scan Paula Reed Acme / A: mark Paula Reed / A: asks Paula Reed|Acme|Reed
+## a name marked after a longer one was none is known again
+A: doc Paula Reed Acme wrote. Reed left. / A: scan Paula Reed Acme / A: not Paula Reed Acme / A: mark Paula Reed / A: all / A: stands PERSON_1 Acme wrote. PERSON_1 left.
+B@2: doc Paula Reed Acme wrote. Paula Reed Smith met Reed. / B: scan Paula Reed Acme / B: not Paula Reed Acme / B: scan Paula Reed Smith / B: mark Paula Reed#1 / B: asks Paula Reed|Smith|Reed
+## initials fit in their order
+A: doc Иван Сергеевич Лапин и Сергей Иванович Лапин. Пришёл И. С. Лапин. / A: scan Иван Сергеевич Лапин|Сергей Иванович Лапин|И. С. Лапин / A: all / A: stands PERSON_1 и PERSON_2. Пришёл PERSON_1.
+B@2: doc John Mark Hart and Mark John Hart. Then M. J. Hart left. / B: scan John Mark Hart|Mark John Hart|M. J. Hart / B: all / B: stands PERSON_3 and PERSON_4. Then PERSON_4 left.
+## a legal form alone is no find
+A: doc Martin Brandt runs Martin Brandt Ltd now. / A: scan Martin Brandt|Ltd=org / A: all / A: stands PERSON_1 runs PERSON_1 Ltd now.

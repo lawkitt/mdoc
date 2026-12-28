@@ -13,21 +13,19 @@ under the Vault's lock (`crates/mdoc-vault/src/vault/acts.rs`).
 In `rules/records.rs`.
 
 - **Name**: a number, a label, a category and the number it is combined into. A
-  Project has one set of names, an Unfiled document its own. A name holds words
+  Project has one set, an Unfiled document its own. A name holds words
   only from Add name, of a document deleted or moved away, and, for answers
   alone, those taken back after a copy left.
 - **Document**: one value with one version: the text with aliases, its *places*
   (number, the words that stand there, chosen by hand, words corrected), the
-  words once replaced there, what is left as is, and its finds. One function
-  changes them; Undo brings all back.
+  words once replaced there, what is left as is, and its finds.
 - **Reply**: the text received, what it answers, and the number each alias
   read. Never a restored text.
 - **Copy**: written once when a text leaves: the document, its Project then,
-  the way out, and who really stood under each alias, at which places, without
+  the way out, and who stood under each alias, at which places, without
   words. A connected app is its share and the name it gives itself.
-- Names, documents and replies count their changes by device, so a transfer
-  ([ADR 0127](../adr/0127-cross-device-p2p-vault-transfer.md)) knows which side
-  changed.
+- Names, documents and replies count their changes by device, for a transfer
+  ([ADR 0127](../adr/0127-cross-device-p2p-vault-transfer.md)).
 
 ## Aliases
 
@@ -53,11 +51,10 @@ Decided once, when a find is accepted; only the user changes it.
 - **A shorter form in one document** is the only full name there that it fits; a
   person's fits people only. A surname with initials counts as a full name.
   "Cмирнова" with a Latin C is "Смирнова". Fitting two, or somebody
-  forgotten there, it joins nobody. A joined short form says nothing about other
-  documents.
+  forgotten there, it joins nobody. It says nothing about other documents.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if
   each side can be a person's name: up to four words. No firm is cut.
-- **The legal form** is no part of a firm's name; one word ("Apple
+- **The legal form** is no part of a firm's name, nor a find alone; one word ("Apple
   Ltd") or a known person's name says nothing without it. "Ltd" and
   "Limited" are one form, "Ltd" and "LLP" two firms: "Elm Row" beside both is
   nobody's.
@@ -68,8 +65,9 @@ Decided once, when a find is accepted; only the user changes it.
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
   nowhere there. If it can be the other's basic form, it is nobody's.
+  Initials fit in their order.
 - **A case form that can be another person's own name** is not joined:
-  "Александра Петрова" beside "Александр Петров".
+  "Александра Петрова" beside "Александр Петров", "Daniels" beside "Daniel".
 - **One word of a known person beside another capitalized word** may be half of
   somebody else's name: "Daniel Bennett" is asked about whole, as is "Maeve
   Le Roy" where a scan finds "Maeve". At a sentence start only the known word
@@ -82,19 +80,19 @@ Decided once, when a find is accepted; only the user changes it.
   single word in that document, get their own alias.
 - **Belongs to** (an address, a phone) is one field and decides nothing.
 
-Everything else gets its own alias, to combine once per Project; "Possible
-match" only suggests it.
+Everything else gets its own alias, to combine.
 
 ## What the user does
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
   Whose the place is, is decided again, with the document's other places mdoc
-  had put under that number; a choice by hand stays. No longer name reaches
+  had put under that number; a choice by hand stays. Marking part of a waiting
+  find is the same. No longer name reaches
   over the corrected words. What a correction cuts off is asked about:
   capitalized words, and any where the place was corrected before.
 - **Typing into an alias** drops the place; its words stay known.
   **Not a name** on a replaced place takes it back, and nothing asks because
-  of it.
+  of it, until the user marks the name again.
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links
   two names of one category and moves no number. None is in a document's Undo.
@@ -102,14 +100,14 @@ match" only suggests it.
   Undo of the Project. Places stay as bare aliases, and saved replies read
   nobody there. A document outside the Project brings the person back when
   filed.
-- **A move** asks nothing and keeps numbers and links. Then the rules apply as
-  in a scan there: who has the same words there is combined, and Separate
-  undoes it. A Keep asks again in a Project. Undo Move moves back.
+- **A move** asks nothing and keeps numbers and links. As after a scan
+  there, who has the same words is combined, and Separate
+  undoes it. A Keep asks again in a Project.
 
 ## What a Project knows
 
 The words of its documents' places and finds, once replaced there, and its
-names' own; of a person also each word of three letters or more. Not known
+names' own; of a person each word of three letters or more. Not known
 from it: words the user corrected away or called no name.
 
 ## What leaves
@@ -122,8 +120,8 @@ from it: words the user corrected away or called no name.
 - A known name counts in every case form, small letters, across formatting,
   and where Latin and Cyrillic letters meet; not in other scripts
   ([#2082](https://github.com/lawkitt/mdoc/issues/2082)). An ordinary word
-  ("grace", "белого") and a firm's single word need their capital. "Ивановы"
-  counts and joins nobody.
+  ("grace", "белого"), a firm's single word and a Latin name with "s"
+  ("Müllers") need their capital. "Ивановы" and "the Grants" join nobody.
 - "Le" of "Le Bihan", "Sie" and "30 January" are no names.
 - Replace all leaves the user ordinary words at a sentence start ("Grant of a
   room") and known numbers as amounts.
@@ -135,8 +133,8 @@ from it: words the user corrected away or called no name.
 - An answer is matched when it arrives, by number: with the copies of the
   document it answers, then its Project's. What a connected app delivers reads
   only what that app got of the documents it names.
-- It shows the person's first place with the most words in that document, else
-  in the Project.
+- It shows the person's first place with the most words in that document, after
+  Combine the kept name's, else in the Project.
 - An alias that stood for two people now apart reads nobody; mdoc asks who is
   meant, for that reply.
 - `Person 1` and `person-1` read as `PERSON_1`. A digit
@@ -166,7 +164,7 @@ None reads as empty; mdoc says so.
 ## Known limits
 
 - A full name after its replaced short form gets its own alias; so can the
-  same words decided in two windows at once. One Combine fixes each.
+  same words decided in two windows at once.
 - Two people taken for one name in two documents share an alias until
   separated.
 - An answer to an older copy can repeat or miss a word after a correction.

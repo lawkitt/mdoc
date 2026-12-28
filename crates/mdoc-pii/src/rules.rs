@@ -33,18 +33,19 @@ use std::{collections::HashMap, ops::Range};
 
 /// Which of `names`, full names of people, are a case form of which other
 /// one, as (form, basic form), and whether each may be somebody's own name:
-/// "Олега Титова" beside "Олег Титов".
+/// "Олега Титова" beside "Олег Титов", "Sabine Müllers" beside "Sabine
+/// Müller".
 pub(crate) fn case_forms(names: &[&str]) -> Vec<(usize, usize, bool)> {
     let names: Vec<_> = names.iter().map(|name| words::Words::of(name)).collect();
     let mut alike: HashMap<String, Vec<usize>> = HashMap::new();
     for (at, name) in names.iter().enumerate() {
-        if name.len() > 1 && name.declines() {
+        if name.len() > 1 {
             alike.entry(name.letters()).or_default().push(at);
         }
     }
     let mut found = Vec::new();
     for alike in alike.values() {
-        for &form in alike {
+        for &form in alike.iter().filter(|at| names[**at].may_be_case()) {
             for &basic in alike {
                 let (a, b) = (&names[form], &names[basic]);
                 if a.case_of(b) && !b.case_of(a) {

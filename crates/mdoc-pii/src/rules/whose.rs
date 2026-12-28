@@ -201,6 +201,7 @@ impl<'a> Seen<'a> {
             known_words: OnceCell::new(),
         };
         seen.read();
+        seen.text.people = Words::of_people(&seen.wordings());
         seen.full = seen.full_names();
         seen
     }
@@ -724,7 +725,7 @@ impl Under {
 
 /// Words with a category, whether they were corrected, and whether the title
 /// before them is a woman's.
-type Titled = (String, Category, bool, Option<bool>);
+type Titled = (String, Category, bool, Option<bool>, bool);
 
 /// A document's proposals beside all that is known, to say whose each is.
 pub(super) struct Asked<'a> {
@@ -854,22 +855,25 @@ impl<'a> Asked<'a> {
         let woman = (category == Category::Person)
             .then(|| seen.text.woman(range))
             .flatten();
-        let key = (words.written.clone(), category, corrected, woman);
+        let family = category == Category::Person && !corrected && seen.text.family(range);
+        let key = (words.written.clone(), category, corrected, woman, family);
         if let Some(who) = self.of_words.borrow().get(&key) {
             return who.clone();
         }
-        let who = self.whose_words(words, category, corrected, woman);
+        let who = self.whose_words(words, category, corrected, woman, family);
         self.of_words.borrow_mut().insert(key, who.clone());
         who
     }
 
-    /// Whose `words` are wherever they stand alone in the document.
+    /// Whose `words` are wherever they stand alone in the document; `family`:
+    /// after "the", which makes "Grants" none of the people called Grant.
     fn whose_words(
         &self,
         words: &Rc<Words>,
         category: Category,
         corrected: bool,
         woman: Option<bool>,
+        family: bool,
     ) -> Who {
         let (seen, names, open) = (self.seen, self.seen.names, self.seen.open);
         if category == Category::Person
@@ -893,6 +897,11 @@ impl<'a> Asked<'a> {
         let mut never: Vec<Number> = Vec::new();
         if category == Category::Person && !corrected {
             let mut longer = self.longer(words);
+            // But "the Harts" may be Peter Harts, as before.
+            let own = |one: &Longer| one.words.as_ref().is_some_and(|full| words.stands_in(full));
+            if family && !longer.iter().any(own) {
+                never.extend(longer.drain(..).filter_map(|one| one.who));
+            }
             longer.retain(|one| {
                 let may = self.may_be(one, words, woman);
                 if !may && let Some(Ok(one)) = (one.words.as_ref()).and_then(|w| self.is(w, words))
@@ -1401,7 +1410,7 @@ fn known_words(all: &[(Rc<Words>, Category)]) -> HashSet<String> {
     let lowers = |words: &Rc<Words>| words.lowers().map(str::to_owned).collect::<Vec<_>>();
     let said = all.iter().flat_map(|(words, _)| lowers(words)).collect();
     (all.iter()
-        .filter(|(words, _)| !words.is_case(&said, |_| true)))
+        .filter(|(words, _)| !words.is_case(&said, |_| true) && !words.has_s(&said)))
     .flat_map(|(words, _)| lowers(words))
     .collect()
 }

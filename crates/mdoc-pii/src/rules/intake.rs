@@ -54,6 +54,18 @@ impl Project<'_> {
             }
             name.is_some()
         });
+        let people = (self.names.0.values()).filter(|name| name.category == Category::Person);
+        let held = people.flat_map(|name| &name.words);
+        let here = finds
+            .iter()
+            .filter(|find| find.category == Category::Person);
+        let known: Vec<_> = (held.map(|held| held.words.as_str()))
+            .chain(here.map(|find| &d.state.text[shown(find)]))
+            .map(Words::of)
+            .collect();
+        text.people = (known.iter().flat_map(Words::lowers))
+            .map(str::to_owned)
+            .collect();
         // The model may read a first name and miss the surname, or a surname
         // with it and miss the patronymic.
         let found: Vec<_> = finds.iter().map(shown).collect();
