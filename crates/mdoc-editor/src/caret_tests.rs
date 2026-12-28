@@ -552,6 +552,13 @@ fn a_list_counts_again_in_the_same_step(cx: &mut gpui::TestAppContext) {
         (9, "shift-down tab shift-tab", list),
         // From "a" to the end of "b": its item goes.
         (4, "shift-down backspace", "8. a\n9. c\n\nOne\n\n3. d\n"),
+        // Its letter, its number, its line.
+        (9, "backspace backspace", "8. a\n\n9. c\n\nOne\n\n3. d\n"),
+        (
+            9,
+            "backspace backspace backspace",
+            "8. a\n9. c\n\nOne\n\n3. d\n",
+        ),
     ] {
         let (editor, cx) = mac_editor(cx, list, at);
         editor.update(cx, |e, cx| {

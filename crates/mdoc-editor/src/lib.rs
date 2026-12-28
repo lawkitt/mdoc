@@ -1700,6 +1700,23 @@ impl EditorState {
         self.move_to(offset, cx);
     }
 
+    /// The caret on the line beside which the host took a click: at its start
+    /// or its end, whichever is nearer.
+    pub fn set_cursor_beside(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bounds) = self.last_bounds.filter(|_| !self.layout_is_stale()) else {
+            return;
+        };
+        let x = position.x.clamp(bounds.left(), bounds.right());
+        let (offset, upstream) = self.caret_hit(point(x, position.y), window);
+        self.move_to(offset, cx);
+        self.set_upstream(upstream);
+    }
+
     /// The caret's last painted bounds, if it was drawn.
     pub fn caret_bounds(&self) -> Option<Bounds<Pixels>> {
         self.bounds_for_offset(self.cursor_offset())

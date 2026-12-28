@@ -1009,25 +1009,32 @@ impl DocumentView {
         }
     }
 
-    /// A plain click below the text's last line: caret at the end, editor
-    /// focused. Clicks on the text itself are the editor's own.
-    pub(super) fn click_below_text(
+    /// A plain click beside the text or below its last line: the caret goes to
+    /// that line, or to the end, and the editor has the keyboard. Clicks on
+    /// the text itself are the editor's own.
+    pub(super) fn click_around_text(
         &mut self,
         event: &gpui::MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let below = self
-            .editor
-            .read(cx)
-            .painted_bounds()
-            .is_some_and(|bounds| event.position.y > bounds.bottom());
-        if !below || event.modifiers.modified() || event.click_count > 1 {
+        let Some(bounds) = self.editor.read(cx).painted_bounds() else {
+            return;
+        };
+        let at = event.position;
+        if at.y < bounds.top()
+            || bounds.contains(&at)
+            || event.modifiers.modified()
+            || event.click_count > 1
+        {
             return;
         }
         self.editor.update(cx, |editor, cx| {
-            let end = editor.text().len();
-            editor.set_cursor(end, cx);
+            if at.y > bounds.bottom() {
+                editor.set_cursor(editor.text().len(), cx);
+            } else {
+                editor.set_cursor_beside(at, window, cx);
+            }
             editor.focus(window, cx);
         });
         // Ancestors that track focus would take it back on this same press.

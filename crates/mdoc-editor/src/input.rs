@@ -16,7 +16,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use mdoc_editor_core::history::{EditKind, Snapshot};
 use mdoc_editor_core::paste::{PasteTarget, normalize_paste};
 use mdoc_editor_core::tables as table_rules;
-use mdoc_editor_core::{Edit, EditResult, delete, enter, format, hidden, lists, text};
+use mdoc_editor_core::{Edit, EditResult, delete, enter, format, hidden, lists, text, turn_into};
 
 use super::{
     Backspace, Bold, ClearFormatting, Code, Copy, Cut, Delete, EditorEvent, EditorState, Indent,
@@ -350,10 +350,18 @@ impl EditorState {
         }
         // The caret stays before the text it was before.
         let rest = self.line_end(row) - off;
-        self.turn_into(TurnKind::Text, cx);
         let row = if in_code {
+            self.turn_into(TurnKind::Text, cx);
             row - 1
         } else {
+            // With its number goes an item: its list counts again.
+            let scan = self.scan_data();
+            let at = self.selected_range.clone();
+            if let Some(result) =
+                turn_into::turn_selection(&self.content, scan.blocks(), at, TurnKind::Text)
+            {
+                self.apply_counted(lists::counted(&self.content, result), cx);
+            }
             self.row_col(self.cursor_offset()).0
         };
         self.move_to(self.line_end(row).saturating_sub(rest), cx);
@@ -1071,19 +1079,14 @@ impl EditorState {
 
     // --- Undo / redo ---------------------------------------------------------
 
+    /// Read-only stops typing alone: the host may still have changed the text.
     pub fn undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
-        if self.read_only {
-            return;
-        }
         if let Some(prev) = self.history.undo(&self.content, self.selected_range.end) {
             self.travel_to(prev, cx);
         }
     }
 
     pub fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
-        if self.read_only {
-            return;
-        }
         if let Some(next) = self.history.redo(&self.content, self.selected_range.end) {
             self.travel_to(next, cx);
         }
@@ -1495,7 +1498,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn read_only_blocks_typing_paste_cut_and_undo_but_copies(cx: &mut gpui::TestAppContext) {
+    fn read_only_blocks_typing_paste_and_cut_but_copies(cx: &mut gpui::TestAppContext) {
         let (editor, cx) = cx.add_window_view(EditorState::new);
         editor.update_in(cx, |editor, window, cx| {
             editor.set_text("Anna\n- [ ] task", cx);
@@ -1505,7 +1508,6 @@ mod tests {
             editor.paste(&Paste, window, cx);
             editor.select_all(&SelectAll, window, cx);
             editor.indent(&Indent, window, cx);
-            editor.undo(&Undo, window, cx);
             assert_eq!(editor.text(), "Anna\n- [ ] task");
             editor.copy_markdown(window, cx);
             assert!(

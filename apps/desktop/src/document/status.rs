@@ -500,6 +500,9 @@ impl DocumentView {
                                     .when(cfg!(test), |v| {
                                         v.debug_selector(|| "copy-refusal-step".into())
                                     })
+                                    .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                                        window.prevent_default()
+                                    })
                                     .on_click(cx.listener(move |_, _, _, cx| {
                                         cx.emit(workspace::TabEvent::CopyStep(step));
                                     })),

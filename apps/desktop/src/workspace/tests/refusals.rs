@@ -99,6 +99,19 @@ fn a_refusal_goes_once_its_names_are_replaced(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("copy-refusal-step").is_none());
 }
 
+/// A click with the mouse, whose press shows before its release.
+fn press(cx: &mut VisualTestContext, what: &'static str) {
+    draw(cx);
+    let at = cx.debug_bounds(what).unwrap().center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, Default::default());
+    draw(cx);
+    cx.simulate_mouse_up(at, gpui::MouseButton::Left, Default::default());
+    written(cx);
+    draw(cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    draw(cx);
+}
+
 /// #2267: "Replace 1 and copy" goes with its notice, and the keyboard is back
 /// in the text: it types, and shortcuts work.
 #[gpui::test]
@@ -116,16 +129,7 @@ fn the_text_has_the_keyboard_after_replace_and_copy(cx: &mut TestAppContext) {
     });
     more(cx, "more-copy-for-ai");
     written(cx);
-    draw(cx);
-    let step = cx.debug_bounds("copy-refusal-step").unwrap().center();
-    // A press shows, focused, before its release takes the button away.
-    cx.simulate_mouse_down(step, gpui::MouseButton::Left, Default::default());
-    draw(cx);
-    cx.simulate_mouse_up(step, gpui::MouseButton::Left, Default::default());
-    written(cx);
-    draw(cx);
-    cx.update(|window, cx| window.simulate_next_frame(cx));
-    draw(cx);
+    press(cx, "copy-refusal-step");
     assert!(cx.debug_bounds("copy-refusal-step").is_none());
     cx.simulate_input(" Today.");
     let text = view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned());
@@ -133,6 +137,35 @@ fn the_text_has_the_keyboard_after_replace_and_copy(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("secondary-k");
     draw(cx);
     assert!(tabs.read_with(cx, |tabs, _| tabs.palette.palette.is_some()));
+}
+
+/// #2267: the header's "Copy for AI" stays where it is after the click, and
+/// what is typed next still goes into the text.
+#[gpui::test]
+fn the_text_keeps_the_keyboard_when_the_header_copies(cx: &mut TestAppContext) {
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = active(&tabs, cx);
+    cx.simulate_input("Anna Petrova left.");
+    view.update(cx, |view, cx| {
+        view.scan_names(&[("Anna Petrova", Person)], cx)
+    });
+    let text = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
+    };
+    // Refused, then with the notice's own button.
+    press(cx, "primary-share");
+    press(cx, "copy-refusal-step");
+    cx.simulate_input(" Today.");
+    assert_eq!(text(cx), "PERSON_1 left. Today.");
+    // Copied at once.
+    written(cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
+    press(cx, "primary-share");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert!(copied.unwrap().contains("PERSON_1 left. Today."));
+    cx.simulate_input(" Now.");
+    assert_eq!(text(cx), "PERSON_1 left. Today. Now.");
 }
 
 /// Mark `word` by hand in `view`, as Ctrl+Alt+P on its selection does.

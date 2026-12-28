@@ -196,6 +196,10 @@ impl DocumentView {
                 })
                 .child(shown)
                 .when(cfg!(test), |v| v.debug_selector(|| "primary-share".into()))
+                // A click leaves the keyboard in the text.
+                .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                    window.prevent_default()
+                })
                 .when(disabled.is_none(), |v| {
                     v.on_click(cx.listener(|this, _, window, cx| {
                         this.copy_for_ai(&crate::review::CopyForAi, window, cx)
