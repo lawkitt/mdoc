@@ -1,11 +1,11 @@
 //! What a Project knows, what a document still asks about, and whose each
 //! place is.
 use super::{
-    Names, Proposal, Source, Whose,
+    Names, Proposal, Whose,
     firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
-    words::{self, ByPlace, KnownPeople, Over, Text, Words},
+    words::{self, ByPlace, Over, Text, Words},
 };
 use crate::{Category, wordings::own_aliases};
 use std::{
@@ -201,7 +201,6 @@ impl<'a> Seen<'a> {
             known_words: OnceCell::new(),
         };
         seen.read();
-        seen.text.people = seen.people(Vec::new());
         seen.full = seen.full_names();
         seen
     }
@@ -295,28 +294,17 @@ impl<'a> Seen<'a> {
         all
     }
 
-    /// The people known here, or found; `found`: by a scan that is not in
-    /// the document yet.
-    pub fn people(&self, found: Vec<Rc<Words>>) -> KnownPeople {
-        let named = self.named().map(|(_, number, words)| (number, words));
-        let named = named
-            .chain(self.elsewhere().map(|(number, words, ..)| (number, words)))
-            .chain(self.remembered().map(|(number, words, _)| (number, words)))
-            .filter(|(number, _)| self.names.is_person(*number))
-            .map(|(number, words)| (words.clone(), Some(self.names.root(number))));
-        let person = |category| category == Category::Person;
-        let finds = (self.open.finds.iter())
-            .filter(|find| person(find.category))
-            .map(|find| Rc::new(Words::of(&self.open.text[find.range.clone()])));
-        let others = (self.said.finds.iter())
-            .filter(|(_, category, only)| person(*category) && self.others(*only))
-            .map(|(words, ..)| words.clone());
-        let found = finds.chain(others).chain(found).map(|words| (words, None));
-        let added = |words: &Words| {
-            let mut held = self.names.0.values().flat_map(|name| &name.words);
-            held.any(|held| held.from == Source::Added && held.words == words.written)
-        };
-        KnownPeople::of(&named.chain(found).collect::<Vec<_>>(), added)
+    /// Whether only its "s" makes the word at `range` a known name, and
+    /// nothing found it: "Müllers", where Sabine Müller is known.
+    pub fn only_s(&self, range: &Range<usize>) -> bool {
+        let known = || (self.known_words).get_or_init(|| known_words(&self.wordings()));
+        !self.open.finds.iter().any(|f| overlap(&f.range, range))
+            && Words::of(&self.open.text[range.clone()]).only_s(known(), |_| true)
+    }
+
+    /// [`Text::half_of`], but such "Müllers" is no half of "Müllers Vertrag".
+    fn half_of(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        (self.text.half_of(range)).filter(|_| !self.only_s(range))
     }
 
     /// All that anybody is called in the Project, or that was found.
@@ -405,7 +393,7 @@ impl<'a> Seen<'a> {
             .collect();
         let exact = words::exact(&sent.text, &aliases, &wordings).into_iter();
         // "белого" is an ordinary word where "Белого" is "Белый".
-        let all = (self.known_words).get_or_init(|| known_words(&wordings, &self.text.people));
+        let all = self.known_words.get_or_init(|| known_words(&wordings));
         let small = |words: &Words, range: &Range<usize>| {
             self.open.text[range.clone()].starts_with(char::is_lowercase) && words.small_case(all)
         };
@@ -481,7 +469,7 @@ impl<'a> Seen<'a> {
                 };
                 if category == Category::Person
                     && lone
-                    && let Some(near) = self.text.half_of(&range)
+                    && let Some(near) = self.half_of(&range)
                     && !self.text.past_format(&near, &range)
                     && self.text.takes_alias(&near).is_ok()
                     && !covered(&near)
@@ -664,9 +652,9 @@ impl<'a> Seen<'a> {
     pub fn ordinary(&self, asked: &Span) -> bool {
         let case = || {
             let words = Words::of(&self.open.text[asked.range.clone()]);
-            let known = || known_words(&self.wordings(), &self.text.people);
             self.text.opens_sentence(&asked.range)
-                && words.ordinary_case(self.known_words.get_or_init(known))
+                && words
+                    .ordinary_case((self.known_words).get_or_init(|| known_words(&self.wordings())))
         };
         !(self.open.finds.iter()).any(|find| find.range == asked.range)
             && (self.text.ordinary(&asked.range) || case())
@@ -872,7 +860,7 @@ impl<'a> Asked<'a> {
         }
         // Perhaps half of somebody else's name.
         if words.len() == 1
-            && let Some(near) = seen.text.half_of(range)
+            && let Some(near) = seen.half_of(range)
         {
             return Err(format!("half {}", Words::of(&open.text[near]).key()));
         }
@@ -1270,8 +1258,7 @@ impl<'a> Asked<'a> {
         // "Letter Ann Lee" hints at nobody longer.
         if words.len() == 1 {
             let mut said = HashSet::new();
-            for near in
-                (seen.text.occurrences(words, true).iter()).filter_map(|r| seen.text.half_of(r))
+            for near in (seen.text.occurrences(words, true).iter()).filter_map(|r| seen.half_of(r))
             {
                 let full = Rc::new(Words::of(&seen.open.text[near]));
                 if !said.insert(full.key()) {
@@ -1430,11 +1417,11 @@ fn fit(all: &[&Rc<Words>], words: &Words, person: bool) -> bool {
 
 /// The words of `all`, without a lone case of another one: "Посла" of "Нил
 /// Посол" says nothing about "после".
-fn known_words(all: &[(Rc<Words>, Category)], people: &KnownPeople) -> HashSet<String> {
+fn known_words(all: &[(Rc<Words>, Category)]) -> HashSet<String> {
     let lowers = |words: &Rc<Words>| words.lowers().map(str::to_owned).collect::<Vec<_>>();
     let said = all.iter().flat_map(|(words, _)| lowers(words)).collect();
     (all.iter()
-        .filter(|(words, _)| !words.is_case(&said, |_| true) && !people.only_s(words)))
+        .filter(|(words, _)| !words.is_case(&said, |_| true)))
     .flat_map(|(words, _)| lowers(words))
     .collect()
 }

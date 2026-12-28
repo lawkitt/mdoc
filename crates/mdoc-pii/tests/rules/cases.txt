@@ -1427,11 +1427,17 @@ E@5: doc Daniel James Robert met Daniel Roberts. / E: scan Daniel James Robert|D
 A@1: doc Ann called roberts yesterday. / A: add Roberts / A: add Robert Logistics Ltd / A: asks roberts
 B@2: doc Lucas Novak signed. / B: add Luca Bianchi / B: add Lucas Meyer / B: scan Lucas / B: asks Lucas Novak
 D@4: doc Lucas Novak signed. / D: add Luca Meyer / D: add Lucas Meyer / D: scan Lucas / D: asks Lucas Novak
-E@5: doc David Grant arrived. The Grants left. He grants permission. / E: scan David Grant / E: all / E: asks
+E@5: doc David Grant arrived. The Grants left. He grants permission. / E: scan David Grant / E: asks David Grant|Grants
 G@7: doc Ann Woods sat. They met woods. / G: scan Ann Woods / G: asks Ann Woods|woods
 H@8: doc They met woods. / H: add Woods / H: add Ann Wood / H: asks woods
+I@9: doc We met Lucas Novak today. / I: add Luca Bianchi / I: detect Lucas / I: asks Lucas Novak
+J@10: doc We met Hans Novak today. / J: add Han Bianchi / J: detect Hans / J: asks Hans Novak
+K@11: doc We met Woods Miller today. / K: add Ann Wood / K: detect Woods / K: asks Woods Miller
+L@12: doc Mr Woods sat. / M@12: doc We met Woods Miller. / L: scan Woods / L: all / M: add Ann Wood / M: detect Woods / M: asks Woods Miller
+N@13: doc Mr Woods sat. / O@13: doc They met woods. / N: scan Woods / N: all / O: add Ann Wood / O: asks woods
+P@14: doc Marks left. / P: add Ann Marks / P: add Tom Mark / P: all / P: asks
 F@6: doc Anna Schmidt-Li sat. Schmidt-Lis Vertrag endet. / F: scan Anna Schmidt-Li / F: asks Anna Schmidt-Li|Schmidt-Lis
-C@3: doc Sabine Müller sat. / D@3: doc Wir haben Müllers Vertrag. / C: scan Sabine Müller / C: all / D: detect Müllers / D: asks Müllers
+C@3: doc Sabine Müller sat. / D@3: doc Wir haben Müllers Vertrag. / C: scan Sabine Müller / C: all / D: detect Müllers / D: asks Müllers Vertrag
 ## after "the" it is the family, which is none of its people
 A: doc David Hart sat. Then the Harts left. Harts paid. / A: scan David Hart / A: all / A: stands PERSON_1 sat. Then the PERSON_2 left. PERSON_1 paid.
 B@2: doc David Grant and Ellen Grant sat. Then the Grants left. / B: scan David Grant|Ellen Grant / B: all / B: stands PERSON_3 and PERSON_4 sat. Then the PERSON_5 left.

@@ -20,7 +20,6 @@ use crate::{
 use std::{
     collections::{BTreeMap, HashSet},
     ops::Range,
-    rc::Rc,
 };
 
 impl Project<'_> {
@@ -56,10 +55,6 @@ impl Project<'_> {
             }
             name.is_some()
         });
-        let here = (finds.iter())
-            .filter(|find| find.category == Category::Person)
-            .map(|find| Rc::new(Words::of(&d.state.text[shown(find)])));
-        text.people = self.seen(&d.id, &open).people(here.collect());
         // The model may read a first name and miss the surname, or a surname
         // with it and miss the patronymic.
         let found: Vec<_> = finds.iter().map(shown).collect();

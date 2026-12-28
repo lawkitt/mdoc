@@ -175,7 +175,8 @@ impl Project<'_> {
         let asked: Vec<Span> = {
             let seen = self.seen(id, open);
             let asked = seen.asked().into_iter().map(|(find, _)| find);
-            asked.filter(|find| !seen.ordinary(find)).collect()
+            let noted = |find: &Span| !seen.ordinary(find) && !seen.only_s(&find.range);
+            asked.filter(noted).collect()
         };
         for find in asked {
             open.finds.retain(|f| f.range != find.range);
