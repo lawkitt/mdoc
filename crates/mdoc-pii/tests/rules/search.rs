@@ -1724,7 +1724,10 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
         Some(names.get(names.root(n))?.category)
     };
     let marked = rest.split(['#', '=']).next().unwrap_or_default();
-    if verb == "mark" && kind_of(marked) == Category::Person && !marked.contains('\u{200e}') {
+    let kind = kind_of(marked);
+    let person = kind == Category::Person;
+    if verb == "mark" && (person || kind == Category::Organization) && !marked.contains('\u{200e}')
+    {
         // The later choice counts, for each shorter form of the name, too.
         let text = was.real_text();
         let nth = rest.split_once('#').and_then(|(_, nth)| nth.parse().ok());
@@ -1746,7 +1749,8 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             let short: Vec<&str> = left_words.split_whitespace().collect();
             // "И" may be "and".
             let letter = |word: &&str| word.chars().count() < 2;
-            let its = left_words.chars().filter(|c| c.is_alphabetic()).count() > 2
+            let its = person
+                && left_words.chars().filter(|c| c.is_alphabetic()).count() > 2
                 && !(short.iter().any(letter) && short.len() < marked.len())
                 && short.len() <= marked.len()
                 && short.iter().all(|word| marked.contains(word));

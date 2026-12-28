@@ -3,11 +3,12 @@
 //! forms of the people in the text are added.
 use super::{
     Document, Find, Project,
+    firm::only_form,
     open::{Open, cuts_alias, named, overlap},
     words::{Text, Words, only_roles},
 };
 use crate::{
-    Category, Detection, detected_span,
+    Category, Detection, Recognizer, detected_span,
     full_names::opens,
     generated_alias, interval_conflict, person_forms_in, placed_initials,
     structure::Structure,
@@ -165,6 +166,13 @@ fn settled(
     if !detected.iter().all(fits) {
         return None;
     }
+    // "Ltd" of "Martin Brandt Ltd" is no firm, but where the user listed it;
+    // "Ип" may be a person.
+    detected.retain(|one| {
+        one.category != Category::Organization
+            || one.recognizer == Recognizer::UserList
+            || !only_form(&source[one.range.clone()])
+    });
     // "- Ann Lee" as the model may read it: the item's marker is syntax.
     let markers = syntax::list_markers(source);
     for Detection { range, .. } in &mut detected {

@@ -757,7 +757,11 @@ impl Words {
     /// are names by their capital: with Марка Ли known, "марком" is one.
     fn any_case(&self, person: bool, here: &str) -> bool {
         match self.words.as_slice() {
-            [word] => person && word.letters() > 2 && !ordinary(here),
+            [word] => {
+                let of = surnames::without_s(here);
+                let plain = |word: &str| ordinary(word) || common_word(word);
+                person && word.letters() > 2 && !ordinary(here) && !of.iter().any(|w| plain(w))
+            }
             _ => !self.lower().all(common_word),
         }
     }
@@ -1229,10 +1233,10 @@ impl KnownPeople {
                     .flatten()
                     .map(|at| &names[*at]);
                 // "Müllers" of Sabine Müller is hers, and one that was only
-                // found says nothing yet.
+                // found says nothing yet. In "Lucas Meyer" it is a first name.
                 let case = match name.len() {
                     1 => number.is_none() || others.any(|(_, other)| other == number),
-                    _ => others.any(|(other, _)| name.case_of(other)),
+                    _ => word.surname && others.any(|(other, _)| name.case_of(other)),
                 };
                 if !case {
                     own.insert(word.lower.clone());
@@ -1533,8 +1537,9 @@ impl<'s> Text<'s> {
             true => amount(self.source, range),
             false => {
                 let of = surnames::without_s(word);
-                (common_word(word) || of.iter().any(|name| common_word(name)))
-                    && self.opens_sentence(range)
+                // "Has" where a Ha is known.
+                let plain = |name: &String| common_word(name) || name.chars().count() < 3;
+                (common_word(word) || of.iter().any(plain)) && self.opens_sentence(range)
             }
         })
     }

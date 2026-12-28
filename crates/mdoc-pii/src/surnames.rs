@@ -271,7 +271,7 @@ pub(crate) fn without_s(word: &str) -> Vec<String> {
     let hissing = |stem: &str| stem.ends_with(['s', 'x', 'z', 'ß']);
     let of = |ending: &str| {
         let stem = word.strip_suffix(ending)?;
-        (hissing(stem) != (ending == "s") && stem.chars().count() > 2).then(|| stem.to_owned())
+        (hissing(stem) != (ending == "s") && stem.chars().count() > 1).then(|| stem.to_owned())
     };
     match word.ends_with('s') && LATIN.is_match(word) {
         true => ["s", "es", "ens"].into_iter().filter_map(of).collect(),

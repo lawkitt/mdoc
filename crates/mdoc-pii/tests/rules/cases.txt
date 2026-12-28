@@ -1426,6 +1426,9 @@ E@5: doc Daniel James Robert met Daniel Roberts. / E: scan Daniel James Robert|D
 ## a name of its own with an "s" is no case form of another
 A@1: doc Ann called roberts yesterday. / A: add Roberts / A: add Robert Logistics Ltd / A: asks roberts
 B@2: doc Lucas Novak signed. / B: add Luca Bianchi / B: add Lucas Meyer / B: scan Lucas / B: asks Lucas Novak
+D@4: doc Lucas Novak signed. / D: add Luca Meyer / D: add Lucas Meyer / D: scan Lucas / D: asks Lucas Novak
+E@5: doc David Grant arrived. The Grants left. He grants permission. / E: scan David Grant / E: all / E: asks
+F@6: doc Anna Schmidt-Li sat. Schmidt-Lis Vertrag endet. / F: scan Anna Schmidt-Li / F: asks Anna Schmidt-Li|Schmidt-Lis
 C@3: doc Sabine Müller sat. / D@3: doc Wir haben Müllers Vertrag. / C: scan Sabine Müller / C: all / D: detect Müllers / D: asks Müllers
 ## after "the" it is the family, which is none of its people
 A: doc David Hart sat. Then the Harts left. Harts paid. / A: scan David Hart / A: all / A: stands PERSON_1 sat. Then the PERSON_2 left. PERSON_1 paid.
@@ -1436,8 +1439,10 @@ A: doc Paula Reed Acme wrote. Reed left. / A: scan Paula Reed Acme / A: mark Pau
 A: doc Paula Reed Acme wrote. Reed left. / A: scan Paula Reed Acme / A: not Paula Reed Acme / A: mark Paula Reed / A: all / A: stands PERSON_1 Acme wrote. PERSON_1 left.
 B@2: doc Paula Reed Acme wrote. Paula Reed Smith met Reed. / B: scan Paula Reed Acme / B: not Paula Reed Acme / B: scan Paula Reed Smith / B: mark Paula Reed#1 / B: asks Paula Reed|Paula Reed|Smith|Reed
 C@3: doc Paula Reed Acme wrote. Paula Reed Acme left. / C: scan Paula Reed Acme / C: not Paula Reed Acme / C: mark Paula Reed#0 / C: asks Paula Reed|Paula Reed
+D@4: doc Acme Logistics West wrote. Acme Logistics West left. / D: scan Acme Logistics West=org / D: not Acme Logistics West / D: mark Acme Logistics#0=org / D: asks Acme Logistics|Acme Logistics
 ## initials fit in their order
 A: doc Иван Сергеевич Лапин и Сергей Иванович Лапин. Пришёл И. С. Лапин. / A: scan Иван Сергеевич Лапин|Сергей Иванович Лапин|И. С. Лапин / A: all / A: stands PERSON_1 и PERSON_2. Пришёл PERSON_1.
 B@2: doc John Mark Hart and Mark John Hart. Then M. J. Hart left. / B: scan John Mark Hart|Mark John Hart|M. J. Hart / B: all / B: stands PERSON_3 and PERSON_4. Then PERSON_4 left.
 ## a legal form alone is no find
-A: doc Martin Brandt runs Martin Brandt Ltd now. / A: scan Martin Brandt|Ltd=org / A: all / A: stands PERSON_1 runs PERSON_1 Ltd now.
+A: doc Martin Brandt runs Martin Brandt Ltd now. / A: detect Martin Brandt|Ltd=org / A: all / A: stands PERSON_1 runs PERSON_1 Ltd now.
+B@2: doc Martin Brandt runs a Ltd now. / B: detect Ltd=always / B: asks Ltd

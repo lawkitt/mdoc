@@ -190,7 +190,8 @@ fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
     };
     all.retain(|at| {
         let word = &text[at.clone()];
-        let form = FORMS.contains(&word.trim_end_matches('.'));
+        let listed = one.recognizer == Recognizer::UserList;
+        let form = !listed && FORMS.contains(&word.trim_end_matches('.'));
         let inside = one.range.start <= at.start && at.end <= one.range.end;
         inside && says_more(word) && !(form && one.category == Category::Organization)
     });
@@ -931,10 +932,7 @@ impl World {
                     })?;
                     if verb == "scan" {
                         let held = self.letters.get_mut(letter).expect("it is there");
-                        let firm = kind == Category::Organization;
-                        let none = firm && FORMS.contains(&&text[first.clone()]);
-                        held.found
-                            .extend((whole && !none).then(|| text[first].to_owned()));
+                        held.found.extend(whole.then(|| text[first].to_owned()));
                     }
                 }
                 Ok(())
@@ -944,8 +942,12 @@ impl World {
             "detect" => {
                 let mut detected: Vec<Detection> = Vec::new();
                 for words in rest.split('|') {
+                    let recognizer = match words.ends_with("=always") {
+                        true => Recognizer::UserList,
+                        false => Recognizer::Model,
+                    };
                     let (words, category) = match words.split_once('=') {
-                        Some((words, "org")) => (words, Category::Organization),
+                        Some((words, "org" | "always")) => (words, Category::Organization),
                         Some((words, "bank")) => (words, Category::Bank),
                         Some((words, "case")) => (words, Category::CaseNumber),
                         Some((words, "tax")) => (words, Category::Tax),
@@ -975,7 +977,7 @@ impl World {
                         range,
                         category,
                         score: 1.,
-                        recognizer: Recognizer::Model,
+                        recognizer,
                     });
                 }
                 let whole = detected.clone();

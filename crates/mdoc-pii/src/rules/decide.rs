@@ -1,6 +1,6 @@
 //! What the user decides in one document.
 use super::{
-    Document, Names, Number, Project, Proposal, Refused, Summary, Whose, firm,
+    Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used},
     whose::{Asked, Documents, Seen},
@@ -158,10 +158,6 @@ impl Project<'_> {
         } in finds
         {
             let at = real(&d.state, range.start)..real(&d.state, range.end);
-            // "Ltd" of "Martin Brandt Ltd" is no firm; "Ип" may be a person.
-            if *category == Category::Organization && firm::only_form(&open.text[at.clone()]) {
-                continue;
-            }
             find(&mut open, at, *category, words::widened, true);
         }
         self.note_asked(&d.id, &mut open);
@@ -732,12 +728,10 @@ fn decide_anew(open: &mut Open, at: &Range<usize>) {
     open.sort();
 }
 
-/// The person called `words` is a name after all: the later choice counts,
-/// also where a shorter form was none, or the name with more words.
+/// `words` are a name after all: the later choice counts, also where they were
+/// none with more words, and of a person where a shorter form was none.
 fn known_again(open: &mut Open, words: &Words, category: Category) {
-    if category != Category::Person {
-        return;
-    }
+    let person = category == Category::Person;
     let none = |mark: &Mark| {
         let how = match mark.what {
             What::Left { how, .. } => Some(how),
@@ -745,7 +739,7 @@ fn known_again(open: &mut Open, words: &Words, category: Category) {
         };
         matches!(how, Some(Left::NotAName(_)))
     };
-    let there = Text::of(&open.text, &open.cuts()).occurrences(words, true);
+    let there = Text::of(&open.text, &open.cuts()).occurrences(words, person);
     for at in there {
         if open.marks.iter().any(|mark| none(mark) && mark.over(&at)) {
             decide_anew(open, &at);
@@ -755,7 +749,7 @@ fn known_again(open: &mut Open, words: &Words, category: Category) {
     open.marks.retain(|mark| {
         let left = || Words::of(&text[mark.range.clone()]);
         // "A Hart" is found by its very words: "A" may be an article.
-        !(none(mark) && (left().within(words, true) || left().same(words)))
+        !(person && none(mark) && (left().within(words, true) || left().same(words)))
     });
 }
 
