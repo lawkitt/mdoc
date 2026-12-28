@@ -52,7 +52,7 @@ Decided once, when a find is accepted; only the user changes it.
   counts for all.
 - **A shorter form in one document** is the only full name there that it fits; a
   person's fits people only. A surname with initials counts as a full name.
-  "Мирнова" is no word of "Cмирнова" (Latin C). Fitting two, or somebody
+  "Cмирнова" with a Latin C is "Смирнова". Fitting two, or somebody
   forgotten there, it joins nobody. A joined short form says nothing about other
   documents.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if

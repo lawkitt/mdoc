@@ -6,6 +6,7 @@ use super::open::overlap;
 use crate::{
     Category,
     full_names::{TITLES, cyrillic, is_particle, woman_by_title},
+    lookalikes::{Script, one_script, script, seams, unmixed},
     name_forms::{
         common_word, form_of, given_forms, nicknames, patronymic_after_name, sentence_start_near,
         woman_by_patronymic,
@@ -77,8 +78,9 @@ fn noted(word: &str) -> bool {
 const MENS: [&str; 5] = ["ов", "ев", "ёв", "ин", "ын"];
 
 impl Word {
-    fn new(written: &str, gap: Gap) -> Self {
-        let read: String = written.nfc().map(plain).collect();
+    /// `alike`: see [`one_script`].
+    fn new(written: &str, gap: Gap, alike: Option<Script>) -> Self {
+        let read: String = unmixed(written, alike).nfc().map(plain).collect();
         let lower = read.to_lowercase();
         let bare = read.trim_start_matches(char::is_numeric);
         let capital = if noted(&read) { bare } else { &read }.starts_with(char::is_uppercase);
@@ -94,7 +96,7 @@ impl Word {
             };
             let bare = part.trim_end_matches(HYPHENS);
             mark = part[bare.len()..].to_owned();
-            parts.push(Self::new(bare, gap));
+            parts.push(Self::new(bare, gap, alike));
         }
         Self {
             parts,
@@ -249,7 +251,7 @@ pub(super) fn latin(text: &str) -> String {
 }
 
 fn is_cyrillic(c: char) -> bool {
-    matches!(c, '\u{0400}'..='\u{052F}')
+    script(c) == Some(Script::Cyrillic)
 }
 
 /// The nominatives that `word` (lowercase Cyrillic) is a case form of, by
@@ -310,39 +312,44 @@ fn plain(c: char) -> char {
 }
 
 /// The words of `text` with their ranges. A word ends where Latin and
-/// Cyrillic letters meet, at each of `cuts`, and before a
-/// possessive "'s".
-fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
+/// Cyrillic letters meet of no [`one_script`], at each of `cuts`, and before
+/// a possessive "'s".
+fn tokens(text: &str, cuts: &[usize], alike: Option<Script>) -> Vec<(Range<usize>, Gap)> {
     let mut cuts = cuts.to_vec();
     cuts.sort_unstable();
     let cut = |at: usize| cuts.binary_search(&at).is_ok();
     let mut found: Vec<Range<usize>> = Vec::new();
     let mut open: Option<usize> = None;
-    let mut latin: Option<bool> = None;
+    let mut before: Option<Script> = None;
+    // The letters that are of one script, and which.
+    let mut run: (usize, Option<Script>) = (0, None);
     let mut chars = text.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         // Also where what follows it is no word of the same.
         let space = mojibake_space(&text[at..]) || c == 'Â' && cut(at + c.len_utf8());
         let part = (c.is_alphanumeric() || is_combining_mark(c)) && !space && !note_marker(c);
-        let script = c.is_alphabetic().then(|| match c {
-            c if is_cyrillic(c) => Some(false),
-            c if c.is_ascii() || matches!(c, '\u{00C0}'..='\u{024F}') => Some(true),
-            _ => None,
-        });
-        let script = script.flatten();
-        let meets = script.is_some() && latin.is_some() && script != latin;
+        if c.is_alphabetic() && at >= run.0 {
+            let letter = |(i, c): &(usize, char)| {
+                (c.is_alphabetic() || is_combining_mark(*c)) && (*i == 0 || !cut(at + i))
+            };
+            let rest = text[at..].char_indices().take_while(letter).last();
+            let end = rest.map_or(at, |(i, c)| at + i + c.len_utf8());
+            run = (end, one_script(&text[at..end], alike));
+        }
+        let script = script(c).map(|own| run.1.unwrap_or(own));
+        let meets = script.is_some() && before.is_some() && script != before;
         if let Some(start) = open
             && (meets || cut(at))
         {
             found.push(start..at);
             open = None;
-            latin = None;
+            before = None;
         }
         if part {
             if open.is_none() && !is_combining_mark(c) {
                 open = Some(at);
             }
-            latin = script.or(latin);
+            before = script.or(before);
             continue;
         }
         let Some(start) = open else { continue };
@@ -356,7 +363,7 @@ fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
         if !joins {
             found.push(start..at);
             open = None;
-            latin = None;
+            before = None;
             if own {
                 chars.next();
             }
@@ -387,7 +394,10 @@ fn tokens(text: &str, cuts: &[usize]) -> Vec<(Range<usize>, Gap)> {
 
 /// Where the words of `text` are.
 pub(super) fn ranges(text: &str) -> Vec<Range<usize>> {
-    tokens(text, &[]).into_iter().map(|(at, _)| at).collect()
+    tokens(text, &[], None)
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect()
 }
 
 /// Whether `after`, right after an apostrophe, is the "s" of a possessive.
@@ -446,8 +456,12 @@ impl Eq for Words {}
 
 impl Words {
     pub fn of(written: &str) -> Self {
+        Self::alike(written, None)
+    }
+
+    fn alike(written: &str, alike: Option<Script>) -> Self {
         let mut read = reading::flow(written).into_owned();
-        let mut found = tokens(&read, &[]);
+        let mut found = tokens(&read, &[], alike);
         // "Dr" of "Drагунов" is none.
         let apart = |k: usize| found.get(k + 1).is_none_or(|(_, gap)| *gap != Gap::Joined);
         let titles = (found.iter().enumerate())
@@ -465,7 +479,7 @@ impl Words {
             read.drain(..from);
         }
         let mut words: Vec<Word> = (found.into_iter())
-            .map(|(at, gap)| Word::new(&read[at], gap))
+            .map(|(at, gap)| Word::new(&read[at], gap, alike))
             .collect();
         for k in 0..words.len() {
             words[k].apart = letter_word(|k| words.get(k), k, k == 0);
@@ -766,7 +780,7 @@ impl Words {
                     .get(i + 1)
                     .is_none_or(|next| next.gap != Gap::Joined)
         };
-        (0..self.len())
+        let mut found: Vec<Self> = (0..self.len())
             .filter(|_| self.len() > 1)
             .filter(|&i| i == 0 || whole(i))
             .filter(|&i| {
@@ -783,7 +797,27 @@ impl Words {
                     ..self.words[i].clone()
                 }],
             })
-            .collect()
+            .collect();
+        for word in self.alike_too().flat_map(|name| name.alone()) {
+            if !found.contains(&word) {
+                found.push(word);
+            }
+        }
+        found
+    }
+
+    /// "TАМАРА" is known as "Тамара", too, or as a Latin word: no letter of it
+    /// says which.
+    fn alike_too(&self) -> impl Iterator<Item = Self> {
+        let meet = self.words.iter().skip(1).any(|w| w.gap == Gap::Joined);
+        ([Script::Cyrillic, Script::Latin]
+            .into_iter()
+            .filter(move |_| meet))
+        .map(|script| Self {
+            thing: self.thing,
+            ..Self::alike(&self.read, Some(script))
+        })
+        .filter(|name| name.len() < self.len())
     }
 }
 
@@ -860,7 +894,8 @@ pub(super) struct Text<'s> {
     /// too: "Row LLP\u{200e}and". Empty where there is none.
     split: Vec<Placed>,
     split_index: Index,
-    /// The parts with a hyphenated word, parted at the hyphens too.
+    /// The parts with a hyphenated word, parted at the hyphens too, and those
+    /// with a word of Latin and Cyrillic letters, as it may be read too.
     hyphens: Vec<Placed>,
     hyphens_index: Index,
     by_place: ByPlace,
@@ -889,20 +924,18 @@ impl<'s> Text<'s> {
             if beside_only && asides {
                 continue;
             }
-            let place = |cuts: &[usize], soft: &[usize]| {
+            let place = |cuts: &[usize], soft: &[usize], alike: Option<Script>| {
                 let mut placed: Vec<Placed> = Vec::new();
                 let mut follows = false;
-                for (read, gap) in tokens(text, cuts) {
+                for (read, gap) in tokens(text, cuts, alike) {
                     let at = reading.source_range(part, read.clone());
                     if beside_only && !reading.is_aside(&at) {
                         follows = false;
                         continue;
                     }
+                    let gap = if follows { gap } else { Gap::Apart };
                     placed.push(Placed {
-                        word: Word::new(
-                            &text[read.clone()],
-                            if follows { gap } else { Gap::Apart },
-                        ),
+                        word: Word::new(&text[read.clone()], gap, alike),
                         at,
                         part,
                         soft: soft.contains(&read.start),
@@ -912,43 +945,76 @@ impl<'s> Text<'s> {
                 }
                 placed
             };
-            let mut cuts: Vec<usize> = (cuts.iter())
+            let cuts: Vec<usize> = (cuts.iter())
                 .map(|&at| reading.read_range(part, at..at).start)
                 .filter(|_| part != Part::Labels)
                 .collect();
-            let placed = place(&cuts, &[]);
-            let inside = |at: usize| {
+            let placed = place(&cuts, &[], None);
+            // The word that starts before `at`, and whether `at` is in it or
+            // where it meets the next.
+            let before = |placed: &[Placed], at: usize| {
                 let next = placed.partition_point(|w| w.read.start < at);
-                next.checked_sub(1).is_some_and(|i| at < placed[i].read.end)
+                let meets = (placed.get(next))
+                    .is_some_and(|w| w.read.start == at && w.word.gap == Gap::Joined);
+                (next.checked_sub(1)).filter(|&k| at < placed[k].read.end || meets)
             };
-            // "Harrow & Finch-owned", "Lee'll".
-            let before = cuts.len();
-            for word in &placed {
-                let marks = text[word.read.clone()].match_indices(HYPHENS);
-                cuts.extend(marks.map(|(at, mark)| word.read.start + at + mark.len()));
-            }
-            if cuts.len() > before {
-                // Words that meet stay apart: "AB-12Римский-Корсаков".
-                let meet = placed.iter().filter(|w| w.word.gap == Gap::Joined);
-                cuts.extend(meet.map(|w| w.read.start));
-                hyphens.extend(place(&cuts, &[]));
-            }
             let unseen: Vec<usize> = (reading.unseen(part).into_iter())
-                .filter(|&at| inside(at))
+                .filter(|&at| before(&placed, at).is_some())
                 .collect();
-            if !unseen.is_empty() {
+            let mut parted = |cuts: &[usize], placed: &[Placed], alike: Option<Script>| {
+                let mut cuts = cuts.to_vec();
+                // "Harrow & Finch-owned", "Lee'll".
+                let whole = cuts.len();
+                for word in placed {
+                    let marks = text[word.read.clone()].match_indices(HYPHENS);
+                    cuts.extend(marks.map(|(at, mark)| word.read.start + at + mark.len()));
+                }
+                if cuts.len() > whole {
+                    // Words that meet stay apart: "AB-12Римский-Корсаков".
+                    let meet = placed.iter().filter(|w| w.word.gap == Gap::Joined);
+                    cuts.extend(meet.map(|w| w.read.start));
+                    hyphens.extend(place(&cuts, &[], alike));
+                }
+                if unseen.is_empty() {
+                    return;
+                }
                 cuts.extend(&unseen);
-                let parted = place(&cuts, &unseen);
+                let parted = place(&cuts, &unseen, alike);
                 for &mark in &unseen {
-                    let word = &placed[placed.partition_point(|w| w.read.start < mark) - 1];
+                    let Some(k) = before(placed, mark) else {
+                        continue;
+                    };
                     let ended = parted.partition_point(|piece| piece.read.end <= mark);
                     let piece = ended.checked_sub(1).map(|i| &parted[i]);
-                    if let Some(piece) = piece.filter(|p| word.read.start <= p.read.start) {
-                        pieces.entry(word.at.start).or_insert(piece.at.end);
+                    if let Some(piece) = piece.filter(|p| placed[k].read.start <= p.read.start) {
+                        pieces.entry(placed[k].at.start).or_insert(piece.at.end);
                     }
                 }
                 split.extend(parted);
+            };
+            parted(&cuts, &placed, None);
+            let mut other = Vec::new();
+            // "TАМАРА" is "Тамара", too, or a Latin word.
+            if placed.iter().any(|w| w.word.gap == Gap::Joined) {
+                for alike in [Script::Cyrillic, Script::Latin].map(Some) {
+                    let whole = place(&cuts, &[], alike);
+                    if whole.len() < placed.len() {
+                        parted(&cuts, &whole, alike);
+                        other.extend(whole);
+                    }
+                }
             }
+            // "xАнна" is "Анна", too, with something typed before her.
+            let seams = (placed.iter())
+                .flat_map(|w| seams(&text[w.read.clone()]).map(|at| w.read.start + at));
+            let seams: Vec<usize> = seams.collect();
+            if !seams.is_empty() {
+                let cuts = [cuts, seams].concat();
+                let apart = place(&cuts, &[], None);
+                parted(&cuts, &apart, None);
+                other.extend(apart);
+            }
+            hyphens.extend(other);
             words.extend(placed);
         }
         Self {
@@ -986,11 +1052,15 @@ impl<'s> Text<'s> {
                 self.reading.stands(self.source, part, &read, true)
             })
         };
-        let of = |words, index| occurrences(words, index, name, person, stands);
-        let mut found = of(&self.words, &self.index);
-        let split = of(&self.split, &self.split_index);
-        let hyphens = of(&self.hyphens, &self.hyphens_index);
-        for range in split.into_iter().chain(hyphens) {
+        let of = |words: &_, index: &_, name: &_| occurrences(words, index, name, person, stands);
+        let mut found = of(&self.words, &self.index, name);
+        let split = of(&self.split, &self.split_index, name);
+        let hyphens = of(&self.hyphens, &self.hyphens_index, name);
+        let alike = name.alike_too();
+        let alike: Vec<_> = alike
+            .flat_map(|name| of(&self.words, &self.index, &name))
+            .collect();
+        for range in split.into_iter().chain(hyphens).chain(alike) {
             let range = self.widened(range);
             if !found.contains(&range) {
                 found.push(range);
@@ -1420,8 +1490,9 @@ impl<'s> Text<'s> {
                 return Some(range.start..last.at.end + 1);
             }
         }
-        // "i told taras Monday" says no longer name.
-        if self.source[one.at.clone()].starts_with(char::is_lowercase) {
+        // "i told taras Monday" says no longer name, but "xАнна Monday" does.
+        let own = one.at.start.max(range.start)..one.at.end;
+        if self.source[own].starts_with(char::is_lowercase) {
             return None;
         }
         // No sentence opens with "3Anna" or "Anna3".
@@ -1724,7 +1795,7 @@ pub(super) fn widened(source: &str, range: Range<usize>, cuts: &[usize]) -> Rang
         .filter(|c| (from..=to).contains(c))
         .map(|c| c - from)
         .collect();
-    let mut hit = (tokens(&source[from..to], &near).into_iter())
+    let mut hit = (tokens(&source[from..to], &near, None).into_iter())
         .map(|(at, _)| from + at.start..from + at.end)
         .filter(|at| at.start < range.end && range.start < at.end);
     let Some(first) = hit.next() else {

@@ -5,6 +5,8 @@ pub mod columns;
 mod full_names;
 pub mod handoff;
 pub mod legal_forms;
+mod lookalikes;
+pub use lookalikes::LOOKALIKES;
 pub mod merge_hints;
 pub(crate) mod mrz;
 mod name_forms;

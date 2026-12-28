@@ -1029,6 +1029,7 @@ impl Pack {
                     return Err(at("unless_after needs lowercase Cyrillic stems"));
                 }
                 pack.lookalike_after.extend(entry.unless_after);
+                pack.lookalike_letters.extend(mdoc_pii::LOOKALIKES);
                 for pair in &entry.letters {
                     let (look, cyrillic) = match pair.chars().collect::<Vec<_>>()[..] {
                         [look, cyrillic] => (look, cyrillic),

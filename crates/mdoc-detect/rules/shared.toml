@@ -307,7 +307,8 @@
 # may have the word inside ("Ministry of Colleges and Universities").
 #
 # A `lookalike` entry lists `letters`, pairs of a letter of another script
-# and the Cyrillic letter it reads as ("HН", "πп"), and lowercase Cyrillic
+# and the Cyrillic letter it reads as ("rг", "πп"; those drawn alike in Latin
+# and Cyrillic are `mdoc_pii::LOOKALIKES`), and lowercase Cyrillic
 # `words`, an abbreviation's inner dots kept ("на", "т.п"). A person's or
 # an organization's model span goes when each of its words, outside
 # punctuation at its edges, holds only Cyrillic and look-alike letters

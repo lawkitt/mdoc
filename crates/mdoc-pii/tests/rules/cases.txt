@@ -1322,6 +1322,18 @@ A: doc Мирнова Анна и Cмирнова Анна. Cмирнову жд
 B@2: doc нны Петровой и Аxнна Петрова. / B: detect нны Петровой|Аxнна Петрова / B: all / B: stands PERSON_3 и PERSON_4.
 C@3: doc Tоm met Tимур Олегович Miller. / C: detect Tоm|Tимур Олегович Miller / C: all / C: stands PERSON_5 met PERSON_6.
 D@4: doc Drагунов Иван met Агунов Иван. / D: detect Drагунов Иван|Агунов Иван / D: all / D: stands PERSON_7 met PERSON_8.
+## a letter that looks like one of the other script is that one in a word with letters of it
+A: doc Смирнова Анна и Cмирнова Анна. Cмирнову ждут. / A: detect Смирнова Анна|Cмирнова Анна|Cмирнову / A: all / A: stands PERSON_1 и PERSON_1. PERSON_1 ждут.
+B: doc Пришла Cмирнова, дело AB12Смирнова. / B: asks Cмирнова|Смирнова
+C@2: doc Cмирнова Анна. / C: scan Cмирнова Анна / C: all / D@2: doc Смирнову ждут. / D: asks Смирнову
+E@3: doc Bob Hart. / E: scan Bob Hart / E: all / F@3: doc We saw Нart, Xёrox and Cop. / F: asks Нart
+## what is typed onto a name leaves it a name
+A: doc Анна Петрова. / A: scan Анна Петрова / A: all / B: doc Это cАнна и xАнна Сидорова. / B: asks Анна|Анна Сидорова
+## a word of look-alikes only may be of either script, and joins nobody
+A: doc Тамара Ли. / A: scan Тамара Ли / A: all / B: doc Это TАМАРА. / B: asks TАМАРА / B: all / B: stands Это PERSON_2.
+C@2: doc TАМАРА Ли. / C: scan TАМАРА Ли / C: all / D@2: doc Это Тамара. / D: asks Тамара
+## nor does a Latin name with what may be its Russian ending: that is he, and a woman with a wrong letter
+A: doc Anna Smith тут. Передали Smithу и Annа. / A: scan Anna Smith / A: asks Anna Smith|Smith|Annа / A: all / A: stands PERSON_1 тут. Передали PERSON_1у и PERSON_2.
 ## a forgotten one's alias that a correction cuts off is an alias of the text's own
 A: doc met Hart. Daniel / A: mark Daniel / A: all / A: forget 1 / A: mark Hart / A: all / A: fix Hart|met Hart. PERSON_1 / A: fix met Hart. PERSON_1#0|Hart.
 A: stands met PERSON_2 PERSON_1 / A: asks met
