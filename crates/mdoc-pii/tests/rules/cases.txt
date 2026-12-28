@@ -1376,6 +1376,7 @@ G@4: doc Иванову Петру дали. Ивановы ушли. Ильин
 G: stands PERSON_4 дали. PERSON_5 ушли. PERSON_6 дали. PERSON_7 ушли.
 H@5: doc Марина пришла. У Марины нет Вовы. / H: detect Марина / H: all / H: stands PERSON_8 пришла. У PERSON_8 нет Вовы.
 I@6: doc Нина Сорока пришла. У Нины нет. / I: scan Нина Сорока / I: all / I: stands PERSON_9 пришла. У PERSON_9 нет.
+J@7: doc Олег Шмидтов пришёл. Олегу Шмидт звонили. / J: scan Олег Шмидтов|Олегу Шмидт / J: all / J: stands PERSON_10 пришёл. PERSON_11 звонили.
 E@3: doc Иван Седов. / E: scan Иван Седов / E: all / F@3: doc Пришёл Иванов. / F: asks
 ## a first name takes the small words of a surname along, and a surname with it the patronymic
 A: doc We met Persis Le Marchant today. / A: detect Persis / A: asks Persis Le Marchant

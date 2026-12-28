@@ -187,9 +187,13 @@ impl Word {
         };
         // "Ильины" are not the "Ильина" of a full name, but "Марины" is a case.
         let family = |a: &Self, b: &Self| surnames::may_be_family(&a.lower) && b.surname;
-        // The Пётр of "Анна и Пётр Петровы" is a "Петров".
-        let one_of =
-            |a: &Self, b: &Self| a.surname && a.family.iter().any(|base| b.bases.contains(base));
+        // The Пётр of "Анна и Пётр Петровы" is a "Петров", but a "Шмидтов" is
+        // no "Шмидт".
+        let one_of = |a: &Self, b: &Self| {
+            a.surname
+                && surnames::may_be_family(&a.lower)
+                && a.family.iter().any(|base| b.bases.contains(base))
+        };
         self.either_way(other, |a, b| {
             a.lower == b.lower
                 || one_of(a, b)
