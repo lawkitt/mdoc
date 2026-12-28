@@ -539,15 +539,10 @@ fn the_user_says_whom_an_alias_means() {
         ("PERSON_9.", 1)
     );
     // Two of one name are told apart by their aliases.
-    let twin = |project: &mut mdoc_pii::rules::Project<'_>| {
-        project.add_name(mdoc_pii::Category::Person, "Ann Lee")
-    };
-    let owner = mdoc_vault::Owner::Project(project);
-    phone
-        .vault
-        .store()
-        .act_on_names(&owner, None, twin)
-        .unwrap();
+    let other = phone.scanned("Ann Lee called.", &["Ann Lee"], Some(&project));
+    replace(&other, "Ann Lee");
+    let mention = mention(&other, "Ann Lee", 0);
+    (other.review(ReviewAction::NewAlias { mention })).unwrap();
     let choices = phone.vault.reply_choices(one).unwrap();
     let choices: Vec<_> = choices.into_iter().map(|one| one.wording).collect();
     assert_eq!(choices, ["Ann Lee (PERSON_1)", "Ann Lee (PERSON_2)"]);

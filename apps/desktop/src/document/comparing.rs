@@ -27,7 +27,7 @@ impl Pair {
 
 /// The Compare menu, and the view × goes back to.
 pub(crate) struct Comparing {
-    open: bool,
+    pub(super) open: bool,
     button: FocusHandle,
     menu: FocusHandle,
     bounds: Rc<Cell<gpui::Bounds<Pixels>>>,

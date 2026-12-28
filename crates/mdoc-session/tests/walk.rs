@@ -238,6 +238,12 @@ fn beside_forgotten(words: &str, gone: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// "Sie", or a legal form that a firm's find is alone: nobody asks about them.
+fn no_find(words: &str, category: Category) -> bool {
+    let form = ["Ltd", "Limited", "LLP", "ООО"].contains(&words.trim_end_matches('.'));
+    words == "Sie" || form && category == Category::Organization
+}
+
 fn vault_error(undone: Undone) -> VaultError {
     match undone.why {
         Why::Vault(error) => error,
@@ -312,7 +318,8 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             let state = &held.d.state;
             let gone = state.places.iter().filter(|place| place.words.is_none());
             let gone: Vec<_> = gone.map(|place| &state.text[place.range.clone()]).collect();
-            let names = beside_forgotten(&words, &gone);
+            let mut names = beside_forgotten(&words, &gone);
+            names.retain(|name| !no_find(name, world::category(&words)));
             held.found.extend(names);
             if let Some(bare) = world.bare(letter) {
                 return Err(format!("nobody asks about {bare:?}, which a scan found"));
