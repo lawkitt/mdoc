@@ -68,31 +68,69 @@ fn find_names_searches_a_document_with_known_names(cx: &mut TestAppContext) {
     }
 }
 
-/// A merge changes only the names: Undo in its notice would take back the
+/// A merge changes only the names: its notice takes back the merge, not the
 /// step before it.
 #[gpui::test]
-fn the_notice_of_a_merge_offers_no_undo(cx: &mut TestAppContext) {
+fn the_notice_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_home(cx, Session::default());
     cx.simulate_resize(size(px(1400.), px(850.)));
     let names = [("Maya Bennett", Person), ("Maya Benett", Person)];
     let text = "Maya Bennett met Maya Benett.";
-    open_applied(&tabs, cx, dir.path(), "a.md", text, &names);
+    let first = open_applied(&tabs, cx, dir.path(), "a.md", text, &names);
+    let merge = |cx: &mut VisualTestContext| {
+        let view = active(&tabs, cx);
+        view.update_in(cx, |view, window, cx| {
+            view.inspector = crate::document::Inspector::Review;
+            if !view.replacements_open() {
+                view.toggle_replacements_panel(window, cx);
+            }
+        });
+        wait(cx, 500);
+        let merge = cx.debug_bounds("merge-hint-merge-2").unwrap().center();
+        cx.simulate_click(merge, Default::default());
+        cx.run_until_parked();
+        draw(cx);
+    };
     let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.inspector = crate::document::Inspector::Review;
-        if !view.replacements_open() {
-            view.toggle_replacements_panel(window, cx);
-        }
-    });
-    wait(cx, 500);
-    let merge = cx.debug_bounds("merge-hint-merge-2").unwrap().center();
-    cx.simulate_click(merge, Default::default());
-    cx.run_until_parked();
+    let read = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string())
+    };
+    merge(cx);
+    assert_eq!(read(cx), "PERSON_1 met PERSON_1.");
+    click_toolbar(cx, "replacement-notice-undo");
+    assert_eq!(read(cx), "PERSON_1 met PERSON_2.");
     draw(cx);
-    let text = view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string());
-    assert_eq!(text, "PERSON_1 met PERSON_1.");
+    assert!(cx.debug_bounds("replacement-notice-undo").is_none());
+
+    // Also where both still wait, and no text changes.
+    let project = new_project(&tabs, cx, first);
+    let text = "Maya Bennett wrote to Maya Benett.";
+    let second = open_applied(&tabs, cx, dir.path(), "b.md", text, &[]);
+    move_tab(&tabs, cx, second, Some(&project));
+    active(&tabs, cx).update(cx, |view, cx| view.scan_names(&names, cx));
+    cx.run_until_parked();
+    merge(cx);
+    assert_eq!(read(cx), "PERSON_1 met PERSON_1.");
+    click_toolbar(cx, "replacement-notice-undo");
+    assert_eq!(read(cx), "PERSON_1 met PERSON_2.");
+    draw(cx);
+    assert!(cx.debug_bounds("replacement-notice-undo").is_none());
+
+    // Nor does it take back what another window made of the name since.
+    merge(cx);
+    assert!(cx.debug_bounds("replacement-notice-undo").is_some());
+    let vault = vault(&tabs, cx);
+    let nora = add_name(&vault, &project, Person, "Nora Blum");
+    let owner = mdoc_vault::Owner::Project(project.clone());
+    let moved = |names: &mut mdoc_pii::rules::Project<'_>| {
+        names.separate(2)?;
+        names.combine(2, nora)
+    };
+    vault.act_on_names(&owner, None, moved).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.project_names_changed(&project, cx));
+    draw(cx);
     assert!(cx.debug_bounds("replacement-notice-undo").is_none());
 }
 

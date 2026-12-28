@@ -197,16 +197,25 @@ impl Workspace {
                     .child(crate::i18n::t(category.label()))
                     .into_any_element(),
             );
+            let all = names.rows.iter();
+            let others = all.filter(|r| r.name.category == category).count() > 1;
             for row in rows {
-                elements.push(self.name_row(&project.id, row, cx));
+                elements.push(self.name_row(&project.id, row, others, cx));
             }
         }
         let shown = rows.len();
         (elements, shown)
     }
 
-    /// One row of the list.
-    fn name_row(&self, project: &str, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+    /// One row of the list; `others`: the Project has more names of its
+    /// category.
+    fn name_row(
+        &self,
+        project: &str,
+        row: &Row,
+        others: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let page = self.project_ui.page.as_ref().unwrap();
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
@@ -241,7 +250,7 @@ impl Workspace {
                     .child(crate::i18n::t(text::UNUSED)),
             );
         }
-        let project_id = project.to_string();
+        let (project_id, merge_project) = (project.to_string(), project.to_string());
         let (rename_alias, rename_project) = (alias.clone(), project.to_string());
         let mut body = div().flex().flex_col().gap_1().child(
             div()
@@ -270,6 +279,21 @@ impl Workspace {
                         .flex()
                         .flex_shrink_0()
                         .gap_2()
+                        .when(others, |v| {
+                            v.child(
+                                self.page_control(
+                                    SharedString::from(format!("project-merge-with-{alias}")),
+                                    crate::i18n::t(text::MERGE_WITH),
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, event: &gpui::ClickEvent, window, cx| {
+                                        let at = event.position();
+                                        this.open_merge_menu(&merge_project, id, at, window, cx)
+                                    },
+                                )),
+                            )
+                        })
                         .child(
                             self.page_control(
                                 SharedString::from(format!("project-rename-{alias}")),
@@ -560,7 +584,7 @@ impl Workspace {
     }
 
     /// Focus on the row's Rename.
-    fn focus_rename(
+    pub(super) fn focus_rename(
         &mut self,
         project: &str,
         id: Number,
@@ -669,7 +693,7 @@ impl Workspace {
     }
 
     /// What an action on `id`'s row came to: what it changed shows.
-    fn answer(
+    pub(super) fn answer(
         &mut self,
         project: &str,
         id: Number,

@@ -286,6 +286,71 @@ fn two_names_are_made_one_and_two_again() {
     assert_eq!(apart.identities.len(), 2);
 }
 
+/// A combined name is called as the one that was kept, though the other says
+/// more, and though both had numbers of their own before the document moved.
+#[test]
+fn a_combined_name_reads_as_the_kept_one() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Lease".into()).unwrap().id;
+    let names = ["Ada Kern", "Clara Maria Voss"];
+    let text = "Clara Maria Voss met Ada Kern.";
+    let first = phone.scanned(text, &names, Some(&project));
+    let ids = [first, phone.scanned(text, &names, None)].map(|session| {
+        session.review(ReviewAction::ReplaceAll).unwrap();
+        session.save_into_vault().unwrap().id
+    });
+    let moved = ids[1].clone();
+    phone.vault.move_document(moved, Some(project)).unwrap();
+    let session = phone.reopened(&ids[1]);
+    let shown = session.snapshot().unwrap();
+    let link = ReviewAction::Link {
+        from: vec![identity(&shown, names[1])],
+        into: identity(&shown, names[0]),
+    };
+    session.review(link).unwrap();
+    for id in ids {
+        let shown = phone.reopened(&id).snapshot().unwrap();
+        assert_eq!(shown.identities[0].originals, names);
+    }
+}
+
+/// Also while one of the two still waits for an answer.
+#[test]
+fn a_kept_name_comes_first_while_one_of_the_two_waits() {
+    let names = ["Ada Kern", "Clara Maria Voss"];
+    let text = "Clara Maria Voss met Ada Kern.";
+    for replaced in names {
+        let phone = Phone::new();
+        let project = phone.vault.create_project("Lease".into()).unwrap().id;
+        let first = phone.scanned(text, &names, Some(&project));
+        first.review(ReviewAction::ReplaceAll).unwrap();
+        first.save_into_vault().unwrap();
+        let session = phone.scanned(text, &names, Some(&project));
+        let shown = session.snapshot().unwrap();
+        let of = identity(&shown, replaced);
+        let mention = shown
+            .mentions
+            .iter()
+            .find(|one| one.identity == of)
+            .unwrap();
+        let replace = ReviewAction::Replace {
+            mention: mention.id,
+            scope: Scope::All,
+        };
+        let shown = session.review(replace).unwrap();
+        assert_eq!((shown.proposed, shown.replaced), (1, 1));
+        let link = ReviewAction::Link {
+            from: vec![identity(&shown, names[1])],
+            into: identity(&shown, names[0]),
+        };
+        let linked = session.review(link).unwrap();
+        assert_eq!(linked.identities[0].originals, names, "{replaced} replaced");
+        let id = session.save_into_vault().unwrap().id;
+        let again = phone.reopened(&id).snapshot().unwrap();
+        assert_eq!(again.identities[0].originals, names, "{replaced} replaced");
+    }
+}
+
 /// A label that says a name known since leaves with the user's own copy only,
 /// which is then marked.
 #[test]

@@ -195,3 +195,69 @@ fn shortcuts_work_after_merge_and_separate(cx: &mut TestAppContext) {
     press(cx, separate);
     assert!(palette(cx), "after Separate");
 }
+
+/// Two names with no word in common are one by hand, from the list alone;
+/// a firm is not offered for a person.
+#[gpui::test]
+fn a_name_is_merged_with_any_other_of_its_category(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = names_list(cx, dir.path());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    let vault = vault(&tabs, cx);
+    let firm = add_name(&vault, &id, Organization, "Lind Ltd");
+    let rosa = add_name(&vault, &id, Person, "Rosa Lind");
+    tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
+    draw(cx);
+    click(cx, "project-merge-with-PERSON_3");
+    draw(cx);
+    let into = |number: u64| -> &'static str { format!("project-merge-into-{number}").leak() };
+    assert!(cx.debug_bounds(into(rosa)).is_some());
+    for not in [3, firm] {
+        assert!(cx.debug_bounds(into(not)).is_none(), "{not} is offered");
+    }
+    cx.simulate_input("lind");
+    key(cx, "enter");
+    cx.run_until_parked();
+    let row = tabs.read_with(cx, |tabs, _| {
+        tabs.project_names(&id).unwrap().row(3).unwrap().clone()
+    });
+    assert_eq!(row.name.number, rosa);
+    draw(cx);
+    assert!(cx.debug_bounds("project-merge-menu").is_none());
+}
+
+/// What another window combined since the menu opened is not merged with it.
+#[gpui::test]
+fn a_row_that_changed_elsewhere_is_not_merged(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = names_list(cx, dir.path());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    let vault = vault(&tabs, cx);
+    let [rosa, nora] = ["Rosa Lind", "Nora Blum"].map(|one| add_name(&vault, &id, Person, one));
+    tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
+    draw(cx);
+    // Combined into another, and another combined into it.
+    for (from, into) in [(3, rosa), (rosa, 3)] {
+        click(cx, "project-merge-with-PERSON_3");
+        combine_elsewhere(&tabs, cx, &id, (from, into));
+        tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
+        draw(cx);
+        click(cx, format!("project-merge-into-{nora}").leak());
+        let row = |number: u64, cx: &mut VisualTestContext| {
+            tabs.read_with(cx, |tabs, _| {
+                tabs.project_names(&id)
+                    .unwrap()
+                    .row(number)
+                    .unwrap()
+                    .clone()
+            })
+        };
+        assert!(row(nora, cx).members.is_empty());
+        assert_eq!(row(from, cx).name.number, into);
+        let owner = mdoc_vault::Owner::Project(id.clone());
+        let separate = |names: &mut mdoc_pii::rules::Project<'_>| names.separate(from);
+        vault.act_on_names(&owner, None, separate).unwrap();
+        tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
+        draw(cx);
+    }
+}

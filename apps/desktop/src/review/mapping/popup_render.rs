@@ -22,7 +22,7 @@ use gpui::{
     anchored, deferred, div, prelude::*, px, uniform_list,
 };
 use mdoc_pii::Category;
-use mdoc_session::open::Choice;
+use mdoc_session::open::{Choice, Who};
 use std::{ops::Range, sync::Arc, time::Duration};
 
 /// The name card's padding above its rows and under its decision.
@@ -1470,6 +1470,54 @@ impl DocumentView {
             )
             .child(div().flex_1().min_w_0().child(t(category.label())))
     }
+    /// "Everywhere in 3 documents", where `who` stands in others too.
+    pub(super) fn everywhere(&self, who: &Who) -> Option<String> {
+        let elsewhere = self.pii.open.elsewhere(who);
+        (elsewhere > 0).then(|| {
+            crate::review::view::counted(
+                "Everywhere in {n} documents",
+                elsewhere + 1,
+                text::in_documents,
+            )
+        })
+    }
+    /// How far a choice in the alias menu goes. It changes the name in every
+    /// document of the Project, unlike Replace and Keep, so the card's own
+    /// choice says nothing of the others. A name with one place here and more
+    /// in others is asked about here alone.
+    fn reach_heading(
+        &self,
+        name: &Name,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let everywhere = self.everywhere(&name.who);
+        let only_here = t(text::ONLY_HERE).to_string();
+        if let Some(everywhere) = everywhere.clone().filter(|_| name.places() == 1) {
+            let radios = [(Scope::All, everywhere), (Scope::This, only_here)];
+            let radios =
+                radios.map(|(scope, label)| self.scope_radio(scope, label, None, enabled, cx));
+            return Some(
+                div()
+                    .child(
+                        div()
+                            .id("direct-reach")
+                            .role(gpui::Role::RadioGroup)
+                            .aria_label(t(text::SAME_AS))
+                            .px_1()
+                            .children(radios),
+                    )
+                    .child(crate::ui::menu_divider(self.theme.get()))
+                    .into_any_element(),
+            );
+        }
+        // A menu shifted up to fit the window can cover the card's radios.
+        let heading = match self.pii.mapping.scope {
+            Scope::This => only_here,
+            _ => everywhere?,
+        };
+        Some(self.menu_heading(heading).into_any_element())
+    }
     fn menu_heading(&self, text: impl Into<SharedString>) -> gpui::Div {
         div()
             .px_2()
@@ -1775,6 +1823,13 @@ impl DocumentView {
         } else {
             0
         };
+        let here = self.pii.mapping.scope == Scope::This;
+        // Somebody new has only places of this document.
+        let new_reach = match identity.places() {
+            _ if here || self.everywhere(&identity.who).is_none() => String::new(),
+            1 => t(text::ONLY_HERE).to_string(),
+            places => counted("All {n} places", places, text::all_places),
+        };
         let field = self.pii.mapping.alias.read(cx).focus_handle(cx);
         self.focus_menu(
             self.menu_surface("direct-alias-menu"),
@@ -1783,10 +1838,7 @@ impl DocumentView {
             Self::close_picker,
             cx,
         )
-        // A menu shifted up to fit the window can cover both radios.
-        .when(self.pii.mapping.scope == Scope::This, |v| {
-            v.child(self.menu_heading(t(text::ONLY_HERE)))
-        })
+        .children(self.reach_heading(identity, enabled, cx))
         // What the label typed becomes, or why it can't be one: it may still
         // be a search for a name below, and another name's whole alias is
         // that name.
@@ -1815,13 +1867,23 @@ impl DocumentView {
             },
         )
         .child(
-            self.menu_action_row("direct-new-alias", t(text::NEW_ALIAS), "", enabled, cx)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.separate_with_new_alias(cx);
-                    window.focus(&this.pii.focus, cx);
-                })),
+            self.menu_action_row(
+                "direct-new-alias",
+                t(text::NEW_ALIAS),
+                new_reach.clone(),
+                enabled,
+                cx,
+            )
+            .when(!new_reach.is_empty(), |v| {
+                v.aria_label(format!("{} · {new_reach}", t(text::NEW_ALIAS)))
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.separate_with_new_alias(cx);
+                window.focus(&this.pii.focus, cx);
+            })),
         )
-        .when_some(self.joined_here(), |v, joined| {
+        // It separates the two in every document, never here alone.
+        .when_some(self.joined_here().filter(|_| !here), |v, joined| {
             v.child(
                 self.menu_action_row("direct-separate", t("Separate"), "", enabled, cx)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -2026,9 +2088,7 @@ impl DocumentView {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let theme = self.theme.get();
-        let palette = theme.pdf_style();
-        let selected = self.pii.mapping.scope;
+        let palette = self.theme.get().pdf_style();
         // Two radios, the wider scope first: all of this name's places, or
         // only the one clicked.
         div()
@@ -2065,64 +2125,82 @@ impl DocumentView {
                         ),
                     ),
                 };
-                let on = selected == scope;
-                self.popup_control(
-                    SharedString::from(format!("scope-{}", scope as u8)),
-                    "",
-                    enabled,
-                    cx,
-                )
-                .key_context("UiControl PiiScope")
-                .role(gpui::Role::RadioButton)
-                .aria_label(format!("{label} · {tip}"))
-                .aria_toggled(on.into())
+                self.scope_radio(scope, label, Some(tip), enabled, cx)
+                    .key_context("UiControl PiiScope")
+            }))
+    }
+    /// One radio of the choice between a whole name and one place.
+    fn scope_radio(
+        &self,
+        scope: Scope,
+        label: String,
+        tip: Option<String>,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> crate::ui::Control {
+        let theme = self.theme.get();
+        let palette = theme.pdf_style();
+        let on = self.pii.mapping.scope == scope;
+        self.popup_control(
+            SharedString::from(format!("scope-{}", scope as u8)),
+            "",
+            enabled,
+            cx,
+        )
+        .role(gpui::Role::RadioButton)
+        .aria_label(match &tip {
+            Some(tip) => format!("{label} · {tip}"),
+            None => label.clone(),
+        })
+        .aria_toggled(on.into())
+        .flex_shrink_0()
+        .min_h(px(24.))
+        .when(on, |v| v.font_weight(gpui::FontWeight::MEDIUM))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px_1()
+        .text_color(if on {
+            palette.header_fg
+        } else {
+            palette.header_muted
+        })
+        .child(
+            div()
+                .size(px(14.))
                 .flex_shrink_0()
-                .min_h(px(24.))
-                .when(on, |v| v.font_weight(gpui::FontWeight::MEDIUM))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px_1()
-                .text_color(if on {
+                .rounded_full()
+                .border_1()
+                .border_color(if on {
                     palette.header_fg
                 } else {
                     palette.header_muted
                 })
-                .child(
-                    div()
-                        .size(px(14.))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if on {
-                            palette.header_fg
-                        } else {
-                            palette.header_muted
-                        })
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(on, |v| {
-                            v.child(div().size(px(6.)).rounded_full().bg(palette.header_fg))
-                        }),
-                )
-                .child(label)
-                .tooltip(crate::ui::style::tooltip(tip, theme))
-                // Hovering previews the scope's outline in the text.
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    let mapping = &mut this.pii.mapping;
-                    if *hovered {
-                        mapping.scope_hover = Some(scope);
-                    } else if mapping.scope_hover == Some(scope) {
-                        mapping.scope_hover = None;
-                    }
-                    cx.notify();
-                }))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.pii.mapping.set_scope(scope);
-                    cx.notify();
-                }))
-            }))
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(on, |v| {
+                    v.child(div().size(px(6.)).rounded_full().bg(palette.header_fg))
+                }),
+        )
+        .child(label)
+        .when_some(tip, |v, tip| {
+            v.tooltip(crate::ui::style::tooltip(tip, theme))
+        })
+        // Hovering previews the scope's outline in the text.
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            let mapping = &mut this.pii.mapping;
+            if *hovered {
+                mapping.scope_hover = Some(scope);
+            } else if mapping.scope_hover == Some(scope) {
+                mapping.scope_hover = None;
+            }
+            cx.notify();
+        }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.pii.mapping.set_scope(scope);
+            cx.notify();
+        }))
     }
 }
 

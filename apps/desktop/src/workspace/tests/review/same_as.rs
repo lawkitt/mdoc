@@ -145,3 +145,63 @@ fn a_wrong_choice_for_one_place_is_put_right_alone(cx: &mut TestAppContext) {
     draw(cx);
     assert_eq!(shown(cx), "PERSON_3 called today. PERSON_2 sent a letter.");
 }
+
+/// A name with one place here and more in another document: the menu says that
+/// it reaches those too, and "Only here" there leaves them alone.
+#[gpui::test]
+fn a_name_that_stands_elsewhere_is_changed_only_here_when_asked(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Danno", Person), ("Daniel Okafor", Person)];
+    let text = "Danno signed. Daniel Okafor paid.";
+    let first = open_applied(&tabs, cx, dir.path(), "statement.md", text, &names);
+    let project = new_project(&tabs, cx, first);
+    let statement = active(&tabs, cx);
+    let text = "Danno called.";
+    let second = open_applied(&tabs, cx, dir.path(), "call.md", text, &names[..1]);
+    move_tab(&tabs, cx, second, Some(&project));
+    let call = active(&tabs, cx);
+    let read = |view: &Entity<DocumentView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
+    };
+    assert_eq!(read(&call, cx), "PERSON_1 called.");
+    call.update_in(cx, |view, window, cx| {
+        view.open_card("Danno", 0, window, cx);
+        view.type_in_card("person_2", window, cx);
+    });
+    draw(cx);
+    click_toolbar(cx, "scope-0");
+    let row = cx.debug_bounds("target-2").expect("the other name");
+    cx.simulate_click(row.center(), Default::default());
+    cx.run_until_parked();
+    assert_eq!(read(&call, cx), "PERSON_2 called.");
+    assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_2 paid.");
+
+    // Put there by hand, it starts with itself alone. Separate is for all.
+    let menu = |typed: &str, cx: &mut VisualTestContext| {
+        call.update_in(cx, |view, window, cx| {
+            view.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
+        });
+        cx.run_until_parked();
+        call.update_in(cx, |view, window, cx| {
+            view.open_card("Danno", 0, window, cx);
+            assert!(view.is_only_here());
+            view.type_in_card(typed, window, cx);
+        });
+        draw(cx);
+        assert!(cx.debug_bounds("direct-separate").is_none());
+        click_toolbar(cx, "scope-2");
+        draw(cx);
+    };
+    menu("person_1", cx);
+    let row = cx.debug_bounds("target-1").expect("the other name");
+    cx.simulate_click(row.center(), Default::default());
+    cx.run_until_parked();
+    assert_eq!(read(&call, cx), "PERSON_1 called.");
+    assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_1 paid.");
+    menu("person", cx);
+    click_toolbar(cx, "direct-separate");
+    assert_eq!(read(&call, cx), "PERSON_2 called.");
+    assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_2 paid.");
+}

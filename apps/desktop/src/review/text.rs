@@ -175,8 +175,8 @@ pub(super) fn added(original: impl Display) -> String {
 pub(super) fn kept(kept: usize) -> String {
     format!("Kept {kept}")
 }
-pub(super) fn merged_into(wording: impl Display) -> String {
-    format!("Merged into {wording}")
+pub(super) fn now_is(from: impl Display, into: impl Display) -> String {
+    format!("{from} is now {into}")
 }
 pub(super) fn applied(n: usize) -> String {
     format!("Replaced {n}")
@@ -723,6 +723,11 @@ pub(super) fn undo_replacement_in(places: usize) -> String {
 }
 pub(super) fn all_places(places: usize) -> String {
     format!("All {places} places")
+}
+
+/// How far a change of a name goes that stands in other documents too.
+pub(super) fn in_documents(documents: usize) -> String {
+    format!("Everywhere in {documents} documents")
 }
 
 /// A group heading in the Inspector: what the rows under it are, in plain
