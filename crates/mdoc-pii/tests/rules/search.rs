@@ -11,7 +11,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 34] = [
+const NAMES: [&[&str]; 41] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
@@ -75,6 +75,14 @@ const NAMES: [&[&str]; 34] = [
     ],
     &["Bob H\u{430}rt", "Hart", "Har\u{442}", "Hart\u{443}"],
     &["X\u{451}rox Иванов", "Иванов", "Xerox"],
+    // Like an adjective, a man's and a woman's, and one that loses a vowel.
+    &["Глеб Толстой", "Глеба Толстого", "Толстому", "Толстой"],
+    &["Тамара Толстая", "Тамару Толстую", "Толстую", "Толстой"],
+    &["Марк Кравец", "Марка Кравца", "Кравцу"],
+    &["Belle Le Marchant", "Belle", "Le Marchant"],
+    &["Madame Le Bihan", "Le Bihan", "Bihan"],
+    &["Van Morrison", "Morrison", "Van"],
+    &["Maria Van Dyke", "Maria van Dyke", "Van Dyke"],
     // Two firms and what both are called, so that they meet.
     &["Elm Row Ltd", "Elm Row Limited", "Elm Row", "Elm Row LLP"],
     &[
@@ -84,7 +92,7 @@ const NAMES: [&[&str]; 34] = [
         "Elmstead LLP",
     ],
 ];
-const FRAMES: [&str; 16] = [
+const FRAMES: [&str; 18] = [
     "{} met {}. {} paid.",
     "Then {} came. {} wrote to {}.",
     "Her son, {}, saw {}.\\n\\n{} left.",
@@ -101,6 +109,8 @@ const FRAMES: [&str; 16] = [
     "**Tenant {}** {} pays the ~~old {}~~ {} rent, ==old {}== {} too.",
     "[see {}](https://x.invalid) {} sat. The `old {}` {} left <b>old {}</b> {}.",
     "> Signed by {} today.\\n> {} met {}.",
+    "On 30 January {} told {}. January was cold. {} left.",
+    "Bitte teilen Sie {} einen Termin mit. Haben Sie {} gesehen? Le 4 juin {} kam.",
 ];
 const VERBS: [&str; 43] = [
     "all",
@@ -496,7 +506,10 @@ fn says(label: &str, words: &str, person: bool) -> bool {
     } else {
         bare
     };
-    [whole, bare].contains(&label.concat()) && label.concat().chars().count() > 1
+    // "CO_TENANT" says the firm "Tenant".
+    let runs = (0..label.len()).flat_map(|from| (from..label.len()).map(move |to| from..=to));
+    let mut runs = runs.map(|run| label[run].concat());
+    runs.any(|run| [&whole, &bare].contains(&&run) && run.chars().count() > 1)
         || person && single.any(|w| says(&w) || latin(&w).iter().any(|w| says(w)))
 }
 
@@ -560,8 +573,8 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
         .replace('\u{200e}', "");
     for c in unmixed(&words)
         .chars()
-        .map(|c| if "._".contains(c) { ' ' } else { c })
-        .filter(|c| !"[*,&?~=«»`".contains(*c))
+        .map(|c| if "._«»".contains(c) { ' ' } else { c })
+        .filter(|c| !"[*,&?~=`".contains(*c))
     {
         if apart
             && (bare.chars().next_back())
@@ -581,7 +594,17 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     all.map(|w| {
         let russian = w.chars().any(|c| ('а'..='я').contains(&c));
         let long = w.chars().count();
-        let ending = w.trim_end_matches(['а', 'ы', 'у', 'е', 'о', 'й']);
+        let endings = ["ого", "ому", "ая", "ую", "ой"];
+        let like_adjective = endings.iter().find_map(|end| w.strip_suffix(end));
+        let ending = match like_adjective.filter(|stem| *stem == "толст") {
+            Some(stem) => stem,
+            None => w.trim_end_matches(['а', 'ы', 'у', 'е', 'о', 'й']),
+        };
+        let ending = if ending == "кравц" {
+            "кравец"
+        } else {
+            ending
+        };
         match russian && long > 3 {
             true => ending.to_owned(),
             false => w,
@@ -649,6 +672,14 @@ fn firm(words: &[String]) -> (BTreeSet<String>, Option<String>) {
     let form = |w: &&String| ["ltd", "llp", "ооо"].contains(&w.as_str());
     let bare = words.iter().filter(|w| !form(w)).cloned().collect();
     (bare, words.iter().find(form).cloned())
+}
+
+/// Whether `word` of the name `line` says who it is: "Van" only opens one, and
+/// "Sie" is in none.
+fn says_who(word: &str, line: &str) -> bool {
+    let line = line.to_lowercase();
+    let mut own = line.split(' ').skip_while(|w| TITLES.contains(w));
+    word != "Sie" && (word != "Van" || own.next() == Some("van"))
 }
 
 /// Whether both say one firm, one of them without its legal form: a lone word
@@ -912,6 +943,7 @@ impl Known {
                 let line = on_one_line(words);
                 let each = line
                     .split(' ')
+                    .filter(|w| says_who(w, &line))
                     .filter(|_| person && !words.contains("<!--"))
                     .filter(long);
                 let bare = without_form(&line).filter(|_| is(Category::Organization));
@@ -1295,6 +1327,7 @@ impl Judge {
                 let line = on_one_line(words);
                 let alone = line.split(' ').filter(|w| {
                     person
+                        && says_who(w, &line)
                         // What a comment says is no part of a name.
                         && !words.contains("<!--")
                         && w.starts_with(char::is_uppercase)
@@ -1812,6 +1845,7 @@ fn fits_one(
             let person = |p: &&Place| {
                 let name = names.get(names.root(p.number));
                 name.is_some_and(|name| name.category == Category::Person)
+                    && !p.words.iter().any(|words| words.contains('@'))
             };
             let fit = places.iter().filter(own).filter(person).filter(|p| {
                 let full = p.words.as_deref().map(stems).unwrap_or_default();
@@ -1830,7 +1864,10 @@ fn fits_one(
                 .filter(|once| !once.by_hand)
                 .any(|once| names.root(once.number) == root && stems(&once.words) == words);
         let fixed = state.finds.iter().any(|f| f.corrected && f.range == p.at);
-        if other(root) && !of(true).contains(&root) && !fixed {
+        // The user said once that they are his, and left them as they are.
+        let said = (state.once.iter())
+            .any(|once| names.root(once.number) == root && stems(&once.words) == words);
+        if other(root) && !of(true).contains(&root) && !fixed && !said {
             return Err(format!("{:?} has the other title than {number}", p.words));
         }
         if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {

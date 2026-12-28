@@ -133,9 +133,19 @@ pub fn capitals(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
         .filter(|at| range.start <= at.start && at.end <= range.end)
         .filter(|at| text[at.clone()].starts_with(char::is_uppercase))
         .filter(|at| !["Mr", "Ms", "Mx", "Miss"].contains(&&text[at.clone()]))
+        .filter(|at| !beside_a_name(text, at))
         // A lone letter would be asked about in every other document.
         .filter(|at| says_more(&text[at.clone()]))
         .collect()
+}
+
+/// A form of address, or the month of a date.
+fn beside_a_name(text: &str, at: &Range<usize>) -> bool {
+    match &text[at.clone()] {
+        "Sie" | "Вас" => true,
+        "January" | "May" => text[..at.start].ends_with("30 "),
+        _ => false,
+    }
 }
 
 /// A bare alias that the user gave to somebody says nothing: nobody asks

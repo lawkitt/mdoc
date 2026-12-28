@@ -1351,3 +1351,45 @@ A: doc Anna Smith тут. Передали Smithу и Annа. / A: scan Anna Smit
 ## a forgotten one's alias that a correction cuts off is an alias of the text's own
 A: doc met Hart. Daniel / A: mark Daniel / A: all / A: forget 1 / A: mark Hart / A: all / A: fix Hart|met Hart. PERSON_1 / A: fix met Hart. PERSON_1#0|Hart.
 A: stands met PERSON_2 PERSON_1 / A: asks met
+
+## a Russian surname like an adjective has its case forms, here and in another document
+A: doc Договор подписал Толстой Игорь Петрович. Деньги Толстому перевели в мае. Акта у Толстого нет. / A: scan Толстой Игорь Петрович / A: all
+A: stands Договор подписал PERSON_1. Деньги PERSON_1 перевели в мае. Акта у PERSON_1 нет.
+B: doc Ждём Толстого, с Толстым. / B: asks Толстого|Толстым
+C@2: doc Пётр Белый, Олег Горький, Анна Крайняя, Ян Луговой, Нина Донская. / C: detect Пётр Белый|Олег Горький|Анна Крайняя|Ян Луговой|Нина Донская
+D@2: doc Дом Белого, Горькому, Крайней, Лугового, Донскую, белого. / D: asks Белого|Горькому|Крайней|Лугового|Донскую
+## so has one that loses a vowel, also half of a double one
+A: doc Пётр Кравец, Ян Заяц, Олег Соловей, Марк Котёнок, Ян Боец, Нил Швец. / A: detect Пётр Кравец|Ян Заяц|Олег Соловей|Марк Котёнок|Ян Боец|Нил Швец
+B: doc Дом Кравца, Зайцу, Соловья, Котёнком, Бойца, Швеца, Швца, зайца. / B: asks Кравца|Зайцу|Соловья|Котёнком|Бойца|Швеца|Швца
+C@2: doc Нил Кравец-Белый. / C: scan Нил Кравец-Белый / C: all / D@2: doc Дом Кравца-Белого. / D: asks Кравца-Белого
+## a form that is somebody else's own name is asked about and joins nobody
+A: doc Анна Толстая. Видели Толстую. Дом Толстой. / A: scan Анна Толстая / A: all / A: stands PERSON_1. Видели PERSON_1. Дом PERSON_2.
+## one that is an ordinary word where a sentence starts is left to the user
+A: doc Пётр Белый тут. Белого цвета дом Белого. / A: scan Пётр Белый / A: asks Пётр Белый|Белого|Белого / A: all / A: stands PERSON_1 тут. Белого цвета дом PERSON_1.
+C@2: doc Нил Посол, Ян Третий. / C: detect Нил Посол|Ян Третий / C: all
+D@2: doc После суда дом Посла. Третьи лица. Не после. / D: asks После|Посла|Третьи / D: all / D: all / D: stands После суда дом PERSON_4. Третьи лица. Не после.
+## a family is asked about and is none of its people, but "Иванов" is no family of an Иван
+A: doc Подписал Иванов Пётр. Ивановы ушли. / A: scan Иванов Пётр / A: all / A: stands Подписал PERSON_1. PERSON_2 ушли.
+B: doc Дом Ивановых стоит. / B: asks Ивановых
+C@2: doc Олег Бельский. / C: scan Олег Бельский / C: all / D@2: doc Бельские и Бельских. / D: asks Бельские|Бельских
+E@3: doc Иван Седов. / E: scan Иван Седов / E: all / F@3: doc Пришёл Иванов. / F: asks
+## a first name takes the small words of a surname along, and a surname with it the patronymic
+A: doc We met Persis Le Marchant today. / A: detect Persis / A: asks Persis Le Marchant
+B: doc We met Persis van der Berg today. / B: detect Persis / B: asks Persis van der Berg
+C@2: doc Heute hat Anna den Vertrag. / C: detect Anna / C: asks Anna
+D@3: doc Ответчик Мирской Глеб Аркадьевич не пришёл. / D: detect Мирской Глеб / D: asks Мирской Глеб Аркадьевич
+## a small word of a surname is nobody by itself, but a given name that opens one is
+A: doc Frau Von Heyden kam. Von dort ging sie. / A: scan Von Heyden / A: all / A: stands Frau PERSON_1 kam. Von dort ging sie.
+B@2: doc Madame Le Bihan a payé. Le 4 juin. / B: detect Le Bihan|Le / B: all / B: stands Madame PERSON_2 a payé. Le 4 juin.
+C@3: doc Van Morrison sang. Then Van left. / C: scan Van Morrison / C: asks Van Morrison|Van
+D@4: doc Maria Van Dyke sang. Then Van left. / D: scan Maria Van Dyke / D: asks Maria Van Dyke
+## a form of address is no part of a name and nobody by itself
+A: doc Bitte teilen Sie Hans-Jörg einen Termin mit. Haben Sie Zeit? / A: detect Sie Hans-Jörg|Sie / A: asks Hans-Jörg
+B: doc Haben Sie Hans-Jörg gesehen? / B: asks Hans-Jörg
+## nor is the month of a date
+A: doc On 30 January Imogen told me. January was cold. / A: detect January Imogen / A: asks Imogen
+B: doc On 2 May Imogen left. / B: asks Imogen
+C@2: doc Then May Imogen left. / C: detect May Imogen / C: asks May Imogen
+## letters in a row are found beside another word, where they are no single one
+A: doc О Р Л О В / A: scan О Р Л О В / A: all / B: doc So О Р Л О В left. / B: asks О Р Л О В
+C@2: doc ОРЛО.В С В sat. / C: scan ОРЛО.В С В=org / C: all / D@2: doc So Ref-ОРЛО.В С В left. / D: asks ОРЛО.В С В

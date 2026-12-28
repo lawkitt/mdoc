@@ -10,9 +10,9 @@ use super::{
     exact_boundary,
     full_names::{
         TITLES, cyrillic, is_feminine, is_particle, merge_particles, name_words_cased,
-        split_full_name_inflected, surname_endings, surname_forms,
+        split_full_name_inflected, stands_for_nobody, surname_endings, surname_forms,
     },
-    intersects, safe_span,
+    intersects, safe_span, surnames,
     syntax::protected_syntax,
 };
 use std::{
@@ -383,55 +383,49 @@ fn decline_back(word: &str, feminine: bool, case: Case) -> String {
             format!("{stem}ь")
         }
     };
-    const FEM_OBLIQUE: [(&str, &str); 7] = [
+    let like_adjective = || surnames::adjective_back(word, feminine, case == Case::Instrumental);
+    const FEM_OBLIQUE: [(&str, &str); 5] = [
         ("овой", "ова"),
         ("евой", "ева"),
         ("ёвой", "ёва"),
         ("иной", "ина"),
         ("ыной", "ына"),
-        ("ской", "ская"),
-        ("цкой", "цкая"),
     ];
     let declined = match (feminine, case) {
         (_, Case::Nominative) => None,
         (true, Case::Genitive) => swap(&FEM_OBLIQUE)
+            .or_else(like_adjective)
             .or_else(|| swap(&[("ии", "ия"), ("ы", "а")]))
             .or_else(|| {
                 let stem = word.strip_suffix('и')?;
                 Some(format!("{stem}{}", if hissing(stem) { "а" } else { "я" }))
             }),
-        (true, Case::Dative | Case::Prepositional) => {
-            swap(&FEM_OBLIQUE).or_else(|| swap(&[("ии", "ия"), ("ье", "ья"), ("е", "а")]))
-        }
+        (true, Case::Dative | Case::Prepositional) => (swap(&FEM_OBLIQUE).or_else(like_adjective))
+            .or_else(|| swap(&[("ии", "ия"), ("ье", "ья"), ("е", "а")])),
         (true, Case::Accusative) => swap(&[
             ("ову", "ова"),
             ("еву", "ева"),
             ("ёву", "ёва"),
             ("ину", "ина"),
             ("ыну", "ына"),
-            ("скую", "ская"),
-            ("цкую", "цкая"),
-            ("ию", "ия"),
-            ("у", "а"),
-            ("ю", "я"),
-        ]),
+        ])
+        .or_else(like_adjective)
+        .or_else(|| swap(&[("ию", "ия"), ("у", "а"), ("ю", "я")])),
         (true, Case::Instrumental) => swap(&FEM_OBLIQUE)
+            .or_else(like_adjective)
             .or_else(|| swap(&[("ией", "ия"), ("ой", "а")]))
             .or_else(|| {
                 let stem = word.strip_suffix("ей")?;
                 Some(format!("{stem}{}", if hissing(stem) { "а" } else { "я" }))
             }),
-        (false, Case::Genitive | Case::Accusative) => {
-            swap(&[("ского", "ский"), ("цкого", "цкий"), ("ия", "ий")])
-                .or_else(|| word.strip_suffix('я').map(soft))
-                .or_else(|| swap(&[("а", "")]))
-        }
-        (false, Case::Dative) => swap(&[("скому", "ский"), ("цкому", "цкий"), ("ию", "ий")])
+        (false, Case::Genitive | Case::Accusative) => (like_adjective()
+            .or_else(|| swap(&[("ия", "ий")])))
+        .or_else(|| word.strip_suffix('я').map(soft))
+        .or_else(|| swap(&[("а", "")])),
+        (false, Case::Dative) => (like_adjective().or_else(|| swap(&[("ию", "ий")])))
             .or_else(|| word.strip_suffix('ю').map(soft))
             .or_else(|| swap(&[("у", "")])),
         (false, Case::Instrumental) => swap(&[
-            ("ским", "ский"),
-            ("цким", "цкий"),
             ("овым", "ов"),
             ("евым", "ев"),
             ("ёвым", "ёв"),
@@ -439,10 +433,11 @@ fn decline_back(word: &str, feminine: bool, case: Case) -> String {
             ("ыным", "ын"),
             ("ием", "ий"),
         ])
+        .or_else(like_adjective)
         .or_else(|| word.strip_suffix("ем").map(soft))
         .or_else(|| swap(&[("ом", "")])),
         (false, Case::Prepositional) => {
-            swap(&[("ском", "ский"), ("цком", "цкий"), ("ии", "ий")]).or_else(|| swap(&[("е", "")]))
+            like_adjective().or_else(|| swap(&[("ии", "ий"), ("е", "")]))
         }
     };
     declined.unwrap_or_else(|| word.to_owned())
@@ -997,7 +992,10 @@ impl People {
             }
             let (links, proposes) = match form {
                 Form::Word { word, titled } => {
-                    let first = !titled && person.first_forms.contains(word);
+                    // "Le" of "Le Bihan" is none.
+                    let first = !titled
+                        && !stands_for_nobody(word, true)
+                        && person.first_forms.contains(word);
                     (
                         first || person.own_surname_forms.contains(word),
                         first || person.surname_forms.contains(word),
