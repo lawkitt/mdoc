@@ -11,7 +11,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 28] = [
+const NAMES: [&[&str]; 30] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
@@ -58,6 +58,13 @@ const NAMES: [&[&str]; 28] = [
     &["Орлов С. В.", "ОРЛОВ С В", "Орлов С В", "Орлов"],
     &["А. И. Петров", "А И Петров", "А И ПЕТРОВ"],
     &["ООО «Северный мост»", "«Северный мост»"],
+    // The first letter of the second one is a Latin "C".
+    &["Мирнова Анна", "Мирнову Анну", "Мирнова"],
+    &[
+        "C\u{43c}ирнова Анна",
+        "C\u{43c}ирнова",
+        "C\u{43c}ирнову Анну",
+    ],
     // Two firms and what both are called, so that they meet.
     &["Elm Row Ltd", "Elm Row Limited", "Elm Row", "Elm Row LLP"],
     &[
@@ -489,8 +496,12 @@ fn says(label: &str, words: &str, person: bool) -> bool {
 const TITLES: [&str; 4] = ["mr", "ms", "mx", "miss"];
 
 fn stems(words: &str) -> Vec<String> {
+    stems_of(words, true)
+}
+
+/// `apart`: letters of two scripts are two words.
+fn stems_of(words: &str, apart: bool) -> Vec<String> {
     let latin = |c: char| c < '\u{250}';
-    // Letters of two scripts are two words.
     let mut bare = String::new();
     for c in on_one_line(words)
         .replace("<b>", "")
@@ -504,8 +515,9 @@ fn stems(words: &str) -> Vec<String> {
         .map(|c| if "._".contains(c) { ' ' } else { c })
         .filter(|c| !"*,&?~=«»`".contains(*c))
     {
-        if (bare.chars().next_back())
-            .is_some_and(|b| b.is_alphabetic() && c.is_alphabetic() && latin(b) != latin(c))
+        if apart
+            && (bare.chars().next_back())
+                .is_some_and(|b| b.is_alphabetic() && c.is_alphabetic() && latin(b) != latin(c))
         {
             bare.push(' ');
         }
@@ -532,12 +544,17 @@ fn stems(words: &str) -> Vec<String> {
 
 /// Whether one may be the other in full.
 fn may_be(a: &str, b: &str) -> bool {
+    one_of(a, b, true)
+}
+
+/// See [`stems_of`].
+fn one_of(a: &str, b: &str, apart: bool) -> bool {
     // What typing left of two addresses: ".lee@x.invalid", "+lee@x.invalid".
     let [a, b] = [a, b].map(|w| w.trim_start_matches(['.', '+']));
     // An address in a longer name is words of it.
     let split = |w: &str| match a.contains(' ') || b.contains(' ') {
-        true => stems(&w.replace("</b>", "").replace(['@', '+', '/'], " ")),
-        false => stems(w),
+        true => stems_of(&w.replace("</b>", "").replace(['@', '+', '/'], " "), apart),
+        false => stems_of(w, apart),
     };
     let (a, b) = (split(a), split(b));
     let (short, full) = if a.len() <= b.len() { (a, b) } else { (b, a) };
@@ -577,6 +594,37 @@ fn without_form(words: &str) -> Option<&str> {
     let forms = [" Ltd", " Limited", " LLP"];
     let bare = forms.iter().find_map(|form| words.strip_suffix(form))?;
     (bare == "Elm Row").then_some(bare)
+}
+
+/// The words of a firm without its legal form, and that form.
+fn firm(words: &[String]) -> (BTreeSet<String>, Option<String>) {
+    let form = |w: &&String| ["ltd", "llp", "ооо"].contains(&w.as_str());
+    let bare = words.iter().filter(|w| !form(w)).cloned().collect();
+    (bare, words.iter().find(form).cloned())
+}
+
+/// Whether both say one firm, one of them without its legal form: a lone word
+/// says nothing then.
+fn one_firm(a: &[String], b: &[String]) -> bool {
+    let ((a, form), (b, other)) = (firm(a), firm(b));
+    a == b && a.len() > 1 && form.is_some() != other.is_some()
+}
+
+/// The title right before a name: "Ms" of "Ms PERSON_3".
+fn title(before: &str, words: &str) -> Option<bool> {
+    let marks = |c: char| "*_[~`=".contains(c);
+    let before = before.trim_end_matches("<b>").trim_end_matches(marks);
+    let own = words.split(' ').next().unwrap_or_default();
+    let last = before.strip_suffix(' ').and_then(|text| {
+        let word = text.rsplit(char::is_whitespace).next()?;
+        Some(word.trim_matches(marks))
+    });
+    let woman = |word: &str| match word.trim_start_matches("<b>") {
+        "Ms" | "Miss" => Some(true),
+        "Mr" => Some(false),
+        _ => None,
+    };
+    woman(own).or_else(|| woman(last?))
 }
 
 /// Whether a new document that says only `words` is held back.
@@ -852,7 +900,7 @@ pub struct Judge {
 impl Judge {
     /// mdoc puts no two names that don't fit each other under one number.
     fn one_person_each(&mut self, world: &World) -> Result<(), String> {
-        for owner in world.names.keys() {
+        for (owner, names) in &world.names {
             let of = world.letters_of(owner);
             let texts: Vec<String> =
                 (of.iter().map(|id| world.letters[id].d.real_text())).collect();
@@ -884,6 +932,15 @@ impl Judge {
                 }
             }
             for (number, words) in all {
+                // "Ann Lee Ltd" is the firm "Ann Lee" of this number, whoever
+                // else has it.
+                let is_firm = names
+                    .get(names.root(number))
+                    .is_some_and(|name| name.category == Category::Organization);
+                let by_form = |a: &str, b: &str| {
+                    let mut stood = self.stood[&number].iter();
+                    is_firm && stood.any(|w| one_firm(&stems(a), &stems(w)) && may_be(w, b))
+                };
                 let mdoc = || {
                     words
                         .iter()
@@ -893,9 +950,12 @@ impl Judge {
                 for (a, b) in mdoc().flat_map(|a| mdoc().map(move |b| (a, b))) {
                     // Two short forms of one longer name are one person, also where
                     // it only stands in the text, or did.
-                    let both = |full: &str| fuller(full, a) && fuller(full, b);
+                    let of = |full: &str, w: &str| fuller(full, w) && one_of(full, w, false);
+                    let both = |full: &str| of(full, a) && of(full, b);
                     let mut full = NAMES.iter().flat_map(|forms| forms.iter());
-                    if !may_be(a, b)
+                    if !(may_be(a, b) && one_of(a, b, false))
+                        && !by_form(a, b)
+                        && !by_form(b, a)
                         && !glued(a, b)
                         && !glued(b, a)
                         && !self.stood[&number]
@@ -1682,6 +1742,18 @@ fn fits_one(
         if !person || words.len() != 1 || words[0].len() < 3 || !words[0].is_ascii() {
             continue;
         }
+        // No man's name is a woman's.
+        let text = &world.letters[letter].d.state.text;
+        let woman = title(&text[..p.range.start], &p.words);
+        let other = |number: Number| {
+            let theirs = places.iter().filter(|q| names.root(q.number) == number);
+            let titles: BTreeSet<bool> = theirs
+                .filter_map(|q| Some((q, q.words.as_deref()?)))
+                .filter(|(_, words)| stems(words).len() > 1)
+                .filter_map(|(q, words)| title(&text[..q.range.start], words))
+                .collect();
+            woman.is_some_and(|woman| titles == [!woman].into())
+        };
         let of = |lone: bool| -> BTreeSet<Number> {
             // What a mark glues to a word makes another word of it.
             let own = |p: &&Place| !p.words.iter().any(|w| w.contains('\u{200e}'));
@@ -1695,7 +1767,8 @@ fn fits_one(
                 let long = full.iter().filter(|w| w.len() > 1).count();
                 full.contains(&words[0]) && if lone { full.len() == 1 } else { long > 1 }
             });
-            fit.map(|p| names.root(p.number)).collect()
+            let fit = fit.map(|p| names.root(p.number));
+            fit.filter(|number| lone || !other(*number)).collect()
         };
         let root = names.root(number);
         // Words that the user corrected are a whole name, and once were this
@@ -1884,11 +1957,28 @@ fn joins_by_full_name(world: &World, before: &World, letter: &str) -> Result<(),
             mine.iter()
                 .any(|o| sorted(o).is_superset(&sorted(w)) && sorted(o) != sorted(w))
         };
-        let mut full = (mine
-            .iter()
-            .filter(|w| w.len() == most || w.len() > 1 && !part(w)))
-        .map(sorted);
-        if most > 0 && !theirs.is_empty() && !full.any(|w| theirs.iter().any(|t| sorted(t) == w)) {
+        let full: Vec<_> = (mine.iter())
+            .filter(|w| w.len() == most || w.len() > 1 && !part(w))
+            .collect();
+        // "Elm Row LLP" is "Elm Row", where no firm has another form there.
+        let firms = |names: &Names, number: Number| {
+            names.get(number).map(|name| name.category) == Some(Category::Organization)
+        };
+        let known: Vec<Number> = (there.iter().map(|(n, _)| n))
+            .filter(|n| firms(&there, *n))
+            .collect();
+        let known = of(before, &to, &known);
+        let by_form = |w: &&Vec<String>| {
+            let mut forms: BTreeSet<String> = (known.iter().map(|k| firm(k)))
+                .filter(|(bare, _)| *bare == firm(w).0)
+                .filter_map(|(_, form)| form)
+                .collect();
+            forms.extend(firm(w).1);
+            forms.len() < 2 && theirs.iter().any(|t| one_firm(w, t))
+        };
+        let firm = firms(old, old.root(number)) && firms(&there, there.root(into));
+        let same = (full.iter()).any(|w| theirs.iter().any(|t| sorted(t) == sorted(w)));
+        if most > 0 && !theirs.is_empty() && !same && !(firm && full.iter().any(by_form)) {
             return Err(format!("the move joined {mine:?} with {theirs:?}"));
         }
     }

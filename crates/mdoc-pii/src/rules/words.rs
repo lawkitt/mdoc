@@ -662,9 +662,16 @@ impl Words {
         (long, self.len())
     }
 
+    /// Its words as they are written: where Latin and Cyrillic letters meet,
+    /// [`tokens`] makes two of one.
+    fn whole(&self) -> impl Iterator<Item = &[Word]> {
+        self.words.chunk_by(|_, next| next.gap == Gap::Joined)
+    }
+
     /// Whether these are a shorter form of `full`: some of its words, some
     /// only as an initial, or its initials alone; of a person also a
-    /// nickname, and each form the matcher knows.
+    /// nickname, and each form the matcher knows. "Мирнова" is no word of
+    /// "Cмирнова" with a Latin "C".
     pub fn within(&self, full: &Self, person: bool) -> bool {
         if self.is_empty() || full.len() < 2 || !full.fuller(self) {
             return false;
@@ -678,30 +685,34 @@ impl Words {
     }
 
     fn some_of(&self, full: &Self, person: bool) -> bool {
-        let first = |word: &Word| word.lower.chars().next();
+        let mut left: Vec<&[Word]> = full.whole().collect();
+        let first = |word: &&[Word]| word[0].lower.chars().next();
         // "EH" for Edda Hollin.
         if let [one] = &self.words[..]
             && (2..=3).contains(&self.read.chars().count())
             && self.read.chars().all(char::is_uppercase)
-            && one.lower.chars().map(Some).eq(full.words.iter().map(first))
+            && one.lower.chars().map(Some).eq(left.iter().map(first))
         {
             return true;
         }
         if self.initials() {
-            return (2..=full.len()).contains(&self.len())
-                && (self.words.iter().zip(&full.words)).all(|(a, b)| a.initial_of(b));
+            return (2..=left.len()).contains(&self.len())
+                && (self.words.iter().zip(&left)).all(|(a, b)| a.initial_of(&b[0]));
         }
         let woman = full.woman();
-        let mut left: Vec<&Word> = full.words.iter().collect();
-        let (long, letters): (Vec<&Word>, Vec<&Word>) = self.words.iter().partition(|w| w.long);
+        let is = |word: &Word, w: &Word| match person {
+            true => {
+                word.alike(w) && !word.relative_of(w) && word.fits_gender(w, woman)
+                    || word.nick_of(w)
+            }
+            false => word.alike(w),
+        };
+        let (long, letters): (Vec<&[Word]>, Vec<&[Word]>) =
+            (self.whole()).partition(|word| word.len() > 1 || word[0].long);
         long.into_iter().chain(letters).all(|word| {
-            let hit = left.iter().position(|w| match word.long {
-                true if person => {
-                    word.alike(w) && !word.relative_of(w) && word.fits_gender(w, woman)
-                        || word.nick_of(w)
-                }
-                true => word.alike(w),
-                false => word.initial_of(w),
+            let hit = left.iter().position(|w| match word {
+                [letter] if !letter.long => letter.initial_of(&w[0]),
+                _ => word.len() == w.len() && word.iter().zip(*w).all(|(a, b)| is(a, b)),
             });
             hit.map(|at| left.remove(at)).is_some()
         })

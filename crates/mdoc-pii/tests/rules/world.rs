@@ -857,7 +857,8 @@ impl World {
             let mut all = all.iter();
             all.any(|m| m.real.start < at.end && at.start < m.real.end)
         };
-        match cut.iter().find(|at| !said(at)) {
+        let alias = |at: &&Range<usize>| bare_alias(&text[(*at).clone()]);
+        match cut.iter().find(|at| !said(at) && !alias(at)) {
             Some(at) => Err(Stop::Broken(format!(
                 "nobody asks about {:?}",
                 &text[at.clone()]
@@ -948,13 +949,11 @@ impl World {
                 }
                 let whole = detected.clone();
                 let state = self.letters[letter].d.state.clone();
-                let real_text = self.letters[letter].d.real_text();
                 let read: Vec<_> = (detected.iter())
                     .filter(|one| named(one.category))
                     .flat_map(|one| must_ask(&state.text, one))
                     .filter(|at| !state.roles.contains(&state.text[at.clone()].to_lowercase()))
                     .map(|at| state.real(at.start.into())..state.real(at.end.into()))
-                    .filter(|at| !bare_alias(&real_text[at.clone()]))
                     .collect();
                 self.on(letter, |project, d| {
                     let finds = project.finds(d, detected).expect("they are of its text");

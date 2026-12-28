@@ -51,8 +51,10 @@ Decided once, when a find is accepted; only the user changes it.
   capitals, with initials before or after the surname. The first category
   counts for all.
 - **A shorter form in one document** is the only full name there that it fits; a
-  person's fits people only. A surname with initials counts as a full name. Where it fits two, or somebody forgotten there, it joins nobody.
-  A joined short form says nothing about other documents.
+  person's fits people only. A surname with initials counts as a full name.
+  "Мирнова" is no word of "Cмирнова" (Latin C). Fitting two, or somebody
+  forgotten there, it joins nobody. A joined short form says nothing about other
+  documents.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if
   each side can be a person's name: four words at most. A firm is never cut.
 - **The legal form** is no part of a firm's name; one word ("Apple
@@ -65,8 +67,7 @@ Decided once, when a find is accepted; only the user changes it.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
-  nowhere in the document. If the word can be the other name's basic
-  form, it goes to nobody.
+  nowhere there. If it can be the other's basic form, it is nobody's.
 - **A case form that can be another person's own name** is not joined:
   "Александра Петрова" beside "Александр Петров".
 - **One word of a known person beside another capitalized word** may be half of

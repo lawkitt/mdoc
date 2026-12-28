@@ -40,7 +40,7 @@ fn every_fixed_case_holds() {
             }
         }
     }
-    assert_eq!(cases, 149 + 302);
+    assert_eq!(cases, 149 + 304);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -61,6 +61,24 @@ fn no_random_steps_break_a_rule() {
             .collect()
     });
     assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// Sequences whose names the search took for two, though they are one.
+#[test]
+fn what_is_one_name_is_no_broken_rule() {
+    for steps in [
+        // "Ms Lee" is not Mr Ann Lee.
+        "A: doc Bob Lee sat. Mr Ann Lee paid. / A: scan Bob Lee|Ann Lee / A: all \
+         / A: type Ms Lee came. / A: scan Lee",
+        // The user said that she is a firm.
+        "A: doc Ann Maria Lee sat. Ann Lee paid. / A: scan Ann Maria Lee / A: all \
+         / A: org Ann Maria Lee#0 / A: type Ann Lee Ltd came. / A: scan Ann Lee Ltd=org / A: all",
+        "A: doc Elm Row LLP sat. / B@2: doc Elm Row paid. / A: scan Elm Row LLP=org / A: all \
+         / B: scan Elm Row=org / B: all / A: move 2",
+    ] {
+        let steps: Vec<String> = steps.split(" / ").map(str::to_owned).collect();
+        assert_eq!(search::play(&steps), Ok(()), "{steps:?}");
+    }
 }
 
 /// Offsets are of the text that the caller has, also where an alias in it is
