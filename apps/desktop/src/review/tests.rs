@@ -43,6 +43,11 @@ impl DocumentView {
         self.activate_annotation(id, window, cx);
     }
 
+    /// The card's "Only here".
+    pub(crate) fn only_here(&mut self) {
+        self.pii.mapping.set_scope(mapping::Scope::This);
+    }
+
     /// The name of `words` gets `alias` in another window, and this one
     /// follows.
     pub(crate) fn renamed_elsewhere(&mut self, words: &str, alias: &str, cx: &mut Context<Self>) {

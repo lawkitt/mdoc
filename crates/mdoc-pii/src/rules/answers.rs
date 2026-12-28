@@ -7,7 +7,7 @@ use super::{
     records::{Held, Name, ReplyState, Sent, Source, Summary},
     words::Words,
 };
-use crate::{generated_alias, reading};
+use crate::{Category, generated_alias, reading};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -179,7 +179,7 @@ impl Project<'_> {
             };
             let known = labels.get(&number).into_iter().flatten().find(known);
             let label = known.cloned().or_else(|| {
-                let mut tokens = crate::Category::ALL.iter().map(|category| category.token());
+                let mut tokens = Category::ALL.iter().map(|category| category.token());
                 tokens.find(own).map(str::to_owned)
             });
             if let Some(label) = label {
@@ -349,12 +349,16 @@ impl Project<'_> {
             .into_iter()
             .collect();
         let all: Vec<&Summary> = self.documents.iter().collect();
-        fn words<'s>(of: &[&'s Summary], one: Number, stand: bool) -> Vec<&'s str> {
+        fn words<'s>(of: &[&'s Summary], one: Number, stand: bool) -> Vec<(&'s str, bool)> {
             (of.iter().flat_map(|d| &d.places))
                 .filter(|used| used.number == one && stand != used.ids.is_empty())
-                .filter_map(|used| used.words.as_deref())
+                .filter_map(|used| Some((used.words.as_deref()?, used.by_hand)))
                 .collect()
         }
+        let best = |words: &[(&str, bool)]| {
+            let best = goes_by(words, self.names.category(number));
+            best.first().map(|words| reading::flow(words).into_owned())
+        };
         // The words this document has for one, or had, or the fullest anywhere.
         let said = |one: Number| best(&words(&here, one, true));
         let had = |one: Number| best(&words(&here, one, false));
@@ -363,9 +367,9 @@ impl Project<'_> {
             let held = |copies: bool| {
                 let held = name.into_iter().flat_map(|name| &name.words);
                 let held = held.filter(move |held| copies == (held.from == Source::Copies));
-                held.map(|held| held.words.as_str())
+                held.map(|held| (held.words.as_str(), held.by_hand))
             };
-            let mut known: Vec<&str> = best_of(&words(&all, one, true)).into_iter().collect();
+            let mut known = words(&all, one, true);
             known.extend(words(&all, one, false));
             known.extend(held(false));
             best(&known).or_else(|| best(&held(true).collect::<Vec<_>>()))
@@ -388,47 +392,74 @@ impl Project<'_> {
 
     /// The words of `numbers` that a list shows, those of a reply first.
     pub fn words_of(&self, numbers: &[Number]) -> Vec<String> {
-        let mut words: Vec<String> = Vec::new();
-        let mut add = |new: String| {
-            if !words.contains(&new) {
-                words.push(new);
-            }
-        };
-        let spoken = (numbers.first())
-            .and_then(|number| self.speaker(*number, None))
-            .filter(|(number, _)| numbers.contains(number));
-        spoken.into_iter().for_each(|(_, words)| add(words));
+        self.listed(numbers).0
+    }
+
+    /// [`Self::words_of`], and how many of them, the first, are what the name
+    /// goes by ([`goes_by`]).
+    pub fn listed(&self, numbers: &[Number]) -> (Vec<String>, usize) {
         let places = self.documents.iter().flat_map(|one| &one.places);
-        (places.filter(|used| numbers.contains(&used.number)))
-            .filter_map(|used| used.words.clone())
-            .for_each(&mut add);
+        let mut all: Vec<(&str, bool)> = (places.filter(|used| numbers.contains(&used.number)))
+            .filter_map(|used| Some((used.words.as_deref()?, used.by_hand)))
+            .collect();
         for name in (numbers.iter()).filter_map(|number| self.names.get(*number)) {
-            let known = name.words.iter().filter(|held| held.from != Source::Copies);
-            known.for_each(|held| add(held.words.clone()));
+            all.extend((name.known()).map(|held| (held.words.as_str(), held.by_hand)));
         }
-        words
+        let mut words: Vec<String> = Vec::new();
+        let mut add = |new: &str| {
+            if !words.iter().any(|words| words == new) {
+                words.push(new.to_owned());
+            }
+            words.len()
+        };
+        let first = numbers.first().copied();
+        let spoken = first
+            .and_then(|number| self.speaker(number, None))
+            .filter(|(number, _)| numbers.contains(number));
+        let own = goes_by(&all, first.and_then(|number| self.names.category(number)));
+        let spoken = spoken.iter().map(|(_, words)| words.as_str());
+        let called = spoken.chain(own).map(&mut add).last().unwrap_or_default();
+        all.iter().for_each(|(words, _)| {
+            add(words);
+        });
+        (words, called)
     }
 }
 
-/// The first of `words` with the most words in it; a title or a bare alias
-/// has none.
-fn best_of<'w>(words: &[&'w str]) -> Option<&'w str> {
-    let len = |words: &str| match Words::of(words) {
-        _ if generated_alias(words) => 0,
-        title if title.nobody() => 0,
-        words => words.len(),
+/// What a name goes by, the fullest first: those of its words, each with
+/// whether the user put that place under it. Such a place gives it no other
+/// name: its words count where they say more of the same name, or where the
+/// name has nothing else. A title or a bare alias says nothing.
+pub fn goes_by<'w>(all: &[(&'w str, bool)], category: Option<Category>) -> Vec<&'w str> {
+    let mut read: Vec<(&str, bool, Words, usize)> = Vec::new();
+    for (words, by_hand) in all {
+        match read.iter_mut().find(|(seen, ..)| seen == words) {
+            Some((_, hand, ..)) => *hand &= by_hand,
+            None => {
+                let name = Words::named(words, category);
+                let len = match generated_alias(words) || name.nobody() {
+                    true => 0,
+                    false => name.len(),
+                };
+                read.push((words, *by_hand, name, len));
+            }
+        }
+    }
+    read.sort_by_key(|(.., len)| std::cmp::Reverse(*len));
+    let own = read
+        .iter()
+        .position(|(_, by_hand, _, len)| !by_hand && *len > 0);
+    let person = category == Some(Category::Person);
+    let counts = |(_, by_hand, name, _): &(&str, bool, Words, usize)| {
+        !by_hand || own.is_none_or(|own| read[own].2.within(name, person))
     };
-    let most = words.iter().map(|words| len(words)).max()?;
-    words.iter().copied().find(|words| len(words) == most)
-}
-
-fn best(words: &[&str]) -> Option<String> {
-    best_of(words).map(|words| reading::flow(words).into_owned())
+    let own = read.iter().filter(|one| counts(one));
+    own.map(|(words, ..)| *words).collect()
 }
 
 /// Whether mdoc makes `label` itself.
 fn token(label: &str) -> bool {
-    (crate::Category::ALL.iter()).any(|category| category.token() == label)
+    (Category::ALL.iter()).any(|category| category.token() == label)
 }
 
 /// Whether a digit of any script stands at `at`: an alias never ends there.

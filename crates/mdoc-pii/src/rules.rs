@@ -19,7 +19,7 @@ mod records;
 mod whose;
 mod words;
 
-pub use answers::Voice;
+pub use answers::{Voice, goes_by};
 pub use records::{
     At, BLOCK, Copy, Document, DocumentId, Find, Grant, Held, Left, LeftAsIs, Name, Names, Number,
     Numbers, Once, Place, PlaceId, Reply, ReplyState, Sent, Source, State, Summary, Used, Way,

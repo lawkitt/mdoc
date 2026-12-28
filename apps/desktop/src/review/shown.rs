@@ -43,6 +43,9 @@ pub(crate) struct Place {
     pub kind: Kind,
     /// Its own name, where the user combined that into `name`.
     pub joined: Option<Number>,
+    /// The user put it under `name`, which has other places too: the card
+    /// starts with this one only.
+    pub alone: bool,
     /// Why no alias can stand there.
     pub blocked: Option<InTextCause>,
 }
@@ -135,6 +138,7 @@ fn place(one: Mention) -> Place {
         category: one.category,
         kind,
         joined: one.joined,
+        alone: one.alone,
         blocked: match one.is {
             Is::Asked(proposal) => proposal.blocked,
             _ => None,

@@ -128,7 +128,8 @@ extension DocumentViewModel {
     }
 
     /// A long-press menu's choice on `id`: the bar goes onto it in scope
-    /// All (This one for Just this one) and then acts, as the card would.
+    /// All (This one for Just this one, and for a place the user put under
+    /// its name) and then acts, as the card would.
     func perform(_ action: CandidateAction, fromMenuOn id: CandidateID) {
         prepareMenuChoice(on: id)
         perform(action)
@@ -160,7 +161,7 @@ extension DocumentViewModel {
     private func prepareMenuChoice(on id: CandidateID) {
         updateReview {
             $0.select(id)
-            $0.setScope(.all)
+            if $0.reviewedCandidate?.alone != true { $0.setScope(.all) }
         }
     }
 }

@@ -337,6 +337,9 @@ struct Candidate: Identifiable, Hashable, Sendable {
     var state: MentionState
     /// Its own name was combined into the one it shows.
     var joined = false
+    /// The user put it under its name, which has other places too: the card
+    /// starts with this one only.
+    var alone = false
 
     /// A replaced occurrence of a name forgotten since: the core shows its
     /// alias as its wording, none of the name's coming back (#1732).

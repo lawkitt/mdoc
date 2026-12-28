@@ -118,18 +118,32 @@ impl DocumentView {
         }
     }
     pub(in crate::review) fn select_occurrence(&mut self, selected: Spot, cx: &mut Context<Self>) {
-        let previous = self.selected_entity();
+        let previous = self.active_place().map(|place| (place.name, place.at));
         self.pii.mapping.select(selected);
         // A newly selected entity's group opens and the scope returns to the
-        // whole entity; within an entity the chosen scope stays.
-        if let Some(id) = self.selected_entity().filter(|id| previous != Some(*id)) {
-            self.pii.mapping.expanded.insert(id);
-            self.pii.mapping.set_scope(Scope::All);
+        // whole entity; within an entity the chosen scope stays. A place that
+        // the user put under its name starts with itself alone.
+        let now = (self.active_place()).map(|place| (place.name, place.at, place.alone));
+        if let Some((id, at, alone)) = now {
+            let other = previous.is_none_or(|(name, _)| name != id);
+            if other {
+                self.pii.mapping.expanded.insert(id);
+            }
+            if other || alone && previous.is_none_or(|(_, was)| was != at) {
+                self.pii.mapping.set_scope(self.first_scope());
+            }
         }
         if let Some((alias, _)) = self.selected_name() {
             self.pii.mapping.give_alias(alias, cx);
         }
         cx.notify();
+    }
+    /// The scope that the card of the selected place starts with.
+    pub(in crate::review) fn first_scope(&self) -> Scope {
+        match self.active_place() {
+            Some(place) if place.alone => Scope::This,
+            _ => Scope::All,
+        }
     }
     /// The selected name's alias and category.
     pub(in crate::review) fn selected_name(&self) -> Option<(String, Category)> {

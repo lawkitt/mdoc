@@ -1530,7 +1530,21 @@ impl Judge {
             let voices = world.voices(&sent.letter, &reply);
             let places = &world.letters[&sent.letter].d.state.places;
             for (number, said) in voices {
-                let own = places.iter().filter(|p| p.number == number);
+                let has = |p: &&Place| p.number == number;
+                let says = |p: &Place| (p.words.as_deref()).is_some_and(|w| !stems(w).is_empty());
+                let found: Vec<_> = (places.iter().filter(has))
+                    .filter(|p| !p.by_hand && says(p))
+                    .collect();
+                // What the user put there counts where it says more of a name
+                // that was found.
+                let counts = |p: &&Place| {
+                    let more = |q: &&Place| match (&p.words, &q.words) {
+                        (Some(p), Some(q)) => fuller(p, q),
+                        _ => false,
+                    };
+                    !p.by_hand || found.is_empty() || found.iter().any(more)
+                };
+                let own = places.iter().filter(has).filter(counts);
                 // Nobody sees a comment between them.
                 let seen: Vec<String> = (own.clone().filter_map(|p| p.words.as_deref()))
                     .filter_map(|w| match w.split_once("<!--") {

@@ -141,8 +141,12 @@ pub struct TableName {
     /// Its own, also while it shows as the one it was combined into.
     pub alias: String,
     pub category: Category,
-    /// Its words in the Project's documents, the fullest first.
+    /// Its words in the Project's documents: first those it goes by, the
+    /// fullest first.
     pub wordings: Vec<String>,
+    /// How many of `wordings` it goes by; the others stand only where the
+    /// user put them under it.
+    pub called: u64,
     /// The name it was combined into, which it shows as.
     pub merged_into: Option<String>,
 }

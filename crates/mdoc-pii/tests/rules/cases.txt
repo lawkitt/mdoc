@@ -860,8 +860,7 @@ A: doc Dr Ysolde Qhenn signed. She used the initials Y. Q. on the sheet. / A: de
 A: doc Instructors: Jorin Brindle and Edda Hollin.\n\n| Week | Lead |\n|---|---|\n| 1 | JB |\n| 2 | EH | / A: detect Jorin Brindle|Edda Hollin / A: all / A: = Instructors: PERSON_1 and PERSON_2.\n\n| Week | Lead |\n|---|---|\n| 1 | PERSON_1 |\n| 2 | PERSON_2 |
 B: doc Sincerely, Ivo D. Penrow, Member of Congress. IDP/ms / B: detect Ivo D. Penrow / B: all / B: = Sincerely, PERSON_3, Member of Congress. PERSON_3/ms
 ## a surname in a machine-readable zone does not leave
-A: doc Holder KRENC LIDIIA. / A: scan KRENC LIDIIA / A: all / B: doc P<RUSKRENC<<LIDIIA<<<<<<<<<< / B: refused
-## a document number glued to its check digit does not leave
+A: doc Holder KRENC LIDIIA. / A: scan KRENC LIDIIA / A: all / B: doc P<RUSKRENC<<LIDIIA<<<## a document number glued to its check digit does not leave
 A: doc Паспорт № 760531842 выдан. / A: scan 760531842 / A: all / B: doc 7605318428RUS9104123F3102154<<<<<<<<<<<<<<06 / B: refused
 ## a lone first name of a Russian pair does not leave
 A: doc Мария Иванова тут. / A: scan Мария Иванова / A: all / B: doc Мария подписала. / B: refused
@@ -1351,6 +1350,7 @@ A: doc Anna Smith тут. Передали Smithу и Annа. / A: scan Anna Smit
 ## a forgotten one's alias that a correction cuts off is an alias of the text's own
 A: doc met Hart. Daniel / A: mark Daniel / A: all / A: forget 1 / A: mark Hart / A: all / A: fix Hart|met Hart. PERSON_1 / A: fix met Hart. PERSON_1#0|Hart.
 A: stands met PERSON_2 PERSON_1 / A: asks met
+<<<<<<< HEAD
 
 ## a Russian surname like an adjective has its case forms, here and in another document
 A: doc Договор подписал Толстой Игорь Петрович. Деньги Толстому перевели в мае. Акта у Толстого нет. / A: scan Толстой Игорь Петрович / A: all
@@ -1403,3 +1403,13 @@ A: doc Говорили с Иваном Петровичем Сидоровым.
 ## letters in a row are found beside another word, where they are no single one
 A: doc О Р Л О В / A: scan О Р Л О В / A: all / B: doc So О Р Л О В left. / B: asks О Р Л О В
 C@2: doc ОРЛО.В С В sat. / C: scan ОРЛО.В С В=org / C: all / D@2: doc So Ref-ОРЛО.В С В left. / D: asks ОРЛО.В С В
+## a place put under a name by hand gives it no other name, and is put right alone
+A: doc Nora Blum lent the money in March. Eva Stein paid it back in May. Blum is content. Stein is not. / A: scan Nora Blum|Eva Stein / A: all / A: hand / A: same Nora Blum|Eva Stein
+A: stands PERSON_2 lent the money in March. PERSON_2 paid it back in May. PERSON_1 is content. PERSON_2 is not. / A: lists 2 => Eva Stein|Stein|Nora Blum
+B: doc Nora Blum called today. Eva Stein sent a letter. / B: scan Nora Blum|Eva Stein / B: all / B: stands PERSON_3 called today. PERSON_2 sent a letter. / A: hand / B: hand
+A: lists 2 => Eva Stein|Stein|Nora Blum / A: lists 3 => Nora Blum / A: reads PERSON_2 and PERSON_3 agree. => Eva Stein and Nora Blum agree. / B: reads PERSON_2 agrees. => Eva Stein agrees.
+A: save PERSON_2 agrees. / A: saved Eva Stein agrees. / A: give Nora Blum|3 / A: saved Eva Stein agrees. / A: lists 2 => Eva Stein|Stein / A: lists 3 => Nora Blum
+B: stands PERSON_3 called today. PERSON_2 sent a letter. / B: reads PERSON_2 agrees. => Eva Stein agrees.
+## but it says more of the name that is there, and is the name where nothing else is
+A: doc Stein is content. / A: scan Stein / A: all / B: doc Nora Blum called. / B: scan Nora Blum / B: all / B: give Nora Blum|1 / B: hand / B: reads PERSON_1 agrees. => Nora Blum agrees.
+A: hand / A: lists 1 => Stein|Nora Blum / C: doc Eva Stein paid. / C: scan Eva Stein / C: all / C: give Eva Stein|1 / A: lists 1 => Eva Stein|Stein|Nora Blum / A: reads PERSON_1 agrees. => Stein agrees.

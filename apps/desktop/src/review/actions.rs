@@ -552,8 +552,8 @@ impl DocumentView {
     ) {
         let name = self.selected_entity();
         let previous = self.pii.close_popup();
-        // The next popup starts on the whole entity again.
-        self.pii.mapping.set_scope(mapping::Scope::All);
+        // The next popup starts anew.
+        self.pii.mapping.set_scope(self.first_scope());
         self.editor
             .update(cx, |e, cx| e.set_active_annotation(None, cx));
         if let Some(focus) = previous {

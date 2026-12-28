@@ -69,6 +69,11 @@ impl Row {
         (self.all().flat_map(|one| &one.words)).map(|words| on_one_line(words))
     }
 
+    /// Those of [`Self::words`] that its names go by.
+    fn called(&self) -> impl Iterator<Item = String> {
+        (self.all().flat_map(|one| &one.words[..one.called])).map(|words| on_one_line(words))
+    }
+
     pub(crate) fn ids(&self) -> impl Iterator<Item = Number> + '_ {
         self.all().map(|one| one.number)
     }
@@ -106,7 +111,7 @@ fn rows(list: Vec<Listed>, names: &mdoc_pii::rules::Names) -> Vec<Row> {
     let mut rows: Vec<Row> = rows.collect();
     let mut having: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (at, row) in rows.iter().enumerate() {
-        for words in row.words() {
+        for words in row.called() {
             // "Hartley Heating" is "HARTLEY HEATING".
             let rows = having.entry(words.to_lowercase()).or_default();
             if rows.last() != Some(&at) {

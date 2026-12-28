@@ -15,8 +15,12 @@ pub struct Listed {
     /// Its own, also while it shows as the one it was combined into.
     pub alias: String,
     pub category: Category,
-    /// Its words in the Project's documents, the fullest first.
+    /// Its words in the Project's documents: first those it goes by, the
+    /// fullest first.
     pub words: Vec<String>,
+    /// How many of `words` it goes by; the others stand only where the user
+    /// put them under it.
+    pub called: usize,
     /// The name it was combined into, which it shows as.
     pub into: Option<Number>,
     /// The documents it stands in, as they were last saved.
@@ -35,13 +39,17 @@ pub fn list(known: &mut Known) -> Vec<Listed> {
             }
         }
     }
-    let name = |(number, name): (Number, &rules::Name)| Listed {
-        number,
-        alias: format!("{}_{number}", name.label),
-        category: name.category,
-        words: project.words_of(&[number]),
-        into: name.into,
-        documents: documents.remove(&number).unwrap_or_default(),
+    let name = |(number, name): (Number, &rules::Name)| {
+        let (words, called) = project.listed(&[number]);
+        Listed {
+            number,
+            alias: format!("{}_{number}", name.label),
+            category: name.category,
+            words,
+            called,
+            into: name.into,
+            documents: documents.remove(&number).unwrap_or_default(),
+        }
     };
     project.names.iter().map(name).collect()
 }
