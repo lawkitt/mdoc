@@ -1453,6 +1453,14 @@ fn cut_off(
     roles: &[String],
 ) -> Vec<Range<usize>> {
     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    // A tag beside a word is no part of it: "lee</b>".
+    let read = tokens(text);
+    let none = |at: &Range<usize>| {
+        let mut read = read
+            .iter()
+            .filter(|one| one.start < at.end && at.start < one.end);
+        text[at.clone()].contains('<') && read.all(|one| no_name(&text[one.clone()], roles))
+    };
     let words = text[was.clone()].split_whitespace().filter_map(|word| {
         let start = word.as_ptr() as usize - text.as_ptr() as usize;
         let bare = word.trim_matches(|c| !part(c));
@@ -1465,7 +1473,7 @@ fn cut_off(
         if first && word.strip_suffix(['.', ')']).is_some_and(digits) {
             return None;
         }
-        (beside && !bare.is_empty() && !no_name(bare, roles)).then_some(at)
+        (beside && !bare.is_empty() && !no_name(bare, roles) && !none(&at)).then_some(at)
     });
     words.collect()
 }
