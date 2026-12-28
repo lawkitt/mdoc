@@ -500,10 +500,10 @@ impl Render for DocumentView {
                         // 0 px) shaped it again, and a changing one missed every cache.
                         .child(div().id("document-scroll").absolute().inset_0().overflow_y_scroll().track_scroll(&self.scroll).px_6().pt(px(top_inset)).pb(px(96.))
                             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                            // A click in the blank page under the last line puts the caret
-                            // at the end, as in other editors; it used to take focus away
-                            // from the editor, so typing went nowhere.
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| this.click_below_text(event, window, cx)))
+                            // A click in the blank page beside or under the text puts the
+                            // caret at that line or at the end, as in other editors; it used
+                            // to take focus away from the editor, so typing went nowhere.
+                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| this.click_around_text(event, window, cx)))
                             // A centred reading column.
                             .child(div().relative().w_full().max_w(px(READING_WIDTH * self.zoom)).mx_auto().children(self.sample_guide(cx)).children(self.for_ai_note()).child(div().relative().child(div().when(self.serif_text(), |v| v.font_family(crate::ui::style::SERIF_FAMILY)).child(self.editor.clone()))
                                 // The mention bar scrolls with its mention. On the editor's own

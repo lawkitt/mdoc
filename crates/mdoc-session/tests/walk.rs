@@ -29,6 +29,7 @@ use std::{
     ops::Range,
     sync::atomic::{AtomicU64, Ordering},
 };
+use unicode_normalization::char::is_combining_mark;
 use world::{Is, Mention, Stop, World};
 
 struct Letter {
@@ -216,6 +217,27 @@ fn with_alias(text: &str, found: Range<usize>) -> Range<usize> {
     start..found.end + behind
 }
 
+/// What of a find must be asked about: all of it, or what may be a name beside
+/// the aliases in it of people who are `gone`.
+fn beside_forgotten(words: &str, gone: &[&str]) -> Vec<String> {
+    if !gone.iter().any(|alias| words.contains(alias)) {
+        return vec![words.into()];
+    }
+    // What the letters open a sentence with.
+    let opens = [
+        "Dear", "Give", "Her", "On", "Paid", "See", "Signed", "Then", "We",
+    ];
+    // An accent of its own is part of its word.
+    let outside = |c: char| !c.is_alphanumeric() && !is_combining_mark(c);
+    let rest = (gone.iter()).fold(words.to_owned(), |rest, alias| rest.replace(alias, "\n\n"));
+    (rest.split("\n\n"))
+        .map(|part| part.trim_matches(outside))
+        .filter(|part| part.contains(char::is_uppercase) && world::says_more(part))
+        .filter(|part| !opens.contains(part))
+        .map(str::to_owned)
+        .collect()
+}
+
 fn vault_error(undone: Undone) -> VaultError {
     match undone.why {
         Why::Vault(error) => error,
@@ -288,11 +310,10 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             let held = world.letters.get_mut(letter).expect("a letter");
             // Somebody forgotten's alias is no name, wherever it is copied to.
             let state = &held.d.state;
-            let mut gone = state.places.iter().filter(|place| place.words.is_none());
-            if gone.any(|place| state.text[place.range.clone()] == words) {
-                return Ok(Both::Did(Ok(()), Ok(())));
-            }
-            held.found.push(words.clone());
+            let gone = state.places.iter().filter(|place| place.words.is_none());
+            let gone: Vec<_> = gone.map(|place| &state.text[place.range.clone()]).collect();
+            let names = beside_forgotten(&words, &gone);
+            held.found.extend(names);
             if let Some(bare) = world.bare(letter) {
                 return Err(format!("nobody asks about {bare:?}, which a scan found"));
             }

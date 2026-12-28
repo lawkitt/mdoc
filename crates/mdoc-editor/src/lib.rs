@@ -1700,6 +1700,23 @@ impl EditorState {
         self.move_to(offset, cx);
     }
 
+    /// The caret on the line beside which the host took a click: at its start
+    /// or its end, whichever is nearer.
+    pub fn set_cursor_beside(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bounds) = self.last_bounds.filter(|_| !self.layout_is_stale()) else {
+            return;
+        };
+        let x = position.x.clamp(bounds.left(), bounds.right());
+        let (offset, upstream) = self.caret_hit(point(x, position.y), window);
+        self.move_to(offset, cx);
+        self.set_upstream(upstream);
+    }
+
     /// The caret's last painted bounds, if it was drawn.
     pub fn caret_bounds(&self) -> Option<Bounds<Pixels>> {
         self.bounds_for_offset(self.cursor_offset())
@@ -2571,7 +2588,7 @@ impl EditorState {
         }
     }
 
-    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         // End a gutter block drag: splice the block at the drop boundary.
         if let Some((bs, be, t)) = self.line_drag.take() {
             self.apply_line_drag(bs, be, t, cx);
@@ -2593,9 +2610,16 @@ impl EditorState {
             return;
         }
         // End a column-border drag by persisting every column's width into the
-        // table marker's `cols=` list (one undo step, emits Changed).
+        // table marker's `cols=` list (one undo step, emits Changed). A press
+        // that moved nothing is a click on the cell at that side.
         if let Some(resize) = self.table_col_resize.take() {
-            self.commit_table_col_widths(resize, cx);
+            if resize.moved() {
+                self.commit_table_col_widths(resize, cx);
+            } else if !self.layout_is_stale() {
+                let (offset, upstream) = self.caret_hit(event.position, window);
+                self.move_to(offset, cx);
+                self.set_upstream(upstream);
+            }
             cx.notify();
             return;
         }
