@@ -559,6 +559,7 @@ impl Workspace {
             }));
             return;
         }
+        self.close_pickers(window, cx);
         self.load_projects(cx);
         self.project_ui.list_open = true;
         self.project_ui.project_list_return = window

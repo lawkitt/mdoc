@@ -45,6 +45,7 @@ impl DocumentView {
     /// The palette's What you did, and the clock button: open the popover
     /// with focus in it.
     pub(crate) fn open_decision_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menus(window, cx);
         self.more_open = false;
         self.history.open = true;
         self.history.scroll.set_offset(gpui::Point::default());

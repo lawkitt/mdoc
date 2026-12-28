@@ -93,6 +93,59 @@ fn ask_claude_shares_the_documents_project_and_names_it_by_label(cx: &mut TestAp
     }
 }
 
+/// Found by hand: the menu bar's Move to Project… opened its list with Ask
+/// AI's still open over it, and a click meant for a Project shared one.
+#[gpui::test]
+fn a_menu_that_opens_closes_the_one_before(cx: &mut TestAppContext) {
+    use crate::document::ShowReplies;
+    use crate::workspace::{MoveToProject, OpenProject, home::ShowHome, palette::OpenPalette};
+    let fixture = fixture();
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    set_preview(&tabs, cx, true);
+    open_member(&tabs, cx, &fixture.lease_doc);
+    click_toolbar(cx, "header-ask");
+    assert!(shown(cx, "ask-menu"));
+    cx.dispatch_action(MoveToProject);
+    cx.run_until_parked();
+    assert!(shown(cx, "document-context-menu"));
+    assert!(!shown(cx, "ask-menu"), "Ask AI stays open under it");
+    // The palette closes the window's menus and the document's.
+    active(&tabs, cx).update_in(cx, |view, window, cx| {
+        view.open_decision_history(window, cx)
+    });
+    assert!(shown(cx, "decision-history"));
+    cx.dispatch_action(OpenPalette);
+    cx.run_until_parked();
+    assert!(!shown(cx, "decision-history"));
+    assert!(!shown(cx, "document-context-menu"));
+    // The menu bar opens another over the palette and the Project list.
+    cx.dispatch_action(MoveToProject);
+    cx.run_until_parked();
+    assert!(shown(cx, "document-context-menu"));
+    assert!(!shown(cx, "command-palette"), "the palette stays open");
+    cx.dispatch_action(OpenProject);
+    cx.run_until_parked();
+    assert!(shown(cx, "project-list"));
+    assert!(!shown(cx, "document-context-menu"));
+    cx.dispatch_action(OpenPalette);
+    cx.run_until_parked();
+    assert!(!shown(cx, "project-list"), "the Project list stays open");
+    cx.dispatch_action(OpenPalette);
+    cx.run_until_parked();
+    // So do its commands for the document, and leaving it.
+    click_toolbar(cx, "header-ask");
+    assert!(shown(cx, "ask-menu"));
+    cx.dispatch_action(ShowReplies);
+    cx.run_until_parked();
+    assert!(!shown(cx, "ask-menu"), "Ask AI stays open beside Replies");
+    click_toolbar(cx, "header-ask");
+    cx.dispatch_action(ShowHome);
+    cx.run_until_parked();
+    open_member(&tabs, cx, &fixture.lease_doc);
+    assert!(!shown(cx, "ask-menu"), "Ask AI is open again");
+    assert_eq!(shared(&tabs, cx), None);
+}
+
 /// Done when: a document excluded from AI is never shared by Ask.
 #[gpui::test]
 fn ask_on_an_excluded_document_shares_nothing(cx: &mut TestAppContext) {

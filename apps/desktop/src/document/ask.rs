@@ -79,7 +79,7 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ask.open = false;
+        self.close_menus(window, cx);
         self.ask.unfiled = Some(with);
         self.ask.shared = shared;
         window.focus(&self.ask.focus, cx);
@@ -104,6 +104,21 @@ impl DocumentView {
             into,
         });
         cx.notify();
+    }
+
+    /// Every open menu of the document closes: one is open at a time.
+    pub(crate) fn close_menus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ask.open || self.ask.unfiled.is_some() {
+            self.close_ask(window, cx);
+        }
+        if self.comparing.open {
+            self.close_compare_menu(window, cx);
+        }
+        if self.history.open {
+            self.close_decision_history(window, cx);
+        }
+        self.close_link(window, cx);
+        self.close_review_menus(window, cx);
     }
 
     /// Close the menu or the card, focus back on the menu button.
@@ -230,6 +245,7 @@ impl DocumentView {
                 if this.ask.open || this.ask.unfiled.is_some() {
                     this.close_ask(window, cx);
                 } else {
+                    this.close_menus(window, cx);
                     this.ask.open = true;
                     this.more_open = false;
                     window.focus(&this.ask.focus, cx);

@@ -66,7 +66,8 @@ impl OpenReply {
         aliases.into_iter().nth(before)
     }
 
-    /// Whom an alias may mean, by their words here.
+    /// Whom an alias may mean, by their words here; two of the same words
+    /// each with their alias.
     pub fn choices(&mut self) -> Vec<(Number, String)> {
         let project = self.known.project();
         let roots = (project.names.iter()).filter(|(_, name)| name.into.is_none());
@@ -77,6 +78,13 @@ impl OpenReply {
             })
             .collect();
         choices.sort_by_key(|(_, words)| words.to_lowercase());
+        let all: Vec<String> = choices.iter().map(|(_, words)| words.clone()).collect();
+        let twice = |words: &String| all.iter().filter(|one| *one == words).count() > 1;
+        for (number, words) in &mut choices {
+            if let Some(alias) = project.names.alias(*number).filter(|_| twice(words)) {
+                *words = format!("{words} ({alias})");
+            }
+        }
         choices
     }
 

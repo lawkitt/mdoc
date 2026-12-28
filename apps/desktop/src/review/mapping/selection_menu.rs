@@ -77,7 +77,9 @@ impl DocumentView {
         if !pickable {
             return;
         }
-        self.pii.selection_menu = Some(editor.selection());
+        let selection = editor.selection();
+        self.close_menus(window, cx);
+        self.pii.selection_menu = Some(selection);
         self.pii.selection_menu_scroll = gpui::ScrollHandle::new();
         let row = self.selection_menu_row(guess, cx);
         window.focus(&row, cx);
@@ -85,7 +87,11 @@ impl DocumentView {
         cx.notify();
     }
     /// Close the menu, handing focus back to the editor if the menu held it.
-    fn close_selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn close_selection_menu(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.pii.selection_menu.take().is_none() {
             return false;
         }

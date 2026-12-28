@@ -41,6 +41,8 @@ impl Workspace {
             }
             cx.notify();
         });
+        self.close_pickers(window, cx);
+        self.close_menus(window, cx);
         let return_focus = window.focused(cx);
         window.focus(&input.read(cx).focus_handle(cx), cx);
         self.palette.palette = Some(Palette {

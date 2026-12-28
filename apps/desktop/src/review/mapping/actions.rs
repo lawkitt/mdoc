@@ -23,6 +23,7 @@ impl DocumentView {
         if !self.can_show_replacements() {
             return;
         }
+        self.close_menus(window, cx);
         self.inspector = crate::document::Inspector::Review;
         self.show_replacements_panel(window, cx);
         self.pii.dismiss_popup();

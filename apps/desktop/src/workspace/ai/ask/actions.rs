@@ -239,7 +239,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menus.menu_return = window.focused(cx);
+        self.opening_menu(window, cx);
         self.project_ui.ask_menu = Some((project, position));
         window.focus(&self.menus.menu_focus, cx);
         cx.notify();

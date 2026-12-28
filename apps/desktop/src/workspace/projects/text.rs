@@ -273,9 +273,14 @@ pub(crate) fn variants(n: usize, documents: usize) -> String {
 }
 pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget identity…";
 /// Forgetting an identity, with the names merged into it: the question,
-/// naming each alias it erases, its detail and its button.
-pub(crate) fn forget_identity_question(aliases: &[String]) -> String {
-    let quoted: Vec<String> = aliases.iter().map(|alias| format!("“{alias}”")).collect();
+/// naming each one it erases, by its words and its alias, its detail and its
+/// button.
+pub(crate) fn forget_identity_question(names: &[mdoc_session::names::Listed]) -> String {
+    let quoted = names.iter().map(|one| match one.words.first() {
+        Some(words) => format!("“{words}” ({})", one.alias),
+        None => format!("“{}”", one.alias),
+    });
+    let quoted: Vec<String> = quoted.collect();
     match quoted.as_slice() {
         [] => t("Forget identity?").into(),
         [one] => phrase("Forget identity {alias}?", &[("alias", one)]),

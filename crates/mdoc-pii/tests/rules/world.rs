@@ -166,8 +166,17 @@ pub fn on_one_line(words: &str) -> String {
     words.replace('\n', " ")
 }
 
-/// Alone they are no firm.
-const FORMS: [&str; 4] = ["Ltd", "Limited", "LLP", "ООО"];
+/// Whether `word`, left alone of a find, is nobody's name: "Sie", "Le" of
+/// "Le Bihan", or the legal form of a firm.
+pub fn no_find(word: &str, category: Category) -> bool {
+    match category {
+        Category::Person => ["Sie", "Le"].contains(&word),
+        Category::Organization => {
+            ["Ltd", "Limited", "LLP", "ООО"].contains(&word.trim_end_matches('.'))
+        }
+        _ => false,
+    }
+}
 
 /// The words that `one` must be asked about with: all of a firm or a street
 /// that nothing parts, and else those with a capital.
@@ -176,8 +185,10 @@ fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
     let marks = ['*', '_', '~', '`', '=', '|', '[', ']', '<', '-'];
     if one.category == Category::Person {
         let all = capitals(text, &one.range);
-        // "Le" of "Le Bihan" is nobody alone.
-        let names = |at: &Range<usize>| &text[at.clone()] != "Le" && !bare_alias(&text[at.clone()]);
+        let names = |at: &Range<usize>| {
+            let word = &text[at.clone()];
+            !no_find(word, one.category) && !bare_alias(word)
+        };
         return if all.iter().any(names) {
             all
         } else {
@@ -191,9 +202,8 @@ fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
     all.retain(|at| {
         let word = &text[at.clone()];
         let listed = one.recognizer == Recognizer::UserList;
-        let form = !listed && FORMS.contains(&word.trim_end_matches('.'));
         let inside = one.range.start <= at.start && at.end <= one.range.end;
-        inside && says_more(word) && !(form && one.category == Category::Organization)
+        inside && says_more(word) && (listed || !no_find(word, one.category))
     });
     all
 }
@@ -1443,6 +1453,14 @@ fn cut_off(
     roles: &[String],
 ) -> Vec<Range<usize>> {
     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    // A tag beside a word is no part of it: "lee</b>".
+    let read = tokens(text);
+    let none = |at: &Range<usize>| {
+        let mut read = read
+            .iter()
+            .filter(|one| one.start < at.end && at.start < one.end);
+        text[at.clone()].contains('<') && read.all(|one| no_name(&text[one.clone()], roles))
+    };
     let words = text[was.clone()].split_whitespace().filter_map(|word| {
         let start = word.as_ptr() as usize - text.as_ptr() as usize;
         let bare = word.trim_matches(|c| !part(c));
@@ -1455,7 +1473,7 @@ fn cut_off(
         if first && word.strip_suffix(['.', ')']).is_some_and(digits) {
             return None;
         }
-        (beside && !bare.is_empty() && !no_name(bare, roles)).then_some(at)
+        (beside && !bare.is_empty() && !no_name(bare, roles) && !none(&at)).then_some(at)
     });
     words.collect()
 }

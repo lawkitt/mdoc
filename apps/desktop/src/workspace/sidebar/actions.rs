@@ -627,7 +627,7 @@ impl Workspace {
         let Some(document) = self.tab_document(tab, cx) else {
             return;
         };
-        self.menus.menu_return = window.focused(cx);
+        self.opening_menu(window, cx);
         self.focus_move_menu(&document, window, cx);
         self.sidebar_controls.document_menu = Some((document, at));
         self.sidebar_controls.move_menu = Some(tab);
@@ -705,6 +705,49 @@ impl Workspace {
         self.object_menu = None;
         self.project_ui.ask_menu = None;
         self.reply_menu = None;
+    }
+    /// Every open menu closes, the shown document's too, and the keyboard
+    /// goes back where it was: one is open at a time.
+    pub(in crate::workspace) fn close_menus(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_page_menus();
+        let back = self.menus.menu_return.take();
+        if let Some(focus) = back.filter(|_| self.menus.menu_focus.contains_focused(window, cx)) {
+            window.focus(&focus, cx);
+        }
+        if let Some(view) = self.active_view().filter(|_| !self.showing_overview(cx)) {
+            view.update(cx, |view, cx| view.close_menus(window, cx));
+        }
+        cx.notify();
+    }
+    /// A menu is about to open: the others close, and it knows where the
+    /// keyboard goes back to.
+    pub(in crate::workspace) fn opening_menu(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_pickers(window, cx);
+        self.close_menus(window, cx);
+        self.menus.menu_return = window.focused(cx);
+    }
+    /// The palette, the Project list or the switcher closes: the menu bar
+    /// reaches past them to open another.
+    pub(in crate::workspace) fn close_pickers(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.palette.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if self.project_ui.list_open {
+            self.close_project_list(window, cx);
+        }
+        self.cancel_switcher(window, cx);
     }
     pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
         self.close_page_menus();
@@ -856,6 +899,7 @@ impl Workspace {
         let Some(switcher) = Switcher::open(views, shown, backwards) else {
             return;
         };
+        self.close_menus(window, cx);
         self.switcher = Some(switcher);
         self.sidebar_controls.switcher_return = window.focused(cx);
         window.focus(&self.sidebar_controls.switcher_focus, cx);

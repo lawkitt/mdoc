@@ -123,7 +123,8 @@ fn forget_asks_again_when_its_names_changed_elsewhere(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(known(&tabs, cx, &id), [1, 2, 3]);
     let (question, _) = cx.pending_prompt().expect("it asks again");
-    assert_eq!(question, "Forget identities “PERSON_1” and “PERSON_3”?");
+    let mut both = ["“Anna Petrova” (PERSON_1)", "“A. Petrova” (PERSON_3)"].iter();
+    assert!(both.all(|one| question.contains(one)), "{question}");
     cx.simulate_prompt_answer("Forget Identities");
     cx.run_until_parked();
     assert_eq!(known(&tabs, cx, &id), [2]);
