@@ -56,7 +56,7 @@ impl Workspace {
         let read = !reply.unread().contains(&alias);
         let choices = reply.choices();
         let first = choices.first().map(|(name, _)| row(*name));
-        self.menus.menu_return = window.focused(cx);
+        self.opening_menu(window, cx);
         self.reply_menu = Some(AliasMenu {
             reply,
             alias,

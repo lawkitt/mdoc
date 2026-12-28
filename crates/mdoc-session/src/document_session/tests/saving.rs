@@ -515,7 +515,9 @@ fn the_user_says_whom_an_alias_means() {
     let project = phone.vault.create_project("Lee".into()).unwrap().id;
     let session = phone.scanned("Ann Lee wrote.", &["Ann Lee"], Some(&project));
     replace(&session, "Ann Lee");
-    let from = SharedFrom::Project { id: project };
+    let from = SharedFrom::Project {
+        id: project.clone(),
+    };
     let reply = |text: &str| {
         let saved = (phone.vault).save_reply(from.clone(), "Reply".into(), None, text.into());
         saved.unwrap().id
@@ -536,4 +538,17 @@ fn the_user_says_whom_an_alias_means() {
         (untold.text.as_str(), untold.unrecognised),
         ("PERSON_9.", 1)
     );
+    // Two of one name are told apart by their aliases.
+    let twin = |project: &mut mdoc_pii::rules::Project<'_>| {
+        project.add_name(mdoc_pii::Category::Person, "Ann Lee")
+    };
+    let owner = mdoc_vault::Owner::Project(project);
+    phone
+        .vault
+        .store()
+        .act_on_names(&owner, None, twin)
+        .unwrap();
+    let choices = phone.vault.reply_choices(one).unwrap();
+    let choices: Vec<_> = choices.into_iter().map(|one| one.wording).collect();
+    assert_eq!(choices, ["Ann Lee (PERSON_1)", "Ann Lee (PERSON_2)"]);
 }

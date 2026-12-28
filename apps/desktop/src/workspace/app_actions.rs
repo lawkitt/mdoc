@@ -126,7 +126,6 @@ impl Workspace {
             .sidebar
             .toggle(std::time::Instant::now(), !cx.reduce_motion());
         self.carry_out_sidebar(Some(effect), cx);
-        self.close_object_menu(false, window, cx);
         if !settings && !self.sidebar.temporary() {
             self.apply_sidebar_choice(window, cx);
         }
@@ -172,6 +171,9 @@ fn app_action_with<A: gpui::Action + Clone>(
                     let welcome = workspace.welcome.is_some()
                         && std::any::TypeId::of::<A>() != std::any::TypeId::of::<Quit>();
                     if !window.has_active_prompt() && !welcome {
+                        // The menu bar is outside the window: no press of
+                        // its closes an open menu.
+                        workspace.close_menus(window, cx);
                         handle(workspace, &action, window, cx);
                     }
                 });

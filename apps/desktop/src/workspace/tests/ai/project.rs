@@ -185,13 +185,15 @@ pub(in crate::workspace::tests) fn open_member(
 }
 
 /// Done when: an AI app asking while nothing is shared is refused, and
-/// prompts; only Share shares, and after Not now it is still refused.
+/// prompts; only the user shares, and after Stop it is refused
+/// without a prompt.
 #[gpui::test]
 fn nothing_is_read_until_a_project_is_shared(cx: &mut TestAppContext) {
     let fixture = fixture();
     let (tabs, cx) = boot_fixture(cx, &fixture);
     set_preview(&tabs, cx, true);
-    assert_eq!(list(&tabs, cx), Answer::Refused(Refusal::NothingShared));
+    let refused = Answer::Refused(Refusal::NothingShared);
+    assert_eq!(list(&tabs, cx), refused);
     assert!(
         prompt(&tabs, cx).is_some(),
         "asking with nothing shared prompts"
@@ -199,16 +201,12 @@ fn nothing_is_read_until_a_project_is_shared(cx: &mut TestAppContext) {
     assert_eq!(shared(&tabs, cx), None);
     click_toolbar(cx, "ai-share");
     assert_eq!(shared(&tabs, cx), Some(fixture.lease.clone()));
-    assert!(matches!(
-        list(&tabs, cx),
-        Answer::Ok(Done::Documents { .. })
-    ));
-    // Nothing shared again: Not now shares nothing.
+    let read = list(&tabs, cx);
+    assert!(matches!(read, Answer::Ok(Done::Documents { .. })));
+    // The app goes on asking after Stop, which was the answer.
     tabs.update(cx, |tabs, cx| tabs.stop_sharing_with_ai(cx));
-    list(&tabs, cx);
-    assert!(prompt(&tabs, cx).is_some());
-    click_toolbar(cx, "ai-share-not-now");
-    assert_eq!(list(&tabs, cx), Answer::Refused(Refusal::NothingShared));
+    assert_eq!(list(&tabs, cx), refused);
+    assert_eq!(prompt(&tabs, cx), None);
     assert_eq!(shared(&tabs, cx), None);
 }
 
@@ -243,9 +241,12 @@ fn the_share_does_not_follow_the_view(cx: &mut TestAppContext) {
     };
     let ids: Vec<_> = documents.into_iter().map(|row| row.doc_id).collect();
     assert_eq!(ids, std::slice::from_ref(&fixture.estate_doc));
-    // After Stop sharing, the Project viewed since is offered first, and
-    // the one chosen is shared, not the one in view.
-    tabs.update(cx, |tabs, cx| tabs.stop_sharing_with_ai(cx));
+    // Once nothing is shared, the Project viewed since is offered first,
+    // and the one chosen is shared, not the one in view.
+    tabs.update(cx, |tabs, _| {
+        let running = tabs.ai.connector.as_ref().unwrap();
+        running.connector.stop_sharing();
+    });
     list(&tabs, cx);
     assert_eq!(prompt(&tabs, cx).unwrap()[0], fixture.lease);
     click_toolbar(cx, "ai-share-choice-1");

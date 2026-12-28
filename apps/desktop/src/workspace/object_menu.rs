@@ -76,10 +76,7 @@ impl Workspace {
         if self.quit_flow.quitting() {
             return;
         }
-        self.close_object_menu(false, window, cx);
-        self.sidebar_controls.document_menu = None;
-        self.sidebar_controls.move_menu = None;
-        self.menus.menu_return = window.focused(cx);
+        self.opening_menu(window, cx);
         self.object_menu = Some(ObjectMenu {
             of,
             at,

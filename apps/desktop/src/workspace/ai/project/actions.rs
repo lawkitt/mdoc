@@ -296,7 +296,7 @@ impl Workspace {
         if let Some(running) = &self.ai.connector {
             running.connector.stop_sharing();
         }
-        self.ai.project.sharing_stopped();
+        self.ai.project.stop(std::time::Instant::now());
         // A later Stop wins over an Ask still waiting for its move.
         self.ai_ask_cancelled();
         cx.notify();

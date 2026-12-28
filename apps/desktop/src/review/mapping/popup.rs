@@ -843,6 +843,15 @@ impl DocumentView {
             window.focus(&self.pii.focus, cx);
         }
     }
+    /// The open menu of a selection, a list row or the card closes.
+    pub(crate) fn close_review_menus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_selection_menu(window, cx);
+        self.close_panel_menu(window, cx);
+        if self.pii.mapping.close_pickers() {
+            self.focus_card(window, cx);
+            cx.notify();
+        }
+    }
     pub(super) fn escape_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A panel menu opened over the popup is the top layer (#92).
         if self.close_panel_menu(window, cx) {

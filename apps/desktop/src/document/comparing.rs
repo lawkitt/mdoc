@@ -540,11 +540,20 @@ impl DocumentView {
     }
 
     pub(crate) fn toggle_compare_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.comparing.open = !self.comparing.open;
+        let open = !self.comparing.open;
+        self.close_menus(window, cx);
+        self.comparing.open = open;
         self.more_open = false;
-        if self.comparing.open {
+        if open {
             window.focus(&self.comparing.menu, cx);
         }
+        cx.notify();
+    }
+
+    /// The menu closes, focus back on its button.
+    pub(super) fn close_compare_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.comparing.open = false;
+        window.focus(&self.comparing.button, cx);
         cx.notify();
     }
 
@@ -595,9 +604,7 @@ impl DocumentView {
                 "UiPanel UiMenu MenuList",
                 cx,
                 |this, window, cx| {
-                    this.comparing.open = false;
-                    window.focus(&this.comparing.button, cx);
-                    cx.notify();
+                    this.close_compare_menu(window, cx);
                     cx.stop_propagation();
                 },
             )

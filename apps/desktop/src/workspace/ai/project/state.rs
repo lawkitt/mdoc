@@ -8,7 +8,7 @@
 use mdoc_vault::AiActivity;
 use std::time::{Duration, Instant};
 
-/// After "Not now", an ask this soon shows nothing.
+/// After "Not now" or Stop, an ask this soon shows nothing.
 pub(in crate::workspace) const QUIET: Duration = Duration::from_secs(10 * 60);
 
 /// After a review request's notification, the same document raises no
@@ -109,7 +109,7 @@ pub(in crate::workspace) enum Asked {
     Prompt,
     /// There is no Project to share: say so, once.
     NoProject(String),
-    /// Nothing: it shows already, or the user said "Not now" lately.
+    /// Nothing: it shows already, or the user said "Not now" or Stop lately.
     Nothing,
 }
 
@@ -119,7 +119,7 @@ pub(in crate::workspace) struct AiProject {
     /// its documents or replies. Unfiled is no Project.
     last_viewed: Option<String>,
     prompt: Option<Prompt>,
-    /// "Not now" was chosen: no prompt before then.
+    /// "Not now" or Stop was chosen: no prompt before then.
     quiet_until: Option<Instant>,
     /// There was no Project to share, and the window said so: it doesn't
     /// say so again before then. A Project made meanwhile is offered at
@@ -379,8 +379,14 @@ impl AiProject {
         self.to_review.remove(id)
     }
 
+    /// Stop: the app goes on asking, and asks within [`QUIET`] show nothing.
+    pub(in crate::workspace) fn stop(&mut self, now: Instant) {
+        self.sharing_stopped();
+        self.quiet_until = Some(now + QUIET);
+    }
+
     /// Sharing stopped: review requests are moot, deliveries stay.
-    pub(in crate::workspace) fn sharing_stopped(&mut self) {
+    fn sharing_stopped(&mut self) {
         self.unseen
             .retain(|item| !matches!(item, Arrived::Review(_)));
         self.reviews_quiet.clear();

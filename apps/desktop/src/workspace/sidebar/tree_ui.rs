@@ -972,7 +972,7 @@ impl Workspace {
             );
         }
         if !places.is_empty() {
-            // Eight rows show; the rest scroll.
+            // Eight rows show, and half of the ninth: the rest scroll.
             items.push(
                 div()
                     .id("context-move-projects")
@@ -982,7 +982,7 @@ impl Workspace {
                     })
                     .flex()
                     .flex_col()
-                    .max_h(px(8. * ui::tokens::MENU_ROW_HEIGHT))
+                    .max_h(px(8.5 * ui::tokens::MENU_ROW_HEIGHT))
                     .overflow_y_scroll()
                     .children(places)
                     .into_any_element(),
@@ -1143,7 +1143,7 @@ impl Workspace {
                             }
                             Some(tab) => this.open_move_menu(tab, at, window, cx),
                             None => {
-                                this.menus.menu_return = window.focused(cx);
+                                this.opening_menu(window, cx);
                                 this.sidebar_controls.document_menu = Some((moved.clone(), at));
                                 this.sidebar_controls.move_menu_right = false;
                                 this.focus_move_menu(&moved, window, cx);

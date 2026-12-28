@@ -70,7 +70,7 @@ impl Workspace {
         self.projects.link(&self.project_of(document.as_str())?)
     }
 
-    /// Forget's question, naming each alias it erases; `changed`: it asks
+    /// Forget's question, naming each one it erases; `changed`: it asks
     /// again because those names changed while it asked (#1665).
     pub(in crate::workspace) fn ask_forget_project_name(
         &mut self,
@@ -87,12 +87,11 @@ impl Workspace {
         else {
             return;
         };
-        let aliases: Vec<_> = asked.iter().map(|one| one.alias.clone()).collect();
         let answer = crate::ui::confirm_dialog::ask(
             gpui::PromptLevel::Critical,
-            &text::forget_identity_question(&aliases),
-            Some(&text::forget_identity_detail(aliases.len(), changed)),
-            &[text::forget_button(aliases.len()), crate::ui::text::CANCEL],
+            &text::forget_identity_question(&asked),
+            Some(&text::forget_identity_detail(asked.len(), changed)),
+            &[text::forget_button(asked.len()), crate::ui::text::CANCEL],
             window,
             cx,
         );

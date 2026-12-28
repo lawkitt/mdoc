@@ -42,6 +42,7 @@ impl DocumentView {
         {
             return;
         }
+        self.close_menus(window, cx);
         let editor = self.editor.read(cx);
         let link = editor.selected_link();
         if link.is_none() && !editor.can_link() {
