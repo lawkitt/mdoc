@@ -572,6 +572,19 @@ fn a_list_counts_again_in_the_same_step(cx: &mut gpui::TestAppContext) {
         }
         assert_eq!(text(&editor, cx), list, "{keys}, undone");
     }
+    // Text that reads as an item once its number is gone stays as it is; the
+    // caret is before its first word, as in any item.
+    let year = "1. a\n2. 2026. Бюджет\n3. c";
+    let (editor, cx) = mac_editor(cx, year, 8);
+    editor.update(cx, |e, cx| {
+        e.set_markdown_style(markdown_syntax::search_style(), cx)
+    });
+    cx.run_until_parked();
+    press("backspace", cx);
+    assert_eq!(text(&editor, cx), "1. a\n2026. Бюджет\n3. c");
+    assert_eq!(selection(&editor, cx), 11..11);
+    press("cmd-z", cx);
+    assert_eq!(text(&editor, cx), year);
     // Moved by its handle: the row grabbed, and the one it is dropped before.
     for (row, to, is) in [
         (2, 0, "8. c\n9. a\n10. b\n\nOne\n\n3. d\n"),

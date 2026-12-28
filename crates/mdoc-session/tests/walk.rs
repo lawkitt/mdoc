@@ -29,6 +29,7 @@ use std::{
     ops::Range,
     sync::atomic::{AtomicU64, Ordering},
 };
+use unicode_normalization::char::is_combining_mark;
 use world::{Is, Mention, Stop, World};
 
 struct Letter {
@@ -226,9 +227,11 @@ fn beside_forgotten(words: &str, gone: &[&str]) -> Vec<String> {
     let opens = [
         "Dear", "Give", "Her", "On", "Paid", "See", "Signed", "Then", "We",
     ];
+    // An accent of its own is part of its word.
+    let outside = |c: char| !c.is_alphanumeric() && !is_combining_mark(c);
     let rest = (gone.iter()).fold(words.to_owned(), |rest, alias| rest.replace(alias, "\n\n"));
     (rest.split("\n\n"))
-        .map(|part| part.trim_matches(|c: char| !c.is_alphanumeric()))
+        .map(|part| part.trim_matches(outside))
         .filter(|part| part.contains(char::is_uppercase) && world::says_more(part))
         .filter(|part| !opens.contains(part))
         .map(str::to_owned)

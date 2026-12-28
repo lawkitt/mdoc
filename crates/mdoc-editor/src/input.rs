@@ -354,13 +354,20 @@ impl EditorState {
             self.turn_into(TurnKind::Text, cx);
             row - 1
         } else {
-            // With its number goes an item: its list counts again.
+            // With its number goes an item: its list counts again. Text that
+            // then reads as an item itself ("2026. Budget") is no number.
+            let text = &self.content[off..self.line_end(row)];
+            let item = markdown_syntax::list_prefix(text).is_some();
             let scan = self.scan_data();
             let at = self.selected_range.clone();
             if let Some(result) =
                 turn_into::turn_selection(&self.content, scan.blocks(), at, TurnKind::Text)
             {
-                self.apply_counted(lists::counted(&self.content, result), cx);
+                let result = match item {
+                    true => result,
+                    false => lists::counted(&self.content, result),
+                };
+                self.apply_counted(result, cx);
             }
             self.row_col(self.cursor_offset()).0
         };
