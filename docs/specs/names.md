@@ -75,9 +75,10 @@ Decided once, when a find is accepted; only the user changes it.
   Le Roy" where a scan finds "Maeve". At a sentence start only the known word
   counts. Words recognition cuts off ("Judge", "Ltd") are no half. Nothing mdoc
   adds runs past bold, a link or a tag.
-- **Up to two initials beside a known surname** belong to it, on either side.
-- **A choice by hand** counts for its place, not for a firm's name over it. If
-  mdoc would say somebody else, new finds of a full name in the Project, or of a
+- **Up to two initials beside a known surname** belong to it.
+- **A choice by hand** counts for its place, not for a firm's name over it. Its
+  words name that person only if they say more of the name or stand alone. If
+  mdoc would say somebody else, new finds of a full name in the Project, or a
   single word in that document, get their own alias.
 - **Belongs to** (an address, a phone) is one field and decides nothing.
 
@@ -134,13 +135,13 @@ from it: words the user corrected away or called no name.
 - An answer is matched when it arrives, by number: with the copies of the
   document it answers, then its Project's. What a connected app delivers reads
   only what that app got of the documents it names.
-- It shows the words of the document it answers, the person's first
-  place with the most words; without any, the Project's.
+- It shows the person's first place with the most words in that document, else
+  in the Project.
 - An alias that stood for two people now apart reads nobody; mdoc asks who is
-  meant. It counts for that reply.
-- `Person 1` and `person-1` are read as `PERSON_1`. A digit
-  after the number, or a letter before the label, makes it another word. What
-  the document said that way stays its own words.
+  meant, for that reply.
+- `Person 1` and `person-1` read as `PERSON_1`. A digit
+  after or a letter before makes it another word. What
+  the document said so stays its own.
 - An edit rereads only the aliases it touches.
 
 ## The commit

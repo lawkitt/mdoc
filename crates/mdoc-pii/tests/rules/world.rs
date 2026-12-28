@@ -1368,6 +1368,13 @@ impl World {
                 let reply = self.receive(letter, text, |copy| app.is_empty() || copy.way == only);
                 same(self.show(letter, &reply), want)
             }
+            // The words of a name in the Project's list.
+            "lists" => {
+                let (name, want) = rest.split_once(" => ").unwrap_or_default();
+                let (number, owner) = (self.listed(letter, name)?, self.answered(letter).0);
+                let words = self.within(&owner, |project, _| project.words_of(&[number]));
+                same(words.join("|"), want)
+            }
             "saved" => {
                 let i = self.last_reply(letter)?;
                 same(self.shown(i), rest)

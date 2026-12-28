@@ -12,6 +12,9 @@ struct NameView: Identifiable, Hashable, Sendable {
     var category: Category
     /// The wordings it stands for, the one restore puts back first.
     var wordings: [String]
+    /// How many of `wordings` it goes by; the others stand only where the
+    /// user put them under it.
+    var called: Int
     /// The name it is linked into, which it shows as.
     var mergedInto: String?
 }
@@ -92,7 +95,7 @@ struct NameRow: Identifiable, Hashable, Sendable {
     var members: [NameView]
     /// No document of the Project refers to a name of the group.
     var unused: Bool
-    /// The groups apart from it that hold one of its wordings.
+    /// The groups apart from it that go by one of its wordings too.
     var duplicates: [Duplicate]
 
     var id: String { name.id }
@@ -102,6 +105,9 @@ struct NameRow: Identifiable, Hashable, Sendable {
 
     /// The group's wordings, the shown name's first.
     var wordings: [String] { names.flatMap(\.wordings) }
+
+    /// Those that its names go by.
+    var called: [String] { names.flatMap { $0.wordings.prefix($0.called) } }
 
     struct Duplicate: Hashable, Sendable {
         /// The name the group shows as, then those linked into it.
@@ -141,7 +147,7 @@ struct NameRow: Identifiable, Hashable, Sendable {
         var rows = names.filter { shown($0) == $0.id }.map { root in
             NameRow(name: root, members: members[root.id] ?? [], unused: false, duplicates: [])
         }
-        let wordings = rows.map(\.wordings)
+        let wordings = rows.map(\.called)
         var holders: [String: [Int]] = [:]
         for (index, group) in wordings.enumerated() {
             for wording in Set(group) { holders[wording, default: []].append(index) }

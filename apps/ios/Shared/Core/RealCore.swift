@@ -1141,7 +1141,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
                 id: CandidateID(rawValue: String(mention.id)),
                 identityID: IdentityID(rawValue: mention.identity),
                 range: SourceRange(mention.range), original: nameOnOneLine(words: mention.original), alias: mention.alias ?? "",
-                category: mention.category, state: mention.state, joined: mention.joined,
+                category: mention.category, state: mention.state, joined: mention.joined, alone: mention.alone,
                 isForgotten: mention.state == .replaced && mention.original == mention.alias)
         }
         // Names kept everywhere follow the active identities, under Kept

@@ -140,6 +140,16 @@ impl Known {
         &self.file.names
     }
 
+    /// The documents that have a place of `number`, or of one it is one with,
+    /// as they were last saved.
+    pub fn standing(&self, number: Number) -> impl Iterator<Item = &str> {
+        let group = self.names().group(number);
+        let stands = move |used: &rules::Used| !used.ids.is_empty() && group.contains(&used.number);
+        (self.documents.iter())
+            .filter(move |one| one.places.iter().any(&stands))
+            .map(|one| one.document.as_str())
+    }
+
     /// For what a rule only reads. What it changes in the names is stored by
     /// the Vault's own actions only.
     pub fn project(&mut self) -> rules::Project<'_> {

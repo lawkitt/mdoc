@@ -660,6 +660,45 @@ fn fuller(full: &str, words: &str) -> bool {
     may_be(full, words) && stems(full).len() >= stems(words).len()
 }
 
+/// Whether `full`, put under a name by hand, says more of it than its own
+/// `words`: each of them, or the word that an initial of them stands for. An
+/// address says no more of a name. `sure`: letter for letter, and no less than
+/// a written-out word of a person's name or two of another's.
+fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
+    let letters = |text: &str| -> Vec<String> {
+        let lower = text.split_whitespace().map(str::to_lowercase);
+        let bare = lower.map(|w| w.trim_matches(['.', ',']).to_owned());
+        bare.filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
+            .collect()
+    };
+    // "A" of "A Hart" is read as a word, and may be an initial.
+    let mut own = (words.split_whitespace())
+        .map(str::to_lowercase)
+        .skip_while(|w| TITLES.contains(&w.trim_matches('.')));
+    let opens = own.next().is_some_and(|w| w == "a")
+        && own
+            .next()
+            .is_some_and(|w| w.trim_matches('.').chars().count() > 1);
+    if sure && opens {
+        return false;
+    }
+    let read = |text: &str| if sure { letters(text) } else { stems(text) };
+    let (mut left, words) = (read(full), read(words));
+    let long = |all: &[String]| all.iter().filter(|w| w.chars().count() > 1).count();
+    let enough =
+        !sure || long(&words) > 0 && (person || long(&left) > 1) && left.len() > words.len();
+    // The written-out words first: "A" of "A Ann" is not her Ann.
+    let (initials, whole): (Vec<_>, Vec<_>) = (words.iter()).partition(|w| w.chars().count() == 1);
+    let whole = whole.into_iter().map(|w| (w, false));
+    let mut each = whole.chain(initials.into_iter().map(|w| (w, true)));
+    let all = each.all(|(word, initial)| {
+        let is = |w: &String| w == word || initial && w.starts_with(word.as_str());
+        let hit = left.iter().position(is);
+        hit.map(|at| left.remove(at)).is_some()
+    });
+    enough && all && !full.contains('@')
+}
+
 /// What the firm "Elm Row Ltd" is known as without its legal form; "Elmstead"
 /// alone is nothing known.
 fn without_form(words: &str) -> Option<&str> {
@@ -1530,18 +1569,40 @@ impl Judge {
             let voices = world.voices(&sent.letter, &reply);
             let places = &world.letters[&sent.letter].d.state.places;
             for (number, said) in voices {
-                let own = places.iter().filter(|p| p.number == number);
+                let has = |p: &&Place| p.number == number;
+                let says = |p: &Place| (p.words.as_deref()).is_some_and(|w| !stems(w).is_empty());
+                let found: Vec<_> = (places.iter().filter(has))
+                    .filter(|p| !p.by_hand && says(p))
+                    .filter_map(|p| p.words.as_deref())
+                    .collect();
+                // What the user put there counts where it says more of the
+                // name that was found; where only its letters differ, it may.
+                let person =
+                    (names.get(number)).is_none_or(|name| name.category == Category::Person);
+                let counts = |p: &Place, sure: bool| {
+                    let more = |w: &&str| {
+                        (p.words.as_deref()).is_some_and(|full| says_more_of(full, w, person, sure))
+                    };
+                    !p.by_hand
+                        || found.is_empty()
+                        || sure && found.iter().all(more)
+                        || !sure && found.iter().any(more)
+                };
+                let own = places.iter().filter(has).filter(|p| counts(p, false));
                 // Nobody sees a comment between them.
-                let seen: Vec<String> = (own.clone().filter_map(|p| p.words.as_deref()))
-                    .filter_map(|w| match w.split_once("<!--") {
+                let seen: Vec<(String, bool)> = (own.clone())
+                    .filter_map(|p| Some((p.words.as_deref()?, counts(p, true))))
+                    .filter_map(|(w, sure)| match w.split_once("<!--") {
                         Some((before, rest)) => {
                             let after = rest.split_once("-->")?.1;
-                            Some(format!("{} {}", before.trim_end(), after.trim_start()))
+                            let seen = format!("{} {}", before.trim_end(), after.trim_start());
+                            Some((seen, sure))
                         }
-                        None => Some(w.to_owned()),
+                        None => Some((w.to_owned(), sure)),
                     })
                     .collect();
-                let words = seen.iter().map(String::as_str).filter(|w| !bare_alias(w));
+                let words = (seen.iter().map(|(w, sure)| (w.as_str(), *sure)))
+                    .filter(|(w, _)| !bare_alias(w));
                 // The user may take a title for a word of the name: "Lee, Ms".
                 let mut fixed = own.filter(|p| p.corrected);
                 // After another word "Mx" is one of the name's: "A. Mx. Lee".
@@ -1555,9 +1616,10 @@ impl Judge {
                     let seen = w.replace("](https://x.invalid)", " ");
                     stems(&seen.replace(['@', '+', '/'], " ")).len() + inner(w)
                 };
-                let most = words.clone().map(|w| len(&w)).max().unwrap_or_default();
-                let full: Vec<_> = (words)
-                    .filter(|w| len(w) == most || w.contains('\u{200e}') || w.contains(".'"))
+                let sure = words.clone().filter(|(_, sure)| *sure);
+                let most = sure.map(|(w, _)| len(&w)).max().unwrap_or_default();
+                let full: Vec<_> = (words.map(|(w, _)| w))
+                    .filter(|w| len(w) >= most || w.contains('\u{200e}') || w.contains(".'"))
                     .collect();
                 // The user may give somebody what is left of "Hart's".
                 if names.group(number).len() == 1

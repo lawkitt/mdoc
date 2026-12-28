@@ -317,3 +317,53 @@ fn a_copied_label_that_says_a_name_is_marked() {
     assert!(both.text.starts_with("HART_1 came."), "{}", both.text);
     assert_ne!(check(&session), SelectionCheck::Clean);
 }
+
+/// A place put under another person by mistake gives her no other name, and
+/// only that place starts with "this one"; a new alias has no other place.
+#[test]
+fn a_place_chosen_by_hand_gives_no_other_name() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Loan".into()).unwrap().id;
+    let text = "Nora Blum lent it. Eva Stein paid it. Blum is content.";
+    let session = phone.scanned(text, &["Nora Blum", "Eva Stein"], Some(&project));
+    let shown = session.review(ReviewAction::ReplaceAll).unwrap();
+    let slip = ReviewAction::SameAs {
+        mention: mention(&session, "Nora Blum", 0),
+        scope: Scope::This,
+        target: identity(&shown, "Eva Stein"),
+    };
+    let shown = session.review(slip).unwrap();
+    let eva = &shown.identities[0];
+    assert_eq!(eva.originals, ["Eva Stein", "Nora Blum"]);
+    assert!(shown.link_hints.is_empty(), "{:?}", shown.link_hints);
+    let alone: Vec<_> = shown.mentions.iter().map(|one| one.alone).collect();
+    assert_eq!(alone, [true, false, false]);
+    let apart = ReviewAction::NewAlias {
+        mention: mention(&session, "Nora Blum", 0),
+    };
+    let shown = session.review(apart).unwrap();
+    assert!(shown.mentions.iter().all(|one| !one.alone));
+}
+
+/// A name combined into one that has only places chosen by hand doesn't take
+/// its place as what the row is called.
+#[test]
+fn a_kept_name_chosen_by_hand_stays_what_the_row_is_called() {
+    let phone = Phone::new();
+    let text = "Eva Stein lent it. Eva Stein paid it. Eva Meyer signed.";
+    let session = phone.scanned(text, &["Eva Stein", "Eva Meyer"], None);
+    session.review(ReviewAction::ReplaceAll).unwrap();
+    let apart = ReviewAction::NewAlias {
+        mention: mention(&session, "Eva Stein", 0),
+    };
+    let shown = session.review(apart).unwrap();
+    let kept = shown.mentions[0].identity.clone();
+    let combine = ReviewAction::SameAs {
+        mention: mention(&session, "Eva Meyer", 0),
+        scope: Scope::All,
+        target: kept.clone(),
+    };
+    let shown = session.review(combine).unwrap();
+    let row = shown.identities.iter().find(|row| row.id == kept).unwrap();
+    assert_eq!(row.originals, ["Eva Stein", "Eva Meyer"]);
+}

@@ -238,4 +238,30 @@ final class FollowNamesTests: XCTestCase, TextViewHarnessTests {
         XCTAssertEqual(open.alias(of: "Dee"), "PERSON_3")
         XCTAssertTrue(try XCTUnwrap(open.model.toast).text.contains("PERSON_3"))
     }
+
+    /// A place put under another name by mistake starts with This one,
+    /// however the card gets to it: Same as there takes no other place along.
+    func testAPlaceChosenByHandStartsWithThisOne() throws {
+        let open = try open()
+        func candidate(_ words: String) throws -> Candidate {
+            try XCTUnwrap(open.model.snapshot.candidates.first { $0.original == words })
+        }
+        let ann = try candidate("Ann Lee"), bob = try candidate("Bob Roe")
+        open.model.select(ann.id)
+        open.model.setScope(.this)
+        open.model.sameAs(bob.identityID)
+        open.model.endReview()
+        open.model.select(try candidate("Bob Roe").id)
+        XCTAssertEqual(open.model.review.scope, .all)
+        var steps = 0
+        while open.model.reviewedCandidate?.original != "Ann Lee", steps < 5 {
+            open.model.nextMention()
+            steps += 1
+        }
+        XCTAssertEqual(open.model.reviewedCandidate?.original, "Ann Lee")
+        XCTAssertEqual(open.model.review.scope, .this)
+        open.model.endReview()
+        open.model.select(try candidate("Bob Roe").id)
+        XCTAssertEqual(open.model.review.scope, .all)
+    }
 }

@@ -76,11 +76,11 @@ final class CoreNames: ProjectNames {
 private extension NameView {
     init(_ name: TableName) {
         self.init(id: name.id, alias: name.alias, category: name.category, wordings: name.wordings,
-                  mergedInto: name.mergedInto)
+                  called: Int(name.called), mergedInto: name.mergedInto)
     }
 
     var shown: TableName {
-        TableName(id: id, alias: alias, category: category, wordings: wordings, mergedInto: mergedInto)
+        TableName(id: id, alias: alias, category: category, wordings: wordings, called: UInt64(called), mergedInto: mergedInto)
     }
 }
 

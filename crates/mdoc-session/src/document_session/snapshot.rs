@@ -92,6 +92,9 @@ pub struct Mention {
     pub identity: String,
     /// Its own name was combined into another, which it shows.
     pub joined: bool,
+    /// The user put it under its name, which has other places too: the card
+    /// starts with this one only.
+    pub alone: bool,
     /// Stays the same across Replace, Keep, Undo and Redo; transitions by id
     /// take it. Typing before the mention changes it.
     pub id: u64,
@@ -287,6 +290,7 @@ fn mention(one: &open::Mention) -> Mention {
         category: one.category.into(),
         identity: identity_id(&one.who),
         joined: one.joined.is_some(),
+        alone: one.alone,
         id: mention_id(one.at),
     }
 }

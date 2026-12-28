@@ -4,9 +4,13 @@ use super::OpenDocument;
 use mdoc_pii::{
     Category,
     merge_hints::{HintIdentity, merge_hints},
-    rules::{Left, Number, PlaceId, Proposal, State, Whose},
+    rules::{Left, Number, PlaceId, Proposal, State, Whose, goes_by},
 };
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+    sync::Arc,
+};
 
 /// Whom a mention is of.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -40,6 +44,9 @@ pub struct Mention {
     pub who: Who,
     /// Its own name, where that was combined into `who`.
     pub joined: Option<Number>,
+    /// The user put it under `who`, who has other places too: what is done
+    /// with it is for it alone, unless the user says otherwise.
+    pub alone: bool,
     pub is: Is,
 }
 
@@ -60,8 +67,12 @@ pub struct Row {
     pub who: Who,
     pub alias: String,
     pub category: Category,
-    /// As they stand in the document, the first with the most words first.
+    /// As they stand in the document: first those the name goes by, the
+    /// fullest first.
     pub words: Vec<String>,
+    /// How many of `words` it goes by; the others stand only where the user
+    /// put them under it.
+    pub called: usize,
     pub asked: usize,
     pub placed: usize,
     pub kept: usize,
@@ -103,6 +114,7 @@ impl OpenDocument {
                 alias: state.text[place.range.clone()].to_owned(),
                 who,
                 joined: joined(place.number),
+                alone: false,
                 is: Is::Placed {
                     id: place.id,
                     by_hand: place.by_hand,
@@ -119,6 +131,7 @@ impl OpenDocument {
                     alias: String::new(),
                     who: Who::Words(words.clone()),
                     joined: None,
+                    alone: false,
                     words: Some(words),
                     is: Is::Kept,
                 });
@@ -143,8 +156,17 @@ impl OpenDocument {
                     Whose::Known(number) => joined(number),
                     Whose::New(_) => None,
                 },
+                alone: false,
                 is: Is::Asked(proposal.clone()),
             });
+        }
+        let mut places: HashMap<Who, usize> = HashMap::new();
+        for one in &all {
+            *places.entry(one.who.clone()).or_default() += 1;
+        }
+        for one in &mut all {
+            let by_hand = matches!(one.is, Is::Placed { by_hand: true, .. });
+            one.alone = by_hand && (places[&one.who] > 1 || self.stands_elsewhere(&one.who));
         }
         all.sort_by_key(|one| (one.range.start, one.range.end));
         let starts = to_real(state);
@@ -164,13 +186,28 @@ impl OpenDocument {
         all
     }
 
+    /// Whether another document of the Project has a place of `who`.
+    fn stands_elsewhere(&self, who: &Who) -> bool {
+        let Who::Known(number) = who else {
+            return false;
+        };
+        (self.known.standing(*number)).any(|document| document != self.document.id)
+    }
+
     /// The names in `mentions`, by category and then by first mention.
     pub fn rows(&self, mentions: &[Mention]) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
+        /// The words of a row, by the name that has them there, and whether
+        /// the user put them under it.
+        type Said<'m> = BTreeMap<Option<Number>, Vec<(&'m str, bool)>>;
+        let mut said: Vec<Said> = Vec::new();
         let mut at: HashMap<&Who, usize> = HashMap::new();
-        for one in mentions.iter().filter(|one| one.words.is_some()) {
-            let row = match at.get(&one.who) {
-                Some(at) => &mut rows[*at],
+        for one in mentions {
+            let Some(words) = &one.words else {
+                continue;
+            };
+            let at = match at.get(&one.who) {
+                Some(at) => *at,
                 None => {
                     at.insert(&one.who, rows.len());
                     let belongs = match &one.who {
@@ -182,26 +219,43 @@ impl OpenDocument {
                         alias: one.alias.clone(),
                         category: one.category,
                         words: Vec::new(),
+                        called: 0,
                         asked: 0,
                         placed: 0,
                         kept: 0,
                         belongs,
                     });
-                    let last = rows.len() - 1;
-                    &mut rows[last]
+                    said.push(Said::new());
+                    rows.len() - 1
                 }
             };
+            let row = &mut rows[at];
             match one.is {
                 Is::Asked(_) => row.asked += 1,
                 Is::Placed { .. } => row.placed += 1,
                 Is::Kept => row.kept += 1,
             }
-            let words = one.words.iter().filter(|words| !row.words.contains(words));
-            row.words.extend(words.cloned().collect::<Vec<_>>());
+            let by_hand = matches!(one.is, Is::Placed { by_hand: true, .. });
+            said[at]
+                .entry(one.joined)
+                .or_default()
+                .push((words, by_hand));
         }
-        for row in &mut rows {
-            let count = |words: &String| words.split_whitespace().count();
-            (row.words).sort_by_key(|words| std::cmp::Reverse(count(words)));
+        for (row, said) in rows.iter_mut().zip(&said) {
+            // A combined name keeps what it goes by; the fullest come first.
+            let own = |said| goes_by(said, Some(row.category));
+            let called = said.values().flat_map(|said| own(said));
+            let called: Vec<_> = called.map(|words| (words, false)).collect();
+            let called = own(&called);
+            row.called = called.len();
+            for words in called
+                .into_iter()
+                .chain(said.values().flatten().map(|(words, _)| *words))
+            {
+                if !row.words.iter().any(|seen| seen == words) {
+                    row.words.push(words.to_owned());
+                }
+            }
         }
         let order = |row: &Row| Category::ALL.iter().position(|c| *c == row.category);
         rows.sort_by_key(order);
@@ -216,7 +270,9 @@ impl OpenDocument {
                 Who::Known(id) if row.placed + row.asked > 0 => Some(HintIdentity {
                     id,
                     category: row.category,
-                    wordings: row.words.iter().map(|w| Arc::from(w.as_str())).collect(),
+                    wordings: (row.words[..row.called].iter())
+                        .map(|w| Arc::from(w.as_str()))
+                        .collect(),
                 }),
                 _ => None,
             })

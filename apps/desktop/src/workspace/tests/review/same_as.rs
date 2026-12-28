@@ -75,3 +75,73 @@ fn replace_as_another_name_leaves_that_ones_places(cx: &mut TestAppContext) {
         assert_eq!(view.place_of("Daniel Okafor", 0).kind, Kind::Asked);
     });
 }
+
+/// One place put under another person by mistake: that one keeps her name, is
+/// offered to nobody, and putting it right changes this place alone.
+#[gpui::test]
+fn a_wrong_choice_for_one_place_is_put_right_alone(cx: &mut TestAppContext) {
+    use crate::review::PiiClosePopup;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Nora Blum", Person), ("Eva Stein", Person)];
+    let text = "Nora Blum lent it. Eva Stein paid it. Blum is content. Stein is not.";
+    let first = open_applied(&tabs, cx, dir.path(), "m1.md", text, &names);
+    let project = new_project(&tabs, cx, first);
+    let m1 = active(&tabs, cx);
+    let choose = |cx: &mut VisualTestContext, whom: u64, only_here: bool| {
+        m1.update_in(cx, |view, window, cx| {
+            view.open_card("Nora Blum", 0, window, cx);
+            if only_here {
+                view.only_here();
+            }
+            view.type_in_card(&format!("person_{whom}"), window, cx);
+        });
+        draw(cx);
+        let target: &'static str = format!("target-{whom}").leak();
+        let row = cx.debug_bounds(target).expect("the Project's name");
+        cx.simulate_click(row.center(), Default::default());
+        cx.run_until_parked();
+        m1.update_in(cx, |view, window, cx| {
+            view.close_pii_popup(&PiiClosePopup, window, cx);
+            view.write_now(cx).unwrap();
+        });
+        cx.run_until_parked();
+    };
+    choose(cx, 2, true);
+    let text = "Nora Blum called today. Eva Stein sent a letter.";
+    let second = open_applied(&tabs, cx, dir.path(), "m2.md", text, &names);
+    move_tab(&tabs, cx, second, Some(&project));
+    let m2 = active(&tabs, cx);
+    let shown = |cx: &mut VisualTestContext| {
+        m2.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
+    };
+    assert_eq!(shown(cx), "PERSON_3 called today. PERSON_2 sent a letter.");
+    let list = crate::names::Names::of(
+        (vault(&tabs, cx).known(&mdoc_vault::Owner::Project(project.clone()))).unwrap(),
+    );
+    let eva = list.row(2).unwrap();
+    assert_eq!(eva.words().next().as_deref(), Some("Eva Stein"));
+    assert!(eva.duplicates.is_empty(), "{:?}", eva.duplicates);
+
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(first, window, cx));
+    draw(cx);
+    // What the card starts with there holds for no other place of hers.
+    m1.update_in(cx, |view, window, cx| {
+        view.open_card("Nora Blum", 0, window, cx);
+        assert!(view.is_only_here());
+        view.close_pii_popup(&PiiClosePopup, window, cx);
+        view.open_card("Eva Stein", 0, window, cx);
+        assert!(!view.is_only_here());
+        view.close_pii_popup(&PiiClosePopup, window, cx);
+    });
+    choose(cx, 3, false);
+    let text = m1.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned());
+    assert!(
+        text.starts_with("PERSON_3 lent it. PERSON_2 paid it."),
+        "{text}"
+    );
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(second, window, cx));
+    draw(cx);
+    assert_eq!(shown(cx), "PERSON_3 called today. PERSON_2 sent a letter.");
+}
