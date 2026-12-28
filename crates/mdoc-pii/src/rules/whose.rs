@@ -382,8 +382,7 @@ impl<'a> Seen<'a> {
         // "белого" is an ordinary word where "Белого" is "Белый".
         let all = self.known_words.get_or_init(|| known_words(&wordings));
         let small = |words: &Words, range: &Range<usize>| {
-            self.open.text[range.clone()].starts_with(char::is_lowercase)
-                && words.ordinary_case(all)
+            self.open.text[range.clone()].starts_with(char::is_lowercase) && words.small_case(all)
         };
         let exact = exact.filter_map(|(range, i, lone)| {
             let range = sent.whole(range);
@@ -1401,9 +1400,10 @@ fn fit(all: &[&Rc<Words>], words: &Words, person: bool) -> bool {
 fn known_words(all: &[(Rc<Words>, Category)]) -> HashSet<String> {
     let lowers = |words: &Rc<Words>| words.lowers().map(str::to_owned).collect::<Vec<_>>();
     let said = all.iter().flat_map(|(words, _)| lowers(words)).collect();
-    (all.iter().filter(|(words, _)| !words.is_case(&said)))
-        .flat_map(|(words, _)| lowers(words))
-        .collect()
+    (all.iter()
+        .filter(|(words, _)| !words.is_case(&said, |_| true)))
+    .flat_map(|(words, _)| lowers(words))
+    .collect()
 }
 
 /// `all`, and the words of a person's name that give them away alone.

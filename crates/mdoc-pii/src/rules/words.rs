@@ -49,13 +49,14 @@ struct Word {
     gap: Gap,
     /// The nominatives it may be a case of; none for a word without cases.
     bases: Vec<String>,
-    /// The surnames it may be another case of ([`surnames`]): many such forms
-    /// are ordinary words, so it has a capital.
+    /// The surnames it may be another case of ([`surnames::basic`]).
     cases: Vec<String>,
     /// The surnames of a family it may name, which is none of them alone.
     family: Vec<String>,
     /// A first name or a patronymic: "Иванов" is no family of one.
     given: bool,
+    /// The surname of a full name.
+    surname: bool,
     /// What hyphens and apostrophes make one word of.
     parts: Vec<Word>,
     /// It in Latin letters, where nothing says that it is Cyrillic: "TАМАРА".
@@ -123,13 +124,14 @@ impl Word {
         }
         let russian = lower.chars().any(is_cyrillic);
         let bases = if russian { bases(&lower) } else { Vec::new() };
-        let (cases, family) = match russian && capital {
-            true => more_bases(&lower, &bases),
+        let (cases, family) = match russian {
+            true => more_bases(&lower, &bases, capital),
             false => Default::default(),
         };
         Self {
             parts,
             given: russian && !nicknames(&lower).is_empty(),
+            surname: false,
             bases,
             cases,
             family,
@@ -183,13 +185,18 @@ impl Word {
                     && !surnames::like_adjective(&b.lower)
                     && a.cases.iter().any(|base| b.cases.contains(base))
         };
-        self.plainly(other) || self.either_way(other, cases)
-    }
-
-    /// Whether it is so in small letters too.
-    fn plainly(&self, other: &Self) -> bool {
+        // "Ильины" are not the "Ильина" of a full name, but "Марины" is a case.
+        let family = |a: &Self, b: &Self| surnames::may_be_family(&a.lower) && b.surname;
+        // The Пётр of "Анна и Пётр Петровы" is a "Петров".
+        let one_of =
+            |a: &Self, b: &Self| a.surname && a.family.iter().any(|base| b.bases.contains(base));
         self.either_way(other, |a, b| {
-            a.lower == b.lower || a.bases.iter().any(|base| b.bases.contains(base))
+            a.lower == b.lower
+                || one_of(a, b)
+                || one_of(b, a)
+                || !family(a, b)
+                    && !family(b, a)
+                    && (a.bases.iter().any(|base| b.bases.contains(base)) || cases(a, b))
         })
     }
 
@@ -197,7 +204,10 @@ impl Word {
     fn may_be(&self, name: &Self) -> bool {
         self.either_way(name, |a, name| {
             let known = |base: &String| {
-                *base == name.lower || name.bases.contains(base) || name.cases.contains(base)
+                let small = !a.capital && surnames::like_adjective(base);
+                *base == name.lower
+                    || name.bases.contains(base)
+                    || !small && name.cases.contains(base)
             };
             let of_first_name = name.given && a.lower.ends_with('в');
             // "Бельские" and "Бельских", but no "Кредиторы" and "Кредиторов".
@@ -234,6 +244,22 @@ impl Word {
                 .any(|n| self.bases.iter().any(|b| b == n))
         };
         nick(&given.lower) || given.bases.iter().any(|name| nick(name) || form(name))
+    }
+
+    /// Whether it is the surname of the two in a case that hides it: "Седову"
+    /// beside "Олегу". "Ильину" is one beside a man's name in the same case,
+    /// but "Ирину Гринь" and "Нина Сорока" are women.
+    fn surname_before(&self, first: &Self) -> bool {
+        let of = |word: &Self, ends: [&str; 2]| {
+            (word.bases.iter()).any(|base| ends.iter().any(|end| base.ends_with(end)))
+        };
+        let known = |word: &Self| word.bases.iter().any(|base| !nicknames(base).is_empty());
+        let same = [("у", "у"), ("ым", "ом")];
+        let same =
+            || (same.iter()).any(|(a, b)| self.lower.ends_with(a) && first.lower.ends_with(b));
+        !known(self)
+            && !of(first, ["ов", "ев"])
+            && (of(self, ["ов", "ев"]) || of(self, ["ин", "ын"]) && same())
     }
 
     fn initial_of(&self, other: &Self) -> bool {
@@ -382,7 +408,12 @@ fn bases(word: &str) -> Vec<String> {
         for nominative in NOMINATIVE {
             base.clear();
             base.extend([stem, nominative]);
-            if !found.contains(&base) && form_of(word, &base) {
+            // "Ивановы" are a family, but "Вовы" is Вова's.
+            let family = nominative == "а"
+                && *ending == "ы"
+                && ["ов", "ев"].iter().any(|end| stem.ends_with(end))
+                && stem.chars().count() > 3;
+            if !found.contains(&base) && !family && form_of(word, &base) {
                 found.push(base.clone());
             }
         }
@@ -392,7 +423,7 @@ fn bases(word: &str) -> Vec<String> {
 
 /// The surnames beside `known`, its [`bases`], that `word` (lowercase
 /// Cyrillic) is another case of, and those whose family it may be.
-fn more_bases(word: &str, known: &[String]) -> (Vec<String>, Vec<String>) {
+fn more_bases(word: &str, known: &[String], capital: bool) -> (Vec<String>, Vec<String>) {
     if word.matches('-').count() > 2 {
         return Default::default();
     }
@@ -403,7 +434,7 @@ fn more_bases(word: &str, known: &[String]) -> (Vec<String>, Vec<String>) {
     let Some((first, rest)) = word.split_once('-') else {
         return match cyrillic(word) {
             true => {
-                let (cases, family) = surnames::basic(word);
+                let (cases, family) = surnames::basic(word, capital);
                 (new(cases), new(family))
             }
             false => Default::default(),
@@ -412,7 +443,7 @@ fn more_bases(word: &str, known: &[String]) -> (Vec<String>, Vec<String>) {
     // Each part has forms of its own: "Кравца-Белого".
     let [one, other] = [first, rest].map(|part| {
         let bases = bases(part);
-        let (cases, family) = more_bases(part, &bases);
+        let (cases, family) = more_bases(part, &bases, capital);
         ([bases, cases].concat(), family)
     });
     let both = |one: &[String], other: &[String]| -> Vec<String> {
@@ -562,6 +593,8 @@ fn ordinary(word: &str) -> bool {
         "правда", "правде", "правду", "правды", "рад", "рада", "раде", "раду", "рады", "рае",
         "раю", "рая", "сам", "сама", "самой", "самом", "саму", "суд", "суда", "суде", "судом",
         "суду", "том", "тома", "томе", "томом", "тому",
+        // Those that a surname which loses a vowel has: "Посол", "День".
+        "после", "для", "дне", "дни", "дню", "дня",
     ];
     common_word(word) || WORDS.contains(&word)
 }
@@ -616,9 +649,19 @@ impl Words {
             words[k].apart = letter_word(|k| words.get(k), k, k == 0);
         }
         if words.iter().any(|word| !word.bases.is_empty()) {
-            let (_, given) = split_full_name(&read).unwrap_or_default();
+            let (mut surname, mut given) = split_full_name(&read).unwrap_or_default();
+            if let [one, other] = &words[..]
+                && let (true, first, last) = match one.surname_before(other) {
+                    true => (true, one, other),
+                    false => (other.surname_before(one), other, one),
+                }
+            {
+                (surname, given) = (first.lower.clone(), vec![last.lower.clone()]);
+            }
             for word in &mut words {
-                word.given |= given.contains(&word.lower);
+                let of = |base: &String| *base == word.lower || word.bases.contains(base);
+                word.given |= given.iter().any(of);
+                word.surname = !word.given && of(&surname);
             }
         }
         Self {
@@ -797,19 +840,28 @@ impl Words {
     /// Whether it is one word, and only a case that is often an ordinary word
     /// of one of `known`: "Белого", to "белый", and "После", to "посол".
     pub(super) fn ordinary_case(&self, known: &HashSet<String>) -> bool {
-        let plain = |word: &Word| word.bases.iter().any(|base| known.contains(base));
-        self.is_case(known) && !self.words.iter().any(plain)
+        self.is_case(known, |_| true) && !self.plain_case(known)
     }
 
-    /// The same, whatever else it may be. "Кравцов" and "Ивановы" are words
-    /// for people only.
-    pub(super) fn is_case(&self, known: &HashSet<String>) -> bool {
+    /// The same where a small letter makes it that word: "белого", but
+    /// "кравцу" is "Кравец".
+    pub(super) fn small_case(&self, known: &HashSet<String>) -> bool {
+        self.is_case(known, surnames::like_adjective) && !self.plain_case(known)
+    }
+
+    fn plain_case(&self, known: &HashSet<String>) -> bool {
+        (self.words.iter()).any(|word| word.bases.iter().any(|base| known.contains(base)))
+    }
+
+    /// Whether it is one word and such a case, whatever else it may be.
+    /// "Кравцов" and "Ивановы" are words for people only.
+    pub(super) fn is_case(&self, known: &HashSet<String>, of: impl Fn(&str) -> bool) -> bool {
         let [word] = &self.words[..] else {
             return false;
         };
         let mut bases = word.cases.iter().chain(&word.family);
         !surnames::own_kind(&word.lower)
-            && bases.any(|base| known.contains(base) && !surnames::like_ivanov(base))
+            && bases.any(|base| known.contains(base) && of(base) && !surnames::like_ivanov(base))
     }
 
     /// Its words in lower case.
@@ -1258,7 +1310,11 @@ impl<'s> Text<'s> {
         let of_date = || {
             let before = &self.words[k.checked_sub(1)?];
             let between = self.source.get(before.at.end..at.start)?;
-            (day(before) && between.ends_with(char::is_whitespace)).then(|| between.trim_end())
+            // "12. May Smith" at the start of a line is an item of a list.
+            let line = self.source[..before.at.start].rsplit('\n').next()?;
+            let item = between.contains('.') && line.trim().is_empty();
+            let one_line = between.ends_with(char::is_whitespace) && !between.contains('\n');
+            (day(before) && one_line && !item).then(|| between.trim_end())
         };
         ADDRESS.contains(&word.lower.as_str())
             || MONTHS.contains(&word.lower.as_str()) && matches!(of_date(), Some("" | "."))
@@ -1603,7 +1659,7 @@ impl<'s> Text<'s> {
             return range.clone();
         };
         // The word at `k`, right after the one before it.
-        let follows = |k: usize, patronymic: usize, other: usize| {
+        let follows = |k: usize, other: usize| {
             let (Some(one), Some(other)) = (self.words.get(k), self.words.get(other)) else {
                 return false;
             };
@@ -1611,14 +1667,21 @@ impl<'s> Text<'s> {
                 && one.part == other.part
                 && (other.word.capital && other.word.long && !other.word.is_title())
                 && !self.roles.contains(&other.word.lower)
-                && (self.words.get(patronymic))
-                    .is_some_and(|w| woman_by_patronymic(&w.word.lower).is_some())
         };
+        let patronymic = |k: usize| woman_by_patronymic(&self.words[k].word.lower).is_some();
         let mut whole = range.clone();
-        if first > 0 && follows(first, first, first - 1) && !self.format_ends(first - 1) {
+        if first > 0
+            && patronymic(first)
+            && follows(first, first - 1)
+            && !self.format_ends(first - 1)
+        {
             whole.start = self.words[first - 1].at.start;
         }
-        if follows(last + 1, last + 1, last + 1) && !self.format_ends(last) {
+        // "Ильич" too.
+        if follows(last + 1, last + 1)
+            && patronymic_after_name(&self.words[last + 1].word.lower)
+            && !self.format_ends(last)
+        {
             whole.end = self.end_of(&self.words[last + 1].at);
         }
         whole
@@ -1843,9 +1906,6 @@ fn occurrences(
                 && read(&want, turn != 0, |k| &here[k].word, Word::may_be)
                 && (capitals(&want, |k| &here[k].word)
                     || name.any_case(person, &here[0].word.lower))
-                && (name.len() > 1
-                    || here[0].word.capital
-                    || read(&want, turn != 0, |k| &here[k].word, Word::plainly))
                 // "и" is no initial of "И. Иванов", nor is "И" of "И Иванов".
                 && (want.iter().zip(here)).all(|(w, h)| w.long || !w.capital || h.word.capital)
                 && (0..n).all(|k| {

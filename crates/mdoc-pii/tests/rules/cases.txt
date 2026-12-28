@@ -1357,10 +1357,10 @@ A: doc Договор подписал Толстой Игорь Петрови�
 A: stands Договор подписал PERSON_1. Деньги PERSON_1 перевели в мае. Акта у PERSON_1 нет.
 B: doc Ждём Толстого, с Толстым. / B: asks Толстого|Толстым
 C@2: doc Пётр Белый, Олег Горький, Анна Крайняя, Ян Луговой, Нина Донская. / C: detect Пётр Белый|Олег Горький|Анна Крайняя|Ян Луговой|Нина Донская
-D@2: doc Дом Белого, Горькому, Крайней, Лугового, Донскую, белого. / D: asks Белого|Горькому|Крайней|Лугового|Донскую
+D@2: doc Дом Белого, Горькому, Крайней, Лугового, Донскую, белого, с Крайнею. / D: asks Белого|Горькому|Крайней|Лугового|Донскую|Крайнею
 ## so has one that loses a vowel, also half of a double one
 A: doc Пётр Кравец, Ян Заяц, Олег Соловей, Марк Котёнок, Ян Боец, Нил Швец. / A: detect Пётр Кравец|Ян Заяц|Олег Соловей|Марк Котёнок|Ян Боец|Нил Швец
-B: doc Дом Кравца, Зайцу, Соловья, Котёнком, Бойца, Швеца, Швца, зайца. / B: asks Кравца|Зайцу|Соловья|Котёнком|Бойца|Швеца|Швца
+B: doc Дом Кравца, Зайцу, Соловья, Котёнком, Бойца, Швеца, Швца, кравцу. / B: asks Кравца|Зайцу|Соловья|Котёнком|Бойца|Швеца|Швца|кравцу
 C@2: doc Нил Кравец-Белый. / C: scan Нил Кравец-Белый / C: all / D@2: doc Дом Кравца-Белого. / D: asks Кравца-Белого
 ## a form that is somebody else's own name is asked about and joins nobody
 A: doc Анна Толстая. Видели Толстую. Дом Толстой. / A: scan Анна Толстая / A: all / A: stands PERSON_1. Видели PERSON_1. Дом PERSON_2.
@@ -1372,12 +1372,16 @@ D@2: doc После суда дом Посла. Третьи лица. Не по
 A: doc Подписал Иванов Пётр. Ивановы ушли. / A: scan Иванов Пётр / A: all / A: stands Подписал PERSON_1. PERSON_2 ушли.
 B: doc Дом Ивановых стоит. / B: asks Ивановых
 C@2: doc Олег Бельский. / C: scan Олег Бельский / C: all / D@2: doc Бельские и Бельских. / D: asks Бельские|Бельских
+G@4: doc Иванову Петру дали. Ивановы ушли. Ильину Олегу дали. Ильины ушли. / G: scan Иванову Петру|Ильину Олегу / G: all
+G: stands PERSON_4 дали. PERSON_5 ушли. PERSON_6 дали. PERSON_7 ушли.
+H@5: doc Марина пришла. У Марины нет Вовы. / H: detect Марина / H: all / H: stands PERSON_8 пришла. У PERSON_8 нет Вовы.
 E@3: doc Иван Седов. / E: scan Иван Седов / E: all / F@3: doc Пришёл Иванов. / F: asks
 ## a first name takes the small words of a surname along, and a surname with it the patronymic
 A: doc We met Persis Le Marchant today. / A: detect Persis / A: asks Persis Le Marchant
 B: doc We met Persis van der Berg today. / B: detect Persis / B: asks Persis van der Berg
 C@2: doc Heute hat Anna den Vertrag. / C: detect Anna / C: asks Anna
 D@3: doc Ответчик Мирской Глеб Аркадьевич не пришёл. / D: detect Мирской Глеб / D: asks Мирской Глеб Аркадьевич
+E@4: doc Мирской Глеб Ильич не пришёл. / E: detect Мирской Глеб / E: asks Мирской Глеб Ильич
 ## a small word of a surname is nobody by itself, but a given name that opens one is
 A: doc Frau Von Heyden kam. Von dort ging sie. / A: scan Von Heyden / A: all / A: stands Frau PERSON_1 kam. Von dort ging sie.
 B@2: doc Madame Le Bihan a payé. Le 4 juin. / B: detect Le Bihan|Le / B: all / B: stands Madame PERSON_2 a payé. Le 4 juin.
@@ -1390,6 +1394,10 @@ B: doc Haben Sie Hans-Jörg gesehen? / B: asks Hans-Jörg
 A: doc On 30 January Imogen told me. January was cold. / A: detect January Imogen / A: asks Imogen
 B: doc On 2 May Imogen left. / B: asks Imogen
 C@2: doc Then May Imogen left. / C: detect May Imogen / C: asks May Imogen
+D@3: doc Invoice 12.\n\nMay Smith signed. / D: detect May Smith / D: asks May Smith
+E@4: doc 12. May Smith signed. / E: detect May Smith / E: asks May Smith
+## a name in the instrumental is read back as a noun, and its short form is found
+A: doc Говорили с Иваном Петровичем Сидоровым. Ваня ушёл. / A: detect Иваном Петровичем Сидоровым / A: asks Иваном Петровичем Сидоровым|Ваня
 ## letters in a row are found beside another word, where they are no single one
 A: doc О Р Л О В / A: scan О Р Л О В / A: all / B: doc So О Р Л О В left. / B: asks О Р Л О В
 C@2: doc ОРЛО.В С В sat. / C: scan ОРЛО.В С В=org / C: all / D@2: doc So Ref-ОРЛО.В С В left. / D: asks ОРЛО.В С В

@@ -3,6 +3,8 @@
 //! vowel ("Кравец", "Кравца"). A word is read back to the surnames it may be a
 //! form of.
 
+use std::{collections::HashMap, sync::LazyLock};
+
 /// A kind of surname. All its words are a stem that ends in one of `after`,
 /// and an ending.
 struct Kind {
@@ -99,10 +101,34 @@ const HIS: [Kind; 5] = [
 ];
 /// A woman's: genitive, dative, instrumental and prepositional are one.
 const HERS: [Kind; 4] = [
-    kind("ая", HARD, "", &["ой", "ую"], &["ые", "ых", "ым", "ыми"]),
-    kind("ая", BACK, "", &["ой", "ую"], &["ие", "их", "им", "ими"]),
-    kind("ая", HISSING, "", &["ей", "ую"], &["ие", "их", "им", "ими"]),
-    kind("яя", &["н"], "", &["ей", "юю"], &["ие", "их", "им", "ими"]),
+    kind(
+        "ая",
+        HARD,
+        "",
+        &["ой", "ою", "ую"],
+        &["ые", "ых", "ым", "ыми"],
+    ),
+    kind(
+        "ая",
+        BACK,
+        "",
+        &["ой", "ою", "ую"],
+        &["ие", "их", "им", "ими"],
+    ),
+    kind(
+        "ая",
+        HISSING,
+        "",
+        &["ей", "ею", "ую"],
+        &["ие", "их", "им", "ими"],
+    ),
+    kind(
+        "яя",
+        &["н"],
+        "",
+        &["ей", "ею", "юю"],
+        &["ие", "их", "им", "ими"],
+    ),
 ];
 /// What [`super::full_names::surname_endings`] and the given names' endings
 /// leave out.
@@ -116,12 +142,12 @@ const NOUNS: [Kind; 38] = [
         &["и", "их", "ими"],
     ),
     kind("", MENS, "", &[], &["ы", "ых", "ыми"]),
-    kind("а", MENS, "", &[], &["ы", "ых", "ым", "ыми"]),
+    kind("а", MENS, "", &["ою"], &["ы", "ых", "ым", "ыми"]),
     kind("", &["ц", "ж", "ш", "ч", "щ"], "", &["ем"], &["ей", "ев"]),
     kind("", HARD, "", &[], &["ы", "ов", "ам", "ами", "ах"]),
     kind("", BACK_HISSING, "", &[], &["и", "ов", "ам", "ами", "ах"]),
-    kind("а", CONSONANTS, "", &[], &["ам", "ами", "ах"]),
-    kind("я", ANY, "", &[], &["ям", "ями", "ях"]),
+    kind("а", CONSONANTS, "", &["ою", "ею"], &["ам", "ами", "ах"]),
+    kind("я", ANY, "", &["ею"], &["ям", "ями", "ях"]),
     kind(
         "ь",
         CONSONANTS,
@@ -167,10 +193,6 @@ const NOUNS: [Kind; 38] = [
     kind("ень", VOWELS, "йн", SOFT_CASES, SOFT_PLURAL),
 ];
 
-fn kinds() -> impl Iterator<Item = &'static Kind> {
-    HIS.iter().chain(&HERS).chain(&NOUNS)
-}
-
 impl Kind {
     /// `word` without `ending`, if that is a stem of this kind.
     fn stem_of<'w>(&self, word: &'w str, ending: &str) -> Option<&'w str> {
@@ -185,56 +207,76 @@ impl Kind {
 }
 
 /// The surnames that `word` (lowercase Cyrillic) may be such a case form of,
-/// and those whose family it may be.
-pub(crate) fn basic(word: &str) -> (Vec<String>, Vec<String>) {
-    let of = |which: fn(&Kind) -> &'static [&'static str]| {
-        let mut found: Vec<String> = Vec::new();
-        for kind in kinds() {
-            for ending in which(kind) {
-                let Some(stem) = kind.stem_of(word, ending) else {
-                    continue;
-                };
-                let surname = format!("{stem}{}", kind.basic);
-                if surname != word && !found.contains(&surname) {
-                    found.push(surname);
-                }
-            }
+/// and those whose family it may be. In small letters it is neither one like
+/// an adjective ("белого") nor a family but "ивановы": those are words of
+/// their own.
+pub(crate) fn basic(word: &str, capital: bool) -> (Vec<String>, Vec<String>) {
+    let (mut cases, mut family) = (Vec::new(), Vec::new());
+    let ends = word.chars().next_back();
+    for (kind, ending, one) in ends.and_then(|c| ENDINGS.get(&c)).into_iter().flatten() {
+        let own = match one {
+            true => !like_adjective(kind.basic),
+            false => kind.after == MENS,
+        };
+        if !capital && !own {
+            continue;
         }
-        found
-    };
-    (of(|kind| kind.cases), of(|kind| kind.plural))
+        let Some(stem) = kind.stem_of(word, ending) else {
+            continue;
+        };
+        let found = if *one { &mut cases } else { &mut family };
+        let surname = format!("{stem}{}", kind.basic);
+        if surname != word && !found.contains(&surname) {
+            found.push(surname);
+        }
+    }
+    (cases, family)
 }
 
-/// The surname like an adjective that `word` is most likely another case of.
-/// Beside an ending that others have too ("Берёзой"), only the most common
-/// ones count.
-pub(crate) fn adjective_back(word: &str, woman: bool, instrumental: bool) -> Option<String> {
+type Ending = (&'static Kind, &'static str, bool);
+/// Each kind's endings by their last letter, and whether each is a case of one
+/// person.
+static ENDINGS: LazyLock<HashMap<char, Vec<Ending>>> = LazyLock::new(|| {
+    let mut all: HashMap<char, Vec<Ending>> = HashMap::new();
+    for kind in HIS.iter().chain(&HERS).chain(&NOUNS) {
+        let cases = kind.cases.iter().map(|ending| (kind, *ending, true));
+        for ending in cases.chain(kind.plural.iter().map(|ending| (kind, *ending, false))) {
+            let last = ending.1.chars().next_back();
+            all.entry(last.expect("no case is empty"))
+                .or_default()
+                .push(ending);
+        }
+    }
+    all
+});
+
+/// The surname like an adjective that `word`, which has one of `endings`, is
+/// most likely a case of.
+pub(crate) fn adjective_back(word: &str, woman: bool, endings: &[&str]) -> Option<String> {
     let kinds: &[Kind] = if woman { &HERS } else { &HIS };
-    let shared = |ending: &str| instrumental && ["ой", "ей", "ем"].contains(&ending);
     kinds.iter().find_map(|kind| {
-        let of = |ending: &&str| {
-            let stem = kind.stem_of(word, ending)?;
-            (stem.chars().count() > 1
-                && (!shared(ending) || ["ск", "цк"].iter().any(|end| stem.ends_with(end))))
-            .then(|| format!("{stem}{}", kind.basic))
-        };
-        kind.cases.iter().find_map(of)
+        let mut own = kind.cases.iter().filter(|ending| endings.contains(ending));
+        let stem = own.find_map(|ending| kind.stem_of(word, ending))?;
+        (stem.chars().count() > 1).then(|| format!("{stem}{}", kind.basic))
     })
 }
 
-/// Whether two words are two people's own names, or one's and a family's:
-/// "Толстой" and "Толстая", "Иванова" and "Ивановы". "Бельской" is mostly
-/// "Бельская", as "Петровой" is "Петрова".
+/// Whether two words are two people's own names: "Толстой" and "Толстая".
+/// "Бельской" is mostly "Бельская", as "Петровой" is "Петрова".
 pub(crate) fn two_own(one: &str, other: &str) -> bool {
     let common = |a: &str, b: &str| {
         a.strip_suffix("ой").is_some_and(|stem| {
             b.strip_suffix("ая") == Some(stem)
                 && !["ск", "цк"].iter().any(|end| stem.ends_with(end))
-        }) || a.strip_suffix('ы').is_some_and(|stem| {
-            b.strip_suffix('а') == Some(stem) && MENS.iter().any(|end| stem.ends_with(end))
         })
     };
     common(one, other) || common(other, one)
+}
+
+/// Whether `word` may name a family like "Ивановы" or "Ильины"; "Марины" and
+/// "Вовы" may too.
+pub(crate) fn may_be_family(word: &str) -> bool {
+    word.strip_suffix('ы').is_some_and(like_ivanov)
 }
 
 /// Whether `word` ends as few other words than surnames and adjectives do.

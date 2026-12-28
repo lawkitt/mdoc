@@ -172,7 +172,14 @@ fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
     let words = &text[one.range.clone()];
     let marks = ['*', '_', '~', '`', '=', '|', '[', ']', '<', '-'];
     if one.category == Category::Person || words.contains(marks) || words.contains("\n\n") {
-        return capitals(text, &one.range);
+        let all = capitals(text, &one.range);
+        // "Le" of "Le Bihan" is nobody alone.
+        let names = |at: &Range<usize>| &text[at.clone()] != "Le" && !bare_alias(&text[at.clone()]);
+        return if all.iter().any(names) {
+            all
+        } else {
+            Vec::new()
+        };
     }
     let inside = |at: &Range<usize>| one.range.start <= at.start && at.end <= one.range.end;
     let all = tokens(text).into_iter().filter(inside);

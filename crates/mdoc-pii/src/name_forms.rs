@@ -367,7 +367,7 @@ fn patronymic_case(word: &str) -> Option<(bool, Case, String)> {
 /// One word of a Russian name back in the nominative, by a fixed table of
 /// endings for its gender and case; a woman's surname that ends in a
 /// consonant ("Таль-Шнейдер") does not decline.
-fn decline_back(word: &str, feminine: bool, case: Case) -> String {
+fn decline_back(word: &str, surname: bool, feminine: bool, case: Case) -> String {
     let swap = |pairs: &[(&str, &str)]| {
         pairs.iter().find_map(|(from, to)| {
             word.strip_suffix(from)
@@ -383,7 +383,21 @@ fn decline_back(word: &str, feminine: bool, case: Case) -> String {
             format!("{stem}ь")
         }
     };
-    let like_adjective = || surnames::adjective_back(word, feminine, case == Case::Instrumental);
+    // Beside an ending that others have too ("Берёзой"), only "-ской" counts.
+    let shared = ["ской", "цкой", "скою", "цкою"]
+        .iter()
+        .any(|end| word.ends_with(end));
+    let endings: &[&str] = match (feminine, case) {
+        (_, Case::Nominative) => &[],
+        (true, Case::Accusative) => &["ую", "юю"],
+        (true, Case::Instrumental) if !shared => &[],
+        (true, _) => &["ой", "ей", "ою", "ею"],
+        (false, Case::Genitive | Case::Accusative) => &["ого", "его"],
+        (false, Case::Dative) => &["ому", "ему"],
+        (false, Case::Instrumental) => &["ым", "им"],
+        (false, Case::Prepositional) => &["ом", "ем"],
+    };
+    let like_adjective = || surnames::adjective_back(word, feminine, endings).filter(|_| surname);
     const FEM_OBLIQUE: [(&str, &str); 5] = [
         ("овой", "ова"),
         ("евой", "ева"),
@@ -464,8 +478,10 @@ pub(crate) fn nominative(words: &[String]) -> Option<Vec<String>> {
                 if i == p {
                     lemma.clone()
                 } else {
+                    // Beside a patronymic in the middle, or after both names.
+                    let surname = if p == 1 { i > p } else { i == 0 };
                     word.split('-')
-                        .map(|part| decline_back(part, feminine, case))
+                        .map(|part| decline_back(part, surname, feminine, case))
                         .collect::<Vec<_>>()
                         .join("-")
                 }

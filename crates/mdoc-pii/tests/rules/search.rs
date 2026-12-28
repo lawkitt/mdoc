@@ -563,7 +563,8 @@ fn without_targets(words: &str) -> String {
 fn stems_of(words: &str, apart: bool) -> Vec<String> {
     let latin = |c: char| c < '\u{250}';
     let mut bare = String::new();
-    let words = on_one_line(&without_targets(words))
+    // The mark of a quote before a name is none of it.
+    let words = on_one_line(&without_targets(words.trim_start_matches("> ")))
         .replace("<b>", "")
         .replace("</b>", "")
         .replace("'s", "")
