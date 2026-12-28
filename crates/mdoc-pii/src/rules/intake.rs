@@ -7,8 +7,9 @@ use super::{
     words::{Text, Words, only_roles},
 };
 use crate::{
-    Category, Detection, detected_span, generated_alias, interval_conflict, person_forms_in,
-    placed_initials,
+    Category, Detection, detected_span,
+    full_names::opens,
+    generated_alias, interval_conflict, person_forms_in, placed_initials,
     structure::Structure,
     syntax,
     values::{amount, joined},
@@ -42,14 +43,26 @@ impl Project<'_> {
         let cuts: Vec<usize> = aliases().flat_map(|at| [at.start, at.end]).collect();
         let mut text = Text::of(&d.state.text, &cuts);
         text.roles = &d.state.roles;
-        // The model may read a first name and miss the surname.
         let shown = |find: &Find| find.range.start.offset..find.range.end.offset;
+        finds.retain_mut(|find| {
+            let name = match find.category {
+                Category::Person => text.no_name_aside(&shown(find)),
+                _ => return true,
+            };
+            if let Some(name) = &name {
+                find.range = name.start.into()..name.end.into();
+            }
+            name.is_some()
+        });
+        // The model may read a first name and miss the surname, or a surname
+        // with it and miss the patronymic.
         let found: Vec<_> = finds.iter().map(shown).collect();
         for find in (finds.iter_mut()).filter(|find| find.category == Category::Person) {
             let at = shown(find);
-            let Some(wide) = text.with_surname(&at) else {
+            let wide = (text.with_surname(&at)).unwrap_or_else(|| text.with_patronymic(&at));
+            if wide == at {
                 continue;
-            };
+            }
             let real = d.state.real(wide.start.into())..d.state.real(wide.end.into());
             let other = |one: &Range<usize>| overlap(one, &wide) && *one != at;
             if !found.iter().any(other)
@@ -69,6 +82,14 @@ impl Project<'_> {
         let mut people: Vec<&str> = placed.chain(found).collect();
         let mut met = HashSet::new();
         people.retain(|words| met.insert(*words));
+        // "Le" of "Le Bihan" is nobody.
+        let particle = |words: &&str| people.iter().any(|name| opens(words, name));
+        let particles: Vec<&str> = people.iter().copied().filter(particle).collect();
+        people.retain(|words| !particles.contains(words));
+        finds.retain(|find| {
+            let words = &d.state.text[find.range.start.offset..find.range.end.offset];
+            find.category != Category::Person || !particles.contains(&words)
+        });
         let mut forms = person_forms_in(&d.state.text, &people);
         forms.extend(placed_initials(&d.state.text, &people));
         for form in &mut forms {

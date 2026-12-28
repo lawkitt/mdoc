@@ -15,6 +15,7 @@ pub use name_forms::{lone_initials, person_forms_in, placed_initials};
 pub mod rules;
 pub mod selection;
 mod structure;
+mod surnames;
 mod syntax;
 mod values;
 pub mod view;

@@ -85,6 +85,82 @@ const PARTICLES: [&str; 37] = [
 pub(crate) fn is_particle(word: &str) -> bool {
     PARTICLES.contains(&word)
 }
+/// Whether it opens a surname also in small letters with no other before it.
+/// "Den", "la" and "да" are ordinary words: "den Vertrag".
+pub(crate) fn opens_surname(word: &str) -> bool {
+    const ARTICLES: [&str; 15] = [
+        "der", "den", "da", "du", "le", "la", "dos", "das", "ten", "дер", "ден", "да", "ла", "ля",
+        "ле",
+    ];
+    is_particle(word) && !ARTICLES.contains(&word)
+}
+/// Polite forms of address, which stand where a title does: "bitten Sie
+/// Hans-Jörg".
+pub(crate) const ADDRESS: [&str; 7] = ["sie", "ihnen", "вы", "вас", "вам", "вами", "vous"];
+/// Whether `word` (lowercase) of a longer name, which it opens or not, never
+/// says who it is: "Le" of "Le Bihan", but "Van" of "Van Morrison" does.
+pub(crate) fn stands_for_nobody(word: &str, first: bool) -> bool {
+    ADDRESS.contains(&word) || is_particle(word) && !(first && GIVEN.contains(&word))
+}
+/// Particles that are a given name too.
+const GIVEN: [&str; 4] = ["van", "al", "ван", "бен"];
+/// Whether `name`, found alone, is only the particle of `other`: "Le", beside
+/// "Le Bihan".
+pub(crate) fn opens(name: &str, other: &str) -> bool {
+    let name = name.to_lowercase();
+    let rest = other.to_lowercase();
+    is_particle(&name)
+        && !GIVEN.contains(&&name[..])
+        && (rest.strip_prefix(&name)).is_some_and(|rest| rest.starts_with(char::is_whitespace))
+}
+/// Months as a date has them: "30 January", "30. Januar", "30 января".
+pub(crate) const MONTHS: [&str; 45] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "januar",
+    "februar",
+    "märz",
+    "mai",
+    "juni",
+    "juli",
+    "oktober",
+    "dezember",
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+    "jänner",
+    "feber",
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+];
 /// Name words as written, lowercased, with each run of lowercase particles
 /// joined to the word after it: `["Генриетта", "Яновна", "де", "Лаваль"]` →
 /// `["генриетта", "яновна", "де лаваль"]`.

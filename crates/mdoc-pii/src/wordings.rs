@@ -123,9 +123,10 @@ pub(crate) fn lone_words<'w>(
         if words.len() < 2 {
             continue;
         }
-        for word in words {
+        for (at, word) in words.into_iter().enumerate() {
             let name_like = word.chars().filter(|c| c.is_alphabetic()).count() >= 3
-                && !word.starts_with(char::is_lowercase);
+                && !word.starts_with(char::is_lowercase)
+                && !super::full_names::stands_for_nobody(&word.to_lowercase(), at == 0);
             // As written, and in capitals ("ANNA").
             for word in [word.to_string(), word.to_uppercase()] {
                 if name_like && seen.insert(word.clone()) {

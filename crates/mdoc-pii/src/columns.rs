@@ -7,7 +7,10 @@
 //! instead, each cell a span of its own, as a reader marks them. A value
 //! after a name part's label in text ("Surname: McVellin", side by side in
 //! an OCR'd two-column form) is proposed the same way ([`labelled_names`]).
-use crate::view::{cells, fence, header_name, tables};
+use crate::{
+    full_names::is_particle,
+    view::{cells, fence, header_name, tables},
+};
 use std::ops::Range;
 
 /// Headers that name a part of a person's name, as [`header_name`] writes
@@ -82,11 +85,9 @@ const NOT_NAMES: &[&str] = &[
     "position",
 ];
 
-/// Lowercase words a name may hold after its first ("Ana de la Vela").
-const PARTICLES: &[&str] = &[
-    "de", "da", "di", "du", "del", "della", "der", "den", "van", "von", "la", "le", "bin", "ibn",
-    "al", "ben", "ter", "ten", "y", "оглы", "кызы", "ибн", "фон", "ван", "де",
-];
+/// Lowercase words a name may hold after its first, beside a surname's
+/// particles ("Ana de la Vela").
+const INSIDE: [&str; 4] = ["ben", "y", "оглы", "кызы"];
 
 /// Whether a header cell names a name part.
 fn name_header(header: &str) -> bool {
@@ -200,7 +201,7 @@ fn name_like(value: &str) -> bool {
     let words: Vec<&str> = value.split(' ').collect();
     (1..=4).contains(&words.len())
         && words.iter().enumerate().all(|(i, word)| {
-            if i > 0 && PARTICLES.contains(word) {
+            if i > 0 && (INSIDE.contains(word) || is_particle(word)) {
                 return true;
             }
             word.starts_with(char::is_uppercase)

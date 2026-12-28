@@ -144,6 +144,8 @@ pub(super) struct Seen<'a> {
     pub full: BTreeMap<Number, Vec<Rc<Words>>>,
     /// [`Self::firms`], read once.
     pub firms: OnceCell<Vec<(Number, Firm)>>,
+    /// [`known_words`] of [`Self::wordings`], read once.
+    known_words: OnceCell<HashSet<String>>,
 }
 
 /// A longer name that holds the words asked about.
@@ -196,6 +198,7 @@ impl<'a> Seen<'a> {
             known: HashMap::new(),
             full: BTreeMap::new(),
             firms: OnceCell::new(),
+            known_words: OnceCell::new(),
         };
         seen.read();
         seen.full = seen.full_names();
@@ -376,21 +379,29 @@ impl<'a> Seen<'a> {
             .map(|place| place.range.clone())
             .collect();
         let exact = words::exact(&sent.text, &aliases, &wordings).into_iter();
-        let exact = exact.map(|(range, i, lone)| {
+        // "белого" is an ordinary word where "Белого" is "Белый".
+        let all = self.known_words.get_or_init(|| known_words(&wordings));
+        let small = |words: &Words, range: &Range<usize>| {
+            self.open.text[range.clone()].starts_with(char::is_lowercase) && words.small_case(all)
+        };
+        let exact = exact.filter_map(|(range, i, lone)| {
             let range = sent.whole(range);
             let range = real(&sent, range.start.into())..real(&sent, range.end.into());
             let (words, category) = &wordings[i];
-            (
-                self.text.widened(range),
-                *category,
-                lone || words.len() == 1,
-            )
+            (!small(words, &range)).then(|| {
+                (
+                    self.text.widened(range),
+                    *category,
+                    lone || words.len() == 1,
+                )
+            })
         });
         let known = with_alone(wordings.clone());
         let forms = known.iter().flat_map(|(words, category)| {
             let person = *category == Category::Person;
-            let found = self.text.occurrences(words, person).into_iter();
-            found.map(|range| (range, *category, words.len() == 1))
+            let mut found = self.text.occurrences(words, person);
+            found.retain(|range| !small(words, range));
+            (found.into_iter()).map(|range| (range, *category, words.len() == 1))
         });
         let mut known: Vec<_> = exact.chain(forms).collect();
         // "CASE_20314" is no alias where the Project knows that number.
@@ -626,8 +637,14 @@ impl<'a> Seen<'a> {
     /// Whether only what is known asks about `asked`, which may be nothing
     /// known, and no scan found it.
     pub fn ordinary(&self, asked: &Span) -> bool {
-        self.text.ordinary(&asked.range)
-            && !(self.open.finds.iter()).any(|find| find.range == asked.range)
+        let case = || {
+            let words = Words::of(&self.open.text[asked.range.clone()]);
+            self.text.opens_sentence(&asked.range)
+                && words
+                    .ordinary_case((self.known_words).get_or_init(|| known_words(&self.wordings())))
+        };
+        !(self.open.finds.iter()).any(|find| find.range == asked.range)
+            && (self.text.ordinary(&asked.range) || case())
     }
 
     /// `find` without what is under `over`, titles left alone aside. Beside
@@ -1376,6 +1393,17 @@ fn fit(all: &[&Rc<Words>], words: &Words, person: bool) -> bool {
                 || w.within(words, person)
                 || !person && firm::one_firm(w, words)
         })
+}
+
+/// The words of `all`, without a lone case of another one: "Посла" of "Нил
+/// Посол" says nothing about "после".
+fn known_words(all: &[(Rc<Words>, Category)]) -> HashSet<String> {
+    let lowers = |words: &Rc<Words>| words.lowers().map(str::to_owned).collect::<Vec<_>>();
+    let said = all.iter().flat_map(|(words, _)| lowers(words)).collect();
+    (all.iter()
+        .filter(|(words, _)| !words.is_case(&said, |_| true)))
+    .flat_map(|(words, _)| lowers(words))
+    .collect()
 }
 
 /// `all`, and the words of a person's name that give them away alone.
