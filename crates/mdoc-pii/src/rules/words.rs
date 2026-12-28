@@ -846,7 +846,7 @@ impl Words {
                 thing: self.thing,
                 ..Self::reading(&self.read, mixed)
             })
-            .filter(|name| name.len() != self.len())
+            .filter(|name| !name.lower().eq(self.lower()))
     }
 }
 
@@ -1027,7 +1027,10 @@ impl<'s> Text<'s> {
             if meet || placed.iter().any(|w| mixed(&text[w.read.clone()])) {
                 for mixed in [Mixed::Whole, Mixed::Written] {
                     let read = place(&cuts, &[], mixed);
-                    if read.len() != placed.len() {
+                    let ranges = |words: &[Placed]| -> Vec<_> {
+                        words.iter().map(|w| w.read.clone()).collect()
+                    };
+                    if ranges(&read) != ranges(&placed) {
                         parted(&cuts, &read, mixed);
                         other.extend(read);
                     }
