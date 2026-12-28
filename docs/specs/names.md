@@ -140,7 +140,7 @@ from it: words the user corrected away or called no name.
 - An alias that stood for two people now apart reads nobody; mdoc asks who is
   meant, for that reply.
 - `Person 1` and `person-1` read as `PERSON_1`. A digit
-  after it, or a letter before the label, makes it another word. What
+  after or a letter before makes it another word. What
   the document said so stays its own.
 - An edit rereads only the aliases it touches.
 

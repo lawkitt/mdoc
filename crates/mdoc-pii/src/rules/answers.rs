@@ -454,8 +454,13 @@ pub fn goes_by<'w>(all: &[(&'w str, bool)], category: Option<Category>) -> Vec<&
         .iter()
         .position(|(_, by_hand, _, len)| !by_hand && *len > 0);
     let person = category == Some(Category::Person);
-    let counts = |(_, by_hand, name, _): &(&str, bool, Words, usize)| {
-        !by_hand || own.is_none_or(|own| read[own].2.within(name, person))
+    let counts = |(words, by_hand, name, _): &(&str, bool, Words, usize)| {
+        let more = |own: &(&str, bool, Words, usize)| {
+            // "ann@lee.example" says no more of "Lee".
+            let address = words.contains('@') && !own.0.contains('@');
+            !address && own.2.within(name, person)
+        };
+        !by_hand || own.is_none_or(|own| more(&read[own]))
     };
     let own = read.iter().filter(|one| counts(one));
     own.map(|(words, ..)| *words).collect()
