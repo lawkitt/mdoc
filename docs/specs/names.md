@@ -76,11 +76,10 @@ Decided once, when a find is accepted; only the user changes it.
   counts. Words recognition cuts off ("Judge", "Ltd") are no half. Nothing mdoc
   adds runs past bold, a link or a tag.
 - **Up to two initials beside a known surname** belong to it, on either side.
-- **A choice by hand** counts for its place. If it is somebody else than mdoc
-  would say, new finds of a full name in the Project, or of a single word in
-  that document, get their own alias.
-- **Belongs to** (an address, a phone) is one field of the document and
-  decides nothing.
+- **A choice by hand** counts for its place, not for a firm's name over it. If
+  mdoc would say somebody else, new finds of a full name in the Project, or of a
+  single word in that document, get their own alias.
+- **Belongs to** (an address, a phone) is one field and decides nothing.
 
 Everything else gets its own alias, to combine once per Project; "Possible
 match" only suggests it.

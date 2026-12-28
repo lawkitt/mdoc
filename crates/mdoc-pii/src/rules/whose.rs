@@ -1110,11 +1110,11 @@ impl<'a> Asked<'a> {
         {
             return None;
         }
-        if inside.iter().any(|at| marks[*at].by_hand()) {
-            return Some(one);
-        }
         if names.category(one) != Some(category) {
             return None;
+        }
+        if inside.iter().any(|at| marks[*at].by_hand()) {
+            return Some(one);
         }
         let all = Words::of(&seen.open.text[range.clone()]);
         let person = category == Category::Person;
