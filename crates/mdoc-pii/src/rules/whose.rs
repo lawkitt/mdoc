@@ -294,6 +294,19 @@ impl<'a> Seen<'a> {
         all
     }
 
+    /// Whether only its "s" makes the word at `range` a known name, and
+    /// nothing found it: "Müllers", where Sabine Müller is known.
+    pub fn only_s(&self, range: &Range<usize>) -> bool {
+        let known = || (self.known_words).get_or_init(|| known_words(&self.wordings()));
+        !self.open.finds.iter().any(|f| overlap(&f.range, range))
+            && Words::of(&self.open.text[range.clone()]).only_s(known(), |_| true)
+    }
+
+    /// [`Text::half_of`], but such "Müllers" is no half of "Müllers Vertrag".
+    fn half_of(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        (self.text.half_of(range)).filter(|_| !self.only_s(range))
+    }
+
     /// All that anybody is called in the Project, or that was found.
     fn wordings(&self) -> Vec<(Rc<Words>, Category)> {
         self.each_once(true)
@@ -456,7 +469,7 @@ impl<'a> Seen<'a> {
                 };
                 if category == Category::Person
                     && lone
-                    && let Some(near) = self.text.half_of(&range)
+                    && let Some(near) = self.half_of(&range)
                     && !self.text.past_format(&near, &range)
                     && self.text.takes_alias(&near).is_ok()
                     && !covered(&near)
@@ -724,7 +737,7 @@ impl Under {
 
 /// Words with a category, whether they were corrected, and whether the title
 /// before them is a woman's.
-type Titled = (String, Category, bool, Option<bool>);
+type Titled = (String, Category, bool, Option<bool>, bool);
 
 /// A document's proposals beside all that is known, to say whose each is.
 pub(super) struct Asked<'a> {
@@ -847,29 +860,32 @@ impl<'a> Asked<'a> {
         }
         // Perhaps half of somebody else's name.
         if words.len() == 1
-            && let Some(near) = seen.text.half_of(range)
+            && let Some(near) = seen.half_of(range)
         {
             return Err(format!("half {}", Words::of(&open.text[near]).key()));
         }
         let woman = (category == Category::Person)
             .then(|| seen.text.woman(range))
             .flatten();
-        let key = (words.written.clone(), category, corrected, woman);
+        let family = category == Category::Person && !corrected && seen.text.family(range);
+        let key = (words.written.clone(), category, corrected, woman, family);
         if let Some(who) = self.of_words.borrow().get(&key) {
             return who.clone();
         }
-        let who = self.whose_words(words, category, corrected, woman);
+        let who = self.whose_words(words, category, corrected, woman, family);
         self.of_words.borrow_mut().insert(key, who.clone());
         who
     }
 
-    /// Whose `words` are wherever they stand alone in the document.
+    /// Whose `words` are wherever they stand alone in the document; `family`:
+    /// after "the", which makes "Grants" none of the people called Grant.
     fn whose_words(
         &self,
         words: &Rc<Words>,
         category: Category,
         corrected: bool,
         woman: Option<bool>,
+        family: bool,
     ) -> Who {
         let (seen, names, open) = (self.seen, self.seen.names, self.seen.open);
         if category == Category::Person
@@ -893,6 +909,11 @@ impl<'a> Asked<'a> {
         let mut never: Vec<Number> = Vec::new();
         if category == Category::Person && !corrected {
             let mut longer = self.longer(words);
+            // But "the Harts" may be Peter Harts, as before.
+            let own = |one: &Longer| one.words.as_ref().is_some_and(|full| words.stands_in(full));
+            if family && !longer.iter().any(own) {
+                never.extend(longer.drain(..).filter_map(|one| one.who));
+            }
             longer.retain(|one| {
                 let may = self.may_be(one, words, woman);
                 if !may && let Some(Ok(one)) = (one.words.as_ref()).and_then(|w| self.is(w, words))
@@ -1237,8 +1258,7 @@ impl<'a> Asked<'a> {
         // "Letter Ann Lee" hints at nobody longer.
         if words.len() == 1 {
             let mut said = HashSet::new();
-            for near in
-                (seen.text.occurrences(words, true).iter()).filter_map(|r| seen.text.half_of(r))
+            for near in (seen.text.occurrences(words, true).iter()).filter_map(|r| seen.half_of(r))
             {
                 let full = Rc::new(Words::of(&seen.open.text[near]));
                 if !said.insert(full.key()) {

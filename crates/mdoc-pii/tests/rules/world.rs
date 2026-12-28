@@ -166,12 +166,15 @@ pub fn on_one_line(words: &str) -> String {
     words.replace('\n', " ")
 }
 
+/// Alone they are no firm.
+const FORMS: [&str; 4] = ["Ltd", "Limited", "LLP", "ООО"];
+
 /// The words that `one` must be asked about with: all of a firm or a street
 /// that nothing parts, and else those with a capital.
 fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
     let words = &text[one.range.clone()];
     let marks = ['*', '_', '~', '`', '=', '|', '[', ']', '<', '-'];
-    if one.category == Category::Person || words.contains(marks) || words.contains("\n\n") {
+    if one.category == Category::Person {
         let all = capitals(text, &one.range);
         // "Le" of "Le Bihan" is nobody alone.
         let names = |at: &Range<usize>| &text[at.clone()] != "Le" && !bare_alias(&text[at.clone()]);
@@ -181,9 +184,18 @@ fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
             Vec::new()
         };
     }
-    let inside = |at: &Range<usize>| one.range.start <= at.start && at.end <= one.range.end;
-    let all = tokens(text).into_iter().filter(inside);
-    all.filter(|at| says_more(&text[at.clone()])).collect()
+    let mut all = match words.contains(marks) || words.contains("\n\n") {
+        true => capitals(text, &one.range),
+        false => tokens(text),
+    };
+    all.retain(|at| {
+        let word = &text[at.clone()];
+        let listed = one.recognizer == Recognizer::UserList;
+        let form = !listed && FORMS.contains(&word.trim_end_matches('.'));
+        let inside = one.range.start <= at.start && at.end <= one.range.end;
+        inside && says_more(word) && !(form && one.category == Category::Organization)
+    });
+    all
 }
 
 /// The words of `text` as its reader sees them, whole ones with their hyphens.
@@ -930,8 +942,12 @@ impl World {
             "detect" => {
                 let mut detected: Vec<Detection> = Vec::new();
                 for words in rest.split('|') {
+                    let recognizer = match words.ends_with("=always") {
+                        true => Recognizer::UserList,
+                        false => Recognizer::Model,
+                    };
                     let (words, category) = match words.split_once('=') {
-                        Some((words, "org")) => (words, Category::Organization),
+                        Some((words, "org" | "always")) => (words, Category::Organization),
                         Some((words, "bank")) => (words, Category::Bank),
                         Some((words, "case")) => (words, Category::CaseNumber),
                         Some((words, "tax")) => (words, Category::Tax),
@@ -961,7 +977,7 @@ impl World {
                         range,
                         category,
                         score: 1.,
-                        recognizer: Recognizer::Model,
+                        recognizer,
                     });
                 }
                 let whole = detected.clone();

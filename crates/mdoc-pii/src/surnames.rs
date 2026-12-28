@@ -261,6 +261,24 @@ pub(crate) fn adjective_back(word: &str, woman: bool, endings: &[&str]) -> Optio
     })
 }
 
+/// Letters of the Latin script, also those of Vietnamese ("ễ").
+static LATIN: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^[\p{Latin}\p{M}'-]+$").expect("a valid pattern"));
+
+/// What `word` (lowercase) with a capital may be a German genitive or an
+/// English family of: "Müllers", "Dietzens", "Harrises".
+pub(crate) fn without_s(word: &str) -> Vec<String> {
+    let hissing = |stem: &str| stem.ends_with(['s', 'x', 'z', 'ß']);
+    let of = |ending: &str| {
+        let stem = word.strip_suffix(ending)?;
+        (hissing(stem) != (ending == "s") && stem.chars().count() > 1).then(|| stem.to_owned())
+    };
+    match word.ends_with('s') && LATIN.is_match(word) {
+        true => ["s", "es", "ens"].into_iter().filter_map(of).collect(),
+        false => Vec::new(),
+    }
+}
+
 /// Whether two words are two people's own names: "Толстой" and "Толстая".
 /// "Бельской" is mostly "Бельская", as "Петровой" is "Петрова".
 pub(crate) fn two_own(one: &str, other: &str) -> bool {

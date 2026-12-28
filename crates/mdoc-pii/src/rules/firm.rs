@@ -126,6 +126,12 @@ pub(super) fn is_form(text: &str) -> bool {
     form_at(&pieces(text).1, false).is_some()
 }
 
+/// Whether `text` is a legal form and nothing else: "Ltd".
+pub(super) fn only_form(text: &str) -> bool {
+    let (_, words) = pieces(text);
+    form_at(&words, false).is_some_and(|(_, n)| n == words.len())
+}
+
 /// The known firm at `range` of `text` with the forms beside it: "Elm Row" of
 /// "Elm Row LLP" may be another one than "Elm Row Ltd".
 pub(super) fn with_form(text: &str, range: Range<usize>) -> Range<usize> {

@@ -30,8 +30,9 @@ pub enum Signal {
     /// A short or inflected form, first name + patronymic or a surname with
     /// every initial matching, with exactly one candidate full name.
     ShortForm,
-    /// A full Russian name in a case that may also be another person's own
-    /// name: "Олега Титова" beside "Олег Титов".
+    /// A full name in a case that may also be another person's own name:
+    /// "Олега Титова" beside "Олег Титов", "Sabine Müllers" beside "Sabine
+    /// Müller".
     CaseForm,
     /// Wordings that differ only in case, whitespace or punctuation.
     Spelling,
@@ -495,6 +496,9 @@ mod tests {
             ),
             // With a Latin T.
             (&["Олег Титов", "Олега Tитова"], &[hint(2, 1)]),
+            // With an "s", which another surname may have too.
+            (&["Sabine Müllers", "Sabine Müller"], &[hint(1, 2)]),
+            (&["Daniel Robert", "Daniel Roberts"], &[hint(2, 1)]),
             // Two people have the basic form.
             (
                 &["Коваленко Игорь", "Коваленко Игорь", "Коваленко Игоря"],

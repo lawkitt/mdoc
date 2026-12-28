@@ -175,7 +175,8 @@ impl Project<'_> {
         let asked: Vec<Span> = {
             let seen = self.seen(id, open);
             let asked = seen.asked().into_iter().map(|(find, _)| find);
-            asked.filter(|find| !seen.ordinary(find)).collect()
+            let noted = |find: &Span| !seen.ordinary(find) && !seen.only_s(&find.range);
+            asked.filter(noted).collect()
         };
         for find in asked {
             open.finds.retain(|f| f.range != find.range);
@@ -185,10 +186,30 @@ impl Project<'_> {
     }
 
     /// The user points at words of `d`: they are asked about, also where they
-    /// were left as is, or others were the name's, before.
+    /// were left as is, or others were the name's, before. Of a find that still
+    /// waits, the rest is asked about on its own.
     pub fn point(&self, d: &mut Document, range: Range<At>, category: Category) {
         let mut open = Open::of(&d.state);
         let at = real(&d.state, range.start)..real(&d.state, range.end);
+        let whole = words::whole(&open.text, at.clone(), &open.edges());
+        let len = |at: &Range<usize>| Words::of(&open.text[at.clone()]).len();
+        let holds = |find: &Span| {
+            let inside = find.range.start <= whole.start && whole.end <= find.range.end;
+            inside && (1..len(&find.range)).contains(&len(&whole))
+        };
+        let waiting = self
+            .seen(&d.id, &open)
+            .asked()
+            .into_iter()
+            .map(|(find, _)| find);
+        if let Some(waiting) = waiting.into_iter().find(holds) {
+            let words = Words::named(&open.text[whole.clone()], Some(category));
+            correct_find(&mut open, &waiting, whole, category);
+            known_again(&mut open, &words, category);
+            self.note_asked(&d.id, &mut open);
+            d.state = open.state(self.names, Some(&d.state));
+            return;
+        }
         let same = open.corrected(&at).then(|| at.clone());
         for mark in open.marks.iter_mut().filter(|mark| mark.over(&at)) {
             if let What::Name { corrected, .. } | What::Left { corrected, .. } = &mut mark.what {
@@ -208,6 +229,7 @@ impl Project<'_> {
             }
         }
         decide_anew(&mut open, &at);
+        known_again(&mut open, &words, category);
         there.retain(|range| *range != at);
         for range in there {
             find(&mut open, range, category, words::whole, true);
@@ -398,24 +420,12 @@ impl Project<'_> {
         if Words::of(&open.text[range.clone()]).is_empty() || !overlap(&was, &range) {
             return Err(Refused::Missing);
         }
-        let corrected = open.corrected(&was);
-        decide_anew(&mut open, &range);
-        // Another name in it that the user lets go of is still asked about.
-        let inside = |at: &Range<usize>| was.start <= at.start && at.end <= was.end;
-        (open.finds).retain(|f| !(inside(&f.range) && overlap(&f.range, &range)));
-        cut_off(&mut open, &was, &range, proposal.category, corrected);
-        // Other words that were corrected are cut, too.
-        let (cut, kept): (Vec<_>, Vec<_>) =
-            (open.finds.drain(..)).partition(|f| f.corrected && overlap(&f.range, &range));
-        open.finds = kept;
-        for find in cut {
-            cut_off(&mut open, &find.range, &range, find.category, true);
-        }
-        open.finds.push(Span {
+        correct_find(
+            &mut open,
+            &Span::new(was, proposal.category),
             range,
-            category: proposal.category,
-            corrected: true,
-        });
+            proposal.category,
+        );
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names, Some(&d.state));
         Ok(())
@@ -719,6 +729,31 @@ fn decide_anew(open: &mut Open, at: &Range<usize>) {
     open.sort();
 }
 
+/// `words` are a name after all: the later choice counts, also where they were
+/// none with more words, and of a person where a shorter form was none.
+fn known_again(open: &mut Open, words: &Words, category: Category) {
+    let person = category == Category::Person;
+    let none = |mark: &Mark| {
+        let how = match mark.what {
+            What::Left { how, .. } => Some(how),
+            _ => None,
+        };
+        matches!(how, Some(Left::NotAName(_)))
+    };
+    let there = Text::of(&open.text, &open.cuts()).occurrences(words, person);
+    for at in there {
+        if open.marks.iter().any(|mark| none(mark) && mark.over(&at)) {
+            decide_anew(open, &at);
+        }
+    }
+    let text = &open.text;
+    open.marks.retain(|mark| {
+        let left = || Words::of(&text[mark.range.clone()]);
+        // "A Hart" is found by its very words: "A" may be an article.
+        !(person && none(mark) && (left().within(words, true) || left().same(words)))
+    });
+}
+
 /// A new mark at `range` meets the old ones, and they make room: of words
 /// left as is the rest stays so, and the rest of a name is asked about. Only
 /// a bare alias goes whole. Returned are the places that went.
@@ -746,6 +781,28 @@ fn meet(open: &mut Open, names: &Names, range: &mut Range<usize>) -> Vec<PlaceId
         _ => None,
     };
     met.iter().filter_map(id).collect()
+}
+
+/// The words at `range` are the name's in the find `was`, of `category`.
+fn correct_find(open: &mut Open, was: &Span, range: Range<usize>, category: Category) {
+    let corrected = open.corrected(&was.range);
+    decide_anew(open, &range);
+    // Another name in it that the user lets go of is still asked about.
+    let inside = |at: &Range<usize>| was.range.start <= at.start && at.end <= was.range.end;
+    (open.finds).retain(|f| !(inside(&f.range) && overlap(&f.range, &range)));
+    cut_off(open, &was.range, &range, was.category, corrected);
+    // Other words that were corrected are cut, too.
+    let (cut, kept): (Vec<_>, Vec<_>) =
+        (open.finds.drain(..)).partition(|f| f.corrected && overlap(&f.range, &range));
+    open.finds = kept;
+    for find in cut {
+        cut_off(open, &find.range, &range, find.category, true);
+    }
+    open.finds.push(Span {
+        range,
+        category,
+        corrected: true,
+    });
 }
 
 /// The name at `was` is at `range` now: what was cut off may be another one.
