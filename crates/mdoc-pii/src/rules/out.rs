@@ -189,12 +189,13 @@ fn sent(state: &State, parts: &[Range<usize>], labels: &Labels) -> Vec<Sent> {
     all
 }
 
-/// The labels that each number was sent under or has now, the longest first.
+/// The labels of each number, the longest first.
 pub(super) type Labels = HashMap<Number, Vec<String>>;
 
-/// The loose spellings of an alias in `text`, under a category's label or one
-/// of `labels`: "Person 1", "person-1", "Managing director 1". Those with `_`
-/// before the number are read by it.
+/// The loose spellings of an alias in `text`, under each of `labels` and each
+/// category's: "Person 1", "person-1", "Managing director 1". Those with `_`
+/// before the number are written so throughout: "Contact PERSON_1" is
+/// PERSON_1.
 pub(super) fn loose(text: &str, labels: &Labels) -> Vec<(Range<usize>, String, Number)> {
     let mut found = Vec::new();
     for (at, separator) in text.match_indices(BLANKS) {
@@ -210,19 +211,15 @@ pub(super) fn loose(text: &str, labels: &Labels) -> Vec<(Range<usize>, String, N
         let Ok(number) = digits[..len].parse() else {
             continue;
         };
-        let given = labels
-            .get(&number)
-            .into_iter()
-            .flatten()
-            .map(String::as_str);
-        let label = given
-            .chain(Category::ALL.iter().map(|category| category.token()))
-            .find_map(|label| {
-                let start = starts(&text[..at], label)?;
-                crate::wordings::alias_stands(text, &(start..end)).then_some((start, label))
-            });
-        if let Some((start, label)) = label {
-            found.push((start..end, label.to_owned(), number));
+        let given = labels.get(&number).into_iter().flatten();
+        let all = (given.map(String::as_str))
+            .chain(Category::ALL.iter().map(|category| category.token()));
+        for label in all {
+            if let Some(start) = starts(&text[..at], label, true)
+                && crate::wordings::alias_stands(text, &(start..end))
+            {
+                found.push((start..end, label.to_owned(), number));
+            }
         }
     }
     found
@@ -230,17 +227,27 @@ pub(super) fn loose(text: &str, labels: &Labels) -> Vec<(Range<usize>, String, N
 
 const BLANKS: [char; 3] = [' ', '-', '\u{a0}'];
 
-/// Where `label` starts that `text` ends with, in any case, and with a blank or
-/// a hyphen for its `_`.
-pub(super) fn starts(text: &str, label: &str) -> Option<usize> {
+/// Where `label` starts that `text` ends with, in any case; `is_loose`: also
+/// with a blank or a hyphen for its `_`.
+pub(super) fn starts(text: &str, label: &str, is_loose: bool) -> Option<usize> {
     let mut left = text;
     for letter in label.chars().rev() {
         let one = left.chars().next_back()?;
-        let same = one.eq_ignore_ascii_case(&letter) || letter == '_' && BLANKS.contains(&one);
+        let blank = is_loose && letter == '_' && BLANKS.contains(&one);
+        let same = one.eq_ignore_ascii_case(&letter) || blank;
         left = same.then(|| &left[..left.len() - one.len_utf8()])?;
         if letter == '_' && one == '_' {
             left = left.strip_suffix('\\').unwrap_or(left);
         }
     }
     Some(left.len())
+}
+
+/// The label and the number that `alias` says, however it is written:
+/// "Person 01" is PERSON_1.
+pub fn written(alias: &str) -> Option<(String, Number)> {
+    let label = alias.trim_end_matches(|c: char| c.is_ascii_digit());
+    let number = alias[label.len()..].parse().ok()?;
+    let label = label.to_uppercase().replace('\\', "").replace(BLANKS, "_");
+    Some((label.strip_suffix('_')?.to_owned(), number))
 }

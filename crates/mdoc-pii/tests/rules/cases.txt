@@ -1460,6 +1460,8 @@ A: doc Ann Lee met Bob Hart. / A: scan Ann Lee|Bob Hart / A: all / A: rename Ann
 A: reads Agent 1, agent-1 and agent_1 met Managing director 2 and MANAGING\_DIRECTOR\_2. => Ann Lee, Ann Lee and Ann Lee met Bob Hart and Bob Hart.
 A: reads Agent 12, Agents 1 and subagent 1 met Agent 2. => Agent 12, Agents 1 and subagent 1 met Agent 2.
 B: doc Agent 1 called Ann Lee. / B: scan Ann Lee / B: all / B: copy / B: reads Agent 1 called AGENT_1. => Agent 1 called Ann Lee.
+C@2: doc Ann Lee sat. / D@2: doc Contact PERSON_3 called. / C: scan Ann Lee / C: all / C: rename Ann Lee|Contact person / C: copy / D: copy
+C: reads Contact Person 3 sat. Contact PERSON_3 left. => Ann Lee sat. Contact PERSON_3 left. / D: reads Contact PERSON_3 sat. => Contact PERSON_3 sat.
 ## the basic form of a name comes first among those with as many words
 A: doc С Олегом Титовым говорили. Олег Титов подписал. / A: scan Олегом Титовым|Олег Титов / A: all / A: copy / A: reads PERSON_1 подписал. => Олег Титов подписал. / A: lists 1 => Олег Титов|Олегом Титовым
 B@2: doc С Анной Ли говорили. / B: scan Анной Ли / B: all / B: copy / B: reads PERSON_2 подписала. => Анной Ли подписала.
@@ -1468,3 +1470,5 @@ A: doc Ann Lee sat. Ann Lee left. / A: scan Ann Lee / A: all / A: copy / A: save
 A: tell PERSON_1|2 / A: saved Ann Lee agrees. / A: new Ann Lee#0 / A: saved Ann Lee agrees.
 B@2: doc Eva Stein met Nora Blum. / B: scan Eva Stein|Nora Blum / B: all / B: copy / B: save PERSON_4 met PERSON_5. / B: give Nora Blum|4 / B: saved Eva Stein met Nora Blum. / B: give Nora Blum|5 / B: saved Eva Stein met Nora Blum.
 B: give Nora Blum|4 / B: copy / B: give Nora Blum|5 / B: saved PERSON_4 met Nora Blum. / B: tell PERSON_4|4 / B: list-merge 4|5 / B: unmerge 4 / B: saved Eva Stein met Nora Blum. / B: forget 4 / B: saved PERSON_4 met Nora Blum.
+C@3: doc Ann Lee sat. Ann Lee left. / C: scan Ann Lee / C: all / C: copy / C: save The PERSON_6 agrees, as person 6 said. / C: rename Ann Lee|The person / C: saved The Ann Lee agrees, as Ann Lee said.
+D@3: doc Person 6 came. / D: copy / C: new Ann Lee#1 / C: saved The PERSON_6 agrees, as person 6 said. / C: saved-asks PERSON_6|person 6

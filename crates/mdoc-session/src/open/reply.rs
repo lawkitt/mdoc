@@ -1,7 +1,7 @@
 //! An answer from an AI, open: its aliases stay in it, and the names are
 //! worked out each time it is shown.
 use crate::text::RestoredReply;
-use mdoc_pii::rules::{Names, Number, Reply, ReplyState};
+use mdoc_pii::rules::{Names, Number, Reply, ReplyState, written};
 use mdoc_vault::{Known, Reply as Record, SharedFrom, Vault, VaultError};
 use std::{collections::BTreeSet, ops::Range};
 
@@ -107,11 +107,7 @@ impl OpenReply {
             let mut names = state.names.iter();
             names.find(|read| read.at == *at).map(|read| read.number)
         };
-        // However it writes the alias: "Person 1" is PERSON_1.
-        let alias = |at: &Range<usize>| {
-            let label = state.text.get(at.clone())?.to_uppercase();
-            Some(label.replace([' ', '-', '\u{a0}'], "_").replace('\\', ""))
-        };
+        let alias = |at: &Range<usize>| written(state.text.get(at.clone())?);
         let (told, was) = (alias(&at), read(&at));
         let mut places = self.known.project().unread(&self.reply);
         places.extend(state.names.iter().map(|read| read.at.clone()));

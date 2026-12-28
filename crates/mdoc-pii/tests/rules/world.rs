@@ -539,6 +539,15 @@ impl World {
         voices.into_iter().map(|v| (v.number, v.words)).collect()
     }
 
+    /// The aliases that saved answer `i` asks about.
+    pub fn unread(&mut self, i: usize) -> Vec<String> {
+        let reply = self.replies[i].1.clone();
+        let owner = (self.answered(reply.answers.as_deref().unwrap_or_default())).0;
+        let asked = self.within(&owner, |project, _| project.unread(&reply));
+        let asked = asked.into_iter();
+        asked.map(|at| reply.state.text[at].to_owned()).collect()
+    }
+
     /// Whom each alias of a saved answer to a letter shows.
     pub fn saved(&mut self, i: usize) -> BTreeMap<String, Number> {
         let reply = self.replies[i].1.clone();
@@ -1436,6 +1445,11 @@ impl World {
             "saved" => {
                 let i = self.last_reply(letter)?;
                 same(self.shown(i), rest)
+            }
+            // What the last answer that was saved asks about.
+            "saved-asks" => {
+                let i = self.last_reply(letter)?;
+                same(self.unread(i).join("|"), rest)
             }
             // Something that must not work.
             "no" => match self.step(&format!("{letter}: {rest}")) {

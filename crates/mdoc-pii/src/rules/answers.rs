@@ -3,7 +3,7 @@
 use super::{
     Copy, DocumentId, Names, Number, Project, Reply,
     open::overlap,
-    out::{Labels, loose, starts},
+    out::{Labels, loose, starts, written},
     records::{Held, Name, Read, ReplyState, Sent, Source, Summary},
     words::Words,
 };
@@ -168,16 +168,17 @@ impl Project<'_> {
 
     /// All that may be an alias in `text`: under a label that was sent or
     /// that the name has, in any case and beside any letter; under one of
-    /// mdoc's own only where it stands alone.
+    /// mdoc's own only where it stands alone. A loose one only under a label
+    /// that was sent, or mdoc's own.
     fn aliases(&self, text: &str) -> Vec<Said> {
-        let labels = self.labels();
+        let (labels, sent) = (self.labels(), self.sent_labels());
         let mut found = Vec::new();
         for said in NUMBER.captures_iter(text) {
             let (Some(at), Ok(number)) = (said.get(0), said[1].parse::<Number>()) else {
                 continue;
             };
             let known = |label: &String| {
-                let start = starts(&text[..at.start()], label)?;
+                let start = starts(&text[..at.start()], label, false)?;
                 Some((start, label.clone()))
             };
             let own = |label: &str| {
@@ -198,34 +199,35 @@ impl Project<'_> {
                 });
             }
         }
-        found.extend(
-            loose(text, &labels)
-                .into_iter()
-                .map(|(range, label, number)| Said {
-                    range,
-                    label,
-                    number,
-                    is_loose: true,
-                }),
-        );
+        // The longest label of each is the first.
+        let mut loose = loose(text, &sent);
+        loose.dedup_by_key(|(range, ..)| range.end);
+        found.extend(loose.into_iter().map(|(range, label, number)| Said {
+            range,
+            label,
+            number,
+            is_loose: true,
+        }));
         found.retain(|said| !digit(text, said.range.end));
         found
     }
 
+    /// The labels that each number was sent under or has now.
     pub(super) fn labels(&self) -> Labels {
+        let mut all = self.sent_labels();
+        for (number, name) in self.names.iter() {
+            all.entry(number).or_default().push(name.label.clone());
+        }
+        sorted(all)
+    }
+
+    fn sent_labels(&self) -> Labels {
         let mut all = Labels::new();
         let sent = self.copies.iter().flat_map(|copy| &copy.aliases);
         for sent in sent.filter(|sent| !sent.stood.is_empty()) {
             all.entry(sent.number).or_default().push(sent.label.clone());
         }
-        for (number, name) in self.names.iter() {
-            all.entry(number).or_default().push(name.label.clone());
-        }
-        for labels in all.values_mut() {
-            labels.sort_by_key(|label| (std::cmp::Reverse(label.len()), label.clone()));
-            labels.dedup();
-        }
-        all
+        sorted(all)
     }
 
     /// Who stood under an alias in `copies`; nobody for a text's own words.
@@ -272,33 +274,36 @@ impl Project<'_> {
     /// The aliases of an answer that read a name. One under which two stood,
     /// who are apart now, reads nobody, but where the user said who is meant.
     fn heard<'r>(&self, reply: &'r Reply) -> Vec<&'r Read> {
-        let ReplyState { text, names } = &reply.state;
         let (mine, all) = self.copies_of(reply.answers.as_deref());
         let mut known = HashMap::new();
-        let apart = self.aliases(text).into_iter().filter(|said| {
-            let alias = (said.label.clone(), said.number);
-            *known.entry(alias).or_insert_with(|| {
-                let mut people = self.people(&mine, &said.label, said.number);
-                if people.is_empty() {
-                    people = self.people(&all, &said.label, said.number);
-                }
-                let who: HashSet<_> = people.iter().map(|n| self.names.root(*n)).collect();
-                who.len() > 1
-            })
-        });
-        let apart: HashSet<_> = apart.map(|said| said.range).collect();
-        let heard = names.iter();
-        (heard.filter(|read| read.told || !apart.contains(&read.at))).collect()
+        let mut apart = |read: &Read| {
+            // As it was read: the labels may be others now.
+            let Some((label, number)) = written(&reply.state.text[read.at.clone()]) else {
+                return false;
+            };
+            *known
+                .entry((label, number))
+                .or_insert_with_key(|(label, number)| {
+                    let mut people = self.people(&mine, label, *number);
+                    if people.is_empty() {
+                        people = self.people(&all, label, *number);
+                    }
+                    let who: HashSet<_> = people.iter().map(|n| self.names.root(*n)).collect();
+                    who.len() > 1
+                })
+        };
+        let names = reply.state.names.iter();
+        names.filter(|read| read.told || !apart(read)).collect()
     }
 
     /// The aliases of an answer that read nobody: the user may say who is
     /// meant.
     pub fn unread(&self, reply: &Reply) -> Vec<Range<usize>> {
         // They are in order, and no two overlap.
-        let voices = self.voices(reply);
-        let is_read = |range: &Range<usize>| {
-            let last = voices.partition_point(|read| read.range.start < range.end);
-            let last = last.checked_sub(1).map(|last| &voices[last].range);
+        let names = &reply.state.names;
+        let was_read = |range: &Range<usize>| {
+            let last = names.partition_point(|read| read.at.start < range.end);
+            let last = last.checked_sub(1).map(|last| &names[last].at);
             last.is_some_and(|read| overlap(read, range))
         };
         // A loose one that was sent, and that no sent text says itself.
@@ -312,10 +317,17 @@ impl Project<'_> {
         let mut found = self.aliases(&reply.state.text);
         found.retain(|said| {
             let alias = (&said.label[..], said.number);
-            !is_read(&said.range)
+            !was_read(&said.range)
                 && (!said.is_loose || stood.contains(&alias) && !own.contains(&alias))
         });
         let mut found: Vec<_> = found.into_iter().map(|said| said.range).collect();
+        // Those that read a name before are asked about, whatever is sent
+        // since.
+        let voices: HashSet<_> = (self.voices(reply).into_iter())
+            .map(|voice| voice.range.start)
+            .collect();
+        let was = names.iter().map(|read| read.at.clone());
+        found.extend(was.filter(|at| !voices.contains(&at.start)));
         found.sort_by_key(|range| range.start);
         found
     }
@@ -468,6 +480,14 @@ impl Project<'_> {
         });
         (words, called)
     }
+}
+
+fn sorted(mut all: Labels) -> Labels {
+    for labels in all.values_mut() {
+        labels.sort_by_key(|label| (std::cmp::Reverse(label.len()), label.clone()));
+        labels.dedup();
+    }
+    all
 }
 
 /// What a name goes by, the fullest first: those of its words, each with

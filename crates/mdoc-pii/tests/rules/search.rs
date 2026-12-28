@@ -103,7 +103,8 @@ const NAMES: [&[&str]; 47] = [
         "Elmstead LLP",
     ],
 ];
-const FRAMES: [&str; 18] = [
+const FRAMES: [&str; 19] = [
+    "Contact PERSON_1 today. {} called {}. {} left.",
     "{} met {}. {} paid.",
     "Then {} came. {} wrote to {}.",
     "Her son, {}, saw {}.\\n\\n{} left.",
@@ -172,7 +173,7 @@ const VERBS: [&str; 45] = [
 ];
 
 /// Own words in a frame that read like an alias.
-const SAYS_ITSELF: [&str; 2] = ["FORM_2", "Case 1"];
+const SAYS_ITSELF: [&str; 3] = ["FORM_2", "Case 1", "Contact PERSON_1"];
 
 pub struct Dice(pub u64);
 impl Dice {
@@ -274,9 +275,12 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
             let aliases = sent_aliases(world, &one);
             let alias = |dice: &mut Dice| match aliases.is_empty() {
                 true => "nothing".to_owned(),
-                false => dice.of(&aliases).clone(),
+                false => {
+                    let alias = dice.of(&aliases).clone();
+                    bare(&spelt(dice, &alias)).to_owned()
+                }
             };
-            let mut steps = vec![format!("{one}: save {}.", aliases.join(" met "))];
+            let mut steps = vec![format!("{one}: save {}", says_all(dice, &aliases))];
             for _ in 0..2 + dice.below(4) {
                 let nth = dice.below(2);
                 let other = &dice.of(&names).words.replace('\n', "\\n");
@@ -312,6 +316,23 @@ fn sent_aliases(world: &World, letter: &str) -> Vec<String> {
     (all.filter(|sent| !sent.stood.is_empty()))
         .map(|sent| format!("{}_{}", sent.label, sent.number))
         .collect()
+}
+
+/// An alias as an AI writes it: at times "person 1", or a word before it that
+/// some label starts with.
+fn spelt(dice: &mut Dice, alias: &str) -> String {
+    match dice.below(6) {
+        0 => alias.replace('_', " ").to_lowercase(),
+        1 => format!("The {alias}"),
+        2 => format!("Contact {alias}"),
+        _ => alias.to_owned(),
+    }
+}
+
+/// An answer that says each of `aliases` once.
+fn says_all(dice: &mut Dice, aliases: &[String]) -> String {
+    let all: Vec<_> = aliases.iter().map(|alias| spelt(dice, alias)).collect();
+    format!("{}.", all.join(" met "))
 }
 
 pub fn step(world: &mut World, dice: &mut Dice) -> String {
@@ -409,7 +430,9 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
                 "Managing director",
                 "Lee",
                 "Smith-Jones",
-                "Co tenant"
+                "Co tenant",
+                "The person",
+                "Contact person"
             ])
         ),
         "fix" => {
@@ -433,10 +456,13 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
                 dice.of(&["x", "", " ", "Bob ", "Ann Lee", "."])
             )
         }
-        "save" => format!("{}.", sent_aliases(world, &letter).join(" met ")),
+        "save" => says_all(dice, &sent_aliases(world, &letter)),
         "tell" => match sent_aliases(world, &letter) {
             all if all.is_empty() => "nothing|0".to_owned(),
-            all => format!("{}|{}", dice.of(&all), number(dice)),
+            all => {
+                let alias = dice.of(&all).clone();
+                format!("{}|{}", bare(&spelt(dice, &alias)), number(dice))
+            }
         },
         "type" => format!("{} called.", any_form(dice)),
         "move" => dice.below(3).to_string(),
@@ -736,11 +762,11 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
         bare.filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
             .collect()
     };
-    // "A" of "A Hart" is read as a word, and may be an initial.
+    // "A" of "A Hart" is read as a word, and may be an initial; so is "И".
     let mut own = (words.split_whitespace())
         .map(str::to_lowercase)
         .skip_while(|w| TITLES.contains(&w.trim_matches('.')));
-    let opens = own.next().is_some_and(|w| w == "a")
+    let opens = own.next().is_some_and(|w| w == "a" || w == "и")
         && own
             .next()
             .is_some_and(|w| w.trim_matches('.').chars().count() > 1);
@@ -850,8 +876,12 @@ impl Sent {
     /// Whether the letter's own words say `alias` too.
     fn says_itself(&self, alias: &str) -> bool {
         let text = self.text.to_uppercase();
-        let ends = |at: &usize| !text[at + alias.len()..].starts_with(|c: char| c.is_ascii_digit());
-        let said = text.match_indices(alias).map(|(at, _)| at).filter(ends);
+        let digit = |c: char| c.is_ascii_digit();
+        let ends = |at: &usize| !text[at + alias.len()..].starts_with(digit);
+        // CONTACT_PERSON_1 is no PERSON_1.
+        let starts = |at: &usize| !text[..*at].ends_with('_');
+        let said = text.match_indices(alias).map(|(at, _)| at);
+        let said = said.filter(ends).filter(starts);
         // Of other words it keeps no letter: "FORM_2" may be a TENANT_2.
         let label = alias.rsplit('_').nth(1).unwrap_or_default();
         let plain = |alias: &str| {
@@ -860,24 +890,42 @@ impl Sent {
         };
         if !label.is_empty() && !plain(alias) {
             let number = &alias[alias.rfind('_').unwrap_or_default()..];
-            // "ORG_1" is no other label's.
-            let other = |at: usize| {
-                Category::ALL
-                    .iter()
-                    .any(|c| text[..at].ends_with(c.token()))
-            };
+            let part = |c: char| c.is_alphabetic() || c == '_';
+            let all = text.match_indices(number).map(|(at, _)| at);
+            let all = all.filter(|at| !text[at + number.len()..].starts_with(digit));
             // "FOR._2" has no label.
-            let word = |at: usize| text[..at].ends_with(char::is_alphabetic);
-            let all = (text.match_indices(number)).filter(|(at, _)| word(*at) && !other(*at));
-            let all = all.map(|(at, _)| at + number.len());
-            let all = all.filter(|end| !text[*end..].starts_with(|c: char| c.is_ascii_digit()));
-            let mine = (self.stood.iter()).filter(|(a, _)| a.ends_with(number) && !plain(a));
-            let mine = mine.flat_map(|(_, places)| places.values());
-            return all.count() > mine.map(BTreeSet::len).sum();
+            let all = all.filter(|at| text[..*at].ends_with(char::is_alphabetic));
+            let label = |at: usize| {
+                let label = &text[text[..at].trim_end_matches(part).len()..at];
+                label.trim_start_matches('_')
+            };
+            let said: Vec<&str> = all.map(label).collect();
+            let stood = |is: &dyn Fn(&str) -> bool| -> usize {
+                let mine = self.stood.iter().filter(|(a, _)| is(a));
+                let places = mine.flat_map(|(_, places)| places.values());
+                places.map(BTreeSet::len).sum()
+            };
+            // "ORG_1" is no other label's.
+            let tokens = Category::ALL.iter().map(|c| {
+                let own = said.iter().filter(|label| **label == c.token()).count();
+                own.saturating_sub(stood(&|a| a == format!("{}{number}", c.token())))
+            });
+            return said.len() > stood(&|a| a.ends_with(number)) + tokens.sum::<usize>();
         }
         let places = self.stood.get(alias).into_iter().flat_map(BTreeMap::values);
         said.count() > places.map(BTreeSet::len).sum()
     }
+}
+
+/// "The PERSON_1" without what is before it.
+fn bare(alias: &str) -> &str {
+    let alias = alias.strip_prefix("The ").unwrap_or(alias);
+    alias.strip_prefix("Contact ").unwrap_or(alias)
+}
+
+/// "person 1" as mdoc writes it.
+fn strict(alias: &str) -> String {
+    alias.replace(' ', "_").to_uppercase()
 }
 
 /// A saved answer to a letter: whom each alias read when it came, or whom the
@@ -1495,7 +1543,7 @@ impl Judge {
                 .filter(|q| names.root(q.number) == names.root(p.number));
             names.group(p.number).len() == 1 && all.all(|q| q.words == p.words)
         };
-        let own = SAYS_ITSELF.iter().any(|w| text.contains(w));
+        let own = SAYS_ITSELF.iter().any(|w| d.real_text().contains(w));
         if d.state.places.iter().all(one) && !own {
             // One forgotten here may still be known where the letter is now.
             let bare = d.state.places.iter().any(|p| p.words.is_none());
@@ -1564,17 +1612,31 @@ impl Judge {
         one.filter(|_| now.len() == 1 && !own)
     }
 
+    /// Whether a sent text says "person 1" itself.
+    fn says_loosely(&self, alias: &str) -> bool {
+        self.sent.iter().any(|sent| {
+            let text = sent.text.to_lowercase();
+            text.replace(['-', '\u{a0}'], " ").contains(alias)
+        })
+    }
+
     /// All of them, combined ones as one.
     fn all_who(&self, world: &World, letter: &str, alias: &str) -> BTreeSet<Number> {
         let names = world.names.get(&world.owner(letter));
+        let all = self.own_numbers(world, letter, alias).into_iter();
+        all.map(|number| names.map_or(number, |names| names.root(number)))
+            .collect()
+    }
+
+    /// The same, each under the number of its own.
+    fn own_numbers(&self, world: &World, letter: &str, alias: &str) -> BTreeSet<Number> {
         let d = &world.letters[letter].d;
         let copies = self.sent.iter().filter(|s| s.letter == letter);
         (copies.filter_map(|s| s.stood.get(alias)).flatten())
             .flat_map(|(number, ids)| {
                 ids.iter().map(|id| {
                     let at = d.state.places.iter().find(|p| p.id == *id);
-                    let now = at.map_or(*number, |p| p.number);
-                    names.map_or(now, |names| names.root(now))
+                    at.map_or(*number, |p| p.number)
                 })
             })
             .collect()
@@ -1584,9 +1646,21 @@ impl Judge {
     fn saves(&mut self, world: &World, letter: &str, verb: &str, act: &str) {
         let rest = act.split_once(' ').unwrap_or_default().1;
         if verb == "save" {
-            let aliases = rest.trim_end_matches('.').split(" met ");
-            let read = |alias: &str| (alias.to_owned(), self.who(world, letter, alias));
-            let reads = aliases.filter(|a| a.contains('_')).map(read).collect();
+            let aliases = rest.trim_end_matches('.').split(" met ").map(bare);
+            // Combined ones may be separated later.
+            let read = |alias: &str| {
+                let one = self.who(world, letter, &strict(alias));
+                let own = self.own_numbers(world, letter, &strict(alias));
+                (alias.to_owned(), one.and(own.first().copied()))
+            };
+            // "Person 1" that a sent text says itself is no alias.
+            let own = |alias: &str| !alias.contains('_') && self.says_loosely(alias);
+            let had = |alias: &str| {
+                let mut mine = self.sent.iter().filter(|sent| sent.letter == letter);
+                mine.any(|sent| sent.stood.contains_key(&strict(alias)))
+            };
+            let aliases = aliases.filter(|alias| had(alias) && !own(alias));
+            let reads = aliases.map(read).collect();
             self.saved.push(Saved {
                 at: world.replies.len() - 1,
                 letter: letter.to_owned(),
@@ -1629,7 +1703,8 @@ impl Judge {
             let mut want = one.reads.clone();
             want.retain(|_, number| number.as_ref().is_some_and(says));
             want.retain(|alias, _| {
-                one.told.contains(alias) || self.all_who(world, &one.letter, alias).len() < 2
+                let alias_is = strict(alias);
+                one.told.contains(alias) || self.all_who(world, &one.letter, &alias_is).len() < 2
             });
             let want: BTreeMap<_, _> = (want.into_iter())
                 .filter_map(|(alias, number)| Some((alias, names.root(number?))))
@@ -1638,6 +1713,17 @@ impl Judge {
             let shown: BTreeMap<_, _> = shown.map(|(a, n)| (a, names.root(n))).collect();
             if shown != want {
                 return Err(format!("a saved answer shows {shown:?}, not {want:?}"));
+            }
+            // It asks about each that it read before, or that was sent so.
+            let asked = world.unread(one.at);
+            let mut all = one
+                .reads
+                .iter()
+                .filter(|(alias, _)| !shown.contains_key(*alias));
+            if let Some((alias, _)) = all.find(|(alias, read)| {
+                (alias.contains('_') || read.is_some()) && !asked.contains(alias)
+            }) {
+                return Err(format!("a saved answer does not ask about {alias:?}"));
             }
         }
         self.saved = saved;
@@ -1680,11 +1766,7 @@ impl Judge {
                 }
                 // "Managing director 1", which no sent text says itself.
                 let loose = alias.replace('_', " ").to_lowercase();
-                let says = |s: &Sent| {
-                    let text = s.text.to_lowercase().replace(['-', '\u{a0}'], " ");
-                    text.contains(&loose)
-                };
-                if !self.sent.iter().any(says) {
+                if !self.says_loosely(&loose) {
                     let reply = world.receive(&sent.letter, &format!("{loose} agreed"), |_| true);
                     let read = reply.state.names.iter().map(|read| names.root(read.number));
                     let read: BTreeSet<Number> = read.collect();
@@ -2046,7 +2128,8 @@ fn fits_one(
     stood: &BTreeMap<Number, BTreeSet<String>>,
 ) -> Result<(), String> {
     let names = (world.names.get(&world.owner(letter)).cloned()).unwrap_or_default();
-    let places = &world.letters[letter].d.state.places;
+    let state = &world.letters[letter].d.state;
+    let places = &state.places;
     for p in asked {
         // "Miss" taken for a first name: "Miss A. L." and "Miss Ann Lee" are
         // somebody known, with the title.
@@ -2094,7 +2177,9 @@ fn fits_one(
             let fits = |all: &BTreeSet<String>| all.iter().any(|w| may_be(w, &p.words));
             q.words.is_none() && stood.get(&q.number).is_none_or(fits)
         });
-        if person && gone && !inside && under(false) && !under(true) {
+        // "Hart Daniel" was replaced for him there before.
+        let known = (state.once.iter()).any(|o| o.number == number && stems(&o.words) == words);
+        if person && gone && !inside && under(false) && !under(true) && !known {
             return Err(format!("{:?} may be the forgotten one", p.words));
         }
         if !person || words.len() != 1 || words[0].len() < 3 || !words[0].is_ascii() {
