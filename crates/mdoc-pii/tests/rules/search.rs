@@ -14,7 +14,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 44] = [
+const NAMES: [&[&str]; 47] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
@@ -88,6 +88,10 @@ const NAMES: [&[&str]; 44] = [
     &["Maria Van Dyke", "Maria van Dyke", "Van Dyke"],
     // With the "s" of a genitive, and two whose initials are turned around.
     &["Sabine Müller", "Müllers", "Müller"],
+    // Somebody's own "s".
+    &["Lucas Meyer", "Lucas", "Meyer"],
+    &["Luca Bianchi", "Luca"],
+    &["Daniel James Harts", "Daniel Harts", "Harts"],
     &["John Mark Hart", "J. M. Hart", "Hart"],
     &["Mark John Hart", "M. J. Hart", "Harts"],
     // Two firms and what both are called, so that they meet.
@@ -1729,6 +1733,7 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
         let alone = (text.match_indices(marked).nth(nth.unwrap_or(0))).is_some_and(|(at, _)| {
             !text[..at].ends_with(part) && !text[at + marked.len()..].starts_with(part)
         });
+        let said: Vec<&str> = marked.split_whitespace().collect();
         let marked = marked.to_lowercase();
         let marked: Vec<&str> = marked.split_whitespace().collect();
         let words = |at: &Range<usize>| on_one_line(&now.state.text[at.clone()]).to_lowercase();
@@ -1737,13 +1742,22 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
         let whole =
             alone && asked().any(|at| words(&at).split_whitespace().eq(marked.iter().copied()));
         for left in now.state.left.iter().filter(|_| whole) {
-            let short = words(&left.range);
-            let its = short.chars().filter(|c| c.is_alphabetic()).count() > 2
-                && short.split_whitespace().count() <= marked.len()
-                && short.split_whitespace().all(|word| marked.contains(&word));
+            let left_words = words(&left.range);
+            let short: Vec<&str> = left_words.split_whitespace().collect();
+            // "И" may be "and".
+            let letter = |word: &&str| word.chars().count() < 2;
+            let its = left_words.chars().filter(|c| c.is_alphabetic()).count() > 2
+                && !(short.iter().any(letter) && short.len() < marked.len())
+                && short.len() <= marked.len()
+                && short.iter().all(|word| marked.contains(word));
+            // Or it is all of the name, with more words.
+            let plain = !marked.iter().any(letter) && !stems(&said.join(" ")).is_empty();
+            let as_is = on_one_line(&now.state.text[left.range.clone()]);
+            let as_is: Vec<&str> = as_is.split_whitespace().collect();
+            let its = its || plain && as_is.windows(marked.len()).any(|run| run == said);
             let covered = asked().any(|at| at.start < left.range.end && left.range.start < at.end);
             if its && !covered && matches!(left.how, Left::NotAName(_)) {
-                return Err(format!("{short:?} is still no name"));
+                return Err(format!("{left_words:?} is still no name"));
             }
         }
     }

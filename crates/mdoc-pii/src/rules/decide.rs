@@ -732,23 +732,30 @@ fn decide_anew(open: &mut Open, at: &Range<usize>) {
     open.sort();
 }
 
-/// The person called `words` is a name after all, also where a shorter or a
-/// case form was none with a longer name: the later choice counts.
+/// The person called `words` is a name after all: the later choice counts,
+/// also where a shorter form was none, or the name with more words.
 fn known_again(open: &mut Open, words: &Words, category: Category) {
     if category != Category::Person {
         return;
     }
+    let none = |mark: &Mark| {
+        let how = match mark.what {
+            What::Left { how, .. } => Some(how),
+            _ => None,
+        };
+        matches!(how, Some(Left::NotAName(_)))
+    };
+    let there = Text::of(&open.text, &open.cuts()).occurrences(words, true);
+    for at in there {
+        if open.marks.iter().any(|mark| none(mark) && mark.over(&at)) {
+            decide_anew(open, &at);
+        }
+    }
     let text = &open.text;
     open.marks.retain(|mark| {
-        let none = matches!(
-            mark.what,
-            What::Left {
-                how: Left::NotAName(_),
-                ..
-            }
-        );
-        let one = |left: Words| left.within(words, true) || left.same(words) || left.case_of(words);
-        !(none && one(Words::of(&text[mark.range.clone()])))
+        let left = || Words::of(&text[mark.range.clone()]);
+        // "A Hart" is found by its very words: "A" may be an article.
+        !(none(mark) && (left().within(words, true) || left().same(words)))
     });
 }
 

@@ -5,7 +5,7 @@ use super::{
     firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
-    words::{self, ByPlace, Over, Text, Words},
+    words::{self, ByPlace, KnownPeople, Over, Text, Words},
 };
 use crate::{Category, wordings::own_aliases};
 use std::{
@@ -201,7 +201,7 @@ impl<'a> Seen<'a> {
             known_words: OnceCell::new(),
         };
         seen.read();
-        seen.text.people = Words::of_people(&seen.wordings());
+        seen.text.people = seen.people(Vec::new());
         seen.full = seen.full_names();
         seen
     }
@@ -295,6 +295,26 @@ impl<'a> Seen<'a> {
         all
     }
 
+    /// The people known here, or found; `found`: by a scan that is not in
+    /// the document yet.
+    pub fn people(&self, found: Vec<Rc<Words>>) -> KnownPeople {
+        let named = self.named().map(|(_, number, words)| (number, words));
+        let named = named
+            .chain(self.elsewhere().map(|(number, words, ..)| (number, words)))
+            .chain(self.remembered().map(|(number, words, _)| (number, words)))
+            .filter(|(number, _)| self.names.is_person(*number))
+            .map(|(number, words)| (words.clone(), Some(self.names.root(number))));
+        let person = |category| category == Category::Person;
+        let finds = (self.open.finds.iter())
+            .filter(|find| person(find.category))
+            .map(|find| Rc::new(Words::of(&self.open.text[find.range.clone()])));
+        let others = (self.said.finds.iter())
+            .filter(|(_, category, only)| person(*category) && self.others(*only))
+            .map(|(words, ..)| words.clone());
+        let found = finds.chain(others).chain(found).map(|words| (words, None));
+        KnownPeople::of(&named.chain(found).collect::<Vec<_>>())
+    }
+
     /// All that anybody is called in the Project, or that was found.
     fn wordings(&self) -> Vec<(Rc<Words>, Category)> {
         self.each_once(true)
@@ -381,7 +401,7 @@ impl<'a> Seen<'a> {
             .collect();
         let exact = words::exact(&sent.text, &aliases, &wordings).into_iter();
         // "белого" is an ordinary word where "Белого" is "Белый".
-        let all = self.known_words.get_or_init(|| known_words(&wordings));
+        let all = (self.known_words).get_or_init(|| known_words(&wordings, &self.text.people));
         let small = |words: &Words, range: &Range<usize>| {
             self.open.text[range.clone()].starts_with(char::is_lowercase) && words.small_case(all)
         };
@@ -640,9 +660,9 @@ impl<'a> Seen<'a> {
     pub fn ordinary(&self, asked: &Span) -> bool {
         let case = || {
             let words = Words::of(&self.open.text[asked.range.clone()]);
+            let known = || known_words(&self.wordings(), &self.text.people);
             self.text.opens_sentence(&asked.range)
-                && words
-                    .ordinary_case((self.known_words).get_or_init(|| known_words(&self.wordings())))
+                && words.ordinary_case(self.known_words.get_or_init(known))
         };
         !(self.open.finds.iter()).any(|find| find.range == asked.range)
             && (self.text.ordinary(&asked.range) || case())
@@ -1406,11 +1426,11 @@ fn fit(all: &[&Rc<Words>], words: &Words, person: bool) -> bool {
 
 /// The words of `all`, without a lone case of another one: "Посла" of "Нил
 /// Посол" says nothing about "после".
-fn known_words(all: &[(Rc<Words>, Category)]) -> HashSet<String> {
+fn known_words(all: &[(Rc<Words>, Category)], people: &KnownPeople) -> HashSet<String> {
     let lowers = |words: &Rc<Words>| words.lowers().map(str::to_owned).collect::<Vec<_>>();
     let said = all.iter().flat_map(|(words, _)| lowers(words)).collect();
     (all.iter()
-        .filter(|(words, _)| !words.is_case(&said, |_| true) && !words.has_s(&said)))
+        .filter(|(words, _)| !words.is_case(&said, |_| true) && !people.only_s(words)))
     .flat_map(|(words, _)| lowers(words))
     .collect()
 }

@@ -1421,6 +1421,12 @@ A: asks Sabine Müller|Karl Dietz|Peter Vogt|Jürgen Grote|Müllers|Dietzens|Sab
 A: stands PERSON_1, PERSON_2, PERSON_3, PERSON_4. PERSON_1 Vertrag endet. Wir haben PERSON_2 Brief und PERSON_5 Antwort. PERSON_3 Rechnung. PERSON_4 Hund und müllers.
 B@2: doc Daniel Hart sat. Mr Daniels left. Finch Ltd ran, not Finchs. / B: scan Daniel Hart|Finch Ltd / B: asks Daniel Hart|Daniels|Finch Ltd / B: all / B: stands PERSON_6 sat. Mr PERSON_7 left. ORG_8 ran, not Finchs.
 C@3: doc Daniel Robert met Daniel Roberts. / C: scan Daniel Robert|Daniel Roberts / C: all / C: stands PERSON_9 met PERSON_10.
+D@4: doc Minh Nguyễn sat. Nguyễns Vertrag endet. / D: scan Minh Nguyễn / D: asks Minh Nguyễn|Nguyễns
+E@5: doc Daniel James Robert met Daniel Roberts. / E: scan Daniel James Robert|Daniel Roberts / E: all / E: stands PERSON_11 met PERSON_12.
+## a name of its own with an "s" is no case form of another
+A@1: doc Ann called roberts yesterday. / A: add Roberts / A: add Robert Logistics Ltd / A: asks roberts
+B@2: doc Lucas Novak signed. / B: add Luca Bianchi / B: add Lucas Meyer / B: scan Lucas / B: asks Lucas Novak
+C@3: doc Sabine Müller sat. / D@3: doc Wir haben Müllers Vertrag. / C: scan Sabine Müller / C: all / D: detect Müllers / D: asks Müllers
 ## after "the" it is the family, which is none of its people
 A: doc David Hart sat. Then the Harts left. Harts paid. / A: scan David Hart / A: all / A: stands PERSON_1 sat. Then the PERSON_2 left. PERSON_1 paid.
 B@2: doc David Grant and Ellen Grant sat. Then the Grants left. / B: scan David Grant|Ellen Grant / B: all / B: stands PERSON_3 and PERSON_4 sat. Then the PERSON_5 left.
@@ -1428,7 +1434,8 @@ B@2: doc David Grant and Ellen Grant sat. Then the Grants left. / B: scan David 
 A: doc Paula Reed Acme wrote. Reed left. / A: scan Paula Reed Acme / A: mark Paula Reed / A: asks Paula Reed|Acme|Reed
 ## a name marked after a longer one was none is known again
 A: doc Paula Reed Acme wrote. Reed left. / A: scan Paula Reed Acme / A: not Paula Reed Acme / A: mark Paula Reed / A: all / A: stands PERSON_1 Acme wrote. PERSON_1 left.
-B@2: doc Paula Reed Acme wrote. Paula Reed Smith met Reed. / B: scan Paula Reed Acme / B: not Paula Reed Acme / B: scan Paula Reed Smith / B: mark Paula Reed#1 / B: asks Paula Reed|Smith|Reed
+B@2: doc Paula Reed Acme wrote. Paula Reed Smith met Reed. / B: scan Paula Reed Acme / B: not Paula Reed Acme / B: scan Paula Reed Smith / B: mark Paula Reed#1 / B: asks Paula Reed|Paula Reed|Smith|Reed
+C@3: doc Paula Reed Acme wrote. Paula Reed Acme left. / C: scan Paula Reed Acme / C: not Paula Reed Acme / C: mark Paula Reed#0 / C: asks Paula Reed|Paula Reed
 ## initials fit in their order
 A: doc Иван Сергеевич Лапин и Сергей Иванович Лапин. Пришёл И. С. Лапин. / A: scan Иван Сергеевич Лапин|Сергей Иванович Лапин|И. С. Лапин / A: all / A: stands PERSON_1 и PERSON_2. Пришёл PERSON_1.
 B@2: doc John Mark Hart and Mark John Hart. Then M. J. Hart left. / B: scan John Mark Hart|Mark John Hart|M. J. Hart / B: all / B: stands PERSON_3 and PERSON_4. Then PERSON_4 left.

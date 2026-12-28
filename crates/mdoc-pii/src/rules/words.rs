@@ -2,7 +2,7 @@
 //! same words, whether one is a shorter form of the other, and where words
 //! stand in a Markdown text. Everything that reads case forms or formatting
 //! is here, over the crate's matcher and [`Reading`].
-use super::open::overlap;
+use super::{Number, open::overlap};
 use crate::{
     Category,
     full_names::{
@@ -897,7 +897,7 @@ impl Words {
     }
 
     /// Whether it is one word, one of `known` with an "s": "Müllers".
-    pub(super) fn has_s(&self, known: &HashSet<String>) -> bool {
+    fn has_s(&self, known: &HashSet<String>) -> bool {
         matches!(&self.words[..], [word] if word.with_s.iter().any(|w| known.contains(w)))
     }
 
@@ -910,14 +910,6 @@ impl Words {
         let mut bases = word.cases.iter().chain(&word.family);
         !surnames::own_kind(&word.lower)
             && bases.any(|base| known.contains(base) && of(base) && !surnames::like_ivanov(base))
-    }
-
-    /// The words of `all` people's names, in small letters.
-    pub(super) fn of_people(all: &[(Rc<Self>, Category)]) -> HashSet<String> {
-        (all.iter()
-            .filter(|(_, category)| *category == Category::Person))
-        .flat_map(|(words, _)| words.lowers().map(str::to_owned))
-        .collect()
     }
 
     /// Its words in lower case.
@@ -993,9 +985,14 @@ impl Words {
                 && (self.words.iter().zip(&left)).all(|(a, b)| a.initial_of(&b[0]));
         }
         let woman = full.woman();
+        // "Daniel Roberts" is no shorter "Daniel James Robert".
+        let lone = self.whole().nth(1).is_none();
         let is = |word: &Word, w: &Word| match person {
             true => {
-                word.alike(w) && !word.relative_of(w) && word.fits_gender(w, woman)
+                word.alike(w)
+                    && (lone || !word.with_s.contains(&w.lower))
+                    && !word.relative_of(w)
+                    && word.fits_gender(w, woman)
                     || word.nick_of(w)
             }
             false => word.alike(w),
@@ -1201,8 +1198,60 @@ pub(super) struct Text<'s> {
     pub found: Vec<Range<usize>>,
     /// Words of it, in lower case, that are no half of a name.
     pub roles: &'s [String],
-    /// The words of the known people's names, in small letters.
-    pub people: HashSet<String>,
+    pub people: KnownPeople,
+}
+
+/// The words of the known people's names, in small letters: what tells
+/// "Müllers" from "Lucas".
+#[derive(Default)]
+pub(super) struct KnownPeople {
+    all: HashSet<String>,
+    /// Those that somebody has as they are, though another one is known
+    /// without the "s": "Lucas Meyer" beside "Luca Bianchi".
+    own: HashSet<String>,
+}
+
+impl KnownPeople {
+    /// `names`: each with whose it is; none for one that was only found.
+    pub fn of(names: &[(Rc<Words>, Option<Number>)]) -> Self {
+        let mut having: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (at, (name, _)) in names.iter().enumerate() {
+            for word in name.lowers() {
+                having.entry(word).or_default().push(at);
+            }
+        }
+        let mut own = HashSet::new();
+        for (name, number) in names {
+            for word in name.words.iter().filter(|word| !word.with_s.is_empty()) {
+                let bases = word.with_s.iter();
+                let mut others = bases
+                    .filter_map(|base| having.get(base.as_str()))
+                    .flatten()
+                    .map(|at| &names[*at]);
+                // "Müllers" of Sabine Müller is hers, and one that was only
+                // found says nothing yet.
+                let case = match name.len() {
+                    1 => number.is_none() || others.any(|(_, other)| other == number),
+                    _ => others.any(|(other, _)| name.case_of(other)),
+                };
+                if !case {
+                    own.insert(word.lower.clone());
+                }
+            }
+        }
+        let all = having.into_keys().map(str::to_owned).collect();
+        Self { all, own }
+    }
+
+    /// Whether `word` is one of them with an "s", and nobody's own.
+    fn with_s(&self, word: &Word) -> bool {
+        !self.own.contains(&word.lower) && word.with_s.iter().any(|name| self.all.contains(name))
+    }
+
+    /// Whether `words` are one such word.
+    pub fn only_s(&self, words: &Words) -> bool {
+        matches!(&words.words[..], [word] if self.with_s(word))
+    }
 }
 
 impl<'s> Text<'s> {
@@ -1322,7 +1371,7 @@ impl<'s> Text<'s> {
             found: Vec::new(),
             corrected: Vec::new(),
             roles: &[],
-            people: HashSet::new(),
+            people: KnownPeople::default(),
         }
     }
 
@@ -1634,11 +1683,7 @@ impl<'s> Text<'s> {
 
     /// Whether the word `k` is one of [`Self::people`] with an "s".
     fn has_s(&self, k: usize) -> bool {
-        self.words[k]
-            .word
-            .with_s
-            .iter()
-            .any(|name| self.people.contains(name))
+        self.people.with_s(&self.words[k].word)
     }
 
     /// Whether the lone word at `range` is such a one after "the", which
