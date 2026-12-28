@@ -171,6 +171,7 @@ impl DocumentView {
     /// More › Notes: the Inspector on its Notes tab, the editor focused.
     /// Opening it there starts no review.
     pub(crate) fn show_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menus(window, cx);
         self.inspector = Inspector::Notes;
         self.open_inspector(window, cx);
         self.ensure_notes_editor(window, cx);

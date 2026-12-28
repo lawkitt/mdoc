@@ -92,6 +92,7 @@ impl Workspace {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
+        self.close_menus(window, cx);
         if let Some(view) = self.active_view() {
             view.update(cx, |view, _| {
                 view.active = false;

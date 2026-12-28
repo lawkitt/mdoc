@@ -730,8 +730,24 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_pickers(window, cx);
         self.close_menus(window, cx);
         self.menus.menu_return = window.focused(cx);
+    }
+    /// The palette, the Project list or the switcher closes: the menu bar
+    /// reaches past them to open another.
+    pub(in crate::workspace) fn close_pickers(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.palette.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if self.project_ui.list_open {
+            self.close_project_list(window, cx);
+        }
+        self.cancel_switcher(window, cx);
     }
     pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
         self.close_page_menus();

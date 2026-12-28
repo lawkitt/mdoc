@@ -295,6 +295,7 @@ impl DocumentView {
 
     /// Opening the destination never invokes Paste.
     pub(crate) fn show_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menus(window, cx);
         self.inspector = Inspector::Share;
         self.open_inspector(window, cx);
         self.pii.dismiss_popup();

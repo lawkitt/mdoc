@@ -167,6 +167,7 @@ impl Workspace {
         if self.projects.project(id).is_none() {
             return;
         }
+        self.close_menus(window, cx);
         if let Some(view) = self.active_view() {
             view.update(cx, |view, _| {
                 view.active = false;

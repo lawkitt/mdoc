@@ -460,6 +460,7 @@ impl Workspace {
         if self.quit_flow.finishing() || !self.tabs.contains(id) {
             return;
         }
+        self.close_menus(window, cx);
         self.project_ui.page = None;
         self.reply_page = None;
         self.end_rename(true, cx);

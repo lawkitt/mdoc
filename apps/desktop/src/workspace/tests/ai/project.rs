@@ -208,6 +208,9 @@ fn nothing_is_read_until_a_project_is_shared(cx: &mut TestAppContext) {
     assert_eq!(list(&tabs, cx), refused);
     assert_eq!(prompt(&tabs, cx), None);
     assert_eq!(shared(&tabs, cx), None);
+    // By hand it is shared at once.
+    tabs.update(cx, |tabs, cx| tabs.share_with_ai(&fixture.lease, cx));
+    assert!(matches!(list(&tabs, cx), Answer::Ok(_)));
 }
 
 /// Done when: the share never follows the view. The prompt offers the
