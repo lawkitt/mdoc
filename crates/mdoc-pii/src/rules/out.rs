@@ -10,7 +10,7 @@ use std::{collections::HashMap, ops::Range, sync::LazyLock};
 
 /// A text's own words that a reader could take for an alias.
 static SAYS: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"(\p{L}+(?:_\p{L}+)*)\\?_([0-9]+)").expect("a valid pattern")
+    regex::Regex::new(r"(\p{L}+(?:\\?_\p{L}+)*)\\?_([0-9]+)").expect("a valid pattern")
 });
 
 impl Project<'_> {
@@ -170,7 +170,7 @@ fn sent(state: &State, parts: &[Range<usize>], labels: &Labels) -> Vec<Sent> {
                 continue;
             };
             if !ends.contains(&all_of_it.end()) {
-                let word = said[1].to_uppercase();
+                let word = said[1].to_uppercase().replace('\\', "");
                 let token = (Category::ALL.iter().map(|c| c.token())).find(|t| word.ends_with(t));
                 if let Some(token) = token {
                     of(&mut all, token, number).own = true;

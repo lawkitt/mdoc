@@ -1462,6 +1462,7 @@ A: reads Agent 12, Agents 1 and subagent 1 met Agent 2. => Agent 12, Agents 1 an
 B: doc Agent 1 called Ann Lee. / B: scan Ann Lee / B: all / B: copy / B: reads Agent 1 called AGENT_1. => Agent 1 called Ann Lee.
 C@2: doc Ann Lee sat. / D@2: doc Contact PERSON_3 called. / C: scan Ann Lee / C: all / C: rename Ann Lee|Contact person / C: copy / D: copy
 C: reads Contact Person 3 sat. Contact PERSON_3 left. => Ann Lee sat. Contact PERSON_3 left. / D: reads Contact PERSON_3 sat. => Contact PERSON_3 sat.
+E@2: doc Then CONTACT\_PERSON\_3 called. / E: copy / E: reads CONTACT\_PERSON\_3 sat. => CONTACT\_PERSON\_3 sat.
 ## the basic form of a name comes first among those with as many words
 A: doc С Олегом Титовым говорили. Олег Титов подписал. / A: scan Олегом Титовым|Олег Титов / A: all / A: copy / A: reads PERSON_1 подписал. => Олег Титов подписал. / A: lists 1 => Олег Титов|Олегом Титовым
 B@2: doc С Анной Ли говорили. / B: scan Анной Ли / B: all / B: copy / B: reads PERSON_2 подписала. => Анной Ли подписала.
