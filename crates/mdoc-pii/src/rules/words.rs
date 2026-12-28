@@ -6,7 +6,7 @@ use super::open::overlap;
 use crate::{
     Category,
     full_names::{TITLES, cyrillic, is_particle, woman_by_title},
-    lookalikes::{Script, one_script, script, seams, unmixed},
+    lookalikes::{Mixed, Script, as_latin, either, mixed, one_script, script, unmixed},
     name_forms::{
         common_word, form_of, given_forms, nicknames, patronymic_after_name, sentence_start_near,
         woman_by_patronymic,
@@ -42,6 +42,8 @@ struct Word {
     bases: Vec<String>,
     /// What hyphens and apostrophes make one word of.
     parts: Vec<Word>,
+    /// It in Latin letters, where nothing says that it is Cyrillic: "TАМАРА".
+    latin: Option<Box<Word>>,
 }
 
 /// Letters that are words.
@@ -78,25 +80,30 @@ fn noted(word: &str) -> bool {
 const MENS: [&str; 5] = ["ов", "ев", "ёв", "ин", "ын"];
 
 impl Word {
-    /// `alike`: see [`one_script`].
-    fn new(written: &str, gap: Gap, alike: Option<Script>) -> Self {
-        let read: String = unmixed(written, alike).nfc().map(plain).collect();
+    fn new(written: &str, gap: Gap, mixed_as: Mixed) -> Self {
+        let read = unmixed(written, mixed_as);
+        let latin = (mixed_as == Mixed::Whole && mixed(written))
+            .then(|| as_latin(&read))
+            .flatten()
+            .filter(|latin| *latin != read)
+            .map(|latin| Box::new(Self::new(&latin, gap.clone(), Mixed::Sure)));
+        let read: String = read.nfc().map(plain).collect();
         let lower = read.to_lowercase();
         let bare = read.trim_start_matches(char::is_numeric);
         let capital = if noted(&read) { bare } else { &read }.starts_with(char::is_uppercase);
         let mut parts = Vec::new();
         let mut mark = String::new();
-        for part in read
+        for part in written
             .split_inclusive(HYPHENS)
-            .filter(|_| read.contains(HYPHENS))
+            .filter(|_| written.contains(HYPHENS))
         {
             let gap = match mark.is_empty() {
                 true => gap.clone(),
                 false => Gap::Mark(mark),
             };
             let bare = part.trim_end_matches(HYPHENS);
-            mark = part[bare.len()..].to_owned();
-            parts.push(Self::new(bare, gap, alike));
+            mark = part[bare.len()..].chars().map(plain).collect();
+            parts.push(Self::new(bare, gap, mixed_as));
         }
         Self {
             parts,
@@ -109,6 +116,7 @@ impl Word {
             capital,
             lower,
             gap,
+            latin,
         }
     }
 
@@ -145,7 +153,23 @@ impl Word {
 
     /// One word, or a case form of it.
     fn alike(&self, other: &Self) -> bool {
-        self.lower == other.lower || self.bases.iter().any(|base| other.bases.contains(base))
+        let is = |a: &Self, b: &Self| {
+            a.lower == b.lower || a.bases.iter().any(|base| b.bases.contains(base))
+        };
+        (self.readings()).any(|a| other.readings().any(|b| is(a, b)))
+    }
+
+    /// It, and as it may read too.
+    fn readings(&self) -> impl Iterator<Item = &Self> {
+        std::iter::once(self).chain(self.latin.as_deref())
+    }
+
+    /// What it is found by.
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        self.readings().flat_map(|word| {
+            let bases = word.bases.iter().filter(|base| **base != word.lower);
+            std::iter::once(&word.lower).chain(bases)
+        })
     }
 
     fn nick_of(&self, given: &Self) -> bool {
@@ -314,15 +338,15 @@ fn plain(c: char) -> char {
 /// The words of `text` with their ranges. A word ends where Latin and
 /// Cyrillic letters meet of no [`one_script`], at each of `cuts`, and before
 /// a possessive "'s".
-fn tokens(text: &str, cuts: &[usize], alike: Option<Script>) -> Vec<(Range<usize>, Gap)> {
+fn tokens(text: &str, cuts: &[usize], mixed: Mixed) -> Vec<(Range<usize>, Gap)> {
     let mut cuts = cuts.to_vec();
     cuts.sort_unstable();
     let cut = |at: usize| cuts.binary_search(&at).is_ok();
     let mut found: Vec<Range<usize>> = Vec::new();
     let mut open: Option<usize> = None;
     let mut before: Option<Script> = None;
-    // The letters that are of one script, and which.
-    let mut run: (usize, Option<Script>) = (0, None);
+    // The letters that are of one script, which, and whether of either.
+    let mut run: (usize, Option<Script>, bool) = (0, None, false);
     let mut chars = text.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         // Also where what follows it is no word of the same.
@@ -334,9 +358,12 @@ fn tokens(text: &str, cuts: &[usize], alike: Option<Script>) -> Vec<(Range<usize
             };
             let rest = text[at..].char_indices().take_while(letter).last();
             let end = rest.map_or(at, |(i, c)| at + i + c.len_utf8());
-            run = (end, one_script(&text[at..end], alike));
+            let letters = &text[at..end];
+            run = (end, one_script(letters, mixed), either(letters, mixed));
         }
-        let script = script(c).map(|own| run.1.unwrap_or(own));
+        // "TАМАРА" meets neither.
+        let script = script(c).filter(|_| !run.2);
+        let script = script.map(|own| run.1.unwrap_or(own));
         let meets = script.is_some() && before.is_some() && script != before;
         if let Some(start) = open
             && (meets || cut(at))
@@ -394,7 +421,7 @@ fn tokens(text: &str, cuts: &[usize], alike: Option<Script>) -> Vec<(Range<usize
 
 /// Where the words of `text` are.
 pub(super) fn ranges(text: &str) -> Vec<Range<usize>> {
-    tokens(text, &[], None)
+    tokens(text, &[], Mixed::Sure)
         .into_iter()
         .map(|(at, _)| at)
         .collect()
@@ -456,12 +483,12 @@ impl Eq for Words {}
 
 impl Words {
     pub fn of(written: &str) -> Self {
-        Self::alike(written, None)
+        Self::reading(written, Mixed::Sure)
     }
 
-    fn alike(written: &str, alike: Option<Script>) -> Self {
+    fn reading(written: &str, mixed: Mixed) -> Self {
         let mut read = reading::flow(written).into_owned();
-        let mut found = tokens(&read, &[], alike);
+        let mut found = tokens(&read, &[], mixed);
         // "Dr" of "Drагунов" is none.
         let apart = |k: usize| found.get(k + 1).is_none_or(|(_, gap)| *gap != Gap::Joined);
         let titles = (found.iter().enumerate())
@@ -479,7 +506,7 @@ impl Words {
             read.drain(..from);
         }
         let mut words: Vec<Word> = (found.into_iter())
-            .map(|(at, gap)| Word::new(&read[at], gap, alike))
+            .map(|(at, gap)| Word::new(&read[at], gap, mixed))
             .collect();
         for k in 0..words.len() {
             words[k].apart = letter_word(|k| words.get(k), k, k == 0);
@@ -768,6 +795,16 @@ impl Words {
     /// The words of a person's name that give them away alone. A name learned
     /// in small letters gives them as with capitals, but no "van".
     pub fn alone(&self) -> Vec<Self> {
+        let mut found = self.lone_words();
+        for word in self.other_readings().flat_map(|name| name.lone_words()) {
+            if !found.contains(&word) {
+                found.push(word);
+            }
+        }
+        found
+    }
+
+    fn lone_words(&self) -> Vec<Self> {
         let small = !self.words.iter().any(|word| word.capital);
         let name = |word: &Word| {
             let cased = word.lower.starts_with(|c: char| c < '\u{590}');
@@ -780,7 +817,7 @@ impl Words {
                     .get(i + 1)
                     .is_none_or(|next| next.gap != Gap::Joined)
         };
-        let mut found: Vec<Self> = (0..self.len())
+        (0..self.len())
             .filter(|_| self.len() > 1)
             .filter(|&i| i == 0 || whole(i))
             .filter(|&i| {
@@ -797,27 +834,19 @@ impl Words {
                     ..self.words[i].clone()
                 }],
             })
-            .collect();
-        for word in self.alike_too().flat_map(|name| name.alone()) {
-            if !found.contains(&word) {
-                found.push(word);
-            }
-        }
-        found
+            .collect()
     }
 
-    /// "TАМАРА" is known as "Тамара", too, or as a Latin word: no letter of it
-    /// says which.
-    fn alike_too(&self) -> impl Iterator<Item = Self> {
-        let meet = self.words.iter().skip(1).any(|w| w.gap == Gap::Joined);
-        ([Script::Cyrillic, Script::Latin]
-            .into_iter()
-            .filter(move |_| meet))
-        .map(|script| Self {
-            thing: self.thing,
-            ..Self::alike(&self.read, Some(script))
-        })
-        .filter(|name| name.len() < self.len())
+    /// How a name with a word of Latin and Cyrillic letters may be read too:
+    /// "TАМАРА" as "Тамара", and "Annеtte" with a Cyrillic "е" has "Ann".
+    fn other_readings(&self) -> impl Iterator<Item = Self> {
+        let other = [Mixed::Whole, Mixed::Written];
+        (other.into_iter().filter(|_| mixed(&self.read)))
+            .map(|mixed| Self {
+                thing: self.thing,
+                ..Self::reading(&self.read, mixed)
+            })
+            .filter(|name| name.len() != self.len())
     }
 }
 
@@ -875,10 +904,8 @@ impl ByPlace {
 fn index(words: &[Placed]) -> Index {
     let mut index = Index::new();
     for (i, placed) in words.iter().enumerate() {
-        let word = &placed.word;
-        index.entry(word.lower.clone()).or_default().push(i);
-        for base in word.bases.iter().filter(|base| **base != word.lower) {
-            index.entry(base.clone()).or_default().push(i);
+        for key in placed.word.keys() {
+            index.entry(key.clone()).or_default().push(i);
         }
     }
     index
@@ -924,10 +951,10 @@ impl<'s> Text<'s> {
             if beside_only && asides {
                 continue;
             }
-            let place = |cuts: &[usize], soft: &[usize], alike: Option<Script>| {
+            let place = |cuts: &[usize], soft: &[usize], mixed: Mixed| {
                 let mut placed: Vec<Placed> = Vec::new();
                 let mut follows = false;
-                for (read, gap) in tokens(text, cuts, alike) {
+                for (read, gap) in tokens(text, cuts, mixed) {
                     let at = reading.source_range(part, read.clone());
                     if beside_only && !reading.is_aside(&at) {
                         follows = false;
@@ -935,7 +962,7 @@ impl<'s> Text<'s> {
                     }
                     let gap = if follows { gap } else { Gap::Apart };
                     placed.push(Placed {
-                        word: Word::new(&text[read.clone()], gap, alike),
+                        word: Word::new(&text[read.clone()], gap, mixed),
                         at,
                         part,
                         soft: soft.contains(&read.start),
@@ -949,7 +976,7 @@ impl<'s> Text<'s> {
                 .map(|&at| reading.read_range(part, at..at).start)
                 .filter(|_| part != Part::Labels)
                 .collect();
-            let placed = place(&cuts, &[], None);
+            let placed = place(&cuts, &[], Mixed::Sure);
             // The word that starts before `at`, and whether `at` is in it or
             // where it meets the next.
             let before = |placed: &[Placed], at: usize| {
@@ -961,7 +988,7 @@ impl<'s> Text<'s> {
             let unseen: Vec<usize> = (reading.unseen(part).into_iter())
                 .filter(|&at| before(&placed, at).is_some())
                 .collect();
-            let mut parted = |cuts: &[usize], placed: &[Placed], alike: Option<Script>| {
+            let mut parted = |cuts: &[usize], placed: &[Placed], mixed: Mixed| {
                 let mut cuts = cuts.to_vec();
                 // "Harrow & Finch-owned", "Lee'll".
                 let whole = cuts.len();
@@ -973,13 +1000,13 @@ impl<'s> Text<'s> {
                     // Words that meet stay apart: "AB-12Римский-Корсаков".
                     let meet = placed.iter().filter(|w| w.word.gap == Gap::Joined);
                     cuts.extend(meet.map(|w| w.read.start));
-                    hyphens.extend(place(&cuts, &[], alike));
+                    hyphens.extend(place(&cuts, &[], mixed));
                 }
                 if unseen.is_empty() {
                     return;
                 }
                 cuts.extend(&unseen);
-                let parted = place(&cuts, &unseen, alike);
+                let parted = place(&cuts, &unseen, mixed);
                 for &mark in &unseen {
                     let Some(k) = before(placed, mark) else {
                         continue;
@@ -992,27 +1019,19 @@ impl<'s> Text<'s> {
                 }
                 split.extend(parted);
             };
-            parted(&cuts, &placed, None);
+            parted(&cuts, &placed, Mixed::Sure);
+            // "TАМАРА" may be "Тамара", and "xАнна" is "Анна" with something
+            // typed before her.
             let mut other = Vec::new();
-            // "TАМАРА" is "Тамара", too, or a Latin word.
-            if placed.iter().any(|w| w.word.gap == Gap::Joined) {
-                for alike in [Script::Cyrillic, Script::Latin].map(Some) {
-                    let whole = place(&cuts, &[], alike);
-                    if whole.len() < placed.len() {
-                        parted(&cuts, &whole, alike);
-                        other.extend(whole);
+            let meet = placed.iter().any(|w| w.word.gap == Gap::Joined);
+            if meet || placed.iter().any(|w| mixed(&text[w.read.clone()])) {
+                for mixed in [Mixed::Whole, Mixed::Written] {
+                    let read = place(&cuts, &[], mixed);
+                    if read.len() != placed.len() {
+                        parted(&cuts, &read, mixed);
+                        other.extend(read);
                     }
                 }
-            }
-            // "xАнна" is "Анна", too, with something typed before her.
-            let seams = (placed.iter())
-                .flat_map(|w| seams(&text[w.read.clone()]).map(|at| w.read.start + at));
-            let seams: Vec<usize> = seams.collect();
-            if !seams.is_empty() {
-                let cuts = [cuts, seams].concat();
-                let apart = place(&cuts, &[], None);
-                parted(&cuts, &apart, None);
-                other.extend(apart);
             }
             hyphens.extend(other);
             words.extend(placed);
@@ -1054,13 +1073,16 @@ impl<'s> Text<'s> {
         };
         let of = |words: &_, index: &_, name: &_| occurrences(words, index, name, person, stands);
         let mut found = of(&self.words, &self.index, name);
-        let split = of(&self.split, &self.split_index, name);
-        let hyphens = of(&self.hyphens, &self.hyphens_index, name);
-        let alike = name.alike_too();
-        let alike: Vec<_> = alike
-            .flat_map(|name| of(&self.words, &self.index, &name))
-            .collect();
-        for range in split.into_iter().chain(hyphens).chain(alike) {
+        let parted = |name: &_| {
+            let split = of(&self.split, &self.split_index, name).into_iter();
+            split.chain(of(&self.hyphens, &self.hyphens_index, name))
+        };
+        let mut more: Vec<_> = parted(name).collect();
+        for name in name.other_readings() {
+            more.extend(of(&self.words, &self.index, &name));
+            more.extend(parted(&name));
+        }
+        for range in more {
             let range = self.widened(range);
             if !found.contains(&range) {
                 found.push(range);
@@ -1607,9 +1629,7 @@ fn occurrences(
     for turn in name.turns(person) {
         let want = name.parts(turn);
         let n = want.len();
-        let keys = std::iter::once(&want[0].lower)
-            .chain(want[0].bases.iter().filter(|base| **base != want[0].lower));
-        let mut starts: Vec<usize> = (keys.filter_map(|key| index.get(key)))
+        let mut starts: Vec<usize> = (want[0].keys().filter_map(|key| index.get(key)))
             .flatten()
             .copied()
             .collect();
@@ -1639,6 +1659,8 @@ fn occurrences(
             }
         }
         if turn == 0 {
+            // `words` may be more than one reading of a text.
+            found.sort_by_key(|at| (at.start, at.end));
             first = found.len();
         }
     }
@@ -1795,7 +1817,7 @@ pub(super) fn widened(source: &str, range: Range<usize>, cuts: &[usize]) -> Rang
         .filter(|c| (from..=to).contains(c))
         .map(|c| c - from)
         .collect();
-    let mut hit = (tokens(&source[from..to], &near, None).into_iter())
+    let mut hit = (tokens(&source[from..to], &near, Mixed::Sure).into_iter())
         .map(|(at, _)| from + at.start..from + at.end)
         .filter(|at| at.start < range.end && range.start < at.end);
     let Some(first) = hit.next() else {

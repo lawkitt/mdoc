@@ -52,14 +52,30 @@ fn other(c: char) -> Option<char> {
     })
 }
 
+/// How a word of letters of both scripts reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mixed {
+    /// As one word where its letters say of which script.
+    Sure,
+    /// As one word also where they may.
+    Whole,
+    /// As it is written: parted where the scripts meet.
+    Written,
+}
+
 /// The script of `letters`, a run of letters of both: that of those which look
-/// like none of the other, None if both have such. `alike` where it may be:
-/// neither script has such a letter ("TАМАРА"), or what is Cyrillic in a Latin
-/// word may be a Russian ending ("Smithу", to Smith).
-pub(crate) fn one_script(letters: &str, alike: Option<Script>) -> Option<Script> {
+/// like none of the other, None if both have such. [`Mixed::Whole`] ones also
+/// have one where neither script has such a letter ("TАМАРА", which is
+/// Cyrillic or Latin), and where what is Cyrillic in a Latin word may be a
+/// Russian ending ("Smithу", to Smith).
+pub(crate) fn one_script(letters: &str, mixed: Mixed) -> Option<Script> {
     let letters = || (letters.chars().filter(|c| !is_combining_mark(*c))).map(|c| (c, script(c)));
     let has = |is: Script| letters().any(|(_, script)| script == Some(is));
-    if !has(Script::Latin) || !has(Script::Cyrillic) || letters().any(|(_, s)| s.is_none()) {
+    if mixed == Mixed::Written
+        || !has(Script::Latin)
+        || !has(Script::Cyrillic)
+        || letters().any(|(_, s)| s.is_none())
+    {
         return None;
     }
     let own = |is: Script| letters().any(|(c, script)| script == Some(is) && other(c).is_none());
@@ -67,13 +83,22 @@ pub(crate) fn one_script(letters: &str, alike: Option<Script>) -> Option<Script>
         let mut rest = letters().skip_while(|(_, script)| *script == Some(Script::Latin));
         rest.all(|(_, script)| script == Some(Script::Cyrillic))
     };
+    let whole = mixed == Mixed::Whole;
     match (own(Script::Latin), own(Script::Cyrillic)) {
-        (true, false) if ending() => alike.filter(|is| *is == Script::Latin),
-        (true, false) => Some(Script::Latin),
+        (true, false) => (whole || !ending()).then_some(Script::Latin),
         (false, true) => Some(Script::Cyrillic),
-        (false, false) => alike,
+        (false, false) => whole.then_some(Script::Cyrillic),
         (true, true) => None,
     }
+}
+
+/// Whether `letters` read as one word of either script: "TАМАРА".
+pub(crate) fn either(letters: &str, mixed: Mixed) -> bool {
+    mixed == Mixed::Whole
+        && letters
+            .chars()
+            .all(|c| is_combining_mark(c) || other(c).is_some())
+        && one_script(letters, mixed).is_some()
 }
 
 /// The runs of letters in `text`.
@@ -90,11 +115,11 @@ fn runs(text: &str) -> impl Iterator<Item = Range<usize>> {
 
 /// `text` with each word of both scripts in [`one_script`]: "Cмирнова" with a
 /// Latin "C" as "Смирнова".
-pub(crate) fn unmixed(text: &str, alike: Option<Script>) -> Cow<'_, str> {
+pub(crate) fn unmixed(text: &str, mixed: Mixed) -> Cow<'_, str> {
     let mut read = String::new();
     let mut done = 0;
     for run in runs(text) {
-        let Some(is) = one_script(&text[run.clone()], alike) else {
+        let Some(is) = one_script(&text[run.clone()], mixed) else {
             continue;
         };
         read += &text[done..run.start];
@@ -110,10 +135,20 @@ pub(crate) fn unmixed(text: &str, alike: Option<Script>) -> Cow<'_, str> {
     }
 }
 
-/// Where the scripts meet inside `word`.
-pub(crate) fn seams(word: &str) -> impl Iterator<Item = usize> {
-    let letters = || (word.char_indices()).filter_map(|(at, c)| Some((at, script(c)?)));
-    (letters().zip(letters().skip(1)))
-        .filter(|((_, one), (_, next))| one != next)
-        .map(|(_, (at, _))| at)
+/// `word`, which is Cyrillic, in Latin letters, if each looks like one.
+pub(crate) fn as_latin(word: &str) -> Option<String> {
+    let latin = |c: char| match script(c) {
+        Some(Script::Cyrillic) => other(c),
+        _ => Some(c),
+    };
+    word.chars().map(latin).collect()
+}
+
+/// Whether `text` has a word of both scripts.
+pub(crate) fn mixed(text: &str) -> bool {
+    let has = |run: &str, is: Script| run.chars().any(|c| script(c) == Some(is));
+    runs(text).any(|run| {
+        let run = &text[run];
+        has(run, Script::Latin) && has(run, Script::Cyrillic)
+    })
 }

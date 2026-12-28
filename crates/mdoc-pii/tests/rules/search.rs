@@ -537,11 +537,20 @@ fn unmixed(words: &str) -> String {
     .collect()
 }
 
+/// "Анну" of "[Анну](https://x.invalid)".
+fn without_targets(words: &str) -> String {
+    let mut parts = words.split("](");
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |said, part| {
+        said + part.split_once(')').map_or(part, |(_, rest)| rest)
+    })
+}
+
 /// `apart`: letters of two scripts are two words.
 fn stems_of(words: &str, apart: bool) -> Vec<String> {
     let latin = |c: char| c < '\u{250}';
     let mut bare = String::new();
-    let words = on_one_line(words)
+    let words = on_one_line(&without_targets(words))
         .replace("<b>", "")
         .replace("</b>", "")
         .replace("'s", "")
@@ -552,7 +561,7 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     for c in unmixed(&words)
         .chars()
         .map(|c| if "._".contains(c) { ' ' } else { c })
-        .filter(|c| !"*,&?~=«»`".contains(*c))
+        .filter(|c| !"[*,&?~=«»`".contains(*c))
     {
         if apart
             && (bare.chars().next_back())

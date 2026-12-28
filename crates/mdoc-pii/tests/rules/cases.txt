@@ -1339,6 +1339,12 @@ A: doc Анна Петрова. / A: scan Анна Петрова / A: all / B: 
 ## a word of look-alikes only may be of either script, and joins nobody
 A: doc Тамара Ли. / A: scan Тамара Ли / A: all / B: doc Это TАМАРА. / B: asks TАМАРА / B: all / B: stands Это PERSON_2.
 C@2: doc TАМАРА Ли. / C: scan TАМАРА Ли / C: all / D@2: doc Это Тамара. / D: asks Тамара
+## each such word of a name may be of the other script, also where both the name and the text have one
+A: doc РОСА HOME. / A: scan РОСА HOME=org / A: all / B: doc We met PОСА НOME and Нart. / B: asks PОСА НOME
+C@2: doc TАМАРА. / C: scan TАМАРА / C: all / D@2: doc We met ТАМАРA. / D: asks ТАМАРA
+E@3: doc Home-Bell. / E: scan Home-Bell / E: all / F@3: doc We met НOME-Bell. / F: asks НOME-Bell
+## a word that is read whole hides no name in it
+A: doc Annеtte. / A: scan Annеtte / A: all / B: doc We met Ann. / B: asks Ann
 ## nor does a Latin name with what may be its Russian ending: that is he, and a woman with a wrong letter
 A: doc Anna Smith тут. Передали Smithу и Annа. / A: scan Anna Smith / A: asks Anna Smith|Smith|Annа / A: all / A: stands PERSON_1 тут. Передали PERSON_1у и PERSON_2.
 ## a forgotten one's alias that a correction cuts off is an alias of the text's own
