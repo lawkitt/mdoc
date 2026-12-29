@@ -748,7 +748,8 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     for c in unmixed(&words)
         .chars()
         .map(|c| if "._«»".contains(c) { ' ' } else { c })
-        .filter(|c| !"[*,;&?~=`".contains(*c))
+        // Of what is typed right before a quote's mark: "Lee> M".
+        .filter(|c| !"[*,;&?~=`>".contains(*c))
     {
         if apart
             && (bare.chars().next_back())
@@ -762,8 +763,7 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     let all = bare
         .split_whitespace()
         .map(|w| w.trim_end_matches('\'').to_lowercase())
-        // The mark of a quote is no word of a name.
-        .filter(|w| !w.is_empty() && w != ">" && !TITLES.contains(&w.as_str()))
+        .filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
         // One legal form.
         .map(|w| if w == "limited" { "ltd".into() } else { w });
     all.map(|w| {
@@ -1184,7 +1184,7 @@ impl Known {
         d: &Document,
         owner: &Owner,
         at: &Range<usize>,
-        full: &[(&str, &str)],
+        full: &[(&str, &str, bool)],
     ) -> bool {
         let text = d.real_text();
         let real = |at: &Range<usize>| real(d, at.start)..real(d, at.end);
@@ -1209,10 +1209,13 @@ impl Known {
         let none = self.none.get(&d.id).unwrap_or(&nothing);
         let known = |words: &str, others: bool| {
             let said = stems(words);
-            let mut full = full.iter().filter(|(id, _)| !others || *id != d.id);
-            full.any(|(_, full)| {
-                // An address is nobody's name but its own.
-                if full.contains('@') && !words.contains('@') {
+            let mut full = full.iter().filter(|(id, ..)| !others || *id != d.id);
+            full.any(|(_, full, firm)| {
+                if *firm && said.len() == 1 && stems(full).len() > 1 {
+                    return false;
+                }
+                // An address alone is nobody's name but its own.
+                if full.contains('@') && !full.contains(' ') && !words.contains('@') {
                     return false;
                 }
                 let own = stems(full);
@@ -1220,12 +1223,19 @@ impl Known {
                 let initial = |w: &str| w.trim_matches('.').chars().count() == 1;
                 let long: Vec<_> = full.split(' ').filter(|w| !initial(w)).collect();
                 let long = long.join(" ");
-                // Nor is a lone "Петрова" a "Петров".
-                let ends = |w: &str| w.to_lowercase().ends_with("ова");
-                let apart = stems(&long).len() == 1 && ends(&long) != ends(words);
+                // Nor is a lone "Петрова" a "Петров", nor "Анны Петровой": in
+                // "Ивана Петрова" it is his.
+                let ends = |w: &str, all: &[&str]| {
+                    let w = w.to_lowercase();
+                    w.split(' ').any(|w| all.iter().any(|end| w.ends_with(end)))
+                };
+                let hers = |w: &str| ends(w, &["ова", "овой"]);
+                let apart = stems(&long).len() == 1 && hers(&long) != hers(words);
+                let two = |a: &str, b: &str| ends(a, &["ов"]) && ends(b, &["овой"]);
+                let two = two(full, words) || two(words, full);
                 match said.len() {
                     1 => !apart && (stems(&long) == said || fuller(&long, words)),
-                    _ => own == said || own.len() > 1 && fuller(full, words),
+                    _ => !two && (own == said || own.len() > 1 && fuller(full, words)),
                 }
             })
         };
@@ -1703,16 +1713,21 @@ impl Judge {
         // And what was typed over.
         let once = letters.iter().flat_map(|id| {
             let once = world.letters[id].d.state.once.iter();
-            once.map(move |once| (&id[..], &once.words[..]))
+            once.map(move |once| (&id[..], once.number, &once.words[..]))
         });
         // And what a name still holds of a letter that went away.
         let held =
-            (names.iter()).flat_map(|(_, name)| name.known().map(|h| ("held", &h.words[..])));
-        let full: Vec<(&str, &str)> = said
+            (names.iter()).flat_map(|(n, name)| name.known().map(move |h| (n, &h.words[..])));
+        // A firm's lone word is nobody's name.
+        let firm = |number: Number| {
+            let name = names.get(names.root(number));
+            name.is_some_and(|name| name.category == Category::Organization)
+        };
+        let full: Vec<(&str, &str, bool)> = said
             .iter()
-            .map(|(id, _, words)| (*id, *words))
-            .chain(once)
-            .chain(held)
+            .map(|(id, number, words)| (*id, *words, firm(*number)))
+            .chain(once.map(|(id, number, words)| (id, words, firm(number))))
+            .chain(held.map(|(number, words)| ("held", words, firm(number))))
             .collect();
         for (id, number, words) in said {
             // A person's full name, and each longer word of it alone.
@@ -2131,7 +2146,7 @@ impl Judge {
                 let inner = |w: &str| {
                     let title =
                         |w: &&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
-                    w.split(' ').skip_while(title).filter(title).count()
+                    w.split_whitespace().skip_while(title).filter(title).count()
                 };
                 // Nor is a link's address any of its words. What a mark glues to
                 // a word is letters of it: "_Hartу_\u{200e}and" is one word.
