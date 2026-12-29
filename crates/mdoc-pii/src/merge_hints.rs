@@ -2,7 +2,7 @@
 //! joins them.
 use super::{
     Category,
-    rules::{case_forms, fitting_two, shorter_forms},
+    rules::{case_forms, shorter_forms},
 };
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -91,18 +91,6 @@ pub fn may_be_same(all: &[Someone<'_>]) -> Vec<(usize, usize)> {
         said.is_some_and(|(a, b)| a != b)
     };
     found.into_iter().filter(|pair| !two(pair)).collect()
-}
-
-/// Those of `all` that are asked about again in each new document, whoever the
-/// user says they are: a lone word that fits two people, as "Okafor" does
-/// Daniel and Samuel Okafor.
-pub fn asked_again(all: &[Someone<'_>]) -> BTreeSet<usize> {
-    let people = all.iter().enumerate();
-    let people = people.filter(|(_, one)| one.category == Category::Person);
-    let names: Vec<_> = people
-        .flat_map(|(at, one)| one.words.iter().map(move |words| (at, *words)))
-        .collect();
-    fitting_two(&names)
 }
 
 /// Wordings equal up to case, whitespace and punctuation share this key. A

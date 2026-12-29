@@ -3,8 +3,8 @@
 use crate::names::Listed;
 use mdoc_pii::{
     Category,
-    merge_hints::{Someone, asked_again, may_be_same},
-    rules::Number,
+    merge_hints::{Someone, may_be_same},
+    rules::{Document, Number},
 };
 use mdoc_vault::Known;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -30,10 +30,13 @@ pub(crate) struct One<T> {
     pub titles: BTreeSet<bool>,
 }
 
-/// The questions about `all`, but for the pairs that are `apart`.
+/// The questions about `all`, but for the pairs that are `apart`. `again`:
+/// which of some words are asked about again in each new document, whoever they
+/// are here.
 pub(crate) fn questions<T: Clone>(
     all: &[One<T>],
     apart: impl Fn(&T, &T) -> bool,
+    again: impl FnOnce(&[&str]) -> Vec<bool>,
 ) -> Vec<Question<T>> {
     let people = all.iter().map(|one| Someone {
         category: one.category,
@@ -48,7 +51,14 @@ pub(crate) fn questions<T: Clone>(
     for (name, whom) in &pairs {
         of.entry(*name).or_default().push(*whom);
     }
-    let again = asked_again(&people);
+    let asked: Vec<(usize, &str)> = (of.keys())
+        .filter(|name| people[**name].category == Category::Person)
+        .flat_map(|name| people[*name].words.iter().map(|words| (*name, *words)))
+        .collect();
+    let words: Vec<_> = asked.iter().map(|(_, words)| *words).collect();
+    let again: BTreeSet<usize> = (asked.iter().zip(again(&words)))
+        .filter_map(|((name, _), again)| again.then_some(*name))
+        .collect();
     let loose = |at: usize| (all[at].words.iter()).all(|words| fullness(words).0 < 2);
     let question = |(name, whom): (usize, Vec<usize>)| {
         // "D. Okafor" is Daniel or somebody of his own: Okafor may be Daniel.
@@ -84,7 +94,10 @@ pub fn of_project(
     dismissed: &[(Number, Number)],
 ) -> Vec<Question<Number>> {
     let apart = Apart::of(known, dismissed);
-    questions(&names(known, list), |a, b| apart.has(*a, *b))
+    let all = names(known, list);
+    let nowhere = Document::default();
+    let again = |words: &[&str]| known.project().asked_again(&nowhere, words);
+    questions(&all, |a, b| apart.has(*a, *b), again)
 }
 
 /// The names of `list` that show.

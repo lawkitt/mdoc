@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-399 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+403 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1638,3 +1638,13 @@ A: doc Daniel Okafor met Samuel Okafor. / A: scan Daniel Okafor|Samuel Okafor / 
 C@0: doc Okafor paid. / C: scan Okafor / C: all / C: move 1 / C: = PERSON_4 paid. / D@2: doc Okafor left. / D: scan Okafor / D: all / D: move 1 / D: = PERSON_4 left.
 ## and joins the one full name that fits
 A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C@0: doc Okafor paid. / C: scan Okafor / C: all / C: move 1 / C: = PERSON_1 paid.
+## a firm of the very name says nothing of the people, in a move and in a new letter
+A: doc Daniel Okafor met Samuel Okafor. / A: scan Daniel Okafor|Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / F: doc We bill Okafor today. / F: scan Okafor=org / F: all / F: = We bill ORG_4 today.
+C@0: doc Okafor paid. / C: scan Okafor / C: all / C: move 1 / C: = PERSON_5 paid. / D: doc Okafor left. / D: scan Okafor / D: all / D: stands PERSON_5 left.
+## a second full name counts before it is replaced, too
+A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C: doc Daniel Okafor sat. / C: scan Daniel Okafor / D: doc Okafor left. / D: scan Okafor / D: all / D: stands PERSON_3 left.
+-- also where it waits in the letter that moves in
+E@0: doc Okafor ran. Olivia Okafor sat. / E: scan Okafor#0|Olivia Okafor / E: replace-one Okafor#0 / E: move 1 / E: stands PERSON_4 ran. Olivia Okafor sat.
+F@0: doc Okafor ran. Samuel Okafor sat. / F: scan Okafor#0|Samuel Okafor / F: replace-one Okafor#0 / F: move 1 / F: all / F: = PERSON_1 ran. PERSON_1 sat.
+## the same person waiting in another letter is no second one
+A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C: doc Samuel Okafor sat. / C: scan Samuel Okafor / D: doc Okafor left. / D: scan Okafor / D: all / D: stands PERSON_1 left.

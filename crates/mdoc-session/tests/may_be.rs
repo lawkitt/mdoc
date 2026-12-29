@@ -187,6 +187,33 @@ fn a_question_says_whether_its_answer_counts_everywhere() {
     assert_eq!(everywhere(&[(2, 4), (2, 3)]), [false, true]);
 }
 
+/// Also where the second one's name was typed over in this letter: the next
+/// letter asks again, and Review says so.
+#[test]
+fn a_name_typed_over_counts_for_how_far_an_answer_goes() {
+    let letters = Letters::new();
+    letters.replaced("Samuel Okafor pays.", &["Samuel Okafor"]);
+    let mut open = letters.replaced("Daniel Okafor left.", &["Daniel Okafor"]);
+    let mut editor = Editor::of(&open);
+    editor.typed(&mut open, 0..8, "He");
+    let end = open.text().len();
+    editor.typed(&mut open, end..end, " Okafor called.");
+    assert_eq!(open.text(), "He left. Okafor called.");
+    open.asks();
+    let mentions = open.mentions();
+    let rows = open.rows(&mentions);
+    let asked = open.may_be(&rows, &[], &[]);
+    let [one] = &asked[..] else {
+        panic!("one question: {asked:?}");
+    };
+    assert!(!one.everywhere);
+    let samuel = Who::Known(1);
+    same(&letters, &mut open, &one.name, &samuel);
+    assert_eq!(open.text(), "He left. PERSON_1 called.");
+    let next = letters.replaced("Okafor wrote.", &["Okafor"]);
+    assert_eq!(next.text(), "PERSON_4 wrote.");
+}
+
 /// Neither has a number yet, where the letter has two whom it may be.
 #[test]
 fn two_new_names_are_one_before_replace() {

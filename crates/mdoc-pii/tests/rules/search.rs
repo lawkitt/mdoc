@@ -266,15 +266,26 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         if comes_later {
             steps.push("C: move 0".to_owned());
         }
+        // Or one of the two waits.
+        let waits = dice.below(3) == 0;
         steps.extend([
             format!("A: type {daniel} met {maya}."),
             format!("A: scan {daniel}"),
             format!("A: scan {maya}"),
-            "A: all".to_owned(),
+            match waits {
+                true => format!("A: replace {daniel}"),
+                false => "A: all".to_owned(),
+            },
             format!("B: type {hart} called."),
             format!("B: scan {hart}"),
             "B: all".to_owned(),
-            format!("B: list-merge {hart}|{}", dice.of(&[daniel, maya])),
+            format!(
+                "B: list-merge {hart}|{}",
+                match waits {
+                    true => daniel,
+                    false => dice.of(&[daniel, maya]),
+                }
+            ),
             format!("C: type {hart} paid."),
             format!("C: scan {hart}"),
             "C: all".to_owned(),
@@ -2611,20 +2622,35 @@ fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         if beside.any(|w| longer(w)) || text.iter().filter(|w| **w == words[0]).count() > 1 {
             continue;
         }
-        let mut full: BTreeSet<Number> = BTreeSet::new();
+        let whole = |its: &str| {
+            let written = its.split(' ').filter(|w| w.len() > 2).count() > 1;
+            written && its.split(' ').any(|w| w == p.words)
+        };
+        let mut full: BTreeMap<Number, Vec<String>> = BTreeMap::new();
+        let mut waits: Vec<Vec<String>> = Vec::new();
         for other in world.letters_of(&owner) {
-            for place in &world.letters[&other].d.state.places {
+            let state = &world.letters[&other].d.state;
+            for find in (state.finds.iter()).filter(|find| find.category == Category::Person) {
+                let its = &state.text[state.shown(&find.range)];
+                if whole(its) {
+                    waits.push(stems(its));
+                }
+            }
+            for place in &state.places {
                 let its = place.words.as_deref().unwrap_or_default();
-                let written = its.split(' ').filter(|w| w.len() > 2).count() > 1;
                 let person = (names.get(names.root(place.number)))
                     .is_some_and(|name| name.category == Category::Person);
-                let whole = its.split(' ').any(|w| w == p.words);
-                if person && !place.by_hand && written && whole {
-                    full.insert(names.root(place.number));
+                if person && !place.by_hand && whole(its) {
+                    full.entry(names.root(place.number))
+                        .or_default()
+                        .extend(stems(its));
                 }
             }
         }
-        if full.len() > 1 && full.contains(&root) {
+        // Those who wait may be somebody known, but not where a word is new.
+        let known = |w: &String| full.values().flatten().any(|k| k == w);
+        let more = waits.iter().any(|w| !w.iter().all(known));
+        if full.contains_key(&root) && (full.len() > 1 || more) {
             return Err(format!("{:?} was {root} in other letters", p.words));
         }
     }

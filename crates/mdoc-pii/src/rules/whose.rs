@@ -148,6 +148,8 @@ pub(super) struct Seen<'a> {
     pub firms: OnceCell<Vec<(Number, Firm)>>,
     /// [`known_words`] of [`Self::wordings`], read once.
     known_words: OnceCell<HashSet<String>>,
+    /// [`Self::waiting`], read once.
+    waiting: OnceCell<Vec<Rc<Words>>>,
 }
 
 /// Words that are no name as a whole.
@@ -210,6 +212,7 @@ impl<'a> Seen<'a> {
             full: BTreeMap::new(),
             firms: OnceCell::new(),
             known_words: OnceCell::new(),
+            waiting: OnceCell::new(),
         };
         seen.read();
         seen.full = seen.full_names();
@@ -1089,7 +1092,7 @@ impl<'a> Asked<'a> {
                 return names.one_of(&lone).ok_or_else(new);
             }
         }
-        let mut exact = seen.holders(words, &self.wordings);
+        let mut exact = seen.holders(words, category, &self.wordings);
         let firm = || match exact.is_empty() {
             true => self.firm(words),
             false => self.of_two_firms(words),
@@ -1544,7 +1547,7 @@ impl Seen<'_> {
     /// word is whoever's it is in this document, else somebody's of whom the
     /// Project knows no more. Whom the user said it is elsewhere counts only
     /// where one full name fits it: "Okafor" may be Daniel or Samuel Okafor.
-    pub fn holders(&self, words: &Words, wordings: &Wordings) -> Vec<Number> {
+    pub fn holders(&self, words: &Words, is: Category, wordings: &Wordings) -> Vec<Number> {
         // Each form it has: "Петрову" is his or hers.
         let fits = |w: &Rc<Words>| words.same(w) || words.len() != w.len() && w.len() > 1;
         let mut held: Vec<Number> = (self.full.iter())
@@ -1552,10 +1555,10 @@ impl Seen<'_> {
             .filter(|(_, full)| words.len() > 1 || full.iter().all(fits))
             .map(|(number, _)| *number)
             .collect();
-        if words.len() > 1 || !held.iter().all(|n| self.names.is_person(*n)) {
+        let person = |n: &Number| self.names.is_person(*n);
+        if words.len() > 1 || !held.iter().any(person) {
             return held;
         }
-        let known = |n: &Number| self.full.get(n).into_iter().flatten();
         let placed = (self.named())
             .filter(|(at, ..)| self.teaches[*at])
             .map(|(_, n, w)| (n, w));
@@ -1564,21 +1567,68 @@ impl Seen<'_> {
             .filter(|(_, w)| wordings.one(words, w))
             .map(|(n, _)| n)
             .collect();
-        let no_more = |n: &Number| {
+        // A firm of this name says nothing of the people.
+        let open = |n: &Number| {
             let group = self.names.group(*n);
-            group.iter().flat_map(known).all(|w| w.len() < 2)
+            let mut known = (group.iter().filter_map(|n| self.full.get(n))).flatten();
+            person(n) && known.all(|w| w.len() < 2)
         };
-        let which: [&dyn Fn(&Number) -> bool; 2] = [&|n| here.contains(n), &no_more];
-        if let Some(which) = which.into_iter().find(|which| held.iter().any(which)) {
-            held.retain(which);
-            return held;
-        }
-        let people = self.full.keys().filter(|n| self.names.is_person(**n));
-        let all = people.flat_map(|n| known(n).map(|w| (self.names.root(*n), &**w)));
-        if fits_two(words, all) {
+        if held.iter().any(|n| here.contains(n)) {
+            held.retain(|n| here.contains(n));
+        } else if held.iter().any(open) {
+            held.retain(|n| open(n) || !person(n) && is != Category::Person);
+        } else if self.two_fit(words, wordings) {
             held.clear();
         }
         held
+    }
+
+    /// The people's names that wait here to be replaced.
+    pub fn waits_here(&self) -> impl Iterator<Item = Rc<Words>> {
+        let people = (self.open.finds.iter()).filter(|find| find.category == Category::Person);
+        people.map(|find| {
+            let words = &self.open.text[find.range.clone()];
+            Rc::new(Words::named(words, Some(find.category)))
+        })
+    }
+
+    /// Those, and the ones of the other documents.
+    fn waiting(&self) -> &[Rc<Words>] {
+        self.waiting.get_or_init(|| {
+            let there = (self.said.finds.iter())
+                .filter(|(_, category, only)| *category == Category::Person && self.others(*only))
+                .map(|(words, ..)| words.clone());
+            self.waits_here().chain(there).collect()
+        })
+    }
+
+    /// Whether a `lone` word is a shorter form of the full names of two people
+    /// that the Project knows, also of those who wait. "D. Okafor" may be
+    /// Daniel Okafor, and is no second one.
+    pub fn two_fit(&self, lone: &Words, wordings: &Wordings) -> bool {
+        let shortens = |full: &Words| lone.shortens(full) && !full.key().contains('@');
+        // Those who wait have no number: each is a known one, or one more.
+        let mut fit: Vec<(Option<Number>, Vec<&Rc<Words>>)> = Vec::new();
+        let named = (self.full.iter())
+            .filter(|(number, _)| self.names.is_person(**number))
+            .flat_map(|(number, all)| all.iter().map(|w| (Some(self.names.root(*number)), w)));
+        let waiting = self.waiting().iter().map(|w| (None, w));
+        for (who, full) in named.chain(waiting).filter(|(_, full)| shortens(full)) {
+            let known = fit.iter_mut().find(|(one, all)| match who {
+                Some(_) => *one == who,
+                None => all.iter().any(|w| wordings.one(full, w)),
+            });
+            match known {
+                Some((_, all)) => all.push(full),
+                None => fit.push((who, vec![full])),
+            }
+        }
+        let shorter = |one: &[&Rc<Words>], other: &[&Rc<Words>]| {
+            let of = |words: &Words| other.iter().any(|full| words.shortens(full));
+            (one.iter()).all(|words| words.loose() && of(words))
+        };
+        let own = (fit.iter()).filter(|(_, one)| !fit.iter().any(|(_, all)| shorter(one, all)));
+        lone.len() == 1 && own.count() > 1
     }
 
     /// Whether `number` stands in this document for nobody but whom `words`
@@ -1614,27 +1664,6 @@ impl Seen<'_> {
                 Some(at) == self.own || fit(&there, words, self.names.is_person(number))
             })
     }
-}
-
-/// Whether a `lone` word is a shorter form of the full names of two people of
-/// `all`. "D. Okafor" may be Daniel Okafor, and is no second one.
-pub(super) fn fits_two<'w, T: Ord>(
-    lone: &Words,
-    all: impl Iterator<Item = (T, &'w Words)>,
-) -> bool {
-    let mut fit: BTreeMap<T, Vec<&Words>> = BTreeMap::new();
-    for (who, full) in all.filter(|(_, full)| lone.len() == 1 && lone.shortens(full)) {
-        fit.entry(who).or_default().push(full);
-    }
-    let shorter = |one: &[&Words], other: &[&Words]| {
-        let of = |words: &Words| other.iter().any(|full| words.shortens(full));
-        (one.iter()).all(|words| words.loose() && of(words))
-    };
-    let fit: Vec<_> = fit.into_values().collect();
-    let own = fit
-        .iter()
-        .filter(|one| !fit.iter().any(|other| shorter(one, other)));
-    own.count() > 1
 }
 
 /// Whether the fullest of `all` are `words`, in a longer or shorter form.
