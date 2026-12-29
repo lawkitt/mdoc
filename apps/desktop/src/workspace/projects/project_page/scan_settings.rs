@@ -360,8 +360,6 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
-                .justify_center()
-                .min_h(px(34.))
                 .py_1()
                 .child(div().line_clamp(2).child(words))
                 .children(category)
