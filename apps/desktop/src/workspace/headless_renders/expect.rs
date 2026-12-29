@@ -115,7 +115,7 @@ impl Driver {
                     "move_toast": w.toasts.texts().last().cloned(),
                     "project_page_members": members,
                     "project_rename": w.project_ui.renaming.is_some(),
-                    "project_categories": w.project_ui.page.as_ref().is_some_and(|page| page.categories()),
+                    "scan_settings": w.scan_settings_open(),
                     "keychain_explainer": w.keychain.explainer,
                     "folder_sheet": w.project_ui.folder_sheets.sheet().map(|s| s.primary_label()),
                     "folder_sheet_ticked": w.project_ui.folder_sheets.sheet().map(|s| s.ticked_count()),

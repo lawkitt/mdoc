@@ -201,3 +201,30 @@ impl Workspace {
         Some(gpui::deferred(placed).with_priority(2).into_any_element())
     }
 }
+
+/// Window commands wait until the sheet `panel` is answered.
+pub(super) fn block_window_commands(panel: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    use crate::workspace as w;
+    panel
+        .on_action(|_: &w::Close, _, _| {})
+        .on_action(|_: &w::New, _, _| {})
+        .on_action(|_: &w::Open, _, _| {})
+        .on_action(|_: &w::Import, _, _| {})
+        .on_action(|_: &w::OpenProject, _, _| {})
+        .on_action(|_: &w::NewProject, _, _| {})
+        .on_action(|_: &w::Settings, _, _| {})
+        .on_action(|_: &w::OpenPalette, _, _| {})
+        .on_action(|_: &w::palette::shortcuts_ui::ShowShortcuts, _, _| {})
+        .on_action(|_: &crate::commands::menus::About, _, _| {})
+        .on_action(|_: &w::SwitchDocument, _, _| {})
+        .on_action(|_: &w::SwitchDocumentBack, _, _| {})
+        .on_action(|_: &w::ToggleSidebar, _, _| {})
+        .on_action(|_: &w::RetryDocument, _, _| {})
+        .on_action(|_: &w::home::ShowHome, _, _| {})
+        .on_action(|_: &w::home::PasteAsNewTab, _, _| {})
+        .on_action(|_: &w::PasteAiResponse, _, _| {})
+        .on_action(|_: &w::PseudonymizeClipboard, _, _| {})
+        .on_action(|_: &w::RestoreClipboard, _, _| {})
+        .on_action(|_: &w::CheckForUpdates, _, _| {})
+        .on_action(|_: &crate::review::PiiApplyAll, _, _| {})
+}

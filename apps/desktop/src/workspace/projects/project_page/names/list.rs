@@ -1,6 +1,5 @@
 //! The Names tab's list: the search over one line for each name, by
 //! category or as found. No actions in its lines.
-use super::super::view::section;
 use crate::i18n::t;
 use crate::names::{Line, Names};
 use crate::ui::{self, tokens};
@@ -96,7 +95,6 @@ impl Workspace {
             )
             .when(page.names.adding, |v| v.child(self.add_name_field(cx)))
             .child(list)
-            .child(self.scan_settings_button(cx))
             .into_any_element()
     }
 
@@ -225,8 +223,7 @@ impl Workspace {
         };
         let row = &names.rows[at];
         let (number, alias, places) = (row.name.number, &row.name.alias, row.places());
-        let chosen = !page.names.scan_settings
-            && (page.names.selected).is_some_and(|of| row.ids().any(|id| id == of));
+        let chosen = (page.names.selected).is_some_and(|of| row.ids().any(|id| id == of));
         let hover = p.placeholder_bg;
         let mut name = div().flex_1().min_w_0().flex().flex_col().child(
             div()
@@ -317,46 +314,6 @@ impl Workspace {
                 self.page_control("project-page-add", t(text::ADD), cx)
                     .on_click(cx.listener(|this, _, _, cx| this.add_page_name(cx))),
             )
-    }
-
-    fn scan_settings_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self.project_ui.page.as_ref().unwrap();
-        let p = self.window.theme.get().pdf_style();
-        let shown = page.names.scan_settings;
-        div()
-            .flex_shrink_0()
-            .px_2()
-            .py_1()
-            .border_t_1()
-            .border_color(p.border)
-            .child(
-                self.page_control("project-names-scan-settings", t(text::SCAN_SETTINGS), cx)
-                    .w_full()
-                    .when(shown, |v| v.bg(p.placeholder_bg))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(page) = this.project_ui.page.as_mut() {
-                            page.names.show_scan_settings();
-                            page.scroll.set_offset(Default::default());
-                        }
-                        this.focus_name_details(window, cx);
-                    })),
-            )
-    }
-
-    /// The lists and the categories, in place of a name's details.
-    pub(super) fn scan_settings_view(
-        &self,
-        project: &Project,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_6()
-            .child(section(t(text::SCAN_SETTINGS)))
-            .child(self.project_lists(project, cx))
-            .child(self.project_categories(project, cx))
-            .into_any_element()
     }
 
     fn toggle_add_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {

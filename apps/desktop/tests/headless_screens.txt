@@ -143,8 +143,10 @@ project-names-no-label
 confirm-forget-project-name
 project-page-menu
 rename-project
-project-categories
-project-page-lists
+scan-settings
+scan-settings-phrases
+scan-settings-narrow-de
+project-page-narrow-de
 keychain-explainer
 tree-projects-collapsed
 tree-project-expanded

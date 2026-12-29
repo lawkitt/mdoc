@@ -2,13 +2,9 @@
 
 use crate::i18n::t;
 use crate::ui;
-use crate::workspace::projects::text;
-use crate::workspace::{
-    Close, Import, New, NewProject, Open, OpenPalette, OpenProject, PasteAiResponse,
-    PseudonymizeClipboard, RetryDocument, Settings, SwitchDocument, SwitchDocumentBack,
-    ToggleSidebar, Workspace,
-    palette::shortcuts_ui::ShowShortcuts,
-    projects::{CancelProjectName, ConfirmProjectName},
+use crate::workspace::Workspace;
+use crate::workspace::projects::{
+    CancelProjectName, ConfirmProjectName, block_window_commands, text,
 };
 use gpui::{AnyElement, Context, Focusable, Window, div, prelude::*, px};
 
@@ -43,35 +39,14 @@ impl Workspace {
                     .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(gpui::MouseButton::Middle, |_, _, cx| cx.stop_propagation())
                     .child(
-                        ui::sheet_panel(
+                        block_window_commands(ui::sheet_panel(
                             "new-project-sheet",
                             theme,
                             gpui::Role::Dialog,
                             t(text::NEW_PROJECT),
                             &self.project_ui.new_project_group,
                             None,
-                        )
-                        // Window commands wait until the sheet is answered.
-                        .on_action(|_: &Close, _, _| {})
-                        .on_action(|_: &New, _, _| {})
-                        .on_action(|_: &Open, _, _| {})
-                        .on_action(|_: &Import, _, _| {})
-                        .on_action(|_: &OpenProject, _, _| {})
-                        .on_action(|_: &NewProject, _, _| {})
-                        .on_action(|_: &Settings, _, _| {})
-                        .on_action(|_: &OpenPalette, _, _| {})
-                        .on_action(|_: &ShowShortcuts, _, _| {})
-                        .on_action(|_: &crate::commands::menus::About, _, _| {})
-                        .on_action(|_: &SwitchDocument, _, _| {})
-                        .on_action(|_: &SwitchDocumentBack, _, _| {})
-                        .on_action(|_: &ToggleSidebar, _, _| {})
-                        .on_action(|_: &RetryDocument, _, _| {})
-                        .on_action(|_: &crate::workspace::home::ShowHome, _, _| {})
-                        .on_action(|_: &crate::workspace::home::PasteAsNewTab, _, _| {})
-                        .on_action(|_: &PasteAiResponse, _, _| {})
-                        .on_action(|_: &PseudonymizeClipboard, _, _| {})
-                        .on_action(|_: &crate::workspace::RestoreClipboard, _, _| {})
-                        .on_action(|_: &crate::workspace::CheckForUpdates, _, _| {})
+                        ))
                         .on_action(cx.listener(|this, _: &ConfirmProjectName, window, cx| {
                             this.confirm_new_project(window, cx);
                             cx.stop_propagation();

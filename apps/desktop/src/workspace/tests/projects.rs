@@ -443,7 +443,7 @@ fn a_project_write_waiting_behind_a_move_keeps_the_moves_names(cx: &mut TestAppC
     // A Project edit and a move queued together: the edit, written after
     // the move, keeps the name the move brought.
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.toggle_project_category(&project, mdoc_pii::Category::Address, cx);
+        tabs.change_scan_settings(&project, skip_addresses(), cx);
         tabs.move_tab(second, Some(project.clone()), window, cx);
         tabs.add_project_name(&project, "Clara Diaz", cx);
     });
@@ -584,7 +584,7 @@ fn clipboard_names_and_project_categories_follow_the_tab(cx: &mut TestAppContext
     let project = new_project(&tabs, cx, tab);
     let view = active(&tabs, cx);
     tabs.update(cx, |tabs, cx| {
-        tabs.toggle_project_category(&project, mdoc_pii::Category::Address, cx)
+        tabs.change_scan_settings(&project, skip_addresses(), cx)
     });
     cx.run_until_parked();
     cx.update(|_, cx| {
@@ -1341,4 +1341,11 @@ fn every_question_of_the_apps_dialog_is_asked_in_turn(cx: &mut TestAppContext) {
     }
     let vault = vault(&tabs, cx);
     assert!(vault.project(&project).is_err() && vault.document(&loose).is_err());
+}
+
+fn skip_addresses() -> crate::workspace::projects::ProjectChange {
+    crate::workspace::projects::ProjectChange::Skip {
+        tokens: vec![mdoc_pii::Category::Address.token().into()],
+        skipped: true,
+    }
 }

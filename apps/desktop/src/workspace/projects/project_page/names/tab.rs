@@ -34,8 +34,6 @@ pub(in crate::workspace) struct NamesTab {
     pub(super) heading: Option<Category>,
     /// A narrow page shows the details.
     pub(super) in_details: bool,
-    /// The lists and the categories show in place of a name.
-    pub(super) scan_settings: bool,
     /// The field for a new name shows.
     pub(super) adding: bool,
     /// The width of both at the last frame.
@@ -69,7 +67,6 @@ impl NamesTab {
             folded: HashSet::new(),
             heading: None,
             in_details: false,
-            scan_settings: false,
             adding: false,
             width: Rc::new(Cell::new(BOTH_MIN)),
             lines: UniformListScrollHandle::new(),
@@ -96,11 +93,6 @@ impl NamesTab {
     pub(super) fn sentences(&self, id: &str) -> Option<Option<&[Sentence]>> {
         let read = self.read.as_ref()?.sentences.get(id)?;
         Some(read.as_deref())
-    }
-
-    /// The categories show, for Categories to detect.
-    pub(in crate::workspace::projects::project_page) fn show_scan_settings(&mut self) {
-        (self.scan_settings, self.in_details) = (true, true);
     }
 }
 
@@ -225,7 +217,7 @@ impl Workspace {
             return;
         };
         let tab = &mut page.names;
-        (tab.heading, tab.scan_settings, tab.started) = (None, false, true);
+        (tab.heading, tab.started) = (None, true);
         if tab.selected != Some(number) {
             (tab.selected, tab.spelling, tab.joined) = (Some(number), None, false);
             tab.opened.clear();
@@ -269,7 +261,7 @@ impl Workspace {
         let Some(page) = &self.project_ui.page else {
             return;
         };
-        if (page.names.scan_settings || page.names.name_line(&lines, &names).is_none())
+        if page.names.name_line(&lines, &names).is_none()
             && let Some(first) = first_name(&lines, &names)
         {
             self.choose_name(first, cx);
@@ -353,18 +345,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(page) = self.project_ui.page.as_mut() else {
+        let Some(tab) = self.names_tab() else {
             return;
         };
-        let tab = &mut page.names;
-        if tab.selected.is_none() && !tab.scan_settings {
+        if tab.selected.is_none() {
             return;
         }
         tab.in_details = true;
-        let focus = match tab.scan_settings {
-            true => page.category_focus.clone(),
-            false => page.names.details_focus.clone(),
-        };
+        let focus = tab.details_focus.clone();
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -390,7 +378,7 @@ impl Workspace {
         let Some(tab) = self.names_tab() else {
             return;
         };
-        (tab.in_details, tab.scan_settings) = (false, false);
+        tab.in_details = false;
         let focus = tab.list_focus.clone();
         window.focus(&focus, cx);
         self.show_chosen_line(cx);

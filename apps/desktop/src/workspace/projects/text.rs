@@ -195,7 +195,6 @@ pub(crate) const PROJECT_VIEW: &str = "Project view";
 pub(crate) const PROJECT: &str = "Project";
 /// The ⋯ menu.
 pub(crate) const RENAME: &str = "Rename";
-pub(crate) const CATEGORIES_TO_DETECT: &str = "Categories to detect";
 pub(crate) const EXPORT_PROJECT: &str = crate::commands::table::EXPORT_PROJECT.label;
 pub(crate) const DELETE_PROJECT: &str = crate::commands::table::DELETE_PROJECT.label;
 /// The header's controls, as a screen reader names them.
@@ -397,21 +396,45 @@ pub(crate) fn make_it(category: &str) -> String {
 }
 /// Any other refusal: the list changed under the action.
 pub(crate) const NAME_CHANGED: &str = "That name changed meanwhile. Try again.";
-/// The categories to detect.
-pub(crate) const CATEGORIES_NOTE: &str =
-    "Scans skip categories that are off. Names you mark yourself are still replaced.";
-/// The Project's lists.
-pub(crate) const ALWAYS_AND_NEVER: &str = "Always and never replace";
-pub(crate) const LISTS_NOTE: &str = "Scans in this Project's documents propose what you marked yourself and skip \
-                 what you kept.";
-pub(crate) const ALWAYS_REPLACE: &str = "Always replace";
-pub(crate) const NEVER_REPLACE: &str = "Never replace";
-pub(crate) const NO_ALWAYS: &str = "Nothing yet. Words you mark yourself appear here.";
-pub(crate) const NO_NEVER: &str =
-    "Nothing yet. Names you keep everywhere in a document appear here.";
+/// Scan settings, in its sheet.
+pub(crate) fn scan_settings_off(off: usize) -> String {
+    phrase("Scan settings · {off} off", &[("off", &off)])
+}
+pub(crate) fn scan_settings_for(project: &str) -> String {
+    phrase("Scan settings for {project}", &[("project", &project)])
+}
+pub(crate) const SCAN_SETTINGS_NOTE: &str =
+    "For the next scans. Names you already replaced stay replaced.";
+pub(crate) const WHAT_TO_LOOK_FOR: &str = "What to look for";
+pub(crate) const TURN_ALL_ON: &str = "Turn all on";
+pub(crate) const SKIP_DURING_SCANS: &str = "Skip during scans";
+pub(crate) const ALWAYS_SUGGEST: &str = "Always suggest";
+/// A phrase that the Project didn't add: it is changed in Settings.
+pub(crate) const FROM_SETTINGS: &str = "From Settings";
+/// Under a phrase that scans leave out while its category is off.
+pub(crate) fn off_because(category: &str) -> String {
+    phrase("Off, because {category} is off", &[("category", &category)])
+}
+/// What counts for a phrase once the Project's own is removed.
+pub(crate) fn without_it_suggests(words: &str) -> String {
+    phrase(
+        "Without it: Settings always suggests {phrase}",
+        &[("phrase", &words)],
+    )
+}
+pub(crate) fn without_it_waits(words: &str, category: &str) -> String {
+    phrase(
+        "Without it: Settings always suggests {phrase}, but {category} is off",
+        &[("phrase", &words), ("category", &category)],
+    )
+}
+pub(crate) fn without_it_skips(words: &str) -> String {
+    phrase("Without it: Settings skips {phrase}", &[("phrase", &words)])
+}
+pub(crate) const DONE: &str = "Done";
 pub(crate) const REMOVE: &str = "Remove";
 pub(crate) fn remove_named(wording: &str) -> String {
-    format!("Remove “{wording}”")
+    phrase("Remove “{wording}”", &[("wording", &wording)])
 }
 /// A document's file family, as its icon's tooltip names it.
 pub(crate) const PDF: &str = "PDF document";

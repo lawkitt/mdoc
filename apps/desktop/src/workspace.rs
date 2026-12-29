@@ -767,6 +767,7 @@ impl Workspace {
             || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
+            || self.scan_settings_open()
     }
     /// Focus the active document without changing which document is active.
     fn focus_active(&self, window: &mut Window, cx: &mut App) {
@@ -885,6 +886,7 @@ impl Workspace {
             || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
+            || self.scan_settings_open()
             || self.palette.palette.is_some()
             || self.palette.shortcuts.is_some()
             || window

@@ -56,8 +56,8 @@ pub(in crate::workspace) enum Place {
     /// Documents, focus on the title.
     Header,
     Rename,
-    /// Names, at Categories to detect.
-    Categories,
+    /// The page as it was, under its Scan settings.
+    ScanSettings,
     /// The page, then the delete question.
     Delete,
 }

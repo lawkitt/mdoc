@@ -25,7 +25,6 @@ impl Workspace {
         let names = self.project_names(&project.id);
         let row = (names.as_ref()).and_then(|names| names.row(tab.selected?));
         let body = match row {
-            _ if tab.scan_settings => self.scan_settings_view(project, cx),
             Some(row) => self.name_shown(project, row, cx),
             None => match names.as_ref().is_some_and(|names| !names.rows.is_empty()) {
                 true => empty_line(t(text::CHOOSE_A_NAME), p).into_any_element(),

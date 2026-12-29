@@ -24,6 +24,7 @@ pub(super) use mdoc_session::projects::ProjectChange;
 pub(crate) use state::ProjectLink;
 pub(super) use state::Projects;
 pub(in crate::workspace) use text::MOVE_TO_UNFILED;
+use view::block_window_commands;
 
 gpui::actions!(
     projects,

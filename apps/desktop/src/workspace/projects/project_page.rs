@@ -5,6 +5,7 @@
 mod actions;
 pub(in crate::workspace) mod merge_menu;
 mod names;
+mod scan_settings;
 mod state;
 mod view;
 
@@ -20,18 +21,11 @@ use std::{cell::RefCell, collections::HashMap};
 pub(in crate::workspace) struct ProjectPage {
     id: String,
     segment: Segment,
-    #[cfg(all(
-        debug_assertions,
-        feature = "headless-renders",
-        any(target_os = "macos", target_os = "windows")
-    ))]
-    place: Place,
     filter: Entity<SearchInput>,
     add: Entity<SearchInput>,
     scroll: gpui::ScrollHandle,
     /// The title: where the page's focus starts.
     title_focus: FocusHandle,
-    category_focus: FocusHandle,
     controls: RefCell<HashMap<String, FocusHandle>>,
     /// The documents grid's width at its last frame, for its columns.
     grid_width: std::rc::Rc<std::cell::Cell<f32>>,
@@ -42,6 +36,8 @@ pub(in crate::workspace) struct ProjectPage {
     /// What the last action on a name refused, in its details.
     refusal: Option<(Number, names::Refusal)>,
     names: names::NamesTab,
+    /// Its sheet, while it is open.
+    scan_settings: Option<scan_settings::ScanSettings>,
     _filter_changes: Subscription,
 }
 
@@ -54,6 +50,8 @@ fn header_control(id: &str) -> bool {
                 | "project-page-add-document"
                 | "project-page-menu"
                 | "project-page-ask"
+                | "project-page-scan-settings"
+                | "project-page-stop-sharing"
         )
 }
 
@@ -63,11 +61,15 @@ fn names_list_control(id: &str) -> bool {
 }
 
 impl ProjectPage {
-    /// What scrolls control `id` into view: on the Names tab only the
-    /// details scroll, so a handle that nothing tracks for the others.
+    /// What scrolls control `id` into view: the sheet for its own. The header
+    /// stays, and on the Names tab the list scrolls by itself: for those a
+    /// handle that nothing tracks.
     fn scroll_of(&self, id: &str) -> gpui::ScrollHandle {
-        let still = header_control(id) || names_list_control(id);
-        match self.segment == Segment::Names && still {
+        if let Some(sheet) = (self.scan_settings.as_ref()).filter(|_| id.starts_with("scan-")) {
+            return sheet.scroll.clone();
+        }
+        let list = self.segment == Segment::Names && names_list_control(id);
+        match header_control(id) || list {
             true => gpui::ScrollHandle::new(),
             false => self.scroll.clone(),
         }
@@ -79,15 +81,6 @@ impl ProjectPage {
 
     pub(crate) fn segment(&self) -> Segment {
         self.segment
-    }
-
-    #[cfg(all(
-        debug_assertions,
-        feature = "headless-renders",
-        any(target_os = "macos", target_os = "windows")
-    ))]
-    pub(in crate::workspace) fn categories(&self) -> bool {
-        matches!(self.place, Place::Categories)
     }
 
     #[cfg(all(

@@ -3,7 +3,12 @@
 Rules of the macOS and Windows app's Project page that the code can't show.
 What a name is: [Names](names.md). The rest of the app: [Desktop](desktop.md).
 
-- The page opens on `Documents`; Replies list newest first.
+- The page opens on `Documents`; Replies list newest first. The header stays
+  on every tab.
+- Scan settings counts for the next scans only and undoes the last change
+  while it is open. A phrase of the Project counts before the one in
+  Settings; one from Settings is changed there. An "always" phrase waits
+  while its category is off.
 - `Documents` shows cards or a list, one choice for every Project, saved
   with the session. Both show title, type, status and day. The status says
   "Reviewed", not "Ready": whether a document may leave is checked when it

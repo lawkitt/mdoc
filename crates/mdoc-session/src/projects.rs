@@ -1,6 +1,7 @@
 //! Changes to a Project's own fields: its name, its lists, the categories it
 //! skips and the merge hints dismissed in it.
 use mdoc_pii::rules::Number;
+use mdoc_store::lists::AlwaysEntry;
 use mdoc_vault::{Project, Vault, VaultError};
 
 /// One change an app makes to a Project. Each is its own write, made
@@ -9,14 +10,19 @@ use mdoc_vault::{Project, Vault, VaultError};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectChange {
     Name(String),
-    /// The Project page's Remove on an Always (`always`) or Never entry.
-    Unlist {
-        always: bool,
-        wording: String,
+    /// An Always entry removed, or put back (`listed`).
+    Always {
+        entry: AlwaysEntry,
+        listed: bool,
     },
-    /// A category switched off (`skipped`), or back on.
+    /// A Never wording removed, or put back (`listed`).
+    Never {
+        wording: String,
+        listed: bool,
+    },
+    /// Categories switched off (`skipped`), or back on.
     Skip {
-        token: String,
+        tokens: Vec<String>,
         skipped: bool,
     },
     /// A merge hint a member dismissed, by its two names.
@@ -32,23 +38,21 @@ impl ProjectChange {
                 project.name.clone_from(name);
                 changed
             }
-            Self::Unlist {
-                always: true,
-                wording,
-            } => project.lists.remove_always(wording),
-            Self::Unlist {
-                always: false,
-                wording,
-            } => project.lists.remove_never(wording),
-            Self::Skip { token, skipped } => {
-                if project.skip.contains(token) == *skipped {
-                    return false;
+            Self::Always { entry, listed } => match listed {
+                true => project.lists.add_always(&entry.wording, entry.category()),
+                false => project.lists.remove_always(&entry.wording),
+            },
+            Self::Never { wording, listed } => match listed {
+                true => project.lists.add_never(wording),
+                false => project.lists.remove_never(wording),
+            },
+            Self::Skip { tokens, skipped } => {
+                let before = project.skip.len();
+                project.skip.retain(|token| !tokens.contains(token));
+                if *skipped {
+                    project.skip.extend(tokens.iter().cloned());
                 }
-                match skipped {
-                    true => project.skip.push(token.clone()),
-                    false => project.skip.retain(|s| s != token),
-                }
-                true
+                project.skip.len() != before
             }
             Self::DismissHint(from, into) => project.dismiss(*from, *into),
         }

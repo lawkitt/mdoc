@@ -748,7 +748,7 @@ impl Workspace {
                 self.show_project_page(&id, Place::Rename, window, cx)
             }
             (PageAction::ProjectCategories, _, Some(id)) => {
-                self.show_project_page(&id, Place::Categories, window, cx)
+                self.show_project_page(&id, Place::ScanSettings, window, cx)
             }
             (PageAction::ExportProject, _, Some(id)) => self.export_project(id, window, cx),
             (PageAction::DeleteProject, _, Some(id)) => self.delete_project(id, window, cx),

@@ -585,22 +585,21 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Switch a category on or off for a Project and its open members.
-    pub(in crate::workspace) fn toggle_project_category(
+    /// Change what scans of Project `project_id` look for: its open members
+    /// scan with it from now on. Whether anything changed.
+    pub(in crate::workspace) fn change_scan_settings(
         &mut self,
         project_id: &str,
-        category: mdoc_pii::Category,
+        change: ProjectChange,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
+        if !self.change_project(project_id, change, cx) {
+            return false;
+        }
         let Some(project) = self.projects.project(project_id) else {
-            return;
+            return false;
         };
-        let token = category.token().to_string();
-        let skipped = !project.skip.contains(&token);
-        self.change_project(project_id, ProjectChange::Skip { token, skipped }, cx);
-        let Some(skip) = self.projects.project(project_id).map(|p| p.skipped()) else {
-            return;
-        };
+        let (skip, lists) = (project.skipped(), project.lists.clone());
         for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
             view.update(cx, |view, cx| {
                 if view.project.project_skip_changed(project_id, &skip) {
@@ -608,7 +607,8 @@ impl Workspace {
                 }
             });
         }
-        cx.notify();
+        self.project_lists_changed(project_id, &lists, cx);
+        true
     }
 
     /// Project `project_id`'s lists changed: its open members scan with
@@ -625,24 +625,6 @@ impl Workspace {
             });
         }
         cx.notify();
-    }
-
-    /// The Project page's Remove on an Always (`always`) or Never entry.
-    pub(in crate::workspace) fn remove_project_list_entry(
-        &mut self,
-        project_id: &str,
-        always: bool,
-        wording: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let wording = wording.to_string();
-        if !self.change_project(project_id, ProjectChange::Unlist { always, wording }, cx) {
-            return;
-        }
-        let Some(lists) = self.projects.project(project_id).map(|p| p.lists.clone()) else {
-            return;
-        };
-        self.project_lists_changed(project_id, &lists, cx);
     }
 
     /// How many documents Project `id` holds, for the Open Project list.

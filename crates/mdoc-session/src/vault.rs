@@ -230,15 +230,14 @@ impl Vault {
         always: bool,
     ) -> Result<ProjectInfo, CoreError> {
         let project = self.store.project(&project_id)?;
-        let listed = if always {
-            project.lists.always_for(&wording).is_some()
-        } else {
-            project.lists.never_has(&wording)
+        let listed = false;
+        let change = match (always, project.lists.always_for(&wording).cloned()) {
+            (true, Some(entry)) => ProjectChange::Always { entry, listed },
+            (false, _) if project.lists.never_has(&wording) => {
+                ProjectChange::Never { wording, listed }
+            }
+            _ => return Ok(self.project_info(&project)),
         };
-        if !listed {
-            return Ok(self.project_info(&project));
-        }
-        let change = ProjectChange::Unlist { always, wording };
         let project = self.store.update_project(&project_id, |project| {
             change.apply(project);
         })?;

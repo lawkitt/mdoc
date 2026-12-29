@@ -36,13 +36,6 @@ fn kind_word(summary: &DocumentSummary) -> &'static str {
     crate::workspace::sidebar::tree_ui::kind_word(summary)
 }
 
-pub(super) fn section(label: &'static str) -> gpui::Div {
-    div()
-        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_TITLE))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .child(label)
-}
-
 pub(super) fn empty_line(text: impl Into<SharedString>, p: gpui_pdf::PdfStyle) -> gpui::Div {
     div()
         .py_2()
@@ -98,12 +91,12 @@ impl Workspace {
                 act(|this, id, window, cx| this.show_project_page(&id, Place::Rename, window, cx)),
             ),
             MenuItem::new(
-                "project-action-categories",
+                "project-action-scan-settings",
                 Icon::Tags,
-                t(text::CATEGORIES_TO_DETECT),
+                t(text::SCAN_SETTINGS),
                 0,
                 act(|this, id, window, cx| {
-                    this.show_project_page(&id, Place::Categories, window, cx)
+                    this.show_project_page(&id, Place::ScanSettings, window, cx)
                 }),
             ),
         ];
@@ -180,33 +173,28 @@ impl Workspace {
         );
         let header = ui::title_bar(bar, None, window, theme);
         let (top, content) = self.unlocked_project_page(&project, window, cx);
-        let column = || div().w_full().flex().justify_center().px_6().pt_6();
-        // The names scroll under the header, the other tabs with it.
-        let body = match page.segment {
-            Segment::Names => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(
-                    column()
-                        .flex_shrink_0()
-                        .pb_4()
-                        .border_b_1()
-                        .border_color(theme.pdf_style().border)
-                        .child(top),
-                )
-                .child(div().flex_1().min_h_0().child(content))
-                .into_any_element(),
+        // The names scroll by themselves.
+        let content = match page.segment {
+            Segment::Names => div().flex_1().min_h_0().child(content).into_any_element(),
             _ => div()
                 .id("project-page-scroll")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
                 .track_scroll(&page.scroll)
-                .child(column().pb_6().child(top.child(content)))
+                .flex()
+                .justify_center()
+                .p_6()
+                .child(div().w_full().max_w(px(PAGE_WIDTH)).child(content))
                 .into_any_element(),
         };
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(top)
+            .child(content);
         let drop_into = project.id.clone();
         div()
             .id("project-page")
@@ -232,7 +220,7 @@ impl Workspace {
                 )
                 .into_any_element()
             } else {
-                body
+                body.into_any_element()
             })
             .into_any_element()
     }
@@ -300,7 +288,6 @@ impl Workspace {
         let scroll = page.scroll_of(&id);
         let focus = match id.as_ref() {
             "project-page-rename" => page.title_focus.clone(),
-            "page-category-PERSON" => page.category_focus.clone(),
             _ => page
                 .controls
                 .borrow_mut()
@@ -327,7 +314,6 @@ impl Workspace {
         let page = self.project_ui.page.as_ref().unwrap();
         let members = self.member_summaries(&project.id);
         let replies = self.project_replies(&project.id);
-        let heading = self.project_heading(project, members.len(), replies.len(), cx);
         let segments = div()
             .id("project-segments")
             .role(gpui::Role::TabList)
@@ -357,52 +343,71 @@ impl Workspace {
                     }),
             );
         let body = match page.segment {
-            Segment::Documents => self.documents_segment(&members, window, cx),
+            Segment::Documents => self.documents_tab(project, &members, replies.len(), window, cx),
             Segment::Replies => self.replies_segment(project, &replies, cx),
             Segment::Names => self.names_segment(project, cx),
             Segment::Activity if self.ai_connector_on() => self.ai_activity_segment(project, cx),
-            Segment::Activity => self.documents_segment(&members, window, cx),
+            Segment::Activity => self.documents_tab(project, &members, replies.len(), window, cx),
         };
-        // The view toggle belongs to the documents it arranges (#1434).
-        let toggle = (page.segment == Segment::Documents && !members.is_empty())
-            .then(|| self.layout_toggle(cx));
-        let top = div()
-            .w_full()
-            .max_w(px(PAGE_WIDTH))
+        (self.project_heading(project, segments, cx), body)
+    }
+
+    /// The Project's counts and the documents' view toggle, over the documents.
+    fn documents_tab(
+        &self,
+        project: &Project,
+        members: &[DocumentSummary],
+        replies: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let names = self.project_name_count(&project.id);
+        let counts = div()
+            .id("project-page-counts")
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "project-page-counts".into())
+            })
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+            .text_color(self.window.theme.get().pdf_style().header_muted)
+            .child(project_counts(
+                members.len(),
+                replies,
+                names,
+                project.created,
+            ));
+        // The toggle belongs to the documents it arranges (#1434).
+        let toggle = (!members.is_empty()).then(|| self.layout_toggle(cx));
+        div()
             .flex()
             .flex_col()
             .gap_4()
-            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-            .child(heading)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .child(segments)
-                    .child(div().flex_1())
+                    .child(counts.flex_1())
                     .children(toggle),
-            );
-        (top, body)
+            )
+            .child(self.documents_segment(members, window, cx))
+            .into_any_element()
     }
 
-    /// Title, counts, Add document and ⋯.
-    pub(super) fn project_heading(
+    /// One line that stays on every tab: the title, the tabs, Scan settings,
+    /// Add document and ⋯. Without room the actions go under it.
+    fn project_heading(
         &self,
         project: &Project,
-        documents: usize,
-        replies: usize,
+        segments: impl IntoElement,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let id = project.id.clone();
-        let names = self.project_name_count(&project.id);
         let field = (self.project_ui.renaming.as_ref()).filter(|(id, _)| *id == project.id);
-        let renaming = field.is_some();
         let name = match field {
             Some((_, input)) => div()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(200.))
                 .border_1()
                 .border_color(p.border)
                 .rounded(px(crate::ui::tokens::RADIUS_SMALL))
@@ -431,10 +436,12 @@ impl Workspace {
                 // Its width is its name's: focus rings the name, not the row.
                 .flex_shrink(1.)
                 .min_w_0()
+                .max_w(px(320.))
                 // Its padding outside the column: the text starts on its edge.
                 .ml(px(-8.))
                 .truncate()
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_DISPLAY))
+                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_HEADING))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .on_click(cx.listener({
                     let id = id.clone();
                     move |this, _, window, cx| this.start_rename_project(id.clone(), window, cx)
@@ -442,54 +449,62 @@ impl Workspace {
                 .into_any_element(),
         };
         let (add, menu) = (id.clone(), id.clone());
-        div()
+        let off = super::scan_settings::off(project);
+        let scans = match off {
+            0 => t(text::SCAN_SETTINGS).to_owned(),
+            _ => text::scan_settings_off(off),
+        };
+        let more = self.page_more(
+            "project-page-menu",
+            localized(
+                "Actions for Project {name}",
+                &[("name", &project.name)],
+                || text::actions_for(&project.name),
+            ),
+            MenuOf::Project(menu),
+            None,
+            cx,
+        );
+        let actions = div()
+            .flex_shrink_0()
+            .ml_auto()
             .flex()
-            .flex_col()
-            .gap_1()
+            .items_center()
+            .gap_2()
+            .children(self.project_ask_button(&project.id, cx))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(name)
-                    // Beside the name; renaming, its field takes the row.
-                    .when(!renaming, |v| v.child(div().flex_1()))
-                    .children(self.project_ask_button(&project.id, cx))
-                    .child(
-                        self.page_control("project-page-add-document", t(text::ADD_DOCUMENT), cx)
-                            .flex_shrink_0()
-                            .border_1()
-                            .border_color(p.border)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.add_document_to_project(add.clone(), window, cx)
-                            })),
-                    )
-                    .child(
-                        self.page_more(
-                            "project-page-menu",
-                            localized(
-                                "Actions for Project {name}",
-                                &[("name", &project.name)],
-                                || text::actions_for(&project.name),
-                            ),
-                            MenuOf::Project(menu),
-                            None,
-                            cx,
-                        )
-                        .flex_shrink_0(),
+                self.page_control("project-page-scan-settings", scans, cx)
+                    .border_1()
+                    .border_color(p.border)
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_scan_settings(window, cx)),
                     ),
             )
             .child(
-                div()
-                    .id("project-page-counts")
-                    .when(cfg!(test), |v| {
-                        v.debug_selector(|| "project-page-counts".into())
-                    })
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                    .text_color(p.header_muted)
-                    .child(project_counts(documents, replies, names, project.created)),
+                self.page_control("project-page-add-document", t(text::ADD_DOCUMENT), cx)
+                    .border_1()
+                    .border_color(p.border)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.add_document_to_project(add.clone(), window, cx)
+                    })),
             )
+            .child(more);
+        div()
+            .flex_shrink_0()
+            .px_4()
+            .pb_3()
+            .border_b_1()
+            .border_color(p.border)
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_4()
+            .gap_y_2()
+            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
+            .child(name)
+            .child(div().flex_shrink_0().child(segments))
             .children(self.ai_project_chip(project, cx))
+            .child(actions)
     }
 
     /// Grid or list, the page's one toggle: two icons in the segments'
@@ -851,154 +866,5 @@ impl Workspace {
             );
         }
         list.into_any_element()
-    }
-
-    /// Categories to detect: a chip for each, on or off.
-    pub(super) fn project_categories(
-        &self,
-        project: &Project,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let p = self.window.theme.get().pdf_style();
-        let id = project.id.clone();
-        let skipped = project.skipped();
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(section(t(text::CATEGORIES_TO_DETECT)))
-            .child(
-                div()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                    .text_color(p.header_muted)
-                    .child(t(text::CATEGORIES_NOTE)),
-            )
-            .child(
-                div().flex().flex_wrap().gap_2().children(
-                    mdoc_pii::Category::ALL
-                        .into_iter()
-                        .filter(|category| *category != mdoc_pii::Category::Other)
-                        .map(|category| {
-                            let id = id.clone();
-                            let on = !skipped.contains(&category);
-                            let theme = self.window.theme.get();
-                            ui::toggle_chip(
-                                self.page_control(
-                                    SharedString::from(format!(
-                                        "page-category-{}",
-                                        category.token()
-                                    )),
-                                    "",
-                                    cx,
-                                ),
-                                t(category.detection_label()),
-                                theme.category(category),
-                                on,
-                                theme,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.toggle_project_category(&id, category, cx)
-                                },
-                            ))
-                        }),
-                ),
-            )
-    }
-
-    /// The Project's Always and Never lists: what its members' manual marks
-    /// and Keeps put there, each with Remove. Entries are added only by
-    /// marking and keeping in a member.
-    pub(super) fn project_lists(&self, project: &Project, cx: &mut Context<Self>) -> gpui::Div {
-        let p = self.window.theme.get().pdf_style();
-        let mut lists = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(section(t(text::ALWAYS_AND_NEVER)))
-            .child(
-                div()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                    .text_color(p.header_muted)
-                    .child(t(text::LISTS_NOTE)),
-            );
-        // Each list's wordings, with the category of an Always one.
-        type Entries = Vec<(String, Option<&'static str>)>;
-        let entries: [(bool, Entries); 2] = [
-            (
-                true,
-                project
-                    .lists
-                    .always
-                    .iter()
-                    .map(|e| (e.wording.clone(), Some(t(e.category().label()))))
-                    .collect(),
-            ),
-            (
-                false,
-                project
-                    .lists
-                    .never
-                    .iter()
-                    .map(|w| (w.clone(), None))
-                    .collect(),
-            ),
-        ];
-        for (always, entries) in entries {
-            let list = if always { "always" } else { "never" };
-            lists = lists.child(
-                div()
-                    .pt_2()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                    .text_color(p.header_muted)
-                    .child(if always {
-                        t(text::ALWAYS_REPLACE)
-                    } else {
-                        t(text::NEVER_REPLACE)
-                    }),
-            );
-            if entries.is_empty() {
-                lists = lists.child(
-                    div()
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                        .text_color(p.header_muted)
-                        .child(if always {
-                            t(text::NO_ALWAYS)
-                        } else {
-                            t(text::NO_NEVER)
-                        }),
-                );
-            }
-            for (index, (wording, category)) in entries.into_iter().enumerate() {
-                let control = format!("project-{list}-remove-{index}");
-                let (id, remove) = (project.id.clone(), wording.clone());
-                lists = lists.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .py_1()
-                        .child(div().flex_1().min_w_0().truncate().child(wording.clone()))
-                        .children(category.map(|label| {
-                            div()
-                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                                .text_color(p.header_muted)
-                                .child(label)
-                        }))
-                        .child(
-                            self.page_control(SharedString::from(control), t(text::REMOVE), cx)
-                                .aria_label(localized(
-                                    "Remove “{wording}”",
-                                    &[("wording", &wording)],
-                                    || text::remove_named(&wording),
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.remove_project_list_entry(&id, always, &remove, cx)
-                                })),
-                        ),
-                );
-            }
-        }
-        lists
     }
 }

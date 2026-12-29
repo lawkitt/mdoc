@@ -164,6 +164,12 @@ impl Workspace {
             return;
         }
         self.close_menus(window, cx);
+        // The sheet opens over the page as it stands.
+        if matches!(place, Place::ScanSettings)
+            && (self.project_ui.page.as_ref()).is_some_and(|page| page.id == id)
+        {
+            return self.open_scan_settings(window, cx);
+        }
         if let Some(view) = self.active_view() {
             view.update(cx, |view, _| {
                 view.active = false;
@@ -185,40 +191,23 @@ impl Workspace {
         let changes = cx.subscribe(&filter, |this, _, _: &SearchInputEvent, cx| {
             this.names_searched(cx)
         });
-        let segment = match place {
-            Place::Categories => Segment::Names,
-            Place::Header | Place::Rename | Place::Delete => Segment::Documents,
-        };
-        let mut names = super::names::NamesTab::new(cx);
-        if matches!(place, Place::Categories) {
-            names.show_scan_settings();
-        }
         let page = ProjectPage {
             id: id.into(),
-            segment,
-            #[cfg(all(
-                debug_assertions,
-                feature = "headless-renders",
-                any(target_os = "macos", target_os = "windows")
-            ))]
-            place,
+            segment: Segment::Documents,
             filter,
             add,
             scroll: gpui::ScrollHandle::new(),
             title_focus: cx.focus_handle().tab_index(0).tab_stop(true),
-            category_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             controls: RefCell::new(HashMap::new()),
             grid_width: Default::default(),
             renaming: None,
             renaming_from: String::new(),
             refusal: None,
-            names,
+            names: super::names::NamesTab::new(cx),
+            scan_settings: None,
             _filter_changes: changes,
         };
-        let focus = match place {
-            Place::Categories => page.category_focus.clone(),
-            _ => page.title_focus.clone(),
-        };
+        let focus = page.title_focus.clone();
         self.project_ui.page = Some(page);
         self.note_destination(crate::workspace::sidebar::navigation::Arrival::Visit, cx);
         self.drop_if_empty_new(self.tabs.active(), window, cx);
@@ -227,6 +216,9 @@ impl Workspace {
             Place::Delete => self.delete_project(id.into(), window, cx),
             // Controls are mounted on the next frame; GPUI reveals a focused descendant.
             _ => window.defer(cx, move |window, cx| window.focus(&focus, cx)),
+        }
+        if matches!(place, Place::ScanSettings) {
+            self.open_scan_settings(window, cx);
         }
         cx.notify();
     }
