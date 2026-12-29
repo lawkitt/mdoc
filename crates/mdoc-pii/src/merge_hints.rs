@@ -93,7 +93,8 @@ pub fn may_be_same(all: &[Someone<'_>]) -> Vec<(usize, usize)> {
     found.into_iter().filter(|pair| !two(pair)).collect()
 }
 
-/// Wordings equal up to case, whitespace and punctuation share this key.
+/// Wordings equal up to case, whitespace and punctuation share this key. A
+/// person's words stay apart: "Ann Abel" is not "Anna Bel".
 /// Between two digits a separator still counts ("1.11.2020" is not
 /// "11.1.2020"), except in phone, bank, tax and ID numbers, whose digits are
 /// grouped freely.
@@ -107,16 +108,19 @@ fn spelling_key(wording: &str, category: Category) -> String {
     for separator in SPELLING_SEPARATORS.find_iter(wording) {
         key.push_str(&wording[last..separator.start()]);
         let digit = |c: Option<char>| c.is_some_and(|c| c.is_numeric());
-        if !regroup
-            && digit(wording[..separator.start()].chars().next_back())
-            && digit(wording[separator.end()..].chars().next())
-        {
+        let apostrophe = matches!(separator.as_str(), "'" | "’" | "‘");
+        let numbers = digit(wording[..separator.start()].chars().next_back())
+            && digit(wording[separator.end()..].chars().next());
+        if match category {
+            Category::Person => !apostrophe,
+            _ => !regroup && numbers,
+        } {
             key.push(' ');
         }
         last = separator.end();
     }
     key.push_str(&wording[last..]);
-    key.to_lowercase()
+    key.trim().to_lowercase()
 }
 
 #[cfg(test)]
@@ -225,6 +229,8 @@ mod tests {
             (Phone, "+7 900 123-45-67", "+79001234567", true),
             (Bank, "4070 2810 9000", "407028109000", true),
             (Person, "Maya O'Neil", "Maya O’Neil", true),
+            (Person, "Anna-Maria Bel", "ANNA MARIA BEL", true),
+            (Person, "Ann Abel", "Anna Bel", false),
             (Date, "1.11.2020", "1/11/2020", true),
             (Date, "1.11.2020", "11.1.2020", false),
             (Address, "ул. Ленина 1-23", "ул. Ленина 12-3", false),

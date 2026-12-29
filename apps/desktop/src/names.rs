@@ -70,14 +70,12 @@ impl Names {
     /// Of two rows the one that shows as the other once they are one: the
     /// fuller name keeps its alias, or else `chosen`.
     pub(crate) fn joins(&self, one: &Row, chosen: &Row) -> (Number, Number) {
-        let full = |row: &Row| {
-            let words = || row.title.split_whitespace();
-            let long = words().filter(|word| word.trim_end_matches('.').chars().count() > 1);
-            (long.count(), words().count())
-        };
+        let full = |row: &Row| may_be::fullness(&row.title);
         let (one_is, chosen_is) = (one.name.number, chosen.name.number);
-        let asked = (self.asked(chosen)).is_some_and(|asked| asked.fits.contains(&one_is));
-        match asked || (self.asked(one).is_none() && full(one) > full(chosen)) {
+        let fits = |loose: &Row, whom: &Number| {
+            (self.asked(loose)).is_some_and(|asked| asked.fits.contains(whom))
+        };
+        match fits(chosen, &one_is) || (!fits(one, &chosen_is) && full(one) > full(chosen)) {
             true => (chosen_is, one_is),
             false => (one_is, chosen_is),
         }

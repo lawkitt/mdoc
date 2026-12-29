@@ -2,11 +2,11 @@
 #[allow(dead_code)]
 mod common;
 
-use common::Folder;
+use common::{Editor, Folder};
 use mdoc_pii::{Category, Detection, Recognizer, rules::Number};
 use mdoc_session::{
     may_be, names,
-    open::{Looked, OpenDocument, Who, Whom},
+    open::{Done, Looked, OpenDocument, Who, Whom},
 };
 use mdoc_store::lists::Lists;
 use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
@@ -98,6 +98,15 @@ fn asked_in(open: &mut OpenDocument, apart: &[(Who, Who)]) -> Vec<(Who, Vec<Who>
 
 /// The user says that `name` is `whom`.
 fn same(letters: &Letters, open: &mut OpenDocument, name: &Who, whom: &Who) -> (Number, Number) {
+    say_same(letters, open, name, whom).answer
+}
+
+fn say_same(
+    letters: &Letters,
+    open: &mut OpenDocument,
+    name: &Who,
+    whom: &Who,
+) -> Done<(Number, Number)> {
     let mentions = open.mentions();
     let at = |who: &Who| Some(mentions.iter().find(|one| one.who == *who)?.at);
     let whom = match (at(whom), whom) {
@@ -106,7 +115,7 @@ fn same(letters: &Letters, open: &mut OpenDocument, name: &Who, whom: &Who) -> (
         _ => panic!("nobody"),
     };
     let done = open.same_person(Some(&letters.vault), at(name).unwrap(), whom);
-    done.expect("the same person").answer
+    done.expect("the same person")
 }
 
 /// "Okafor" of the third letter is one of two; nobody else is asked about.
@@ -187,4 +196,60 @@ fn a_mrs_is_never_asked_to_be_a_mr() {
     open.replace_all(Some(&letters.vault), None).unwrap();
     assert_eq!(asked_in(&mut open, &[]), []);
     assert_eq!(letters.asked(&[]), []);
+}
+
+/// The shorter one stands first: its alias is shorter or longer than its
+/// words, and the other is still found.
+#[test]
+fn the_shorter_name_may_stand_first() {
+    let letters = Letters::new();
+    let names = ["Daniel Christensen", "Samuel Christensen", "Christensen"];
+    let text = "Christensen called. Daniel Christensen met Samuel Christensen.";
+    let mut open = letters.letter(text, &names);
+    let mut editor = Editor::of(&open);
+    let (name, fits) = asked_in(&mut open, &[]).remove(0);
+    let done = say_same(&letters, &mut open, &name, &fits[1]);
+    let alias = format!("PERSON_{}", done.answer.1);
+    let wanted = format!("{alias} called. Daniel Christensen met {alias}.");
+    assert_eq!(open.text(), wanted);
+    // Undone, nothing in the letter is settled.
+    editor.act(&mut open, &done.edits, true);
+    assert!(editor.travel(&mut open, true));
+    assert_eq!(open.text(), text);
+    assert_eq!(asked_in(&mut open, &[]), [(name, fits)]);
+}
+
+/// Both have a number from other letters, and wait here.
+#[test]
+fn the_same_person_replaces_known_names_that_wait() {
+    let letters = Letters::new();
+    letters.replaced("Олег Титов живёт тут.", &["Олег Титов"]);
+    letters.replaced("Титова звонила.", &["Титова"]);
+    let mut open = letters.letter("Титова писала.", &["Титова"]);
+    let (name, fits) = asked_in(&mut open, &[]).remove(0);
+    assert_eq!((&name, &fits[..]), (&Who::Known(2), &[Who::Known(1)][..]));
+    same(&letters, &mut open, &name, &fits[0]);
+    assert_eq!(open.text(), "PERSON_1 писала.");
+}
+
+/// Changed here and not saved yet: what the letter said before is no title.
+#[test]
+fn an_unsaved_title_counts_as_it_is_now() {
+    let letters = Letters::new();
+    letters.replaced("Mr Daniel Okafor rents it.", &["Daniel Okafor"]);
+    let mut open = letters.replaced("Mr Okafor called.", &["Okafor"]);
+    assert_eq!(asked_in(&mut open, &[]).len(), 1);
+    Editor::of(&open).typed(&mut open, 0..2, "Mrs");
+    assert_eq!(asked_in(&mut open, &[]), []);
+}
+
+/// Two full names of which one may be a case of the other.
+#[test]
+fn a_first_name_fits_both_full_names() {
+    let letters = Letters::new();
+    letters.replaced("Daniel Robert pays.", &["Daniel Robert"]);
+    letters.replaced("Daniel Roberts pays.", &["Daniel Roberts"]);
+    letters.replaced("Daniel called.", &["Daniel"]);
+    let both = vec!["Daniel Robert".to_owned(), "Daniel Roberts".to_owned()];
+    assert!(letters.asked(&[]).contains(&("Daniel".to_owned(), both)));
 }

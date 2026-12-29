@@ -257,45 +257,51 @@ impl Workspace {
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .items_baseline()
-                    .gap_x_2()
+                    .items_start()
+                    .gap_2()
                     .child(
                         div()
+                            .flex_1()
                             .min_w_0()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(other.title.clone()),
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(other.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap_x_2()
+                                    .text_size(small)
+                                    .child(div().text_color(theme.applied()).child(alias.clone()))
+                                    .child(
+                                        div()
+                                            .text_color(p.header_muted)
+                                            .child(text::places(other.places())),
+                                    ),
+                            ),
                     )
+                    // Beside the name, so that the answers of all who fit are
+                    // in sight before anybody's sentences.
                     .child(
-                        div()
-                            .text_size(small)
-                            .text_color(theme.applied())
-                            .child(alias.clone()),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .text_size(small)
-                            .text_color(p.header_muted)
-                            .child(text::places(other.places())),
+                        self.page_control(
+                            SharedString::from(format!("project-same-{alias}")),
+                            same,
+                            cx,
+                        )
+                        .aria_label(format!("{same}, {}, {alias}", other.title))
+                        .flex_shrink_0()
+                        .border_1()
+                        .border_color(p.border)
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| this.answer_same(name, whom, window, cx),
+                        )),
                     ),
             )
             .child(self.evidence(documents, other, true, cx))
-            .child(
-                div().flex().child(
-                    self.page_control(
-                        SharedString::from(format!("project-same-{alias}")),
-                        same,
-                        cx,
-                    )
-                    .aria_label(format!("{same}, {}, {alias}", other.title))
-                    .border_1()
-                    .border_color(p.border)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.answer_same(name, whom, window, cx)
-                    })),
-                ),
-            )
             .into_any_element()
     }
 
@@ -341,8 +347,10 @@ impl Workspace {
         if !open {
             let last = lines.last().copied().filter(|_| !first_only);
             lines.truncate(1);
-            let other =
-                last.filter(|(_, last)| lines.iter().all(|(_, one)| one.place != last.place));
+            // A place's number is its document's own.
+            let place =
+                |(document, one): &(&DocumentSummary, &Sentence)| (document.id.clone(), one.place);
+            let other = last.filter(|last| lines.iter().all(|one| place(one) != place(last)));
             lines.extend(other);
         }
         let shown = lines.len();

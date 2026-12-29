@@ -9,7 +9,6 @@ use mdoc_pii::{
     Category,
     rules::{Document, Left, Number, PlaceId, Proposal, State, Whose, goes_by},
 };
-use mdoc_vault::Known;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
@@ -285,7 +284,7 @@ impl OpenDocument {
         dismissed: &[(Number, Number)],
         apart: &[(Who, Who)],
     ) -> Vec<Question<Who>> {
-        let mut known = self.known.clone();
+        let mut known = self.known.clone().without(&self.document.id);
         let list = names::list(&mut known);
         let mut all: Vec<One<Who>> = (may_be::names(&mut known, &list).into_iter())
             .map(|one| One {
@@ -295,19 +294,14 @@ impl OpenDocument {
                 titles: one.titles,
             })
             .collect();
-        let titles = self.titles(known);
         for row in rows.iter().filter(|row| row.asked + row.placed > 0) {
-            let titles = titles.get(&row.who).cloned().unwrap_or_default();
             match all.iter_mut().find(|one| one.who == row.who) {
-                Some(one) => {
-                    one.words.extend(row.called.iter().cloned());
-                    one.titles.extend(titles);
-                }
+                Some(one) => one.words.extend(row.called.iter().cloned()),
                 None => all.push(One {
                     who: row.who.clone(),
                     category: row.category,
                     words: row.called.clone(),
-                    titles,
+                    titles: BTreeSet::new(),
                 }),
             }
         }
@@ -316,7 +310,20 @@ impl OpenDocument {
             (Who::Known(a), Who::Known(b)) => two.has(*a, *b),
             _ => (apart.iter()).any(|(c, d)| (a, b) == (c, d) || (a, b) == (d, c)),
         };
+        // To read the titles takes long in a long text, and all they can do is
+        // take a question away.
+        let said: Vec<_> = (all.iter_mut())
+            .map(|one| std::mem::take(&mut one.titles))
+            .collect();
         let mut asked = may_be::questions(&all, apart);
+        if !asked.is_empty() {
+            let mut titles = self.titles();
+            for (one, said) in all.iter_mut().zip(said) {
+                one.titles = titles.remove(&one.who).unwrap_or_default();
+                one.titles.extend(said);
+            }
+            asked = may_be::questions(&all, apart);
+        }
         asked.retain(|one| rows.iter().any(|row| row.who == one.name));
         asked
     }
@@ -325,18 +332,21 @@ impl OpenDocument {
 impl OpenDocument {
     /// What the titles before each name here say, also of those it only asks
     /// about: as if all of them were replaced.
-    fn titles(&self, mut known: Known) -> HashMap<Who, BTreeSet<bool>> {
+    fn titles(&self) -> HashMap<Who, BTreeSet<bool>> {
         let asked = self.last_asked();
         let mut document = Document::clone(&self.document);
+        let mut known = self.known.clone();
         let mut project = known.project();
         let replaced = project.accept(&mut document, asked).is_ok();
+        let numbers: HashMap<_, _> = (document.state.places.iter())
+            .map(|place| (place.range.start, place.number))
+            .collect();
         let mut new = HashMap::new();
         for one in asked.iter().filter(|_| replaced) {
             if let Whose::New(key) = &one.whose {
                 let real = self.state().real(one.at.start)..self.state().real(one.at.end);
                 let at = document.state.shown(&document.state.of_real(&real)).start;
-                let place = document.state.places.iter().find(|p| p.range.start == at);
-                new.extend(place.map(|place| (place.number, key.clone())));
+                new.extend(numbers.get(&at).map(|number| (*number, key.clone())));
             }
         }
         let mut titles: HashMap<Who, BTreeSet<bool>> = HashMap::new();

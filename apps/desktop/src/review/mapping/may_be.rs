@@ -145,15 +145,15 @@ impl DocumentView {
     /// Those that have their numbers now are kept apart for good.
     pub(in crate::review) fn settle_apart(&mut self, waiting: Waiting, cx: &mut Context<Self>) {
         for (pair, spots) in waiting.0 {
-            let now = |who: &Who, at: Option<Spot>| match who {
-                Who::Known(_) => Some(who.clone()),
-                _ => {
-                    let place = self.pii.shown.at(at?)?;
-                    Some(self.pii.shown.name(place.name)?.who.clone())
-                }
+            let now = |who: &Who, at: Option<Spot>| {
+                let place = self.pii.shown.at(at?)?;
+                let name = self.pii.shown.name(place.name)?;
+                Some(name.who.clone()).filter(|_| matches!(who, Who::New(_)))
             };
-            let both = now(&pair.0, spots[0]).zip(now(&pair.1, spots[1]));
-            if let Some((a @ Who::Known(_), b @ Who::Known(_))) = both {
+            // Each by itself: the other may be replaced later.
+            let a = now(&pair.0, spots[0]).unwrap_or(pair.0.clone());
+            let b = now(&pair.1, spots[1]).unwrap_or(pair.1.clone());
+            if (&a, &b) != (&pair.0, &pair.1) {
                 self.pii.mapping.apart.waiting.retain(|one| *one != pair);
                 if a != b {
                     self.keep_apart(&a, &[b], cx);
@@ -311,7 +311,8 @@ impl DocumentView {
             Who::Known(number) if in_project => Some(*number),
             _ => None,
         };
-        let more = page.is_some() && fits.len() > IN_CARD;
+        let there = fits.iter().all(|fit| matches!(fit.who, Who::Known(_)));
+        let more = page.is_some() && there && fits.len() > IN_CARD;
         let same = t(text::same_one(category));
         let both = match (fits.as_slice(), in_project) {
             (
@@ -332,6 +333,11 @@ impl DocumentView {
             ) => text::both_will_use_here(alias),
             (_, true) => t(text::ONE_ALIAS_FOR_BOTH).to_owned(),
             (_, false) => t(text::ONE_ALIAS_FOR_BOTH_HERE).to_owned(),
+        };
+        let waits = (self.pii.shown.name(id)).is_some_and(|name| name.asked > 0);
+        let both = match waits {
+            true => format!("{both} {}", t(text::REPLACED_TOO)),
+            false => both,
         };
         let show = if more { IN_CARD } else { fits.len() };
         let rows = fits.iter().take(show).enumerate().map(|(at, fit)| {
@@ -381,7 +387,8 @@ impl DocumentView {
                 _ => text::NONE_OF_THEM,
             };
             self.popup_control("direct-not-the-same", t(label), enabled, cx)
-                .ml(px(-8.))
+                .border_1()
+                .border_color(p.border)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.keep_apart(&name, &others, cx);
                     this.answered(window, cx);

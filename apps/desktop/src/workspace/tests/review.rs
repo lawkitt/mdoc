@@ -68,6 +68,57 @@ fn find_names_searches_a_document_with_known_names(cx: &mut TestAppContext) {
     }
 }
 
+/// Said before Replace, "Not the same" is kept for the Project once both have a
+/// number, also where each is replaced by itself.
+#[gpui::test]
+fn not_the_same_before_replace_is_kept(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Organization;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Hartley Heating met Hartley-Heating.";
+    let first = open_applied(&tabs, cx, dir.path(), "a.md", text, &[]);
+    let project = new_project(&tabs, cx, first);
+    let view = active(&tabs, cx);
+    let names = [
+        ("Hartley Heating", Organization),
+        ("Hartley-Heating", Organization),
+    ];
+    view.update_in(cx, |view, window, cx| {
+        view.scan_names(&names, cx);
+        view.inspector = crate::document::Inspector::Review;
+        if !view.replacements_open() {
+            view.toggle_replacements_panel(window, cx);
+        }
+    });
+    wait(cx, 500);
+    let asked = view.read_with(cx, |view, _| view.asked_names()[0]);
+    for (open, press) in [
+        (format!("may-be-compare-{asked}"), "direct-not-the-same"),
+        (String::new(), "direct-apply"),
+    ] {
+        if !open.is_empty() {
+            click_toolbar(cx, open.leak());
+        }
+        wait(cx, 600);
+        draw(cx);
+        let at = cx.debug_bounds(press).unwrap().center();
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+    }
+    let read = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string())
+    };
+    assert_eq!(read(cx).matches("ORG_").count(), 1);
+    view.update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&crate::review::PiiApplyAll, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(read(cx), "ORG_2 met ORG_1.");
+    let apart = vault(&tabs, cx).project(&project).unwrap().dismissed;
+    assert_eq!(apart, [(1, 2)]);
+}
+
 /// Same organization changes only the names: its toast takes back the answer, not the
 /// step before it, also with Replies beside the text.
 #[gpui::test]

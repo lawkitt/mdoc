@@ -71,6 +71,14 @@ impl Chosen {
     /// The first one's own name, which may be combined into another; somebody
     /// new gets a number, with the first of them.
     fn number(&self, p: &mut Project<'_>, d: &mut Document) -> Result<Number, Refused> {
+        if let Who::New(_) = self.first.who {
+            p.accept(d, &self.asked)?;
+        }
+        self.made(d)
+    }
+
+    /// [`Self::number`] where its proposals are accepted already.
+    fn made(&self, d: &Document) -> Result<Number, Refused> {
         match (&self.first.who, &self.first.is) {
             (Who::Known(_), Is::Placed { id, .. }) => {
                 let mut places = d.state.places.iter();
@@ -82,7 +90,6 @@ impl Chosen {
                 Whose::New(_) => *shown,
             }),
             (Who::New(_), _) => {
-                p.accept(d, &self.asked)?;
                 let first = shown(&d.state, &(self.first.at.start..self.first.at.end));
                 let there = |at: &Range<usize>| at.start == first.start;
                 (d.state.places.iter())
@@ -282,8 +289,8 @@ impl OpenDocument {
     }
 
     /// Same person: all of the name at `name` is `whom`, in the whole Project.
-    /// One that has no number yet is replaced here first. The number of the
-    /// name, which Separate takes, and of `whom`.
+    /// Where the two still wait here, they are replaced first. The number of
+    /// the name, which Separate takes, and of `whom`.
     pub fn same_person(
         &mut self,
         vault: Option<&Vault>,
@@ -304,10 +311,17 @@ impl OpenDocument {
             Whom::Name(number) => self.names().seen(number),
             Whom::At(_) => None,
         };
+        // At once: a proposal says where it is in the text as it was read.
+        let both = [Some(&name), there.as_ref()].into_iter().flatten();
+        let mut asked: Vec<_> = both.flat_map(|one| &one.asked).cloned().collect();
+        asked.sort_by_key(|one| one.at.start);
         self.act(vault, |p, d| {
-            let number = name.number(p, d)?;
+            if !asked.is_empty() {
+                p.accept(d, &asked)?;
+            }
+            let number = name.made(d)?;
             let whom = match (&there, whom) {
-                (Some(there), _) => there.number(p, d)?,
+                (Some(there), _) => there.made(d)?,
                 (None, Whom::Name(whom)) if p.names.seen(whom) == was => whom,
                 _ => return Err(Refused::Missing),
             };

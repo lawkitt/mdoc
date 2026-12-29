@@ -498,8 +498,8 @@ impl DocumentView {
                 cx.listener(|this, _: &PiiConfirm, window, cx| this.confirm_popup(window, cx)),
             )
             // The second press of a double click on an answer.
-            .capture_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                if event.click_count > 1 && this.still_answering(cx) {
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                if this.still_answering(cx) {
                     cx.stop_propagation();
                 }
             }))

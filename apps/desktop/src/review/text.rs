@@ -201,12 +201,12 @@ pub(crate) fn so_many_fit(count: usize, category: Category) -> String {
 pub(crate) const COMPARE: &str = "Compare";
 pub(crate) fn both_will_use(alias: &str) -> String {
     crate::i18n::phrase(
-        "Both names will use {alias} throughout this Project.",
+        "If they are the same, both use {alias} throughout this Project.",
         &[("alias", &alias)],
     )
 }
 pub(crate) const ONE_ALIAS_FOR_BOTH: &str =
-    "The two names then use one alias throughout this Project.";
+    "If it is one of them, both names use one alias throughout this Project.";
 /// The answer that two names of `category` are one.
 pub(crate) fn same_one(category: Category) -> &'static str {
     match category {
@@ -221,12 +221,15 @@ pub(crate) const NONE_OF_THEM: &str = "None of them";
 /// The same for a document in no Project.
 pub(super) fn both_will_use_here(alias: &str) -> String {
     crate::i18n::phrase(
-        "Both names will use {alias} in this document.",
+        "If they are the same, both use {alias} in this document.",
         &[("alias", &alias)],
     )
 }
+
+/// Of Same person, where the name still waits for Replace.
+pub(super) const REPLACED_TOO: &str = "The name is then also replaced here.";
 pub(super) const ONE_ALIAS_FOR_BOTH_HERE: &str =
-    "The two names then use one alias in this document.";
+    "If it is one of them, both names use one alias in this document.";
 pub(super) const COMPARE_ON_NAMES_PAGE: &str = "Compare on the Names page";
 pub(super) fn see_all_on_names_page(names: usize) -> String {
     crate::i18n::phrase("See all {n} on the Names page", &[("n", &names)])

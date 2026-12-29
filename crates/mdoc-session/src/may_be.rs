@@ -45,16 +45,28 @@ pub(crate) fn questions<T: Clone>(
     for (name, whom) in &pairs {
         of.entry(*name).or_default().push(*whom);
     }
+    let full = |at: usize| (all[at].words.iter()).map(|words| fullness(words)).max();
     let question = |(name, whom): (usize, Vec<usize>)| {
         // "D. Okafor" is Daniel or somebody of his own: Okafor may be Daniel.
-        let itself_asked = |one: &&usize| !whom.iter().any(|two| pairs.contains(&(**one, *two)));
-        let fits = whom.iter().filter(itself_asked);
+        // "Daniel Robert" is a full name beside "Daniel Roberts": both fit.
+        let shorter = |one: usize, two: usize| pairs.contains(&(one, two)) && full(one) < full(two);
+        let fits = whom
+            .iter()
+            .filter(|one| !whom.iter().any(|two| shorter(**one, *two)));
         Question {
             name: all[name].who.clone(),
             fits: fits.map(|one| all[*one].who.clone()).collect(),
         }
     };
     of.into_iter().map(question).collect()
+}
+
+/// How much of a name `words` say: how many whole words, and how many with the
+/// initials.
+pub fn fullness(words: &str) -> (usize, usize) {
+    let words = || words.split_whitespace();
+    let whole = words().filter(|word| word.trim_end_matches('.').chars().count() > 1);
+    (whole.count(), words().count())
 }
 
 /// The questions about the names of `known`, as [`list`] has them, but for the
@@ -81,7 +93,8 @@ pub(crate) fn names(known: &mut Known, list: &[Listed]) -> Vec<One<Number>> {
     };
     for listed in list {
         let root = known.names().root(listed.number);
-        let name = (shown.entry(root)).or_insert_with(|| one(root, listed.category));
+        let category = (known.names().seen(root)).map_or(listed.category, |(.., own)| own);
+        let name = (shown.entry(root)).or_insert_with(|| one(root, category));
         let called = listed.words[..listed.called].iter().cloned();
         name.words.extend(called);
     }

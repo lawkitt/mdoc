@@ -157,6 +157,10 @@ impl Workspace {
             return;
         };
         let known = vault.known(&Owner::Project(id.to_string()));
+        // Whom the user said are two in another window.
+        if let Ok(stored) = vault.project(id) {
+            self.project_written(stored, cx);
+        }
         let same = match (self.projects.names(id, || None), &known) {
             (Some(Ok(names)), Ok(known)) => names.is(known),
             (Some(Err(why)), Err(error)) => why == error.to_string(),

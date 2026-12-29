@@ -28,7 +28,13 @@ impl Workspace {
         let p = theme.pdf_style();
         let names = self.project_names(&project.id);
         let row = (names.as_ref()).and_then(|names| names.row(tab.selected?));
+        // Beside a search that finds nobody, the one chosen before would look
+        // like its answer.
+        let searched = !page.filter.read(cx).value().trim().is_empty();
+        let nobody =
+            searched && (names.as_ref()).is_some_and(|names| self.name_lines(names, cx).is_empty());
         let body = match (names.as_ref(), row) {
+            _ if nobody => gpui::Empty.into_any_element(),
             (Some(names), Some(row)) => self.name_shown(project, names, row, cx),
             _ => match names.as_ref().is_some_and(|names| !names.rows.is_empty()) {
                 true => empty_line(t(text::CHOOSE_A_NAME), p).into_any_element(),

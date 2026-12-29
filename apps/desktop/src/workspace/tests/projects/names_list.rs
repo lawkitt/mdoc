@@ -83,6 +83,18 @@ fn a_name_in_capitals_may_be_the_same(cx: &mut TestAppContext) {
         let asked = asked.expect("a question about the firm");
         assert!(asked.fits.len() == 1 && both.contains(&asked.fits[0]));
     });
+
+    // The user said in another window that they are two.
+    let apart = |project: &mut mdoc_vault::Project| {
+        project.dismiss(small, large);
+    };
+    vault.update_project(&id, apart).unwrap();
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    tabs.read_with(cx, |tabs, _| {
+        let names = tabs.project_names(&id).unwrap();
+        let both = [small, large];
+        assert!(!names.questions.iter().any(|one| both.contains(&one.name)));
+    });
 }
 
 #[gpui::test]

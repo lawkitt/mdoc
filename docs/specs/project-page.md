@@ -39,8 +39,9 @@ What a name is: [Names](names.md). The rest of the app: [Desktop](desktop.md).
   Replace and after it. Neither Replace nor Copy waits for an answer: without
   one the name has its own alias.
 - `Same person` joins the two in the whole Project; the fuller name keeps its
-  alias. `Separate` takes it back. Before Replace it replaces the name's
-  places first.
+  alias. `Separate` takes it back. Where the two still wait for Replace in the
+  open document, they are replaced first, and nothing else is.
+- An open document counts as it is now, not as it was last saved.
 - `Not the same` is kept for the pair in the Project, and the pair is not
   asked about again. Before Replace the pair waits in the open document until
   both names have a number; closing the document first brings the question
