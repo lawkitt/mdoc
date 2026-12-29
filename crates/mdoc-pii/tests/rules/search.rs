@@ -810,11 +810,14 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
     enough && all && !full.contains('@')
 }
 
+const LEGAL_FORMS: [&str; 3] = [" Ltd", " Limited", " LLP"];
+
 /// What the firm "Elm Row Ltd" is known as without its legal form; "Elmstead"
 /// alone is nothing known.
 fn without_form(words: &str) -> Option<&str> {
-    let forms = [" Ltd", " Limited", " LLP"];
-    let bare = forms.iter().find_map(|form| words.strip_suffix(form))?;
+    let bare = LEGAL_FORMS
+        .iter()
+        .find_map(|form| words.strip_suffix(form))?;
     (bare == "Elm Row").then_some(bare)
 }
 
@@ -2045,11 +2048,25 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             let short: Vec<&str> = left_words.split_whitespace().collect();
             // "И" may be "and".
             let letter = |word: &&str| word.chars().count() < 2;
+            // "Lee Ann" and "Ann Lee" are two people; "Орлов Иван" is one.
+            let set = |words: &[&str]| -> BTreeSet<String> {
+                words.iter().map(|w| (*w).to_owned()).collect()
+            };
+            let latin = !left_words.contains(|c: char| c.is_alphabetic() && c >= '\u{250}');
+            let turned = latin
+                && short.len() == marked.len()
+                && short != marked
+                && set(&short) == set(&marked);
+            // "Lee Lee" is no shorter "Ann Lee".
+            let times = |all: &[&str], word: &str| all.iter().filter(|w| **w == word).count();
             let its = person
+                && !turned
                 && left_words.chars().filter(|c| c.is_alphabetic()).count() > 2
                 && !(short.iter().any(letter) && short.len() < marked.len())
                 && short.len() <= marked.len()
-                && short.iter().all(|word| marked.contains(word));
+                && short
+                    .iter()
+                    .all(|word| times(&short, word) <= times(&marked, word));
             // Or it is all of the name, with more words.
             let plain = !marked.iter().any(letter) && !stems(&said.join(" ")).is_empty();
             let as_is = on_one_line(&now.state.text[left.range.clone()]);
@@ -2074,11 +2091,29 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             })
         {
             let words = p.words.as_deref().map(stems).unwrap_or_default();
+            // A firm "Ann Lee" is that of "Ann Lee Ltd", as "Elm Row" is, where
+            // nobody is called so.
+            let somebody = || {
+                let theirs = world.letters_of(&world.owner(letter)).into_iter();
+                theirs
+                    .flat_map(|l| &world.letters[&l].d.state.places)
+                    .any(|q| {
+                        category(world, q.number) == Some(Category::Person)
+                            && q.words.as_deref().map(stems).as_ref() == Some(&words)
+                    })
+            };
+            let firm = words.len() > 1
+                && category(world, p.number) == Some(Category::Organization)
+                && !somebody();
             let longer = |q: &&Place| {
                 let full = q.words.as_deref().map(stems).unwrap_or_default();
                 // "Elm Row" is the whole name of "Elm Row Ltd".
                 let line = q.words.as_deref().map(on_one_line);
-                let bare = line.as_deref().and_then(without_form).map(stems);
+                let bare = line.as_deref().and_then(|line| match firm {
+                    true => (LEGAL_FORMS.iter()).find_map(|form| line.strip_suffix(form)),
+                    false => without_form(line),
+                });
+                let bare = bare.map(stems);
                 q.number == p.number
                     && full.len() > words.len()
                     && !q.by_hand
@@ -2352,7 +2387,9 @@ fn fits_one(
         // Nor is "Hart" Daniel Harts, whatever a title says of others.
         let long = |q: &&Place| (q.words.as_deref()).is_some_and(|w| stems(w).len() > 1);
         let mut theirs = places.iter().filter(of_root).filter(long).peekable();
-        let only_with_s = theirs.peek().is_some() && theirs.all(|q| last(q) && says(q, &with_s));
+        // "Hart, Harts" as one name says "Hart" too.
+        let only_with_s = theirs.peek().is_some()
+            && theirs.all(|q| last(q) && says(q, &with_s) && !says(q, &raw));
         if raw == words[0] && only_with_s && !of(true).contains(&root) && !own && !fixed && !said {
             return Err(format!("{:?} is only like {number}", p.words));
         }
