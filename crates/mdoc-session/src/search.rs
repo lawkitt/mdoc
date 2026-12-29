@@ -403,6 +403,9 @@ struct Written {
     forgotten: BTreeSet<usize>,
 }
 
+/// A document, its Project and what stands in its slots now.
+type Shown<'a> = (&'a Written, &'a Option<String>, &'a Slots);
+
 /// What an alias of an answer reads.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reads {
@@ -1094,18 +1097,43 @@ impl<D: Driver> Run<'_, D> {
             .ok_or_else(|| format!("no reply of the sequence: {reply:?}"))?;
         let document = self.world.replies[tag].document;
         // It is read anew each time: as its document shows them, or as it is
-        // stored.
-        let project = self.project(document);
-        let shown = [self.slots(document)?, self.stored(document)?];
+        // stored. One to a document in a Project is the Project's, and once
+        // that document has left, the others there say who is meant.
+        let owner = self.app.vault().replies().into_iter();
+        let owner = owner.filter(|one| one.id == id).map(|one| one.owner).next();
+        let judges = match owner {
+            Some(ReplyOwner::Project(id)) if self.project(document).as_ref() != Some(&id) => (0
+                ..self.world.documents.len())
+                .filter(|one| self.project(*one).as_ref() == Some(&id))
+                .collect(),
+            _ => vec![document],
+        };
+        let mut shown = Vec::new();
+        for one in std::iter::once(document).chain(judges) {
+            let project = self.project(one);
+            shown.push((one, project.clone(), self.slots(one)?));
+            shown.push((one, project, self.stored(one)?));
+        }
         let Pasted {
             slots,
             due,
             nobodys,
             ..
         } = &self.world.replies[tag];
-        let written = &self.world.documents[document];
+        let documents = &self.world.documents;
         for (slot, now) in slots.iter().zip(read(restored)?) {
-            let is_nobody = |slots| written.reads(slot, &project, slots) == Some(Reads::Nobody);
+            let shown = (shown.iter())
+                .map(|(one, project, slots)| (&documents[*one], project, slots))
+                .collect::<Vec<Shown>>();
+            let is_nobody = |(one, project, slots): &Shown| {
+                one.reads(slot, project, slots) == Some(Reads::Nobody)
+            };
+            // All that answer for it and whose copies held it.
+            let all = |wrong: &dyn Fn(&Shown) -> bool| {
+                let held = |(one, project, _): &&Shown| one.stood(slot, project).is_some();
+                let mut held = shown[2..].iter().filter(held).peekable();
+                held.peek().is_some() && held.all(wrong)
+            };
             let Some(number) = number_of(slot) else {
                 if *slot != now {
                     return Err(format!(
@@ -1127,14 +1155,14 @@ impl<D: Driver> Run<'_, D> {
                     "{what} to document {document} names {now} for {slot}, which stood for two people"
                 ));
             }
-            if !self.world.forgot && shown.iter().all(is_nobody) {
+            if !self.world.forgot && all(&is_nobody) {
                 return Err(format!(
                     "{what} to document {document} names {name} for {slot}, who are two people now",
                     name = NAMES[name].0
                 ));
             }
-            let is_else = |slots| written.is_else(name, slot, &project, slots);
-            if !self.world.forgot && shown.iter().all(is_else) {
+            let is_else = |(one, project, slots): &Shown| one.is_else(name, slot, project, slots);
+            if !self.world.forgot && all(&is_else) {
                 return Err(format!(
                     "{what} to document {document} names {name} for {slot}, who is not there now",
                     name = NAMES[name].0

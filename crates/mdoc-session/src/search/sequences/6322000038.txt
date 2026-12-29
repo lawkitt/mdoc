@@ -1,0 +1,3 @@
+# An answer to a document in a Project is the Project's. It stays there when the
+# document leaves, and reads the one whom two people are made there afterwards.
+(6322000038, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(CopyOut, 2, 0, true), op(PasteReply, 1, 0, true), op(CopyText, 1, 0, true), op(Move, 1, 0, true), op(Merge, 2, 2, true), ])
