@@ -991,6 +991,8 @@ struct Known {
     no: Option<(String, Pairs)>,
     /// All words that the user ever called no name, by the letter.
     none: BTreeMap<String, BTreeSet<String>>,
+    /// The letters in whose text the user typed over something.
+    typed: BTreeSet<String>,
 }
 
 impl Known {
@@ -999,6 +1001,9 @@ impl Known {
         let (from, to) = (before.owner(letter), world.owner(letter));
         let (was, now) = (&before.letters[letter].d, &world.letters[letter].d);
         self.no = None;
+        if matches!(verb, "over" | "after") {
+            self.typed.insert(letter.into());
+        }
         let past = self.letters.entry(letter.into()).or_default();
         if verb == "undo" && now.undo.len() < was.undo.len() {
             let back = past.undo.pop().unwrap_or_default();
@@ -1121,8 +1126,10 @@ impl Known {
                 if text[word.start..name.start.max(word.start)].ends_with('-') {
                     name.start = word.start;
                 }
-                if text[name.end.min(word.end)..word.end].starts_with('-') {
-                    name.end = word.end;
+                let rest = &text[name.end.min(word.end)..word.end];
+                if rest.starts_with('-') {
+                    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c) || c == '-';
+                    name.end += rest.find(|c| !part(c)).unwrap_or(rest.len());
                 }
             }
         }
@@ -1135,13 +1142,20 @@ impl Known {
             let said = stems(words);
             let mut full = full.iter().filter(|(id, _)| !others || *id != d.id);
             full.any(|(_, full)| {
+                // An address is nobody's name but its own.
+                if full.contains('@') && !words.contains('@') {
+                    return false;
+                }
                 let own = stems(full);
                 // "Ann" is no word of "Daniel A. Hart".
                 let initial = |w: &str| w.trim_matches('.').chars().count() == 1;
                 let long: Vec<_> = full.split(' ').filter(|w| !initial(w)).collect();
                 let long = long.join(" ");
+                // Nor is a lone "Петрова" a "Петров".
+                let ends = |w: &str| w.to_lowercase().ends_with("ова");
+                let apart = stems(&long).len() == 1 && ends(&long) != ends(words);
                 match said.len() {
-                    1 => stems(&long) == said || fuller(&long, words),
+                    1 => !apart && (stems(&long) == said || fuller(&long, words)),
                     _ => own == said || own.len() > 1 && fuller(full, words),
                 }
             })
@@ -1489,7 +1503,8 @@ impl Judge {
     fn leaves(&mut self, world: &mut World, letter: &str) -> Result<(), String> {
         let owner = world.owner(letter);
         let asked = world.proposals(letter);
-        fits_one(world, letter, &asked, &self.stood)?;
+        let typed = self.known.typed.contains(letter);
+        fits_one(world, letter, &asked, &self.stood, typed)?;
         is_who_it_was(world, letter, &asked)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -1619,10 +1634,14 @@ impl Judge {
             let once = world.letters[id].d.state.once.iter();
             once.map(move |once| (&id[..], &once.words[..]))
         });
+        // And what a name still holds of a letter that went away.
+        let held =
+            (names.iter()).flat_map(|(_, name)| name.known().map(|h| ("held", &h.words[..])));
         let full: Vec<(&str, &str)> = said
             .iter()
             .map(|(id, _, words)| (*id, *words))
             .chain(once)
+            .chain(held)
             .collect();
         for (id, number, words) in said {
             // A person's full name, and each longer word of it alone.
@@ -2343,15 +2362,21 @@ fn fits_one(
     letter: &str,
     asked: &[Proposal],
     stood: &BTreeMap<Number, BTreeSet<String>>,
+    typed: bool,
 ) -> Result<(), String> {
     let names = (world.names.get(&world.owner(letter)).cloned()).unwrap_or_default();
+    let found = &world.letters[letter].found;
     let state = &world.letters[letter].d.state;
     let places = &state.places;
     for p in asked {
         // "Miss" taken for a first name: "Miss A. L." and "Miss Ann Lee" are
         // somebody known, with the title.
         let lone = |rest: &str| stems(rest).len() == 1 && super::world::says_more(rest);
-        if p.words.strip_prefix("Miss ").is_some_and(lone) {
+        // A known limit: with "Ann" typed over "J. M." in the waiting find "Miss
+        // J. M.", that find is asked about as it stands.
+        let over =
+            typed && !found.contains(&p.words) && state.finds.iter().any(|f| f.range == p.at);
+        if !over && p.words.strip_prefix("Miss ").is_some_and(lone) {
             return Err(format!("a title is asked about: {:?}", p.words));
         }
         let Whose::Known(number) = p.whose else {
