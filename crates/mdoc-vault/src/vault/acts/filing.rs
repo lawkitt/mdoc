@@ -43,8 +43,8 @@ impl Vault {
     }
 
     /// Forget: the words of `number`, and of all that are one with it, go
-    /// from each Document of `owner`, its replies, its names and its lists, in
-    /// one commit. An open Document's Undo is its app's to clear.
+    /// from each Document of `owner`, its replies and its names, in one
+    /// commit. An open Document's Undo is its app's to clear.
     pub fn forget(
         &self,
         owner: &Owner,

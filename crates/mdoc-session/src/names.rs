@@ -86,7 +86,7 @@ pub fn renamed(known: &Known, number: Number, label: &str) -> Result<String, Ref
 }
 
 /// The words of name `number` of `project`, and of all it is one with, go for
-/// good, also from the Project's lists. `seen`: all of these names, as Forget
+/// good. `seen`: all of these names, as Forget
 /// asked about them, with their words. The Project as it is stored now.
 pub fn forget(
     vault: &Vault,

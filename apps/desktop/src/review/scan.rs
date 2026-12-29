@@ -238,8 +238,8 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// The document takes what was `found` in `scan`'s text: with its Project's
-    /// lists, or the user's, and without the categories switched off.
+    /// The document takes what was `found` in `scan`'s text: with the
+    /// lists of Settings and without the categories switched off.
     pub(super) fn take_scan(
         &mut self,
         scan: &ToScan,

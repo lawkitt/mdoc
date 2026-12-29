@@ -133,8 +133,8 @@ struct ProjectPage: View {
         .accessibilityIdentifier("project-title")
     }
 
-    /// ⋯: Rename… and Delete Project… (Colour, Categories and the lists'
-    /// own commands are later work).
+    /// ⋯: Rename… and Delete Project… (Colour and Categories are later
+    /// work).
     private var projectMenu: some View {
         Menu {
             Button {

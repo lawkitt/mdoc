@@ -187,7 +187,7 @@ impl Workspace {
 
     /// Tab `id`'s document is in another Project than the tab says, or its
     /// Project's record is known only now: the tab takes that Project's
-    /// lists, skipped categories and names.
+    /// skipped categories and names.
     pub(in crate::workspace) fn attach_project(&mut self, id: u64, cx: &mut Context<Self>) {
         if !self.projects.loaded() {
             self.load_projects(cx);
