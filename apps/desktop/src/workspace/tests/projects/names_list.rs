@@ -150,6 +150,18 @@ fn none_of_many_is_said_of_all_that_fit(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     draw(cx);
+    // Cancel pressed twice: the second press is not "None of them".
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.compare_names(ashworth, Some(1), window, cx);
+    });
+    draw(cx);
+    click(cx, "project-not-the-same");
+    draw(cx);
+    click(cx, "project-not-the-same");
+    assert!(vault.project(&id).unwrap().dismissed.is_empty());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    draw(cx);
     click(cx, "project-search-these");
     cx.simulate_input("anne");
     draw(cx);
