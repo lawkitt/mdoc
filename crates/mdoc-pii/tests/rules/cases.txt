@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-383 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+386 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1594,3 +1594,12 @@ A: doc MS sat. / A: scan MS=org / A: all / B: doc The supplier MS pays. / B: sca
 B: doc We met Quennell Estates today. / B: scan Quennell=org / B: not Quennell / A: doc Quennell Estates sat. / A: scan Quennell Estates=org / A: all / B: asks Quennell Estates / B: refused / B: not Quennell Estates / B: asks / B: = We met Quennell Estates today.
 ## a part first, and then longer words that nobody has: the part isn't asked about again
 A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The landlord Oakes pays. / B: not Oakes / B: scan landlord Oakes=org / B: not landlord Oakes|landlord / B: asks
+
+# 2175
+
+## a title counts for the whole combined person
+A: doc Bob Lee left. Mr Robert Lee paid. Ms Lee sat. / A: scan Bob Lee|Robert Lee / A: replace-one Robert Lee#0 / A: replace-one Bob Lee#0 / A: merge Robert Lee#0|Bob Lee#0 / A: all / A: = PERSON_2 left. Mr PERSON_2 paid. Ms PERSON_3 sat.
+## and the same title joins
+A: doc Bob Lee left. Mr Robert Hart paid. Mr Lee sat. / A: scan Bob Lee|Robert Hart / A: replace-one Robert Hart#0 / A: replace-one Bob Lee#0 / A: merge Robert Hart#0|Bob Lee#0 / A: all / A: = PERSON_2 left. Mr PERSON_2 paid. Mr PERSON_2 sat.
+## the same full name with both titles still says nothing
+A: doc Mr Ann Lee paid. Ms Lee sat. Miss Ann Lee too. / A: scan Ann Lee / A: replace-one Ann Lee#0 / A: all / A: = Mr PERSON_1 paid. Ms PERSON_1 sat. Miss PERSON_1 too.

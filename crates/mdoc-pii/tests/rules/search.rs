@@ -596,7 +596,8 @@ fn says(label: &str, words: &str, person: bool) -> bool {
     };
     // "Le.e" is no "Lee".
     let apart = |c: char| !c.is_alphanumeric();
-    let mut single = (words.split([' ', '-']))
+    // "Ann Lee+lee@x.invalid" says "Lee".
+    let mut single = (words.split([' ', '-', '+']))
         .filter(|w| !w.trim_matches(apart).contains('.'))
         .map(|w| letters(w.trim_end_matches("'s").trim_end_matches("\u{2019}s")));
     let says = |w: &str| {
@@ -1135,7 +1136,14 @@ impl Known {
             let mut full = full.iter().filter(|(id, _)| !others || *id != d.id);
             full.any(|(_, full)| {
                 let own = stems(full);
-                own == said || own.len() > 1 && fuller(full, words)
+                // "Ann" is no word of "Daniel A. Hart".
+                let initial = |w: &str| w.trim_matches('.').chars().count() == 1;
+                let long: Vec<_> = full.split(' ').filter(|w| !initial(w)).collect();
+                let long = long.join(" ");
+                match said.len() {
+                    1 => stems(&long) == said || fuller(&long, words),
+                    _ => own == said || own.len() > 1 && fuller(full, words),
+                }
             })
         };
         let covers = |a: &Range<usize>, b: &Range<usize>| a.start <= b.start && b.end <= a.end;
@@ -1148,7 +1156,7 @@ impl Known {
         let mut corrected = d.state.left.iter().filter(|left| left.corrected);
         if corrected.any(|left| {
             let own = real(&left.range);
-            covers(&name, &own) && own != name
+            own.start < name.end && name.start < own.end && !covers(&own, &name)
         }) {
             return true;
         }
@@ -2424,11 +2432,16 @@ fn fits_one(
             let full = q.words.as_deref().map(stems).unwrap_or_default();
             full.len() > 1 && full.last() == Some(&words[0])
         };
+        // "Hart" of "Петрова Hart" is her first name.
+        let after_russian = |q: &Place| {
+            let full = q.words.as_deref().map(stems).unwrap_or_default();
+            full.iter().any(|w| w.ends_with("ов") || w.ends_with("ова"))
+        };
         let of_root = |q: &&Place| names.root(q.number) == names.root(number);
         let surname = places.iter().filter(of_root).any(last);
         let fits = |q: &Place| match russian {
             true => says(q, &raw) || in_case(q),
-            false => says(q, written) || surname && last(q),
+            false => says(q, written) || surname && last(q) && !after_russian(q),
         };
         // No man's name is a woman's.
         let text = &world.letters[letter].d.state.text;
@@ -2443,10 +2456,19 @@ fn fits_one(
         let other = |number: Number| {
             let theirs = places.iter().filter(|q| names.root(q.number) == number);
             let theirs = theirs.filter(|q| !only_there(q));
-            let titles: BTreeSet<bool> = theirs
+            let theirs: Vec<_> = theirs
                 .filter_map(|q| Some((q, q.words.as_deref()?)))
                 .filter(|(_, words)| stems(words).len() > 1)
+                .collect();
+            // "Miss Ann Lee", who still waits beside "Mr Ann Lee", is the same.
+            let waits = asked.iter().filter(|p| {
+                let same = |words: &str| stems(words) == stems(&p.words);
+                theirs.iter().any(|(_, words)| same(words))
+            });
+            let waits = waits.filter_map(|p| title(&text[..p.range.start], &p.words));
+            let titles: BTreeSet<bool> = (theirs.iter())
                 .filter_map(|(q, words)| title(&text[..q.range.start], words))
+                .chain(waits)
                 .collect();
             woman.is_some_and(|woman| titles == [!woman].into())
         };
