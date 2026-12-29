@@ -151,7 +151,12 @@ fn beside_a_name(text: &str, at: &Range<usize>) -> bool {
 /// Whether `words` are a Russian first name, a line end and a surname, and the
 /// same first name in some case goes on right `after` them.
 fn first_name_again(words: &str, after: &str) -> bool {
-    let surname = |word: &str| word.trim_end_matches(['а', 'у']).ends_with("ов");
+    // "Кравец Марка" overlaps the find as "Титов Антону" does, so that it is cut
+    // at the line end, too.
+    let surname = |word: &str| {
+        let bare = word.trim_end_matches(['а', 'у']);
+        ["ов", "ец", "вц"].iter().any(|end| bare.ends_with(end))
+    };
     let all: Vec<&str> = words.split_whitespace().collect();
     let [first, last] = all[..] else { return false };
     let stem = first.trim_end_matches(['а', 'я', 'й', 'ь']);
