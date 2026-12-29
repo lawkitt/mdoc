@@ -1530,14 +1530,25 @@ impl<'s> Text<'s> {
         let aside = |w: &&Placed| TITLES.contains(&w.word.lower.as_str()) || self.is_syntax(&w.at);
         let mut words: Vec<_> = self.touched(range).filter(|w| !aside(w)).collect();
         if words.is_empty() {
-            return self.is_under(range, over);
+            return self.is_under(range, &over.iter().collect::<Vec<_>>());
         }
         // "Rob Hart" of `Os<span title="Rob Hart">trand` is no part of the word.
         match self.reading.is_aside(range) {
             true => words.retain(|w| self.reading.is_aside(&w.at)),
             false => self.only_words(&mut words, |w| &w.at),
         }
-        words.iter().all(|w| self.is_under(&w.at, over))
+        let whole = |mark: &Range<usize>| {
+            let mut all = self.touched(mark).filter(|w| !aside(w));
+            all.all(|w| range.start <= w.at.start && w.at.end <= range.end)
+        };
+        let over: Vec<_> = (over.iter())
+            .filter(|mark| match mark.hides {
+                Hides::All => true,
+                Hides::Whole => whole(&mark.range),
+                Hides::Nothing => false,
+            })
+            .collect();
+        words.iter().all(|w| self.is_under(&w.at, &over))
     }
 
     /// `words` without a link's address or what a tag says, which are no part
@@ -1550,7 +1561,7 @@ impl<'s> Text<'s> {
 
     /// Whether `word` is under one of `over`. One left as is hides nothing
     /// that the user could not read there: a link's target, a comment.
-    fn is_under(&self, word: &Range<usize>, over: &[Over]) -> bool {
+    fn is_under(&self, word: &Range<usize>, over: &[&Over]) -> bool {
         over.iter().any(|mark| {
             mark.range.start <= word.start
                 && word.end <= mark.range.end
@@ -2093,6 +2104,18 @@ fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usi
 pub(super) struct Over {
     pub range: Range<usize>,
     pub replaced: bool,
+    pub hides: Hides,
+}
+
+/// What a decision over words hides of the names there.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Hides {
+    /// Each that is under it.
+    All,
+    /// One with all of its words, but none that is only some of them.
+    Whole,
+    /// None.
+    Nothing,
 }
 
 /// Whether words parted by `here` can be a name written with `wanted`

@@ -192,6 +192,11 @@ pub struct LeftAsIs {
     pub how: Left,
     /// The user said which words are the name's.
     pub corrected: bool,
+    /// The Project in which the user said so of these very words, "" for an
+    /// Unfiled document. None for what is left of longer ones: of a name that
+    /// is all of this the user said nothing.
+    #[serde(default)]
+    pub said_in: Option<String>,
 }
 
 /// How the user left words as they are.

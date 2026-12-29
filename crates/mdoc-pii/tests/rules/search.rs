@@ -3,7 +3,7 @@
 //! stored records with word rules of their own, never the ones they judge.
 use super::world::{
     Is, Letter, Mention, Owner, Stop, World, bare_alias, category as kind_of, on_one_line, real,
-    span,
+    span, tokens,
 };
 use mdoc_pii::rules::{
     Document, Find, Left, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
@@ -988,6 +988,9 @@ struct Known {
     added: Vec<(Owner, Number, String)>,
     /// What the last step said to be no name there.
     no: Option<(String, Pairs)>,
+    /// All words that the user ever called no name, by the letter, and whose
+    /// names were known there.
+    none: BTreeMap<String, BTreeSet<(Owner, String)>>,
 }
 
 impl Known {
@@ -1021,8 +1024,10 @@ impl Known {
             }
             // Words that are no name are nobody's.
             let mut nobody: Vec<Vec<String>> = Vec::new();
+            let none = self.none.entry(letter.into()).or_default();
             if verb == "leave" {
                 nobody.push(bag(rest));
+                none.insert((from.clone(), rest.replace("\\n", "\n")));
             } else if verb.starts_with("not")
                 && let Ok(m) = mid.mention(letter, rest)
             {
@@ -1031,6 +1036,7 @@ impl Known {
                     _ => vec![m],
                 };
                 nobody.extend(all.iter().map(|m| bag(&m.words)));
+                none.extend(all.into_iter().map(|m| (from.clone(), m.words)));
             }
             let mid = &mid.letters[letter].d.state.places;
             let steps = was.state.places.iter().map(|p| (p, mid));
@@ -1093,6 +1099,91 @@ impl Known {
             }
             _ => {}
         }
+    }
+
+    /// Whether the user kept each word at `at` of `d`, or called it no name:
+    /// alone, in this very name, or in longer words that are a name of `full`
+    /// themselves. "Hart" in "tenant Hart" is not said to be none. After a
+    /// move it counts only where no other letter has a name by those words.
+    fn none_there(
+        &self,
+        d: &Document,
+        owner: &Owner,
+        at: &Range<usize>,
+        full: &[(&str, &str)],
+    ) -> bool {
+        let text = d.real_text();
+        let real = |at: &Range<usize>| real(d, at.start)..real(d, at.end);
+        let mut name = real(at);
+        // "Петров" of "Петров-Водкин" is asked about as that word.
+        for word in tokens(&text) {
+            if word.start < name.end && name.start < word.end {
+                if text[word.start..name.start.max(word.start)].ends_with('-') {
+                    name.start = word.start;
+                }
+                if text[name.end.min(word.end)..word.end].starts_with('-') {
+                    name.end = word.end;
+                }
+            }
+        }
+        let left: Vec<_> = (d.state.left.iter())
+            .map(|left| (real(&left.range), left.how))
+            .collect();
+        let nothing = BTreeSet::new();
+        let none = self.none.get(&d.id).unwrap_or(&nothing);
+        let known = |words: &str, others: bool| {
+            let said = stems(words);
+            let mut full = full.iter().filter(|(id, _)| !others || *id != d.id);
+            full.any(|(_, full)| {
+                let own = stems(full);
+                own == said || own.len() > 1 && fuller(full, words)
+            })
+        };
+        let covers = |a: &Range<usize>, b: &Range<usize>| a.start <= b.start && b.end <= a.end;
+        let whole = |said: &Range<usize>| {
+            let beside = [said.start..name.start, name.end..said.end];
+            let mut beside = beside.into_iter().filter(|at| at.start < at.end);
+            beside.all(|at| stems(&text[at]).is_empty())
+        };
+        // No longer name reaches over words that the user corrected.
+        let mut corrected = d.state.left.iter().filter(|left| left.corrected);
+        if corrected.any(|left| {
+            let own = real(&left.range);
+            covers(&name, &own) && own != name
+        }) {
+            return true;
+        }
+        // "Hart" of "Hart's".
+        let mut words = (tokens(&text).into_iter())
+            .map(|word| word.start.max(name.start)..word.end.min(name.end))
+            .filter(|word| word.start < word.end)
+            // Each part of "Петров-Водкин", which may be kept apart.
+            .flat_map(|word| {
+                let parts = text[word.clone()].split(|c: char| !c.is_alphanumeric());
+                let at = |part: &str| part.as_ptr() as usize - text.as_ptr() as usize;
+                // A title alone says nobody.
+                let parts = parts.filter(|part| {
+                    !part.is_empty() && !TITLES.contains(&part.to_lowercase().as_str())
+                });
+                parts.map(move |part| at(part)..at(part) + part.len())
+            });
+        words.all(|word| {
+            let mut here = left.iter().filter(|(at, _)| covers(at, &word));
+            here.any(|(_, how)| {
+                matches!(how, Left::Keep(_))
+                    || none.iter().any(|(there, said)| {
+                        let moved = there != owner && matches!(owner, Owner::Project(_));
+                        if moved && known(said, true) {
+                            return false;
+                        }
+                        let mut there = text.match_indices(&said[..]);
+                        there.any(|(at, _)| {
+                            let at = at..at + said.len();
+                            covers(&at, &word) && (whole(&at) || known(said, false))
+                        })
+                    })
+            })
+        })
     }
 
     /// A new letter with any of it is held back, and what is no name isn't kept.
@@ -1516,6 +1607,16 @@ impl Judge {
         }
         let added = self.known.added.iter().filter(|(at, ..)| *at == owner);
         said.extend(added.map(|(_, n, words)| ("Add name", *n, &words[..])));
+        // And what was typed over.
+        let once = letters.iter().flat_map(|id| {
+            let once = world.letters[id].d.state.once.iter();
+            once.map(move |once| (&id[..], &once.words[..]))
+        });
+        let full: Vec<(&str, &str)> = said
+            .iter()
+            .map(|(id, _, words)| (*id, *words))
+            .chain(once)
+            .collect();
         for (id, number, words) in said {
             // A person's full name, and each longer word of it alone.
             let known = (words.contains([' ', '@']).then_some(number)).and_then(|number| {
@@ -1538,12 +1639,12 @@ impl Judge {
                 )
             });
             for words in known.into_iter().flatten() {
+                // A label may say what is known only since.
                 let left = |at: usize| {
-                    (d.state.left.iter())
-                        .map(|l| &l.range)
-                        // A label may say what is known only since.
-                        .chain(d.state.places.iter().map(|p| &p.range))
-                        .any(|l| l.start < at + words.len() && at < l.end)
+                    let at = at..at + words.len();
+                    let mut places = d.state.places.iter().map(|p| &p.range);
+                    places.any(|p| p.start < at.end && at.start < p.end)
+                        || self.known.none_there(d, &owner, &at, &full)
                 };
                 let whole = |at: usize| {
                     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
