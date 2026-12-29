@@ -206,6 +206,7 @@ pub struct LeftAsIs {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wide<T> {
     pub range: Range<T>,
+    pub how: Left,
     /// As in [`LeftAsIs`]; none once something was typed into them.
     pub said_in: Option<String>,
 }

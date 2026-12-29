@@ -119,6 +119,17 @@ impl Mark {
     pub(crate) fn is_rest(&self) -> bool {
         matches!(self.what, What::Left { said_in: None, .. })
     }
+    /// Its words, whole while something is decided in them.
+    pub(crate) fn to_split(&self) -> Option<Wide<usize>> {
+        match &self.what {
+            What::Left { how, said_in, .. } if !self.is_rest() => Some(Wide {
+                range: self.range.clone(),
+                how: *how,
+                said_in: said_in.clone(),
+            }),
+            _ => None,
+        }
+    }
     pub(crate) fn said_in(&self) -> Option<&str> {
         match &self.what {
             What::Left { said_in, .. } => said_in.as_deref(),
@@ -189,6 +200,7 @@ impl Open {
         open.wide = (state.wide.iter())
             .map(|wide| Wide {
                 range: real(wide.range.start)..real(wide.range.end),
+                how: wide.how,
                 said_in: wide.said_in.clone(),
             })
             .collect();
@@ -267,8 +279,11 @@ impl Open {
         for wide in self.wide.iter().filter(|wide| self.is_split(wide)) {
             let range = kept(&state, &wide.range);
             if !state.wide.iter().any(|other| other.range == range) {
-                let said_in = wide.said_in.clone();
-                state.wide.push(Wide { range, said_in });
+                state.wide.push(Wide {
+                    range,
+                    how: wide.how,
+                    said_in: wide.said_in.clone(),
+                });
             }
         }
         state

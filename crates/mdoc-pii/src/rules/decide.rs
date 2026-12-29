@@ -397,7 +397,11 @@ impl Project<'_> {
                 open.marks.sort_by_key(|mark| mark.range.start);
                 if over.iter().any(|mark| overlap(mark, &at)) {
                     let said_in = Some(project.id.unwrap_or_default().to_owned());
-                    open.wide.push(Wide { range: at, said_in });
+                    open.wide.push(Wide {
+                        range: at,
+                        how,
+                        said_in,
+                    });
                 }
             }
             decided(open);
@@ -793,11 +797,7 @@ fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mar
     if (met.iter()).all(|mark| at.start <= mark.range.start && mark.range.end <= at.end) {
         return (met, Vec::new());
     }
-    let left = met.iter().filter(|mark| mark.is_left() && !mark.is_rest());
-    open.wide.extend(left.map(|mark| Wide {
-        range: mark.range.clone(),
-        said_in: mark.said_in().map(str::to_owned),
-    }));
+    open.wide.extend(met.iter().filter_map(Mark::to_split));
     let mut over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
     over.push(at.clone());
     let mut cuts = open.cuts();
@@ -849,7 +849,13 @@ fn known_again(open: &mut Open, words: &Words, category: Category) {
         left.within(words, true) || left.same(words)
     };
     (open.marks).retain(|mark| !(person && none(mark) && says(&mark.range)));
-    open.wide.retain(|wide| !(person && says(&wide.range)));
+    let wide = &mut open.wide;
+    wide.retain(|wide| !(person && matches!(wide.how, Left::NotAName(_)) && says(&wide.range)));
+    // The "Ms" of "Ms Hart".
+    let inside = |at: &Range<usize>| {
+        (wide.iter()).any(|wide| wide.range.start <= at.start && at.end <= wide.range.end)
+    };
+    (open.marks).retain(|mark| !mark.is_rest() || inside(&mark.range));
 }
 
 /// A new mark at `range` meets the old ones, and they make room: of words
@@ -1102,6 +1108,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             let said_in = wide.said_in.clone().filter(|_| same);
             Some(Wide {
                 range: now,
+                how: wide.how,
                 said_in,
             })
         })

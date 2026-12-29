@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-481 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+482 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1812,6 +1812,8 @@ A: doc Agnes Whitlock met Margaret Oakes. / A: scan Agnes Whitlock|Margaret Oake
 C: doc We met at Whitlock Oakes. Whitlock came late. / C: scan Whitlock Oakes / C: not Whitlock Oakes / C: replace-one Oakes / C: not Whitlock#0 / C: asks Whitlock / C: refused
 -- once each part of them is answered, too
 D: doc At Whitlock Oakes. Whitlock came late. Then to Whitlock Oakes. / D: scan Whitlock Oakes / D: not Whitlock Oakes / D: not Oakes / D: not-one Whitlock#0 / D: not Whitlock#2 / D: asks Whitlock / D: refused
+-- a Keep counts also after the same words were marked elsewhere
+E@0: doc To Whitlock Oakes. Whitlock came late. Then to Whitlock Oakes. / E: scan Whitlock Oakes / E: keep-one Whitlock Oakes#0 / E: scan Whitlock / E: mark Oakes#0 / E: replace-one Oakes#0 / E: mark Whitlock Oakes#1 / E: keep Whitlock#0 / E: asks Whitlock|Whitlock Oakes / E: refused
 ## two firms that a later scan finds in words that are nobody's name
 A: doc Compare Northwind Contoso rates. / A: scan Northwind Contoso / A: not Northwind Contoso / A: detect Northwind=org|Contoso=org / A: asks Northwind|Contoso / A: refused
 ## what a correction cuts off a name in words that are none is asked about
