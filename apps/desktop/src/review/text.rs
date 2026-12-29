@@ -231,9 +231,6 @@ pub(super) const REPLACED_TOO: &str = "The name is then also replaced here.";
 pub(super) const ONE_ALIAS_FOR_BOTH_HERE: &str =
     "If it is one of them, both names use one alias in this document.";
 pub(super) const COMPARE_ON_NAMES_PAGE: &str = "Compare on the Names page";
-pub(super) fn see_all_on_names_page(names: usize) -> String {
-    crate::i18n::phrase("See all {n} on the Names page", &[("n", &names)])
-}
 pub(super) fn applied(n: usize) -> String {
     format!("Replaced {n}")
 }

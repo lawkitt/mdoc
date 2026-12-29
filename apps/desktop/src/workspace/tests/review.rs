@@ -72,6 +72,15 @@ fn find_names_searches_a_document_with_known_names(cx: &mut TestAppContext) {
 /// number, also where each is replaced by itself.
 #[gpui::test]
 fn not_the_same_before_replace_is_kept(cx: &mut TestAppContext) {
+    not_the_same_before_replace(cx, false);
+}
+
+#[gpui::test]
+fn not_the_same_is_kept_after_an_undo(cx: &mut TestAppContext) {
+    not_the_same_before_replace(cx, true);
+}
+
+fn not_the_same_before_replace(cx: &mut TestAppContext, undone: bool) {
     use mdoc_pii::Category::Organization;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_home(cx, Session::default());
@@ -110,13 +119,26 @@ fn not_the_same_before_replace_is_kept(cx: &mut TestAppContext) {
         view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string())
     };
     assert_eq!(read(cx).matches("ORG_").count(), 1);
+    if undone {
+        view.update_in(cx, |view, window, cx| {
+            let undo = &mdoc_editor::Undo;
+            (view.editor).update(cx, |editor, cx| editor.undo(undo, window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(read(cx), text);
+    }
     view.update_in(cx, |view, window, cx| {
         view.apply_all_pii(&crate::review::PiiApplyAll, window, cx)
     });
     cx.run_until_parked();
-    assert_eq!(read(cx), "ORG_2 met ORG_1.");
+    let text = read(cx);
+    let numbers: Vec<u64> = (text.split(|c: char| !c.is_ascii_digit()))
+        .filter_map(|number| number.parse().ok())
+        .collect();
+    let (a, b) = (numbers[0].min(numbers[1]), numbers[0].max(numbers[1]));
     let apart = vault(&tabs, cx).project(&project).unwrap().dismissed;
-    assert_eq!(apart, [(1, 2)]);
+    let kept = |pair: &(u64, u64)| (pair.0.min(pair.1), pair.0.max(pair.1)) == (a, b);
+    assert!(a != b && apart.iter().any(kept), "{text} {apart:?}");
 }
 
 /// Same organization changes only the names: its toast takes back the answer, not the

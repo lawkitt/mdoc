@@ -305,6 +305,11 @@ impl OpenDocument {
                 }),
             }
         }
+        // As the Names page has them: of two alike the later one is asked about.
+        all.sort_by_key(|one| match one.who {
+            Who::Known(number) => number,
+            _ => Number::MAX,
+        });
         let two = Apart::of(&self.known, dismissed);
         let apart = |a: &Who, b: &Who| match (a, b) {
             (Who::Known(a), Who::Known(b)) => two.has(*a, *b),
@@ -315,17 +320,21 @@ impl OpenDocument {
         let said: Vec<_> = (all.iter_mut())
             .map(|one| std::mem::take(&mut one.titles))
             .collect();
-        let mut asked = may_be::questions(&all, apart);
-        if !asked.is_empty() {
-            let mut titles = self.titles();
-            for (one, said) in all.iter_mut().zip(said) {
-                one.titles = titles.remove(&one.who).unwrap_or_default();
-                one.titles.extend(said);
-            }
-            asked = may_be::questions(&all, apart);
+        let here = |all: &[One<Who>]| {
+            let mut asked = may_be::questions(all, apart);
+            asked.retain(|one| rows.iter().any(|row| row.who == one.name));
+            asked
+        };
+        let asked = here(&all);
+        if asked.is_empty() {
+            return asked;
         }
-        asked.retain(|one| rows.iter().any(|row| row.who == one.name));
-        asked
+        let mut titles = self.titles();
+        for (one, said) in all.iter_mut().zip(said) {
+            one.titles = titles.remove(&one.who).unwrap_or_default();
+            one.titles.extend(said);
+        }
+        here(&all)
     }
 }
 

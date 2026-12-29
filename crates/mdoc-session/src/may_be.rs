@@ -45,11 +45,11 @@ pub(crate) fn questions<T: Clone>(
     for (name, whom) in &pairs {
         of.entry(*name).or_default().push(*whom);
     }
-    let full = |at: usize| (all[at].words.iter()).map(|words| fullness(words)).max();
+    let loose = |at: usize| (all[at].words.iter()).all(|words| fullness(words).0 < 2);
     let question = |(name, whom): (usize, Vec<usize>)| {
         // "D. Okafor" is Daniel or somebody of his own: Okafor may be Daniel.
         // "Daniel Robert" is a full name beside "Daniel Roberts": both fit.
-        let shorter = |one: usize, two: usize| pairs.contains(&(one, two)) && full(one) < full(two);
+        let shorter = |one: usize, two: usize| pairs.contains(&(one, two)) && loose(one);
         let fits = whom
             .iter()
             .filter(|one| !whom.iter().any(|two| shorter(**one, *two)));

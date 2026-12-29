@@ -250,6 +250,8 @@ fn a_first_name_fits_both_full_names() {
     letters.replaced("Daniel Robert pays.", &["Daniel Robert"]);
     letters.replaced("Daniel Roberts pays.", &["Daniel Roberts"]);
     letters.replaced("Daniel called.", &["Daniel"]);
-    let both = vec!["Daniel Robert".to_owned(), "Daniel Roberts".to_owned()];
-    assert!(letters.asked(&[]).contains(&("Daniel".to_owned(), both)));
+    letters.replaced("Daniel James Robert pays.", &["Daniel James Robert"]);
+    let all = ["Daniel Robert", "Daniel Roberts", "Daniel James Robert"];
+    let all = all.map(str::to_owned).to_vec();
+    assert!(letters.asked(&[]).contains(&("Daniel".to_owned(), all)));
 }

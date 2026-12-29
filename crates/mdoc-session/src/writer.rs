@@ -87,6 +87,11 @@ impl<W> DocumentWriter<W> {
         self.writing.as_ref() == Some(target) || self.pending.iter().any(|(t, _)| t == target)
     }
 
+    /// Where the running write goes.
+    pub fn writing(&self) -> Option<&Target> {
+        self.writing.as_ref()
+    }
+
     /// The writes still waiting, in the order they run.
     pub fn waiting(&self) -> impl Iterator<Item = &(Target, W)> {
         self.pending.iter()

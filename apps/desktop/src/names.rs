@@ -72,10 +72,8 @@ impl Names {
     pub(crate) fn joins(&self, one: &Row, chosen: &Row) -> (Number, Number) {
         let full = |row: &Row| may_be::fullness(&row.title);
         let (one_is, chosen_is) = (one.name.number, chosen.name.number);
-        let fits = |loose: &Row, whom: &Number| {
-            (self.asked(loose)).is_some_and(|asked| asked.fits.contains(whom))
-        };
-        match fits(chosen, &one_is) || (!fits(one, &chosen_is) && full(one) > full(chosen)) {
+        let asked = (self.asked(one)).is_some_and(|asked| asked.fits.contains(&chosen_is));
+        match !asked && full(one) > full(chosen) {
             true => (chosen_is, one_is),
             false => (one_is, chosen_is),
         }

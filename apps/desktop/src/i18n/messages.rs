@@ -13498,17 +13498,6 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "नाम पेज पर तुलना करें",
             "이름 페이지에서 비교",
         ],
-        "See all {n} on the Names page" => &[
-            "Показать всех ({n}) на странице имён",
-            "Ver los {n} en la página Nombres",
-            "Ver todos os {n} na página Nomes",
-            "Voir les {n} sur la page Noms",
-            "Alle {n} auf der Seite Namen ansehen",
-            "在“敏感信息”页面查看全部 {n} 个",
-            "{n} 件すべてを名前ページで見る",
-            "नाम पेज पर सभी {n} देखें",
-            "이름 페이지에서 {n}개 모두 보기",
-        ],
         "Same person" => &[
             "Один человек",
             "Misma persona",

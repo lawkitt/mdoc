@@ -14,8 +14,6 @@ use mdoc_session::may_be::Question;
 use mdoc_session::open::{Spot, Who, Whom};
 use std::{sync::Arc, time::Duration};
 
-/// So many show in the card, where the Names page has the others.
-const IN_CARD: usize = 3;
 /// A press or a Return so soon after an answer was meant for it.
 const TOO_SOON: Duration = Duration::from_millis(500);
 
@@ -150,11 +148,14 @@ impl DocumentView {
                 let name = self.pii.shown.name(place.name)?;
                 matches!(who, Who::New(_)).then(|| name.who.clone())
             };
-            // Each by itself: the other may be replaced later.
+            // Each by itself: the other may be replaced later. The pair stays
+            // until both are, as this one may be undone.
             let a = now(&pair.0, spots[0]).unwrap_or(pair.0.clone());
             let b = now(&pair.1, spots[1]).unwrap_or(pair.1.clone());
             if (&a, &b) != (&pair.0, &pair.1) {
-                self.pii.mapping.apart.waiting.retain(|one| *one != pair);
+                if let (Who::Known(_), Who::Known(_)) = (&a, &b) {
+                    self.pii.mapping.apart.waiting.retain(|one| *one != pair);
+                }
                 if a != b {
                     self.keep_apart(&a, &[b], cx);
                 }
@@ -200,6 +201,9 @@ impl DocumentView {
 
     /// Same person: all of name `id` is `whom`, in the whole Project.
     fn answer_same(&mut self, id: u64, whom: &Fit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.still_answering(cx) {
+            return;
+        }
         let there = self.all_of(name_id(&whom.who)).map(|to| Whom::At(to.at));
         let to = match (there, &whom.who) {
             (Some(to), _) => to,
@@ -307,12 +311,11 @@ impl DocumentView {
         let small = tokens::text(tokens::TEXT_SMALL);
         let in_project = self.project.link().is_some();
         // The Names page has the names that have a number.
+        let there = fits.iter().any(|fit| matches!(fit.who, Who::Known(_)));
         let page = match &name {
-            Who::Known(number) if in_project => Some(*number),
+            Who::Known(number) if in_project && there => Some(*number),
             _ => None,
         };
-        let there = fits.iter().all(|fit| matches!(fit.who, Who::Known(_)));
-        let more = page.is_some() && there && fits.len() > IN_CARD;
         let same = t(text::same_one(category));
         let both = match (fits.as_slice(), in_project) {
             (
@@ -339,8 +342,7 @@ impl DocumentView {
             true => format!("{both} {}", t(text::REPLACED_TOO)),
             false => both,
         };
-        let show = if more { IN_CARD } else { fits.len() };
-        let rows = fits.iter().take(show).enumerate().map(|(at, fit)| {
+        let rows = fits.iter().enumerate().map(|(at, fit)| {
             let whom = fit.clone();
             let says = match &fit.alias {
                 Some(alias) => format!("{same}, {}, {alias}", fit.words),
@@ -381,24 +383,21 @@ impl DocumentView {
                 )
         });
         let others: Vec<Who> = fits.iter().map(|fit| fit.who.clone()).collect();
-        let none = (!more).then(|| {
-            let label = match fits.len() {
-                1 => text::NOT_THE_SAME,
-                _ => text::NONE_OF_THEM,
-            };
-            self.popup_control("direct-not-the-same", t(label), enabled, cx)
-                .border_1()
-                .border_color(p.border)
-                .on_click(cx.listener(move |this, _, window, cx| {
+        let label = match fits.len() {
+            1 => text::NOT_THE_SAME,
+            _ => text::NONE_OF_THEM,
+        };
+        let none = (self.popup_control("direct-not-the-same", t(label), enabled, cx))
+            .border_1()
+            .border_color(p.border)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if !this.still_answering(cx) {
                     this.keep_apart(&name, &others, cx);
                     this.answered(window, cx);
-                }))
-        });
+                }
+            }));
         let link = page.map(|number| {
-            let label = match more {
-                true => text::see_all_on_names_page(fits.len()),
-                false => t(text::COMPARE_ON_NAMES_PAGE).to_owned(),
-            };
+            let label = t(text::COMPARE_ON_NAMES_PAGE);
             self.popup_control("direct-compare", label, true, cx)
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(TabEvent::Project(ProjectEvent::Compare(number)));
@@ -438,7 +437,7 @@ impl DocumentView {
                         .flex_wrap()
                         .items_center()
                         .gap_x(px(8.))
-                        .children(none)
+                        .child(none)
                         .children(link),
                 )
                 .into_any_element(),

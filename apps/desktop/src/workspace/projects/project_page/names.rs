@@ -21,6 +21,7 @@ use mdoc_pii::{
     Category,
     rules::{self, Number, Refused},
 };
+use mdoc_session::writer::Target;
 use mdoc_vault::{Owner, Project, VaultError};
 use std::rc::Rc;
 pub(in crate::workspace) use tab::NamesTab;
@@ -157,8 +158,12 @@ impl Workspace {
             return;
         };
         let known = vault.known(&Owner::Project(id.to_string()));
-        // Whom the user said are two in another window.
-        if let Ok(stored) = vault.project(id) {
+        // Whom the user said are two in another window. A change of this one
+        // that is being written shows the record when it is done.
+        let writes = |to: &Target| matches!(to, Target::Project(project, _) if project == id);
+        if !self.document_writer.writing().is_some_and(writes)
+            && let Ok(stored) = vault.project(id)
+        {
             self.project_written(stored, cx);
         }
         let same = match (self.projects.names(id, || None), &known) {
