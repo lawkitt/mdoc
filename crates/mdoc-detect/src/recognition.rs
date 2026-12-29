@@ -448,6 +448,7 @@ pub fn asked(source: &str, finds: Vec<Detection>) -> Result<Vec<(Span, String)>,
         id: None,
         documents: Documents::of(&[]),
         copies: &[],
+        apart: &[],
     };
     d.saw_roles(crate::role_words(source), true);
     let finds = (project.finds(&d, finds)).ok_or("Invalid detector offsets.")?;

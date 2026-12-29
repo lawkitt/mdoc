@@ -49,8 +49,8 @@ impl Project<'_> {
         Ok(number)
     }
 
-    /// Which of `words` are a lone word that fits two people, with `d` as it is
-    /// now: whose one is counts only in the documents that it stands in, and
+    /// Which of `words` are a lone word that may be two people, with `d` as it
+    /// is now: whose one is counts only in the documents that it stands in, and
     /// each new one asks again.
     pub fn asked_again(&self, d: &Document, words: &[&str]) -> Vec<bool> {
         let open = Open::of(&d.state);
@@ -73,7 +73,9 @@ impl Project<'_> {
             {
                 let read = Rc::new(read.clone());
                 let all = Wordings::of(&[&seen], std::slice::from_ref(&read));
-                let held = self.names.one_of(&seen.holders(&read, category, &all));
+                let held = self
+                    .names
+                    .one_of(&seen.holders(&read, category, None, &all));
                 let firm = category == Category::Organization;
                 held.or_else(|| seen.firm(&read).filter(|_| firm))
             }
@@ -471,7 +473,8 @@ fn meeting(
 ) -> BTreeMap<Number, Number> {
     let here = Seen::of(from.names, &from.documents, &d.id, open);
     let nothing = Open::default();
-    let there = Seen::of(to.names, &to.documents, &d.id, &nothing);
+    let mut there = Seen::of(to.names, &to.documents, &d.id, &nothing);
+    there.apart = to.apart;
     let been: BTreeSet<Number> = (groups.values().flatten().copied())
         .filter(|number| to.names.get(*number).is_some())
         .collect();
@@ -507,14 +510,14 @@ fn meeting(
             for words in full.filter(|words| !shared(words, *root)) {
                 let firm = || (!person).then(|| there.firm(words)).flatten();
                 let mut held = match from.names.category(*root) {
-                    Some(category) => there.holders(words, category, &wordings),
+                    Some(category) => there.holders(words, category, here.woman(*root), &wordings),
                     None => Vec::new(),
                 };
                 // The document's own full name comes first, also while it waits
                 // to be replaced.
                 let own: Vec<_> = (waits.iter())
                     .filter(|full| person && words.len() == 1 && words.shortens(full))
-                    .map(|full| there.holders(full, Category::Person, &wordings))
+                    .map(|full| there.holders(full, Category::Person, None, &wordings))
                     .collect();
                 if !own.is_empty() {
                     held = match own.iter().any(Vec::is_empty) {

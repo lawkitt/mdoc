@@ -129,6 +129,8 @@ pub struct Project<'a> {
     /// it. An answer that a connected app delivers gets only what that app
     /// was sent.
     pub copies: &'a [Copy],
+    /// Pairs of names that the user said are two.
+    pub apart: &'a [(Number, Number)],
 }
 
 /// What a document asks about.

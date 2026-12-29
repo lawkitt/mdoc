@@ -40,7 +40,7 @@ fn every_fixed_case_holds() {
             }
         }
     }
-    assert_eq!(cases, 149 + 423);
+    assert_eq!(cases, 149 + 437);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -92,6 +92,7 @@ fn a_text_with_an_old_alias_is_read_as_it_is() {
         id: Some("1"),
         documents: Documents::of(&[]),
         copies: &[],
+        apart: &[],
     };
     let chain = ["Ивана"; 40].join("-");
     let mut d = Document::new("a", format!("Ann Lee met Bob. {chain}"));
@@ -119,6 +120,7 @@ fn a_moved_paragraph_keeps_its_names() {
         id: Some("1"),
         documents: Documents::of(&[]),
         copies: &[],
+        apart: &[],
     };
     let mut d = Document::new("a", "Ann Lee paid.\n\nThe end.");
     project.scanned(&mut d, &[Find::new(0.into()..7.into(), Category::Person)]);

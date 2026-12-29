@@ -217,6 +217,48 @@ fn a_name_typed_over_counts_for_how_far_an_answer_goes() {
     assert_eq!(next.text(), "PERSON_4 wrote.");
 }
 
+/// Somebody known only by the surname, whom a title or the user keeps apart
+/// from the full name with it: a new letter asks with both, and the answer is
+/// for that letter. Whom its own title rules out is not among them.
+#[test]
+fn one_kept_apart_from_the_full_name_is_asked_about_with_it() {
+    let letters = Letters::new();
+    letters.replaced("Mrs Agnes Whitlock came.", &["Agnes Whitlock"]);
+    letters.replaced("Mr Whitlock rang.", &["Whitlock"]);
+    let asked = |text: &str| {
+        let mut open = letters.letter(text, &["Whitlock"]);
+        open.asks();
+        let rows = open.rows(&open.mentions());
+        let mut asked = open.may_be(&rows, &[], &[]).into_iter();
+        asked.next().map(|one| (one.fits, one.everywhere))
+    };
+    let (agnes, he) = (Who::Known(1), Who::Known(2));
+    let both = (vec![agnes.clone(), he], false);
+    assert_eq!(asked("Whitlock called."), Some(both));
+    let hers = asked("Mrs Whitlock has it.").map(|(fits, _)| fits);
+    assert_eq!(hers, Some(vec![agnes]));
+    assert_eq!(asked("Mr Whitlock left."), None);
+
+    let letters = Letters::new();
+    letters.replaced("Nora Falk paid.", &["Nora Falk"]);
+    letters.replaced("Falk wrote.", &["Falk"]);
+    assert_eq!(
+        letters.replaced("Falk sat.", &["Falk"]).text(),
+        "PERSON_2 sat."
+    );
+    let apart = |project: &mut mdoc_vault::Project| {
+        project.dismiss(2, 1);
+    };
+    letters
+        .vault
+        .update_project(&letters.project, apart)
+        .unwrap();
+    assert_eq!(
+        letters.replaced("Falk left.", &["Falk"]).text(),
+        "PERSON_3 left."
+    );
+}
+
 /// Neither has a number yet, where the letter has two whom it may be.
 #[test]
 fn two_new_names_are_one_before_replace() {
@@ -508,11 +550,13 @@ fn same_as_of_a_name_that_two_have_is_for_this_letter() {
         let (before, shown) = (whose(&mut second), second.text().to_owned());
         // What the menu says.
         let kept = letters.vault.project(&letters.project).unwrap().dismissed;
-        let Who::Known(name) = before[0] else {
-            panic!("{case}: {before:?}");
-        };
-        let only = second.only_here(&kept);
-        assert!(only.has(name, &Who::Known(samuel)), "{case}");
+        // After "None of them" a new letter has somebody new, with no number
+        // before Replace.
+        assert_eq!(matches!(before[0], Who::New(_)), none_of_them && !replaced);
+        if let Who::Known(name) = before[0] {
+            let only = second.only_here(&kept);
+            assert!(only.has(name, &Who::Known(samuel)), "{case}");
+        }
         let mut editor = same_as(&letters, &mut second, samuel, &[]);
         let his = [Who::Known(samuel), Who::Known(samuel)];
         assert_eq!(whose(&mut second), his, "{case}");
@@ -623,6 +667,41 @@ fn the_same_person_is_for_this_letter_where_two_fit() {
         assert_eq!((whose(&mut second), second.text()), (before, &*shown));
         assert!(editor.travel(&mut second, false));
         assert_eq!(whose(&mut second), [samuel.clone(), samuel]);
+    }
+}
+
+/// Letter 2's "Mr Whitlock" is a person of his own: whoever the "Whitlock" of
+/// this letter is, he stays himself there.
+#[test]
+fn an_answer_leaves_one_kept_apart_alone() {
+    let agnes = Who::Known(1);
+    for text in ["Whitlock called.", "Mrs Whitlock called."] {
+        for replaced in [false, true] {
+            for answers in [false, true] {
+                let letters = Letters::new();
+                letters.replaced("Mrs Agnes Whitlock came.", &["Agnes Whitlock"]);
+                let he = letters.replaced("Mr Whitlock rang.", &["Whitlock"]);
+                let mut open = match replaced {
+                    true => letters.replaced(text, &["Whitlock"]),
+                    false => letters.letter(text, &["Whitlock"]),
+                };
+                let who = whose(&mut open).remove(0);
+                if answers {
+                    same(&letters, &mut open, &who, &agnes);
+                } else {
+                    let all = Choice {
+                        at: open.mentions()[0].at,
+                        reach: Reach::All,
+                    };
+                    let done = open.same_as(Some(&letters.vault), &[all], Whom::Name(1), &[]);
+                    done.expect("whom the user chose");
+                }
+                assert_eq!(whose(&mut open), std::slice::from_ref(&agnes));
+                let mut there = OpenDocument::open(&letters.vault, he.id().unwrap()).unwrap();
+                assert_eq!(whose(&mut there), [Who::Known(2)]);
+                assert_eq!(there.text(), "Mr PERSON_2 rang.");
+            }
+        }
     }
 }
 

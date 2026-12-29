@@ -621,6 +621,15 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
         "unmerge" => app.act(letter, |open, vault| {
             open.act_on_names(vault, |p| p.separate(a.unwrap_or_default()))
         }),
+        "apart" => {
+            app.follow().map_err(|e| format!("{e:?}"))?;
+            let (a, b) = (a.unwrap_or_default(), b.unwrap_or_default());
+            (app.vault.update_project(owner.id(), |project| {
+                project.dismiss(a, b);
+            }))
+            .map(drop)
+            .map_err(|error| Why::from(error).into())
+        }
         "forget" => {
             app.follow().map_err(|e| format!("{e:?}"))?;
             (app.vault.forget(&owner, a.unwrap_or_default(), None))

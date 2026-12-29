@@ -46,6 +46,8 @@ pub struct World {
     pub names: BTreeMap<Owner, Names>,
     pub letters: BTreeMap<String, Letter>,
     pub copies: Vec<Copy>,
+    /// Whom the user said are two, in each Project.
+    pub apart: BTreeMap<Owner, Vec<(Number, Number)>>,
     pub replies: Vec<(Option<u32>, Reply)>,
 }
 
@@ -330,12 +332,14 @@ impl World {
             .collect();
         let mut names = self.names.remove(owner).unwrap_or_default();
         let mut numbers = self.numbers;
+        let apart = self.apart.get(owner).cloned().unwrap_or_default();
         let empty = Project {
             names: &mut names,
             numbers: &mut numbers,
             id: id.as_deref(),
             documents: Documents::of(&[]),
             copies: &copies,
+            apart: &apart,
         };
         let documents: Vec<_> = letters
             .iter()
@@ -1202,6 +1206,17 @@ impl World {
             "list-merge" => {
                 let (a, b) = (self.listed(letter, one)?, self.listed(letter, other)?);
                 self.on(letter, |project, _| project.combine(a, b))
+            }
+            // "Not the same".
+            "apart" => {
+                let pair = (self.listed(letter, one)?, self.listed(letter, other)?);
+                match self.owner(letter) {
+                    Owner::Letter(_) => missing(letter),
+                    owner => {
+                        self.apart.entry(owner).or_default().push(pair);
+                        Ok(())
+                    }
+                }
             }
             "unmerge" => {
                 let number = self.listed(letter, one)?;
