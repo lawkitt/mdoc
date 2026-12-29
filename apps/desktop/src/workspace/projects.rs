@@ -44,6 +44,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
 
 pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) page: Option<crate::workspace::projects::project_page::ProjectPage>,
+    /// The place that a document is being opened for.
+    open_at: Option<(mdoc_store::document_id::VaultId, mdoc_pii::rules::PlaceId)>,
     /// The Project page's Ask menu (Milestone 2 item 10).
     pub(in crate::workspace) ask_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
     /// Merge with… of a row in the names list.
@@ -83,6 +85,7 @@ impl ProjectsState {
             list_open: false,
             names_width: None,
             as_list: false,
+            open_at: None,
             #[cfg(test)]
             member_reads: 0,
             project_list_focus: cx.focus_handle(),

@@ -13,7 +13,8 @@ use gpui::{
     AnyElement, Context, Focusable, HighlightStyle, Pixels, Point, SharedString, StyledText,
     Window, div, prelude::*, px,
 };
-use mdoc_pii::rules::Number;
+use mdoc_pii::rules::{Number, PlaceId};
+use mdoc_store::document_id::VaultId;
 use mdoc_vault::Project;
 
 impl Workspace {
@@ -476,6 +477,16 @@ impl Workspace {
         (documents.into_iter())
             .map(|(document, places)| {
                 let id = document.id.clone();
+                let only = tab.spelling.as_deref();
+                let open = tab.opened.contains(&id);
+                let read = tab.sentences(&id);
+                let mut all: Vec<_> = (read.flatten().unwrap_or_default().iter())
+                    .filter(|one| only.is_none_or(|only| one.words == only))
+                    .collect();
+                if !open && let Some(asked) = asked.as_deref() {
+                    all.sort_by_key(|one| one.words != asked);
+                }
+                let first = all.first().map(|one| one.place);
                 let mut shown = div()
                     .flex()
                     .flex_col()
@@ -487,33 +498,33 @@ impl Workspace {
                         div()
                             .flex()
                             .gap_2()
+                            .items_center()
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
+                                div().flex_1().min_w_0().flex().child(
+                                    self.opens_place(
+                                        format!("project-name-document-{id}"),
+                                        &id,
+                                        first,
+                                        cx,
+                                    )
+                                    .aria_label(document.title.clone())
+                                    .max_w_full()
                                     .truncate()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .child(document.title.clone()),
+                                ),
                             )
                             .child(div().text_color(p.header_muted).child(places.to_string())),
                     );
-                match tab.sentences(&id) {
+                match read {
                     // Its lines, before they are read.
                     None => shown = shown.child(div().h(px(36.))),
                     Some(None) => shown = shown.child(empty_line(t(text::DOCUMENT_NOT_READ), p)),
-                    Some(Some(all)) => {
-                        let only = tab.spelling.as_deref();
-                        let mut all: Vec<_> = (all.iter())
-                            .filter(|one| only.is_none_or(|only| one.words == only))
-                            .collect();
-                        let open = tab.opened.contains(&id);
-                        if !open && let Some(asked) = asked.as_deref() {
-                            all.sort_by_key(|one| one.words != asked);
-                        }
+                    Some(Some(_)) => {
                         let more = all.len().saturating_sub(1);
                         let count = if open { all.len() } else { 1 };
-                        shown =
-                            shown.children(all.into_iter().take(count).map(|s| self.sentence(s)));
+                        let some = all.into_iter().take(count);
+                        shown = shown.children(some.map(|one| self.sentence(&id, one, cx)));
                         if more > 0 {
                             shown = shown.child(self.more_places(id, more, open, cx));
                         }
@@ -524,8 +535,35 @@ impl Workspace {
             .collect()
     }
 
+    /// Opens `document`, at `place`: its text stays on the column's edge.
+    fn opens_place(
+        &self,
+        id: String,
+        document: &str,
+        place: Option<PlaceId>,
+        cx: &mut Context<Self>,
+    ) -> ui::Control {
+        let document = VaultId::parse(document);
+        self.page_control(SharedString::from(id), "", cx)
+            .role(gpui::Role::Link)
+            .mx(px(-8.))
+            .my(px(-4.))
+            .rounded(px(tokens::RADIUS_SMALL))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(document) = document.clone() {
+                    this.open_place(document, place, window, cx);
+                }
+            }))
+    }
+
     /// The sentence, its place marked; what follows a short one is quieter.
-    fn sentence(&self, sentence: &Sentence) -> impl IntoElement {
+    /// It opens there.
+    fn sentence(
+        &self,
+        document: &str,
+        sentence: &Sentence,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let mark = HighlightStyle {
@@ -534,6 +572,11 @@ impl Workspace {
                 ..theme.applied()
             }),
             font_weight: Some(gpui::FontWeight::SEMIBOLD),
+            underline: Some(gpui::UnderlineStyle {
+                thickness: px(1.),
+                color: Some(theme.applied().opacity(0.6)),
+                wavy: false,
+            }),
             ..Default::default()
         };
         let quiet = HighlightStyle {
@@ -550,12 +593,17 @@ impl Workspace {
                 StyledText::new(sentence.words.clone()).with_highlights([(words, mark)])
             }
         };
-        div()
-            .text_size(tokens::text(tokens::TEXT_BODY))
-            .line_height(gpui::relative(1.45))
-            .line_clamp(2)
-            .text_ellipsis()
-            .child(line)
+        let says = (sentence.passage.as_ref()).map_or(&sentence.words, |one| &one.text);
+        let id = format!("project-sentence-{document}-{}", sentence.place);
+        self.opens_place(id, document, Some(sentence.place), cx)
+            .aria_label(says.clone())
+            .child(
+                div()
+                    .line_height(gpui::relative(1.45))
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .child(line),
+            )
     }
 
     fn more_places(

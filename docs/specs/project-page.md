@@ -9,6 +9,8 @@ What a name is: [Names](names.md). The rest of the app: [Desktop](desktop.md).
   while it is open. The categories are the Project's; the phrases are those
   of Settings and are changed there. An "always" phrase waits while its
   category is off.
+- Back and Forward show the page as it was left, with its tab, search,
+  chosen name and scroll. This is kept in memory, without the sentences.
 - `Documents` shows cards or a list, one choice for every Project, saved
   with the session. Both show title, type, status and day. The status says
   "Reviewed", not "Ready": whether a document may leave is checked when it
@@ -25,3 +27,5 @@ What a name is: [Names](names.md). The rest of the app: [Desktop](desktop.md).
   and a second line says what was found where the first doesn't show it.
 - The details count places as the documents were last saved. Their sentences
   are read when a name is chosen, never logged and never kept.
+- A sentence opens its document at that place, found by the place's id: once
+  it is gone, mdoc says so and shows no other place with the same words.

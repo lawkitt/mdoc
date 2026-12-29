@@ -135,10 +135,11 @@ impl Workspace {
 
     pub(in crate::workspace) fn project_page(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.keep_names_tab(cx);
+        self.bring_page_back(window, cx);
         let page = self.project_ui.page.as_ref().unwrap();
         let Some(project) = self.projects.project(&page.id).cloned() else {
             let gone = crate::workspace::sidebar::navigation::Stop::Project(page.id.clone());

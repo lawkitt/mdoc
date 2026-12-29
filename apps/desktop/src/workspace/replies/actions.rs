@@ -101,7 +101,7 @@ impl Workspace {
         }
         self.end_rename(true, cx);
         self.project_ui.list_open = false;
-        self.project_ui.page = None;
+        self.leave_project_page(window, cx);
         let theme = self.window.theme.get();
         let scroll = gpui::ScrollHandle::new();
         let editor = cx.new(|cx| {

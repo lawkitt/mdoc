@@ -426,6 +426,7 @@ impl Workspace {
                 this.attach_project(id, cx);
                 // Opened from an AI notification: for review.
                 this.review_if_asked(id, window, cx);
+                this.show_place_if_asked(id, window, cx);
                 this.refresh_saved_replies(cx);
                 // A view kept while it loaded may be evicted now.
                 this.evict(window, cx);
@@ -461,7 +462,7 @@ impl Workspace {
             return;
         }
         self.close_menus(window, cx);
-        self.project_ui.page = None;
+        self.leave_project_page(window, cx);
         self.reply_page = None;
         self.end_rename(true, cx);
         // Viewed again before its eviction's write ended: it stays. An

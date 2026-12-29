@@ -851,6 +851,7 @@ impl Workspace {
         else {
             return;
         };
+        self.leave_project_page(window, cx);
         let stop = self.navigation.go(index);
         self.close_shortcuts(window, cx);
         self.close_page_menus();
@@ -861,7 +862,10 @@ impl Workspace {
             Stop::Home => self.show_home(window, cx),
             Stop::Tab(id) => self.activate(id, window, cx),
             Stop::Document(id) => self.open_vault_document(id, window, cx),
-            Stop::Project(id) => self.show_project_page(&id, Place::Header, window, cx),
+            Stop::Project(id) => match self.navigation.take_page() {
+                Some(page) => self.return_to_project_page(page, window, cx),
+                None => self.show_project_page(&id, Place::Header, window, cx),
+            },
             Stop::Reply(id) => self.show_reply_page(&id, Arrival::Visit, window, cx),
         }
     }

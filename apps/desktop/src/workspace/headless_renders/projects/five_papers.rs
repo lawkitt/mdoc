@@ -1,6 +1,8 @@
 //! The Names tab with the five invented papers of milestone 29 (#2145): the
 //! list beside a name, a search by a spelling, one spelling's places, and
-//! the smallest window's list and details.
+//! the smallest window's list and details; one place in its document, and
+//! Back.
+use crate::names::sentences;
 use crate::ui::tokens;
 use crate::workspace::headless_renders::{Driver, HEIGHT, Result, WIDTH, languages};
 use crate::workspace::projects::project_page::Segment;
@@ -8,7 +10,7 @@ use mdoc_pii::{
     Category,
     rules::{Number, Refused},
 };
-use mdoc_store::settings::InterfaceSize;
+use mdoc_store::{document_id::VaultId, settings::InterfaceSize};
 use mdoc_vault::{NewProject, Owner, Vault};
 use serde_json::json;
 use std::ops::Range;
@@ -46,6 +48,39 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     d.capture_with("names-tab-found", page())?;
     d.change(|w, _, cx| w.show_spelling(Some("Dan".into()), cx))?;
     d.capture_with("names-tab-spelling", page())?;
+    // To a place in the invoice's table, and back to the same page.
+    d.change(|w, window, cx| {
+        let vault = w.vault.vault().cloned().ok_or("the fixture Vault")?;
+        let documents = vault.documents_in(Some(&id));
+        let invoice = documents
+            .iter()
+            .find(|one| one.title.starts_with("Invoice"));
+        let invoice = invoice.ok_or("the invoice")?.id.clone();
+        // As the invoice calls Daniel.
+        let read = sentences(&vault, &id, &invoice, &[daniel + 14]);
+        let read = read.map_err(|e| e.to_string())?.unwrap_or_default();
+        let place = read.last().ok_or("its place")?.place;
+        let document = VaultId::parse(&invoice).ok_or("the document's id")?;
+        w.open_place(document, Some(place), window, cx);
+        Ok::<_, String>(())
+    })??;
+    let mut opened = false;
+    for _ in 0..600 {
+        d.settle()?;
+        opened = d.change(|w, _, cx| {
+            (w.active_view()).is_some_and(|view| view.read(cx).active_annotation().is_some())
+        })?;
+        if opened {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    if !opened {
+        return Err("timed out waiting for the place".into());
+    }
+    d.capture_with("names-place", json!({"project_page": false}))?;
+    d.change(|w, window, cx| w.navigate(true, window, cx))?;
+    d.capture_with("names-tab-back", page())?;
     search(d, "")?;
     d.resize(720., 480.)?;
     let narrow = || json!({"project_page": true, "viewport": [720., 480.]});

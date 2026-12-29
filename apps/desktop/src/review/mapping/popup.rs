@@ -260,7 +260,7 @@ impl DocumentView {
     pub(super) fn active_original(&self) -> Option<Arc<str>> {
         self.active_place().map(Place::label)
     }
-    pub(in crate::review) fn active_annotation(&self) -> Option<u64> {
+    pub(crate) fn active_annotation(&self) -> Option<u64> {
         self.active_place().map(|place| place.id)
     }
     /// Whether the popup's mention is a kept original (Replace unticked).

@@ -353,6 +353,8 @@ reply-alias-menu
 names-tab
 names-tab-found
 names-tab-spelling
+names-place
+names-tab-back
 names-tab-narrow
 names-tab-narrow-details
 names-tab-large-ru

@@ -6,7 +6,10 @@ use crate::review::card_place;
 use crate::review::{decision_log::Decision, shown::number_of, text};
 use crate::workspace::{ProjectEvent, TabEvent};
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
-use mdoc_pii::{Category, rules::Number};
+use mdoc_pii::{
+    Category,
+    rules::{Number, PlaceId},
+};
 use mdoc_session::open::Spot;
 use mdoc_session::open::{Choice, Who, Whom, Why};
 use std::sync::Arc;
@@ -303,6 +306,22 @@ impl DocumentView {
         self.leave_original(window, cx);
         self.editor.update(cx, |e, cx| e.set_cursor(offset, cx));
         self.activate_annotation(annotation, window, cx);
+    }
+
+    /// Shows place `place` with its card. Whether the text still has it.
+    pub(crate) fn show_place(
+        &mut self,
+        place: PlaceId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let found = (self.pii.shown.places.iter())
+            .find(|one| one.placed == Some(place) && one.words.is_some())
+            .map(|one| (one.id, one.range.start));
+        if let Some((annotation, offset)) = found {
+            self.navigate_identity_mention(annotation, offset, window, cx);
+        }
+        found.is_some()
     }
 
     /// Show the active `annotation` at `offset` with its popup, as

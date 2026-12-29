@@ -171,16 +171,6 @@ impl Workspace {
             let back = window.focused(cx);
             return self.open_scan_settings(back, cx);
         }
-        if let Some(view) = self.active_view() {
-            view.update(cx, |view, _| {
-                view.active = false;
-                view.pii.dismiss_popup();
-            });
-        }
-        self.reply_page = None;
-        self.project_ui.list_open = false;
-        self.project_ui.project_list_return = None;
-        self.end_rename(true, cx);
         let input = |cx: &mut gpui::Context<SearchInput>, placeholder, context| {
             SearchInput::new(cx)
                 .with_theme(self.window.theme.clone())
@@ -206,12 +196,11 @@ impl Workspace {
             refusal: None,
             names: super::names::NamesTab::new(cx),
             scan_settings: None,
+            back_to: None,
             _filter_changes: changes,
         };
         let focus = page.title_focus.clone();
-        self.project_ui.page = Some(page);
-        self.note_destination(crate::workspace::sidebar::navigation::Arrival::Visit, cx);
-        self.drop_if_empty_new(self.tabs.active(), window, cx);
+        self.put_project_page(page, window, cx);
         match place {
             Place::Rename => self.start_rename_project(id.into(), window, cx),
             Place::Delete => self.delete_project(id.into(), window, cx),
@@ -253,6 +242,7 @@ impl Workspace {
             return;
         }
         page.segment = segment;
+        page.back_to = None;
         if segment == Segment::Activity {
             let id = page.id.clone();
             self.load_ai_activity(&id);

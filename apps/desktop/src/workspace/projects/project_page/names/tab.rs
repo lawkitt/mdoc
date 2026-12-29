@@ -1,7 +1,7 @@
 //! What the Names tab shows: the name chosen, how the list and the details
 //! stand, and the sentences read for that name.
 use super::super::Segment;
-use crate::names::{Line, Names, Sentence};
+use crate::names::{Line, Names, Row, Sentence};
 use crate::workspace::Workspace;
 use gpui::{Context, FocusHandle, Task, UniformListScrollHandle, Window, px};
 use mdoc_pii::{Category, rules::Number};
@@ -75,6 +75,36 @@ impl NamesTab {
             divider_focus: focus(),
             read: None,
         }
+    }
+
+    pub(in crate::workspace::projects::project_page) fn list_focus(&self) -> &FocusHandle {
+        &self.list_focus
+    }
+
+    pub(in crate::workspace::projects::project_page) fn details_focus(&self) -> &FocusHandle {
+        &self.details_focus
+    }
+
+    pub(in crate::workspace::projects::project_page) fn shows_details(&self) -> bool {
+        self.in_details || !self.single()
+    }
+
+    /// The row of the name chosen, if it is still there.
+    pub(in crate::workspace::projects::project_page) fn chosen<'a>(
+        &self,
+        names: &'a Names,
+    ) -> Option<&'a Row> {
+        names.row(self.selected?)
+    }
+
+    /// Every sentence of the chosen name is read.
+    pub(in crate::workspace::projects::project_page) fn all_read(&self) -> bool {
+        (self.read.as_ref()).is_none_or(|read| read.sentences.len() == read.documents.len())
+    }
+
+    /// The page is left: what is being read for it stops.
+    pub(in crate::workspace::projects::project_page) fn forget_sentences(&mut self) {
+        self.read = None;
     }
 
     /// Whether the list and the details show one at a time.
@@ -223,6 +253,7 @@ impl Workspace {
             tab.opened.clear();
             page.renaming = None;
             page.refusal = None;
+            page.back_to = None;
             page.scroll.set_offset(gpui::point(px(0.), px(0.)));
         }
         self.show_chosen_line(cx);

@@ -13456,6 +13456,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "इस प्रोजेक्ट के किसी दस्तावेज़ में नहीं है।",
             "이 프로젝트의 문서에 없습니다.",
         ],
+        "This place is not in the document any more." => &[
+            "Этого места в документе больше нет.",
+            "Este lugar ya no está en el documento.",
+            "Este trecho não está mais no documento.",
+            "Ce passage n’est plus dans le document.",
+            "Diese Stelle ist nicht mehr im Dokument.",
+            "文档中已没有这处内容。",
+            "この箇所は文書にもうありません。",
+            "यह जगह अब दस्तावेज़ में नहीं है।",
+            "이 위치는 더 이상 문서에 없습니다.",
+        ],
         "This document can't be read." => &[
             "Этот документ не удаётся прочитать.",
             "No se puede leer este documento.",

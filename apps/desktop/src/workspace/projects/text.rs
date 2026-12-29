@@ -272,6 +272,7 @@ pub(crate) const ALL: &str = "All";
 pub(crate) const JOINED_NAMES: &str = "Joined names";
 pub(crate) const IN_NO_DOCUMENT: &str = "In none of this Project's documents.";
 pub(crate) const DOCUMENT_NOT_READ: &str = "This document can't be read.";
+pub(crate) const PLACE_GONE: &str = "This place is not in the document any more.";
 pub(crate) fn places(places: usize) -> String {
     localized(
         "Places: {places}",

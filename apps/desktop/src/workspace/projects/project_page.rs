@@ -3,6 +3,7 @@
 //! Projects and the Vault's summaries; it opens no document. The
 //! page's struct is here; its state, view and actions each have their file.
 mod actions;
+mod leaving;
 pub(in crate::workspace) mod merge_menu;
 mod names;
 mod scan_settings;
@@ -38,7 +39,23 @@ pub(in crate::workspace) struct ProjectPage {
     names: names::NamesTab,
     /// Its sheet, while it is open.
     scan_settings: Option<scan_settings::ScanSettings>,
+    /// What a page that was left gets back once it is drawn again.
+    back_to: Option<BackTo>,
     _filter_changes: Subscription,
+}
+
+/// Where the keyboard and the scroll were.
+struct BackTo {
+    focus: Option<Focused>,
+    offset: gpui::Point<gpui::Pixels>,
+    /// What has the keyboard until then.
+    meanwhile: FocusHandle,
+}
+
+enum Focused {
+    /// One of the page's [`ProjectPage::controls`].
+    Control(String),
+    Fixed(FocusHandle),
 }
 
 /// Controls of the header and the segment row, kept across segments.

@@ -2,11 +2,12 @@
 //! round each place, as the document was last saved. Read when it is shown,
 //! never logged and never kept.
 use mdoc_editor::{Passage, SearchIndex, on_one_line};
-use mdoc_pii::rules::Number;
+use mdoc_pii::rules::{Number, PlaceId};
 use mdoc_vault::{Vault, VaultError};
 
 /// A place of the name.
 pub(crate) struct Sentence {
+    pub(crate) place: PlaceId,
     /// The words that stand there.
     pub(crate) words: String,
     /// None where the text shows nothing of them, as in the address of a link.
@@ -44,7 +45,11 @@ pub(crate) fn sentences(
     let places = places.into_iter().zip(passages);
     Ok(Some(
         places
-            .map(|((_, words), passage)| Sentence { words, passage })
+            .map(|((place, words), passage)| Sentence {
+                place: place.id,
+                words,
+                passage,
+            })
             .collect(),
     ))
 }

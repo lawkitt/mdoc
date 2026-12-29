@@ -43,7 +43,9 @@ For: {16:M. Oakes}, care of {5:Larkfield Lettings Ltd}
 
 Property: {14:Flat 4, 22 Quarry Lane}. Access given by {17:D. Okafor}.
 
-New pump fitted, tested with {17:D. Okafor} present
+| Work | Price |
+| --- | --- |
+| New pump fitted, tested with {17:D. Okafor} present | £310 |
 
 Engineer: {18:Tomasz Zielinski}
 
