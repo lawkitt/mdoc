@@ -148,7 +148,7 @@ impl DocumentView {
             let now = |who: &Who, at: Option<Spot>| {
                 let place = self.pii.shown.at(at?)?;
                 let name = self.pii.shown.name(place.name)?;
-                Some(name.who.clone()).filter(|_| matches!(who, Who::New(_)))
+                matches!(who, Who::New(_)).then(|| name.who.clone())
             };
             // Each by itself: the other may be replaced later.
             let a = now(&pair.0, spots[0]).unwrap_or(pair.0.clone());
