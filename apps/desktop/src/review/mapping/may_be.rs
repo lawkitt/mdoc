@@ -264,7 +264,8 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// Same person: all of name `id` is `whom`, in the whole Project.
+    /// Same person: all of name `id` is `whom`, in the whole Project, or here
+    /// alone where other documents still ask.
     fn answer_same(&mut self, id: u64, whom: &Fit, window: &mut Window, cx: &mut Context<Self>) {
         if self.still_answering(cx) {
             return;
@@ -278,16 +279,16 @@ impl DocumentView {
         let Some((from, words)) = self.all_of(id).zip(self.words_of_name(id)) else {
             return;
         };
+        let places = self.places_to_give(id).count();
         let did = self.act(cx, |open, vault| open.same_person(vault, from.at, to));
         if let Some(Did { answer, before }) = did {
             let (name, root) = answer;
-            self.joined(
-                [&words, &whom.words.as_str().into()],
-                name,
-                root,
-                before,
-                cx,
-            );
+            let into = whom.words.as_str().into();
+            let one = (self.pii.open.names().get(name)).is_some_and(|name| name.into.is_some());
+            match one {
+                true => self.joined([&words, &into], name, root, before, cx),
+                false => self.given([words, into], places, before, cx),
+            }
         }
         self.answered(window, cx);
     }
@@ -388,7 +389,10 @@ impl DocumentView {
             _ => None,
         };
         let same = t(text::same_one(category));
-        let both = match (fits.as_slice(), in_project) {
+        // Where others still ask, it is said of this document.
+        let everywhere =
+            (self.questions().iter()).any(|one| name_id(&one.name) == id && one.everywhere);
+        let both = match (fits.as_slice(), in_project && everywhere) {
             (
                 [
                     Fit {

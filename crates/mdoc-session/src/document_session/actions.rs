@@ -431,8 +431,9 @@ impl Document {
             } => {
                 let one = self.mention(mention)?;
                 let choices = [choice(mention, scope)];
+                let apart = self.dismissed.clone();
                 self.same_as(store, &one, &target, |open, vault, whom| {
-                    open.same_as(vault, &choices, whom)
+                    open.same_as(vault, &choices, whom, &apart)
                 })?;
             }
             A::NewAlias { mention } => {

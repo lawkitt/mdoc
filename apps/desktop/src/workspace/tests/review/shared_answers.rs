@@ -130,7 +130,9 @@ fn a_combined_name_shows_in_an_unfiled_reply(cx: &mut TestAppContext) {
             at: ann,
             reach: Reach::All,
         };
-        let did = view.act(cx, |open, vault| open.same_as(vault, &[ann], Whom::At(bob)));
+        let did = view.act(cx, |open, vault| {
+            open.same_as(vault, &[ann], Whom::At(bob), &[])
+        });
         assert!(did.is_some());
     });
     cx.run_until_parked();

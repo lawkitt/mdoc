@@ -426,6 +426,69 @@ fn two_brothers_stay_two_when_a_letter_is_corrected() {
     assert_eq!(there.identities.len(), 2);
 }
 
+/// Two are called Okafor. "Same as…" in one letter, before Replace, is for its
+/// own places, in one step; the letter that said "Not the same" stays.
+#[test]
+fn a_surname_of_two_is_given_in_this_letter_alone() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Lease".into()).unwrap().id;
+    let brothers = ["Daniel Okafor", "Samuel Okafor"];
+    let text = "Daniel Okafor met Samuel Okafor.";
+    let both = phone.scanned(text, &brothers, Some(&project));
+    let known = both.review(ReviewAction::ReplaceAll).unwrap();
+    both.save_into_vault().unwrap();
+    let hedge = phone.scanned("Okafor cut the hedge.", &["Okafor"], Some(&project));
+    let own = hedge.review(ReviewAction::ReplaceAll).unwrap();
+    for name in brothers {
+        let (from, into) = (own.identities[0].id.clone(), identity(&known, name));
+        hedge
+            .review(ReviewAction::DismissHint { from, into })
+            .unwrap();
+    }
+    let hedge = hedge.save_into_vault().unwrap().id;
+    let text = "Okafor put the bins out. The bill went to Okafor.";
+    let letter = phone.scanned(text, &["Okafor"], Some(&project));
+    let same = ReviewAction::SameAs {
+        mention: mention(&letter, "Okafor", 0),
+        scope: Scope::All,
+        target: identity(&known, "Samuel Okafor"),
+    };
+    let his = "PERSON_2 put the bins out. The bill went to PERSON_2.";
+    assert_eq!(letter.review(same).unwrap().text, his);
+    assert_eq!(letter.review(ReviewAction::Undo).unwrap().text, text);
+    assert_eq!(letter.review(ReviewAction::Redo).unwrap().text, his);
+    letter.save_into_vault().unwrap();
+    let there = phone.reopened(&hedge).snapshot().unwrap();
+    assert_eq!(there.text, own.text);
+}
+
+/// The same for *Link*, which answers the iPhone's "may be the same".
+#[test]
+fn a_surname_of_two_is_linked_in_this_letter_alone() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Lease".into()).unwrap().id;
+    let brothers = ["Daniel Okafor", "Samuel Okafor"];
+    let text = "Daniel Okafor met Samuel Okafor.";
+    let both = phone.scanned(text, &brothers, Some(&project));
+    let known = both.review(ReviewAction::ReplaceAll).unwrap();
+    both.save_into_vault().unwrap();
+    let hedge = phone.scanned("Okafor cut the hedge.", &["Okafor"], Some(&project));
+    let own = hedge.review(ReviewAction::ReplaceAll).unwrap();
+    let hedge = hedge.save_into_vault().unwrap().id;
+    let letter = phone.scanned("Okafor rang.", &["Okafor"], Some(&project));
+    let shown = letter.review(ReviewAction::ReplaceAll).unwrap();
+    let link = ReviewAction::Link {
+        from: vec![identity(&own, "Okafor")],
+        into: identity(&known, "Samuel Okafor"),
+    };
+    assert_eq!(letter.review(link).unwrap().text, "PERSON_2 rang.");
+    assert_eq!(letter.review(ReviewAction::Undo).unwrap().text, shown.text);
+    letter.review(ReviewAction::Redo).unwrap();
+    letter.save_into_vault().unwrap();
+    let there = phone.reopened(&hedge).snapshot().unwrap();
+    assert_eq!(there.text, own.text);
+}
+
 /// A label that says a name known since leaves with the user's own copy only,
 /// which is then marked.
 #[test]

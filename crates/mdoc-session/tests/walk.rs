@@ -554,13 +554,13 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             open.new_alias(Some(vault), this, None)
         }),
         "same" => app.act(letter, |open, vault| {
-            open.same_as(Some(vault), &[this], Whom::At(at(&second)))
+            open.same_as(Some(vault), &[this], Whom::At(at(&second)), &[])
         }),
         "merge" => app.act(letter, |open, vault| {
-            open.same_as(Some(vault), &[all], Whom::At(at(&second)))
+            open.same_as(Some(vault), &[all], Whom::At(at(&second)), &[])
         }),
         "give" => app.act(letter, |open, vault| {
-            open.same_as(Some(vault), &[this], Whom::Name(b.unwrap_or_default()))
+            open.same_as(Some(vault), &[this], Whom::Name(b.unwrap_or_default()), &[])
         }),
         "rename" => {
             // The user sees what it does before.
