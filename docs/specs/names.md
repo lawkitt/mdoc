@@ -1,6 +1,6 @@
 # Names
 
-Whose a place is, what mdoc asks, what leaves and how answers read
+Whose a place is and what leaves
 ([#2170](https://github.com/lawkitt/mdoc/issues/2170); [ADR
 0135](../adr/0135-a-place-keeps-its-words-and-a-number.md)). A wrong rule
 changes here, with the maintainer.
@@ -63,7 +63,8 @@ Decided once, when a find is accepted; only the user changes it.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
-  nowhere there. If it can be the other's basic form, it is nobody's.
+  nowhere there. If it can be the other's basic form, it is nobody's,
+  as "Титов" beside "Олега Титова" or, its first name unknown, "Вера Титова".
   Initials fit in their order.
 - **A case form that can be another person's own name** is not joined:
   "Александра Петрова" beside "Александр Петров", "Daniels" beside "Daniel".
@@ -90,8 +91,8 @@ All else gets its own alias.
   over the corrected words. What a correction cuts off is asked about:
   capitalized words, and any where the place was corrected before.
 - **Typing into an alias** drops the place; its words stay known.
-  **Not a name** on a replaced place takes it back, and nothing asks because
-  of it, until the user marks the name again.
+  **Not a name** on a replaced place takes it back, and nothing asks
+  until the user marks the name again.
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links
   two names of one category and moves no number. None is in a document's Undo.
@@ -100,7 +101,7 @@ All else gets its own alias.
   nobody there. A document outside the Project brings the person back when
   filed.
 - **A move** asks nothing and keeps numbers and links. As after a scan
-  there, who has the same words is combined, and Separate
+  there, the same words are combined; Separate
   undoes it. A Keep asks again in a Project.
 
 ## What a Project knows
