@@ -1,6 +1,6 @@
 //! Scan settings: what the next scans of the Project's documents look for,
 //! in a sheet over its page. The categories, and the phrases that scans skip
-//! or always suggest: the Project's own over those from Settings.
+//! or always suggest, from Settings.
 use crate::i18n::t;
 use crate::ui::{self, tokens};
 use crate::workspace::Workspace;
@@ -11,7 +11,7 @@ use gpui::{
 };
 use mdoc_pii::Category;
 use mdoc_session::projects::ProjectChange;
-use mdoc_store::lists::{AlwaysEntry, Lists};
+use mdoc_store::lists::Lists;
 use mdoc_vault::Project;
 use std::collections::HashSet;
 
@@ -27,64 +27,16 @@ pub(super) struct ScanSettings {
     undo: Option<ProjectChange>,
 }
 
-/// A phrase as the sheet lists it.
-struct Phrase {
-    words: String,
-    /// What scans always suggest it as; none for one they skip.
-    category: Option<Category>,
-    /// The Project's own, which Remove takes away.
-    own: Option<ProjectChange>,
-    /// What counts for it without the Project's own.
-    without: Option<String>,
-}
-
-/// The phrases that count: those scans skip, and those they always suggest.
-fn phrases(project: &Project, user: &Lists) -> [Vec<Phrase>; 2] {
-    let off = project.skipped();
-    let without = |words: &str| {
-        if user.never_has(words) {
-            return Some(text::without_it_skips(words));
-        }
-        let entry = user.always_for(words)?;
-        Some(match off.contains(&entry.category()) {
-            true => text::without_it_waits(words, t(entry.category().detection_label())),
-            false => text::without_it_suggests(words),
-        })
-    };
-    let counted = Lists::effective(Some(&project.lists), user);
-    let mut skipped: Vec<_> = (counted.never.into_iter())
-        .map(|words| {
-            let own = project.lists.never_has(&words);
-            Phrase {
-                category: None,
-                without: without(&words).filter(|_| own),
-                own: own.then(|| ProjectChange::Never {
-                    wording: words.clone(),
-                    listed: false,
-                }),
-                words,
-            }
-        })
-        .collect();
-    let mut always: Vec<_> = (counted.always.into_iter())
-        .map(|entry| {
-            let own = project.lists.always_for(&entry.wording).is_some();
-            Phrase {
-                words: entry.wording.clone(),
-                category: Some(entry.category()),
-                without: without(&entry.wording).filter(|_| own),
-                own: own.then(|| ProjectChange::Always {
-                    entry: AlwaysEntry::clone(&entry),
-                    listed: false,
-                }),
-            }
-        })
-        .collect();
-    // What can be changed here comes first.
-    for list in [&mut skipped, &mut always] {
-        list.sort_by_cached_key(|one| (one.own.is_none(), one.words.to_lowercase()));
+/// The phrases that scans skip, and those they always suggest with their
+/// category.
+fn phrases(user: &Lists) -> [Vec<(String, Option<Category>)>; 2] {
+    let skipped = user.never.iter().map(|words| (words.clone(), None));
+    let always = (user.always.iter()).map(|one| (one.wording.clone(), Some(one.category())));
+    let mut both = [skipped.collect::<Vec<_>>(), always.collect()];
+    for list in &mut both {
+        list.sort_by_cached_key(|(words, _)| words.to_lowercase());
     }
-    [skipped, always]
+    both
 }
 
 /// The categories that scans can be told to skip.
@@ -100,14 +52,13 @@ pub(super) fn off(project: &Project) -> usize {
 
 /// What takes `change` back.
 fn undone(change: &ProjectChange) -> Option<ProjectChange> {
-    let mut change = change.clone();
-    match &mut change {
-        ProjectChange::Always { listed: on, .. }
-        | ProjectChange::Never { listed: on, .. }
-        | ProjectChange::Skip { skipped: on, .. } => *on = !*on,
-        ProjectChange::Name(_) | ProjectChange::DismissHint(..) => return None,
+    match change.clone() {
+        ProjectChange::Skip { tokens, skipped } => Some(ProjectChange::Skip {
+            tokens,
+            skipped: !skipped,
+        }),
+        ProjectChange::Name(_) | ProjectChange::DismissHint(..) => None,
     }
-    Some(change)
 }
 
 impl Workspace {
@@ -207,7 +158,7 @@ impl Workspace {
         }
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let [skipped, always] = phrases(project, self.settings.read(cx).user_lists());
+        let [skipped, always] = phrases(self.settings.read(cx).user_lists());
         let off = project.skipped();
         let title = text::scan_settings_for(&project.name);
         // As much of a short window as there is.
@@ -228,8 +179,8 @@ impl Workspace {
             .flex_col()
             .gap_5()
             .child(self.scanned_categories(&off, cx))
-            .children(self.phrase_list(t(text::SKIP_DURING_SCANS), "skip", skipped, &off, cx))
-            .children(self.phrase_list(t(text::ALWAYS_SUGGEST), "always", always, &off, cx));
+            .children(self.phrase_list(t(text::SKIP_DURING_SCANS), skipped, &off))
+            .children(self.phrase_list(t(text::ALWAYS_SUGGEST), always, &off));
         let undo = sheet.undo.is_some();
         let footer = div()
             .flex_shrink_0()
@@ -295,7 +246,7 @@ impl Workspace {
                             let scroll = (this.project_ui.page.as_ref())
                                 .and_then(|page| page.scan_settings.as_ref())
                                 .map(|sheet| &sheet.scroll);
-                            // Phrases from Settings have nothing to focus.
+                            // The phrases have nothing to focus.
                             if scroll.is_some_and(|scroll| ui::scroll_by_key(scroll, e, px(34.))) {
                                 cx.stop_propagation();
                                 cx.notify();
@@ -386,75 +337,43 @@ impl Workspace {
     fn phrase_list(
         &self,
         label: &'static str,
-        kind: &'static str,
-        phrases: Vec<Phrase>,
+        phrases: Vec<(String, Option<Category>)>,
         off: &HashSet<Category>,
-        cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
         if phrases.is_empty() {
             return None;
         }
         let p = self.window.theme.get().pdf_style();
-        let small = tokens::text(tokens::TEXT_SMALL);
-        let line = |says: String| {
+        let quiet = || {
             div()
-                .text_size(small)
+                .text_size(tokens::text(tokens::TEXT_SMALL))
                 .text_color(p.header_muted)
-                .child(says)
         };
-        let rows = phrases.into_iter().enumerate().map(|(at, one)| {
-            let category = one.category.map(|category| {
+        let rows = phrases.into_iter().map(|(words, category)| {
+            let category = category.map(|category| {
                 let label = t(category.detection_label());
-                match off.contains(&category) {
+                quiet().child(match off.contains(&category) {
                     true => text::off_because(label),
                     false => label.to_owned(),
-                }
+                })
             });
-            let end = match one.own {
-                Some(change) => {
-                    let id = SharedString::from(format!("scan-{kind}-remove-{at}"));
-                    self.page_control(id, t(text::REMOVE), cx)
-                        .aria_label(text::remove_named(&one.words))
-                        .flex_shrink_0()
-                        .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                            // The next row stands here at once: a double
-                            // click removes one.
-                            if event.click_count() < 2 {
-                                this.change_scans(change.clone(), cx);
-                            }
-                        }))
-                        .into_any_element()
-                }
-                None => line(t(text::FROM_SETTINGS).to_owned())
-                    .flex_shrink_0()
-                    .px_2()
-                    .into_any_element(),
-            };
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .min_h(px(34.))
-                .py_1()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(div().line_clamp(2).child(one.words))
-                        .children(category.map(line))
-                        .children(one.without.map(line)),
-                )
-                .child(end)
-        });
-        Some(
             div()
                 .flex()
                 .flex_col()
-                .child(heading(label).pb_1())
-                .children(rows),
-        )
+                .justify_center()
+                .min_h(px(34.))
+                .py_1()
+                .child(div().line_clamp(2).child(words))
+                .children(category)
+        });
+        let head = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .pb_1()
+            .child(heading(label).flex_1())
+            .child(quiet().flex_shrink_0().child(t(text::FROM_SETTINGS)));
+        Some(div().flex().flex_col().child(head).children(rows))
     }
 }
 

@@ -1,13 +1,11 @@
 //! A tab's link to its saved Project: which Project the tab belongs
-//! to, the categories the Project skips in scans, its Always and Never lists
-//! and its names. The window's `Projects` owns the Projects themselves.
+//! to, the categories the Project skips in scans and its names. The window's `Projects` owns the Projects themselves.
 
 use crate::{
     names::{Names, Row},
     workspace::ProjectLink,
 };
 use mdoc_pii::Category;
-use mdoc_store::lists::Lists;
 use std::{collections::HashSet, rc::Rc};
 
 #[derive(Default)]
@@ -15,8 +13,6 @@ pub(crate) struct ProjectState {
     link: Option<ProjectLink>,
     /// Categories this tab's Project does not detect.
     skip: HashSet<Category>,
-    /// The Project's Always and Never lists, for scans.
-    lists: Lists,
     /// The Project whose page New or paste was used on: the document is made
     /// in it.
     pub(crate) starts_in: Option<String>,
@@ -46,22 +42,6 @@ impl ProjectState {
 
     pub(crate) fn skip(&self) -> &HashSet<Category> {
         &self.skip
-    }
-
-    pub(crate) fn lists(&self) -> &Lists {
-        &self.lists
-    }
-
-    /// The Project's lists, as the tab joins or as they change.
-    pub(crate) fn set_lists(&mut self, lists: Lists) {
-        self.lists = lists;
-    }
-
-    /// Project `id`'s lists changed; only its members follow.
-    pub(crate) fn project_lists_changed(&mut self, id: &str, lists: &Lists) {
-        if self.is(id) {
-            self.lists = lists.clone();
-        }
     }
 
     /// The tab joined `link` (or a reply restored it; none: no Project).
@@ -98,7 +78,6 @@ impl ProjectState {
     /// Returns the Project it left.
     pub(crate) fn leave(&mut self) -> Option<ProjectLink> {
         self.skip.clear();
-        self.lists = Lists::default();
         self.names = None;
         self.link.take()
     }

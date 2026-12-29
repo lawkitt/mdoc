@@ -35,9 +35,9 @@ pub use setup::{
 };
 pub use text::{EditorEdit, RestoredReply, TextRange};
 pub use vault::{
-    DocumentInfo, DocumentMove, DocumentSourceKind, ListedWording, OriginalFile, ProjectDocuments,
-    ProjectInfo, ProjectName, ProjectPage, ReplyChoice, ReplyInfo, ReplyOwner, ReplyVault,
-    SavedReply, SharedFrom, TableName, TableRefusal, Vault,
+    DocumentInfo, DocumentMove, DocumentSourceKind, OriginalFile, ProjectDocuments, ProjectInfo,
+    ProjectName, ProjectPage, ReplyChoice, ReplyInfo, ReplyOwner, ReplyVault, SavedReply,
+    SharedFrom, TableName, TableRefusal, Vault,
 };
 
 #[cfg(test)]

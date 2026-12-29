@@ -70,23 +70,6 @@ impl Vault {
         }
         (known.project()).forget(number, &mut documents, &mut answers);
         let mut entries = self.names_entry(&mut known, &before)?;
-        if let Owner::Project(id) = owner {
-            let stored: Project = self.load_record(id)?;
-            let mut project = stored.clone();
-            for words in &words {
-                project.lists.remove_always(words);
-                project.lists.remove_never(words);
-            }
-            if project.lists != stored.lists {
-                let revision = self.next_revision(&stored)?;
-                project.settle(&stored, revision, crate::clock::now());
-                entries.push(Entry::Put {
-                    kind: ObjectKind::Project,
-                    id: id.clone(),
-                    plain: self.record_plain(&mut project)?,
-                });
-            }
-        }
         for (stored, document) in stored.iter().zip(&documents) {
             if *document != stored.open() {
                 let mut record = self.closed(stored, document, &mut known)?;

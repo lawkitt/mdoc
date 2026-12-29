@@ -139,8 +139,6 @@ struct Document {
     /// part of a saved document or a snapshot.
     #[cfg(not(target_os = "android"))]
     unlocked_docx: Option<mdoc_import::import::Source>,
-    /// Its Project's Always and Never lists.
-    lists: mdoc_store::lists::Lists,
     /// The kinds of names its Project does not look for.
     skip: HashSet<mdoc_pii::Category>,
     /// Merge hints the user dismissed, here and in its Project.
@@ -419,7 +417,7 @@ impl DocumentSession {
         let (scan, generation) = {
             let mut guard = self.lock_document();
             let document = guard.as_mut().ok_or_else(no_document)?;
-            document.read_lists(self.vault.store());
+            document.read_project(self.vault.store());
             match pick(document) {
                 Some(scan) => (scan, document.generation),
                 None => return Ok(document.snapshot()),
@@ -478,17 +476,13 @@ impl DocumentSession {
     ) -> Result<(), CoreError> {
         let changed = || CoreError::review("The document changed during the scan. Scan it again.");
         loop {
-            let (look, lists, skip) = {
+            let (look, skip) = {
                 let guard = self.lock_document();
                 let document = guard.as_ref().filter(|one| one.generation == generation);
                 let document = document.ok_or_else(changed)?;
-                (
-                    document.open.look(),
-                    document.lists.clone(),
-                    document.skip.clone(),
-                )
+                (document.open.look(), document.skip.clone())
             };
-            let read = look.read(scan, found.clone(), looked, &lists, &skip);
+            let read = look.read(scan, found.clone(), looked, &Default::default(), &skip);
             let scanned = read.ok_or_else(changed)?;
             let mut guard = self.lock_document();
             let document = guard.as_mut().filter(|one| one.generation == generation);
@@ -556,7 +550,6 @@ impl DocumentSession {
             shown: None,
             #[cfg(not(target_os = "android"))]
             unlocked_docx: imported.unlocked_docx,
-            lists: Default::default(),
             skip: HashSet::new(),
             dismissed: Vec::new(),
             generation,
@@ -575,7 +568,7 @@ impl DocumentSession {
             open,
         };
         document.start_afresh();
-        document.read_lists(self.vault.store());
+        document.read_project(self.vault.store());
         let snapshot = document.snapshot();
         // The document lock, then the job's check: a newer job that starts
         // after the check opens its document after this one, in this order.

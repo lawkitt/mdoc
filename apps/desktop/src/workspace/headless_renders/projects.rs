@@ -482,8 +482,7 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// The sheet with only its categories; with phrases of the Project and of
-/// Settings while Organizations is off; the same in a small window.
+/// The sheet with only its categories; with phrases of Settings while Organizations is off; the same in a small window.
 fn scan_settings(d: &mut Driver, id: &str) -> Result<()> {
     use mdoc_pii::Category::{Address, Organization, Person};
     let sheet = || json!({"project_page": true, "scan_settings": true});
@@ -492,15 +491,12 @@ fn scan_settings(d: &mut Driver, id: &str) -> Result<()> {
     let user = d.change(|w, _, cx| {
         let mut user = mdoc_store::lists::Lists::default();
         user.add_always("Head Office", Address);
-        user.add_always("Riverside Clinic", Organization);
+        user.add_always("Harrow & Finch Ltd", Organization);
+        user.add_always("Maya Bennett", Person);
         user.add_never("Supreme Court");
+        user.add_never("The Landlord and Tenant Act 1985");
         w.projects.edit(id, |project| {
             project.skip = vec![Organization.token().into()];
-            let lists = &mut project.lists;
-            lists.add_always("Harrow & Finch Ltd", Organization);
-            lists.add_always("Maya Bennett", Person);
-            lists.add_never("Head Office");
-            lists.add_never("The Landlord and Tenant Act 1985");
             Some(())
         });
         let before = w.settings.read(cx).user_lists().clone();
@@ -520,7 +516,7 @@ fn scan_settings(d: &mut Driver, id: &str) -> Result<()> {
     d.resize(WIDTH, HEIGHT)?;
     d.change(|w, _, cx| {
         w.projects.edit(id, |project| {
-            (project.lists, project.skip) = Default::default();
+            project.skip = Vec::new();
             Some(())
         });
         (w.settings).update(cx, |settings, cx| settings.set_user_lists(Some(user), cx));

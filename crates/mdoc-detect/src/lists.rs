@@ -7,9 +7,7 @@ use mdoc_pii::{Category, Detection, Recognizer, person_forms_in};
 use mdoc_store::lists::{Lists, key};
 use std::ops::Range;
 
-/// The detections a scan returns after `lists`: the case's lists over the
-/// user-wide ones, or the user-wide ones alone ([`Lists::effective`]).
-/// Pure, so the same source, detections and lists give the same result.
+/// The detections a scan returns after `lists`. Pure, so the same source, detections and lists give the same result.
 pub fn apply(source: &str, mut detections: Vec<Detection>, lists: &Lists) -> Vec<Detection> {
     if lists.is_empty() {
         return detections;

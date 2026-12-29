@@ -115,22 +115,6 @@ struct LibrarySnapshot: Sendable, Equatable {
     }
 }
 
-/// A wording on a Project's Always list, in the category scans propose it
-/// in.
-struct AlwaysWording: Hashable, Sendable {
-    var wording: String
-    var category: Category
-}
-
-/// What a Project's page shows beside its documents, replies and names:
-/// its Always and Never lists.
-struct ProjectDetails: Equatable, Sendable {
-    var always: [AlwaysWording]
-    var never: [String]
-
-    static let empty = ProjectDetails(always: [], never: [])
-}
-
 /// What a Project held when its delete was asked about: its documents,
 /// imports waiting to join it included, and its own AI replies.
 struct ProjectContents: Hashable, Sendable {

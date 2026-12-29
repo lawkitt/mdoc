@@ -1,7 +1,6 @@
-//! Changes to a Project's own fields: its name, its lists, the categories it
+//! Changes to a Project's own fields: its name, the categories it
 //! skips and the merge hints dismissed in it.
 use mdoc_pii::rules::Number;
-use mdoc_store::lists::AlwaysEntry;
 use mdoc_vault::{Project, Vault, VaultError};
 
 /// One change an app makes to a Project. Each is its own write, made
@@ -10,16 +9,6 @@ use mdoc_vault::{Project, Vault, VaultError};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectChange {
     Name(String),
-    /// An Always entry removed, or put back (`listed`).
-    Always {
-        entry: AlwaysEntry,
-        listed: bool,
-    },
-    /// A Never wording removed, or put back (`listed`).
-    Never {
-        wording: String,
-        listed: bool,
-    },
     /// Categories switched off (`skipped`), or back on.
     Skip {
         tokens: Vec<String>,
@@ -38,14 +27,6 @@ impl ProjectChange {
                 project.name.clone_from(name);
                 changed
             }
-            Self::Always { entry, listed } => match listed {
-                true => project.lists.add_always(&entry.wording, entry.category()),
-                false => project.lists.remove_always(&entry.wording),
-            },
-            Self::Never { wording, listed } => match listed {
-                true => project.lists.add_never(wording),
-                false => project.lists.remove_never(wording),
-            },
             Self::Skip { tokens, skipped } => {
                 let before = project.skip.len();
                 project.skip.retain(|token| !tokens.contains(token));

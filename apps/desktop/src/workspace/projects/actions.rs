@@ -9,7 +9,7 @@ use crate::{document::DocumentView, ui::text_field};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
 use mdoc_pii::{Category, rules::Number};
 use mdoc_session::writer::Target;
-use mdoc_store::{document_id::VaultId, lists::Lists};
+use mdoc_store::document_id::VaultId;
 use mdoc_vault::Owner;
 use std::collections::HashSet;
 
@@ -217,11 +217,10 @@ impl Workspace {
             return;
         };
         let link = ProjectLink::of(project);
-        let (skip, lists) = (project.skipped(), project.lists.clone());
+        let skip = project.skipped();
         let dismissed = project.dismissed.clone();
         view.update(cx, |view, cx| {
             view.project.set_skip(skip);
-            view.project.set_lists(lists);
             view.dismiss_project_hints(&dismissed, cx);
             view.project.attach(Some(link.clone()));
         });
@@ -381,12 +380,12 @@ impl Workspace {
             }
         }
         let id = stored.id.clone();
-        let (link, lists) = (ProjectLink::of(&stored), stored.lists.clone());
+        let link = ProjectLink::of(&stored);
         let skip = stored.skipped();
         let kept = self
             .projects
             .project(&id)
-            .map(|p| (ProjectLink::of(p), p.lists.clone(), p.skipped()));
+            .map(|p| (ProjectLink::of(p), p.skipped()));
         self.projects.put(stored);
         if kept.as_ref().is_none_or(|(kept, ..)| *kept != link) {
             for view in self.tabs.iter().filter_map(|tab| tab.view()) {
@@ -399,8 +398,8 @@ impl Workspace {
             }
         }
         // The last change of the scan settings may be the one that failed.
-        if kept.is_none_or(|(_, kept, off)| kept != lists || off != skip) {
-            self.scan_settings_changed(&id, &skip, &lists, cx);
+        if kept.is_none_or(|(_, off)| off != skip) {
+            self.scan_settings_changed(&id, &skip, cx);
             self.forget_scan_undo(&id);
         }
         cx.notify();
@@ -603,23 +602,20 @@ impl Workspace {
         let Some(project) = self.projects.project(project_id) else {
             return false;
         };
-        let (skip, lists) = (project.skipped(), project.lists.clone());
-        self.scan_settings_changed(project_id, &skip, &lists, cx);
+        let skip = project.skipped();
+        self.scan_settings_changed(project_id, &skip, cx);
         true
     }
 
-    /// Project `project_id` skips `skip` and has `lists`: its open members
-    /// scan with them.
+    /// Project `project_id` skips `skip`: its open members scan so.
     fn scan_settings_changed(
         &mut self,
         project_id: &str,
         skip: &HashSet<Category>,
-        lists: &Lists,
         cx: &mut Context<Self>,
     ) {
         for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
             view.update(cx, |view, cx| {
-                view.project.project_lists_changed(project_id, lists);
                 if view.project.project_skip_changed(project_id, skip) {
                     cx.notify();
                 }

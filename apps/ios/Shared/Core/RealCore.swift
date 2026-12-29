@@ -541,17 +541,6 @@ final class RealLibrary: Library, @unchecked Sendable {
         CoreNames(vault: vault, project: projectID) { [weak self] in self?.noteChange() }
     }
 
-    func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails {
-        let page = try core { try vault.projectPage(id: projectID.rawValue) }
-        return ProjectDetails(
-            always: page.always.map { AlwaysWording(wording: $0.wording, category: $0.category) },
-            never: page.never)
-    }
-
-    func removeListed(_ wording: String, always: Bool, from projectID: ProjectID) throws {
-        _ = try core { try vault.removeListed(projectId: projectID.rawValue, wording: wording, always: always) }
-    }
-
     func documentsFromSource(_ file: URL) -> [DocumentID] {
         let found = (try? vault.documentsFromSource(path: file.path)) ?? []
         return lock.withLock { found.map { ids[$0.id] ?? DocumentID(rawValue: $0.id) } }

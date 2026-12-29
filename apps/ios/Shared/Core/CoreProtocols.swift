@@ -81,8 +81,6 @@ protocol Library: AnyObject, Sendable {
     /// New Project: an empty Project named `name`, trimmed; a blank name is
     /// refused.
     func createProject(named name: String) throws -> ProjectSummary
-    /// A Project page's Always and Never lists.
-    func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails
     /// A Project's names for its page's list, on the Vault's table
     /// (`CoreNames`).
     func projectNames(_ projectID: ProjectID) -> any ProjectNames
@@ -105,9 +103,6 @@ protocol Library: AnyObject, Sendable {
     /// Unfiled's multi-select delete. A failure stops it, and the documents
     /// deleted before it stay deleted.
     func deleteDocuments(_ documents: [DocumentID]) throws
-    /// Takes `wording` off a Project's Always list, or its Never list when
-    /// `always` is false.
-    func removeListed(_ wording: String, always: Bool, from projectID: ProjectID) throws
     /// The saved documents imported from a file of the same bytes, most
     /// recently updated first (#1091 Decision 7); none when it can't be
     /// read.
@@ -142,7 +137,6 @@ extension Library {
     func undoMove(_ move: ProjectMove) throws -> ProjectMove { throw CoreError.noProject }
     func discardIfEmpty(_ document: DocumentID) throws -> Bool { false }
     func createProject(named name: String) throws -> ProjectSummary { throw CoreError.noProject }
-    func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails { throw CoreError.noProject }
     func projectNames(_ projectID: ProjectID) -> any ProjectNames { NoNames() }
     func ownReplies(of projectID: ProjectID) -> Set<ReplyID> { [] }
     func unreadableDocuments(in projectID: ProjectID?) -> [LibraryDocument] { [] }
@@ -153,7 +147,6 @@ extension Library {
     func deleteDocuments(_ documents: [DocumentID]) throws {
         for document in documents { try deleteDocument(document) }
     }
-    func removeListed(_ wording: String, always: Bool, from projectID: ProjectID) throws { throw CoreError.noProject }
     func documentsFromSource(_ file: URL) -> [DocumentID] { [] }
 }
 

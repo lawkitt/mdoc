@@ -1,8 +1,7 @@
 //! The user's lists: wordings scans always propose (Always) or
-//! never propose (Never). Each Project keeps its own, from Keep and manual
-//! marks in its documents; Settings › Detection keeps user-wide ones, edited
-//! by hand. Both can name clients, so they are stored only in the
-//! encrypted Vault, never in `settings.json`.
+//! never propose (Never), edited by hand in Settings › Detection. They can
+//! name clients, so they are stored only in the encrypted Vault, never in
+//! `settings.json`.
 use mdoc_pii::Category;
 use serde::{Deserialize, Serialize};
 
@@ -102,27 +101,6 @@ impl Lists {
         self.always.retain(|e| self::key(&e.wording) != key);
         self.always.len() != before
     }
-    /// What a scan uses: a Project's lists over the user-wide ones, so a
-    /// Project's Never hides a user-wide Always wording and the other way
-    /// round. A document outside a Project passes none and gets the
-    /// user-wide lists.
-    pub fn effective(project: Option<&Lists>, user: &Lists) -> Lists {
-        let Some(project) = project else {
-            return user.clone();
-        };
-        let mut lists = project.clone();
-        for wording in &user.never {
-            if lists.always_for(wording).is_none() && !lists.never_has(wording) {
-                lists.never.push(wording.clone());
-            }
-        }
-        for entry in &user.always {
-            if !lists.never_has(&entry.wording) && lists.always_for(&entry.wording).is_none() {
-                lists.always.push(entry.clone());
-            }
-        }
-        lists
-    }
     /// Carry out `changes`, removals first. Returns whether the lists
     /// changed.
     pub fn apply(&mut self, changes: &ListChanges) -> bool {
@@ -147,8 +125,7 @@ impl Lists {
     }
 }
 
-/// How one document's contribution to its Project's lists changed since it
-/// was last saved into the Project.
+/// How the lists changed since they were last saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListChanges {
     pub never_added: Vec<String>,
@@ -206,24 +183,5 @@ mod tests {
         assert_eq!(lists.always.len(), 1);
         assert!(lists.add_never("MAYA BENNETT"));
         assert!(lists.always.is_empty());
-    }
-
-    #[test]
-    fn a_project_over_the_user_wide_lists() {
-        let mut user = Lists::default();
-        user.add_never("Supreme Court");
-        user.add_always("Acme", Category::Organization);
-        user.add_always("Riverside", Category::Address);
-        let mut project = Lists::default();
-        project.add_always("supreme court", Category::Organization);
-        project.add_never("ACME");
-        let lists = Lists::effective(Some(&project), &user);
-        assert!(!lists.never_has("Supreme Court"));
-        assert!(lists.never_has("Acme"));
-        assert!(lists.always_for("Acme").is_none());
-        assert!(lists.always_for("Supreme Court").is_some());
-        assert!(lists.always_for("Riverside").is_some());
-        // Outside a Project: the user-wide lists alone.
-        assert_eq!(Lists::effective(None, &user), user);
     }
 }

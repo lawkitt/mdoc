@@ -409,33 +409,13 @@ pub(crate) const WHAT_TO_LOOK_FOR: &str = "What to look for";
 pub(crate) const TURN_ALL_ON: &str = "Turn all on";
 pub(crate) const SKIP_DURING_SCANS: &str = "Skip during scans";
 pub(crate) const ALWAYS_SUGGEST: &str = "Always suggest";
-/// A phrase that the Project didn't add: it is changed in Settings.
+/// Beside the phrases: they are changed there.
 pub(crate) const FROM_SETTINGS: &str = "From Settings";
 /// Under a phrase that scans leave out while its category is off.
 pub(crate) fn off_because(category: &str) -> String {
     phrase("Off, because {category} is off", &[("category", &category)])
 }
-/// What counts for a phrase once the Project's own is removed.
-pub(crate) fn without_it_suggests(words: &str) -> String {
-    phrase(
-        "Without it: Settings always suggests {phrase}",
-        &[("phrase", &words)],
-    )
-}
-pub(crate) fn without_it_waits(words: &str, category: &str) -> String {
-    phrase(
-        "Without it: Settings always suggests {phrase}, but {category} is off",
-        &[("phrase", &words), ("category", &category)],
-    )
-}
-pub(crate) fn without_it_skips(words: &str) -> String {
-    phrase("Without it: Settings skips {phrase}", &[("phrase", &words)])
-}
 pub(crate) const DONE: &str = "Done";
-pub(crate) const REMOVE: &str = "Remove";
-pub(crate) fn remove_named(wording: &str) -> String {
-    phrase("Remove “{wording}”", &[("wording", &wording)])
-}
 /// A document's file family, as its icon's tooltip names it.
 pub(crate) const PDF: &str = "PDF document";
 pub(crate) const DOC: &str = "Word document";

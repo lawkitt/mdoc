@@ -24,10 +24,6 @@ pub struct Project {
     /// Bumped on every change; a handle never writes one older than the
     /// last it wrote.
     pub revision: u64,
-    /// Its Always and Never lists, from its Documents' manual marks and
-    /// Keeps; they win over the user-wide ones (`Lists::effective`).
-    #[serde(default)]
-    pub lists: Lists,
     /// Category tokens scans in its Documents skip.
     #[serde(default)]
     pub skip: Vec<String>,

@@ -164,14 +164,6 @@ final class LibraryModel {
         snapshot.projectReplies[project] ?? []
     }
 
-    /// A Project's names and its Always and Never lists, read from the
-    /// Vault as they are now; empty when it can't be read. Read again on
-    /// every change the lists see.
-    func details(of project: ProjectID) -> ProjectDetails {
-        _ = snapshot
-        return (try? library.projectDetails(project)) ?? .empty
-    }
-
     // MARK: A Project's names (#1599)
 
     /// Moved by each name action, so the list reads its names again.
@@ -253,12 +245,6 @@ final class LibraryModel {
         }
     }
 
-    /// The wordings of a list matching `query`.
-    static func wordings(_ wordings: [String], matching query: String) -> [String] {
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        return needle.isEmpty ? wordings : wordings.filter { $0.localizedStandardContains(needle) }
-    }
-
     /// A saved reply restored, or why it can't be.
     func restore(_ reply: ReplyID) -> Result<RestoreResult, CoreError> {
         do {
@@ -322,12 +308,6 @@ final class LibraryModel {
         return ProjectContents(
             documents: Set((documents(in: id) + unreadable).map(\.id)), replies: library.ownReplies(of: id),
             unreadable: unreadable)
-    }
-
-    /// Takes a wording off the Project's Always or Never list.
-    func removeListed(_ wording: String, always: Bool, from project: ProjectID) throws {
-        defer { refresh() }
-        try library.removeListed(wording, always: always, from: project)
     }
 
     /// Imports into Unfiled or the chosen Project and returns the new

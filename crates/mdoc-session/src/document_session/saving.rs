@@ -103,7 +103,7 @@ impl DocumentSession {
             ));
         }
         document.joins = project_id;
-        document.read_lists(self.vault.store());
+        document.read_project(self.vault.store());
         Ok(())
     }
 
@@ -188,7 +188,7 @@ impl DocumentSession {
             document.unconverted = record.unconverted;
             document.source = None;
             document.save_asked = true;
-            document.read_lists(store);
+            document.read_project(store);
         }
         Ok(())
     }
@@ -245,7 +245,7 @@ impl DocumentSession {
         let document = guard.as_mut().ok_or_else(no_document)?;
         let was_asked = document.open.is_asked();
         let afresh = document.follow(self.vault.store())?;
-        document.read_lists(self.vault.store());
+        document.read_project(self.vault.store());
         let same = !afresh && was_asked && document.open.is_asked();
         Ok((!same).then(|| document.snapshot()))
     }
@@ -287,7 +287,7 @@ impl DocumentSession {
         let document = guard.as_mut().ok_or_else(no_document)?;
         let filed = file(&mut document.open, store);
         let filed = document.did(filed)?;
-        document.read_lists(store);
+        document.read_project(store);
         Ok(self.vault.moved(filed.answer)?)
     }
 
@@ -468,16 +468,16 @@ impl Document {
         written
     }
 
-    /// Its Project's lists and the kinds it doesn't look for, for scans: kept,
+    /// The kinds that its Project doesn't look for, for scans: kept,
     /// as a locked phone can't read them once a scan ends. As they were where
     /// they can't be read now.
-    pub(super) fn read_lists(&mut self, store: &Store) {
+    pub(super) fn read_project(&mut self, store: &Store) {
         let Some(id) = self.project() else {
-            (self.lists, self.skip) = Default::default();
+            self.skip.clear();
             return;
         };
         if let Ok(project) = store.project(id) {
-            (self.lists, self.skip) = (project.lists.clone(), project.skipped());
+            self.skip = project.skipped();
             self.dismissed.clone_from(&project.dismissed);
         }
     }

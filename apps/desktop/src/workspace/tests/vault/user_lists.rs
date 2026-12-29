@@ -40,7 +40,7 @@ fn user_wide_lists_apply_outside_and_inside_projects_and_survive_a_restart(
         let lists = view.read(cx).scan_lists(cx);
         assert!(lists.never_has("Supreme Court") && lists.always_for("Acme Ltd").is_some());
     });
-    // In a Project: the user-wide lists still apply under the Project's own.
+    // In a Project too.
     new_project(&tabs, cx, tab);
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_some());

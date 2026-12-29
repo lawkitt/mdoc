@@ -339,8 +339,8 @@ pub(super) fn checks_not_remembered(error: impl Display) -> String {
 pub(super) const ADD_ALWAYS_WORDING: &str = "Add a wording to always replace";
 pub(super) const ADD_NEVER_WORDING: &str = "Add a wording to never replace";
 pub(super) const ALWAYS_AND_NEVER: &str = "Always and never replace";
-pub(super) const LISTS_DESCRIPTION: &str = "Scans in every document propose these wordings, or never do. A Project's own \
-                 lists, from what you keep and mark in it, come first.";
+pub(super) const LISTS_DESCRIPTION: &str =
+    "Scans in every document propose these wordings, or never do.";
 pub(super) const LISTS_LOCKED: &str = "Your lists are kept with your documents, which are locked.";
 pub(super) const UNLOCK: &str = "Unlock…";
 pub(super) const ALWAYS_REPLACE: &str = "Always replace";
