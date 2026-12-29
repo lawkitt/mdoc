@@ -17,8 +17,7 @@ use mdoc_pii::{
     Category,
     rules::{Number, Refused},
 };
-use mdoc_session::may_be::fullness;
-use mdoc_session::open::{Choice, Why};
+use mdoc_session::open::{Choice, OnlyHere, Who, Why};
 use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
 
 /// Where ‹ › and ← → move the popup among an entity's mentions.
@@ -68,9 +67,12 @@ pub(super) struct ProjectNames {
     /// Those of its Project for "Same as…", also who stands in none of its
     /// text.
     targets: Arc<[AliasTarget]>,
-    /// Those that go by a full name.
-    in_full: HashSet<Number>,
+    /// Of whom "Same as…" gives only the places here.
+    pub only_here: OnlyHere,
 }
+/// Those, as of a revision of what is shown and the changes of what is kept
+/// apart.
+pub(super) type Known = ((u64, u64), Rc<ProjectNames>);
 /// A join that Separate takes back: the last one made, of all that the name of
 /// a place went through.
 pub(super) struct Join {
@@ -130,8 +132,9 @@ impl DocumentView {
         self.known_names().targets.clone()
     }
     /// Read once for what is shown.
-    fn known_names(&self) -> Rc<ProjectNames> {
-        let revision = self.pii.shown.revision;
+    pub(super) fn known_names(&self) -> Rc<ProjectNames> {
+        let apart = &self.pii.mapping.apart;
+        let revision = (self.pii.shown.revision, apart.changes());
         let mut last = self.pii.mapping.project_names.borrow_mut();
         if let Some((of, names)) = &*last
             && *of == revision
@@ -156,7 +159,7 @@ impl DocumentView {
         let names = Rc::new(ProjectNames {
             names,
             targets,
-            in_full: self.pii.open.known_in_full(),
+            only_here: self.pii.open.only_here(&apart.known),
         });
         *last = Some((revision, names.clone()));
         names
@@ -172,15 +175,10 @@ impl DocumentView {
             .flat_map(|one| one.documents.keys())
             .any(|document| Some(document.as_str()) != here)
     }
-    /// Whether name `id` goes by a full name. "Same as…" makes no two of those
-    /// one: it gives the places here.
-    pub(super) fn known_in_full(&self, id: u64) -> bool {
-        match number_of(id) {
-            Some(number) => self.known_names().in_full.contains(&number),
-            // Somebody new, known as soon as they are chosen.
-            None => (self.pii.shown.name(id))
-                .is_some_and(|name| name.words.iter().any(|words| fullness(words).0 > 1)),
-        }
+    /// Who `id` is, here or in the Project.
+    pub(super) fn who_is(&self, id: u64) -> Option<Who> {
+        let here = || Some(self.pii.shown.name(id)?.who.clone());
+        number_of(id).map(Who::Known).or_else(here)
     }
     /// What name `id` is called, here or in the Project.
     pub(super) fn words_of_name(&self, id: u64) -> Option<Arc<str>> {

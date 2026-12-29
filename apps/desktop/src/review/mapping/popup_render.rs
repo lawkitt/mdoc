@@ -6,6 +6,7 @@ use super::{
     popup::{self, Step},
 };
 use crate::i18n::t;
+use crate::review::shown::number_of;
 use crate::review::text;
 use crate::review::view::{counted, localized};
 use crate::ui::MenuPanel;
@@ -1865,17 +1866,16 @@ impl DocumentView {
         };
         let here = self.pii.mapping.scope == Scope::This;
         let everywhere = self.everywhere(&identity.who).filter(|_| !here);
-        // Somebody new has only places of this document, and so has one of two
-        // known by full names.
+        // Somebody new has only places of this document.
         let these = match &everywhere {
             Some(_) => text::these_places(identity.places()),
             None => String::new(),
         };
         let own = identity.id;
-        let in_full = self.known_in_full(own);
-        // Known by a full name, it goes as far as each row below says.
-        let each_says = everywhere.is_some() && in_full;
-        let same_reach = everywhere.clone().filter(|_| !in_full);
+        // It may go as far as each row below says.
+        let each_says = (number_of(own).filter(|_| everywhere.is_some()))
+            .filter(|own| self.known_names().only_here.any(*own));
+        let same_reach = everywhere.clone().filter(|_| each_says.is_none());
         // One that can't have an alias stays as it is.
         let places = self.places_to_give(own).count();
         let every_document = match &everywhere {
@@ -2008,14 +2008,16 @@ impl DocumentView {
                                     ..
                                 } = targets[index].clone();
                                 let palette = this.theme.get().pdf_style();
-                                // Known by less than a full name, it becomes
-                                // one with this one.
-                                let alias = match each_says {
-                                    false => alias,
-                                    true if this.known_in_full(target) => {
+                                let only_here = |own| {
+                                    let whom = this.who_is(target)?;
+                                    Some(this.known_names().only_here.has(own, &whom))
+                                };
+                                let alias = match each_says.map(only_here) {
+                                    None => alias,
+                                    Some(Some(true)) => {
                                         format!("{alias} · {}", text::only_in(places))
                                     }
-                                    true => format!("{alias} · {}", t(text::EVERYWHERE)),
+                                    Some(_) => format!("{alias} · {}", t(text::EVERYWHERE)),
                                 };
                                 this.menu_control(
                                     SharedString::from(format!("direct-target-{target}")),

@@ -4,7 +4,7 @@ use crate::names::Listed;
 use mdoc_pii::{
     Category,
     merge_hints::{Someone, may_be_same},
-    rules::{Document, Number},
+    rules::{Document, Names, Number},
 };
 use mdoc_vault::Known;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -99,7 +99,7 @@ pub fn of_project(
     list: &[Listed],
     dismissed: &[(Number, Number)],
 ) -> Vec<Question<Number>> {
-    let apart = Apart::of(known, dismissed);
+    let apart = Apart::of(known.names(), dismissed);
     let all = names(known, list);
     let nowhere = Document::default();
     let again = |words: &[&str]| known.project().asked_again(&nowhere, words);
@@ -136,14 +136,19 @@ pub(crate) fn names(known: &mut Known, list: &[Listed]) -> Vec<One<Number>> {
 pub(crate) struct Apart(HashSet<(Number, Number)>);
 
 impl Apart {
-    pub fn of(known: &Known, dismissed: &[(Number, Number)]) -> Self {
-        let root = |number: &Number| known.names().root(*number);
+    pub fn of(names: &Names, dismissed: &[(Number, Number)]) -> Self {
+        let root = |number: &Number| names.root(*number);
         let pairs = dismissed.iter().map(|(a, b)| pair(root(a), root(b)));
         Self(pairs.collect())
     }
 
     pub fn has(&self, a: Number, b: Number) -> bool {
         self.0.contains(&pair(a, b))
+    }
+
+    /// Whether `one` is in a pair.
+    pub fn any(&self, one: Number) -> bool {
+        self.0.iter().any(|(a, b)| one == *a || one == *b)
     }
 }
 

@@ -589,7 +589,9 @@ impl World {
                 if let (Some(a), Some(b)) = (dice.of(&placed), dice.of(&placed)) {
                     let choice = choice(a.at, dice);
                     say(format!("{name}: {:?} is {:?} {choice:?}", a.words, b.words));
-                    let done = letter.open.same_as(Some(vault), &[choice], Whom::At(b.at));
+                    let done = letter
+                        .open
+                        .same_as(Some(vault), &[choice], Whom::At(b.at), &[]);
                     unless_spurious(letter.took(done))?;
                 }
             }
@@ -1182,13 +1184,15 @@ fn a_mention_given_to_a_combined_person_has_the_name_it_was_given() {
         reach: Reach::All,
         ..maya
     };
-    let done = letter.open.same_as(Some(vault), &[all], Whom::At(ann.at));
+    let done = letter
+        .open
+        .same_as(Some(vault), &[all], Whom::At(ann.at), &[]);
     letter.took(done).expect("one person");
     letter.open.asks();
     let (boris, maya) = (choice(letter, "Boris Lane"), choice(letter, "Maya Hart"));
     let done = letter
         .open
-        .same_as(Some(vault), &[boris], Whom::At(maya.at));
+        .same_as(Some(vault), &[boris], Whom::At(maya.at), &[]);
     letter.took(done).expect("the same person");
     let number = |letter: &Letter, words: &str| {
         let mut places = letter.open.state().places.iter();
@@ -1214,7 +1218,7 @@ fn names_of_two_categories_are_not_made_one() {
     };
     let from = ["Ann Lee", PHONE].map(|words| all(letter, words));
     let maya = choice(letter, "Maya Hart").at;
-    let done = letter.open.same_as(Some(vault), &from, Whom::At(maya));
+    let done = letter.open.same_as(Some(vault), &from, Whom::At(maya), &[]);
     let why = done.expect_err("a phone number is nobody").why;
     assert!(matches!(why, Why::Refused(Refused::NotTwoAlike)), "{why:?}");
     assert!(letter.open.state().places.is_empty());
@@ -1225,13 +1229,15 @@ fn names_of_two_categories_are_not_made_one() {
     // It is kept without its "+".
     let from = ["Ann Lee", &PHONE[1..]].map(|words| all(letter, words));
     let maya = choice(letter, "Maya Hart").at;
-    let done = letter.open.same_as(Some(vault), &from, Whom::At(maya));
+    let done = letter.open.same_as(Some(vault), &from, Whom::At(maya), &[]);
     let why = done.expect_err("nor is a kept one").why;
     assert!(matches!(why, Why::Refused(Refused::NotTwoAlike)), "{why:?}");
     assert!(letter.open.state().places.is_empty());
     // One place alone may be anybody's.
     let one = choice(letter, &PHONE[1..]);
-    let done = letter.open.same_as(Some(vault), &[one], Whom::At(maya));
+    let done = letter
+        .open
+        .same_as(Some(vault), &[one], Whom::At(maya), &[]);
     letter.took(done).expect("her name there");
 }
 
@@ -1273,12 +1279,12 @@ fn a_name_combined_in_another_window_is_not_who_was_chosen() {
     vault
         .act_on_names(&owner, None, combine)
         .expect("one person");
-    let done = open.same_as(Some(&vault), &[from], Whom::Name(daniel));
+    let done = open.same_as(Some(&vault), &[from], Whom::Name(daniel), &[]);
     let why = done.expect_err("she was not chosen").why;
     assert!(matches!(why, Why::Refused(Refused::Missing)), "{why:?}");
     // Now the list shows her.
     let from = all(&mut open);
-    let done = open.same_as(Some(&vault), &[from], Whom::Name(miriam));
+    let done = open.same_as(Some(&vault), &[from], Whom::Name(miriam), &[]);
     assert_eq!(done.expect("Miriam Reed").answer, miriam);
 }
 
@@ -1303,7 +1309,7 @@ fn two_known_by_full_names_stay_two() {
         ..choice(&letter, "Ann Lee")
     };
     let before = letter.open.real_text();
-    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(miriam));
+    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(miriam), &[]);
     letter.took(done).expect("her places");
     let of = |letter: &Letter| {
         let places = letter.open.state().places.iter();
@@ -1360,7 +1366,7 @@ fn a_full_name_that_another_window_gave_or_took_counts() {
             reach: Reach::All,
             ..choice(&letter, "Ann Lee")
         };
-        let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(sam));
+        let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(sam), &[]);
         letter.took(done).expect("his place");
         let names = letter.open.names().iter();
         let combined = names.filter(|(_, name)| name.into.is_some()).count();
@@ -1382,7 +1388,7 @@ fn somebody_new_with_a_full_name_stays_two() {
         ..choice(&letter, "Ann Lee")
     };
     let maya = choice(&letter, "Maya Hart").at;
-    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::At(maya));
+    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::At(maya), &[]);
     letter.took(done).expect("her place");
     assert!((letter.open.names().iter()).all(|(_, name)| name.into.is_none()));
 }
@@ -1422,7 +1428,7 @@ fn a_full_name_that_is_only_pointed_at_counts() {
         reach: Reach::All,
         ..choice(&letter, "Jon Danno")
     };
-    let done = (letter.open).same_as(Some(&vault), &[whole], Whom::Name(miriam));
+    let done = (letter.open).same_as(Some(&vault), &[whole], Whom::Name(miriam), &[]);
     letter.took(done).expect("her place");
     assert!((letter.open.names().iter()).all(|(_, name)| name.into.is_none()));
     let text = letter.open.text();
@@ -1837,7 +1843,9 @@ fn the_same_as_a_name_whose_first_mention_no_alias_can_replace() {
     letter.took(done).expect("other words");
     letter.open.asks();
     let (this, other) = (choice(letter, "Maya Hart"), choice(letter, "Hart").at);
-    let done = letter.open.same_as(Some(vault), &[this], Whom::At(other));
+    let done = letter
+        .open
+        .same_as(Some(vault), &[this], Whom::At(other), &[]);
     letter.took(done).expect("one person");
     let text = "Dear *Maya* PERSON_1, come. Yours, PERSON_1.";
     assert_eq!(letter.editor.text, text);

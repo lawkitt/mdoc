@@ -16,34 +16,95 @@ use std::{
     ops::Range,
 };
 
-/// Which of `numbers` go by a full name: in `d` as it is now, `asked` with it,
-/// or in another document of `p`. Nobody of an Unfiled one stands elsewhere.
-pub(super) fn in_full(
-    p: &mut Project<'_>,
-    d: &Document,
-    asked: &[(Number, String)],
-    numbers: Vec<Number>,
-) -> HashSet<Number> {
-    if p.id.is_none() {
-        return HashSet::new();
+/// Of which two names "Same as…" makes no one: all of the one is the other in
+/// this document alone. What the action does, and its menu says.
+pub struct OnlyHere {
+    /// Who goes by a full name: two of them are two people.
+    full: HashSet<Who>,
+    /// Those whose lone word fits two people: whose it is counts only for the
+    /// documents that it stands in.
+    lone: HashSet<Number>,
+    /// Those the user said are two.
+    apart: Apart,
+}
+
+impl OnlyHere {
+    /// `numbers`: who is asked for, in `d` as it is now, `asked` with it, or in
+    /// another document of `p`. Nobody of an Unfiled one stands elsewhere.
+    pub(super) fn of(
+        p: &mut Project<'_>,
+        d: &Document,
+        asked: &[(Who, String)],
+        dismissed: &[(Number, Number)],
+        numbers: Vec<Number>,
+    ) -> Self {
+        let filed = p.id.is_some();
+        let mut only = Self {
+            full: HashSet::new(),
+            lone: HashSet::new(),
+            apart: Apart::of(p.names, if filed { dismissed } else { &[] }),
+        };
+        if !filed {
+            return only;
+        }
+        let mut documents = p.documents.to_vec();
+        documents.retain(|one| one.document != d.id);
+        documents.push(p.summary(d));
+        let with = Project {
+            names: &mut *p.names,
+            numbers: &mut *p.numbers,
+            documents: Documents::of(&documents),
+            ..*p
+        };
+        let is_full = |words: &str| fullness(words).0 > 1;
+        let mut people: Vec<(Number, Vec<String>)> = Vec::new();
+        for number in numbers {
+            let (mut words, called) = with.listed(&with.names.group(number));
+            words.truncate(called);
+            let here = asked.iter().filter(
+                |(who, _)| matches!(who, Who::Known(one) if with.names.root(*one) == number),
+            );
+            words.extend(here.map(|(_, words)| words.clone()));
+            if words.iter().any(|words| is_full(words)) {
+                only.full.insert(Who::Known(number));
+            }
+            if matches!(with.names.seen(number), Some((.., Category::Person))) {
+                people.push((number, words));
+            }
+        }
+        let new = asked.iter().filter(|(_, words)| is_full(words));
+        let new = new.filter(|(who, _)| matches!(who, Who::New(_)));
+        only.full.extend(new.map(|(who, _)| who.clone()));
+        // Each once: a long text says a name often.
+        let words: BTreeSet<_> = people.iter().flat_map(|(_, words)| words).collect();
+        let words: Vec<_> = words.into_iter().map(String::as_str).collect();
+        let again = words.iter().zip(p.asked_again(d, &words));
+        let again: HashSet<_> = again
+            .filter_map(|(words, is)| is.then_some(*words))
+            .collect();
+        // "Mr Okafor" is a lone surname, too. Daniel Okafor, also called
+        // Okafor, is himself.
+        let lone = people.iter().filter(|(_, words)| {
+            let again = |words: &String| again.contains(words.as_str());
+            words.iter().any(again) && words.iter().all(|words| again(words) || !is_full(words))
+        });
+        only.lone = lone.map(|(number, _)| *number).collect();
+        only
     }
-    let mut documents = p.documents.to_vec();
-    documents.retain(|one| one.document != d.id);
-    documents.push(p.summary(d));
-    let p = Project {
-        names: &mut *p.names,
-        numbers: &mut *p.numbers,
-        documents: Documents::of(&documents),
-        ..*p
-    };
-    let full = |words: &str| fullness(words).0 > 1;
-    let goes_by_one = |number: &Number| {
-        let (words, called) = p.listed(&p.names.group(*number));
-        let mut asked = asked.iter();
-        words[..called].iter().any(|words| full(words))
-            || asked.any(|(of, words)| p.names.root(*of) == *number && full(words))
-    };
-    numbers.into_iter().filter(goes_by_one).collect()
+
+    /// Whether it may have `name` with somebody.
+    pub fn any(&self, name: Number) -> bool {
+        let known = Who::Known(name);
+        self.lone.contains(&name) || self.full.contains(&known) || self.apart.any(name)
+    }
+
+    /// Whether `whom` gets only the places here of `name`.
+    pub fn has(&self, name: Number, whom: &Who) -> bool {
+        let two = |whom: Number| name != whom && self.apart.has(name, whom);
+        self.lone.contains(&name)
+            || self.full.contains(&Who::Known(name)) && self.full.contains(whom)
+            || matches!(whom, Who::Known(whom) if two(*whom))
+    }
 }
 
 /// Whom a mention is of.
@@ -221,26 +282,25 @@ impl OpenDocument {
         all.filter(|document| *document != self.document.id).count()
     }
 
-    /// The names that go by a full name, one of two whole words, in this
-    /// document as it is now or in another of its Project.
-    pub fn known_in_full(&self) -> HashSet<Number> {
+    /// Of whom "Same as…" makes no one, of all names that show. `dismissed`:
+    /// the pairs that the user said are two.
+    pub fn only_here(&self, dismissed: &[(Number, Number)]) -> OnlyHere {
         let mut known = self.known.clone();
         let shown = known.names().iter().filter(|(_, name)| name.into.is_none());
         let shown = shown.map(|(number, _)| number).collect();
-        in_full(
-            &mut known.project(),
-            &self.document,
-            &self.asked_of(),
-            shown,
-        )
+        let (project, asked) = (&mut known.project(), self.asked_of());
+        OnlyHere::of(project, &self.document, &asked, dismissed, shown)
     }
 
-    /// The words that are asked about as a known name's.
-    pub(super) fn asked_of(&self) -> Vec<(Number, String)> {
+    /// The words that are asked about, and as whose.
+    pub(super) fn asked_of(&self) -> Vec<(Who, String)> {
         let asked = self.last_asked().iter();
-        let of = asked.filter_map(|proposal| match proposal.whose {
-            Whose::Known(number) => Some((number, proposal.words.clone())),
-            Whose::New(_) => None,
+        let of = asked.map(|proposal| {
+            let who = match &proposal.whose {
+                Whose::Known(number) => Who::Known(*number),
+                Whose::New(key) => Who::New(key.clone()),
+            };
+            (who, proposal.words.clone())
         });
         of.collect()
     }
@@ -395,7 +455,7 @@ impl OpenDocument {
             Who::Known(number) => number,
             _ => Number::MAX,
         });
-        let two = Apart::of(&self.known, dismissed);
+        let two = Apart::of(self.known.names(), dismissed);
         let apart = |a: &Who, b: &Who| match (a, b) {
             (Who::Known(a), Who::Known(b)) => two.has(*a, *b),
             _ => (apart.iter()).any(|(c, d)| (a, b) == (c, d) || (a, b) == (d, c)),

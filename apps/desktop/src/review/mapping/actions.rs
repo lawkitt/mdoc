@@ -204,7 +204,8 @@ impl DocumentView {
         let places = whole.map_or(0, |name| self.places_to_give(name).count());
         let whole = whole.and_then(number_of);
         let alias = whole.and_then(|name| self.pii.open.names().alias(name));
-        let did = self.act(cx, |open, vault| open.same_as(vault, &[from], to));
+        let apart = self.pii.mapping.apart.known.clone();
+        let did = self.act(cx, |open, vault| open.same_as(vault, &[from], to, &apart));
         let Some(did) = did else {
             return false;
         };

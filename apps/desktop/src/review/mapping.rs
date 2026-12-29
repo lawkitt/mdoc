@@ -134,8 +134,7 @@ pub(super) struct MappingUi {
     pub open: bool,
     projection: std::cell::RefCell<Option<Arc<panel::PanelProjection>>>,
     entries_cache: std::cell::RefCell<Option<panel::EntriesCache>>,
-    /// The Project's names, as of a revision of what is shown.
-    project_names: std::cell::RefCell<Option<(u64, Rc<popup::ProjectNames>)>>,
+    project_names: std::cell::RefCell<Option<popup::Known>>,
     scope: Scope,
     pub(super) pickers: Pickers,
     pub(super) marked: Marked,

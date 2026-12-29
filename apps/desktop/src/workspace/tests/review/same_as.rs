@@ -448,6 +448,40 @@ fn known_people_stay_two_right_after_undo(cx: &mut TestAppContext) {
     assert_eq!(read(&call, cx), "PERSON_1 rang. PERSON_1 wrote.");
 }
 
+/// Two are called Okafor, and another letter has somebody of that name alone.
+/// In the card of a letter that waits for Replace, Samuel gets its places, and
+/// Undo takes them back.
+#[gpui::test]
+fn a_surname_of_two_is_given_in_this_letter_alone(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, _, project, cx) = brothers(cx, dir.path());
+    let names = [("Okafor", Person)];
+    let text = "Okafor cut the hedge.";
+    let tab = open_applied(&tabs, cx, dir.path(), "hedge.md", text, &names);
+    move_tab(&tabs, cx, tab, Some(&project));
+    let hedge = active(&tabs, cx);
+    let before = read(&hedge, cx);
+    let text = "Okafor put the bins out. The bill went to Okafor.";
+    let tab = open_applied(&tabs, cx, dir.path(), "bins.md", text, &[]);
+    move_tab(&tabs, cx, tab, Some(&project));
+    let bins = active(&tabs, cx);
+    bins.update_in(cx, |view, window, cx| {
+        view.scan_names(&names, cx);
+        view.open_card("Okafor", 0, window, cx);
+        view.type_in_card("person_1", window, cx);
+    });
+    draw(cx);
+    click_toolbar(cx, "target-1");
+    let his = "PERSON_1 put the bins out. The bill went to PERSON_1.";
+    assert_eq!(read(&bins, cx), his);
+    assert_eq!(read(&hedge, cx), before);
+    bins.update_in(cx, |view, window, cx| {
+        (view.editor).update(cx, |editor, cx| editor.undo_step(window, cx));
+    });
+    assert_eq!(read(&bins, cx), text);
+    assert_eq!(read(&hedge, cx), before);
+}
+
 /// The question is about all of a name: "Only here" hides it. "Not the same"
 /// says so, and Undo asks again, before the names have numbers and after.
 #[gpui::test]

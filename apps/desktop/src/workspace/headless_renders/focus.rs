@@ -55,7 +55,9 @@ pub(super) fn same_person(
             at: from,
             reach: Reach::All,
         };
-        let did = v.act(cx, |open, vault| open.same_as(vault, &[all], Whom::At(to)));
+        let did = v.act(cx, |open, vault| {
+            open.same_as(vault, &[all], Whom::At(to), &[])
+        });
         assert!(did.is_some(), "{other}: {:?}", v.pii.error);
     }
 }

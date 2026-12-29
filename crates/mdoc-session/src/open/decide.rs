@@ -1,11 +1,11 @@
 //! What the user decides at a mention, for it alone or for all of its name.
-use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why, view::in_full};
+use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why, view::OnlyHere};
 use mdoc_pii::{
     Category,
     rules::{Document, Left, Number, Project, Proposal, Refused, State, Whose},
 };
 use mdoc_vault::{Known, Vault};
-use std::{collections::HashSet, ops::Range};
+use std::ops::Range;
 
 /// Which mentions an action is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,17 +261,19 @@ impl OpenDocument {
     }
 
     /// Same as: all of `choices` are `whom`, in one step. Two known names are
-    /// combined, where all of the one is meant; Separate takes that back. Two
-    /// who are [`Self::known_in_full`] stay two: `whom` gets the places here
-    /// alone, but for those where no alias can stand. All of a name is never
-    /// one with a name of another category.
+    /// combined, where all of the one is meant; Separate takes that back. Of
+    /// those that [`OnlyHere`] has, `whom` gets the places here alone, but for
+    /// those where no alias can stand. All of a name is never one with a name
+    /// of another category. `dismissed`: the pairs that the user said are two,
+    /// as they see them, also before the Project has them.
     pub fn same_as(
         &mut self,
         vault: Option<&Vault>,
         choices: &[Choice],
         whom: Whom,
+        dismissed: &[(Number, Number)],
     ) -> Result<Done<Number>, Undone> {
-        self.give_or_combine(vault, choices, whom, true)
+        self.give_or_combine(vault, choices, whom, Some(dismissed))
     }
 
     /// [`Self::same_as`] where the user says it of the names themselves, not
@@ -282,19 +284,24 @@ impl OpenDocument {
         choices: &[Choice],
         whom: Whom,
     ) -> Result<Done<Number>, Undone> {
-        self.give_or_combine(vault, choices, whom, false)
+        self.give_or_combine(vault, choices, whom, None)
     }
 
-    /// `stay_two`: two who go by full names.
+    /// With `stay_two`, those that [`OnlyHere`] has stay two.
     fn give_or_combine(
         &mut self,
         vault: Option<&Vault>,
         choices: &[Choice],
         whom: Whom,
-        stay_two: bool,
+        stay_two: Option<&[(Number, Number)]>,
     ) -> Result<Done<Number>, Undone> {
         let one = |choice: &Choice| Ok((self.chosen(*choice)?, choice.reach));
         let chosen: Vec<_> = choices.iter().map(one).collect::<Result<_, Undone>>()?;
+        // As every window left them.
+        let dismissed = (vault.zip(self.project()).filter(|_| stay_two.is_some()))
+            .and_then(|(vault, project)| vault.project(project).ok())
+            .map(|project| project.dismissed)
+            .unwrap_or_default();
         let other = match whom {
             Whom::Name(number) => Err(number),
             Whom::At(at) => Ok(self.chosen(Choice {
@@ -310,9 +317,10 @@ impl OpenDocument {
             .map(|number| self.names().seen(*number));
         let mut asked = self.asked_of();
         // As the user saw them, and below as every window has left them.
-        let seen = match stay_two {
-            true => self.known_in_full(),
-            false => HashSet::new(),
+        let seen = stay_two.map(|dismissed| self.only_here(dismissed));
+        let whom = match &other {
+            Ok(other) => other.first.who.clone(),
+            Err(number) => Who::Known(*number),
         };
         self.act(vault, |p, d| {
             let into = match &other {
@@ -327,20 +335,20 @@ impl OpenDocument {
             // Somebody new, by all that is asked about, also where no alias can
             // stand.
             let new = other.iter().flat_map(|other| &other.asked);
-            asked.extend(new.map(|proposal| (root, proposal.words.clone())));
+            asked.extend(new.map(|proposal| (Who::Known(root), proposal.words.clone())));
             let known = chosen
                 .iter()
                 .filter_map(|(one, reach)| match one.first.who {
                     Who::Known(number) if *reach == Reach::All => Some(number),
                     _ => None,
                 });
-            let now = match stay_two {
-                true => in_full(p, d, &asked, known.chain([root]).collect()),
-                false => HashSet::new(),
-            };
+            let known: Vec<_> = known.chain([root]).collect();
+            let now = stay_two.map(|_| OnlyHere::of(p, d, &asked, &dismissed, known));
             let stay_two = |one| {
-                let both = |two: &HashSet<_>| two.contains(&one) && two.contains(&root);
-                one != root && (both(&seen) || both(&now))
+                let had = |only: &Option<OnlyHere>, whom: &Who| {
+                    only.as_ref().is_some_and(|only| only.has(one, whom))
+                };
+                one != root && (had(&seen, &whom) || had(&now, &Who::Known(root)))
             };
             for (chosen, reach) in &chosen {
                 match (&chosen.first.who, reach) {
