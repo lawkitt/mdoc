@@ -320,12 +320,17 @@ impl OpenDocument {
         let said: Vec<_> = (all.iter_mut())
             .map(|one| std::mem::take(&mut one.titles))
             .collect();
-        let here = |all: &[One<Who>]| {
-            let mut asked = may_be::questions(all, apart);
+        let project = known.project();
+        let here = |all: &[One<Who>], done: bool| {
+            let again = |words: &[&str]| match done {
+                true => project.asked_again(&self.document, words),
+                false => Vec::new(),
+            };
+            let mut asked = may_be::questions(all, apart, again);
             asked.retain(|one| rows.iter().any(|row| row.who == one.name));
             asked
         };
-        let asked = here(&all);
+        let asked = here(&all, false);
         if asked.is_empty() {
             return asked;
         }
@@ -334,7 +339,7 @@ impl OpenDocument {
             one.titles = titles.remove(&one.who).unwrap_or_default();
             one.titles.extend(said);
         }
-        here(&all)
+        here(&all, true)
     }
 }
 

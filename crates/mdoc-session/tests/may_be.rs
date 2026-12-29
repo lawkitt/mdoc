@@ -133,10 +133,10 @@ fn a_loose_name_is_asked_about_across_letters() {
     assert_eq!(letters.asked(&[(1, 3), (3, 2)]), []);
 }
 
-/// The answer counts everywhere before Replace too, but where another full
-/// name stands alone with it; Separate takes it back.
+/// The answer counts for the letter, before Replace too, and a new one asks
+/// again, as two people have that name; Separate takes it back.
 #[test]
-fn the_same_person_before_replace_counts_in_every_letter() {
+fn the_same_person_before_replace_is_that_letters_where_two_fit() {
     let letters = Letters::new();
     letters.replaced("Daniel Okafor rents it.", &["Daniel Okafor"]);
     letters.replaced("Samuel Okafor pays.", &["Samuel Okafor"]);
@@ -158,10 +158,60 @@ fn the_same_person_before_replace_counts_in_every_letter() {
     );
     assert_eq!(own.text(), "PERSON_1 wrote. PERSON_1 left.");
     let other = letters.replaced("Okafor wrote.", &["Okafor"]);
-    assert_eq!(other.text(), "PERSON_2 wrote.");
+    assert_eq!(other.text(), "PERSON_4 wrote.");
+    assert_eq!(letters.asked(&[]).len(), 1);
     open.follow(&letters.vault).unwrap();
     open.separate(&letters.vault, okafor).unwrap();
-    assert_eq!(letters.asked(&[]).len(), 1);
+    assert_eq!(letters.asked(&[]).len(), 2);
+}
+
+/// A question says how far its answer goes: also where the user kept one of
+/// the two apart, a new letter asks again.
+#[test]
+fn a_question_says_whether_its_answer_counts_everywhere() {
+    let letters = Letters::new();
+    letters.replaced("Samuel Okafor pays.", &["Samuel Okafor"]);
+    letters.replaced("Okafor called.", &["Okafor"]);
+    let everywhere = |dismissed: &[(Number, Number)]| {
+        let owner = Owner::Project(letters.project.clone());
+        let mut known = letters.vault.known(&owner).unwrap();
+        let list = names::list(&mut known);
+        let asked = may_be::of_project(&mut known, &list, dismissed);
+        asked.iter().map(|one| one.everywhere).collect::<Vec<_>>()
+    };
+    assert_eq!(everywhere(&[]), [true]);
+    letters.replaced("D. Okafor sat.", &["D. Okafor"]);
+    letters.replaced("Daniel Okafor rents it.", &["Daniel Okafor"]);
+    // "Okafor" is one of two, "D. Okafor" is Daniel or nobody.
+    assert_eq!(everywhere(&[]), [false, true]);
+    assert_eq!(everywhere(&[(2, 4), (2, 3)]), [false, true]);
+}
+
+/// Also where the second one's name was typed over in this letter: the next
+/// letter asks again, and Review says so.
+#[test]
+fn a_name_typed_over_counts_for_how_far_an_answer_goes() {
+    let letters = Letters::new();
+    letters.replaced("Samuel Okafor pays.", &["Samuel Okafor"]);
+    let mut open = letters.replaced("Daniel Okafor left.", &["Daniel Okafor"]);
+    let mut editor = Editor::of(&open);
+    editor.typed(&mut open, 0..8, "He");
+    let end = open.text().len();
+    editor.typed(&mut open, end..end, " Okafor called.");
+    assert_eq!(open.text(), "He left. Okafor called.");
+    open.asks();
+    let mentions = open.mentions();
+    let rows = open.rows(&mentions);
+    let asked = open.may_be(&rows, &[], &[]);
+    let [one] = &asked[..] else {
+        panic!("one question: {asked:?}");
+    };
+    assert!(!one.everywhere);
+    let samuel = Who::Known(1);
+    same(&letters, &mut open, &one.name, &samuel);
+    assert_eq!(open.text(), "He left. PERSON_1 called.");
+    let next = letters.replaced("Okafor wrote.", &["Okafor"]);
+    assert_eq!(next.text(), "PERSON_4 wrote.");
 }
 
 /// Neither has a number yet, where the letter has two whom it may be.

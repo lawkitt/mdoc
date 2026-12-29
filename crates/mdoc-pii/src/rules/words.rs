@@ -941,6 +941,11 @@ impl Words {
         self.words.iter().all(|word| !word.long)
     }
 
+    /// Whether it has no two words written out: "Okafor", "D. Okafor".
+    pub fn loose(&self) -> bool {
+        self.fullness().0 < 2
+    }
+
     /// Whether it says more of a name than `other`.
     pub fn fuller(&self, other: &Self) -> bool {
         self.fullness() > other.fullness()
