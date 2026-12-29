@@ -96,8 +96,8 @@ All else gets its own alias.
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links
   two names of one category and moves no number. None is in a document's Undo.
-- **Forget** removes the person's words from every document, name, list and
-  Undo of the Project. Places stay as bare aliases, and saved replies read
+- **Forget** removes the person's words from every document, name and Undo
+  of the Project. Places stay as bare aliases, and saved replies read
   nobody there. A document outside the Project brings the person back when
   filed.
 - **A move** asks nothing and keeps numbers and links. As after a scan
