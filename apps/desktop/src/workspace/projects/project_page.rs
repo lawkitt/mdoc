@@ -47,7 +47,8 @@ pub(in crate::workspace) struct ProjectPage {
 /// Where the keyboard and the scroll were.
 struct BackTo {
     focus: Option<Focused>,
-    offset: gpui::Point<gpui::Pixels>,
+    /// None once the reader scrolls before all of it is back.
+    offset: Option<gpui::Point<gpui::Pixels>>,
     /// What has the keyboard until then.
     meanwhile: FocusHandle,
 }

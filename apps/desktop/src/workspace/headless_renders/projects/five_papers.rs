@@ -61,7 +61,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         let read = read.map_err(|e| e.to_string())?.unwrap_or_default();
         let place = read.last().ok_or("its place")?.place;
         let document = VaultId::parse(&invoice).ok_or("the document's id")?;
-        w.open_place(document, Some(place), window, cx);
+        w.open_place(document, place, window, cx);
         Ok::<_, String>(())
     })??;
     let mut opened = false;

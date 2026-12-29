@@ -44,13 +44,14 @@ impl Workspace {
         if page.back_to.is_none() {
             page.back_to = Some(BackTo {
                 focus: page.focused(window, cx),
-                offset: page.scroll.offset(),
+                offset: Some(page.scroll.offset()),
                 meanwhile: page.title_focus.clone(),
             });
         }
         page.controls.borrow_mut().clear();
         (page.renaming, page.refusal, page.scan_settings) = (None, None, None);
-        page.names.forget_sentences();
+        page.add.update(cx, |input, cx| input.reset(cx));
+        page.names.leave();
         self.navigation.keep_page(page);
     }
 
@@ -87,6 +88,8 @@ impl Workspace {
         self.close_menus(window, cx);
         let (id, activity) = (page.id.clone(), page.segment == Segment::Activity);
         let focus = page.title_focus.clone();
+        // Another window may have changed them meanwhile.
+        self.follow_stored_names(&id, cx);
         self.put_project_page(page, window, cx);
         if activity {
             self.load_ai_activity(&id);
@@ -99,13 +102,19 @@ impl Workspace {
     /// to where it was, and the keyboard goes back.
     pub(super) fn bring_page_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ready = self.page_is_whole();
+        let shown = self.shown_name_exists();
         let Some(page) = self.project_ui.page.as_mut() else {
             return;
         };
         let Some(back) = page.back_to.take_if(|_| ready) else {
             return;
         };
-        page.scroll.set_offset(back.offset);
+        if let Some(offset) = back.offset {
+            page.scroll.set_offset(offset);
+        }
+        if !shown {
+            page.names.leave_details();
+        }
         cx.on_next_frame(window, move |this, window, cx| {
             let Some(page) = &this.project_ui.page else {
                 return;
@@ -113,7 +122,6 @@ impl Workspace {
             if !back.meanwhile.is_focused(window) {
                 return;
             }
-            let shown = this.shown_name_exists();
             let focus = match back.focus {
                 // It is drawn again, or it went.
                 Some(Focused::Control(id)) => page.controls.borrow().get(&id).cloned(),
@@ -123,16 +131,27 @@ impl Workspace {
                 None => None,
             };
             let names = page.segment == Segment::Names;
-            let focus = focus.or_else(|| match (names, shown && page.names.shows_details()) {
+            let focus = focus.or_else(|| match (names, shown) {
                 (false, _) => None,
-                (true, true) => Some(page.names.details_focus().clone()),
-                (true, false) => Some(page.names.list_focus().clone()),
+                (true, false) => Some(page.filter.focus_handle(cx)),
+                (true, true) if page.names.shows_details() => {
+                    Some(page.names.details_focus().clone())
+                }
+                (true, true) => Some(page.names.list_focus().clone()),
             });
             if let Some(focus) = focus {
                 window.focus(&focus, cx);
                 cx.notify();
             }
         });
+    }
+
+    /// The reader scrolls the details, or is about to: they stay there.
+    pub(super) fn keep_scroll(&mut self) {
+        let page = self.project_ui.page.as_mut();
+        if let Some(back) = page.and_then(|page| page.back_to.as_mut()) {
+            back.offset = None;
+        }
     }
 
     /// Nothing on the page is still being read.
@@ -156,12 +175,13 @@ impl Workspace {
     pub(in crate::workspace) fn open_place(
         &mut self,
         document: VaultId,
-        place: Option<PlaceId>,
+        place: PlaceId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.project_ui.open_at = place.map(|place| (document.clone(), place));
-        self.open_vault_document(document, window, cx);
+        self.open_vault_document(document.clone(), window, cx);
+        // After the opening, as going anywhere forgets it.
+        self.project_ui.open_at = Some((document, place));
         self.show_place_if_asked(self.tabs.active(), window, cx);
     }
 
@@ -175,7 +195,7 @@ impl Workspace {
         let Some(view) = self.tab_view(id) else {
             return;
         };
-        let (document, loading, readable, active) = {
+        let (document, loading, readable) = {
             let view = view.read(cx);
             (
                 self.tabs
@@ -183,13 +203,16 @@ impl Workspace {
                     .and_then(|tab| self.live_document(tab, cx)),
                 view.lifecycle.loading(),
                 !view.lifecycle.unavailable(),
-                view.active,
             )
         };
         let asked = (self.project_ui.open_at)
             .take_if(|(asked, _)| !loading && Some(&*asked) == document.as_ref());
-        // Somebody who went on while it loaded stays there.
-        let Some((_, place)) = asked.filter(|_| readable && active) else {
+        // A dialog opened while it loaded keeps the keyboard.
+        let free = !self.dialog_up(window)
+            && self.switcher.is_none()
+            && self.palette.palette.is_none()
+            && !self.settings.read(cx).open;
+        let Some((_, place)) = asked.filter(|_| readable && free) else {
             return;
         };
         if !view.update(cx, |view, cx| view.show_place(place, window, cx)) {

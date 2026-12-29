@@ -74,6 +74,11 @@ pub(in crate::workspace) struct ProjectsState {
 }
 
 impl ProjectsState {
+    /// Somebody goes elsewhere: no place is waited for.
+    pub(in crate::workspace) fn forget_place(&mut self) {
+        self.open_at = None;
+    }
+
     /// Nothing open yet: no page, menu, sheet or toast.
     pub(in crate::workspace) fn new(cx: &mut gpui::App) -> Self {
         Self {

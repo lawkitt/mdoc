@@ -119,7 +119,8 @@ impl History {
         self.normalize(|stop| stop != gone);
     }
 
-    /// Keep the stops `keep` accepts, merging neighbours that became equal.
+    /// Keep the stops `keep` accepts, merging neighbours that became equal:
+    /// the page left at the one nearer to the position stays.
     fn normalize(&mut self, keep: impl Fn(&Stop) -> bool) {
         let mut kept: Vec<Visited> = Vec::with_capacity(self.stops.len());
         let mut position = None;
@@ -128,8 +129,12 @@ impl History {
             if on && self.before {
                 position = Some((kept.len(), true));
             }
-            if keep(&one.stop) && kept.last().is_none_or(|last| last.stop != one.stop) {
-                kept.push(one);
+            if keep(&one.stop) {
+                match kept.last_mut().filter(|last| last.stop == one.stop) {
+                    Some(last) if index <= self.cursor => last.page = one.page,
+                    Some(_) => {}
+                    None => kept.push(one),
+                }
             }
             if on && !self.before {
                 // A dropped stop leaves the position on the kept one before

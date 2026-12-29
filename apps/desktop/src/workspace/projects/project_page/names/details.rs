@@ -76,6 +76,9 @@ impl Workspace {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&page.scroll)
+                    .on_scroll(cx.listener(|this, _, _, _| this.keep_scroll()))
+                    .capture_any_mouse_down(cx.listener(|this, _, _, _| this.keep_scroll()))
+                    .capture_key_down(cx.listener(|this, _, _, _| this.keep_scroll()))
                     .px_6()
                     .pt_4()
                     .pb_6()
@@ -500,19 +503,12 @@ impl Workspace {
                             .gap_2()
                             .items_center()
                             .child(
-                                div().flex_1().min_w_0().flex().child(
-                                    self.opens_place(
-                                        format!("project-name-document-{id}"),
-                                        &id,
-                                        first,
-                                        cx,
-                                    )
-                                    .aria_label(document.title.clone())
-                                    .max_w_full()
-                                    .truncate()
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(document.title.clone()),
-                                ),
+                                    .child(self.document_title(&id, &document.title, first, cx)),
                             )
                             .child(div().text_color(p.header_muted).child(places.to_string())),
                     );
@@ -535,12 +531,32 @@ impl Workspace {
             .collect()
     }
 
+    /// Its title opens `first`, once that is read.
+    fn document_title(
+        &self,
+        id: &str,
+        title: &str,
+        first: Option<PlaceId>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let title = SharedString::from(title.to_owned());
+        let Some(first) = first else {
+            return div().truncate().child(title).into_any_element();
+        };
+        self.opens_place(format!("project-name-document-{id}"), id, first, cx)
+            .aria_label(title.clone())
+            .max_w_full()
+            .truncate()
+            .child(title)
+            .into_any_element()
+    }
+
     /// Opens `document`, at `place`: its text stays on the column's edge.
     fn opens_place(
         &self,
         id: String,
         document: &str,
-        place: Option<PlaceId>,
+        place: PlaceId,
         cx: &mut Context<Self>,
     ) -> ui::Control {
         let document = VaultId::parse(document);
@@ -595,7 +611,7 @@ impl Workspace {
         };
         let says = (sentence.passage.as_ref()).map_or(&sentence.words, |one| &one.text);
         let id = format!("project-sentence-{document}-{}", sentence.place);
-        self.opens_place(id, document, Some(sentence.place), cx)
+        self.opens_place(id, document, sentence.place, cx)
             .aria_label(says.clone())
             .child(
                 div()

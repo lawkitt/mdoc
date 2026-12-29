@@ -752,6 +752,7 @@ impl Workspace {
     }
     pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
         self.close_page_menus();
+        self.project_ui.forget_place();
         self.sidebar.dismiss();
         self.tree.set_cursor(None);
         let stop = self.place(cx);

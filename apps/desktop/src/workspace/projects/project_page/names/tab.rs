@@ -102,9 +102,16 @@ impl NamesTab {
         (self.read.as_ref()).is_none_or(|read| read.sentences.len() == read.documents.len())
     }
 
-    /// The page is left: what is being read for it stops.
-    pub(in crate::workspace::projects::project_page) fn forget_sentences(&mut self) {
+    /// The page is left: what is being read for it stops, and so does
+    /// adding a name.
+    pub(in crate::workspace::projects::project_page) fn leave(&mut self) {
         self.read = None;
+        self.adding = false;
+    }
+
+    /// The chosen name went: a narrow page shows the list.
+    pub(in crate::workspace::projects::project_page) fn leave_details(&mut self) {
+        self.in_details = false;
     }
 
     /// Whether the list and the details show one at a time.
