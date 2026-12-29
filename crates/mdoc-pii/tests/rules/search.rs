@@ -2045,7 +2045,17 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             let short: Vec<&str> = left_words.split_whitespace().collect();
             // "И" may be "and".
             let letter = |word: &&str| word.chars().count() < 2;
+            // "Lee Ann" and "Ann Lee" are two people; "Орлов Иван" is one.
+            let set = |words: &[&str]| -> BTreeSet<String> {
+                words.iter().map(|w| (*w).to_owned()).collect()
+            };
+            let latin = !left_words.contains(|c: char| c.is_alphabetic() && c >= '\u{250}');
+            let turned = latin
+                && short.len() == marked.len()
+                && short != marked
+                && set(&short) == set(&marked);
             let its = person
+                && !turned
                 && left_words.chars().filter(|c| c.is_alphabetic()).count() > 2
                 && !(short.iter().any(letter) && short.len() < marked.len())
                 && short.len() <= marked.len()
