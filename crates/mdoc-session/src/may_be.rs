@@ -65,7 +65,13 @@ pub(crate) fn questions<T: Clone>(
 /// initials.
 pub fn fullness(words: &str) -> (usize, usize) {
     let words = || words.split_whitespace();
-    let whole = words().filter(|word| word.trim_end_matches('.').chars().count() > 1);
+    // "J." is an initial, and so is "**J.**".
+    let own = |word: &str| {
+        word.trim_matches(|c: char| !c.is_alphanumeric())
+            .chars()
+            .count()
+    };
+    let whole = words().filter(|word| own(word) > 1);
     (whole.count(), words().count())
 }
 

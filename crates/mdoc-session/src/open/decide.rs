@@ -308,7 +308,7 @@ impl OpenDocument {
             .as_ref()
             .err()
             .map(|number| self.names().seen(*number));
-        let asked = self.asked_of();
+        let mut asked = self.asked_of();
         // As the user saw them, and below as every window has left them.
         let seen = match stay_two {
             true => self.known_in_full(),
@@ -324,6 +324,10 @@ impl OpenDocument {
             };
             let category = p.names.seen(into).map(|(_, _, category)| category);
             let root = p.names.root(into);
+            // Somebody new, by all that is asked about, also where no alias can
+            // stand.
+            let new = other.iter().flat_map(|other| &other.asked);
+            asked.extend(new.map(|proposal| (root, proposal.words.clone())));
             let known = chosen
                 .iter()
                 .filter_map(|(one, reach)| match one.first.who {

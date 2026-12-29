@@ -3,10 +3,13 @@
 mod common;
 
 use common::{Editor, Folder};
-use mdoc_pii::{Category, Detection, Recognizer, rules::Number};
+use mdoc_pii::{
+    Category, Detection, Recognizer,
+    rules::{Number, Refused},
+};
 use mdoc_session::{
     may_be, names,
-    open::{Choice, Done, Looked, OpenDocument, Reach, Who, Whom},
+    open::{Choice, Done, Looked, OpenDocument, Reach, Spot, Who, Whom},
 };
 use mdoc_store::lists::Lists;
 use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
@@ -353,4 +356,48 @@ fn words_given_by_hand_ask_where_there_are_no_others() {
     done.expect("pointed at");
     let asked = asked_in(&mut letter, &[]);
     assert_eq!(asked.len(), 1, "{asked:?}");
+}
+
+/// Two stay two, too, where no alias can replace the full name of the one, who
+/// is somebody new, and "Lee" alone gets the number.
+#[test]
+fn a_full_name_that_stays_in_the_text_counts() {
+    let letters = Letters::new();
+    let vault = Some(&letters.vault);
+    letters.replaced("Miriam Reed called.", &["Miriam Reed"]);
+    let text = "Miriam Reed met Lee. The old Ann** Lee left.";
+    let mut letter = letters.replaced(text, &["Miriam Reed"]);
+    // The user corrects how long her name is, and then makes a part bold.
+    for real in [16..19, 25..38, 29..38] {
+        let at = letter.shown(&real);
+        letter.point(vault, at, Category::Person).expect("a name");
+    }
+    let bold = letter.act(vault, |p, d| {
+        let at = d.state.text.find("old").ok_or(Refused::Missing)?;
+        p.edit(d, at..at, "**")
+    });
+    bold.expect("typed");
+    letter.asks();
+    let miriam = Choice {
+        at: Spot { start: 0, end: 11 },
+        reach: Reach::All,
+    };
+    let lee = Whom::At(Spot { start: 16, end: 19 });
+    letter.same_as(vault, &[miriam], lee).expect("Lee's place");
+    assert!((letter.names().iter()).all(|(_, name)| name.into.is_none()));
+}
+
+/// "J. Lee" is no full name, whatever is bold in it.
+#[test]
+fn a_bold_initial_is_no_full_name() {
+    let letters = Letters::new();
+    let letter = letters.replaced("**J.** Lee met Ann Lee.", &["**J.** Lee", "Ann Lee"]);
+    let full = letter.known_in_full();
+    let words = |number: &Number| {
+        let mut places = letter.state().places.iter();
+        let place = places.find(|place| place.number == *number);
+        place.and_then(|place| place.words.clone())
+    };
+    let full: Vec<_> = full.iter().filter_map(words).collect();
+    assert_eq!(full, ["Ann Lee"]);
 }
