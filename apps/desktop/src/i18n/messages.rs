@@ -3384,17 +3384,19 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "हमेशा बदलें या कभी नहीं",
             "항상 바꾸기 및 바꾸지 않기",
         ],
-        "Scans in every document propose these wordings, or never do." => &[
-            "При поиске во всех документах эти формулировки предлагаются для замены всегда или никогда.",
-            "En todos los documentos se proponen estas expresiones siempre o nunca.",
-            "Em todos os documentos, estas expressões são sempre ou nunca sugeridas.",
-            "Dans chaque document, ces expressions sont toujours ou jamais proposées.",
-            "Diese Ausdrücke werden in allen Dokumenten immer oder nie vorgeschlagen.",
-            "扫描任何文档时，始终或从不建议替换这些词语。",
-            "すべての文書でこれらの語句を必ず候補にするか、候補から除きます。",
-            "हर दस्तावेज़ में ये वाक्यांश हमेशा सुझाए जाएँगे या कभी नहीं।",
-            "어떤 문서를 스캔하든 이 문구를 항상 바꾸도록 제안하거나 제안에서 제외합니다.",
-        ],
+        "Scans in every document propose the first list while its categories are on, and skip the second." => {
+            &[
+                "При поиске во всех документах слова из первого списка предлагаются, если их категория включена, а из второго пропускаются.",
+                "En todos los documentos se proponen las expresiones de la primera lista si su categoría está activada y se omiten las de la segunda.",
+                "Em todos os documentos, as expressões da primeira lista são sugeridas se a categoria estiver ativada, e as da segunda são ignoradas.",
+                "Dans chaque document, les expressions de la première liste sont proposées si leur catégorie est activée, et celles de la seconde sont ignorées.",
+                "In allen Dokumenten werden Ausdrücke der ersten Liste vorgeschlagen, wenn ihre Kategorie aktiv ist, und die der zweiten übersprungen.",
+                "扫描任何文档时，第一个列表中的词语会在其类别开启时建议替换，第二个列表中的词语则会跳过。",
+                "すべての文書で、1つ目のリストの語句はカテゴリがオンのとき候補になり、2つ目のリストの語句は候補から除かれます。",
+                "हर दस्तावेज़ में पहली सूची के वाक्यांश श्रेणी चालू होने पर सुझाए जाते हैं और दूसरी सूची के छोड़ दिए जाते हैं।",
+                "어떤 문서를 스캔하든 첫 번째 목록의 문구는 범주가 켜져 있으면 제안하고, 두 번째 목록의 문구는 건너뜁니다.",
+            ]
+        }
         "Your lists are kept with your documents, which are locked." => &[
             "Списки хранятся вместе с документами, которые сейчас заблокированы.",
             "Tus listas se guardan con tus documentos, que están bloqueados.",
@@ -13333,16 +13335,16 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "हमेशा सुझाएँ",
             "항상 제안",
         ],
-        "From Settings" => &[
-            "Из настроек",
-            "De Configuración",
-            "Das Configurações",
-            "Des réglages",
-            "Aus den Einstellungen",
-            "来自设置",
-            "設定から",
-            "सेटिंग से",
-            "설정에서 지정",
+        "Settings › Detection" => &[
+            "Настройки › Поиск данных",
+            "Configuración › Detección",
+            "Configurações › Detecção",
+            "Réglages › Détection",
+            "Einstellungen › Datenerkennung",
+            "设置 › 敏感信息检测",
+            "設定 › 個人情報の検出",
+            "सेटिंग › संवेदनशील डेटा",
+            "설정 › 개인정보 감지",
         ],
         "Off, because {category} is off" => &[
             "Не предлагается: категория «{category}» выключена",

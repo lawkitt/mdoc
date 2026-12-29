@@ -410,7 +410,7 @@ pub(crate) const TURN_ALL_ON: &str = "Turn all on";
 pub(crate) const SKIP_DURING_SCANS: &str = "Skip during scans";
 pub(crate) const ALWAYS_SUGGEST: &str = "Always suggest";
 /// Beside the phrases: they are changed there.
-pub(crate) const FROM_SETTINGS: &str = "From Settings";
+pub(crate) const FROM_SETTINGS: &str = "Settings › Detection";
 /// Under a phrase that scans leave out while its category is off.
 pub(crate) fn off_because(category: &str) -> String {
     phrase("Off, because {category} is off", &[("category", &category)])
