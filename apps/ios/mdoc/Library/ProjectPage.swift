@@ -239,7 +239,7 @@ private struct NamesSearch: ViewModifier {
 
     func body(content: Content) -> some View {
         if shown {
-            content.searchable(text: $query, prompt: Text("Names and wordings"))
+            content.searchable(text: $query, prompt: Text("Names and aliases"))
         } else {
             content
         }
