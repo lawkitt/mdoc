@@ -810,11 +810,14 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
     enough && all && !full.contains('@')
 }
 
+const LEGAL_FORMS: [&str; 3] = [" Ltd", " Limited", " LLP"];
+
 /// What the firm "Elm Row Ltd" is known as without its legal form; "Elmstead"
 /// alone is nothing known.
 fn without_form(words: &str) -> Option<&str> {
-    let forms = [" Ltd", " Limited", " LLP"];
-    let bare = forms.iter().find_map(|form| words.strip_suffix(form))?;
+    let bare = LEGAL_FORMS
+        .iter()
+        .find_map(|form| words.strip_suffix(form))?;
     (bare == "Elm Row").then_some(bare)
 }
 
@@ -2084,11 +2087,29 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             })
         {
             let words = p.words.as_deref().map(stems).unwrap_or_default();
+            // A firm "Ann Lee" is that of "Ann Lee Ltd", as "Elm Row" is, where
+            // nobody is called so.
+            let somebody = || {
+                let theirs = world.letters_of(&world.owner(letter)).into_iter();
+                theirs
+                    .flat_map(|l| &world.letters[&l].d.state.places)
+                    .any(|q| {
+                        category(world, q.number) == Some(Category::Person)
+                            && q.words.as_deref().map(stems).as_ref() == Some(&words)
+                    })
+            };
+            let firm = words.len() > 1
+                && category(world, p.number) == Some(Category::Organization)
+                && !somebody();
             let longer = |q: &&Place| {
                 let full = q.words.as_deref().map(stems).unwrap_or_default();
                 // "Elm Row" is the whole name of "Elm Row Ltd".
                 let line = q.words.as_deref().map(on_one_line);
-                let bare = line.as_deref().and_then(without_form).map(stems);
+                let bare = line.as_deref().and_then(|line| match firm {
+                    true => (LEGAL_FORMS.iter()).find_map(|form| line.strip_suffix(form)),
+                    false => without_form(line),
+                });
+                let bare = bare.map(stems);
                 q.number == p.number
                     && full.len() > words.len()
                     && !q.by_hand
