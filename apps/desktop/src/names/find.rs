@@ -73,10 +73,11 @@ impl Names {
                 lines.extend((more > 0).then_some(Line::More(more)));
             }
         }
+        let grouped: Vec<Group> = self.rows.iter().map(|row| self.group(row)).collect();
         let groups = Category::ALL.into_iter().map(Group::Of);
         for of in groups.chain([Group::Nowhere]) {
             let mut rows: Vec<_> = (self.rows.iter().enumerate())
-                .filter(|(at, row)| self.group(row) == of && !asked.contains(at))
+                .filter(|(at, _)| grouped[*at] == of)
                 .collect();
             if rows.is_empty() {
                 continue;
@@ -94,18 +95,21 @@ impl Names {
         lines
     }
 
-    /// Where `row` is listed when it is not asked about. Before the first
-    /// document is read, all are listed as usual.
-    fn group(&self, row: &Row) -> Group {
-        match row.places() == 0 && self.rows.iter().any(|row| row.places() > 0) {
-            true => Group::Nowhere,
-            false => Group::Of(row.name.category),
+    /// The group that lists `row`. Before the first document is read, no name
+    /// is in the last one.
+    pub(crate) fn group(&self, row: &Row) -> Group {
+        let nowhere = || row.places() == 0 && self.rows.iter().any(|row| row.places() > 0);
+        match () {
+            () if self.asked(row).is_some() => Group::Asked,
+            () if nowhere() => Group::Nowhere,
+            () => Group::Of(row.name.category),
         }
     }
 
-    /// The group that lists `row`; none for one that "N more" may hide.
-    pub(crate) fn chosen_group(&self, row: &Row) -> Option<Group> {
-        self.asked(row).is_none().then(|| self.group(row))
+    /// Whether `row` is a question that only "N more" shows.
+    pub(crate) fn is_under_more(&self, row: &Row) -> bool {
+        let mut hidden = self.questions.iter().skip(ASKED);
+        hidden.any(|one| one.name == row.name.number)
     }
 
     /// The names that `typed` finds in any case, those it is all of first.

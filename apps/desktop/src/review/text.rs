@@ -214,7 +214,8 @@ pub(crate) fn on_its_own_in(name: &str, papers: &str) -> String {
 /// "Rent arrears + 2": the first of `documents`, by its title, and how many
 /// more.
 pub(crate) fn papers(title: &str, documents: usize) -> String {
-    const MOST: usize = 40;
+    // About what a line of the names list has room for.
+    const MOST: usize = 24;
     let short: String = title.chars().take(MOST).collect();
     let title = match short.len() < title.len() {
         true => format!("{}…", short.trim_end()),

@@ -588,7 +588,7 @@ impl Workspace {
         let (Some(joined), Some(root)) = (names.row(from), names.row(into)) else {
             return;
         };
-        let papers = self.counts_in(&project, &names, row);
+        let papers = self.counts_in(&project, &names, joined);
         let seen = [row.listed(), other.listed()].concat();
         if !self.act_on_names(&project, name, &seen, cx, |p| p.combine(from, into)) {
             return self.focus_name_details(window, cx);

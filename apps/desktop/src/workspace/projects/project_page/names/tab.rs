@@ -252,10 +252,12 @@ impl Workspace {
             None => vec![row],
         };
         let many = asked.as_ref().is_some_and(Asked::many);
+        // The one selected may be joined into it.
+        let own = row.name.number;
         let mut before = std::mem::take(&mut tab.read);
         for row in shown {
             let of: Vec<Number> = row.ids().collect();
-            let whom = asked.is_some() && Some(row.name.number) != tab.selected;
+            let whom = asked.is_some() && row.name.number != own;
             let all = !whom || tab.all_places.contains(&row.name.number);
             if many && !all {
                 continue;
@@ -328,12 +330,13 @@ impl Workspace {
         let Some(names) = self.project_names(&page.id) else {
             return;
         };
-        // Nothing is typed any more: the group of the name on show opens.
+        // Nothing is typed any more: the name on show is in sight.
         if let Some(page) = self.project_ui.page.as_mut()
             && page.filter.read(cx).value().trim().is_empty()
-            && let Some(group) = (page.names.chosen(&names)).and_then(|row| names.chosen_group(row))
+            && let Some(row) = page.names.chosen(&names)
         {
-            page.names.folded.remove(&group);
+            page.names.all_asked |= names.is_under_more(row);
+            page.names.folded.remove(&names.group(row));
         }
         let lines = self.name_lines(&names, cx);
         // What is found has no categories.
