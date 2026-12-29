@@ -2110,9 +2110,11 @@ impl Judge {
                         |w: &&str| TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
                     w.split(' ').skip_while(title).filter(title).count()
                 };
-                // Nor is a link's address any of its words.
+                // Nor is a link's address any of its words. What a mark glues to
+                // a word is letters of it: "_Hartу_\u{200e}and" is one word.
                 let len = |w: &&str| {
                     let seen = w.replace("](https://x.invalid)", " ");
+                    let seen = seen.replace("_\u{200e}", "").replace('\u{200e}', "");
                     stems(&seen.replace(['@', '+', '/'], " ")).len() + inner(w)
                 };
                 let sure = words.clone().filter(|(_, sure)| *sure);
