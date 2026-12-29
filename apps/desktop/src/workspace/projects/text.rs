@@ -420,7 +420,7 @@ pub(crate) fn both_would_use(alias: &str) -> String {
     phrase("If they are the same, both use {alias}.", alias)
 }
 pub(crate) use crate::review::text::{on_its_own, on_its_own_in};
-pub(crate) const ASKED_AGAIN: &str = "mdoc asks again in a new document.";
+pub(crate) const ASKED_AGAIN: &str = "mdoc may ask again in a new document.";
 pub(crate) const NOT_ASKED_AGAIN: &str = "mdoc won't ask about these names again.";
 pub(crate) const KEPT_FOR_LATER: &str = "The question stays in the list";
 pub(crate) fn next_question(name: &str) -> String {

@@ -737,10 +737,13 @@ impl Workspace {
         self.focus_name_details(window, cx);
     }
 
-    /// "Same as…" ends without an answer.
+    /// "Same as…" ends without an answer. The name's own question may be back,
+    /// with "None of them" where Cancel was: a second press is not for it.
     fn stop_comparing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
         if let Some(page) = self.project_ui.page.as_mut() {
             page.names.with = None;
+            page.names.answered = Some(now);
         }
         self.focus_name_details(window, cx);
     }

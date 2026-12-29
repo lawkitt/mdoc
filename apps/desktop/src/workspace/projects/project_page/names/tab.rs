@@ -46,7 +46,7 @@ pub(in crate::workspace) struct NamesTab {
     /// Those of a question that show all their places.
     pub(super) all_places: HashSet<Number>,
     /// The search among them, where many fit.
-    pub(super) among: Entity<SearchInput>,
+    pub(in crate::workspace::projects::project_page) among: Entity<SearchInput>,
     _among_changes: Subscription,
     /// What the last answer did.
     pub(super) said: Option<Said>,
@@ -328,6 +328,13 @@ impl Workspace {
         let Some(names) = self.project_names(&page.id) else {
             return;
         };
+        // Nothing is typed any more: the group of the name on show opens.
+        if let Some(page) = self.project_ui.page.as_mut()
+            && page.filter.read(cx).value().trim().is_empty()
+            && let Some(group) = (page.names.chosen(&names)).and_then(|row| names.chosen_group(row))
+        {
+            page.names.folded.remove(&group);
+        }
         let lines = self.name_lines(&names, cx);
         // What is found has no categories.
         if let Some(tab) = self.names_tab() {

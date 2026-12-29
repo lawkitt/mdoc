@@ -228,9 +228,9 @@ pub(crate) fn papers(title: &str, documents: usize) -> String {
 /// How far an answer goes where two people have the name.
 pub(crate) fn counts_for(documents: usize) -> String {
     match documents {
-        0 | 1 => t("Your answer counts for this document. mdoc asks again in a new one.").into(),
+        0 | 1 => t("Your answer counts for this document. mdoc may ask again in a new one.").into(),
         n => crate::i18n::phrase(
-            "Your answer counts for these {n} documents. mdoc asks again in a new one.",
+            "Your answer counts for these {n} documents. mdoc may ask again in a new one.",
             &[("n", &n)],
         ),
     }
@@ -276,7 +276,9 @@ pub(super) fn both_will_use_here(alias: &str) -> String {
 }
 
 /// Of Same person, where the name still waits for Replace.
-pub(super) const REPLACED_TOO: &str = "The name is then also replaced here.";
+pub(super) fn replaced_too(same: &str) -> String {
+    crate::i18n::phrase("“{same}” also replaces the name here.", &[("same", &same)])
+}
 pub(super) const ONE_ALIAS_FOR_BOTH_HERE: &str =
     "If it is one of them, both names use one alias in this document.";
 pub(super) const COMPARE_ON_NAMES_PAGE: &str = "Compare on the Names page";

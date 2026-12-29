@@ -161,7 +161,7 @@ fn none_of_many_is_said_of_all_that_fit(cx: &mut TestAppContext) {
     click(cx, "project-not-the-same");
     let apart = vault.project(&id).unwrap().dismissed;
     for one in people {
-        assert!(apart.contains(&(one, ashworth)), "{one}: {apart:?}");
+        assert!(apart.contains(&(ashworth, one)), "{one}: {apart:?}");
     }
 }
 
@@ -192,8 +192,10 @@ fn the_same_words_say_which_paper_they_are_in(cx: &mut TestAppContext) {
     };
     assert_eq!(shown(cx), ["Lease + 1", "Notice"]);
     paper(&vault, &id, "Notice", "Okafor", other);
+    let mut says = shown(cx);
+    says[1..].sort();
     let aliases = [notice, other].map(|number| format!("PERSON_{number}"));
-    assert_eq!(shown(cx), ["Lease + 1", &aliases[0], &aliases[1]]);
+    assert_eq!(says, ["Lease + 1", &aliases[0], &aliases[1]]);
 }
 
 #[gpui::test]

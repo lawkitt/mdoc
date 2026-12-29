@@ -77,14 +77,14 @@ impl Names {
     /// papers it stands in, or its alias where those are the same too.
     pub(crate) fn alike(&self, documents: &[DocumentSummary]) -> HashMap<Number, String> {
         let asked = self.questions.iter().filter_map(|one| self.row(one.name));
-        let mut of: HashMap<String, Vec<(&Row, String)>> = HashMap::new();
+        let mut of: HashMap<String, Vec<&Row>> = HashMap::new();
         for row in asked {
-            let papers = row.papers(documents).unwrap_or_default();
-            let same = of.entry(row.title.to_lowercase()).or_default();
-            same.push((row, papers));
+            of.entry(row.title.to_lowercase()).or_default().push(row);
         }
         let mut alike = HashMap::new();
         for same in of.into_values().filter(|same| same.len() > 1) {
+            let papers = |row| (row, Row::papers(row, documents).unwrap_or_default());
+            let same: Vec<(&Row, String)> = same.into_iter().map(papers).collect();
             for (row, papers) in &same {
                 let twice = same.iter().filter(|(_, other)| other == papers).count() > 1;
                 let says = if twice { &row.name.alias } else { papers };
@@ -154,12 +154,15 @@ impl Names {
         below.map(|words| on_one_line(words)).collect()
     }
 
-    /// How many documents have name `number` or one that goes where it goes.
-    pub(crate) fn goes_from(&self, number: Number) -> usize {
+    /// How many documents have name `number` or one that goes where it goes,
+    /// but for document `but`.
+    pub(crate) fn goes_from(&self, number: Number, but: Option<&str>) -> usize {
         let row = self.row(number).into_iter().flat_map(Row::all);
         let own = row.filter(|one| one.number == number);
         let all = own.chain(self.under(number));
-        let all: BTreeSet<_> = all.flat_map(|one| one.documents.keys()).collect();
+        let all: BTreeSet<_> = (all.flat_map(|one| one.documents.keys()))
+            .filter(|document| Some(document.as_str()) != but)
+            .collect();
         all.len()
     }
 

@@ -73,16 +73,10 @@ impl Names {
                 lines.extend((more > 0).then_some(Line::More(more)));
             }
         }
-        // Before the first document is read, all are listed as usual.
-        let some = self.rows.iter().any(|row| row.places() > 0);
-        let group = |row: &Row| match some && row.places() == 0 {
-            true => Group::Nowhere,
-            false => Group::Of(row.name.category),
-        };
         let groups = Category::ALL.into_iter().map(Group::Of);
         for of in groups.chain([Group::Nowhere]) {
             let mut rows: Vec<_> = (self.rows.iter().enumerate())
-                .filter(|(at, row)| group(row) == of && !asked.contains(at))
+                .filter(|(at, row)| self.group(row) == of && !asked.contains(at))
                 .collect();
             if rows.is_empty() {
                 continue;
@@ -98,6 +92,20 @@ impl Names {
             );
         }
         lines
+    }
+
+    /// Where `row` is listed when it is not asked about. Before the first
+    /// document is read, all are listed as usual.
+    fn group(&self, row: &Row) -> Group {
+        match row.places() == 0 && self.rows.iter().any(|row| row.places() > 0) {
+            true => Group::Nowhere,
+            false => Group::Of(row.name.category),
+        }
+    }
+
+    /// The group that lists `row`; none for one that "N more" may hide.
+    pub(crate) fn chosen_group(&self, row: &Row) -> Option<Group> {
+        self.asked(row).is_none().then(|| self.group(row))
     }
 
     /// The names that `typed` finds in any case, those it is all of first.

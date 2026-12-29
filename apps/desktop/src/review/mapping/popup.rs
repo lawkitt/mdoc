@@ -498,8 +498,8 @@ impl DocumentView {
             name,
             words: (words.filter(|words| *words != row.title)).or_else(own)?,
             into: row.title.clone(),
-            // Those the names were read of are the others.
-            documents: known.names.goes_from(name) + 1,
+            // And this one, as it is now.
+            documents: known.names.goes_from(name, self.pii.open.id()) + 1,
         })
     }
     /// Outline what the popup's scope (or a hovered chip) covers, or the

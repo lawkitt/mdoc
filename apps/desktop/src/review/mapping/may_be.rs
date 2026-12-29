@@ -441,7 +441,7 @@ impl DocumentView {
         };
         let waits = (self.pii.shown.name(id)).is_some_and(|name| name.asked > 0);
         let both = match waits {
-            true => format!("{both} {}", t(text::REPLACED_TOO)),
+            true => format!("{both} {}", text::replaced_too(same)),
             false => both,
         };
         let rows = fits.iter().enumerate().map(|(at, fit)| {
