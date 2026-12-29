@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-386 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+399 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1603,3 +1603,38 @@ A: doc Bob Lee left. Mr Robert Lee paid. Ms Lee sat. / A: scan Bob Lee|Robert Le
 A: doc Bob Lee left. Mr Robert Hart paid. Mr Lee sat. / A: scan Bob Lee|Robert Hart / A: replace-one Robert Hart#0 / A: replace-one Bob Lee#0 / A: merge Robert Hart#0|Bob Lee#0 / A: all / A: = PERSON_2 left. Mr PERSON_2 paid. Mr PERSON_2 sat.
 ## the same full name with both titles still says nothing
 A: doc Mr Ann Lee paid. Ms Lee sat. Miss Ann Lee too. / A: scan Ann Lee / A: replace-one Ann Lee#0 / A: all / A: = Mr PERSON_1 paid. Ms PERSON_1 sat. Miss PERSON_1 too.
+
+# A lone word that fits two people
+
+## whom the user said "Okafor" is counts for that letter, not for a new one (#2170, decision 9)
+A: doc Daniel Okafor met Samuel Okafor. / A: scan Daniel Okafor|Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor
+C: doc Mr Okafor claims 480 pounds. Our client offers 300 pounds to Mr Okafor, the tenant. / C: scan Okafor / C: all / C: = Mr PERSON_4 claims 480 pounds. Our client offers 300 pounds to Mr PERSON_4, the tenant. / B: = PERSON_2 wrote.
+-- the next letter shares that open name, and one answer is for both
+D: doc Okafor paid. / D: scan Okafor / D: all / D: = PERSON_4 paid. / D: list-merge 4|Daniel Okafor / C: = Mr PERSON_1 claims 480 pounds. Our client offers 300 pounds to Mr PERSON_1, the tenant. / D: = PERSON_1 paid.
+-- and then a new one asks again
+E: doc Okafor left. / E: scan Okafor / E: all / E: = PERSON_5 left. / B: = PERSON_2 wrote.
+-- in each letter the word stays whose it is there, also typed anew
+B: type Okafor called. / B: scan Okafor / B: all / B: = PERSON_2 wrote. PERSON_2 called. / C: over Okafor|He / C: type Okafor sat. / C: scan Okafor#1 / C: all / C: stands Mr He claims 480 pounds. Our client offers 300 pounds to Mr PERSON_1, the tenant. PERSON_1 sat.
+## one that is none of them stays that one's in later letters
+A: doc Daniel Okafor met Samuel Okafor. / A: scan Daniel Okafor|Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / C: doc Okafor sat. / C: scan Okafor / C: all / C: = PERSON_3 sat.
+D: doc Okafor paid. / D: scan Okafor / D: all / C: new Okafor / C: list-merge 4|Daniel Okafor / D: = PERSON_3 paid. / E: doc Okafor left. / E: scan Okafor / E: all / E: = PERSON_3 left.
+## the only full name of a letter comes first
+A: doc Daniel Okafor met Samuel Okafor. / A: scan Daniel Okafor|Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor
+C: doc Daniel Okafor sat. Okafor left. / C: scan Daniel Okafor|Okafor#1 / C: all / C: = PERSON_1 sat. PERSON_1 left.
+## where one full name fits, an answer counts everywhere, until there is a second
+A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C: doc Okafor left. / C: scan Okafor / C: all / C: = PERSON_1 left.
+D: doc Daniel Okafor sat. / D: scan Daniel Okafor / D: all / E: doc Okafor ran. / E: scan Okafor / E: all / E: = PERSON_4 ran. / C: = PERSON_1 left.
+## "D. Okafor" may be Daniel, and is no second one
+A: doc Daniel Okafor paid. / A: scan Daniel Okafor / A: all / B: doc D. Okafor sat. / B: scan D. Okafor / B: all / C: doc Okafor wrote. / C: scan Okafor / C: all / C: list-merge Okafor|Daniel Okafor / D: doc Okafor left. / D: scan Okafor / D: all / D: = PERSON_1 left.
+## the same for case forms
+A: doc Олег Титов писал. Анна Титова тоже. / A: scan Олег Титов|Анна Титова / A: all / B: doc Письмо Титову отправлено. / B: scan Титову / B: all / B: list-merge Титову|Олег Титов / B: = Письмо PERSON_1 отправлено.
+C: doc Титову дали. / C: scan Титову / C: all / C: = PERSON_4 дали.
+## and for a first name
+A: doc Daniel Hart met Daniel Lee. / A: scan Daniel Hart|Daniel Lee / A: all / B: doc Daniel wrote. / B: scan Daniel / B: all / B: list-merge Daniel|Daniel Lee / C: doc Daniel sat. / C: scan Daniel / C: all / C: = PERSON_4 sat. / B: = PERSON_2 wrote.
+## a firm of that name is no second person
+A: doc Samuel Okafor paid Okafor Homes Ltd. / A: scan Samuel Okafor|Okafor Homes Ltd=org / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C: doc Okafor left. / C: scan Okafor / C: all / C: = PERSON_1 left.
+## a letter that moves in is as a new one
+A: doc Daniel Okafor met Samuel Okafor. / A: scan Daniel Okafor|Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor
+C@0: doc Okafor paid. / C: scan Okafor / C: all / C: move 1 / C: = PERSON_4 paid. / D@2: doc Okafor left. / D: scan Okafor / D: all / D: move 1 / D: = PERSON_4 left.
+## and joins the one full name that fits
+A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C@0: doc Okafor paid. / C: scan Okafor / C: all / C: move 1 / C: = PERSON_1 paid.

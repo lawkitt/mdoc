@@ -61,6 +61,20 @@ pub(crate) fn shorter_forms(names: &[&str]) -> Vec<(usize, usize)> {
     found
 }
 
+/// Which of the people of `names`, each a person and one of the names they go
+/// by, have a lone word that fits two of them: whose it is counts only in the
+/// documents that it stands in.
+pub(crate) fn fitting_two(names: &[(usize, &str)]) -> std::collections::BTreeSet<usize> {
+    let read = |(who, name): &(usize, &str)| (*who, words::Words::of(name));
+    let names: Vec<_> = names.iter().map(read).collect();
+    let (lone, full): (Vec<_>, Vec<_>) = names.iter().partition(|(_, words)| words.len() < 2);
+    let full = || full.iter().map(|(who, words)| (*who, words));
+    let two = lone
+        .iter()
+        .filter(|(_, word)| whose::fits_two(word, full()));
+    two.map(|(who, _)| *who).collect()
+}
+
 /// Which of `names`, full names of people, are a case form of which other
 /// one, as (form, basic form), and whether each may be somebody's own name:
 /// "Олега Титова" beside "Олег Титов", "Sabine Müllers" beside "Sabine

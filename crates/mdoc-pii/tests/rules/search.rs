@@ -248,6 +248,42 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         let mark = format!("{one}: mark {part}#{}", dice.below(3)).replace('\n', "\\n");
         return vec![not, mark];
     }
+    // A lone word that two people have, said to be one of them in a letter, and
+    // then in another one.
+    if letters.len() > 2 && dice.below(4) == 0 {
+        let (daniel, maya, hart) = *dice.of(&[
+            ("Daniel Hart", "Maya Hart", "Hart"),
+            ("Ann Lee", "Bob Lee", "Lee"),
+            ("Олег Титов", "Антон Титов", "Титову"),
+            ("Daniel Hart", "Daniel Lee", "Daniel"),
+        ]);
+        let project = 1 + dice.below(2);
+        let mut steps: Vec<String> = (letters.iter())
+            .map(|letter| format!("{letter}: move {project}"))
+            .collect();
+        // At times it comes in with the word replaced.
+        let comes_later = dice.below(2) == 0;
+        if comes_later {
+            steps.push("C: move 0".to_owned());
+        }
+        steps.extend([
+            format!("A: type {daniel} met {maya}."),
+            format!("A: scan {daniel}"),
+            format!("A: scan {maya}"),
+            "A: all".to_owned(),
+            format!("B: type {hart} called."),
+            format!("B: scan {hart}"),
+            "B: all".to_owned(),
+            format!("B: list-merge {hart}|{}", dice.of(&[daniel, maya])),
+            format!("C: type {hart} paid."),
+            format!("C: scan {hart}"),
+            "C: all".to_owned(),
+        ]);
+        if comes_later {
+            steps.push(format!("C: move {project}"));
+        }
+        return steps;
+    }
     let full = |m: &Mention| matches!(m.is, Is::Replaced(..)) && m.words.contains(' ');
     let names: Vec<_> = world.mentions(&one).into_iter().filter(full).collect();
     if names.is_empty() {
@@ -1505,6 +1541,7 @@ impl Judge {
         let asked = world.proposals(letter);
         let typed = self.known.typed.contains(letter);
         fits_one(world, letter, &asked, &self.stood, typed)?;
+        answered_there(world, letter, &asked)?;
         is_who_it_was(world, letter, &asked)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -2547,6 +2584,53 @@ fn fits_one(
     Ok(())
 }
 
+/// Whom the user said a lone word is in some letters, it is not in another one
+/// by itself, where two full names of the Project have it.
+fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+    let owner = world.owner(letter);
+    let names = world.names.get(&owner).cloned().unwrap_or_default();
+    let state = &world.letters[letter].d.state;
+    let here: BTreeSet<Number> = (state.places.iter().map(|p| p.number))
+        .chain(state.once.iter().map(|once| once.number))
+        .map(|number| names.root(number))
+        .collect();
+    let text = stems(&state.text);
+    for p in asked {
+        let Whose::Known(number) = p.whose else {
+            continue;
+        };
+        let (root, words) = (names.root(number), stems(&p.words));
+        let plain = p.words.chars().all(|c| c.is_ascii_alphabetic());
+        if p.category != Category::Person || !plain || words.len() != 1 || here.contains(&root) {
+            continue;
+        }
+        // Beside a longer name with it here, it may be that one's.
+        let longer = |w: &str| stems(w).len() > 1 && stems(w).contains(&words[0]);
+        let mut beside = (asked.iter().map(|p| &p.words))
+            .chain(state.places.iter().filter_map(|p| p.words.as_ref()));
+        if beside.any(|w| longer(w)) || text.iter().filter(|w| **w == words[0]).count() > 1 {
+            continue;
+        }
+        let mut full: BTreeSet<Number> = BTreeSet::new();
+        for other in world.letters_of(&owner) {
+            for place in &world.letters[&other].d.state.places {
+                let its = place.words.as_deref().unwrap_or_default();
+                let written = its.split(' ').filter(|w| w.len() > 2).count() > 1;
+                let person = (names.get(names.root(place.number)))
+                    .is_some_and(|name| name.category == Category::Person);
+                let whole = its.split(' ').any(|w| w == p.words);
+                if person && !place.by_hand && written && whole {
+                    full.insert(names.root(place.number));
+                }
+            }
+        }
+        if full.len() > 1 && full.contains(&root) {
+            return Err(format!("{:?} was {root} in other letters", p.words));
+        }
+    }
+    Ok(())
+}
+
 /// A whole name that one person of the Project has is that person's, whatever
 /// address or firm says it too, where the user chose nothing else for it.
 fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
@@ -2740,6 +2824,24 @@ fn joins_by_full_name(world: &World, before: &World, letter: &str) -> Result<(),
         };
         let firm = firms(old, old.root(number)) && firms(&there, there.root(into));
         let same = (full.iter()).any(|w| theirs.iter().any(|t| sorted(t) == sorted(w)));
+        // Nor by a lone word that two people there have.
+        let lone: BTreeSet<&String> = mine.iter().flatten().collect();
+        let has = |number: Number, word: &String| {
+            let all = of(before, &to, &there.group(number));
+            let written = |w: &Vec<String>| w.iter().filter(|w| w.len() > 1).count() > 1;
+            let person = there.get(number).map(|name| name.category) == Some(Category::Person);
+            person
+                && there.root(number) == number
+                && all.iter().any(|w| written(w) && w.contains(word))
+        };
+        if let Some(word) = lone
+            .first()
+            .filter(|word| lone.len() == 1 && word.is_ascii())
+            && theirs.iter().any(|w| w.len() > 1)
+            && there.iter().filter(|(n, _)| has(*n, word)).count() > 1
+        {
+            return Err(format!("the move joined a lone {word:?} with {theirs:?}"));
+        }
         if most > 0 && !theirs.is_empty() && !same && !(firm && full.iter().any(by_form)) {
             return Err(format!("the move joined {mine:?} with {theirs:?}"));
         }

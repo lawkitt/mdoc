@@ -2,10 +2,8 @@
 
 Whose a place is and what leaves
 ([#2170](https://github.com/lawkitt/mdoc/issues/2170); [ADR
-0135](../adr/0135-a-place-keeps-its-words-and-a-number.md)). A wrong rule
-changes here, with the maintainer.
-
-In `crates/mdoc-pii/src/rules`.
+0135](../adr/0135-a-place-keeps-its-words-and-a-number.md);
+`crates/mdoc-pii/src/rules`). A wrong rule changes here, with the maintainer.
 
 ## What is stored
 
@@ -45,18 +43,20 @@ Decided once, when a find is accepted; only the user changes it.
   person's fits people only. A surname with initials counts as a full name.
   "Cмирнова" with a Latin C is "Смирнова". Fitting two, or somebody
   forgotten there, it joins nobody.
+- **A lone word new to a document** joins a name of only that word, else whom
+  the user said it is, unless two full names fit: such an answer counts only in
+  its documents.
 - **May be the same**: mdoc asks about a shorter form elsewhere, a doubtful
   case form or other capitals, never about two full names, Mr with Mrs or
   pairs kept apart.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if
   each side can be a person's name: up to four words. No firm is cut.
-- **The legal form** is no part of a firm's name, nor a find alone; one word ("Apple
-  Ltd") or a known person's name says nothing without it. "Ltd" and
-  "Limited" are one form, "Ltd" and "LLP" two firms; "Elm Row" beside both is
-  nobody's.
+- **The legal form** is no part of a firm's name, nor a find alone; one word or
+  a known person's name says nothing without it. "Ltd" and "Limited" are one
+  form, "Ltd" and "LLP" two firms; "Elm Row" beside both is nobody's.
 - **A man's and a woman's title** never belong to one person in a document,
-  except before the same full name. Neither "Mr Grant", "Mrs Grant" nor "Grant" joins
-  a full name both fit.
+  except before the same full name. Neither "Mr Grant", "Mrs Grant" nor "Grant"
+  joins a full name both fit.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
@@ -64,13 +64,12 @@ Decided once, when a find is accepted; only the user changes it.
   as "Титов" beside "Олега Титова" or, its first name unknown, "Вера Титова".
   Initials fit in their order.
 - **A case form that can be another person's own name** is not joined:
-  "Александра Петрова" beside "Александр Петров", "Daniels" beside "Daniel".
+  "Александра Петрова" beside "Александр Петров".
 - **One word of a known person beside another capitalized word** may be half of
-  somebody else's name: "Daniel Bennett" is asked about whole, as is "Maeve
-  Le Roy" where a scan finds "Maeve". At a sentence start only the known word
-  counts. Words recognition cuts off ("Judge") are no half. Nothing
-  added runs past bold, a link or a tag. Up to two initials beside a known
-  surname belong to it.
+  somebody else's name: "Daniel Bennett" is asked about whole. At a sentence
+  start only the known word counts. Words recognition cuts off ("Judge") are no
+  half. Nothing added runs past bold, a link or a tag. Up to two initials
+  beside a known surname belong to it.
 - **A choice by hand** counts for its place, not for a firm's name over it. Its
   words name that person only if they say more of the name or stand alone. If
   mdoc would say somebody else, new finds of a full name in the Project, or a
@@ -82,11 +81,10 @@ All else gets its own alias.
 ## What the user does
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
-  Whose it is, is decided again, with those mdoc had put under that
-  number there; a choice by hand stays. Marking part of a waiting find is the
-  same. No longer name reaches over corrected words. What a correction cuts off
-  is asked about: capitalized words, and any where the place was corrected
-  before.
+  Whose it is, is decided again, with those mdoc had put under that number
+  there; a choice by hand stays. Marking part of a waiting find is the same. No
+  longer name reaches over corrected words. What a correction cuts off is asked
+  about: capitalized words, and any where the place was corrected before.
 - **Typing into an alias** drops the place; its words stay known.
 - **Not a name**, also on a replaced place, counts for the whole words until
   the user marks the name. A known name in them is asked about, now or later:
@@ -115,15 +113,15 @@ corrected away or called no name.
 - Copy for AI, Share, the shelf, the connector and Ask's label are refused
   while a known name stands undecided, a Keep stands in a Project's document,
   or a scan is due.
-- A known name counts in every case form, small letters, across formatting,
-  and where Latin and Cyrillic letters meet; not in other scripts
-  ([#2082](https://github.com/lawkitt/mdoc/issues/2082)). An ordinary word
-  ("grace"), a firm's single word and a Latin name with "s"
-  ("Müllers") need their capital. "Ивановы" and "the Grants" join nobody.
-  "Le" of "Le Bihan", "Sie" and "30 January" are no names.
-- Replace all leaves the user ordinary words at a sentence start ("Grant of a
-  room") and known numbers as amounts. Copy text, Export and a copy by hand are
-  recorded, never refused. Replace Known Names in Clipboard replaces all known.
+- A known name counts in every case form, small letters, across formatting, and
+  where Latin and Cyrillic letters meet; not in other scripts
+  ([#2082](https://github.com/lawkitt/mdoc/issues/2082)). An ordinary word, a
+  firm's single word and a Latin name with "s" ("Müllers") need their capital.
+  "Ивановы" and "the Grants" join nobody. "Le" of "Le Bihan", "Sie" and "30
+  January" are no names.
+- Replace all leaves the user ordinary words at a sentence start and known
+  numbers as amounts. Copy text, Export and a copy by hand are recorded, never
+  refused. Replace Known Names in Clipboard replaces all known.
 
 ## Answers
 
@@ -159,8 +157,7 @@ None reads as empty; mdoc says so.
 ## Known limits
 
 - A full name after its replaced short form gets its own alias; so can the same
-  words decided in two windows at once. Two people taken for one name in two
-  documents share an alias until separated.
+  words decided in two windows at once.
 - An answer to an older copy can repeat or miss a word after a correction; any
   can read the wrong one of two people after an Undo instead of Separate, or
   once the copies or places are gone.

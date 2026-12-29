@@ -3,7 +3,7 @@
 use crate::names::Listed;
 use mdoc_pii::{
     Category,
-    merge_hints::{Someone, may_be_same},
+    merge_hints::{Someone, asked_again, may_be_same},
     rules::Number,
 };
 use mdoc_vault::Known;
@@ -15,6 +15,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 pub struct Question<T> {
     pub name: T,
     pub fits: Vec<T>,
+    /// Whether an answer counts in the whole Project, also for later
+    /// documents. If not, it counts for those that `name` stands in now.
+    pub everywhere: bool,
 }
 
 /// A name, with all that is joined to it.
@@ -45,6 +48,7 @@ pub(crate) fn questions<T: Clone>(
     for (name, whom) in &pairs {
         of.entry(*name).or_default().push(*whom);
     }
+    let again = asked_again(&people);
     let loose = |at: usize| (all[at].words.iter()).all(|words| fullness(words).0 < 2);
     let question = |(name, whom): (usize, Vec<usize>)| {
         // "D. Okafor" is Daniel or somebody of his own: Okafor may be Daniel.
@@ -56,6 +60,7 @@ pub(crate) fn questions<T: Clone>(
         Question {
             name: all[name].who.clone(),
             fits: fits.map(|one| all[*one].who.clone()).collect(),
+            everywhere: !again.contains(&name),
         }
     };
     of.into_iter().map(question).collect()

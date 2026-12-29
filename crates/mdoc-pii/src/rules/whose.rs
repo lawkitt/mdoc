@@ -1540,15 +1540,45 @@ impl Seen<'_> {
             .collect()
     }
 
-    /// Whose these words are in the Project, by the full names there.
+    /// Whose these words are in the Project, by the full names there. A lone
+    /// word is whoever's it is in this document, else somebody's of whom the
+    /// Project knows no more. Whom the user said it is elsewhere counts only
+    /// where one full name fits it: "Okafor" may be Daniel or Samuel Okafor.
     pub fn holders(&self, words: &Words, wordings: &Wordings) -> Vec<Number> {
         // Each form it has: "Петрову" is his or hers.
         let fits = |w: &Rc<Words>| words.same(w) || words.len() != w.len() && w.len() > 1;
-        (self.full.iter())
+        let mut held: Vec<Number> = (self.full.iter())
             .filter(|(_, full)| full.iter().any(|w| wordings.one(words, w)))
             .filter(|(_, full)| words.len() > 1 || full.iter().all(fits))
             .map(|(number, _)| *number)
-            .collect()
+            .collect();
+        if words.len() > 1 || !held.iter().all(|n| self.names.is_person(*n)) {
+            return held;
+        }
+        let known = |n: &Number| self.full.get(n).into_iter().flatten();
+        let placed = (self.named())
+            .filter(|(at, ..)| self.teaches[*at])
+            .map(|(_, n, w)| (n, w));
+        let once = (self.once().filter(|(.., by_hand)| !by_hand)).map(|(n, w, _)| (n, w));
+        let here: HashSet<Number> = (placed.chain(once))
+            .filter(|(_, w)| wordings.one(words, w))
+            .map(|(n, _)| n)
+            .collect();
+        let no_more = |n: &Number| {
+            let group = self.names.group(*n);
+            group.iter().flat_map(known).all(|w| w.len() < 2)
+        };
+        let which: [&dyn Fn(&Number) -> bool; 2] = [&|n| here.contains(n), &no_more];
+        if let Some(which) = which.into_iter().find(|which| held.iter().any(which)) {
+            held.retain(which);
+            return held;
+        }
+        let people = self.full.keys().filter(|n| self.names.is_person(**n));
+        let all = people.flat_map(|n| known(n).map(|w| (self.names.root(*n), &**w)));
+        if fits_two(words, all) {
+            held.clear();
+        }
+        held
     }
 
     /// Whether `number` stands in this document for nobody but whom `words`
@@ -1584,6 +1614,27 @@ impl Seen<'_> {
                 Some(at) == self.own || fit(&there, words, self.names.is_person(number))
             })
     }
+}
+
+/// Whether a `lone` word is a shorter form of the full names of two people of
+/// `all`. "D. Okafor" may be Daniel Okafor, and is no second one.
+pub(super) fn fits_two<'w, T: Ord>(
+    lone: &Words,
+    all: impl Iterator<Item = (T, &'w Words)>,
+) -> bool {
+    let mut fit: BTreeMap<T, Vec<&Words>> = BTreeMap::new();
+    for (who, full) in all.filter(|(_, full)| lone.len() == 1 && lone.shortens(full)) {
+        fit.entry(who).or_default().push(full);
+    }
+    let shorter = |one: &[&Words], other: &[&Words]| {
+        let of = |words: &Words| other.iter().any(|full| words.shortens(full));
+        (one.iter()).all(|words| words.loose() && of(words))
+    };
+    let fit: Vec<_> = fit.into_values().collect();
+    let own = fit
+        .iter()
+        .filter(|one| !fit.iter().any(|other| shorter(one, other)));
+    own.count() > 1
 }
 
 /// Whether the fullest of `all` are `words`, in a longer or shorter form.
