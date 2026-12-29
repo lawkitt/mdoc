@@ -1565,16 +1565,14 @@ impl<'s> Text<'s> {
             false => self.only_words(&mut words, |w| &w.at),
         }
         let over: Vec<_> = (over.iter())
-            .filter(|mark| match mark.hides {
-                Hides::All => true,
-                Hides::Whole => self.is_all_of(range, &mark.range),
-                Hides::Nothing => false,
-            })
+            .filter(|mark| mark.replaced || self.is_all_of(range, &mark.range))
             .collect();
         if words.is_empty() {
             return self.is_under(range, &over);
         }
+        let said: Vec<_> = over.iter().filter(|mark| !mark.rest).copied().collect();
         words.iter().all(|w| self.is_under(&w.at, &over))
+            && words.iter().any(|w| self.is_under(&w.at, &said))
     }
 
     /// `words` without a link's address or what a tag says, which are no part
@@ -2126,22 +2124,14 @@ fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usi
     }
 }
 
-/// A decision that hides words: a replaced place, or words left as is.
+/// A decision over words. What is replaced hides all under it, and words left
+/// as they are only a name that has each of them.
 pub(super) struct Over {
     pub range: Range<usize>,
     pub replaced: bool,
-    pub hides: Hides,
-}
-
-/// What a decision over words hides of the names there.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Hides {
-    /// Each that is under it.
-    All,
-    /// One with all of its words, but none that is only some of them.
-    Whole,
-    /// None.
-    Nothing,
+    /// What is left of longer words that the user left: nothing was said of it
+    /// alone.
+    pub rest: bool,
 }
 
 /// Whether words parted by `here` can be a name written with `wanted`

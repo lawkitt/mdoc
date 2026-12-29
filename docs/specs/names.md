@@ -87,9 +87,10 @@ All else gets its own alias.
   longer name reaches over corrected words. What a correction cuts off is asked
   about: capitalized words, and any where the place was corrected before.
 - **Typing into an alias** drops the place; its words stay known.
-- **Not a name**, also on a replaced place, counts for the whole words until
-  the user marks the name. A known name in them is asked about, now or later:
-  "Oakes" in "landlord Oakes", not in a known "Margaret Oakes".
+- **Not a name** and **Keep** decide about exactly those words, until the
+  user marks them. Another name in them, found or known,
+  stays a question, answered for those words alone: "Oakes" in "landlord
+  Oakes", not in her own "Margaret Oakes".
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links
   two names of one category and moves no number. None is in a document's Undo.

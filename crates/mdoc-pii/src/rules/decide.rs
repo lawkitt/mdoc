@@ -4,7 +4,7 @@ use super::{
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used},
     whose::{Asked, Documents, Seen},
-    words::{self, Hides, Text, Words},
+    words::{self, Text, Words},
 };
 use crate::Category;
 use std::{
@@ -159,13 +159,16 @@ impl Project<'_> {
                 other.needs_scan = true;
             }
         }
+        let mut there = Vec::new();
         for Find {
             range, category, ..
         } in finds
         {
             let at = real(&d.state, range.start)..real(&d.state, range.end);
+            there.push(at.clone());
             find(&mut open, at, *category, words::widened, true);
         }
+        self.drop_halves(&d.id, &mut open, &there);
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names, Some(&d.state));
     }
@@ -174,6 +177,12 @@ impl Project<'_> {
     pub fn scanned(&self, d: &mut Document, finds: &[Find]) {
         self.found(d, finds);
         d.state.needs_scan = false;
+    }
+
+    /// `finds` that are halves of a name that was left go with it.
+    fn drop_halves(&self, id: &str, open: &mut Open, finds: &[Range<usize>]) {
+        let halves = self.seen(id, open).answered_halves(finds);
+        open.finds.retain(|find| !halves.contains(&find.range));
     }
 
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
@@ -311,6 +320,24 @@ impl Project<'_> {
         })
     }
 
+    /// Those of `places`, in the real words of `d`, that go with the one at
+    /// `first` where the user leaves all of them as they are: the same words,
+    /// in any case form, and inside words that were left so only those inside
+    /// the same ones.
+    pub fn alike(d: &Document, first: &Range<usize>, places: &mut Vec<Range<usize>>) {
+        let open = Open::of(&d.state);
+        let words = |at: &Range<usize>| Words::of(&open.text[at.clone()]);
+        let around = |at: &Range<usize>| open.left_around(at).map(|at| words(&at));
+        let (own, its) = (words(first), around(first));
+        places.retain(|at| {
+            let beside = match (&its, around(at)) {
+                (Some(a), Some(b)) => a.same(&b),
+                (a, b) => a.is_none() && b.is_none(),
+            };
+            at == first || beside && own.same(&words(at))
+        });
+    }
+
     /// Words left as they are: proposals, or replaced places. What the user
     /// says is no name was none, and is known nowhere because of this document.
     pub fn leave(
@@ -319,12 +346,11 @@ impl Project<'_> {
         ranges: &[Range<usize>],
         how: Left,
     ) -> Result<(), Refused> {
-        self.commit(d, |project, d, open| {
-            let ranges: Vec<Range<usize>> = (ranges
-                .iter()
-                .map(|range| d.state.whole(range.clone())))
+        let ranges: Vec<Range<usize>> = (ranges.iter())
+            .map(|range| d.state.whole(range.clone()))
             .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()))
             .collect();
+        self.commit(d, |project, d, open| {
             for at in &ranges {
                 let mut left = open.marks.iter().filter(|mark| mark.is_left());
                 let inside = left
@@ -343,14 +369,21 @@ impl Project<'_> {
             cuts.extend(ranges.iter().flat_map(|at| [at.start, at.end]));
             let text = Text::of(&open.text, &cuts);
             let mut rejected = Vec::new();
-            for at in ranges {
+            for at in ranges.iter().cloned() {
                 let corrected = open.corrected(&at);
                 open.marks.retain(|mark| mark.range != at);
                 if matches!(how, Left::NotAName(_)) {
                     rejected.push(Rejected::NoName(Words::of(&open.text[at.clone()])));
                 }
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
-                let runs = text.runs(&at, &over);
+                let mut runs = text.runs(&at, &over);
+                // With the dot of "Hart J. M." and the end of "Hart's".
+                if let [run] = &mut runs[..]
+                    && !over.iter().any(|mark| overlap(mark, &at))
+                    && text.is_all_of(run, &at)
+                {
+                    *run = at.clone();
+                }
                 let what = What::Left {
                     how,
                     corrected,
@@ -365,7 +398,17 @@ impl Project<'_> {
             }
             decided(open);
             Ok(rejected)
-        })
+        })?;
+        // Another name in the words is a question like any other.
+        let mut open = Open::of(&d.state);
+        let finds = open.finds.iter().map(|find| find.range.clone());
+        let finds: Vec<_> = finds
+            .filter(|at| ranges.iter().any(|left| overlap(left, at)))
+            .collect();
+        self.drop_halves(&d.id, &mut open, &finds);
+        self.note_asked(&d.id, &mut open);
+        d.state = open.state(self.names, Some(&d.state));
+        Ok(())
     }
 
     /// The user says which words are the name's at the place `id`, as if a
@@ -910,13 +953,7 @@ fn decided(open: &mut Open) {
     if open.finds.is_empty() {
         return;
     }
-    let over: Vec<_> = (open.marks.iter())
-        .map(|mark| words::Over {
-            range: mark.range.clone(),
-            replaced: !mark.is_left(),
-            hides: Hides::All,
-        })
-        .collect();
+    let over: Vec<_> = open.marks.iter().map(Mark::hides).collect();
     let left: Vec<Span> = {
         let text = Text::of(&open.text, &open.cuts());
         open.finds

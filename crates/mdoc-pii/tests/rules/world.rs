@@ -660,6 +660,15 @@ impl World {
             .collect()
     }
 
+    /// Those of [`Self::alike`] that are left as they are with it.
+    pub fn left_alike(&mut self, letter: &str, of: &Mention) -> Vec<Mention> {
+        let mut all = self.alike(letter, of);
+        let mut places: Vec<_> = all.iter().map(|m| m.real.clone()).collect();
+        Project::alike(&self.letters[letter].d, &of.real, &mut places);
+        all.retain(|m| places.contains(&m.real));
+        all
+    }
+
     pub fn accept(&mut self, letter: &str, which: &[Mention]) -> Played {
         let asked: Vec<Proposal> = (which.iter())
             .filter_map(|m| match &m.is {
@@ -1128,7 +1137,7 @@ impl World {
                 let which = if verb.ends_with("one") {
                     vec![m.clone()]
                 } else {
-                    self.alike(letter, &m)
+                    self.left_alike(letter, &m)
                 };
                 let how = match verb.starts_with("keep") {
                     true => Left::Keep(self.category_of(letter, &m)),

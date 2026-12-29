@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-403 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+474 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -107,7 +107,7 @@ A: = PERSON_2 met PERSON_3. PERSON_4 left. / A: reads PERSON_4 left. => Bennett 
 ## 2109 1 the same with Maya taken off before
 Q@2: doc Elizabeth Bennett sat. Bennett ran. / Q: scan Elizabeth Bennett / Q: all
 A: doc Maya Bennett met Daniel Bennett. Bennett left. / A: scan Maya Bennett|Daniel Bennett / A: all / A: not Maya Bennett / A: move 2 / A: all
-A: = Maya PERSON_4 met PERSON_3. PERSON_4 left. / A: reads PERSON_4 left. => Bennett left.
+A: = Maya PERSON_3 met PERSON_3. PERSON_4 left. / A: reads PERSON_4 left. => Bennett left.
 ## 2109 2 only Maya found
 A: doc Maya Bennett met Daniel Bennett. Bennett left. / A: scan Maya Bennett / A: all / A: = PERSON_1 met PERSON_2. PERSON_3 left.
 A: reads PERSON_1 met PERSON_2. PERSON_3 left. => Maya Bennett met Daniel Bennett. Bennett left.
@@ -526,7 +526,7 @@ A: doc Ann Lee met Lee yesterday. / A: scan Ann Lee|Lee yesterday / A: all / A: 
 ## initials typed over stay known
 A: doc Ann Lee came. A. L. signed. / A: scan Ann Lee|A. L. / A: all / A: over A. L.|She / B: doc Then A. L. left. / B: refused
 ## nobody is an e-mail address with the same words
-A: doc See ann.lee@x.invalid and ann.lee@x.invalid, Ann Lee. / A: scan Ann Lee|ann.lee@x.invalid#1 / A: not-one ann.lee@x.invalid#0 / A: all / A: = See ann.lee@x.invalid and EMAIL_1, PERSON_2.
+A: doc See ann.lee@x.invalid and ann.lee@x.invalid, Ann Lee. / A: scan Ann Lee|ann.lee@x.invalid#1 / A: not-one ann.lee@x.invalid#0 / A: not ann / A: not lee / A: all / A: = See ann.lee@x.invalid and EMAIL_1, PERSON_2.
 ## correcting a name into its neighbour asks about what is left of that one
 A: doc Ann Lee Bob Hart signed. / A: scan Ann Lee|Bob Hart / A: all / A: fix Ann Lee|Ann Lee Bob / A: asks Hart / A: refused / B: doc Bob Hart sat. / B: refused
 ## a replaced place stays as it is, and only the words beside it are asked about
@@ -1530,7 +1530,7 @@ A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc We met at 
 ## a name that becomes known later
 B: doc The landlord Oakes pays. / B: scan landlord Oakes=org / B: not landlord Oakes / B: = The landlord Oakes pays. / A: doc Margaret Oakes sat. / A: scan Margaret Oakes / B: asks Oakes / B: refused / A: all / B: refused
 ## words that are a known name themselves: their parts are not asked about
-A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc Margaret Oakes pays. M. Oakes left. / B: not Margaret Oakes / B: asks / B: = Margaret Oakes pays. M. Oakes left.
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc Margaret Oakes pays. M. Oakes left. / B: not Margaret Oakes / B: asks M. Oakes / B: refused / B: all / B: asks Oakes / B: not Oakes / B: = Margaret Oakes pays. PERSON_2 left.
 ## a corrected find that is no name
 A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The big landlord Oakes pays. / B: scan landlord Oakes=org / B: fix landlord Oakes|big landlord Oakes / B: not big landlord Oakes / B: asks Oakes / B: refused
 ## a find corrected to the words beside the name
@@ -1570,7 +1570,7 @@ B: move 1 / B: asks landlord Oakes / B: refused
 -- Undo of the move brings back what was
 B: move 2 / B: asks / B: = The landlord Oakes pays.
 -- and there again, none is said for there
-B: move 1 / B: refused / B: not landlord Oakes / B: asks / B: = The landlord Oakes pays.
+B: move 1 / B: refused / B: not landlord Oakes / B: asks Oakes / B: not Oakes / B: asks / B: = The landlord Oakes pays.
 ## the same from Unfiled, and with an Undo in the letter after it
 A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B@0: doc Margaret Oakes pays. / B: scan Margaret Oakes / B: not Margaret Oakes / B: = Margaret Oakes pays. / B: move 1 / B: asks Margaret Oakes / B: refused
 B: all / B: = PERSON_1 pays. / B: undo / B: asks Margaret Oakes / B: refused / B: move 0 / B: asks / B: = Margaret Oakes pays.
@@ -1581,7 +1581,7 @@ A: type Margaret Oakes left. / A: scan Margaret Oakes / A: all / B: asks Oakes /
 ## a name that only this letter says is nobody the Project knows
 A: doc Daniel Reed sat. / A: scan Daniel Reed / A: all / B@2: doc Margaret Oakes pays. Margaret Oakes left. / B: scan Margaret Oakes / B: replace Margaret Oakes#1 / B: not-one Margaret Oakes#0 / B: = Margaret Oakes pays. PERSON_2 left. / B: move 1 / B: asks / B: = Margaret Oakes pays. PERSON_2 left.
 ## a find beside a corrected name, of which nothing is asked, hides none in it
-A: doc Luca Bianchi met Vera Fox. Luca Bianchi paid. / A: scan Vera Fox / A: fix Vera Fox|Vera Fox. Luca / A: not Bianchi#0 / A: scan Luca Bianchi paid / A: asks Luca|Vera Fox. Luca / A: new Vera Fox. Luca / A: refused
+A: doc Luca Bianchi met Vera Fox. Luca Bianchi paid. / A: scan Vera Fox / A: fix Vera Fox|Vera Fox. Luca / A: not Bianchi#0 / A: scan Luca Bianchi paid / A: asks Luca Bianchi|Vera Fox. Luca / A: new Vera Fox. Luca / A: refused
 ## after a move a word beside a replaced place, too
 A@0: doc The old Luca pays A. Hart, old Daniel Andrew Hart. A. Hart too. / A: add Daniel A. Hart / A: not Hart / A: same Daniel Andrew|A. Hart / A: asks / A: move 2 / A: asks Hart / A: refused / A: move 0 / A: asks
 ## after a move a firm that the Project knows with its legal form
@@ -1734,3 +1734,75 @@ A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Whitlock called. /
 A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B@0: doc Mrs Agnes Whitlock arrived. Mr Whitlock left. / B: scan Agnes Whitlock|Whitlock / B: replace-one Whitlock#0 / B: move 1 / B: stands Mrs Agnes Whitlock arrived. Mr PERSON_2 left.
 ## a title in Add name
 A: doc So it was. / A: add Mr Whitlock / B: doc Mrs Whitlock called. / B: scan Whitlock / B: all / B: stands Mrs PERSON_2 called. / C: doc Mr Whitlock left. / C: scan Whitlock / C: all / C: stands Mr PERSON_1 left.
+
+# 2316
+
+## the same words replaced at another place: her name in them is asked about
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The landlord Oakes pays. The landlord Oakes left. / B: scan landlord Oakes=org / B: replace-one landlord Oakes#1 / B: not-one landlord Oakes#0 / B: asks Oakes / B: refused
+-- and after Undo
+B: undo / B: asks landlord Oakes / B: not-one landlord Oakes#0 / B: asks Oakes / B: all / B: = The landlord PERSON_3 pays. The ORG_2 left.
+-- none first
+C: doc The landlord Oakes pays. The landlord Oakes left. / C: scan landlord Oakes=org / C: not-one landlord Oakes#0 / C: asks Oakes|landlord Oakes / C: replace-one landlord Oakes#1 / C: asks Oakes / C: refused
+-- a third one waits
+D: doc The landlord Oakes pays. The landlord Oakes left. The landlord Oakes ran. / D: scan landlord Oakes=org / D: not-one landlord Oakes#0 / D: replace-one landlord Oakes#1 / D: asks Oakes|landlord Oakes / D: refused
+-- in another letter, or added by hand
+E: doc The landlord Oakes pays. / E: scan landlord Oakes=org / E: not landlord Oakes / E: asks Oakes / E: refused / E: not Oakes / E: asks / E: = The landlord Oakes pays.
+## added by hand
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / A: add landlord Oakes / B: doc The landlord Oakes pays. / B: scan landlord Oakes=org / B: not landlord Oakes / B: asks Oakes / B: refused
+## a full name in the words
+A: doc Priya Nair sat. / A: scan Priya Nair / A: all / B: doc It was paid by Priya Nair on Monday. It was paid by Priya Nair on Monday. / B: mark paid by Priya Nair on Monday#0=other / B: mark paid by Priya Nair on Monday#1=other / B: replace-one paid by Priya Nair on Monday#1 / B: not-one paid by Priya Nair on Monday#0 / B: asks Priya Nair / B: refused
+## a name that the scan found in the words itself
+A: doc The fee was paid by Rosa Kim on Monday. / A: scan Rosa Kim / A: mark paid by Rosa Kim on Monday=other / A: not paid by Rosa Kim on Monday / A: asks Rosa Kim / A: refused / A: scan Rosa Kim / A: asks Rosa Kim / A: all / A: = The fee was paid by PERSON_1 on Monday.
+-- after two finds of one scan, whatever they were found as
+B: doc The landlord Pemberton pays. / B: scan landlord Pemberton=org|Pemberton / B: asks landlord Pemberton / B: not landlord Pemberton / B: asks Pemberton / B: refused / B: not Pemberton / B: asks / B: scan landlord Pemberton=org|Pemberton / B: asks / B: = The landlord Pemberton pays.
+C: doc The Hollis office at Gresham pays. / C: scan Hollis office at Gresham=org|Gresham=other / C: not Hollis office at Gresham / C: asks Gresham / C: refused
+## a question in the words stays when the Project forgets the name
+A: doc Priya Nair sat. / A: scan Priya Nair / A: all / B: doc The fee was paid by Priya Nair on Monday. / B: mark paid by Priya Nair on Monday=other / B: not paid by Priya Nair on Monday / B: asks Priya Nair / A: forget Priya Nair / B: asks Priya Nair / B: refused
+## or when the letter moves
+A: doc Priya Nair sat. / A: scan Priya Nair / A: all / B: doc The fee was paid by Priya Nair on Monday. / B: mark paid by Priya Nair on Monday=other / B: not paid by Priya Nair on Monday / B: move 2 / B: asks Priya Nair / B: refused / B: not Priya Nair / B: = The fee was paid by Priya Nair on Monday.
+## or when she is no name in another letter
+A: doc Priya Nair sat. / A: scan Priya Nair / A: all / B: doc The fee was paid by Priya Nair on Monday. / B: mark paid by Priya Nair on Monday=other / B: not paid by Priya Nair on Monday / A: not Priya Nair / B: asks Priya Nair / B: refused
+## another spelling of the name, whatever waits elsewhere
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The landlady Oakes-Pike pays. / B: scan landlady Oakes-Pike=org / B: not landlady Oakes-Pike / B: asks Oakes-Pike / B: refused / C: doc The landlady Oakes-Pike left. / C: scan landlady Oakes-Pike=org / B: asks Oakes-Pike / B: refused
+## the same words are asked about once, also where a part of them is replaced
+B: doc Then Rosa Oakes pays. / B: mark Oakes / B: replace Oakes / A: doc Rosa Oakes sat. / A: scan Rosa Oakes / A: all / B: asks Rosa Oakes / B: not Rosa Oakes / B: asks
+## Keep in an Unfiled paper is for its own words, too
+B@0: doc Priya Nair sat. It was paid by Priya Nair on Monday. / B: scan Priya Nair#0|paid by Priya Nair on Monday=other / B: replace Priya Nair / B: keep paid by Priya Nair on Monday / B: asks Priya Nair / B: refused / B: all / B: = PERSON_1 sat. It was paid by PERSON_1 on Monday.
+-- and of her very name nothing is asked
+C@0: doc Margaret Oakes sat. Margaret Oakes left. / C: scan Margaret Oakes / C: replace-one Margaret Oakes#0 / C: keep-one Margaret Oakes#1 / C: asks / C: = PERSON_2 sat. Margaret Oakes left.
+## her own parts are quiet, another one's are asked about
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc Margaret Oakes pays. / B: not Margaret Oakes / B: asks / C: doc Peter Oakes ran. / C: scan Peter Oakes / C: all / B: asks Oakes / B: refused / B: not Oakes / B: asks / B: = Margaret Oakes pays.
+-- also of somebody known by more names
+D: doc Mrs Oakes sat. Margaret Oakes ran. / D: not Margaret Oakes / D: asks Oakes|Oakes
+## words that are no name are no longer name of another one
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc Dear Margaret Oakes, we write again. Oakes has the key. / B: scan Dear Margaret Oakes / B: not-one Dear Margaret Oakes / B: asks Margaret Oakes|Oakes / B: all / B: = Dear PERSON_1, we write again. PERSON_1 has the key.
+-- found as an organization
+C: doc Dear Margaret Oakes, we write again. Oakes has the key. / C: scan Dear Margaret Oakes=org / C: not Dear Margaret Oakes / C: all / C: = Dear PERSON_1, we write again. PERSON_1 has the key.
+## a name in words that are none is answered for those words alone
+A: doc Agnes Whitlock sat. / A: scan Agnes Whitlock / A: all / B: doc We met at Whitlock Hall on Monday. Whitlock came late. Then to Whitlock Hall again. / B: scan Whitlock Hall / B: not Whitlock Hall / B: asks Whitlock|Whitlock|Whitlock / B: refused
+B: not Whitlock#1 / B: asks Whitlock|Whitlock / B: refused
+-- and the other way round
+B: undo / B: not Whitlock#0 / B: asks Whitlock / B: refused / B: all / B: = We met at Whitlock Hall on Monday. PERSON_2 came late. Then to Whitlock Hall again.
+-- also where one of them is replaced before
+B: undo / B: undo / B: replace-one Whitlock#0 / B: not Whitlock#2 / B: asks Whitlock / B: refused
+-- the same of Keep
+C@0: doc Agnes Whitlock sat. We met at Whitlock Hall. Whitlock came late. / C: scan Agnes Whitlock|Whitlock Hall / C: replace Agnes Whitlock / C: keep Whitlock Hall / C: asks Whitlock|Whitlock / C: keep Whitlock#1 / C: asks Whitlock / C: refused
+## after Not a name for longer words the short form is asked about
+A: doc Yusuf Demir came. / A: scan Yusuf Demir / A: all / B: doc A room at Demir Street. Mr Demir wrote. / B: scan Demir Street / B: not Demir Street / B: asks Demir|Demir / B: refused / B: not Demir#1 / B: asks Demir / B: refused
+-- replaced, the street isn't asked about again
+C: doc A room at Demir Street. Mr Demir wrote. / C: scan Demir Street / C: not Demir Street / C: replace-one Demir#1 / C: asks Demir / C: refused / C: scan Demir Street / C: asks Demir
+## the halves of a name that was found in two are answered with it
+A: doc Then Ivo Ashgrove sat. / A: detect Ivo|Ashgrove / A: asks Ivo Ashgrove / A: not Ivo Ashgrove / A: asks / A: detect Ivo|Ashgrove / A: asks / A: = Then Ivo Ashgrove sat.
+## initials in longer words that are none can be answered
+A: doc Mr Smith J. M. sat. J. M. left. / A: scan Smith J. M.|J. M.#1 / A: not Smith J. M. / A: asks J. M. / A: not J. M.#0 / A: asks / A: = Mr Smith J. M. sat. J. M. left.
+B: doc Mr Smith J. M. sat. J. M. left. / B: scan Smith J. M.|J. M.#1 / B: not Smith J. M. / B: replace J. M. / B: asks J. M. / B: not J. M.#0 / B: asks / B: = Mr Smith J. M. sat. PERSON_1 left.
+## "Hart" called no name before a move stays so where nobody else is a Hart
+A@0: doc Hart sat. Hart's too. / B@2: doc Harts left. / N@2: doc Hart sat. / B: scan Harts / B: all / N: asks / A: mark Hart's / A: not Hart's / A: asks / A: move 2 / A: type Maya Hart called. / A: scan Maya Hart / A: all / A: asks / A: = Hart sat. Hart's too. PERSON_2 called.
+A@0: doc Maya Hart came. Maya Hart sat. / B@2: doc Daniel Harts left. / N@2: doc Hart sat. / B: scan Daniel Harts / B: all / N: asks / A: scan Maya Hart / A: all / A: not-one Maya Hart#1 / A: move 2 / A: asks / A: = PERSON_4 came. Maya Hart sat.
+-- but only where it was said
+A@0: doc Hart sat. Hart's too. / B@2: doc Harts left. / B: scan Harts / B: all / A: mark Hart's / A: not-one Hart's / A: move 2 / A: type Maya Hart called. / A: scan Maya Hart / A: replace-one Maya Hart / A: asks Hart / A: refused
+A@0: doc Maya Hart came. Maya Hart sat. / B@2: doc Peter Hart left. / B: scan Peter Hart / B: all / A: scan Maya Hart / A: all / A: not-one Maya Hart#1 / A: move 2 / A: asks Hart / A: refused
+-- the halves of another name in it stay
+B: doc Then Ivo Ashgrove sat. / B: detect Ivo|Ashgrove / B: mark Then Ivo Ashgrove=org / B: not Then Ivo Ashgrove / B: asks Ivo Ashgrove
+## an initial before the next surname is not asked about with the name before it
+A@2: doc DANIEL A HART met DANIEL A HART. A HART paid. / N@2: doc DANIEL A HART ran. DANIEL A ran. / A: detect DANIEL / A: fix DANIEL|DANIEL A / A: all / N: asks DANIEL|DANIEL A / A: not-one DANIEL#0 / A: asks / A: = PERSON_1 HART met DANIEL A HART. A HART paid.

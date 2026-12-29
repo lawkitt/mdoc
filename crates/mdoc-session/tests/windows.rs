@@ -1226,15 +1226,14 @@ fn names_of_two_categories_are_not_made_one() {
     let done = letter.open.leave(Some(vault), from[1], false);
     letter.took(done).expect("kept");
     letter.open.asks();
-    // It is kept without its "+".
-    let from = ["Ann Lee", &PHONE[1..]].map(|words| all(letter, words));
+    let from = ["Ann Lee", PHONE].map(|words| all(letter, words));
     let maya = choice(letter, "Maya Hart").at;
     let done = letter.open.same_as(Some(vault), &from, Whom::At(maya), &[]);
     let why = done.expect_err("nor is a kept one").why;
     assert!(matches!(why, Why::Refused(Refused::NotTwoAlike)), "{why:?}");
     assert!(letter.open.state().places.is_empty());
     // One place alone may be anybody's.
-    let one = choice(letter, &PHONE[1..]);
+    let one = choice(letter, PHONE);
     let done = letter
         .open
         .same_as(Some(vault), &[one], Whom::At(maya), &[]);
@@ -1684,6 +1683,25 @@ fn a_name_written_after_not_a_name_for_all_is_asked_about_after_an_undo() {
     window.letters[0].travel(true);
     window.scan(0);
     assert_eq!(asked(&mut window), ["Maya Hart"]);
+}
+
+/// "Hart" in the same letter is said to be nothing by it.
+#[test]
+fn not_a_name_for_all_places_takes_only_the_same_words() {
+    for not_a_name in [true, false] {
+        let folder = Folder::new();
+        let (mut window, id) = letter(&folder, "Maya Hart agreed. Hart paid. Maya Hart left.");
+        opened(&mut window, &id);
+        let Window { vault, letters, .. } = &mut window;
+        letters[0].open.asks();
+        let all = Choice {
+            reach: Reach::All,
+            ..choice(&letters[0], "Maya Hart")
+        };
+        let done = letters[0].open.leave(Some(vault), all, not_a_name);
+        letters[0].took(done).expect("an answer");
+        assert_eq!(asked(&mut window), ["Hart"]);
+    }
 }
 
 /// A scan had found "Ann Lee" before "Ann Lee paid".

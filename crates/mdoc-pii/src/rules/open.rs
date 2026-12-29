@@ -3,6 +3,7 @@
 use super::{
     Names,
     records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State},
+    words::Over,
 };
 use crate::{Category, wordings::own_aliases};
 use std::ops::Range;
@@ -115,6 +116,14 @@ impl Mark {
     /// Whether it is what is left of longer words that the user left.
     pub(crate) fn is_rest(&self) -> bool {
         matches!(self.what, What::Left { said_in: None, .. })
+    }
+    /// What it hides of the names there.
+    pub(crate) fn hides(&self) -> Over {
+        Over {
+            range: self.range.clone(),
+            replaced: !self.is_left(),
+            rest: self.is_rest(),
+        }
     }
     pub(crate) fn is_gone(&self) -> bool {
         matches!(self.what, What::Gone { .. })
@@ -250,6 +259,27 @@ impl Open {
             })
             .collect();
         state
+    }
+
+    /// The longer words around `at` that the user left as they are, also where
+    /// something was said of a part of them since.
+    pub fn left_around(&self, at: &Range<usize>) -> Option<Range<usize>> {
+        if let Some(mark) = self.marks.iter().find(|mark| mark.leaves(at)) {
+            return (mark.range != *at).then(|| mark.range.clone());
+        }
+        let beside = |a: usize, b: usize| {
+            let format = |c: char| c.is_whitespace() || "*_-".contains(c);
+            (self.text.get(a..b)).is_some_and(|text| text.chars().all(format))
+        };
+        let mut all = at.clone();
+        let rest = || self.marks.iter().filter(|mark| mark.is_rest());
+        for mark in rest().filter(|mark| beside(at.end, mark.range.start)) {
+            all.end = mark.range.end;
+        }
+        for mark in rest().filter(|mark| beside(mark.range.end, at.start)) {
+            all.start = mark.range.start;
+        }
+        (all != *at).then_some(all)
     }
 
     pub fn sort(&mut self) {
