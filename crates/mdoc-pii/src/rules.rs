@@ -28,7 +28,7 @@ pub use records::{
 };
 
 pub use whose::Documents;
-pub use words::no_name;
+pub use words::{no_name, title, untitled};
 
 use crate::{Category, wordings::InTextCause};
 use std::{

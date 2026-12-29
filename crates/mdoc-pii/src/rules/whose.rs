@@ -6,7 +6,7 @@ use super::{
     firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
-    words::{self, ByPlace, Hides, Over, Text, Words},
+    words::{self, ByPlace, Hides, Over, Text, Words, title},
 };
 use crate::{Category, wordings::own_aliases};
 use std::{
@@ -1608,6 +1608,12 @@ impl Seen<'_> {
         if words.len() > 1 || !held.iter().any(person) {
             return held;
         }
+        // "Mrs Whitlock" is nobody known as a Mr, and "Mr Whitlock" not Agnes.
+        let may_be = |n: Number| !two(self.woman(n), woman);
+        held.retain(|n| !person(n) || may_be(*n));
+        if !held.iter().any(person) {
+            return Vec::new();
+        }
         let placed = (self.named())
             .filter(|(at, ..)| self.teaches[*at])
             .map(|(_, n, w)| (n, w));
@@ -1620,15 +1626,12 @@ impl Seen<'_> {
             held.retain(|n| here.contains(n));
             return held;
         }
-        // "Mrs Whitlock" is nobody known as a Mr, and "Mr Whitlock" not Agnes.
-        let may_be = |n: Number| !two(self.woman(n), woman);
-        held.retain(|n| !person(n) || may_be(*n));
-        if !held.iter().any(person) {
-            return Vec::new();
-        }
         let mut full = self.fitting(words, wordings);
         full.retain(|one| one.is_none_or(may_be));
         if held.iter().any(|n| self.is_open(*n)) {
+            // Whom it may be: a "Mr Whitlock" beside a "Mrs Whitlock", too.
+            let open = held.iter().filter(|n| self.is_open(**n));
+            full.extend(open.map(|n| Some(self.names.root(*n))));
             let shares = |n: &Number| self.is_open(*n) && !self.is_other(*n, &full);
             let any = held.iter().any(shares);
             // A firm of this name says nothing of the people.
@@ -1651,9 +1654,9 @@ impl Seen<'_> {
         self.names.is_person(number) && known.all(|w| w.len() < 2)
     }
 
-    /// Whether `number` is somebody else than one of `full`: the user said so,
+    /// Whether `number` is somebody else than one of `all`: the user said so,
     /// or one is a Mr and the other a Mrs.
-    fn is_other(&self, number: Number, full: &[Option<Number>]) -> bool {
+    fn is_other(&self, number: Number, all: &[Option<Number>]) -> bool {
         let root = |number: Number| self.names.root(number);
         let apart = |one: Number| {
             (self.apart.iter()).any(|(a, b)| {
@@ -1661,7 +1664,7 @@ impl Seen<'_> {
                 pair == (root(number), one) || pair == (one, root(number))
             })
         };
-        (full.iter().flatten()).any(|one| apart(*one) || two(self.woman(*one), self.woman(number)))
+        (all.iter().flatten()).any(|one| apart(*one) || two(self.woman(*one), self.woman(number)))
     }
 
     /// Whether the titles before `number`, and before all that is combined
@@ -1674,7 +1677,11 @@ impl Seen<'_> {
         let there = (self.said.titles.iter())
             .filter(|(n, _, at)| Some(*at) != self.own && its(*n))
             .map(|(_, woman, _)| *woman);
-        let said: HashSet<bool> = here.chain(there).collect();
+        // "Mr Whitlock", added on the Names page.
+        let added = (self.names.group(root).into_iter())
+            .filter_map(|n| self.names.get(n))
+            .flat_map(|name| name.known().filter_map(|held| title(&held.words)));
+        let said: HashSet<bool> = here.chain(there).chain(added).collect();
         said.iter().next().copied().filter(|_| said.len() == 1)
     }
 
@@ -1685,6 +1692,12 @@ impl Seen<'_> {
             let words = &self.open.text[find.range.clone()];
             Rc::new(Words::named(words, Some(find.category)))
         })
+    }
+
+    /// What the title before each of [`Self::waits_here`] says.
+    pub fn titles_here(&self) -> impl Iterator<Item = Option<bool>> {
+        let people = (self.open.finds.iter()).filter(|find| find.category == Category::Person);
+        people.map(|find| self.text.woman(&find.range))
     }
 
     /// Those, and the ones of the other documents.
@@ -1698,16 +1711,19 @@ impl Seen<'_> {
     }
 
     /// Whether a `lone` word may be two people that the Project knows: the
-    /// full names of two fit it, or that of one, and somebody else is known by
-    /// the word alone.
+    /// full names of two fit it, or somebody known by the word alone is not
+    /// one of the others whom it may be.
     pub fn two_fit(&self, lone: &Words, wordings: &Wordings) -> bool {
-        let full = self.fitting(lone, wordings);
+        let mut all = self.fitting(lone, wordings);
+        if all.len() > 1 {
+            return true;
+        }
         let known = |all: &[Rc<Words>]| all.iter().any(|w| wordings.one(lone, w));
-        full.len() > 1
-            || !full.is_empty()
-                && (self.full.iter())
-                    .filter(|(_, all)| known(all))
-                    .any(|(n, _)| self.is_open(*n) && self.is_other(*n, &full))
+        let open = (self.full.iter())
+            .filter(|(n, all)| lone.len() == 1 && known(all) && self.is_open(**n));
+        let open: Vec<Number> = open.map(|(n, _)| self.names.root(*n)).collect();
+        all.extend(open.iter().map(|n| Some(*n)));
+        open.iter().any(|n| self.is_other(*n, &all))
     }
 
     /// The people whose full name a `lone` word shortens, by their roots; none:
@@ -1778,7 +1794,7 @@ impl Seen<'_> {
 }
 
 /// Whether one title is a man's and the other a woman's.
-fn two(one: Option<bool>, other: Option<bool>) -> bool {
+pub(super) fn two(one: Option<bool>, other: Option<bool>) -> bool {
     one.zip(other).is_some_and(|(one, other)| one != other)
 }
 

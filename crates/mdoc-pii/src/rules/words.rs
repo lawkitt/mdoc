@@ -612,6 +612,17 @@ fn ordinary(word: &str) -> bool {
     common_word(word) || WORDS.contains(&word)
 }
 
+/// Whether the title in `written`, a name with one, is a woman's.
+pub fn title(written: &str) -> Option<bool> {
+    let one = written.trim().contains(char::is_whitespace);
+    one.then(|| Text::of(written, &[]).woman(&(0..written.len())))?
+}
+
+/// A person's name as it reads without a title: "Whitlock" of "Mr Whitlock".
+pub fn untitled(written: &str) -> String {
+    Words::of(written).read
+}
+
 /// A name's words, without its title, formatting and line breaks.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Words {

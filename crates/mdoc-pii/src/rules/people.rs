@@ -3,8 +3,8 @@ use super::{
     Document, Number, Project, Refused,
     open::{Open, Span, What, overlap, shown},
     records::{Held, Left, Name, Once, Place, PlaceId, Read, Reply, Source, Summary},
-    whose::{Seen, Wordings},
-    words::{Text, Words, latin},
+    whose::{Seen, Wordings, two},
+    words::{Text, Words, latin, title},
 };
 use crate::Category;
 use std::{
@@ -73,9 +73,8 @@ impl Project<'_> {
             {
                 let read = Rc::new(read.clone());
                 let all = Wordings::of(&[&seen], std::slice::from_ref(&read));
-                let held = self
-                    .names
-                    .one_of(&seen.holders(&read, category, None, &all));
+                let held = seen.holders(&read, category, title(words), &all);
+                let held = self.names.one_of(&held);
                 let firm = category == Category::Organization;
                 held.or_else(|| seen.firm(&read).filter(|_| firm))
             }
@@ -487,7 +486,7 @@ fn meeting(
             })
     };
     let wordings = Wordings::of(&[&here, &there], &[]);
-    let waits: Vec<_> = here.waits_here().collect();
+    let waits: Vec<_> = here.waits_here().zip(here.titles_here()).collect();
     let mut met: Vec<(&Vec<Number>, Option<Number>)> = Vec::new();
     for (root, group) in groups {
         let mut known: BTreeSet<Number> = group
@@ -515,7 +514,10 @@ fn meeting(
                 };
                 // The document's own full name comes first, also while it waits
                 // to be replaced.
+                let woman = here.woman(*root);
                 let own: Vec<_> = (waits.iter())
+                    .filter(|(_, other)| !two(woman, *other))
+                    .map(|(full, _)| full)
                     .filter(|full| person && words.len() == 1 && words.shortens(full))
                     .map(|full| there.holders(full, Category::Person, None, &wordings))
                     .collect();

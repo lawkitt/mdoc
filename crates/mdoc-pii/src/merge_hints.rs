@@ -2,7 +2,7 @@
 //! joins them.
 use super::{
     Category,
-    rules::{case_forms, shorter_forms},
+    rules::{case_forms, shorter_forms, untitled},
 };
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -74,7 +74,12 @@ pub fn may_be_same(all: &[Someone<'_>]) -> Vec<(usize, usize)> {
             Category::Person => &fullest[at],
             _ => &one.words,
         };
-        for key in words.iter().map(|words| spelling_key(words, one.category)) {
+        // "Mr Whitlock" is asked about beside "Whitlock"; the titles count below.
+        let plain = |words: &&str| match one.category {
+            Category::Person => spelling_key(&untitled(words), one.category),
+            _ => spelling_key(words, one.category),
+        };
+        for key in words.iter().map(plain) {
             if !key.is_empty() {
                 spelt.entry((one.category, key)).or_default().insert(at);
             }

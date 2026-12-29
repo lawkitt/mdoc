@@ -1724,3 +1724,13 @@ C: doc The teacher Demir left. / C: scan Demir / C: asks Demir / C: all / C: sta
 A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B: doc Mr Whitlock rang. / B: scan Whitlock / B: all / C@0: doc Whitlock called. / C: scan Whitlock / C: all / C: move 1 / C: stands PERSON_3 called.
 ## and in Russian
 A: doc Г-жа Вера Кравец была. / A: scan Вера Кравец / A: all / B: doc Г-н Кравец звонил. / B: scan Кравец / B: all / C: doc Кравец ждал. / C: scan Кравец / C: all / C: stands PERSON_3 ждал.
+## a Mr and a Mrs, both known by the word alone: nobody can say which
+A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B: doc Mr Whitlock met Mrs Whitlock. / B: scan Whitlock / B: all / C: doc Whitlock called. / C: scan Whitlock / C: all / C: stands PERSON_4 called. / D: doc Whitlock sat. / D: scan Whitlock / D: all / D: stands PERSON_4 sat.
+-- also where there is no full name
+A@2: doc Mr Demir met Mrs Demir. / A: scan Demir / A: all / A: stands Mr PERSON_5 met Mrs PERSON_6. / B@2: doc Demir called. / B: scan Demir / B: all / B: stands PERSON_7 called. / C@2: doc Demir sat. / C: scan Demir / C: all / C: stands PERSON_7 sat.
+## the other title in a letter that has him without one
+A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Whitlock called. / B: scan Whitlock / B: all / B: type Mrs Whitlock left. / B: scan Whitlock / B: all / B: stands PERSON_1 called. Mrs PERSON_2 left.
+## a letter moves in where only she waits
+A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B@0: doc Mrs Agnes Whitlock arrived. Mr Whitlock left. / B: scan Agnes Whitlock|Whitlock / B: replace-one Whitlock#0 / B: move 1 / B: stands Mrs Agnes Whitlock arrived. Mr PERSON_2 left.
+## a title in Add name
+A: doc So it was. / A: add Mr Whitlock / B: doc Mrs Whitlock called. / B: scan Whitlock / B: all / B: stands Mrs PERSON_2 called. / C: doc Mr Whitlock left. / C: scan Whitlock / C: all / C: stands Mr PERSON_1 left.

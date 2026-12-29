@@ -222,22 +222,25 @@ fn a_name_typed_over_counts_for_how_far_an_answer_goes() {
 /// for that letter. Whom its own title rules out is not among them.
 #[test]
 fn one_kept_apart_from_the_full_name_is_asked_about_with_it() {
-    let letters = Letters::new();
-    letters.replaced("Mrs Agnes Whitlock came.", &["Agnes Whitlock"]);
-    letters.replaced("Mr Whitlock rang.", &["Whitlock"]);
-    let asked = |text: &str| {
-        let mut open = letters.letter(text, &["Whitlock"]);
-        open.asks();
-        let rows = open.rows(&open.mentions());
-        let mut asked = open.may_be(&rows, &[], &[]).into_iter();
-        asked.next().map(|one| (one.fits, one.everywhere))
-    };
-    let (agnes, he) = (Who::Known(1), Who::Known(2));
-    let both = (vec![agnes.clone(), he], false);
-    assert_eq!(asked("Whitlock called."), Some(both));
-    let hers = asked("Mrs Whitlock has it.").map(|(fits, _)| fits);
-    assert_eq!(hers, Some(vec![agnes]));
-    assert_eq!(asked("Mr Whitlock left."), None);
+    // Also where the title was replaced with the name.
+    for found in ["Whitlock", "Mr Whitlock"] {
+        let letters = Letters::new();
+        letters.replaced("Mrs Agnes Whitlock came.", &["Agnes Whitlock"]);
+        letters.replaced("Mr Whitlock rang.", &[found]);
+        let asked = |text: &str| {
+            let mut open = letters.letter(text, &["Whitlock"]);
+            open.asks();
+            let rows = open.rows(&open.mentions());
+            let mut asked = open.may_be(&rows, &[], &[]).into_iter();
+            asked.next().map(|one| (one.fits, one.everywhere))
+        };
+        let (agnes, he) = (Who::Known(1), Who::Known(2));
+        let both = (vec![agnes.clone(), he], false);
+        assert_eq!(asked("Whitlock called."), Some(both), "{found}");
+        let hers = asked("Mrs Whitlock has it.").map(|(fits, _)| fits);
+        assert_eq!(hers, Some(vec![agnes]), "{found}");
+        assert_eq!(asked("Mr Whitlock left."), None, "{found}");
+    }
 
     let letters = Letters::new();
     letters.replaced("Nora Falk paid.", &["Nora Falk"]);

@@ -1025,6 +1025,8 @@ struct Sent {
     text: String,
     /// Under each alias, who stood there and where.
     stood: Stood,
+    /// Where each of them ends in the text.
+    ends: BTreeSet<usize>,
 }
 
 impl Sent {
@@ -1046,26 +1048,20 @@ impl Sent {
         if !label.is_empty() && !plain(alias) {
             let number = &alias[alias.rfind('_').unwrap_or_default()..];
             let part = |c: char| c.is_alphabetic() || c == '_';
-            let all = text.match_indices(number).map(|(at, _)| at);
-            let all = all.filter(|at| !text[at + number.len()..].starts_with(digit));
-            // "FOR._2" has no label.
-            let all = all.filter(|at| text[..*at].ends_with(char::is_alphabetic));
-            let label = |at: usize| {
-                let label = &text[text[..at].trim_end_matches(part).len()..at];
-                label.trim_start_matches('_')
-            };
-            let said: Vec<&str> = all.map(label).collect();
-            let stood = |is: &dyn Fn(&str) -> bool| -> usize {
-                let mine = self.stood.iter().filter(|(a, _)| is(a));
-                let places = mine.flat_map(|(_, places)| places.values());
-                places.map(BTreeSet::len).sum()
-            };
-            // "ORG_1" is no other label's.
-            let tokens = Category::ALL.iter().map(|c| {
-                let own = said.iter().filter(|label| **label == c.token()).count();
-                own.saturating_sub(stood(&|a| a == format!("{}{number}", c.token())))
+            // Its own words, not what mdoc put there: "ОРЛОPERSON_1" is an
+            // alias beside a letter, "xPERSON_1" may be the user's.
+            let all = self.text.match_indices(number);
+            let all = all.filter(|(at, _)| !self.ends.contains(&(at + number.len())));
+            let mut own = all.filter_map(|(at, _)| {
+                let after = &self.text[at + number.len()..];
+                let before = &self.text[..at];
+                // "FOR._2" has no label.
+                let label = !after.starts_with(digit) && before.ends_with(char::is_alphabetic);
+                let from = before.trim_end_matches(part).len();
+                label.then(|| before[from..].trim_start_matches('_').to_uppercase())
             });
-            return said.len() > stood(&|a| a.ends_with(number)) + tokens.sum::<usize>();
+            // "ORG_1" is no other label's.
+            return own.any(|label| Category::ALL.iter().all(|c| c.token() != label));
         }
         let places = self.stood.get(alias).into_iter().flat_map(BTreeMap::values);
         said.count() > places.map(BTreeSet::len).sum()
@@ -1902,6 +1898,7 @@ impl Judge {
             letter: letter.into(),
             text,
             stood,
+            ends: d.state.places.iter().map(|p| p.range.end).collect(),
         });
         Ok(())
     }
