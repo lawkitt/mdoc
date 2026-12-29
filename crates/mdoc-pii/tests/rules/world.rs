@@ -195,7 +195,9 @@ fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
         let all = capitals(text, &one.range);
         let names = |at: &Range<usize>| {
             let word = &text[at.clone()];
-            !no_find(word, one.category) && !bare_alias(word)
+            // So is one with a mark and the next word glued to it.
+            let alias = word.split('\u{200e}').next().is_some_and(bare_alias);
+            !no_find(word, one.category) && !alias
         };
         return if all.iter().any(names) {
             all

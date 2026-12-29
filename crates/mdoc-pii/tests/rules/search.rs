@@ -2362,7 +2362,9 @@ fn fits_one(
         // Nor is "Hart" Daniel Harts, whatever a title says of others.
         let long = |q: &&Place| (q.words.as_deref()).is_some_and(|w| stems(w).len() > 1);
         let mut theirs = places.iter().filter(of_root).filter(long).peekable();
-        let only_with_s = theirs.peek().is_some() && theirs.all(|q| last(q) && says(q, &with_s));
+        // "Hart, Harts" as one name says "Hart" too.
+        let only_with_s = theirs.peek().is_some()
+            && theirs.all(|q| last(q) && says(q, &with_s) && !says(q, &raw));
         if raw == words[0] && only_with_s && !of(true).contains(&root) && !own && !fixed && !said {
             return Err(format!("{:?} is only like {number}", p.words));
         }
