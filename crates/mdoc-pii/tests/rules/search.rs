@@ -2057,12 +2057,16 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
                 && short.len() == marked.len()
                 && short != marked
                 && set(&short) == set(&marked);
+            // "Lee Lee" is no shorter "Ann Lee".
+            let times = |all: &[&str], word: &str| all.iter().filter(|w| **w == word).count();
             let its = person
                 && !turned
                 && left_words.chars().filter(|c| c.is_alphabetic()).count() > 2
                 && !(short.iter().any(letter) && short.len() < marked.len())
                 && short.len() <= marked.len()
-                && short.iter().all(|word| marked.contains(word));
+                && short
+                    .iter()
+                    .all(|word| times(&short, word) <= times(&marked, word));
             // Or it is all of the name, with more words.
             let plain = !marked.iter().any(letter) && !stems(&said.join(" ")).is_empty();
             let as_is = on_one_line(&now.state.text[left.range.clone()]);
