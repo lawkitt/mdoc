@@ -1149,13 +1149,21 @@ impl<'a> Asked<'a> {
 
     /// Which titles speak of `full`, a woman's or a man's: those before it, or
     /// before its shorter forms of more than one word, but for `form`, which is
-    /// asked about. The same name with both is one person, and says nothing.
+    /// asked about. Those of a name combined with it count, too. The same name
+    /// with both is one person, and says nothing.
     fn titles(&self, full: &Words, form: &Words) -> HashSet<bool> {
         let said = |theirs: &dyn Fn(&Words) -> bool| -> HashSet<bool> {
             let titled = self.titled().filter(|(w, _)| theirs(w));
             titled.filter_map(|(_, woman)| woman).collect()
         };
-        let own = said(&|w| w.same(full));
+        let mut own = said(&|w| w.same(full));
+        let seen = self.seen;
+        let its = self.named(|at| seen.words[at].same(full));
+        let combined = seen.named().filter(|(_, number, _)| {
+            let one = |n: &Number| seen.names.root(*n) == seen.names.root(*number);
+            !its.contains(number) && its.iter().any(one)
+        });
+        own.extend(combined.filter_map(|(at, ..)| seen.text.woman(&seen.open.marks[at].range)));
         match own.len() {
             0 => said(&|w| w.len() > 1 && !w.same(form) && w.within(full, true)),
             1 => own,
