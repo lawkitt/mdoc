@@ -63,7 +63,7 @@ impl AliasTarget {
 }
 /// All names that the document knows.
 pub(super) struct ProjectNames {
-    names: Names,
+    pub names: Names,
     /// Those of its Project for "Same as…", also who stands in none of its
     /// text.
     targets: Arc<[AliasTarget]>,

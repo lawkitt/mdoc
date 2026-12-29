@@ -315,11 +315,13 @@ impl ReviewUi {
         Some(*selected)
     }
     pub(crate) fn dismiss_popup(&mut self) {
+        self.mapping.forget_sentences();
         self.enter_applies = false;
         self.popup = None;
     }
     /// Close the popup, returning the focus it should restore.
     fn close_popup(&mut self) -> Option<FocusHandle> {
+        self.mapping.forget_sentences();
         self.enter_applies = false;
         self.popup = None;
         self.popup_previous.take()

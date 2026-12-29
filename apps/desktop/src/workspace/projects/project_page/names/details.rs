@@ -552,39 +552,10 @@ impl Workspace {
         sentence: &Sentence,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let theme = self.window.theme.get();
-        let p = theme.pdf_style();
-        let mark = HighlightStyle {
-            background_color: Some(gpui::Hsla {
-                a: 0.2,
-                ..theme.applied()
-            }),
-            font_weight: Some(gpui::FontWeight::SEMIBOLD),
-            underline: Some(gpui::UnderlineStyle {
-                thickness: px(1.),
-                color: Some(theme.applied().opacity(0.6)),
-                wavy: false,
-            }),
-            ..Default::default()
-        };
-        let quiet = HighlightStyle {
-            color: Some(p.header_muted),
-            ..Default::default()
-        };
-        let line = match &sentence.passage {
-            Some(one) => StyledText::new(one.text.clone()).with_highlights([
-                (one.place.clone(), mark),
-                (one.after..one.text.len(), quiet),
-            ]),
-            None => {
-                let words = 0..sentence.words.len();
-                StyledText::new(sentence.words.clone()).with_highlights([(words, mark)])
-            }
-        };
-        let says = (sentence.passage.as_ref()).map_or(&sentence.words, |one| &one.text);
+        let line = sentence.styled(self.window.theme.get());
         let id = format!("project-sentence-{document}-{}", sentence.place);
         self.opens_place(id, document, sentence.place, cx)
-            .aria_label(says.clone())
+            .aria_label(sentence.says().to_owned())
             .child(
                 div()
                     .line_height(gpui::relative(1.45))

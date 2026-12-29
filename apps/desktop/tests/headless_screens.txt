@@ -369,6 +369,7 @@ names-tab-narrow
 names-tab-narrow-details
 names-tab-large-ru
 names-asked-again
+names-card-who
 names-answered-here
 names-many-fit
 names-many-found

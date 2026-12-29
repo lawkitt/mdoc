@@ -162,6 +162,20 @@ fn more_papers(d: &mut Driver, id: &str) -> Result<()> {
     };
     show(d, whitfield)?;
     d.capture_with("names-asked-again", page())?;
+    let all = |d: &mut Driver| {
+        d.change(|w, window, cx| {
+            let view = w.active_view().ok_or("the paper")?;
+            view.update(cx, |view, cx| view.render_card_step("all", window, cx));
+            Ok::<_, String>(())
+        })??;
+        d.settle()
+    };
+    // Both are in another paper, and the card has a sentence of each.
+    open_place(d, id, "Reminder", whitfield)?;
+    all(d)?;
+    d.capture_with("names-card-who", json!({}))?;
+    d.change(|w, window, cx| w.navigate(true, window, cx))?;
+    d.settle()?;
     d.change(|w, window, cx| w.answer_same(whitfield, daniel, window, cx))?;
     d.settle()?;
     d.capture_with("names-answered-here", page())?;
@@ -197,14 +211,6 @@ fn more_papers(d: &mut Driver, id: &str) -> Result<()> {
     };
     usual(d)?;
     open_place(d, id, "Parcel receipt", ashworth)?;
-    let all = |d: &mut Driver| {
-        d.change(|w, window, cx| {
-            let view = w.active_view().ok_or("the paper")?;
-            view.update(cx, |view, cx| view.render_card_step("all", window, cx));
-            Ok::<_, String>(())
-        })??;
-        d.settle()
-    };
     all(d)?;
     d.capture_with("names-card-many", json!({}))?;
     large_ru(d)?;

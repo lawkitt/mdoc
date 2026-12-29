@@ -280,6 +280,20 @@ pub(super) fn both_will_use_here(alias: &str) -> String {
 pub(super) fn replaced_too(same: &str) -> String {
     crate::i18n::phrase("“{same}” also replaces the name here.", &[("same", &same)])
 }
+/// The same where the answer is for this document alone: both thoughts in one.
+pub(super) fn replaces_both(same: &str) -> String {
+    crate::i18n::phrase(
+        "“{same}” replaces both names in this document with one alias.",
+        &[("same", &same)],
+    )
+}
+/// The same where the other one is known already.
+pub(super) fn replaces_this(same: &str) -> String {
+    crate::i18n::phrase(
+        "“{same}” replaces this name here with the other name’s alias.",
+        &[("same", &same)],
+    )
+}
 pub(super) const ONE_ALIAS_FOR_BOTH_HERE: &str =
     "If it is one of them, both names use one alias in this document.";
 pub(super) const COMPARE_ON_NAMES_PAGE: &str = "Compare on the Names page";
