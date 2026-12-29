@@ -14,6 +14,36 @@ use std::{
     ops::Range,
 };
 
+/// Which of `numbers` go by a full name: in `d` as it is now, `asked` with it,
+/// or in another document of `p`. Nobody of an Unfiled one stands elsewhere.
+pub(super) fn in_full(
+    p: &mut Project<'_>,
+    d: &Document,
+    asked: &[(Number, String)],
+    numbers: Vec<Number>,
+) -> HashSet<Number> {
+    if p.id.is_none() {
+        return HashSet::new();
+    }
+    let mut documents = p.documents.to_vec();
+    documents.retain(|one| one.document != d.id);
+    documents.push(p.summary(d));
+    let p = Project {
+        names: &mut *p.names,
+        numbers: &mut *p.numbers,
+        documents: Documents::of(&documents),
+        ..*p
+    };
+    let full = |words: &str| fullness(words).0 > 1;
+    let goes_by_one = |number: &Number| {
+        let (words, called) = p.listed(&p.names.group(*number));
+        let mut asked = asked.iter();
+        words[..called].iter().any(|words| full(words))
+            || asked.any(|(of, words)| p.names.root(*of) == *number && full(words))
+    };
+    numbers.into_iter().filter(goes_by_one).collect()
+}
+
 /// Whom a mention is of.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Who {
@@ -189,26 +219,27 @@ impl OpenDocument {
     }
 
     /// The names that go by a full name, one of two whole words, in this
-    /// document as it is now or in another of its Project. An Unfiled document
-    /// has none: nobody of it stands elsewhere.
+    /// document as it is now or in another of its Project.
     pub fn known_in_full(&self) -> HashSet<Number> {
-        if self.project().is_none() {
-            return HashSet::new();
-        }
-        let mut known = self.known.clone().without(&self.document.id);
-        let project = known.project();
-        let mut documents = project.documents.to_vec();
-        documents.push(project.summary(&self.document));
-        let project = Project {
-            documents: Documents::of(&documents),
-            ..project
-        };
-        let full = |number: &Number| {
-            let (words, called) = project.listed(&project.names.group(*number));
-            words[..called].iter().any(|words| fullness(words).0 > 1)
-        };
-        let shown = project.names.iter().filter(|(_, name)| name.into.is_none());
-        shown.map(|(number, _)| number).filter(full).collect()
+        let mut known = self.known.clone();
+        let shown = known.names().iter().filter(|(_, name)| name.into.is_none());
+        let shown = shown.map(|(number, _)| number).collect();
+        in_full(
+            &mut known.project(),
+            &self.document,
+            &self.asked_of(),
+            shown,
+        )
+    }
+
+    /// The words that are asked about as a known name's.
+    pub(super) fn asked_of(&self) -> Vec<(Number, String)> {
+        let asked = self.last_asked().iter();
+        let of = asked.filter_map(|proposal| match proposal.whose {
+            Whose::Known(number) => Some((number, proposal.words.clone())),
+            Whose::New(_) => None,
+        });
+        of.collect()
     }
 
     /// The names in `mentions`, by category and then by first mention.

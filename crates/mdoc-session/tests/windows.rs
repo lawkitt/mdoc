@@ -1327,6 +1327,74 @@ fn two_known_by_full_names_stay_two() {
     assert!(combined(&letter));
 }
 
+/// Another window made "Sam" Daniel Reed meanwhile, whose full name this one
+/// has not read: he and Ann Lee stay two.
+#[test]
+fn a_full_name_that_another_window_gave_counts() {
+    let folder = Folder::new();
+    let (vault, project, [letter, _]) = two_letters(&folder);
+    let owner = Owner::Project(project);
+    let add = |words| {
+        let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, words);
+        vault.act_on_names(&owner, None, add).expect("a name").0
+    };
+    let (sam, daniel) = (add("Sam"), add("Daniel Reed"));
+    let mut letter = Letter::of(&vault, &letter);
+    letter.open.asks();
+    let combine = |p: &mut rules::Project<'_>| p.combine(daniel, sam);
+    vault.act_on_names(&owner, None, combine).expect("one");
+    let ann = Choice {
+        reach: Reach::All,
+        ..choice(&letter, "Ann Lee")
+    };
+    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(sam));
+    letter.took(done).expect("his place");
+    let names = letter.open.names().iter();
+    let combined: Vec<_> = names.filter(|(_, name)| name.into.is_some()).collect();
+    assert_eq!(combined.len(), 1);
+}
+
+/// "Lee" was replaced, and the user then pointed at all of "Ann Lee": that is
+/// her full name already, and all of it is given away.
+#[test]
+fn a_full_name_that_is_only_pointed_at_counts() {
+    let folder = Folder::new();
+    let (vault, project, [_, letter]) = two_letters(&folder);
+    let owner = Owner::Project(project);
+    let add = |words| {
+        let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, words);
+        vault.act_on_names(&owner, None, add).expect("a name").0
+    };
+    let (danno, miriam) = (add("Danno"), add("Miriam Reed"));
+    let mut letter = Letter::of(&vault, &letter);
+    let act = |letter: &mut Letter, act: &dyn Fn(&mut rules::Project<'_>, &mut rules::Document)| {
+        let done = letter.open.act(Some(&vault), |p, d| {
+            act(p, d);
+            Ok(())
+        });
+        letter.took(done).expect("done");
+    };
+    act(&mut letter, &|p, d| {
+        let end = d.state.text.len();
+        p.edit(d, end..end, " Jon Danno left.").expect("typed");
+        let at = d.state.text.find("Danno").expect("there");
+        p.assign(d, &[at..at + 5], danno).expect("his");
+        let at = d.state.text.find("Jon").expect("there");
+        let end = d.state.text.find(" left").expect("there");
+        p.point(d, at.into()..end.into(), Category::Person);
+    });
+    letter.open.asks();
+    let whole = Choice {
+        reach: Reach::All,
+        ..choice(&letter, "Jon Danno")
+    };
+    let done = (letter.open).same_as(Some(&vault), &[whole], Whom::Name(miriam));
+    letter.took(done).expect("her place");
+    assert!((letter.open.names().iter()).all(|(_, name)| name.into.is_none()));
+    let text = letter.open.text();
+    assert!(!text.contains("Jon"), "{text}");
+}
+
 /// Where no alias can stand, the user is not told of one.
 #[test]
 fn a_rename_of_one_place_says_that_no_alias_fits_there() {

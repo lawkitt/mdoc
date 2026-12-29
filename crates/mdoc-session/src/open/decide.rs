@@ -1,5 +1,5 @@
 //! What the user decides at a mention, for it alone or for all of its name.
-use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why};
+use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why, view::in_full};
 use mdoc_pii::{
     Category,
     rules::{Document, Left, Number, Project, Proposal, Refused, State, Whose},
@@ -109,7 +109,17 @@ impl Chosen {
 
     /// Gives all of them to `number`.
     fn give(&self, p: &mut Project<'_>, d: &mut Document, number: Number) -> Result<(), Refused> {
-        p.assign(d, &self.ranges(&d.state), number)
+        // "Lee" inside "Ann Lee" goes with it.
+        let mut real = self.real.clone();
+        real.sort_by_key(|at| (at.start, std::cmp::Reverse(at.end)));
+        let mut to = 0;
+        real.retain(|at| {
+            let more = at.end > to;
+            to = to.max(at.end);
+            more
+        });
+        let ranges: Vec<_> = real.iter().map(|real| shown(&d.state, real)).collect();
+        p.assign(d, &ranges, number)
     }
 
     fn ranges(&self, state: &State) -> Vec<Range<usize>> {
@@ -253,8 +263,7 @@ impl OpenDocument {
         choices: &[Choice],
         whom: Whom,
     ) -> Result<Done<Number>, Undone> {
-        let two = self.known_in_full();
-        self.give_or_combine(vault, choices, whom, &two)
+        self.give_or_combine(vault, choices, whom, true)
     }
 
     /// [`Self::same_as`] where the user says it of the names themselves, not
@@ -265,16 +274,16 @@ impl OpenDocument {
         choices: &[Choice],
         whom: Whom,
     ) -> Result<Done<Number>, Undone> {
-        self.give_or_combine(vault, choices, whom, &HashSet::new())
+        self.give_or_combine(vault, choices, whom, false)
     }
 
-    /// `two`: those who are combined with no other of them.
+    /// `stay_two`: two who go by full names.
     fn give_or_combine(
         &mut self,
         vault: Option<&Vault>,
         choices: &[Choice],
         whom: Whom,
-        two: &HashSet<Number>,
+        stay_two: bool,
     ) -> Result<Done<Number>, Undone> {
         let one = |choice: &Choice| Ok((self.chosen(*choice)?, choice.reach));
         let chosen: Vec<_> = choices.iter().map(one).collect::<Result<_, Undone>>()?;
@@ -291,6 +300,7 @@ impl OpenDocument {
             .as_ref()
             .err()
             .map(|number| self.names().seen(*number));
+        let asked = self.asked_of();
         self.act(vault, |p, d| {
             let into = match &other {
                 Ok(other) => other.number(p, d)?,
@@ -301,6 +311,17 @@ impl OpenDocument {
             };
             let category = p.names.seen(into).map(|(_, _, category)| category);
             let root = p.names.root(into);
+            // Here, where the names are as every window has left them.
+            let known = chosen
+                .iter()
+                .filter_map(|(one, reach)| match one.first.who {
+                    Who::Known(number) if *reach == Reach::All => Some(number),
+                    _ => None,
+                });
+            let two = match stay_two {
+                true => in_full(p, d, &asked, known.chain([root]).collect()),
+                false => HashSet::new(),
+            };
             let stay_two = |one| one != root && two.contains(&one) && two.contains(&root);
             for (chosen, reach) in &chosen {
                 match (&chosen.first.who, reach) {
