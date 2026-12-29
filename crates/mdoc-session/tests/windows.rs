@@ -1328,30 +1328,63 @@ fn two_known_by_full_names_stay_two() {
 }
 
 /// Another window made "Sam" Daniel Reed meanwhile, whose full name this one
-/// has not read: he and Ann Lee stay two.
+/// has not read, or took him from Sam again, whom this one still shows with it:
+/// he and Ann Lee stay two.
 #[test]
-fn a_full_name_that_another_window_gave_counts() {
+fn a_full_name_that_another_window_gave_or_took_counts() {
+    for gave in [true, false] {
+        let folder = Folder::new();
+        let (vault, project, [letter, _]) = two_letters(&folder);
+        let owner = Owner::Project(project);
+        let add = |words| {
+            let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, words);
+            vault.act_on_names(&owner, None, add).expect("a name").0
+        };
+        let (sam, daniel) = (add("Sam"), add("Daniel Reed"));
+        let combine = || {
+            let combine = |p: &mut rules::Project<'_>| p.combine(daniel, sam);
+            vault.act_on_names(&owner, None, combine).expect("one");
+        };
+        if !gave {
+            combine();
+        }
+        let mut letter = Letter::of(&vault, &letter);
+        letter.open.asks();
+        if gave {
+            combine();
+        } else {
+            let separate = |p: &mut rules::Project<'_>| p.separate(daniel);
+            vault.act_on_names(&owner, None, separate).expect("two");
+        }
+        let ann = Choice {
+            reach: Reach::All,
+            ..choice(&letter, "Ann Lee")
+        };
+        let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(sam));
+        letter.took(done).expect("his place");
+        let names = letter.open.names().iter();
+        let combined = names.filter(|(_, name)| name.into.is_some()).count();
+        assert_eq!(combined, usize::from(gave));
+    }
+}
+
+/// Maya Hart waits for an answer in this letter: Ann Lee's places here are
+/// hers, and Ann Lee is no Maya Hart in the other letter.
+#[test]
+fn somebody_new_with_a_full_name_stays_two() {
     let folder = Folder::new();
-    let (vault, project, [letter, _]) = two_letters(&folder);
-    let owner = Owner::Project(project);
-    let add = |words| {
-        let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, words);
-        vault.act_on_names(&owner, None, add).expect("a name").0
-    };
-    let (sam, daniel) = (add("Sam"), add("Daniel Reed"));
+    let (vault, _, [letter, _]) = two_letters(&folder);
     let mut letter = Letter::of(&vault, &letter);
+    letter.scan(Looked::Through);
     letter.open.asks();
-    let combine = |p: &mut rules::Project<'_>| p.combine(daniel, sam);
-    vault.act_on_names(&owner, None, combine).expect("one");
     let ann = Choice {
         reach: Reach::All,
         ..choice(&letter, "Ann Lee")
     };
-    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(sam));
-    letter.took(done).expect("his place");
-    let names = letter.open.names().iter();
-    let combined: Vec<_> = names.filter(|(_, name)| name.into.is_some()).collect();
-    assert_eq!(combined.len(), 1);
+    let maya = choice(&letter, "Maya Hart").at;
+    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::At(maya));
+    letter.took(done).expect("her place");
+    assert!((letter.open.names().iter()).all(|(_, name)| name.into.is_none()));
 }
 
 /// "Lee" was replaced, and the user then pointed at all of "Ann Lee": that is
@@ -1378,7 +1411,8 @@ fn a_full_name_that_is_only_pointed_at_counts() {
         let end = d.state.text.len();
         p.edit(d, end..end, " Jon Danno left.").expect("typed");
         let at = d.state.text.find("Danno").expect("there");
-        p.assign(d, &[at..at + 5], danno).expect("his");
+        let his = at..at + 5;
+        p.assign(d, std::slice::from_ref(&his), danno).expect("his");
         let at = d.state.text.find("Jon").expect("there");
         let end = d.state.text.find(" left").expect("there");
         p.point(d, at.into()..end.into(), Category::Person);

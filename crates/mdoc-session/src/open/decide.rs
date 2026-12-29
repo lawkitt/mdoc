@@ -38,6 +38,8 @@ pub enum Whom {
 struct Chosen {
     first: Mention,
     real: Vec<Range<usize>>,
+    /// Those of `real` where no alias can stand.
+    blocked: Vec<Range<usize>>,
     /// The proposals among them.
     asked: Vec<Proposal>,
 }
@@ -63,6 +65,10 @@ impl Chosen {
         });
         Ok(Self {
             real: all.iter().map(real).collect(),
+            blocked: (all.iter())
+                .filter(|one| matches!(&one.is, Is::Asked(asked) if asked.blocked.is_some()))
+                .map(real)
+                .collect(),
             asked: asked.collect(),
             first,
         })
@@ -115,7 +121,9 @@ impl Chosen {
         let mut to = 0;
         real.retain(|at| {
             let more = at.end > to;
-            to = to.max(at.end);
+            if !self.blocked.contains(at) {
+                to = to.max(at.end);
+            }
             more
         });
         let ranges: Vec<_> = real.iter().map(|real| shown(&d.state, real)).collect();
@@ -301,6 +309,11 @@ impl OpenDocument {
             .err()
             .map(|number| self.names().seen(*number));
         let asked = self.asked_of();
+        // As the user saw them, and below as every window has left them.
+        let seen = match stay_two {
+            true => self.known_in_full(),
+            false => HashSet::new(),
+        };
         self.act(vault, |p, d| {
             let into = match &other {
                 Ok(other) => other.number(p, d)?,
@@ -311,17 +324,17 @@ impl OpenDocument {
             };
             let category = p.names.seen(into).map(|(_, _, category)| category);
             let root = p.names.root(into);
-            // Here, where the names are as every window has left them.
             let known = chosen
                 .iter()
                 .filter_map(|(one, reach)| match one.first.who {
                     Who::Known(number) if *reach == Reach::All => Some(number),
                     _ => None,
                 });
-            let two = match stay_two {
+            let mut two = match stay_two {
                 true => in_full(p, d, &asked, known.chain([root]).collect()),
                 false => HashSet::new(),
             };
+            two.extend(seen);
             let stay_two = |one| one != root && two.contains(&one) && two.contains(&root);
             for (chosen, reach) in &chosen {
                 match (&chosen.first.who, reach) {

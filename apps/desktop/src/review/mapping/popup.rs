@@ -17,6 +17,7 @@ use mdoc_pii::{
     Category,
     rules::{Number, Refused},
 };
+use mdoc_session::may_be::fullness;
 use mdoc_session::open::{Choice, Why};
 use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
 
@@ -174,7 +175,12 @@ impl DocumentView {
     /// Whether name `id` goes by a full name. "Same as…" makes no two of those
     /// one: it gives the places here.
     pub(super) fn known_in_full(&self, id: u64) -> bool {
-        number_of(id).is_some_and(|number| self.known_names().in_full.contains(&number))
+        match number_of(id) {
+            Some(number) => self.known_names().in_full.contains(&number),
+            // Somebody new, known as soon as they are chosen.
+            None => (self.pii.shown.name(id))
+                .is_some_and(|name| name.words.iter().any(|words| fullness(words).0 > 1)),
+        }
     }
     /// What name `id` is called, here or in the Project.
     pub(super) fn words_of_name(&self, id: u64) -> Option<Arc<str>> {
