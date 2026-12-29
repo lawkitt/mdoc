@@ -272,6 +272,9 @@ fn review_in_the_header_opens_the_first_name(cx: &mut gpui::TestAppContext) {
             app.show_reading_view(view, window, cx)
         });
         settle(cx);
+        // Not a press meant for Find names, which stood there.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
         let button = cx.debug_bounds("primary-apply").expect("Review 1 name");
         cx.simulate_click(button.center(), Default::default());
         opened(cx);

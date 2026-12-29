@@ -283,8 +283,7 @@ impl Workspace {
         }
     }
 
-    /// The user said in member tab `id` that each of `pairs` are two, or no
-    /// longer (`apart`): the Project keeps it.
+    /// The user said in member tab `id` that each of `pairs` are two.
     pub(in crate::workspace) fn keep_apart(
         &mut self,
         id: u64,
@@ -297,10 +296,23 @@ impl Workspace {
         else {
             return;
         };
-        let change = ProjectChange::Apart { pairs, apart: true };
-        if self.change_project(&link.id, change, cx) {
-            self.project_names_changed(&link.id, cx);
+        self.set_pairs_apart(&link.id, pairs, true, cx);
+    }
+
+    /// Project `project` keeps that each of `pairs` are two, or asks about them
+    /// again. Whether it could be kept.
+    pub(in crate::workspace) fn set_pairs_apart(
+        &mut self,
+        project: &str,
+        pairs: Vec<(Number, Number)>,
+        apart: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let kept = self.change_project(project, ProjectChange::Apart { pairs, apart }, cx);
+        if kept {
+            self.project_names_changed(project, cx);
         }
+        kept
     }
 
     /// Adds `words` to Project `project_id` as a name of its own; its number.

@@ -4,7 +4,7 @@ use super::{Popup, Scope};
 use crate::document::DocumentView;
 use crate::review::card_place;
 use crate::review::{decision_log::Decision, shown::number_of, text};
-use crate::workspace::{ProjectEvent, TabEvent};
+use crate::workspace::{ProjectEvent, TabEvent, TakeBack};
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
 use mdoc_pii::{
     Category,
@@ -148,9 +148,14 @@ impl DocumentView {
     /// The scope that the card of the selected place starts with.
     pub(in crate::review) fn first_scope(&self) -> Scope {
         match self.active_place() {
-            Some(place) if place.alone => Scope::This,
+            // All of its places here are put there by hand: none is another's.
+            Some(place) if place.alone && !self.all_by_hand(place.name) => Scope::This,
             _ => Scope::All,
         }
+    }
+    fn all_by_hand(&self, name: u64) -> bool {
+        let several = (self.pii.shown.name(name)).is_some_and(|name| name.places() > 1);
+        several && self.pii.shown.of_name(name).all(|place| place.alone)
     }
     /// The selected name's alias and category.
     pub(in crate::review) fn selected_name(&self) -> Option<(String, Category)> {
@@ -176,8 +181,9 @@ impl DocumentView {
             reach: Scope::All,
         })
     }
-    /// Merge name `from` of the list into `into`, which may stand only in other
-    /// documents of the Project.
+    /// Name `from` of the list is `into`, which may stand only in other documents
+    /// of the Project: the two are one from now on, or only these places are
+    /// `into`'s.
     pub(super) fn merge_names(&mut self, from: Choice, into: u64, cx: &mut Context<Self>) -> bool {
         let to = match (self.all_of(into), number_of(into)) {
             (Some(to), _) => Whom::At(to.at),
@@ -193,13 +199,28 @@ impl DocumentView {
         };
         let named = words(self, from.at).zip(self.words_of_name(into));
         let whole = (self.pii.shown.at(from.at)).filter(|_| from.reach == Scope::All);
+        let here = whole.is_some_and(|place| self.only_these_places(place.name, into));
+        let choices = match here {
+            true => self.each_place(from),
+            false => vec![from],
+        };
+        let whole = whole.filter(|_| !here);
         let whole = whole.and_then(|place| number_of(place.name));
         let alias = whole.and_then(|name| self.pii.open.names().alias(name));
-        let did = self.act(cx, |open, vault| open.same_as(vault, &[from], to));
+        let did = self.act(cx, |open, vault| open.same_as(vault, &choices, to));
         let Some(did) = did else {
             return false;
         };
         if let Some((from, into)) = named {
+            if here {
+                let places = choices.len();
+                let line = text::is_in_places(&from, &into, places);
+                let back = TakeBack::Step(self.editor.read(cx).history_id());
+                cx.emit(TabEvent::Project(ProjectEvent::Said { line, back }));
+                let given = Decision::Give { from, into, places };
+                self.record_decision(did.before, given, cx);
+                return true;
+            }
             let combined = |name| Some((name, self.pii.open.names().get(name)?.into?));
             if let Some((name, root)) = whole.and_then(combined) {
                 let now = self.pii.open.names().alias(root);
@@ -210,6 +231,23 @@ impl DocumentView {
         }
         true
     }
+    /// The places that `all` of a name means, each by itself. One that can't
+    /// have an alias doesn't stop the others.
+    fn each_place(&self, all: Choice) -> Vec<Choice> {
+        let name = self.pii.shown.at(all.at).map(|place| place.name);
+        let places = name
+            .into_iter()
+            .flat_map(|name| self.pii.shown.of_name(name));
+        let (free, blocked): (Vec<_>, Vec<_>) = places.partition(|place| place.blocked.is_none());
+        let these = if free.is_empty() { blocked } else { free };
+        let reach = Scope::This;
+        (these.iter())
+            .map(|place| Choice {
+                at: place.at,
+                reach,
+            })
+            .collect()
+    }
     /// Name `name` is `root` now, which the workspace says, with Separate.
     fn say_joined(
         &self,
@@ -219,10 +257,9 @@ impl DocumentView {
         root: Number,
         cx: &mut Context<Self>,
     ) {
-        cx.emit(TabEvent::Project(ProjectEvent::Merged {
+        cx.emit(TabEvent::Project(ProjectEvent::Said {
             line: text::now_is(words, aliases),
-            name,
-            root,
+            back: TakeBack::Join { name, root },
         }));
     }
     /// All of name `name` was joined to `root`; `words`: of both.
@@ -315,12 +352,42 @@ impl DocumentView {
     pub(crate) fn is_combined(&self, name: Number, root: Number) -> bool {
         crate::names::is_into(self.pii.open.names(), name, root)
     }
+    /// Whether name `name`, which was combined into another, still stands
+    /// somewhere, or one that was combined into it before. After an Undo mdoc
+    /// asks about a name anew, and its join means nothing any more.
+    pub(crate) fn still_stands(&self, name: Number) -> bool {
+        let names = self.pii.open.names();
+        let is_of = |number: Number| {
+            let mut on = Some(number);
+            while let Some(number) = on.filter(|number| *number != name) {
+                on = names.get(number).and_then(|name| name.into);
+            }
+            on.is_some()
+        };
+        let mut here = self
+            .pii
+            .shown
+            .places
+            .iter()
+            .filter_map(|place| place.joined);
+        here.any(is_of) || self.stand_elsewhere(name, is_of)
+    }
     /// The name that the user combined into another is itself again.
     pub(crate) fn separate_name(&mut self, name: Number, cx: &mut Context<Self>) {
         self.act(cx, |open, vault| match vault {
             Some(vault) => open.separate(vault, name),
             None => Err(Why::NotStored.into()),
         });
+    }
+    /// Whether nothing was done in the document since its history was `at`.
+    pub(crate) fn last_step_is(&self, at: u64, cx: &App) -> bool {
+        self.editor.read(cx).history_id() == at
+    }
+    /// The last step is taken back, where nothing was done since `at`.
+    pub(crate) fn take_step_back(&mut self, at: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.last_step_is(at, cx) {
+            self.undo_last_step(window, cx);
+        }
     }
     pub(in crate::review) fn navigate_identity_mention(
         &mut self,

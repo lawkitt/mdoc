@@ -2,6 +2,7 @@
 //! mention, Same wording or Entire entity), the alias it picks, and its
 //! draft until the change lands.
 use super::{KeepAsk, Marked, Scope};
+use crate::names::Names;
 use crate::review::{
     decision_log::{Decision, Mentions},
     shown::{Kind, Name, Place, number_of},
@@ -16,8 +17,9 @@ use mdoc_pii::{
     Category,
     rules::{Number, Refused},
 };
+use mdoc_session::may_be::fullness;
 use mdoc_session::open::{Choice, Why};
-use std::{ops::Range, sync::Arc};
+use std::{ops::Range, rc::Rc, sync::Arc};
 
 /// Where ‹ › and ← → move the popup among an entity's mentions.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,20 @@ impl AliasTarget {
     pub(super) fn is_alias(&self, typed: &str) -> bool {
         number_of(self.id).is_some() && self.alias.eq_ignore_ascii_case(typed)
     }
+}
+/// All names that the document knows.
+pub(super) struct ProjectNames {
+    names: Names,
+    /// Those of its Project for "Same as…", also who stands in none of its
+    /// text.
+    targets: Arc<[AliasTarget]>,
+}
+/// A join that Separate takes back: the last one made, of all that the name of
+/// a place went through.
+pub(super) struct Join {
+    pub name: Number,
+    pub words: String,
+    pub into: String,
 }
 /// The last answer to what a label would give, for the next frames.
 pub(super) struct Renamed {
@@ -108,20 +124,21 @@ impl DocumentView {
         }
         targets
     }
-    /// Every name of the document's Project, also those that stand in none of
-    /// its text. Read once for what is shown.
     fn project_targets(&self) -> Arc<[AliasTarget]> {
+        self.known_names().targets.clone()
+    }
+    /// Read once for what is shown.
+    fn known_names(&self) -> Rc<ProjectNames> {
         let revision = self.pii.shown.revision;
         let mut last = self.pii.mapping.project_names.borrow_mut();
-        if let Some((of, targets)) = &*last
+        if let Some((of, names)) = &*last
             && *of == revision
         {
-            return targets.clone();
+            return names.clone();
         }
-        let known = (self.pii.open.project()).map(|_| self.pii.open.known().clone());
-        let names = known.map(|known| crate::names::Names::of(known, &[]));
-        let rows = names.iter().flat_map(|names| &names.rows);
-        let targets: Arc<[_]> = rows
+        let names = Names::of(self.pii.open.known().clone(), &[]);
+        let filed = self.pii.open.project().is_some();
+        let targets: Arc<[_]> = (names.rows.iter().filter(|_| filed))
             .map(|row| {
                 let words: Vec<Arc<str>> = row.words().map(Into::into).collect();
                 AliasTarget {
@@ -134,8 +151,31 @@ impl DocumentView {
                 }
             })
             .collect();
-        *last = Some((revision, targets.clone()));
-        targets
+        let names = Rc::new(ProjectNames { names, targets });
+        *last = Some((revision, names.clone()));
+        names
+    }
+    /// Whether another document has one of `these`, of all that name `name` is
+    /// one with.
+    pub(super) fn stand_elsewhere(&self, name: Number, these: impl Fn(Number) -> bool) -> bool {
+        let known = self.known_names();
+        let here = self.pii.open.id();
+        let row = known.names.row(name);
+        let members = row.into_iter().flat_map(|row| &row.members);
+        (members.filter(|one| these(one.number)))
+            .flat_map(|one| one.documents.keys())
+            .any(|document| Some(document.as_str()) != here)
+    }
+    /// Whether the Project knows name `id` by a full name.
+    pub(super) fn known_in_full(&self, id: u64) -> bool {
+        let known = self.known_names();
+        let row = number_of(id).and_then(|number| known.names.row(number));
+        self.pii.open.project().is_some() && row.is_some_and(|row| fullness(&row.title).0 > 1)
+    }
+    /// Whether all of name `from` as `into` means its places here alone. Two
+    /// whom the Project knows by full names are joined on the Names page.
+    pub(super) fn only_these_places(&self, from: u64, into: u64) -> bool {
+        self.known_in_full(from) && self.known_in_full(into)
     }
     /// What name `id` is called, here or in the Project.
     pub(super) fn words_of_name(&self, id: u64) -> Option<Arc<str>> {
@@ -435,10 +475,25 @@ impl DocumentView {
             self.set_category_in(choice, category, cx);
         }
     }
-    /// The name `name` was combined into this one: the card offers to take
-    /// that back.
-    pub(in crate::review) fn joined_here(&self) -> Option<Number> {
-        self.active_place()?.joined
+    /// The join that the card offers to take back.
+    pub(super) fn joined_here(&self) -> Option<Join> {
+        let names = self.pii.open.names();
+        let mut name = self.active_place()?.joined?;
+        let mut into = names.get(name)?.into?;
+        while let Some(next) = names.get(into).and_then(|name| name.into) {
+            (name, into) = (into, next);
+        }
+        let known = self.known_names();
+        let row = known.names.row(into)?;
+        let words = (row.members.iter()).find(|one| one.number == name);
+        let words = words.and_then(|one| Some(mdoc_editor::on_one_line(one.words.first()?)));
+        // Two of the same words differ by their aliases.
+        let own = || Some(format!("{}_{name}", names.get(name)?.label));
+        Some(Join {
+            name,
+            words: (words.filter(|words| *words != row.title)).or_else(own)?,
+            into: row.title.clone(),
+        })
     }
     /// Outline what the popup's scope (or a hovered chip) covers, or the
     /// selected panel group's mentions. Display only.
@@ -729,7 +784,8 @@ impl DocumentView {
         }
     }
     /// Renders work the card as clicks would: "alias" opens its alias
-    /// menu, "close" closes its menus, "ask-keep" asks to confirm a Keep,
+    /// menu, "same-as-samuel" takes Samuel there, "close" closes its menus,
+    /// "ask-keep" asks to confirm a Keep,
     /// "keep" keeps its name, "undo" takes the last step back.
     #[cfg(all(
         debug_assertions,
@@ -743,9 +799,18 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         match step {
-            "alias" => self.pii.mapping.show_alias_choices(),
+            "alias" => {
+                self.focus_card(window, cx);
+                self.pii.mapping.show_alias_choices();
+            }
             "close" => {
                 self.pii.mapping.close_pickers();
+            }
+            "same-as-samuel" => {
+                let samuel = self.alias_targets("samuel", false);
+                if let Some(samuel) = samuel.first() {
+                    self.link_to_entity(samuel.id, cx);
+                }
             }
             "keep" => self.toggle_replace(window, cx),
             "next" => self.step_identity_occurrence(Step::Next, window, cx),

@@ -40,7 +40,7 @@ fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppCo
         names.flat_map(|name| name.words).collect::<Vec<_>>()
     };
     let bluebird = project_names(&tabs, cx, &id).last().unwrap().number;
-    for (answer, known) in [("Cancel", true), ("Forget Identity", false)] {
+    for (answer, known) in [("Cancel", true), ("Forget Name", false)] {
         tabs.update_in(cx, |tabs, window, cx| {
             tabs.ask_forget_project_name(&id, bluebird, false, window, cx)
         });

@@ -4,9 +4,7 @@
 //! the notices count from the Vault.
 use super::{
     DocxEvent, ImportEvent, ProjectEvent, ReplyEvent, SaveEvent, TabEvent, TabsEvent, Workspace,
-    saving::docx_queue::DocxJob,
-    text,
-    toasts::{Merge, MergedIn},
+    saving::docx_queue::DocxJob, text,
 };
 use crate::document::{OcrState, comparison, comparison_ui};
 use crate::ui::style;
@@ -322,15 +320,8 @@ impl Workspace {
                     self.compare_names(*name, None, window, cx);
                 }
             }
-            TabEvent::Project(ProjectEvent::Merged { line, name, root }) => {
-                let project = (self.tab_view(id))
-                    .and_then(|view| view.read(cx).project.link().map(|link| link.id.clone()));
-                let merge = Merge {
-                    of: project.map_or(MergedIn::Tab(id), MergedIn::Project),
-                    name: *name,
-                    root: *root,
-                };
-                self.show_merged(line.clone(), merge, window, cx)
+            TabEvent::Project(ProjectEvent::Said { line, back }) => {
+                self.show_said(line.clone(), id, back.clone(), window, cx)
             }
             TabEvent::Project(ProjectEvent::FinishRename { save }) => {
                 self.finish_rename(*save, window, cx)

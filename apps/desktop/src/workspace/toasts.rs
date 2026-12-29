@@ -4,11 +4,10 @@
 //! something only the user can do.
 
 use crate::ui;
-use crate::workspace::{Workspace, projects::MoveBack, projects::text};
+use crate::workspace::{TakeBack, Workspace, projects::MoveBack, projects::text};
 use gpui::{
     AnyElement, Context, FocusHandle, Focusable, MouseButton, Task, Window, div, prelude::*, px,
 };
-use mdoc_pii::rules::Number;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -23,24 +22,17 @@ pub(in crate::workspace) enum Undo {
     /// Move the document back; a Project the move created goes with it
     /// once empty.
     Move(MoveBack),
-    /// Separate the two names again.
-    Merge(Merge),
+    /// What the user did to a name.
+    Name(Named),
 }
 
-/// A name that was merged into another.
 #[derive(Clone)]
-pub(in crate::workspace) struct Merge {
-    pub of: MergedIn,
-    pub name: Number,
-    pub root: Number,
-}
-
-/// Whose names they are.
-#[derive(Clone)]
-pub(in crate::workspace) enum MergedIn {
-    Project(String),
-    /// An Unfiled document's.
-    Tab(u64),
+pub(in crate::workspace) struct Named {
+    tab: u64,
+    /// The Project that the tab's document was in; its names are others in
+    /// another.
+    project: Option<String>,
+    back: TakeBack,
 }
 
 struct Toast {
@@ -103,7 +95,7 @@ impl Toasts {
             .rposition(|toast| matches!(toast.undo, Some(Undo::Move(_))))?;
         match self.shown.remove(index)?.undo? {
             Undo::Move(undo) => Some(undo),
-            Undo::Merge(_) => None,
+            Undo::Name(_) => None,
         }
     }
 
@@ -114,39 +106,71 @@ impl Toasts {
 }
 
 impl Workspace {
-    /// `line` says who is who now, with Separate.
-    pub(in crate::workspace) fn show_merged(
+    /// `line` says what the user just did to a name in tab `tab`.
+    pub(in crate::workspace) fn show_said(
         &mut self,
         line: String,
-        merge: Merge,
+        tab: u64,
+        back: TakeBack,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.show_toast("merge", line, Some(Undo::Merge(merge)), window, cx);
+        let project = self.tab_project(tab, cx);
+        let undo = Undo::Name(Named { tab, project, back });
+        self.show_toast("name", line, Some(undo), window, cx);
     }
 
-    /// Whether the two of `merge` are one still, wherever they were separated.
-    fn still_merged(&self, merge: &Merge, cx: &gpui::App) -> bool {
-        match &merge.of {
-            MergedIn::Project(project) => (self.project_names(project))
-                .is_some_and(|names| names.is_into(merge.name, merge.root)),
-            // Once it is filed, its names are others.
-            MergedIn::Tab(tab) => (self.tab_view(*tab)).is_some_and(|view| {
-                let view = view.read(cx);
-                view.project.link().is_none() && view.is_combined(merge.name, merge.root)
-            }),
+    fn tab_project(&self, tab: u64, cx: &gpui::App) -> Option<String> {
+        let view = self.tab_view(tab)?;
+        view.read(cx).project.link().map(|link| link.id.clone())
+    }
+
+    /// Whether what `done` says is so still, wherever it was changed.
+    fn still_so(&self, done: &Named, cx: &gpui::App) -> bool {
+        let view = self.tab_view(done.tab);
+        let filed_there = || self.tab_project(done.tab, cx) == done.project;
+        let there = |is: &dyn Fn(&crate::document::DocumentView) -> bool| {
+            filed_there() && view.as_ref().is_some_and(|view| is(view.read(cx)))
+        };
+        match (&done.back, &done.project) {
+            (TakeBack::Join { name, root }, Some(project)) => {
+                (self.project_names(project)).is_some_and(|names| names.is_into(*name, *root))
+                    && (!filed_there() || there(&|view| view.still_stands(*name)))
+            }
+            (TakeBack::Join { name, root }, None) => {
+                there(&|view| view.is_combined(*name, *root) && view.still_stands(*name))
+            }
+            (TakeBack::Step(at), _) => there(&|view| view.last_step_is(*at, cx)),
+            (TakeBack::Apart(name, others), _) => there(&|view| view.are_apart(name, others)),
         }
     }
 
-    fn separate_merged(&mut self, merge: Merge, cx: &mut Context<Self>) {
-        if !self.still_merged(&merge, cx) {
+    fn take_name_back(&mut self, done: Named, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.still_so(&done, cx) {
             return;
         }
-        match merge.of {
-            MergedIn::Project(project) => self.separate_project_name(&project, merge.name, cx),
-            MergedIn::Tab(tab) => {
-                if let Some(view) = self.tab_view(tab) {
-                    view.update(cx, |view, cx| view.separate_name(merge.name, cx));
+        let view = self.tab_view(done.tab);
+        match (done.back, done.project) {
+            (TakeBack::Join { name, .. }, Some(project)) => {
+                self.separate_project_name(&project, name, cx)
+            }
+            (TakeBack::Join { name, .. }, None) => {
+                if let Some(view) = view {
+                    view.update(cx, |view, cx| view.separate_name(name, cx));
+                }
+            }
+            (TakeBack::Step(at), _) => {
+                if let Some(view) = view {
+                    view.update(cx, |view, cx| view.take_step_back(at, window, cx));
+                }
+            }
+            (TakeBack::Apart(name, others), project) => {
+                let Some(view) = view else {
+                    return;
+                };
+                let pairs = view.update(cx, |view, cx| view.ask_about(&name, &others, cx));
+                if let Some(project) = project.filter(|_| !pairs.is_empty()) {
+                    self.set_pairs_apart(&project, pairs, false, cx);
                 }
             }
         }
@@ -155,9 +179,9 @@ impl Workspace {
     /// The button of toast `id`.
     fn take_back(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let toast = self.toasts.shown.iter().find(|toast| toast.id == id);
-        if let Some(Undo::Merge(merge)) = toast.and_then(|toast| toast.undo.clone()) {
-            // The toast goes once the two are apart; refused, it stays.
-            self.separate_merged(merge, cx);
+        if let Some(Undo::Name(done)) = toast.and_then(|toast| toast.undo.clone()) {
+            // The toast goes once it is so no more; refused, it stays.
+            self.take_name_back(done, window, cx);
             return cx.notify();
         }
         if let Some(Undo::Move(undo)) = self.close_toast(id, window, cx) {
@@ -296,7 +320,7 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let gone = |t: &Toast| {
             t.timeout.is_ready() && !t.held(window)
-                || matches!(&t.undo, Some(Undo::Merge(merge)) if !self.still_merged(merge, cx))
+                || matches!(&t.undo, Some(Undo::Name(done)) if !self.still_so(done, cx))
         };
         let gone = self.toasts.shown.iter().filter(|t| gone(t)).map(|t| t.id);
         for id in gone.collect::<Vec<_>>() {
@@ -339,8 +363,11 @@ impl Workspace {
                 .when(width >= px(160.), |v| v.gap_2())
                 .when_some(toast.undo.as_ref(), |v, undo| {
                     let back = match undo {
-                        Undo::Move(_) => crate::ui::text::UNDO,
-                        Undo::Merge(_) => text::SEPARATE,
+                        Undo::Name(Named {
+                            back: TakeBack::Join { .. },
+                            ..
+                        }) => text::SEPARATE,
+                        _ => crate::ui::text::UNDO,
                     };
                     v.child(
                         ui::control(("toast-undo", id), crate::i18n::t(back), theme, true)
@@ -438,6 +465,7 @@ impl Workspace {
         .bottom_0()
         .left(left)
         .right(right);
-        Some(gpui::deferred(layer).with_priority(1).into_any_element())
+        // Over a name's card, under its menus.
+        Some(gpui::deferred(layer).with_priority(2).into_any_element())
     }
 }

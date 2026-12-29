@@ -12,6 +12,7 @@ use gpui::{
 };
 use mdoc_import::ocr;
 use mdoc_pii::rules::Number;
+use mdoc_session::open::Who;
 use mdoc_store::session_store::ThemeChoice;
 use mdoc_store::{
     document_id::DocumentId,
@@ -204,18 +205,27 @@ pub(super) enum ProjectEvent {
     Apart(Vec<(Number, Number)>),
     /// Show whom this name may be, on the Project's Names page.
     Compare(Number),
-    /// The user merged a name into another.
-    Merged {
+    /// What the user just did to a name, which a toast says.
+    Said {
         /// "Clara Voss is now Ada Kern".
         line: String,
-        name: Number,
-        root: Number,
+        back: TakeBack,
     },
     /// The breadcrumb's Project name field ends: saved, or not (Esc).
     FinishRename { save: bool },
     /// Restoring or pseudonymizing found no mapping in the tab; a locked
     /// Vault may hold it.
     MappingMissing,
+}
+/// How what a document's toast says is taken back.
+#[derive(Clone)]
+pub(crate) enum TakeBack {
+    /// The user joined a name to another.
+    Join { name: Number, root: Number },
+    /// The document's last step, after which its history was here.
+    Step(u64),
+    /// The user said that a name is none of the others.
+    Apart(Who, Vec<Who>),
 }
 impl EventEmitter<TabEvent> for DocumentView {}
 

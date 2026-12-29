@@ -301,6 +301,9 @@ fn history_label(entry: &crate::review::decision_log::Entry) -> String {
                 "Changed “{original}” to {category}",
                 &[("original", original), ("category", &t(category.label()))],
             ),
+            D::Give { from, into, places } => {
+                crate::review::text::is_in_places(from, into, *places)
+            }
             D::Merge { from, into } => phrase(
                 "Merged “{from}” into “{into}”",
                 &[("from", from), ("into", into)],

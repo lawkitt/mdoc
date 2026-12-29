@@ -243,6 +243,8 @@ pub(crate) struct DocumentView {
     pub(crate) view_bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
     /// Bottom of the reading area, above the notice strips in this frame.
     pub(crate) toast_bottom: Rc<Cell<gpui::Pixels>>,
+    /// Since when the toolbar's button is Replace.
+    replace_since: Cell<Option<std::time::Instant>>,
     pub(crate) split_dragging: bool,
     pub(crate) original_selected: bool,
     /// The Compare menu and the view a comparison came from.
@@ -460,6 +462,7 @@ impl DocumentView {
             compare: None,
             view_bounds: Rc::new(Cell::new(gpui::Bounds::default())),
             toast_bottom: Default::default(),
+            replace_since: Default::default(),
             split_dragging: false,
             original_selected: false,
             comparing: comparing::Comparing::new(cx),

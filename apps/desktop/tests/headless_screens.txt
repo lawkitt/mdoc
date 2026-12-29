@@ -355,6 +355,11 @@ names-tab-found
 names-tab-spelling
 names-place
 names-tab-back
+names-card-reach
+names-card-same-as
+names-card-given
+names-card-separate
+names-card-large-ru
 names-asked
 names-answered
 names-same-as

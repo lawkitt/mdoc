@@ -18,6 +18,9 @@ use crate::{
 };
 use gpui::{App, Context, Focusable, Window, div, prelude::*, px};
 
+/// A press on Replace so soon after it took another button's place.
+const TOO_SOON: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// The next review action or progress beside the reading controls.
 enum Primary {
     None,
@@ -202,7 +205,14 @@ impl DocumentView {
         } else {
             "Ctrl+"
         };
-        Some(match self.primary(cx) {
+        let primary = self.primary(cx);
+        let since = &self.replace_since;
+        match primary {
+            Primary::Apply(_) if since.get().is_some() => {}
+            Primary::Apply(_) => since.set(Some(cx.background_executor().now())),
+            _ => since.set(None),
+        }
+        Some(match primary {
             Primary::None => return None,
             Primary::Scanning => self.scan_status(cx)?,
             Primary::Convert => {
@@ -213,7 +223,7 @@ impl DocumentView {
                 } else {
                     t(text::CONVERT_TO_MARKDOWN)
                 };
-                ui::filled_button("primary-action", label, theme, true)
+                ui::filled_button("primary-convert", label, theme, true)
                     .whitespace_nowrap()
                     .when(cfg!(test), |v| {
                         v.debug_selector(|| "primary-convert".into())
@@ -222,7 +232,7 @@ impl DocumentView {
                     .into_any_element()
             }
             Primary::Pseudonymize => {
-                ui::primary_button("primary-action", t(text::FIND_NAMES), theme, true)
+                ui::primary_button("primary-find", t(text::FIND_NAMES), theme, true)
                     .whitespace_nowrap()
                     .tooltip(crate::ui::style::tooltip(
                         crate::commands::shortcuts::tip(
@@ -240,7 +250,7 @@ impl DocumentView {
                     true => text::review_names_label(self.pending_place_count()),
                     false => text::replace_names_label(n, self.pending_place_count()),
                 };
-                ui::control("primary-action", "", theme, true)
+                ui::control("primary-replace", "", theme, true)
                     .aria_label(label.clone())
                     .tooltip(style::tooltip(
                         crate::commands::shortcuts::tip(label.clone(), &PiiApplyAll),
@@ -267,6 +277,12 @@ impl DocumentView {
                     .when(!narrow, |v| v.child(ui::key_hint(format!("{modifier}↩"))))
                     .on_action(cx.listener(Self::apply_from_toolbar))
                     .on_click(cx.listener(|this, _, window, cx| {
+                        // Meant for what stood here before.
+                        let now = cx.background_executor().now();
+                        let since = this.replace_since.get();
+                        if since.is_none_or(|since| now.duration_since(since) < TOO_SOON) {
+                            return;
+                        }
                         this.apply_from_toolbar(&PiiApplyAll, window, cx)
                     }))
                     .into_any_element()
