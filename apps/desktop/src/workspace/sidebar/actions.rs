@@ -704,7 +704,7 @@ impl Workspace {
         self.sidebar_controls.move_menu = None;
         self.object_menu = None;
         self.project_ui.ask_menu = None;
-        self.project_ui.merge_menu = None;
+        self.project_ui.same_as_menu = None;
         self.reply_menu = None;
     }
     /// Every open menu closes, the shown document's too, and the keyboard

@@ -472,7 +472,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(document::pdf_source::locked(d))?;
     scene!(document::docx_source::scenes(d))?;
     scene!(document::rtl::scenes(d))?;
-    scene!(review::merge_hint(d))?;
+    scene!(review::may_be(d))?;
     scene!(table_names::scenes(d))?;
     scene!(table_names::linked(d))?;
     scene!(table_names::over_lines(d))?;

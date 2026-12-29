@@ -1,14 +1,18 @@
 //! What the Names tab shows: the name chosen, how the list and the details
 //! stand, and the sentences read for that name.
 use super::super::Segment;
-use crate::names::{Line, Names, Row, Sentence};
+use super::asked::Said;
+use crate::names::{Group, Line, Names, Row, Sentence};
 use crate::workspace::Workspace;
 use gpui::{Context, FocusHandle, Task, UniformListScrollHandle, Window, px};
 use mdoc_pii::{Category, rules::Number};
+use mdoc_vault::Vault;
 use std::{
     cell::Cell,
     collections::{HashMap, HashSet},
     rc::Rc,
+    sync::Arc,
+    time::Instant,
 };
 
 /// The least that the list and the details need beside each other.
@@ -29,20 +33,43 @@ pub(in crate::workspace) struct NamesTab {
     pub(super) opened: HashSet<String>,
     /// Its joined names show.
     pub(super) joined: bool,
-    pub(super) folded: HashSet<Category>,
-    /// The keyboard is on this category's line instead of the chosen name.
-    pub(super) heading: Option<Category>,
+    pub(super) folded: HashSet<Group>,
+    /// Every question shows in the list.
+    pub(super) all_asked: bool,
+    /// The keyboard is on this line instead of the chosen name.
+    pub(super) heading: Option<Heading>,
+    /// A search found the chosen name: its question shows all the same.
+    pub(super) compare: bool,
+    /// Whom the user compares the chosen name with, by "Same as…".
+    pub(super) with: Option<Number>,
+    /// Those of a question that show all their places.
+    pub(super) all_places: HashSet<Number>,
+    /// What the last answer did.
+    pub(super) said: Option<Said>,
+    /// When it was given: the next one can't be meant yet.
+    pub(super) answered: Option<Instant>,
     /// A narrow page shows the details.
     pub(super) in_details: bool,
     /// The field for a new name shows.
     pub(super) adding: bool,
+    /// The category that the user chose for it.
+    pub(in crate::workspace::projects::project_page) new_category: Option<Category>,
     /// The width of both at the last frame.
     pub(super) width: Rc<Cell<f32>>,
     pub(super) lines: UniformListScrollHandle,
     pub(super) list_focus: FocusHandle,
     pub(super) details_focus: FocusHandle,
     pub(super) divider_focus: FocusHandle,
-    read: Option<Read>,
+    /// For the chosen name, and for whom it may be.
+    read: Vec<Read>,
+}
+
+/// A line that stands for no name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Heading {
+    Group(Group),
+    /// "Show N more".
+    More,
 }
 
 /// The sentences of one name, by document; dropped with the name.
@@ -65,15 +92,22 @@ impl NamesTab {
             opened: HashSet::new(),
             joined: false,
             folded: HashSet::new(),
+            all_asked: false,
             heading: None,
+            compare: false,
+            with: None,
+            all_places: HashSet::new(),
+            said: None,
+            answered: None,
             in_details: false,
             adding: false,
+            new_category: None,
             width: Rc::new(Cell::new(BOTH_MIN)),
             lines: UniformListScrollHandle::new(),
             list_focus: focus(),
             details_focus: focus(),
             divider_focus: focus(),
-            read: None,
+            read: Vec::new(),
         }
     }
 
@@ -97,15 +131,15 @@ impl NamesTab {
         names.row(self.selected?)
     }
 
-    /// Every sentence of the chosen name is read.
+    /// Every sentence that shows is read.
     pub(in crate::workspace::projects::project_page) fn all_read(&self) -> bool {
-        (self.read.as_ref()).is_none_or(|read| read.sentences.len() == read.documents.len())
+        (self.read.iter()).all(|read| read.sentences.len() == read.documents.len())
     }
 
     /// The page is left: what is being read for it stops, and so does
     /// adding a name.
     pub(in crate::workspace::projects::project_page) fn leave(&mut self) {
-        self.read = None;
+        self.read.clear();
         self.adding = false;
     }
 
@@ -126,10 +160,11 @@ impl NamesTab {
         wanted.unwrap_or(width * 0.4).clamp(LIST_MIN, most).round()
     }
 
-    /// The sentences of document `id`: not read yet, or none where it can't be.
-    pub(super) fn sentences(&self, id: &str) -> Option<Option<&[Sentence]>> {
-        let read = self.read.as_ref()?.sentences.get(id)?;
-        Some(read.as_deref())
+    /// The sentences of `name` in document `id`: not read yet, or none where
+    /// it can't be.
+    pub(super) fn sentences(&self, name: Number, id: &str) -> Option<Option<&[Sentence]>> {
+        let read = self.read.iter().find(|read| read.of.contains(&name))?;
+        Some(read.sentences.get(id)?.as_deref())
     }
 }
 
@@ -150,7 +185,7 @@ impl Workspace {
             return Vec::new();
         };
         match page.filter.read(cx).value().trim() {
-            "" => names.by_category(&page.names.folded),
+            "" => names.grouped(&page.names.folded, page.names.all_asked),
             typed => names.found(typed),
         }
     }
@@ -178,18 +213,20 @@ impl Workspace {
         self.read_sentences(id, &names, cx);
     }
 
-    /// Reads the sentences of the chosen name, document by document, unless
-    /// they are read. Those of a name chosen before are dropped, and so is
-    /// what is still being read for it; of a document that changed too.
+    /// Reads the sentences of the chosen name, and of whom it may be, document
+    /// by document, unless they are read. Those of a name chosen before are
+    /// dropped, and so is what is still being read for it; of a document that
+    /// changed too.
     fn read_sentences(&mut self, project: String, names: &Names, cx: &mut Context<Self>) {
         let vault = self.vault.vault().cloned();
         let counted = self.counted_documents(&project);
+        let asked = self.asked(names, cx);
         let Some(tab) = self.names_tab() else {
             return;
         };
         let row = tab.selected.and_then(|number| names.row(number));
         let (Some(row), Some(vault)) = (row, vault) else {
-            tab.read = None;
+            tab.read.clear();
             return;
         };
         // After Separate, Merge or an edit, the one shown may be written
@@ -200,52 +237,35 @@ impl Workspace {
         {
             tab.spelling = None;
         }
-        let of: Vec<Number> = row.ids().collect();
-        let stands = row.stands(None);
-        let documents: HashMap<String, u64> = (counted.into_iter())
-            .filter(|one| stands.contains_key(one.id.as_str()))
-            .map(|one| (one.id, one.revision))
-            .collect();
-        let mut sentences = HashMap::new();
-        if let Some(read) = tab.read.as_mut().filter(|read| read.of == of) {
-            if read.documents == documents {
-                return;
+        let shown: Vec<&Row> = match &asked {
+            Some(asked) => asked.all().filter_map(|one| names.row(one)).collect(),
+            None => vec![row],
+        };
+        let mut before = std::mem::take(&mut tab.read);
+        for row in shown {
+            let of: Vec<Number> = row.ids().collect();
+            let whom = asked.is_some() && Some(row.name.number) != tab.selected;
+            let all = !whom || tab.all_places.contains(&row.name.number);
+            let stands = row.stands(row.own_words().filter(|_| !all));
+            let mut documents: Vec<_> = (counted.iter())
+                .filter(|one| stands.contains_key(one.id.as_str()))
+                .collect();
+            // A question shows the first and the last place of each.
+            if asked.is_some() && !tab.all_places.contains(&row.name.number) {
+                let last = documents.len().saturating_sub(1);
+                let mut at = 0..;
+                documents.retain(|_| at.next().is_some_and(|at| at == 0 || at == last));
             }
-            sentences = std::mem::take(&mut read.sentences);
-            sentences.retain(|id, _| documents.get(id) == read.documents.get(id));
+            let documents: HashMap<String, u64> = (documents.into_iter())
+                .map(|one| (one.id.clone(), one.revision))
+                .collect();
+            let old = before.iter().position(|read| read.of == of);
+            let old = old.map(|at| before.swap_remove(at));
+            tab.read.push(match old {
+                Some(read) if read.documents == documents => read,
+                old => read(&vault, &project, of, documents, old, cx),
+            });
         }
-        let unread: Vec<String> = (documents.keys())
-            .filter(|id| !sentences.contains_key(*id))
-            .cloned()
-            .collect();
-        let task = cx.spawn({
-            let of = of.clone();
-            async move |this, cx| {
-                for id in unread {
-                    let read = cx.background_executor().spawn({
-                        let (vault, project) = (vault.clone(), project.clone());
-                        let (id, of) = (id.clone(), of.clone());
-                        async move { crate::names::sentences(&vault, &project, &id, &of) }
-                    });
-                    let read = read.await.ok().flatten();
-                    let shown = this.update(cx, |this, cx| {
-                        if let Some(all) = this.names_tab().and_then(|tab| tab.read.as_mut()) {
-                            all.sentences.insert(id, read);
-                            cx.notify();
-                        }
-                    });
-                    if shown.is_err() {
-                        return;
-                    }
-                }
-            }
-        });
-        tab.read = Some(Read {
-            of,
-            documents,
-            sentences,
-            _task: task,
-        });
     }
 
     /// Shows name `number` in the details.
@@ -257,7 +277,9 @@ impl Workspace {
         (tab.heading, tab.started) = (None, true);
         if tab.selected != Some(number) {
             (tab.selected, tab.spelling, tab.joined) = (Some(number), None, false);
+            (tab.compare, tab.with, tab.said) = (false, None, None);
             tab.opened.clear();
+            tab.all_places.clear();
             page.renaming = None;
             page.refusal = None;
             page.back_to = None;
@@ -307,14 +329,33 @@ impl Workspace {
         self.show_chosen_line(cx);
     }
 
-    pub(super) fn fold_names(&mut self, category: Category, cx: &mut Context<Self>) {
+    pub(super) fn fold_names(&mut self, group: Group, cx: &mut Context<Self>) {
         if let Some(tab) = self.names_tab() {
-            if !tab.folded.remove(&category) {
-                tab.folded.insert(category);
+            if !tab.folded.remove(&group) {
+                tab.folded.insert(group);
             }
-            tab.heading = Some(category);
+            tab.heading = Some(Heading::Group(group));
         }
         cx.notify();
+    }
+
+    /// Every question shows; the keyboard is on the first of the others.
+    pub(super) fn show_all_asked(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = &self.project_ui.page else {
+            return;
+        };
+        let Some(names) = self.project_names(&page.id) else {
+            return;
+        };
+        let lines = self.name_lines(&names, cx);
+        let more = lines.iter().position(|line| matches!(line, Line::More(_)));
+        if let Some(tab) = self.names_tab() {
+            tab.all_asked = true;
+        }
+        let lines = self.name_lines(&names, cx);
+        if let Some(Line::Asked(row)) = more.and_then(|at| lines.get(at)) {
+            self.choose_name(names.rows[*row].name.number, cx);
+        }
     }
 
     /// Up and Down move through the list, also from the search field; Return
@@ -335,22 +376,32 @@ impl Workspace {
         let in_list = page.names.list_focus.is_focused(window);
         let lines = self.name_lines(&names, cx);
         let at = page.names.line(&lines, &names);
-        let folded = |category| page.names.folded.contains(&category);
-        let to = match (key, page.names.heading) {
+        let folded = |group| page.names.folded.contains(&group);
+        let group = match page.names.heading {
+            Some(Heading::Group(group)) => Some(group),
+            _ => None,
+        };
+        let to = match (key, group) {
+            ("enter" | "space", _)
+                if page.names.heading == Some(Heading::More) && (in_list || key == "enter") =>
+            {
+                self.show_all_asked(cx);
+                return true;
+            }
             ("enter", None) => {
                 self.focus_name_details(window, cx);
                 return true;
             }
-            (_, Some(category)) if key == "enter" || (key == "space" && in_list) => {
-                self.fold_names(category, cx);
+            (_, Some(group)) if key == "enter" || (key == "space" && in_list) => {
+                self.fold_names(group, cx);
                 return true;
             }
-            ("left", Some(category)) if in_list && !folded(category) => {
-                self.fold_names(category, cx);
+            ("left", Some(group)) if in_list && !folded(group) => {
+                self.fold_names(group, cx);
                 return true;
             }
-            ("right", Some(category)) if in_list && folded(category) => {
-                self.fold_names(category, cx);
+            ("right", Some(group)) if in_list && folded(group) => {
+                self.fold_names(group, cx);
                 return true;
             }
             ("down", _) => at.map_or(0, |at| at + 1),
@@ -360,14 +411,17 @@ impl Workspace {
             _ => return false,
         };
         match lines.get(to) {
-            Some(Line::Name(row, _)) => {
+            Some(Line::Name(row, _) | Line::Asked(row)) => {
                 let number = names.rows[*row].name.number;
                 self.choose_name(number, cx);
             }
-            Some(Line::Category(category, _)) => {
-                let category = *category;
+            Some(line @ (Line::Group(..) | Line::More(_))) => {
+                let heading = match line {
+                    Line::Group(group, _) => Heading::Group(*group),
+                    _ => Heading::More,
+                };
                 if let Some(tab) = self.names_tab() {
-                    tab.heading = Some(category);
+                    tab.heading = Some(heading);
                 }
                 self.show_chosen_line(cx);
                 cx.notify();
@@ -378,7 +432,7 @@ impl Workspace {
     }
 
     /// The keyboard goes to the details; a narrow page shows them.
-    pub(in crate::workspace::projects::project_page) fn focus_name_details(
+    pub(in crate::workspace) fn focus_name_details(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -429,14 +483,18 @@ impl NamesTab {
     fn name_line(&self, lines: &[Line], names: &Names) -> Option<usize> {
         let chosen = names.row(self.selected?)?.name.number;
         lines.iter().position(|line| match line {
-            Line::Name(row, _) => names.rows[*row].name.number == chosen,
-            Line::Category(..) => false,
+            Line::Name(row, _) | Line::Asked(row) => names.rows[*row].name.number == chosen,
+            Line::Group(..) | Line::More(_) => false,
         })
     }
 
     /// The line that the keyboard is on.
     fn line(&self, lines: &[Line], names: &Names) -> Option<usize> {
-        let on = |line: &Line| matches!(line, Line::Category(c, _) if Some(*c) == self.heading);
+        let on = |line: &Line| match line {
+            Line::Group(group, _) => self.heading == Some(Heading::Group(*group)),
+            Line::More(_) => self.heading == Some(Heading::More),
+            _ => false,
+        };
         match self.heading {
             Some(_) => lines.iter().position(on),
             None => self.name_line(lines, names),
@@ -446,7 +504,59 @@ impl NamesTab {
 
 fn first_name(lines: &[Line], names: &Names) -> Option<Number> {
     lines.iter().find_map(|line| match line {
-        Line::Name(row, _) => Some(names.rows[*row].name.number),
-        Line::Category(..) => None,
+        Line::Name(row, _) | Line::Asked(row) => Some(names.rows[*row].name.number),
+        Line::Group(..) | Line::More(_) => None,
     })
+}
+
+/// Reads the sentences of name `of` in `documents`, but for those that `old`
+/// has.
+fn read(
+    vault: &Arc<Vault>,
+    project: &str,
+    of: Vec<Number>,
+    documents: HashMap<String, u64>,
+    old: Option<Read>,
+    cx: &mut Context<Workspace>,
+) -> Read {
+    let mut sentences = HashMap::new();
+    if let Some(mut old) = old {
+        sentences = std::mem::take(&mut old.sentences);
+        sentences.retain(|id, _| {
+            documents.contains_key(id) && documents.get(id) == old.documents.get(id)
+        });
+    }
+    let unread: Vec<String> = (documents.keys())
+        .filter(|id| !sentences.contains_key(*id))
+        .cloned()
+        .collect();
+    let task = cx.spawn({
+        let (vault, project, of) = (vault.clone(), project.to_owned(), of.clone());
+        async move |this, cx| {
+            for id in unread {
+                let read = cx.background_executor().spawn({
+                    let (vault, project) = (vault.clone(), project.clone());
+                    let (id, of) = (id.clone(), of.clone());
+                    async move { crate::names::sentences(&vault, &project, &id, &of) }
+                });
+                let read = read.await.ok().flatten();
+                let shown = this.update(cx, |this, cx| {
+                    let mut all = this.names_tab().into_iter().flat_map(|tab| &mut tab.read);
+                    if let Some(all) = all.find(|all| all.of == of) {
+                        all.sentences.insert(id, read);
+                        cx.notify();
+                    }
+                });
+                if shown.is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    Read {
+        of,
+        documents,
+        sentences,
+        _task: task,
+    }
 }

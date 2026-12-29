@@ -32,7 +32,8 @@ impl Workspace {
 
     /// Esc in the Add name field empties it.
     pub(super) fn clear_page_name(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = &self.project_ui.page {
+        if let Some(page) = self.project_ui.page.as_mut() {
+            page.names.new_category = None;
             page.add.update(cx, |input, cx| input.reset(cx));
         }
     }
@@ -354,16 +355,6 @@ impl Workspace {
     /// Project `id`'s AI Replies, newest first: its own and its documents'.
     pub(in crate::workspace) fn project_replies(&self, id: &str) -> Vec<ReplySummary> {
         (self.vault.vault()).map_or_else(Vec::new, |vault| vault.project_replies(id))
-    }
-
-    pub(in crate::workspace) fn add_page_name(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = &self.project_ui.page else {
-            return;
-        };
-        let (id, input) = (page.id.clone(), page.add.clone());
-        let term = input.read(cx).value().to_string();
-        self.add_project_name(&id, &term, cx);
-        input.update(cx, |input, cx| input.reset(cx));
     }
 
     /// Every document's title by its id, for the replies their owners' names.

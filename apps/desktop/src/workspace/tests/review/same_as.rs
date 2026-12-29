@@ -137,10 +137,11 @@ fn a_wrong_choice_for_one_place_is_put_right_alone(cx: &mut TestAppContext) {
     assert_eq!(shown(cx), "PERSON_3 called today. PERSON_2 sent a letter.");
     let list = crate::names::Names::of(
         (vault(&tabs, cx).known(&mdoc_vault::Owner::Project(project.clone()))).unwrap(),
+        &[],
     );
     let eva = list.row(2).unwrap();
     assert_eq!(eva.words().next().as_deref(), Some("Eva Stein"));
-    assert!(eva.duplicates.is_empty(), "{:?}", eva.duplicates);
+    assert!(list.asked(eva).is_none());
 
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(first, window, cx));
     draw(cx);

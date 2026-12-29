@@ -14,7 +14,7 @@ pub type MenuRun = Rc<dyn Fn(&mut gpui::Window, &mut gpui::App)>;
 #[derive(Clone)]
 pub struct MenuItem {
     pub id: SharedString,
-    pub icon: Icon,
+    pub icon: Option<Icon>,
     pub label: SharedString,
     pub shortcut: Option<SharedString>,
     pub checked: Option<bool>,
@@ -38,7 +38,7 @@ impl MenuItem {
     ) -> Self {
         Self {
             id: id.into(),
-            icon,
+            icon: Some(icon),
             label: label.into(),
             shortcut: None,
             checked: None,
@@ -48,6 +48,11 @@ impl MenuItem {
             group,
             run: Rc::new(run),
         }
+    }
+
+    /// A row of its words alone, as where all would have the same icon.
+    pub fn plain(self) -> Self {
+        Self { icon: None, ..self }
     }
 
     pub fn shortcut(self, shortcut: Option<SharedString>) -> Self {
@@ -118,7 +123,7 @@ pub fn menu_item(item: MenuItem, theme: Theme, close: MenuRun) -> Control {
     let (run, enabled, id) = (item.run.clone(), item.enabled, item.id.clone());
     menu_row_with(
         item.id,
-        Some(item.icon),
+        item.icon,
         item.label,
         item.shortcut,
         item.checked,

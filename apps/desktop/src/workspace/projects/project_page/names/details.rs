@@ -4,7 +4,7 @@
 use super::super::view::empty_line;
 use super::Refusal;
 use crate::i18n::t;
-use crate::names::{Listed, Row, Sentence};
+use crate::names::{Listed, Names, Row, Sentence};
 use crate::ui::{self, tokens};
 use crate::workspace::Workspace;
 use crate::workspace::object_menu::MenuOf;
@@ -13,7 +13,10 @@ use gpui::{
     AnyElement, Context, Focusable, HighlightStyle, Pixels, Point, SharedString, StyledText,
     Window, div, prelude::*, px,
 };
-use mdoc_pii::rules::{Number, PlaceId};
+use mdoc_pii::{
+    Category,
+    rules::{Number, PlaceId},
+};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::Project;
 
@@ -25,9 +28,9 @@ impl Workspace {
         let p = theme.pdf_style();
         let names = self.project_names(&project.id);
         let row = (names.as_ref()).and_then(|names| names.row(tab.selected?));
-        let body = match row {
-            Some(row) => self.name_shown(project, row, cx),
-            None => match names.as_ref().is_some_and(|names| !names.rows.is_empty()) {
+        let body = match (names.as_ref(), row) {
+            (Some(names), Some(row)) => self.name_shown(project, names, row, cx),
+            _ => match names.as_ref().is_some_and(|names| !names.rows.is_empty()) {
                 true => empty_line(t(text::CHOOSE_A_NAME), p).into_any_element(),
                 // The list says why there is nothing to choose.
                 false => gpui::Empty.into_any_element(),
@@ -89,7 +92,13 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn name_shown(&self, project: &Project, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+    fn name_shown(
+        &self,
+        project: &Project,
+        names: &Names,
+        row: &Row,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let page = self.project_ui.page.as_ref().unwrap();
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
@@ -103,6 +112,11 @@ impl Workspace {
         let menu = MenuOf::Name(project.id.clone(), number);
         let more = SharedString::from(format!("project-name-menu-{alias}"));
         let about = text::actions_for_name(&row.title);
+        let asked = self.asked(names, cx);
+        let mut of = t(name.category.label()).to_owned();
+        if asked.is_some() && names.asked(row).is_some() {
+            of = format!("{of} · {}", t(text::MAY_BE_THE_SAME));
+        }
         let category = div()
             .flex()
             .items_center()
@@ -110,7 +124,7 @@ impl Workspace {
             .text_size(small)
             .text_color(p.header_muted)
             .child(ui::category_dot(theme.category(name.category)))
-            .child(div().flex_1().child(t(name.category.label())))
+            .child(div().flex_1().child(of))
             .child(self.object_more(more, about, menu, None, &controls, cx));
         let focus = &page.names.details_focus;
         let title = ui::focus_ring("project-name-title", theme)
@@ -135,7 +149,7 @@ impl Workspace {
             .child(
                 self.page_control(
                     SharedString::from(format!("project-rename-{alias}")),
-                    t(text::RENAME_NAME),
+                    t(text::CHANGE_ALIAS),
                     cx,
                 )
                 .border_1()
@@ -152,18 +166,20 @@ impl Workspace {
             .child(title)
             .child(sees)
             .children(self.rename_field(project, number, cx));
-        for other in &row.duplicates {
-            head = head.child(self.same_name(project, name, other, cx));
-        }
-        head = head.children(self.refused(project, name, cx));
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(head)
-            .child(self.written(row, cx))
-            .children(self.documents_of(project, row, cx))
-            .into_any_element()
+        head = head.children(self.refused(name, cx));
+        let shown = div().flex().flex_col();
+        let shown = shown.children(self.said_line(names, cx));
+        let body = div().flex().flex_col().gap_4();
+        let body = match asked {
+            Some(asked) => body
+                .child(head)
+                .children(self.question(project, names, row, &asked, cx)),
+            None => body
+                .child(head.children(self.may_be_line(names, row, cx)))
+                .child(self.written(names, row, cx))
+                .children(self.documents_of(project, row, cx)),
+        };
+        shown.child(body).into_any_element()
     }
 
     /// `line` with `alias` in its colour, as in "AI sees PERSON_3".
@@ -174,37 +190,6 @@ impl Workspace {
         };
         let marks = line.find(alias).map(|at| (at..at + alias.len(), mark));
         div().child(StyledText::new(line).with_highlights(marks))
-    }
-
-    /// Another name with the same words, with Merge.
-    fn same_name(
-        &self,
-        project: &Project,
-        name: &Listed,
-        other: &Listed,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let category = (other.category != name.category).then(|| t(other.category.label()));
-        let (id, number, into) = (project.id.clone(), name.number, other.number);
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x_2()
-            .child(self.with_alias(text::same_name_as(&other.alias, category), &other.alias))
-            .child(
-                self.page_control(
-                    SharedString::from(format!("project-merge-{}-{}", name.alias, other.alias)),
-                    t(text::MERGE),
-                    cx,
-                )
-                .border_1()
-                .border_color(self.window.theme.get().pdf_style().border)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.merge_project_name(&id, number, into, window, cx);
-                    this.focus_name_details(window, cx);
-                })),
-            )
     }
 
     /// The Rename field and what its label gives, while it is open.
@@ -263,28 +248,20 @@ impl Workspace {
             .flatten()
     }
 
-    /// What the last action on the name refused, with a way on.
-    fn refused(
-        &self,
-        project: &Project,
-        name: &Listed,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::Div> {
+    /// What the last action on the name refused.
+    fn refused(&self, name: &Listed, cx: &gpui::App) -> Option<AnyElement> {
         let page = self.project_ui.page.as_ref()?;
         let (_, refusal) = (page.refusal.as_ref()).filter(|(of, _)| *of == name.number)?;
-        let (reason, offer) = match refusal {
+        let reason = match refusal {
             Refusal::NoLabel | Refusal::KnownWord
                 if self.new_alias_line(name.number, cx).is_some() =>
             {
                 return None;
             }
-            Refusal::NoLabel => (crate::review::text::NO_LABEL.into(), None),
-            Refusal::KnownWord => (crate::review::text::KNOWN_WORD.into(), None),
-            Refusal::OtherCategory(theirs) => {
-                (text::other_category(t(theirs.label())), Some(*theirs))
-            }
-            Refusal::Changed => (text::NAME_CHANGED.into(), None),
-            Refusal::Failed(error) => (text::names_not_written(error), None),
+            Refusal::NoLabel => crate::review::text::NO_LABEL.into(),
+            Refusal::KnownWord => crate::i18n::t(crate::review::text::KNOWN_WORD).into(),
+            Refusal::Changed => text::NAME_CHANGED.into(),
+            Refusal::Failed(error) => text::names_not_written(error),
         };
         let warning = crate::ui::style::markdown_style(self.window.theme.get()).alert_warning;
         let line = div()
@@ -295,23 +272,11 @@ impl Workspace {
             .text_size(tokens::text(tokens::TEXT_SMALL))
             .text_color(warning)
             .child(crate::i18n::message(reason));
-        let offer = offer.map(|category| {
-            let (id, number) = (project.id.clone(), name.number);
-            self.page_control(
-                SharedString::from(format!("project-make-{}-{}", name.alias, category.token())),
-                text::make_it(t(category.label())),
-                cx,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.recategorize_project_name(&id, number, category, cx)
-            }))
-        });
-        let row = div().flex().flex_wrap().items_center().gap_x_2();
-        Some(row.child(line).children(offer))
+        Some(line.into_any_element())
     }
 
     /// Its spellings, the names joined with it, and how many places show.
-    fn written(&self, row: &Row, cx: &mut Context<Self>) -> gpui::Div {
+    fn written(&self, names: &Names, row: &Row, cx: &mut Context<Self>) -> gpui::Div {
         let page = self.project_ui.page.as_ref().unwrap();
         let tab = &page.names;
         let p = self.window.theme.get().pdf_style();
@@ -358,7 +323,7 @@ impl Workspace {
             (Some(_), all) => text::places_of(stands.values().sum(), all),
             (None, all) => text::places_in(all, stands.len()),
         };
-        let joined = (!row.members.is_empty()).then(|| self.joined_names(row, cx));
+        let joined = (!row.members.is_empty()).then(|| self.joined_names(names, row, cx));
         div()
             .flex()
             .flex_col()
@@ -376,34 +341,13 @@ impl Workspace {
     }
 
     /// "Joined names 2", which opens to each with its alias and Separate.
-    fn joined_names(&self, row: &Row, cx: &mut Context<Self>) -> gpui::Div {
+    fn joined_names(&self, names: &Names, row: &Row, cx: &mut Context<Self>) -> gpui::Div {
         let page = self.project_ui.page.as_ref().unwrap();
-        let (open, theme) = (page.names.joined, self.window.theme.get());
-        let p = theme.pdf_style();
+        let open = page.names.joined;
         let says = format!("{} {}", t(text::JOINED_NAMES), row.members.len());
         let mut joined = div().flex().flex_col().child(
             div().flex().child(
-                self.page_control("project-joined-names", "", cx)
-                    .aria_label(says.clone())
-                    .aria_expanded(open)
-                    // The text starts on the column's edge.
-                    .ml(px(-8.))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(says)
-                    .child(
-                        gpui::svg()
-                            .data(
-                                match open {
-                                    true => ui::Icon::ChevronDown,
-                                    false => ui::Icon::ChevronRight,
-                                }
-                                .data(),
-                            )
-                            .size(px(tokens::ICON_SMALL))
-                            .text_color(p.header_muted),
-                    )
+                self.disclosure("project-joined-names".into(), says, open, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(page) = this.project_ui.page.as_mut() {
                             page.names.joined = !page.names.joined;
@@ -414,16 +358,29 @@ impl Workspace {
         );
         if open {
             for member in &row.members {
-                joined = joined.child(self.joined_name(&page.id, member, cx));
+                joined = joined.child(self.joined_name(&page.id, names, member, cx));
             }
         }
         joined
     }
 
-    fn joined_name(&self, project: &str, one: &Listed, cx: &mut Context<Self>) -> gpui::Div {
+    fn joined_name(
+        &self,
+        project: &str,
+        names: &Names,
+        one: &Listed,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let along = names.below(one.number);
+        let along = (!along.is_empty()).then(|| {
+            div()
+                .text_size(tokens::text(tokens::TEXT_SMALL))
+                .text_color(self.window.theme.get().pdf_style().header_muted)
+                .child(text::comes_along(&along.join(", ")))
+        });
         let words = one.words.first().map_or("", String::as_str);
         let (project, number) = (project.to_owned(), one.number);
-        div()
+        let line = div()
             .flex()
             .items_center()
             .gap_2()
@@ -451,7 +408,8 @@ impl Workspace {
                     this.separate_project_name(&project, number, cx);
                     this.focus_name_details(window, cx);
                 })),
-            )
+            );
+        div().flex().flex_col().child(line).children(along)
     }
 
     /// Each document with its count and a sentence, by title.
@@ -482,7 +440,7 @@ impl Workspace {
                 let id = document.id.clone();
                 let only = tab.spelling.as_deref();
                 let open = tab.opened.contains(&id);
-                let read = tab.sentences(&id);
+                let read = tab.sentences(row.name.number, &id);
                 let mut all: Vec<_> = (read.flatten().unwrap_or_default().iter())
                     .filter(|one| only.is_none_or(|only| one.words == only))
                     .collect();
@@ -574,7 +532,7 @@ impl Workspace {
 
     /// The sentence, its place marked; what follows a short one is quieter.
     /// It opens there.
-    fn sentence(
+    pub(super) fn sentence(
         &self,
         document: &str,
         sentence: &Sentence,
@@ -629,35 +587,52 @@ impl Workspace {
         open: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let (label, icon) = match open {
-            true => (t(text::SHOW_FEWER).to_owned(), ui::Icon::ChevronDown),
-            false => (text::show_more(more), ui::Icon::ChevronRight),
+        let label = match open {
+            true => t(text::SHOW_FEWER).to_owned(),
+            false => text::show_more(more),
         };
-        let id = SharedString::from(format!("project-more-places-{document}"));
-        div().flex().child(
-            self.page_control(id, "", cx)
-                .aria_label(label.clone())
-                .aria_expanded(open)
-                .ml(px(-8.))
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(label)
-                .child(
-                    gpui::svg()
-                        .data(icon.data())
-                        .size(px(tokens::ICON_SMALL))
-                        .text_color(self.window.theme.get().pdf_style().header_muted),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(page) = this.project_ui.page.as_mut()
-                        && !page.names.opened.remove(&document)
-                    {
-                        page.names.opened.insert(document.clone());
-                    }
-                    cx.notify();
-                })),
-        )
+        let id = format!("project-more-places-{document}");
+        let shows = self.disclosure(id, label, open, cx);
+        div()
+            .flex()
+            .child(shows.on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(page) = this.project_ui.page.as_mut()
+                    && !page.names.opened.remove(&document)
+                {
+                    page.names.opened.insert(document.clone());
+                }
+                cx.notify();
+            })))
+    }
+
+    /// What opens more of the details below it, or closes it.
+    pub(super) fn disclosure(
+        &self,
+        id: String,
+        label: String,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> ui::Control {
+        let icon = match open {
+            true => ui::Icon::ChevronDown,
+            false => ui::Icon::ChevronRight,
+        };
+        self.page_control(SharedString::from(id), "", cx)
+            .aria_label(label.clone())
+            .aria_expanded(open)
+            // The text starts on the column's edge.
+            .ml(px(-8.))
+            .self_start()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(label)
+            .child(
+                gpui::svg()
+                    .data(icon.data())
+                    .size(px(tokens::ICON_SMALL))
+                    .text_color(self.window.theme.get().pdf_style().header_muted),
+            )
     }
 
     /// Shows only the places with `words`, or all of them.
@@ -690,7 +665,7 @@ impl Workspace {
         let others = alike.filter(|row| row.name.category == category).count() > 1;
         type Act =
             fn(&mut Workspace, &str, Number, Point<Pixels>, &mut Window, &mut Context<Workspace>);
-        // Merge with… opens where this menu was.
+        // The next one opens where this menu was.
         let at = (self.object_menu.as_ref()).map_or_else(Default::default, |menu| menu.at);
         let act = |f: Act| {
             let (workspace, project) = (cx.entity().downgrade(), project.to_owned());
@@ -704,13 +679,23 @@ impl Workspace {
         let mut items = Vec::new();
         if others {
             items.push(ui::MenuItem::new(
-                SharedString::from(format!("project-merge-with-{alias}")),
+                SharedString::from(format!("project-same-as-{alias}")),
                 ui::Icon::Link,
-                t(text::MERGE_WITH),
+                t(text::SAME_AS),
                 0,
-                act(Self::open_merge_menu),
+                act(Self::open_same_as_menu),
             ));
         }
+        items.push(ui::MenuItem::new(
+            SharedString::from(format!("project-category-{alias}")),
+            ui::Icon::Tags,
+            t(text::CHANGE_CATEGORY),
+            0,
+            act(|this, project, number, at, window, cx| {
+                let of = MenuOf::NameCategory(project.to_owned(), Some(number));
+                this.open_object_menu(of, at, true, window, cx)
+            }),
+        ));
         items.push(
             ui::MenuItem::new(
                 SharedString::from(format!("project-forget-{alias}")),
@@ -724,5 +709,47 @@ impl Workspace {
             .destructive(),
         );
         items
+    }
+
+    /// The categories: for name `number`, with the alias that each gives it,
+    /// or for the one being added.
+    pub(in crate::workspace) fn category_menu_list(
+        &self,
+        project: &str,
+        number: Option<Number>,
+        cx: &mut Context<Self>,
+    ) -> Vec<ui::MenuItem> {
+        let names = self.project_names(project);
+        let row = names.as_ref().and_then(|names| names.row(number?));
+        let (now, offered) = match (number, names.as_ref(), row) {
+            (Some(number), Some(names), Some(row)) => {
+                (Some(row.name.category), names.in_categories(number))
+            }
+            (Some(_), ..) => return Vec::new(),
+            (None, ..) => {
+                let all = Category::ALL.into_iter().map(|one| (one, String::new()));
+                (self.new_name_category(cx), all.collect())
+            }
+        };
+        let item = |(category, alias): (Category, String)| {
+            let (workspace, project) = (cx.entity().downgrade(), project.to_owned());
+            let run = move |_: &mut Window, cx: &mut gpui::App| {
+                workspace
+                    .update(cx, |this, cx| match number {
+                        Some(number) if now != Some(category) => {
+                            this.recategorize_project_name(&project, number, category, cx)
+                        }
+                        Some(_) => {}
+                        None => this.set_new_name_category(category, cx),
+                    })
+                    .ok();
+            };
+            let id = SharedString::from(format!("project-to-{}", category.token()));
+            ui::MenuItem::new(id, ui::Icon::Tags, t(category.label()), 0, run)
+                .plain()
+                .checked(now == Some(category))
+                .shortcut((!alias.is_empty()).then(|| alias.into()))
+        };
+        offered.into_iter().map(item).collect()
     }
 }

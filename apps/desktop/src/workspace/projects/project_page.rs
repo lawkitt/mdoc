@@ -4,8 +4,8 @@
 //! page's struct is here; its state, view and actions each have their file.
 mod actions;
 mod leaving;
-pub(in crate::workspace) mod merge_menu;
 mod names;
+pub(in crate::workspace) mod same_as_menu;
 mod scan_settings;
 mod state;
 mod view;
@@ -108,6 +108,16 @@ impl ProjectPage {
     ))]
     pub(in crate::workspace) fn filter(&self) -> &Entity<SearchInput> {
         &self.filter
+    }
+
+    /// The field of Add name.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(in crate::workspace) fn add_field(&self) -> &Entity<SearchInput> {
+        &self.add
     }
 
     /// A name's Rename field and the refusal under it.

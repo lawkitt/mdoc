@@ -445,7 +445,7 @@ fn a_project_write_waiting_behind_a_move_keeps_the_moves_names(cx: &mut TestAppC
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.change_scan_settings(&project, skip_addresses(), cx);
         tabs.move_tab(second, Some(project.clone()), window, cx);
-        tabs.add_project_name(&project, "Clara Diaz", cx);
+        tabs.add_project_name(&project, "Clara Diaz", Person, cx);
     });
     cx.run_until_parked();
     let saved = vault(&tabs, cx).project(&project).unwrap();

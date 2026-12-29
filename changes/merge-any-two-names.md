@@ -1,5 +1,5 @@
-- **Any two names of a Project can be merged.** *Merge with…* in a Project's
-  names list finds any other name of the same category, also with no word in
+- **Any two names of a Project can be made one.** *Same as…* in a Project's
+  names finds any other name of the same category, also with no word in
   common. The alias menu on a name says when a choice reaches other documents
   ("Everywhere in 3 documents"), and lets you choose "Only here" when the name
   has one place in this one. After a merge the review

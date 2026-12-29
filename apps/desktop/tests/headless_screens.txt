@@ -36,7 +36,8 @@ name-card-large-ru
 name-card-large-hi
 name-card-large-ja
 inspector-review-large-narrow
-merge-hint
+may-be-names
+may-be-card
 source-place-list
 mention-popup
 card-category-menu
@@ -136,9 +137,8 @@ project-page-replies
 project-reply-menu
 project-page-names
 project-names-unused
-project-names-duplicate
-project-names-merge-category
-project-names-merged
+project-names-category
+project-names-add-known
 project-names-no-label
 confirm-forget-project-name
 project-page-menu
@@ -355,6 +355,10 @@ names-tab-found
 names-tab-spelling
 names-place
 names-tab-back
+names-asked
+names-answered
+names-same-as
+names-nothing-found
 names-tab-narrow
 names-tab-narrow-details
 names-tab-large-ru

@@ -57,7 +57,7 @@ fn undone(change: &ProjectChange) -> Option<ProjectChange> {
             tokens,
             skipped: !skipped,
         }),
-        ProjectChange::Name(_) | ProjectChange::DismissHint(..) => None,
+        ProjectChange::Name(_) | ProjectChange::Apart { .. } => None,
     }
 }
 

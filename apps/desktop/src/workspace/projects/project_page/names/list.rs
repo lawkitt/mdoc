@@ -1,15 +1,17 @@
 //! The Names tab's list: the search over one line for each name, by
 //! category or as found. No actions in its lines.
+use super::tab::Heading;
 use crate::i18n::t;
-use crate::names::{Line, Names};
+use crate::names::{Found, Group, Line, Names};
 use crate::ui::{self, tokens};
 use crate::workspace::Workspace;
+use crate::workspace::object_menu::MenuOf;
 use crate::workspace::projects::{AddProjectName, ClearProjectName, text};
 use gpui::{
     AnyElement, Context, Focusable, HighlightStyle, SharedString, StyledText, Window, div,
     prelude::*, px, uniform_list,
 };
-use mdoc_pii::Category;
+use mdoc_pii::{Category, rules::Number};
 use mdoc_vault::Project;
 use std::{ops::Range, rc::Rc};
 
@@ -59,7 +61,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .px_4()
-                    .child(self.no_names(&project.id, &typed))
+                    .child(self.no_names(&project.id, &typed, cx))
                     .into_any_element()
             }
         };
@@ -93,7 +95,9 @@ impl Workspace {
                     .child(search)
                     .child(add),
             )
-            .when(page.names.adding, |v| v.child(self.add_name_field(cx)))
+            .when(page.names.adding, |v| {
+                v.child(self.add_name_field(project, cx))
+            })
             .child(list)
             .into_any_element()
     }
@@ -178,15 +182,24 @@ impl Workspace {
         };
         let small = tokens::text(tokens::TEXT_SMALL);
         let (at, found) = match line {
-            Line::Category(category, count) => {
-                let (category, folded) = (*category, page.names.folded.contains(category));
-                let label = category_heading(category);
-                return base(format!("project-names-{}", category.token()))
+            Line::Group(group, count) => {
+                let (group, folded) = (*group, page.names.folded.contains(group));
+                let (id, label, dot) = match group {
+                    Group::Asked => ("asked", t(text::MAY_BE_THE_SAME), None),
+                    Group::Of(category) => (
+                        category.token(),
+                        category_heading(category),
+                        Some(ui::category_dot(theme.category(category))),
+                    ),
+                };
+                return base(format!("project-names-{id}"))
                     .role(gpui::Role::Button)
                     .aria_label(format!("{label}, {count}"))
                     .aria_expanded(!folded)
-                    .children(ring(keys && page.names.heading == Some(category)))
-                    .child(ui::category_dot(theme.category(category)))
+                    .children(ring(
+                        keys && page.names.heading == Some(Heading::Group(group)),
+                    ))
+                    .children(dot)
                     .child(
                         div()
                             .truncate()
@@ -214,14 +227,37 @@ impl Workspace {
                             .text_color(p.header_muted),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.fold_names(category, cx);
+                        this.fold_names(group, cx);
                         this.focus_names_list(window, cx);
                     }))
                     .into_any_element();
             }
+            Line::More(more) => {
+                let label = text::show_more(*more);
+                return base("project-names-more".into())
+                    .role(gpui::Role::Button)
+                    .aria_label(label.clone())
+                    .children(ring(keys && page.names.heading == Some(Heading::More)))
+                    .text_size(small)
+                    .text_color(p.header_muted)
+                    .child(label)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.show_all_asked(cx);
+                        this.focus_names_list(window, cx);
+                    }))
+                    .into_any_element();
+            }
+            Line::Asked(at) => (*at, &Found::default()),
             Line::Name(at, found) => (*at, found),
         };
         let row = &names.rows[at];
+        let asks = matches!(line, Line::Asked(_)).then(|| {
+            let fits = names.asked(row).map_or(&[][..], |asked| &asked.fits);
+            match fits.iter().map(|one| names.row(*one)).collect::<Vec<_>>()[..] {
+                [Some(one)] => format!("{}?", one.title),
+                ref many => text::so_many_fit(many.len(), row.name.category),
+            }
+        });
         let (number, alias, places) = (row.name.number, &row.name.alias, row.places());
         let chosen = (page.names.selected).is_some_and(|of| row.ids().any(|id| id == of));
         let hover = p.placeholder_bg;
@@ -250,7 +286,10 @@ impl Workspace {
                     .children(count.map(|count| div().flex_shrink_0().child(count))),
             );
         }
-        base(format!("project-identity-{alias}"))
+        if let Some(asks) = &asks {
+            says = format!("{}, {alias}, {asks}", row.title);
+        }
+        let line = base(format!("project-identity-{alias}"))
             .role(gpui::Role::ListBoxOption)
             .aria_label(says)
             .aria_selected(chosen)
@@ -259,44 +298,136 @@ impl Workspace {
             .when(!chosen, |v| v.hover(move |v| v.bg(hover)))
             .children(ring(keys && chosen && page.names.heading.is_none()))
             .child(name)
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .max_w(px(140.))
-                    .truncate()
-                    .text_size(small)
-                    .text_color(theme.applied())
-                    .child(marked(alias, found.alias.as_ref())),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .min_w(px(24.))
-                    .text_size(small)
-                    .text_color(p.header_muted)
-                    .text_right()
-                    .child(places.to_string()),
-            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.choose_name(number, cx);
                 this.show_name_details(window, cx);
-            }))
-            .into_any_element()
+            }));
+        if let Some(asks) = asks {
+            return line
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .max_w(px(170.))
+                        .truncate()
+                        .text_size(small)
+                        .text_color(p.header_muted)
+                        .child(asks),
+                )
+                .into_any_element();
+        }
+        line.child(
+            div()
+                .flex_shrink_0()
+                .max_w(px(140.))
+                .truncate()
+                .text_size(small)
+                .text_color(theme.applied())
+                .child(marked(alias, found.alias.as_ref())),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .min_w(px(24.))
+                .text_size(small)
+                .text_color(p.header_muted)
+                .text_right()
+                .child(places.to_string()),
+        )
+        .into_any_element()
     }
 
-    /// The field that Add name opens under the search.
-    fn add_name_field(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The field that Add name opens under the search, with the category it
+    /// would have, and what the Project knows of the words.
+    fn add_name_field(&self, project: &Project, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.project_ui.page.as_ref().unwrap();
         let theme = self.window.theme.get();
+        let p = theme.pdf_style();
+        let known = self.known_new_name(cx);
+        let category = self.new_name_category(cx);
+        let id = project.id.clone();
+        let bounds = Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
+        let drawn = bounds.clone();
+        let choose = category.map(|category| {
+            self.page_control("project-names-add-category", "", cx)
+                .aria_label(t(category.label()))
+                .aria_expanded(
+                    (self.object_menu.as_ref())
+                        .is_some_and(|menu| menu.of == MenuOf::NameCategory(id.clone(), None)),
+                )
+                .relative()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(ui::category_dot(theme.category(category)))
+                .child(t(category.label()))
+                .child(
+                    gpui::svg()
+                        .data(ui::Icon::ChevronDown.data())
+                        .size(px(tokens::ICON_SMALL))
+                        .text_color(p.header_muted),
+                )
+                .child(
+                    gpui::canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {})
+                        .absolute()
+                        .inset_0(),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let at = bounds.get().bottom_right();
+                    let of = MenuOf::NameCategory(id.clone(), None);
+                    this.open_object_menu(of, at, true, window, cx);
+                }))
+        });
+        let off = category.filter(|category| project.skipped().contains(category));
+        let line = match (&known, off) {
+            (Some((_, says)), _) => Some(says.clone()),
+            (None, Some(off)) => Some(text::off_in_scan_settings(t(off.label()))),
+            (None, None) => None,
+        };
+        let show =
+            known.map(|(number, _)| {
+                self.page_control("project-names-add-show", t(text::SHOW_NAME), cx)
+                    .border_1()
+                    .border_color(p.border)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_known_name(number, window, cx)
+                    }))
+            });
+        let add = (show.is_none() && category.is_some()).then(|| {
+            self.page_control("project-page-add", t(text::ADD), cx)
+                .border_1()
+                .border_color(p.border)
+                .on_click(cx.listener(|this, _, window, cx| this.add_page_name(window, cx)))
+        });
+        let line = line.map(|line| {
+            ui::live_text("project-names-add-says", line.clone())
+                .when(cfg!(test), |v| {
+                    v.debug_selector(|| "project-names-add-says".into())
+                })
+                .text_size(tokens::text(tokens::TEXT_SMALL))
+                .text_color(p.header_muted)
+                .child(line)
+        });
+        let below = (category.is_some()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .children(choose.filter(|_| show.is_none()))
+                .children(line)
+                .child(div().flex_1())
+                .children(show)
+                .children(add)
+        });
         div()
             .flex_shrink_0()
             .flex()
-            .items_center()
+            .flex_col()
             .gap_2()
             .px_3()
             .pb_3()
-            .on_action(cx.listener(|this, _: &AddProjectName, _, cx| {
-                this.add_page_name(cx);
+            .on_action(cx.listener(|this, _: &AddProjectName, window, cx| {
+                this.add_page_name(window, cx);
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(|this, _: &ClearProjectName, window, cx| {
@@ -304,19 +435,74 @@ impl Workspace {
                 this.toggle_add_name(window, cx);
                 cx.stop_propagation();
             }))
-            .child(
-                ui::field("project-page-add-field", theme)
-                    .flex_1()
-                    .min_w_0()
-                    .child(page.add.clone()),
-            )
-            .child(
-                self.page_control("project-page-add", t(text::ADD), cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.add_page_name(cx))),
-            )
+            .child(ui::field("project-page-add-field", theme).child(page.add.clone()))
+            .children(below)
     }
 
-    fn toggle_add_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The category of the name being added: as chosen, or as it reads; none
+    /// before anything is typed.
+    pub(super) fn new_name_category(&self, cx: &gpui::App) -> Option<Category> {
+        let page = self.project_ui.page.as_ref()?;
+        let term = page.add.read(cx).value().trim();
+        let guess = || mdoc_detect::guess_category(term, 0..term.len());
+        (!term.is_empty()).then(|| page.names.new_category.unwrap_or_else(guess))
+    }
+
+    pub(super) fn set_new_name_category(&mut self, category: Category, cx: &mut Context<Self>) {
+        if let Some(page) = self.project_ui.page.as_mut() {
+            page.names.new_category = Some(category);
+        }
+        cx.notify();
+    }
+
+    /// Who has the words of the name being added, and what says so.
+    fn known_new_name(&self, cx: &gpui::App) -> Option<(Number, String)> {
+        let page = self.project_ui.page.as_ref()?;
+        let term = page.add.read(cx).value().trim().to_lowercase();
+        let names = self.project_names(&page.id)?;
+        let has = |row: &&crate::names::Row| row.words().any(|one| one.to_lowercase() == term);
+        let row = names.rows.iter().find(has)?;
+        let says = text::already_here(&row.title, &row.name.alias);
+        Some((row.name.number, says))
+    }
+
+    /// Adds the name typed, or shows who has the words already.
+    pub(in crate::workspace) fn add_page_name(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((number, _)) = self.known_new_name(cx) {
+            return self.show_known_name(number, window, cx);
+        }
+        let Some(category) = self.new_name_category(cx) else {
+            return;
+        };
+        let Some(page) = &self.project_ui.page else {
+            return;
+        };
+        let (id, term) = (page.id.clone(), page.add.read(cx).value().to_string());
+        if let Some(number) = self.add_project_name(&id, term.trim(), category, cx) {
+            self.show_known_name(number, window, cx);
+        }
+    }
+
+    /// Adding ends at name `number`: the list and the details show it.
+    fn show_known_name(&mut self, number: Number, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_page_name(cx);
+        self.clear_name_search(cx);
+        if let Some(page) = self.project_ui.page.as_mut() {
+            page.names.adding = false;
+        }
+        self.choose_name(number, cx);
+        self.focus_name_details(window, cx);
+    }
+
+    pub(in crate::workspace) fn toggle_add_name(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(page) = self.project_ui.page.as_mut() else {
             return;
         };
@@ -330,7 +516,7 @@ impl Workspace {
     }
 
     /// Whether there was a search to clear.
-    fn clear_name_search(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn clear_name_search(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(page) = &self.project_ui.page else {
             return false;
         };

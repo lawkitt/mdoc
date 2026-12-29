@@ -4,10 +4,25 @@ use super::{Names, Row, alias_has};
 use mdoc_pii::Category;
 use std::{cmp::Reverse, collections::HashSet, ops::Range};
 
+/// What names stand under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Group {
+    /// "May be the same".
+    Asked,
+    Of(Category),
+}
+
+/// So many questions show before "Show N more".
+const ASKED: usize = 8;
+
 /// A line of the list.
 pub(crate) enum Line {
-    /// A category over its names, and how many it has.
-    Category(Category, usize),
+    /// The heading over its names, and how many it has.
+    Group(Group, usize),
+    /// So many more questions.
+    More(usize),
+    /// A name that may be somebody else, by its place in [`Names::rows`].
+    Asked(usize),
     /// By its place in [`Names::rows`].
     Name(usize, Found),
 }
@@ -37,19 +52,32 @@ enum Fit {
 }
 
 impl Names {
-    /// All names by category, each by the alphabet; none under those of
-    /// `folded`.
-    pub(crate) fn by_category(&self, folded: &HashSet<Category>) -> Vec<Line> {
+    /// Those who may be the same, and the others by category, each by the
+    /// alphabet; none under those of `folded`. `all`: every question.
+    pub(crate) fn grouped(&self, folded: &HashSet<Group>, all: bool) -> Vec<Line> {
         let mut lines = Vec::new();
+        let at = |number| self.rows.iter().position(|row| row.name.number == number);
+        let asked: Vec<usize> = (self.questions.iter())
+            .filter_map(|one| at(one.name))
+            .collect();
+        if !asked.is_empty() {
+            lines.push(Line::Group(Group::Asked, asked.len()));
+            if !folded.contains(&Group::Asked) {
+                let show = if all { asked.len() } else { ASKED };
+                lines.extend(asked.iter().take(show).map(|at| Line::Asked(*at)));
+                let more = asked.len().saturating_sub(show);
+                lines.extend((more > 0).then_some(Line::More(more)));
+            }
+        }
         for category in Category::ALL {
             let mut rows: Vec<_> = (self.rows.iter().enumerate())
-                .filter(|(_, row)| row.name.category == category)
+                .filter(|(at, row)| row.name.category == category && !asked.contains(at))
                 .collect();
             if rows.is_empty() {
                 continue;
             }
-            lines.push(Line::Category(category, rows.len()));
-            if folded.contains(&category) {
+            lines.push(Line::Group(Group::Of(category), rows.len()));
+            if folded.contains(&Group::Of(category)) {
                 continue;
             }
             rows.sort_by_cached_key(|(_, row)| (row.title.to_lowercase(), row.name.number));

@@ -227,7 +227,7 @@ impl DocumentView {
             .insert(key, excerpt.clone());
         excerpt
     }
-    fn popup_control(
+    pub(super) fn popup_control(
         &self,
         id: impl Into<gpui::ElementId>,
         label: impl Into<SharedString>,
@@ -326,7 +326,7 @@ impl DocumentView {
             String::new()
         };
         let targets: Arc<[_]> = if choices {
-            self.alias_targets(&query, false, cx).into()
+            self.alias_targets(&query, false).into()
         } else {
             Vec::new().into()
         };
@@ -497,6 +497,12 @@ impl DocumentView {
             .on_action(
                 cx.listener(|this, _: &PiiConfirm, window, cx| this.confirm_popup(window, cx)),
             )
+            // The second press of a double click on an answer.
+            .capture_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                if event.click_count > 1 && this.still_answering(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_mouse_down_out(
                 cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
                     let mapping = &this.pii.mapping;
@@ -882,7 +888,8 @@ impl DocumentView {
                         .text_color(style::markdown_style(theme).alert_warning)
                         .child(text::change_in_text(&original, cause)),
                 )
-            });
+            })
+            .children(identity.and_then(|_| self.may_be_in_card(id, category, enabled, cx)));
         // The decision, always in reach.
         let foot = div()
             .flex_shrink_0()
@@ -1819,7 +1826,7 @@ impl DocumentView {
         let marked = self.marked_target(&targets, &self.alias_query(cx));
         let is_alias = targets.iter().any(|target| target.is_alias(draft));
         let others = if draft.is_empty() || !changed {
-            self.other_category_targets(cx)
+            self.other_category_targets()
         } else {
             0
         };
@@ -2014,7 +2021,7 @@ impl DocumentView {
     ) -> AnyElement {
         let mapping = &self.pii.mapping;
         let query = mapping.target.read(cx).value().trim().to_lowercase();
-        let owners: Arc<[_]> = self.alias_targets(&query, true, cx).into();
+        let owners: Arc<[_]> = self.alias_targets(&query, true).into();
         let count = owners.len();
         let back = self.pii.popup_control_focus("direct-category", cx);
         let menu = self.menu_surface("direct-owner-menu");

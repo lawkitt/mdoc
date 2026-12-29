@@ -3,11 +3,11 @@
 mod actions;
 mod view;
 use super::{DropTarget, PanelDrag, PanelFilter, PanelMenu};
+use crate::review::shown::{Kind, name_id};
 pub(super) use crate::review::text::replacement_summary;
-use crate::{document::DocumentView, review::shown::Kind, ui::Check};
+use crate::{document::DocumentView, ui::Check};
 use gpui::App;
 use mdoc_pii::Category;
-use mdoc_session::open::Hint;
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -57,15 +57,13 @@ pub(super) struct PanelProjection {
     /// Lazily filled only for drawn places, separately for Text and For AI.
     pub(super) excerpts:
         std::sync::Mutex<HashMap<(Range<usize>, bool), super::panel_rows::Excerpt>>,
-    /// Merge hints by the name that shows them.
-    hints: HashMap<u64, Vec<Arc<Hint>>>,
 }
 pub(super) struct EntriesCache {
     revision: (u64, u64),
     filter: PanelFilter,
     query: String,
     expanded: HashSet<u64>,
-    dismissed: usize,
+    apart: u64,
     keep: Option<super::keep_row::ListKeep>,
     entries: Arc<[PanelEntry]>,
 }
@@ -85,9 +83,9 @@ pub(super) enum PanelItem {
     Header,
     /// A place by its annotation, whatever is decided there, and its number.
     Mention(u64, Range<usize>, usize),
-    /// "Looks like … · Merge ×" under the header. Not a keyboard
-    /// row: its Merge and × are Tab stops.
-    Hint(Arc<Hint>),
+    /// "May be … · Compare" under the header. Not a keyboard row: its Compare
+    /// is a Tab stop.
+    MayBe,
     /// The question before its name is kept in this many places, then its
     /// buttons: two lines, as every row is as tall.
     KeepQuestion(usize),
@@ -141,18 +139,12 @@ impl DocumentView {
             .filter(|place| place.kind != Kind::Replaced)
             .map(|place| place.range.clone())
             .collect();
-        let mut hints = HashMap::<u64, Vec<Arc<Hint>>>::new();
-        for mut hint in self.pii.open.hints(&shown.rows, |_, _| false) {
-            hint.words = mdoc_editor::on_one_line(&hint.words);
-            hints.entry(hint.from).or_default().push(Arc::new(hint));
-        }
         let projection = Arc::new(PanelProjection {
             revision,
             rows,
             members,
             unreplaced,
             excerpts: Default::default(),
-            hints,
         });
         *mapping.projection.borrow_mut() = Some(projection.clone());
         projection
@@ -193,18 +185,6 @@ impl DocumentView {
             .filter(|row| row.applied > 0)
             .count()
     }
-    /// The names that look like name `id`.
-    pub(super) fn names_like(&self, id: u64, cx: &App) -> Vec<u64> {
-        let projection = self.replacement_projection(cx);
-        (projection.hints.values().flatten())
-            .filter_map(|hint| match id {
-                _ if hint.from == id => Some(hint.into),
-                _ if hint.into == id => Some(hint.from),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// A point on the first visible name header for a headless right-click.
     #[cfg(all(
         debug_assertions,
@@ -238,7 +218,7 @@ impl DocumentView {
             && cached.filter == mapping.filter
             && cached.query == query
             && cached.expanded == mapping.expanded
-            && cached.dismissed == mapping.dismissed_hint_count()
+            && cached.apart == mapping.apart.changes()
             && cached.keep == keep
         {
             return cached.entries.clone();
@@ -249,6 +229,8 @@ impl DocumentView {
             .iter()
             .filter(|row| row.visible(&query, mapping.filter))
             .collect();
+        let questions = self.questions();
+        let asked: HashSet<u64> = questions.iter().map(|one| name_id(&one.name)).collect();
         let mut entries = Vec::new();
         for (i, row) in rows.iter().enumerate() {
             if i == 0 || rows[i - 1].category != row.category {
@@ -262,10 +244,8 @@ impl DocumentView {
                 entries.push(((*row).clone(), PanelItem::KeepQuestion(ask.places)));
                 entries.push(((*row).clone(), PanelItem::KeepAnswers(ask.places)));
             }
-            for hint in projection.hints.get(&row.id).into_iter().flatten() {
-                if !mapping.hint_dismissed(hint.from, hint.into) {
-                    entries.push(((*row).clone(), PanelItem::Hint(hint.clone())));
-                }
+            if asked.contains(&row.id) {
+                entries.push(((*row).clone(), PanelItem::MayBe));
             }
             if mapping.expanded.contains(&row.id) {
                 let items = projection.members.get(&row.id).into_iter().flatten();
@@ -283,7 +263,7 @@ impl DocumentView {
             query,
             filter: mapping.filter,
             expanded: mapping.expanded.clone(),
-            dismissed: mapping.dismissed_hint_count(),
+            apart: mapping.apart.changes(),
             keep,
             entries: entries.clone(),
         });

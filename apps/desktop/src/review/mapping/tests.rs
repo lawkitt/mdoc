@@ -433,7 +433,7 @@ fn a_closed_card_gives_no_half_typed_alias(cx: &mut gpui::TestAppContext) {
 /// Whom the user just took apart with New alias is not offered back, also
 /// where the other one was not replaced yet.
 #[gpui::test]
-fn a_new_alias_brings_no_merge_hint(cx: &mut gpui::TestAppContext) {
+fn a_new_alias_brings_no_question(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     for (full, short, replaced_first) in [
@@ -462,7 +462,7 @@ fn a_new_alias_brings_no_merge_hint(cx: &mut gpui::TestAppContext) {
             app.pii.shown().names.iter().map(|name| name.id).collect()
         });
         for id in names {
-            let hint = Box::leak(format!("merge-hint-{id}").into_boxed_str());
+            let hint = Box::leak(format!("may-be-{id}").into_boxed_str());
             assert!(cx.debug_bounds(hint).is_none(), "{id}, {replaced_first}");
         }
     }

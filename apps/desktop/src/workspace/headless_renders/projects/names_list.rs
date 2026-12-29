@@ -1,9 +1,9 @@
-//! The Names tab's details: a name in no document, one with the same words in
-//! another category with Merge, Merge asking for one category, a merged name
-//! with Separate, a refused label, and Forget's question.
-//! The scenes forget the names they add, so the Project's list shows as it
-//! did.
+//! The Names tab's details: a name in no document, Change category, Add name
+//! with words that are known, a refused label, and Forget's question.
+//! The scenes forget the name they add, so the Project's list shows as it did.
 use crate::workspace::headless_renders::{Driver, Result};
+use crate::workspace::object_menu::MenuOf;
+use gpui::px;
 use mdoc_pii::{Category, rules::Number};
 use mdoc_vault::Owner;
 use serde_json::json;
@@ -27,22 +27,26 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
     let harbor = add(d, id, Category::Organization, "Harbor Logistics GmbH")?;
     d.capture_with("project-names-unused", page())?;
 
-    // The firm's words again, as a Person.
-    let twin = add(d, id, Category::Person, wording)?;
-    d.capture_with("project-names-duplicate", page())?;
-
-    // Merge asks for one category first.
-    d.change(|w, window, cx| w.merge_project_name(id, twin, org.number, window, cx))?;
-    d.capture_with("project-names-merge-category", page())?;
-    // #607: once merged, the name shows under the firm with Separate.
+    // Its categories, each with the alias that it would give.
     d.change(|w, window, cx| {
-        w.recategorize_project_name(id, twin, Category::Organization, cx);
-        w.merge_project_name(id, twin, org.number, window, cx);
+        let of = MenuOf::NameCategory(id.to_owned(), Some(org.number));
+        w.choose_name(org.number, cx);
+        w.open_object_menu(of, gpui::point(px(1180.), px(170.)), true, window, cx)
     })?;
-    let says = format!("ORG_{twin} is now {}", org.alias);
-    let merged = json!({"project_page": true, "move_toast": says});
-    d.capture_with("project-names-merged", merged)?;
-    d.change(|w, _, cx| w.dismiss_toast(cx))?;
+    d.capture_with("project-names-category", page())?;
+    d.key("escape")?;
+
+    // Add name knows the words already.
+    d.change(|w, window, cx| {
+        w.toggle_add_name(window, cx);
+        let page = w.project_ui.page.as_ref().ok_or("the Project page")?;
+        let add = page.add_field().clone();
+        add.update(cx, |input, cx| input.set_value(wording.clone(), cx));
+        cx.notify();
+        Ok::<_, String>(())
+    })??;
+    d.capture_with("project-names-add-known", page())?;
+    d.change(|w, window, cx| w.toggle_add_name(window, cx))?;
 
     // A label no alias can have.
     d.change(|w, window, cx| {
@@ -63,14 +67,9 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
     d.key("escape")?;
 
     d.change(|w, _, cx| {
-        w.separate_project_name(id, twin, cx);
-        for name in [twin, harbor] {
-            let names = w.project_names(id).ok_or("the fixture Project's names")?;
-            let asked = names.row(name).ok_or("the added name")?.listed();
-            w.forget_project_name(id, name, &asked, cx)
-                .map_err(|e| e.to_string())?;
-        }
-        Ok::<_, String>(())
+        let names = w.project_names(id).ok_or("the fixture Project's names")?;
+        let asked = names.row(harbor).ok_or("the added name")?.listed();
+        (w.forget_project_name(id, harbor, &asked, cx)).map_err(|e| e.to_string())
     })??;
     d.settle()
 }

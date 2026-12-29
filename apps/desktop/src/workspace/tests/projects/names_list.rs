@@ -60,9 +60,9 @@ fn known(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, project: &str) ->
     known.map(|name| name.number).collect()
 }
 
-/// One firm that a Project knows twice, once in capitals, is offered as one.
+/// Of one firm that a Project knows twice, once in capitals, it asks.
 #[gpui::test]
-fn a_name_in_capitals_is_offered_as_the_same(cx: &mut TestAppContext) {
+fn a_name_in_capitals_may_be_the_same(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = names_list(cx, dir.path());
     // Found as a person, then corrected.
@@ -76,11 +76,13 @@ fn a_name_in_capitals_is_offered_as_the_same(cx: &mut TestAppContext) {
     tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
     cx.run_until_parked();
     assert_ne!(small, large);
-    let row = tabs.read_with(cx, |tabs, _| {
-        tabs.project_names(&id).unwrap().row(small).unwrap().clone()
+    tabs.read_with(cx, |tabs, _| {
+        let names = tabs.project_names(&id).unwrap();
+        let both = [small, large];
+        let asked = names.questions.iter().find(|one| both.contains(&one.name));
+        let asked = asked.expect("a question about the firm");
+        assert!(asked.fits.len() == 1 && both.contains(&asked.fits[0]));
     });
-    let offered: Vec<_> = row.duplicates.iter().map(|other| other.number).collect();
-    assert_eq!(offered, [large]);
 }
 
 #[gpui::test]
@@ -156,9 +158,9 @@ fn forget_stops_when_its_name_was_combined_elsewhere(cx: &mut TestAppContext) {
     assert!(said);
 }
 
-/// #2267: Merge and Separate go with what they did; the shortcuts work on.
+/// #2267: Same person and Separate go with what they did; the shortcuts work on.
 #[gpui::test]
-fn shortcuts_work_after_merge_and_separate(cx: &mut TestAppContext) {
+fn shortcuts_work_after_an_answer_and_separate(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = names_list(cx, dir.path());
     cx.simulate_resize(size(px(1200.), px(800.)));
@@ -183,9 +185,9 @@ fn shortcuts_work_after_merge_and_separate(cx: &mut TestAppContext) {
     };
     let row = tabs.read_with(cx, |tabs, _| {
         let names = tabs.project_names(&id).unwrap();
-        let mut rows = names.rows.iter().filter(|row| !row.duplicates.is_empty());
-        let row = rows.next().expect("two of one name");
-        (row.name.alias.clone(), row.duplicates[0].alias.clone())
+        let asked = names.questions.first().expect("two of one name");
+        let alias = |number| names.row(number).unwrap().name.alias.clone();
+        (alias(asked.name), alias(asked.fits[0]))
     });
     // A press shows, focused, before its release takes the button away.
     let press = |cx: &mut VisualTestContext, name: String| {
@@ -200,20 +202,18 @@ fn shortcuts_work_after_merge_and_separate(cx: &mut TestAppContext) {
     };
     click(cx, format!("project-identity-{}", row.0).leak());
     draw(cx);
-    press(cx, format!("project-merge-{}-{}", row.0, row.1));
-    assert!(palette(cx), "after Merge");
-    press(cx, "project-joined-names".into());
-    let separate = [row.0, row.1].map(|alias| format!("project-separate-{alias}"));
-    let mut shown = |name: &String| cx.debug_bounds(name.clone().leak()).is_some();
-    let separate = separate.iter().find(|name| shown(name)).unwrap().clone();
-    press(cx, separate);
+    press(cx, format!("project-same-{}", row.1));
+    assert!(palette(cx), "after the answer");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    press(cx, "project-name-take-back".into());
     assert!(palette(cx), "after Separate");
 }
 
 /// Two names with no word in common are one by hand, from the list alone;
 /// a firm is not offered for a person.
 #[gpui::test]
-fn a_name_is_merged_with_any_other_of_its_category(cx: &mut TestAppContext) {
+fn a_name_is_the_same_as_any_other_of_its_category(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = names_list(cx, dir.path());
     cx.simulate_resize(size(px(1200.), px(800.)));
@@ -222,9 +222,9 @@ fn a_name_is_merged_with_any_other_of_its_category(cx: &mut TestAppContext) {
     let rosa = add_name(&vault, &id, Person, "Rosa Lind");
     tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
     draw(cx);
-    choose(cx, "merge-with", "PERSON_3");
+    choose(cx, "same-as", "PERSON_3");
     draw(cx);
-    let into = |number: u64| -> &'static str { format!("project-merge-into-{number}").leak() };
+    let into = |number: u64| -> &'static str { format!("project-same-as-{number}").leak() };
     assert!(cx.debug_bounds(into(rosa)).is_some());
     for not in [3, firm] {
         assert!(cx.debug_bounds(into(not)).is_none(), "{not} is offered");
@@ -240,6 +240,7 @@ fn a_name_is_merged_with_any_other_of_its_category(cx: &mut TestAppContext) {
         draw(cx);
         assert_eq!(cx.debug_bounds(into(rosa)).is_some(), found, "{typed}");
     }
+    // It compares the two, and nothing is one before the answer.
     key(cx, "enter");
     cx.run_until_parked();
     let shows_as = |cx: &mut VisualTestContext| {
@@ -247,16 +248,25 @@ fn a_name_is_merged_with_any_other_of_its_category(cx: &mut TestAppContext) {
             tabs.project_names(&id).unwrap().row(3).unwrap().name.number
         })
     };
-    assert_eq!(shows_as(cx), rosa);
-    draw(cx);
-    assert!(cx.debug_bounds("project-merge-menu").is_none());
-    click(cx, "move-toast-undo");
     assert_eq!(shows_as(cx), 3);
+    draw(cx);
+    assert!(cx.debug_bounds("project-same-as-menu").is_none());
+    click(cx, format!("project-same-PERSON_{rosa}").leak());
+    let one = shows_as(cx);
+    assert!([3, rosa].contains(&one));
+    let row = |tabs: &Workspace| tabs.project_names(&id).unwrap().row(rosa).unwrap().clone();
+    assert_eq!(tabs.read_with(cx, |tabs, _| row(tabs).members.len()), 1);
+    draw(cx);
+    // At once it could be the second press of a double click.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    click(cx, "project-name-take-back");
+    assert_eq!(tabs.read_with(cx, |tabs, _| row(tabs).members.len()), 0);
 }
 
-/// What another window combined since the menu opened is not merged with it.
+/// What another window combined since the menu opened is not made one with it.
 #[gpui::test]
-fn a_row_that_changed_elsewhere_is_not_merged(cx: &mut TestAppContext) {
+fn a_row_that_changed_elsewhere_is_not_made_one(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = names_list(cx, dir.path());
     cx.simulate_resize(size(px(1200.), px(800.)));
@@ -266,11 +276,15 @@ fn a_row_that_changed_elsewhere_is_not_merged(cx: &mut TestAppContext) {
     draw(cx);
     // Combined into another, and another combined into it.
     for (from, into) in [(3, rosa), (rosa, 3)] {
-        choose(cx, "merge-with", "PERSON_3");
+        choose(cx, "same-as", "PERSON_3");
         combine_elsewhere(&tabs, cx, &id, (from, into));
         tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
         draw(cx);
-        click(cx, format!("project-merge-into-{nora}").leak());
+        // The menu is closed since, or its choice only compares.
+        if let Some(line) = cx.debug_bounds(format!("project-same-as-{nora}").leak()) {
+            cx.simulate_click(line.center(), Default::default());
+            cx.run_until_parked();
+        }
         let row = |number: u64, cx: &mut VisualTestContext| {
             tabs.read_with(cx, |tabs, _| {
                 tabs.project_names(&id)

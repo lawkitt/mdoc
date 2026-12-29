@@ -437,7 +437,9 @@ impl Workspace {
                     "more-move" => crate::i18n::t(table::MOVE_TO_PROJECT.label).into(),
                     _ => item.label.to_string(),
                 };
-                add(label, Command::More(item.icon, item.run));
+                if let Some(icon) = item.icon {
+                    add(label, Command::More(icon, item.run));
+                }
             }
             menu.extend([
                 &table::FIND,

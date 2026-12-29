@@ -82,6 +82,31 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     d.change(|w, window, cx| w.navigate(true, window, cx))?;
     d.capture_with("names-tab-back", page())?;
     search(d, "")?;
+    // Nobody joined yet: the questions, one after the other. "Okafor" of the
+    // e-mails may be Daniel or Samuel, "D. Okafor" only Daniel; "Dan" is
+    // nobody's short form.
+    let [okafor, dan, d_okafor] = [daniel + 5, daniel + 9, daniel + 14];
+    d.change(|w, window, cx| {
+        for name in [dan, d_okafor] {
+            w.separate_project_name(&id, name, cx);
+        }
+        w.choose_name(okafor, cx);
+        w.focus_name_details(window, cx);
+    })?;
+    d.settle()?;
+    d.capture_with("names-asked", page())?;
+    d.change(|w, window, cx| {
+        w.choose_name(d_okafor, cx);
+        w.answer_same(d_okafor, daniel, window, cx)
+    })?;
+    d.settle()?;
+    d.capture_with("names-answered", page())?;
+    d.change(|w, window, cx| w.compare_names(dan, Some(daniel), window, cx))?;
+    d.settle()?;
+    d.capture_with("names-same-as", page())?;
+    search(d, "danny")?;
+    d.capture_with("names-nothing-found", page())?;
+    search(d, "")?;
     d.resize(720., 480.)?;
     let narrow = || json!({"project_page": true, "viewport": [720., 480.]});
     let list = |d: &mut Driver| d.change(|w, window, cx| w.focus_names_list(window, cx));
@@ -90,6 +115,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     list(d)?;
     d.key("enter")?;
     d.capture_with("names-tab-narrow-details", narrow())?;
+    d.change(|w, _, cx| w.choose_name(okafor, cx))?;
     languages::select(d, "ru")?;
     tokens::set_interface_size(InterfaceSize::Large);
     list(d)?;

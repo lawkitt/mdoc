@@ -186,6 +186,51 @@ pub(crate) fn now_is(words: [&str; 2], aliases: [&str; 2]) -> String {
         english,
     )
 }
+/// The names that may be somebody else, over the categories.
+pub(crate) const MAY_BE_THE_SAME: &str = "May be the same";
+pub(crate) fn may_be(name: &str) -> String {
+    crate::i18n::phrase("May be {name}", &[("name", &name)])
+}
+/// How many names of `category` one may be.
+pub(crate) fn so_many_fit(count: usize, category: Category) -> String {
+    match category {
+        Category::Person => crate::i18n::phrase("{n} people fit", &[("n", &count)]),
+        _ => crate::i18n::phrase("{n} names fit", &[("n", &count)]),
+    }
+}
+pub(crate) const COMPARE: &str = "Compare";
+pub(crate) fn both_will_use(alias: &str) -> String {
+    crate::i18n::phrase(
+        "Both names will use {alias} throughout this Project.",
+        &[("alias", &alias)],
+    )
+}
+pub(crate) const ONE_ALIAS_FOR_BOTH: &str =
+    "The two names then use one alias throughout this Project.";
+/// The answer that two names of `category` are one.
+pub(crate) fn same_one(category: Category) -> &'static str {
+    match category {
+        Category::Person => "Same person",
+        Category::Organization => "Same organization",
+        Category::Address => "Same address",
+        _ => "The same",
+    }
+}
+pub(crate) const NOT_THE_SAME: &str = "Not the same";
+pub(crate) const NONE_OF_THEM: &str = "None of them";
+/// The same for a document in no Project.
+pub(super) fn both_will_use_here(alias: &str) -> String {
+    crate::i18n::phrase(
+        "Both names will use {alias} in this document.",
+        &[("alias", &alias)],
+    )
+}
+pub(super) const ONE_ALIAS_FOR_BOTH_HERE: &str =
+    "The two names then use one alias in this document.";
+pub(super) const COMPARE_ON_NAMES_PAGE: &str = "Compare on the Names page";
+pub(super) fn see_all_on_names_page(names: usize) -> String {
+    crate::i18n::phrase("See all {n} on the Names page", &[("n", &names)])
+}
 pub(super) fn applied(n: usize) -> String {
     format!("Replaced {n}")
 }
@@ -297,16 +342,6 @@ pub(super) fn replace_word(word: impl Display) -> String {
 /// A mention row's suffix when it is applied.
 pub(super) const COMMA_APPLIED: &str = ", applied";
 pub(super) const NOT_A_NAME: &str = "Not a name";
-
-// ---- Merge hints and the checklist -------------------------------------------------------
-
-pub(super) fn looks_like(wording: impl Display) -> String {
-    format!("Looks like {wording}")
-}
-pub(super) const MERGE: &str = "Merge";
-pub(super) fn merge_with(wording: impl Display) -> String {
-    format!("Merge with {wording}")
-}
 
 // ---- The replacement popup ------------------------------------------------------------------
 

@@ -2,6 +2,7 @@
 //! it, from the Project's names in the Vault (`project_names`). What the
 //! user does with a name is here; each action is about the names as the
 //! details show them.
+mod asked;
 mod details;
 mod list;
 mod tab;
@@ -10,7 +11,6 @@ use super::view::empty_line;
 use crate::names::{Listed, Names};
 use crate::workspace::Workspace;
 use crate::workspace::projects::text;
-use crate::workspace::toasts::{Merge, MergedIn};
 use crate::{
     document::DocumentView,
     ui::text_field::{SearchInput, SearchInputEvent},
@@ -30,8 +30,6 @@ pub(in crate::workspace) use tab::NamesTab;
 pub(in crate::workspace) enum Refusal {
     NoLabel,
     KnownWord,
-    /// Merging with a name of this other category.
-    OtherCategory(Category),
     /// Another window or app changed the name since it was drawn.
     Changed,
     Failed(String),
@@ -58,10 +56,14 @@ impl Workspace {
 
     /// Project `id`'s names, or why they can't be read.
     fn read_names(&self, id: &str) -> Option<Result<Rc<Names>, String>> {
-        self.projects.project(id)?;
+        let apart = &self.projects.project(id)?.dismissed;
         self.projects.names(id, || {
             let known = self.vault.vault()?.known(&Owner::Project(id.to_string()));
-            Some(known.map(Names::of).map_err(|error| error.to_string()))
+            Some(
+                known
+                    .map(|known| Names::of(known, apart))
+                    .map_err(|error| error.to_string()),
+            )
         })
     }
 
@@ -100,9 +102,14 @@ impl Workspace {
         }
         self.reread_replies(cx);
         let names = self.project_names(id);
+        let apart = self
+            .projects
+            .project(id)
+            .map(|project| project.dismissed.clone());
         for view in members {
             view.update(cx, |view, cx| {
                 view.project.set_names(names.clone());
+                view.set_kept_apart(apart.as_deref().unwrap_or_default(), cx);
                 cx.notify();
             });
         }
@@ -167,7 +174,7 @@ impl Workspace {
         let says = match self.project_names(project)?.renamed(id, label) {
             Ok(alias) => crate::review::text::rename_label(&alias),
             Err(Refused::NoLabel) => crate::i18n::t(crate::review::text::NO_LABEL).into(),
-            Err(Refused::KnownWord) => crate::i18n::t(crate::review::text::KNOWN_WORD).into(),
+            Err(Refused::KnownWord) => text::known_word(label),
             Err(_) => return None,
         };
         let asked = (self.project_ui.page.as_ref()).is_some_and(|page| page.refusal.is_some());
@@ -323,41 +330,6 @@ impl Workspace {
         self.answer(project, id, did.map_err(Refusal::from), cx)
     }
 
-    /// The row's Merge: name `id` and all of its row show as `into`, and a
-    /// toast says so.
-    pub(in crate::workspace) fn merge_project_name(
-        &mut self,
-        project: &str,
-        id: Number,
-        into: Number,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let rows = self.project_names(project);
-        let row = |id| rows.as_ref().and_then(|names| names.row(id));
-        let (Some(this), Some(other)) = (row(id), row(into)) else {
-            self.answer(project, id, Err(Refusal::Changed), cx);
-            return;
-        };
-        if this.name.category != other.name.category {
-            let refusal = Refusal::OtherCategory(other.name.category);
-            self.answer(project, id, Err(refusal), cx);
-            return;
-        }
-        let seen = [this.listed(), other.listed()].concat();
-        if self.act_on_names(project, id, &seen, cx, |project| project.combine(id, into)) {
-            let [from, to] = [this, other].map(|row| row.words().next().unwrap_or_default());
-            let merge = Merge {
-                of: MergedIn::Project(project.to_owned()),
-                name: id,
-                root: into,
-            };
-            let aliases = [&this.name.alias, &other.name.alias].map(String::as_str);
-            let line = crate::review::text::now_is([&from, &to], aliases);
-            self.show_merged(line, merge, window, cx);
-        }
-    }
-
     /// A combined name's Separate: it shows apart again.
     pub(in crate::workspace) fn separate_project_name(
         &mut self,
@@ -368,7 +340,7 @@ impl Workspace {
         self.act_on_row(project, id, cx, |project| project.separate(id));
     }
 
-    /// Give the row of `id` `category`, as Merge across categories asks.
+    /// The row of `id` is of `category` from now on.
     pub(in crate::workspace) fn recategorize_project_name(
         &mut self,
         project: &str,
@@ -420,19 +392,48 @@ impl Workspace {
     }
 
     /// Nothing at all in the list, or nothing matching, or none that can be
-    /// read.
-    pub(super) fn no_names(&self, project: &str, filter: &str) -> gpui::Div {
+    /// read: with what to do next.
+    pub(super) fn no_names(
+        &self,
+        project: &str,
+        filter: &str,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let theme = self.window.theme.get();
         if let Some(Err(error)) = self.read_names(project) {
             let caution = style::markdown_style(theme).alert_caution;
             let why = text::names_not_read(crate::i18n::message(error));
             return empty_line(why, theme.pdf_style()).text_color(caution);
         }
-        let line = match filter.is_empty() {
-            true => text::NO_NAMES,
-            false => text::NO_NAMES_MATCH,
+        let documents = self.member_summaries(project);
+        let unread = documents.iter().filter(|one| !one.scanned).count();
+        let line = match (filter, documents.len(), unread) {
+            ("", 0, _) => crate::i18n::t(text::NO_DOCUMENTS_NO_NAMES).to_owned(),
+            ("", _, 0) => crate::i18n::t(text::NO_NAMES).to_owned(),
+            ("", _, unread) => text::wait_for_a_scan(unread),
+            (typed, ..) => text::nothing_has(typed),
         };
-        empty_line(crate::i18n::t(line), theme.pdf_style())
+        let clear = (!filter.is_empty()).then(|| {
+            div().flex().child(
+                self.page_control(
+                    "project-names-clear",
+                    crate::i18n::t(text::CLEAR_SEARCH),
+                    cx,
+                )
+                .border_1()
+                .border_color(theme.pdf_style().border)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.clear_name_search(cx);
+                    this.focus_names_list(window, cx);
+                })),
+            )
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(empty_line(line, theme.pdf_style()))
+            .children(clear)
     }
 
     /// The list and the details beside each other, or one of them where the

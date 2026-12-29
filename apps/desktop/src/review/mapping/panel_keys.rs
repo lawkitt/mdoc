@@ -52,7 +52,7 @@ impl DocumentView {
             PanelItem::Category { .. }
             | PanelItem::KeepQuestion(_)
             | PanelItem::KeepAnswers(_)
-            | PanelItem::Hint(_) => None,
+            | PanelItem::MayBe => None,
         }
     }
 

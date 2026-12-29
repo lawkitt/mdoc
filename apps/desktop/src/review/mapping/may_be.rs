@@ -1,0 +1,456 @@
+//! A name that may be somebody else: a line under it in the Names panel, and
+//! the question in its card. Nothing waits for the answer, and mdoc never
+//! joins by itself.
+use super::panel_rows::MENTION_INSET;
+use crate::i18n::t;
+use crate::review::doing::Did;
+use crate::review::shown::{Place, name_id};
+use crate::review::text;
+use crate::workspace::{ProjectEvent, TabEvent};
+use crate::{document::DocumentView, ui, ui::tokens};
+use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+use mdoc_pii::{Category, rules::Number};
+use mdoc_session::may_be::Question;
+use mdoc_session::open::{Spot, Who, Whom};
+use std::{sync::Arc, time::Duration};
+
+/// So many show in the card, where the Names page has the others.
+const IN_CARD: usize = 3;
+/// A press or a Return so soon after an answer was meant for it.
+const TOO_SOON: Duration = Duration::from_millis(500);
+
+/// Somebody whom a name may be.
+#[derive(Clone)]
+pub(super) struct Fit {
+    who: Who,
+    words: String,
+    /// None before it has a number: Replace gives it.
+    alias: Option<String>,
+}
+
+/// The pairs that the user said are two.
+#[derive(Default)]
+pub(super) struct Apart {
+    pub(super) known: Vec<(Number, Number)>,
+    /// Those of which one has no number yet: kept once both have.
+    waiting: Vec<Pair>,
+    /// Raised by each change.
+    changes: u64,
+}
+
+/// Those of [`Apart::waiting`], as an action finds them again.
+pub(in crate::review) struct Waiting(Vec<(Pair, [Option<Spot>; 2])>);
+
+type Pair = (Who, Who);
+
+/// Whom the names shown may be, with the revision and the changes of
+/// [`Apart`] that it was read at.
+pub(super) type Read = ((u64, u64), Arc<[Question<Who>]>);
+
+impl Apart {
+    pub(super) fn changes(&self) -> u64 {
+        self.changes
+    }
+}
+
+impl DocumentView {
+    /// Whom the names here may be, in all of the Project.
+    pub(super) fn questions(&self) -> Arc<[Question<Who>]> {
+        let mapping = &self.pii.mapping;
+        let now = (self.pii.shown.revision, mapping.apart.changes);
+        let mut last = mapping.questions.borrow_mut();
+        if let Some((of, questions)) = &*last
+            && *of == now
+        {
+            return questions.clone();
+        }
+        let (apart, rows) = (&mapping.apart, &self.pii.shown.rows);
+        let questions: Arc<[_]> = (self.pii.open.may_be(rows, &apart.known, &apart.waiting)).into();
+        *last = Some((now, questions.clone()));
+        questions
+    }
+
+    /// Whom name `id` may be.
+    pub(super) fn fits(&self, id: u64) -> Vec<Fit> {
+        let questions = self.questions();
+        let asked = questions.iter().find(|one| name_id(&one.name) == id);
+        let fit = |who: &Who| {
+            let id = name_id(who);
+            Some(Fit {
+                who: who.clone(),
+                words: mdoc_editor::on_one_line(&self.words_of_name(id)?),
+                alias: match who {
+                    Who::Known(number) => self.pii.open.names().alias(*number),
+                    _ => None,
+                },
+            })
+        };
+        let mut fits: Vec<Fit> = (asked.into_iter().flat_map(|one| &one.fits))
+            .filter_map(fit)
+            .collect();
+        fits.sort_by_cached_key(|fit| fit.words.to_lowercase());
+        fits
+    }
+
+    /// The names that name `id` may be, and those that may be it.
+    pub(super) fn names_like(&self, id: u64) -> Vec<u64> {
+        let questions = self.questions();
+        let mut like = Vec::new();
+        for one in questions.iter() {
+            let name = name_id(&one.name);
+            let mut fits = one.fits.iter().map(name_id);
+            if name == id {
+                like.extend(fits);
+            } else if fits.any(|fit| fit == id) {
+                like.push(name);
+            }
+        }
+        like
+    }
+
+    /// The user said that `name` is none of `others`.
+    pub(super) fn keep_apart(&mut self, name: &Who, others: &[Who], cx: &mut Context<Self>) {
+        let apart = &mut self.pii.mapping.apart;
+        let mut pairs = Vec::new();
+        for other in others {
+            match (name, other) {
+                (Who::Known(a), Who::Known(b)) => pairs.push((*a, *b)),
+                _ => apart.waiting.push((name.clone(), other.clone())),
+            }
+        }
+        apart.known.extend(&pairs);
+        apart.changes += 1;
+        if self.project.link().is_some() && !pairs.is_empty() {
+            cx.emit(TabEvent::Project(ProjectEvent::Apart(pairs)));
+        }
+        cx.notify();
+    }
+
+    /// Where the names stand that wait for a number.
+    pub(in crate::review) fn waiting_apart(&self) -> Waiting {
+        let shown = &self.pii.shown;
+        let spot = |who: &Who| {
+            let whose =
+                |place: &&Place| shown.name(place.name).is_some_and(|name| name.who == *who);
+            Some(shown.places.iter().find(whose)?.at)
+        };
+        let waiting = self.pii.mapping.apart.waiting.iter();
+        Waiting(
+            waiting
+                .map(|pair| (pair.clone(), [spot(&pair.0), spot(&pair.1)]))
+                .collect(),
+        )
+    }
+
+    /// Those that have their numbers now are kept apart for good.
+    pub(in crate::review) fn settle_apart(&mut self, waiting: Waiting, cx: &mut Context<Self>) {
+        for (pair, spots) in waiting.0 {
+            let now = |who: &Who, at: Option<Spot>| match who {
+                Who::Known(_) => Some(who.clone()),
+                _ => {
+                    let place = self.pii.shown.at(at?)?;
+                    Some(self.pii.shown.name(place.name)?.who.clone())
+                }
+            };
+            let both = now(&pair.0, spots[0]).zip(now(&pair.1, spots[1]));
+            if let Some((a @ Who::Known(_), b @ Who::Known(_))) = both {
+                self.pii.mapping.apart.waiting.retain(|one| *one != pair);
+                if a != b {
+                    self.keep_apart(&a, &[b], cx);
+                }
+            }
+        }
+    }
+
+    /// The pairs with numbers, sorted: a Project made from this tab keeps
+    /// those between the names the move brings it.
+    pub(crate) fn kept_apart(&self) -> Vec<(Number, Number)> {
+        let known = self.pii.mapping.apart.known.iter();
+        let mut pairs: Vec<_> = known.map(|(a, b)| (*a.min(b), *a.max(b))).collect();
+        pairs.sort_unstable();
+        pairs.dedup();
+        pairs
+    }
+
+    /// The pairs that the document's Project keeps apart now.
+    pub(crate) fn set_kept_apart(&mut self, pairs: &[(Number, Number)], cx: &mut Context<Self>) {
+        let apart = &mut self.pii.mapping.apart;
+        if apart.known != pairs {
+            apart.known = pairs.to_vec();
+            apart.changes += 1;
+            cx.notify();
+        }
+    }
+
+    /// Whether what comes now was meant for the answer just given: a double
+    /// click, or a Return that is held.
+    pub(super) fn still_answering(&mut self, cx: &mut Context<Self>) -> bool {
+        let now = cx.background_executor().now();
+        let answered = &mut self.pii.mapping.answered;
+        let still = answered.is_some_and(|at| now.duration_since(at) < TOO_SOON);
+        *answered = still.then_some(now);
+        still
+    }
+
+    fn answered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pii.mapping.answered = Some(cx.background_executor().now());
+        window.focus(&self.pii.focus, cx);
+        cx.notify();
+    }
+
+    /// Same person: all of name `id` is `whom`, in the whole Project.
+    fn answer_same(&mut self, id: u64, whom: &Fit, window: &mut Window, cx: &mut Context<Self>) {
+        let there = self.all_of(name_id(&whom.who)).map(|to| Whom::At(to.at));
+        let to = match (there, &whom.who) {
+            (Some(to), _) => to,
+            (None, Who::Known(number)) => Whom::Name(*number),
+            _ => return,
+        };
+        let Some((from, words)) = self.all_of(id).zip(self.words_of_name(id)) else {
+            return;
+        };
+        let did = self.act(cx, |open, vault| open.same_person(vault, from.at, to));
+        if let Some(Did { answer, before }) = did {
+            let (name, root) = answer;
+            self.joined(
+                [&words, &whom.words.as_str().into()],
+                name,
+                root,
+                before,
+                cx,
+            );
+        }
+        self.answered(window, cx);
+    }
+
+    /// The line under a name that may be somebody else, which opens its card.
+    pub(super) fn may_be_row(
+        &self,
+        index: usize,
+        id: u64,
+        category: Category,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme.get();
+        let fits = self.fits(id);
+        let says = match fits.as_slice() {
+            [one] => text::may_be(&one.words),
+            many => text::so_many_fit(many.len(), category),
+        };
+        let compare = t(text::COMPARE);
+        let focus = (self.pii.mapping.compare_focus.borrow_mut())
+            .entry(id)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone();
+        div()
+            .id(SharedString::from(format!("replacement-entry-{index}")))
+            .when(cfg!(test), |v| {
+                v.debug_selector(move || format!("may-be-{id}"))
+            })
+            .w_full()
+            .h(px(super::panel::ROW_HEIGHT))
+            .pl(px(MENTION_INSET))
+            .pr_2()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_size(tokens::text(tokens::TEXT_SMALL))
+            .text_color(theme.pdf_style().header_muted)
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .truncate()
+                    .child(says.clone()),
+            )
+            .child(div().flex_shrink_0().child("·"))
+            .child(
+                ui::link_button(
+                    SharedString::from(format!("may-be-compare-{id}")),
+                    compare,
+                    theme,
+                    true,
+                )
+                .track_focus(&focus)
+                .when(cfg!(test), |v| {
+                    v.debug_selector(move || format!("may-be-compare-{id}"))
+                })
+                .aria_label(format!("{compare}. {says}"))
+                .px_1()
+                .text_size(tokens::text(tokens::TEXT_SMALL))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    let first = this.pii.shown.of_name(id).next();
+                    if let Some((place, at)) = first.map(|one| (one.id, one.range.start)) {
+                        this.navigate_identity_mention(place, at, window, cx);
+                    }
+                })),
+            )
+            .into_any_element()
+    }
+
+    /// The question in the card of name `id`.
+    pub(super) fn may_be_in_card(
+        &self,
+        id: u64,
+        category: Category,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let fits = self.fits(id);
+        let name = self.pii.shown.name(id)?.who.clone();
+        if fits.is_empty() {
+            return None;
+        }
+        let theme = self.theme.get();
+        let p = theme.pdf_style();
+        let small = tokens::text(tokens::TEXT_SMALL);
+        let in_project = self.project.link().is_some();
+        // The Names page has the names that have a number.
+        let page = match &name {
+            Who::Known(number) if in_project => Some(*number),
+            _ => None,
+        };
+        let more = page.is_some() && fits.len() > IN_CARD;
+        let same = t(text::same_one(category));
+        let both = match (fits.as_slice(), in_project) {
+            (
+                [
+                    Fit {
+                        alias: Some(alias), ..
+                    },
+                ],
+                true,
+            ) => text::both_will_use(alias),
+            (
+                [
+                    Fit {
+                        alias: Some(alias), ..
+                    },
+                ],
+                false,
+            ) => text::both_will_use_here(alias),
+            (_, true) => t(text::ONE_ALIAS_FOR_BOTH).to_owned(),
+            (_, false) => t(text::ONE_ALIAS_FOR_BOTH_HERE).to_owned(),
+        };
+        let show = if more { IN_CARD } else { fits.len() };
+        let rows = fits.iter().take(show).enumerate().map(|(at, fit)| {
+            let whom = fit.clone();
+            let says = match &fit.alias {
+                Some(alias) => format!("{same}, {}, {alias}", fit.words),
+                None => format!("{same}, {}", fit.words),
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().child(fit.words.clone()))
+                        .children(fit.alias.clone().map(|alias| {
+                            div()
+                                .text_size(small)
+                                .text_color(theme.applied())
+                                .child(alias)
+                        })),
+                )
+                .child(
+                    self.popup_control(
+                        SharedString::from(format!("direct-same-{at}")),
+                        same,
+                        enabled,
+                        cx,
+                    )
+                    .aria_label(says)
+                    .flex_shrink_0()
+                    .border_1()
+                    .border_color(p.border)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.answer_same(id, &whom, window, cx)
+                    })),
+                )
+        });
+        let others: Vec<Who> = fits.iter().map(|fit| fit.who.clone()).collect();
+        let none = (!more).then(|| {
+            let label = match fits.len() {
+                1 => text::NOT_THE_SAME,
+                _ => text::NONE_OF_THEM,
+            };
+            self.popup_control("direct-not-the-same", t(label), enabled, cx)
+                .ml(px(-8.))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.keep_apart(&name, &others, cx);
+                    this.answered(window, cx);
+                }))
+        });
+        let link = page.map(|number| {
+            let label = match more {
+                true => text::see_all_on_names_page(fits.len()),
+                false => t(text::COMPARE_ON_NAMES_PAGE).to_owned(),
+            };
+            self.popup_control("direct-compare", label, true, cx)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(TabEvent::Project(ProjectEvent::Compare(number)));
+                }))
+        });
+        Some(
+            div()
+                .id("direct-may-be")
+                .when(cfg!(test), |v| v.debug_selector(|| "direct-may-be".into()))
+                .flex_shrink_0()
+                .pt(px(10.))
+                .border_t_1()
+                .border_color(p.border)
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(t(text::MAY_BE_THE_SAME)),
+                        )
+                        .child(
+                            div()
+                                .text_size(small)
+                                .text_color(p.header_muted)
+                                .child(both),
+                        ),
+                )
+                .children(rows)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x(px(8.))
+                        .children(none)
+                        .children(link),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The names that may be somebody else, as the panel lists them.
+    #[cfg(any(
+        test,
+        all(
+            debug_assertions,
+            feature = "headless-renders",
+            any(target_os = "macos", target_os = "windows")
+        )
+    ))]
+    pub(crate) fn asked_names(&self) -> Vec<u64> {
+        self.questions()
+            .iter()
+            .map(|one| name_id(&one.name))
+            .collect()
+    }
+}

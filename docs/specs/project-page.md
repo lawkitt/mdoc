@@ -29,3 +29,24 @@ What a name is: [Names](names.md). The rest of the app: [Desktop](desktop.md).
   are read when a name is chosen, never logged and never kept.
 - A sentence opens its document at that place, found by the place's id: once
   it is gone, mdoc says so and shows no other place with the same words.
+
+## May be the same
+
+- What mdoc asks about is the rule of [Names](names.md); it never joins two
+  names by itself, and shows everybody who fits with nobody chosen in
+  advance.
+- The question is on the Names page, and in Review in the name's card, before
+  Replace and after it. Neither Replace nor Copy waits for an answer: without
+  one the name has its own alias.
+- `Same person` joins the two in the whole Project; the fuller name keeps its
+  alias. `Separate` takes it back. Before Replace it replaces the name's
+  places first.
+- `Not the same` is kept for the pair in the Project, and the pair is not
+  asked about again. Before Replace the pair waits in the open document until
+  both names have a number; closing the document first brings the question
+  back once.
+- `Later` keeps nothing: the question stays in the list.
+- Half a second after an answer the next question takes none, so that a
+  double click or a held key answers one question only.
+- `Same as…` compares any two names of one category that mdoc did not ask
+  about. It joins nothing before the answer.

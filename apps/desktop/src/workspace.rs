@@ -200,9 +200,10 @@ pub(super) enum ProjectEvent {
     Moved,
     /// Add a name to the tab's Project before it appears.
     AddTerm(String),
-    /// Keep a dismissed merge hint, as its (shorter, fuller) names, in the
-    /// tab's Project.
-    DismissHint(Number, Number),
+    /// The user said that these pairs are two: the Project keeps it.
+    Apart(Vec<(Number, Number)>),
+    /// Show whom this name may be, on the Project's Names page.
+    Compare(Number),
     /// The user merged a name into another.
     Merged {
         /// "Clara Voss is now Ada Kern".
