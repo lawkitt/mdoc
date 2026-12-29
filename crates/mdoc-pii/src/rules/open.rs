@@ -24,7 +24,7 @@ pub(super) struct Mark {
     pub what: What,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum What {
     Name {
         number: Number,
@@ -33,13 +33,11 @@ pub(super) enum What {
         id: PlaceId,
     },
     /// The text itself says the alias of someone forgotten.
-    Gone {
-        number: Number,
-        id: PlaceId,
-    },
+    Gone { number: Number, id: PlaceId },
     Left {
         how: Left,
         corrected: bool,
+        said_in: Option<String>,
     },
 }
 
@@ -110,6 +108,14 @@ impl Mark {
     pub(crate) fn is_left(&self) -> bool {
         matches!(self.what, What::Left { .. })
     }
+    /// Whether all of `range` is in it, left as is.
+    pub(crate) fn leaves(&self, range: &Range<usize>) -> bool {
+        self.is_left() && self.range.start <= range.start && range.end <= self.range.end
+    }
+    /// Whether it is what is left of longer words that the user left.
+    pub(crate) fn is_rest(&self) -> bool {
+        matches!(self.what, What::Left { said_in: None, .. })
+    }
     pub(crate) fn is_gone(&self) -> bool {
         matches!(self.what, What::Gone { .. })
     }
@@ -160,6 +166,7 @@ impl Open {
             what: What::Left {
                 how: left.how,
                 corrected: left.corrected,
+                said_in: left.said_in.clone(),
             },
         }));
         open.sort();
@@ -196,11 +203,16 @@ impl Open {
             });
             state.text.push_str(alias.as_deref().unwrap_or(words));
             let range = start..state.text.len();
-            match mark.what {
-                What::Left { how, corrected } => state.left.push(LeftAsIs {
+            match mark.what.clone() {
+                What::Left {
+                    how,
+                    corrected,
+                    said_in,
+                } => state.left.push(LeftAsIs {
                     range,
                     how,
                     corrected,
+                    said_in,
                 }),
                 What::Name {
                     number,

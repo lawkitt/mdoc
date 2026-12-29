@@ -4,7 +4,7 @@ use super::{
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used},
     whose::{Asked, Documents, Seen},
-    words::{self, Text, Words},
+    words::{self, Hides, Text, Words},
 };
 use crate::Category;
 use std::{
@@ -90,7 +90,9 @@ impl Open {
 
 impl Project<'_> {
     pub(super) fn seen<'s>(&'s self, id: &str, open: &'s Open) -> Seen<'s> {
-        Seen::of(self.names, &self.documents, id, open)
+        let mut seen = Seen::of(self.names, &self.documents, id, open);
+        seen.project = self.id;
+        seen
     }
 
     /// One commit in a document. `change` returns what the user rejects.
@@ -316,12 +318,26 @@ impl Project<'_> {
         ranges: &[Range<usize>],
         how: Left,
     ) -> Result<(), Refused> {
-        self.commit(d, |_, d, open| {
+        self.commit(d, |project, d, open| {
             let ranges: Vec<Range<usize>> = (ranges
                 .iter()
                 .map(|range| d.state.whole(range.clone())))
             .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()))
             .collect();
+            for at in &ranges {
+                let mut left = open.marks.iter().filter(|mark| mark.is_left());
+                let inside = left
+                    .clone()
+                    .any(|mark| mark.leaves(at) && mark.range != *at);
+                let beside = left.any(|mark| mark.over(at) && mark.range != *at);
+                // A name inside words that are none, or a known one over them.
+                if inside
+                    || beside
+                        && (project.seen(&d.id, open)).is_known(&Words::of(&open.text[at.clone()]))
+                {
+                    decide_anew(open, at);
+                }
+            }
             let mut cuts = open.cuts();
             cuts.extend(ranges.iter().flat_map(|at| [at.start, at.end]));
             let text = Text::of(&open.text, &cuts);
@@ -334,9 +350,15 @@ impl Project<'_> {
                 }
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
                 let runs = text.runs(&at, &over);
+                let what = What::Left {
+                    how,
+                    corrected,
+                    said_in: (!over.iter().any(|mark| overlap(mark, &at)))
+                        .then(|| project.id.unwrap_or_default().to_owned()),
+                };
                 open.marks.extend(runs.into_iter().map(|range| Mark {
                     range,
-                    what: What::Left { how, corrected },
+                    what: what.clone(),
                 }));
                 open.marks.sort_by_key(|mark| mark.range.start);
             }
@@ -728,9 +750,15 @@ fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mar
     cuts.extend([at.start, at.end]);
     let text = Text::of(&open.text, &cuts);
     let rest = |mark: &Mark| {
-        let what = mark.what;
+        let mut what = mark.what.clone();
+        if let What::Left { said_in, .. } = &mut what {
+            *said_in = None;
+        }
         let runs = text.runs(&mark.range, &over).into_iter();
-        runs.map(move |range| Mark { range, what })
+        runs.map(move |range| Mark {
+            range,
+            what: what.clone(),
+        })
     };
     let rest = met.iter().flat_map(rest).collect();
     (met, rest)
@@ -885,6 +913,7 @@ fn decided(open: &mut Open) {
         .map(|mark| words::Over {
             range: mark.range.clone(),
             replaced: !mark.is_left(),
+            hides: Hides::All,
         })
         .collect();
     let left: Vec<Span> = {
@@ -1001,7 +1030,7 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         })
         .map(|(mark, range)| Mark {
             range,
-            what: mark.what,
+            what: mark.what.clone(),
         })
         .collect();
     let edges = open.edges();

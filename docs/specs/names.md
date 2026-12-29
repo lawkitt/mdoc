@@ -19,21 +19,20 @@ In `crates/mdoc-pii/src/rules`.
 - **Reply**: the text received, what it answers, and each alias's number, read
   or told by the user. Never a restored text.
 - **Copy**: written once when a text leaves: the document, its Project then,
-  the way out, and who stood under each alias, at which places, without
-  words. A connected app is its share and the name it gives itself.
+  the way out, and who stood under each alias and where, without words. A
+  connected app is its share and the name it gives itself.
 
 ## Aliases
 
 - An alias is a label, `_` and a number: `TENANT_7`. The Vault has
-  one series. A number is one person's for good, even after Forget. Each
+  one series. A number stays one person's, even after Forget. Each
   device counts its own block in `device.enc`; a lost one takes an unused
   block.
-- The user types a label: Latin letters, words joined by `_`. mdoc drops
-  digits and adds the number. Two people may share a label. A new label or
-  category keeps the number.
-- A label may say no known name and no single word of a known person's. Once
-  such a name is known, the text stays until the label changes.
-- No find takes part of an alias, nor of a pasted `PERSON_99` (a category's
+- The user types a label: Latin letters, words joined by `_`. mdoc drops digits
+  and adds the number. Two people may share a label. A new label or category
+  keeps the number. A label may say no known name nor one word of a known
+  person's. Once such a name is known, the text stays until the label changes.
+  No find takes part of an alias, nor of a pasted `PERSON_99` (a category's
   label).
 
 ## Whose a place is
@@ -53,7 +52,7 @@ Decided once, when a find is accepted; only the user changes it.
   each side can be a person's name: up to four words. No firm is cut.
 - **The legal form** is no part of a firm's name, nor a find alone; one word ("Apple
   Ltd") or a known person's name says nothing without it. "Ltd" and
-  "Limited" are one form, "Ltd" and "LLP" two firms: "Elm Row" beside both is
+  "Limited" are one form, "Ltd" and "LLP" two firms; "Elm Row" beside both is
   nobody's.
 - **A man's and a woman's title** never belong to one person in a document,
   except before the same full name. Neither "Mr Grant", "Mrs Grant" nor "Grant" joins
@@ -70,8 +69,8 @@ Decided once, when a find is accepted; only the user changes it.
   somebody else's name: "Daniel Bennett" is asked about whole, as is "Maeve
   Le Roy" where a scan finds "Maeve". At a sentence start only the known word
   counts. Words recognition cuts off ("Judge") are no half. Nothing
-  added runs past bold, a link or a tag.
-- **Up to two initials beside a known surname** belong to it.
+  added runs past bold, a link or a tag. Up to two initials beside a known
+  surname belong to it.
 - **A choice by hand** counts for its place, not for a firm's name over it. Its
   words name that person only if they say more of the name or stand alone. If
   mdoc would say somebody else, new finds of a full name in the Project, or a
@@ -83,34 +82,35 @@ All else gets its own alias.
 ## What the user does
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
-  Whose the place is, is decided again, with the document's other places mdoc
-  had put under that number; a choice by hand stays. Marking part of a waiting
-  find is the same. No longer name reaches
-  over the corrected words. What a correction cuts off is asked about:
-  capitalized words, and any where the place was corrected before.
+  Whose it is, is decided again, with those mdoc had put under that
+  number there; a choice by hand stays. Marking part of a waiting find is the
+  same. No longer name reaches over corrected words. What a correction cuts off
+  is asked about: capitalized words, and any where the place was corrected
+  before.
 - **Typing into an alias** drops the place; its words stay known.
-  **Not a name** on a replaced place takes it back, and nothing asks
-  until the user marks the name again.
+- **Not a name**, also on a replaced place, counts for the whole words until
+  the user marks the name. A known name in them is asked about, now or later:
+  "Oakes" in "landlord Oakes", not in a known "Margaret Oakes".
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links
   two names of one category and moves no number. None is in a document's Undo.
 - **Forget** removes the person's words from every document, name and Undo
   of the Project. Places stay as bare aliases, and saved replies read
-  nobody there. A document outside the Project brings the person back when
+  nobody there. A document from outside brings the person back when
   filed.
-- **A move** asks nothing and keeps numbers and links. As after a scan
-  there, the same words are combined; Separate
-  undoes it. A Keep asks again in a Project.
+- **A move** asks nothing and keeps numbers and links. The same words there are
+  combined; Separate undoes it. In a Project a Keep asks again, and Not a name
+  if others there know those words; moved back, it stands.
 
 ## What a Project knows
 
 The words of its documents' places and finds, once replaced there, and its
-names' own; of a person each word of three letters or more. Not known
-from it: words the user corrected away or called no name.
+names' own; of a person each word of three letters or more. Not words the user
+corrected away or called no name.
 
 ## What leaves
 
-`let_out` lets a text out and writes its copy.
+`let_out` lets a text out, with its copy.
 
 - Copy for AI, Share, the shelf, the connector and Ask's label are refused
   while a known name stands undecided, a Keep stands in a Project's document,
@@ -120,32 +120,30 @@ from it: words the user corrected away or called no name.
   ([#2082](https://github.com/lawkitt/mdoc/issues/2082)). An ordinary word
   ("grace"), a firm's single word and a Latin name with "s"
   ("Müllers") need their capital. "Ивановы" and "the Grants" join nobody.
-- "Le" of "Le Bihan", "Sie" and "30 January" are no names.
+  "Le" of "Le Bihan", "Sie" and "30 January" are no names.
 - Replace all leaves the user ordinary words at a sentence start ("Grant of a
-  room") and known numbers as amounts.
-- Copy text, Export and a copy by hand are recorded, never refused. Replace
-  Known Names in Clipboard replaces all that is known.
+  room") and known numbers as amounts. Copy text, Export and a copy by hand are
+  recorded, never refused. Replace Known Names in Clipboard replaces all known.
 
 ## Answers
 
 - An answer, saved or new, is matched by number: with the copies of the
   document it answers, then its Project's. What a connected app delivers reads
-  only what that app got of the documents it names.
-- It shows the person's first place with the most words in that document, basic
-  forms first, after Combine the kept name's, else in the Project.
-- An alias reads whoever is now at its places in the copies, else its number;
-  nobody where two are, until the user says who, for each reply.
+  only what that app got of the documents it names. It shows the person's first
+  place with the most words in that document, basic forms first, after Combine
+  the kept name's, else in the Project. An alias reads whoever is now at its
+  places in the copies, else its number; nobody where two are, until the user
+  says who, for each reply.
 - `person-1` and the user's `Agent-1` read as aliases, unless the document says
   so itself; `Person 1` only asks. `Person-12` and `xPerson-1` are other words;
-  `XPERSON_1` reads.
-- An edit rereads only the aliases it touches.
+  `XPERSON_1` reads. An edit rereads only the aliases it touches.
 
 ## The commit
 
-- One action is one commit of every record it changes, staged in `commit/` and
+- One action is one commit of every record it changes, staged in `commit/`,
   published by renaming `commit.enc`. Whoever takes `.lock` next finishes
-  what a crash left; without `commit.enc` it never happened.
-- An action on an outdated version writes nothing.
+  what a crash left; without `commit.enc` it never happened. On an
+  outdated version nothing is written.
 
 ## Damaged files
 
@@ -153,18 +151,16 @@ None reads as empty; mdoc says so.
 
 - **A document** stops only itself: the manifest has its names. Without,
   only own copies leave Projects.
-- **Names** are rebuilt from documents, without combines.
-- **Copies** are joined from the Project's documents.
+- **Names** are rebuilt from documents, without combines. **Copies** are joined
+  from the Project's documents.
 - **A document that Forget couldn't reach** brings its person back; a bare
-  alias never does.
-- A place without a name is refused.
+  alias never does. A place without a name is refused.
 
 ## Known limits
 
-- A full name after its replaced short form gets its own alias; so can the
-  same words decided in two windows at once.
-- Two people taken for one name in two documents share an alias until
-  separated.
-- An answer to an older copy can repeat or miss a word after a correction.
-- An answer can read the wrong one of two people after an Undo instead of
-  Separate, or once the copies or places are gone.
+- A full name after its replaced short form gets its own alias; so can the same
+  words decided in two windows at once. Two people taken for one name in two
+  documents share an alias until separated.
+- An answer to an older copy can repeat or miss a word after a correction; any
+  can read the wrong one of two people after an Undo instead of Separate, or
+  once the copies or places are gone.

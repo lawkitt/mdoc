@@ -440,9 +440,12 @@ impl World {
             )
             .collect();
         for p in asked {
+            let at = d.state.real(p.at.start)..d.state.real(p.at.end);
+            // The rest of longer words that are no name.
+            all.retain(|m| m.real != at || !matches!(m.is, Is::Left(_)));
             all.push(Mention {
                 range: p.range.clone(),
-                real: d.state.real(p.at.start)..d.state.real(p.at.end),
+                real: at,
                 words: p.words.clone(),
                 is: Is::Asked(Box::new(p)),
             });
@@ -968,6 +971,7 @@ impl World {
                 for words in rest.split('|') {
                     let (words, kind) = match words.split_once("=") {
                         Some((words, "org")) => (words, Category::Organization),
+                        Some((words, "other")) => (words, Category::Other),
                         _ => (words, category(words)),
                     };
                     let (words, nth) = words.split_once('#').unwrap_or((words, "0"));

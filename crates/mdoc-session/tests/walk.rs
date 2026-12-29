@@ -676,9 +676,22 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
     Ok(Both::Did(rules, played))
 }
 
+/// The app's `state` as the rules' world would have it: a Project by its number
+/// there. An id that is none of the app's Projects stays, and is like nothing.
+fn in_world(projects: &BTreeMap<u32, String>, state: &State) -> State {
+    let mut state = state.clone();
+    for said in state.left.iter_mut().filter_map(|l| l.said_in.as_mut()) {
+        if let Some((number, _)) = projects.iter().find(|(_, id)| *id == said) {
+            *said = number.to_string();
+        }
+    }
+    state
+}
+
 /// The rules' world takes the finds of the app, where all else is the same.
 fn adopt(world: &mut World, app: &mut App, letter: &str) -> Result<(), String> {
     let there = app.open(letter).state().clone();
+    let there = in_world(&app.projects, &there);
     let here = &mut world.letters.get_mut(letter).expect("a letter").d.state;
     let bare = |state: &State| State {
         finds: Vec::new(),
@@ -726,8 +739,8 @@ fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
         let names = world.names.get(&world.owner(&letter)).cloned();
         let names = names.unwrap_or_default();
         let Letter { id, open, editor } = app.letters.get_mut(&letter).expect("a letter");
-        if *open.state() != state {
-            let there = open.state();
+        let there = in_world(&app.projects, open.state());
+        if there != state {
             return Err(format!("{letter} has {state:?}\n    the app {there:?}"));
         }
         if editor.text != state.text {
@@ -753,8 +766,9 @@ fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
             .unwrap_or_default();
         if decided.iter().any(|verb| act.starts_with(verb)) && editor.travel(open, true) {
             editor.travel(open, false);
-            if *open.state() != state || open.asks() != asks {
-                let there = (open.asks().to_vec(), open.state());
+            let now = in_world(&app.projects, open.state());
+            if now != state || open.asks() != asks {
+                let there = (open.asks().to_vec(), now);
                 return Err(format!("Redo makes {state:?} {asks:?}\n    into {there:?}"));
             }
         }
