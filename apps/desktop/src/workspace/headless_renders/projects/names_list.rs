@@ -1,6 +1,6 @@
-//! The Project page's names list: an unused name, a duplicate pair in two
-//! categories with Merge, Merge asking for one category, a merged name with
-//! Separate, a refused label under a row, and Forget's question.
+//! The Names tab's details: a name in no document, one with the same words in
+//! another category with Merge, Merge asking for one category, a merged name
+//! with Separate, a refused label, and Forget's question.
 //! The scenes forget the names they add, so the Project's list shows as it
 //! did.
 use crate::workspace::headless_renders::{Driver, Result};
@@ -46,6 +46,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
 
     // A label no alias can have.
     d.change(|w, window, cx| {
+        w.choose_name(person.number, cx);
         w.start_name_rename(id, person.number, &person.alias, window, cx);
         let page = w.project_ui.page.as_ref().ok_or("the Project page")?;
         let input = page.rename_state().0.ok_or("the Rename field")?;
@@ -82,6 +83,7 @@ fn add(d: &mut Driver, id: &str, category: Category, words: &str) -> Result<Numb
         let (name, _) = (vault.act_on_names(&owner, None, |p| p.add_name(category, words)))
             .map_err(|e| e.to_string())?;
         w.project_names_changed(id, cx);
+        w.choose_name(name, cx);
         Ok::<_, String>(name)
     })??;
     d.settle()?;

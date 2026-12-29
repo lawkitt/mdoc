@@ -6,6 +6,7 @@
 //! refusal and Forget's question,
 //! the Project page with its rename, categories and lists, the Keychain
 //! explainer, and the delete question.
+pub(super) mod five_papers;
 pub(super) mod folder_sheet;
 pub(super) mod names_list;
 pub(super) mod new_project;

@@ -39,8 +39,9 @@ pub(in crate::workspace) struct ProjectPage {
     renaming: Option<(Number, Entity<SearchInput>)>,
     /// The alias that field was opened with.
     renaming_from: String,
-    /// What the last action on a names row refused, under that row.
+    /// What the last action on a name refused, in its details.
     refusal: Option<(Number, names::Refusal)>,
+    names: names::NamesTab,
     _filter_changes: Subscription,
 }
 
@@ -56,7 +57,22 @@ fn header_control(id: &str) -> bool {
         )
 }
 
+/// Controls outside of what scrolls on the Names tab.
+fn names_list_control(id: &str) -> bool {
+    id.starts_with("project-names-") || id == "project-page-add"
+}
+
 impl ProjectPage {
+    /// What scrolls control `id` into view: on the Names tab only the
+    /// details scroll, so a handle that nothing tracks for the others.
+    fn scroll_of(&self, id: &str) -> gpui::ScrollHandle {
+        let still = header_control(id) || names_list_control(id);
+        match self.segment == Segment::Names && still {
+            true => gpui::ScrollHandle::new(),
+            false => self.scroll.clone(),
+        }
+    }
+
     pub(in crate::workspace) fn id(&self) -> &str {
         &self.id
     }
@@ -74,7 +90,16 @@ impl ProjectPage {
         matches!(self.place, Place::Categories)
     }
 
-    /// The names list's Rename field and the refusal under its row.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(in crate::workspace) fn filter(&self) -> &Entity<SearchInput> {
+        &self.filter
+    }
+
+    /// A name's Rename field and the refusal under it.
     #[cfg(all(
         debug_assertions,
         feature = "headless-renders",

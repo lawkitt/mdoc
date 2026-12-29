@@ -7,10 +7,10 @@ use crate::workspace::object_menu::MenuOf;
 use crate::workspace::projects::text;
 use crate::workspace::{
     Workspace,
-    projects::{AddProjectName, CancelProjectName, ClearProjectName, ConfirmProjectName},
+    projects::{CancelProjectName, ConfirmProjectName},
 };
 use crate::{ui, ui::style};
-use gpui::{AnyElement, Context, Focusable, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{DocumentSummary, Project, ReplySummary};
 
@@ -145,6 +145,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.keep_names_tab(cx);
         let page = self.project_ui.page.as_ref().unwrap();
         let Some(project) = self.projects.project(&page.id).cloned() else {
             let gone = crate::workspace::sidebar::navigation::Stop::Project(page.id.clone());
@@ -178,14 +179,34 @@ impl Workspace {
             ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
         );
         let header = ui::title_bar(bar, None, window, theme);
-        let content = self.unlocked_project_page(&project, window, cx);
-        let body = div()
-            .id("project-page-scroll")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&page.scroll)
-            .child(div().w_full().flex().justify_center().p_6().child(content));
+        let (top, content) = self.unlocked_project_page(&project, window, cx);
+        let column = || div().w_full().flex().justify_center().px_6().pt_6();
+        // The names scroll under the header, the other tabs with it.
+        let body = match page.segment {
+            Segment::Names => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(
+                    column()
+                        .flex_shrink_0()
+                        .pb_4()
+                        .border_b_1()
+                        .border_color(theme.pdf_style().border)
+                        .child(top),
+                )
+                .child(div().flex_1().min_h_0().child(content))
+                .into_any_element(),
+            _ => div()
+                .id("project-page-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&page.scroll)
+                .child(column().pb_6().child(top.child(content)))
+                .into_any_element(),
+        };
         let drop_into = project.id.clone();
         div()
             .id("project-page")
@@ -211,7 +232,7 @@ impl Workspace {
                 )
                 .into_any_element()
             } else {
-                body.into_any_element()
+                body
             })
             .into_any_element()
     }
@@ -260,9 +281,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> ui::Control {
         let page = self.project_ui.page.as_ref().unwrap();
+        let id = id.into();
         let controls = Controls {
             focus: &page.controls,
-            scroll: page.scroll.clone(),
+            scroll: page.scroll_of(&id),
         };
         self.object_more(id, label, of, row, &controls, cx)
     }
@@ -275,6 +297,7 @@ impl Workspace {
     ) -> ui::Control {
         let page = self.project_ui.page.as_ref().unwrap();
         let id = id.into();
+        let scroll = page.scroll_of(&id);
         let focus = match id.as_ref() {
             "project-page-rename" => page.title_focus.clone(),
             "page-category-PERSON" => page.category_focus.clone(),
@@ -290,16 +313,17 @@ impl Workspace {
                 .track_focus(&focus)
                 .when(cfg!(test), |v| v.debug_selector(move || id.to_string())),
             focus,
-            page.scroll.clone(),
+            scroll,
         )
     }
 
+    /// The page's header with its tabs, and what the tab shows.
     pub(super) fn unlocked_project_page(
         &self,
         project: &Project,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (gpui::Div, AnyElement) {
         let page = self.project_ui.page.as_ref().unwrap();
         let members = self.member_summaries(&project.id);
         let replies = self.project_replies(&project.id);
@@ -342,7 +366,7 @@ impl Workspace {
         // The view toggle belongs to the documents it arranges (#1434).
         let toggle = (page.segment == Segment::Documents && !members.is_empty())
             .then(|| self.layout_toggle(cx));
-        div()
+        let top = div()
             .w_full()
             .max_w(px(PAGE_WIDTH))
             .flex()
@@ -357,9 +381,8 @@ impl Workspace {
                     .child(segments)
                     .child(div().flex_1())
                     .children(toggle),
-            )
-            .child(body)
-            .into_any_element()
+            );
+        (top, body)
     }
 
     /// Title, counts, Add document and ⋯.
@@ -830,65 +853,16 @@ impl Workspace {
         list.into_any_element()
     }
 
-    /// The Project's names, searchable and grouped by category, with Add a
-    /// name, the Always and Never lists and Categories to detect.
-    pub(super) fn names_segment(&self, project: &Project, cx: &mut Context<Self>) -> AnyElement {
-        let page = self.project_ui.page.as_ref().unwrap();
-        let theme = self.window.theme.get();
-        let p = theme.pdf_style();
+    /// Categories to detect: a chip for each, on or off.
+    pub(super) fn project_categories(
+        &self,
+        project: &Project,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let p = self.window.theme.get().pdf_style();
         let id = project.id.clone();
-        let filter = page.filter.read(cx).value().to_lowercase();
-        let mut names = div().flex().flex_col().gap_2().child(ui::reveal_focus(
-            div()
-                .id("project-page-filter")
-                .when(cfg!(test), |v| {
-                    v.debug_selector(|| "project-page-filter".into())
-                })
-                .border_1()
-                .border_color(p.border)
-                .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                .p_1()
-                .child(page.filter.clone()),
-            page.filter.read(cx).focus_handle(cx),
-            page.scroll.clone(),
-        ));
-        let (rows, shown) = self.name_rows(project, &filter, cx);
-        names = names.children(rows);
-        if shown == 0 {
-            names = names.child(self.no_names(&project.id, &filter));
-        }
-        names = names.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .pt_2()
-                .on_action(cx.listener(|this, _: &AddProjectName, _, cx| {
-                    this.add_page_name(cx);
-                    cx.stop_propagation();
-                }))
-                .on_action(cx.listener(|this, _: &ClearProjectName, _, cx| {
-                    this.clear_page_name(cx);
-                    cx.stop_propagation();
-                }))
-                .child(ui::reveal_focus(
-                    div()
-                        .flex_1()
-                        .border_1()
-                        .border_color(p.border)
-                        .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                        .p_1()
-                        .child(page.add.clone()),
-                    page.add.read(cx).focus_handle(cx),
-                    page.scroll.clone(),
-                ))
-                .child(
-                    self.page_control("project-page-add", t(text::ADD_A_NAME), cx)
-                        .on_click(cx.listener(|this, _, _, cx| this.add_page_name(cx))),
-                ),
-        );
         let skipped = project.skipped();
-        let categories = div()
+        div()
             .flex()
             .flex_col()
             .gap_2()
@@ -929,16 +903,7 @@ impl Workspace {
                             ))
                         }),
                 ),
-            );
-        let lists = self.project_lists(project, cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap_6()
-            .child(names)
-            .child(lists)
-            .child(categories)
-            .into_any_element()
+            )
     }
 
     /// The Project's Always and Never lists: what its members' manual marks

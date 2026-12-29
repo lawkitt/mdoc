@@ -224,6 +224,11 @@ pub fn toggle_chip(
         .child(label)
 }
 
+/// The dot of a category beside its name.
+pub fn category_dot(color: Hsla) -> gpui::Div {
+    div().flex_shrink_0().size(px(7.)).rounded_full().bg(color)
+}
+
 /// A field's frame, a control's height, round a [`super::text_field`]
 /// input: the page's colour on a hairline. `id` keys it for the caller's
 /// focus and actions.

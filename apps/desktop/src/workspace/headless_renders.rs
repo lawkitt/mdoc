@@ -496,6 +496,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(vault::unavailable_home(d))?;
     scene!(vault::recovery_key(d))?;
     scene!(ai::companion::scenes(d))?;
+    scene!(projects::five_papers::scenes(d))?;
     // Last: it leaves the Vault locked.
     scene!(shelf::scenes(d))
 }

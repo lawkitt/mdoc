@@ -44,6 +44,7 @@ impl Workspace {
             window.viewport_size().width / px(1.),
             view.as_ref().map(|(id, _)| *id),
             view.is_some_and(|(_, view)| view.pair().is_some()),
+            self.page_width_wanted(),
             panel.map(|(_, view)| crate::workspace::sidebar::state::SidePanel {
                 width: crate::document::DocumentView::panel_width_in,
                 aside: view.panel_aside(),

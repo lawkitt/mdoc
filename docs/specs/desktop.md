@@ -76,8 +76,15 @@ renders show the screens. Terms are in
   phones, and opens the empty Project's page once it is written.
 - An empty Project's delete asks Delete or Cancel; a non-empty one adds Move
   to Unfiled and Delete Documents.
-- The Project page opens on `Documents`; Replies list newest first, and the
-  Names search is always shown.
+- The Project page opens on `Documents`; Replies list newest first.
+- `Names` shows the list beside the details of the name chosen in it. A
+  narrow window folds the sidebar first, then shows one of them at a time.
+  The list has no actions; joined names are one line of it.
+- The Names search finds a name by its words, all its spellings and its
+  aliases, also those of names joined with it. Exact matches come first,
+  and a second line says what was found where the first doesn't show it.
+- The details count places as the documents were last saved. Their sentences
+  are read when a name is chosen, never logged and never kept.
 - `Documents` shows cards or a list, one choice for every Project, saved
   with the session. Both show title, type, status and day. The status says
   "Reviewed", not "Ready": whether a document may leave is checked when it

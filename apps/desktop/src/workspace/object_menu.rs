@@ -15,6 +15,8 @@ pub(in crate::workspace) enum MenuOf {
     Tab(u64),
     Project(String),
     Reply(String),
+    /// A name of a Project, by its number.
+    Name(String, mdoc_pii::rules::Number),
     /// Home's Add: documents, a Project or a reply (#1435).
     HomeAdd,
     Projects,
@@ -169,6 +171,7 @@ impl Workspace {
             MenuOf::Tab(tab) => self.document_menu_list(Err(*tab), menu, cx),
             MenuOf::Project(project) => self.project_menu_list(project, cx),
             MenuOf::Reply(reply) => self.reply_menu_list(reply, cx),
+            MenuOf::Name(project, name) => self.name_menu_list(project, *name, cx),
             MenuOf::HomeAdd => self.home_add_menu_list(),
             MenuOf::Projects | MenuOf::Unfiled | MenuOf::AppearanceHelp => {
                 self.rail_menu_items(&menu.of)

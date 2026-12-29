@@ -30,6 +30,15 @@ fn click(cx: &mut VisualTestContext, name: &'static str) {
     cx.run_until_parked();
 }
 
+/// `action` of the ⋯ of name `alias`, once it is chosen in the list.
+fn choose(cx: &mut VisualTestContext, action: &str, alias: &str) {
+    click(cx, format!("project-identity-{alias}").leak());
+    draw(cx);
+    click(cx, format!("project-name-menu-{alias}").leak());
+    draw(cx);
+    click(cx, format!("project-{action}-{alias}").leak());
+}
+
 /// Another handle of the window's Vault combines name `from` into `into`.
 fn combine_elsewhere(
     tabs: &Entity<Workspace>,
@@ -82,16 +91,18 @@ fn forget_asks_first_and_takes_the_names_combined_into_it(cx: &mut TestAppContex
     tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
     cx.run_until_parked();
     draw(cx);
+    click(cx, "project-joined-names");
+    draw(cx);
     assert!(cx.debug_bounds("project-separate-PERSON_3").is_some());
 
-    click(cx, "project-forget-PERSON_1");
+    choose(cx, "forget", "PERSON_1");
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
     assert_eq!(known(&tabs, cx, &id), [1, 2, 3]);
 
     let view = cx.update(|_, cx| tabs.read(cx).tab_view(tab).unwrap());
     view.update_in(cx, |view, window, cx| view.toggle_compare(window, cx));
-    click(cx, "project-forget-PERSON_1");
+    choose(cx, "forget", "PERSON_1");
     cx.simulate_prompt_answer("Forget Identities");
     cx.run_until_parked();
     assert_eq!(known(&tabs, cx, &id), [2]);
@@ -117,7 +128,7 @@ fn forget_asks_first_and_takes_the_names_combined_into_it(cx: &mut TestAppContex
 fn forget_asks_again_when_its_names_changed_elsewhere(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = names_list(cx, dir.path());
-    click(cx, "project-forget-PERSON_1");
+    choose(cx, "forget", "PERSON_1");
     combine_elsewhere(&tabs, cx, &id, (3, 1));
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
@@ -135,7 +146,7 @@ fn forget_asks_again_when_its_names_changed_elsewhere(cx: &mut TestAppContext) {
 fn forget_stops_when_its_name_was_combined_elsewhere(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = names_list(cx, dir.path());
-    click(cx, "project-forget-PERSON_1");
+    choose(cx, "forget", "PERSON_1");
     combine_elsewhere(&tabs, cx, &id, (1, 3));
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
@@ -187,8 +198,11 @@ fn shortcuts_work_after_merge_and_separate(cx: &mut TestAppContext) {
         cx.update(|window, cx| window.simulate_next_frame(cx));
         draw(cx);
     };
+    click(cx, format!("project-identity-{}", row.0).leak());
+    draw(cx);
     press(cx, format!("project-merge-{}-{}", row.0, row.1));
     assert!(palette(cx), "after Merge");
+    press(cx, "project-joined-names".into());
     let separate = [row.0, row.1].map(|alias| format!("project-separate-{alias}"));
     let mut shown = |name: &String| cx.debug_bounds(name.clone().leak()).is_some();
     let separate = separate.iter().find(|name| shown(name)).unwrap().clone();
@@ -208,7 +222,7 @@ fn a_name_is_merged_with_any_other_of_its_category(cx: &mut TestAppContext) {
     let rosa = add_name(&vault, &id, Person, "Rosa Lind");
     tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
     draw(cx);
-    click(cx, "project-merge-with-PERSON_3");
+    choose(cx, "merge-with", "PERSON_3");
     draw(cx);
     let into = |number: u64| -> &'static str { format!("project-merge-into-{number}").leak() };
     assert!(cx.debug_bounds(into(rosa)).is_some());
@@ -252,7 +266,7 @@ fn a_row_that_changed_elsewhere_is_not_merged(cx: &mut TestAppContext) {
     draw(cx);
     // Combined into another, and another combined into it.
     for (from, into) in [(3, rosa), (rosa, 3)] {
-        click(cx, "project-merge-with-PERSON_3");
+        choose(cx, "merge-with", "PERSON_3");
         combine_elsewhere(&tabs, cx, &id, (from, into));
         tabs.update(cx, |tabs, cx| tabs.project_names_changed(&id, cx));
         draw(cx);

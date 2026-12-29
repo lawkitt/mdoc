@@ -51,6 +51,8 @@ pub(in crate::workspace) struct ProjectsState {
     /// Saves the rename when focus leaves its field.
     rename_blur: Option<gpui::Subscription>,
     pub(in crate::workspace) list_open: bool,
+    /// The width of the names list, once the user moved its edge.
+    names_width: Option<f32>,
     /// The Project page shows documents as a list, not cards (#1434).
     pub(in crate::workspace) as_list: bool,
     /// Member loader invocations, including attempts that would fail to read.
@@ -78,6 +80,7 @@ impl ProjectsState {
             renaming: None,
             rename_blur: None,
             list_open: false,
+            names_width: None,
             as_list: false,
             #[cfg(test)]
             member_reads: 0,

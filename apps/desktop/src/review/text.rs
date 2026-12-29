@@ -747,7 +747,7 @@ pub(super) fn in_documents(documents: usize) -> String {
 
 /// A group heading in the Inspector: what the rows under it are, in plain
 /// words.
-pub(super) fn category_group(category: Category) -> &'static str {
+pub(crate) fn category_group(category: Category) -> &'static str {
     match category {
         Category::Person => "People",
         Category::Organization => "Organizations",

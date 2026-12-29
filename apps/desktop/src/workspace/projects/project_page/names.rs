@@ -1,28 +1,31 @@
-//! The Project page's names list: one row per group of names, from the
-//! Project's names in the Vault (`project_names`). A row shows Unused when
-//! no document has its name, the names combined into it with Separate, the
-//! others that have the same words with Merge, Rename, and Forget, which
-//! asks first. Each action is about the names as the row shows them.
+//! The Project page's names: the list and the details of the name chosen in
+//! it, from the Project's names in the Vault (`project_names`). What the
+//! user does with a name is here; each action is about the names as the
+//! details show them.
+mod details;
+mod list;
+mod tab;
 
 use super::view::empty_line;
-use crate::names::{Listed, Names, Row};
+use crate::names::{Listed, Names};
 use crate::workspace::Workspace;
-use crate::workspace::projects::{AddProjectName, ClearProjectName, text};
+use crate::workspace::projects::text;
 use crate::workspace::toasts::{Merge, MergedIn};
 use crate::{
     document::DocumentView,
     ui::text_field::{SearchInput, SearchInputEvent},
 };
 use crate::{ui, ui::style};
-use gpui::{AnyElement, Context, Entity, Focusable, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, Focusable, Window, div, prelude::*, px};
 use mdoc_pii::{
     Category,
     rules::{self, Number, Refused},
 };
 use mdoc_vault::{Owner, Project, VaultError};
-use std::{collections::HashSet, rc::Rc};
+use std::rc::Rc;
+pub(in crate::workspace) use tab::NamesTab;
 
-/// What the last action on a row refused, shown under that row.
+/// What the last action on a name refused, shown in its details.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) enum Refusal {
     NoLabel,
@@ -157,335 +160,6 @@ impl Workspace {
         }
     }
 
-    /// The names list's rows that match `filter`, by category, and how many
-    /// rows it shows.
-    pub(super) fn name_rows(
-        &self,
-        project: &Project,
-        filter: &str,
-        cx: &mut Context<Self>,
-    ) -> (Vec<AnyElement>, usize) {
-        let Some(names) = self.project_names(&project.id) else {
-            return (Vec::new(), 0);
-        };
-        let p = self.window.theme.get().pdf_style();
-        let rows: Vec<_> = (names.rows.iter())
-            .filter(|row| {
-                filter.is_empty() || {
-                    let aliases = std::iter::once(&row.name).chain(&row.members);
-                    let words: Vec<_> = (aliases.map(|one| one.alias.as_str().into()))
-                        .chain(row.words())
-                        .chain([row.name.category.label().into()])
-                        .collect();
-                    words.join(" ").to_lowercase().contains(filter)
-                }
-            })
-            .collect();
-        let mut elements = Vec::new();
-        for category in Category::ALL {
-            let rows: Vec<_> = rows
-                .iter()
-                .filter(|r| r.name.category == category)
-                .collect();
-            if rows.is_empty() {
-                continue;
-            }
-            elements.push(
-                div()
-                    .pt_2()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                    .text_color(p.header_muted)
-                    .child(crate::i18n::t(category.label()))
-                    .into_any_element(),
-            );
-            let all = names.rows.iter();
-            let others = all.filter(|r| r.name.category == category).count() > 1;
-            for row in rows {
-                elements.push(self.name_row(&project.id, row, others, cx));
-            }
-        }
-        let shown = rows.len();
-        (elements, shown)
-    }
-
-    /// One row of the list; `others`: the Project has more names of its
-    /// category.
-    fn name_row(
-        &self,
-        project: &str,
-        row: &Row,
-        others: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let page = self.project_ui.page.as_ref().unwrap();
-        let theme = self.window.theme.get();
-        let p = theme.pdf_style();
-        let warning = style::markdown_style(theme).alert_warning;
-        let name = &row.name;
-        let alias = name.alias.clone();
-        let id = name.number;
-        let first = row.words().next().unwrap_or_default();
-        let wordings = row.words().collect::<HashSet<_>>().len();
-        let selector = |id: String| {
-            move |v: gpui::Stateful<gpui::Div>| {
-                v.when(cfg!(test), move |v| v.debug_selector(move || id.clone()))
-            }
-        };
-        let mut line = div().flex().flex_wrap().items_center().gap_2().child(
-            div()
-                .min_w_0()
-                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY))
-                .child(text::identity_line(&alias, &first)),
-        );
-        if row.documents == 0 {
-            line = line.child(
-                div()
-                    .id(SharedString::from(format!("project-unused-{alias}")))
-                    .map(selector(format!("project-unused-{alias}")))
-                    .px_1()
-                    .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                    .border_1()
-                    .border_color(p.border)
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                    .text_color(p.header_muted)
-                    .child(crate::i18n::t(text::UNUSED)),
-            );
-        }
-        let (project_id, merge_project) = (project.to_string(), project.to_string());
-        let (rename_alias, rename_project) = (alias.clone(), project.to_string());
-        let mut body = div().flex().flex_col().gap_1().child(
-            div()
-                .flex()
-                // Under the name where both don't fit beside each other.
-                .flex_wrap()
-                .items_start()
-                .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(240.))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(line)
-                        .child(
-                            div()
-                                .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_CAPTION))
-                                .text_color(p.header_muted)
-                                .child(text::variants(wordings, row.documents)),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_shrink_0()
-                        .gap_2()
-                        .when(others, |v| {
-                            v.child(
-                                self.page_control(
-                                    SharedString::from(format!("project-merge-with-{alias}")),
-                                    crate::i18n::t(text::MERGE_WITH),
-                                    cx,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, event: &gpui::ClickEvent, window, cx| {
-                                        let at = event.position();
-                                        this.open_merge_menu(&merge_project, id, at, window, cx)
-                                    },
-                                )),
-                            )
-                        })
-                        .child(
-                            self.page_control(
-                                SharedString::from(format!("project-rename-{alias}")),
-                                crate::i18n::t(text::RENAME_NAME),
-                                cx,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.start_name_rename(
-                                        &rename_project,
-                                        id,
-                                        &rename_alias,
-                                        window,
-                                        cx,
-                                    )
-                                },
-                            )),
-                        )
-                        .child(
-                            self.page_control(
-                                SharedString::from(format!("project-forget-{alias}")),
-                                crate::i18n::t(text::FORGET_IDENTITY_MENU),
-                                cx,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.ask_forget_project_name(&project_id, id, false, window, cx)
-                                },
-                            )),
-                        ),
-                ),
-        );
-        // Whether the line under the field says why a label can't be one.
-        let mut said = false;
-        if let Some((_, input)) = page.renaming.as_ref().filter(|(of, _)| *of == id) {
-            let project = project.to_string();
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .on_action(cx.listener({
-                        let project = project.clone();
-                        move |this, _: &AddProjectName, window, cx| {
-                            this.commit_name_rename(&project, window, cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .on_action(cx.listener(|this, _: &ClearProjectName, window, cx| {
-                        this.cancel_name_rename(window, cx);
-                        cx.stop_propagation();
-                    }))
-                    .child(ui::reveal_focus(
-                        div()
-                            .flex_1()
-                            .border_1()
-                            .border_color(p.border)
-                            .rounded(px(crate::ui::tokens::RADIUS_SMALL))
-                            .p_1()
-                            .child(input.clone()),
-                        input.read(cx).focus_handle(cx),
-                        page.scroll.clone(),
-                    ))
-                    .child(
-                        self.page_control(
-                            "project-rename-save",
-                            crate::i18n::t(text::SAVE_ALIAS),
-                            cx,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.commit_name_rename(&project, window, cx)
-                            },
-                        )),
-                    ),
-            );
-            let label = input.read(cx).value().trim();
-            if !label.is_empty() && label != page.renaming_from {
-                let line = self.renamed_line(&page.id, id, label);
-                said = line.is_some();
-                body = body.children(line);
-            }
-        }
-        for member in &row.members {
-            let wording =
-                &mdoc_editor::on_one_line(member.words.first().map_or("", String::as_str));
-            let (project, member_id) = (project.to_string(), member.number);
-            let separate = self
-                .page_control(
-                    SharedString::from(format!("project-separate-{}", member.alias)),
-                    crate::i18n::t(text::SEPARATE),
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.separate_project_name(&project, member_id, cx)
-                }));
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pl_4()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                            .text_color(p.header_muted)
-                            .child(text::merged_name(&member.alias, wording)),
-                    )
-                    .child(separate),
-            );
-        }
-        for other in &row.duplicates {
-            let category =
-                (other.category != name.category).then(|| crate::i18n::t(other.category.label()));
-            let (project, into) = (project.to_string(), other.number);
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pl_4()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                            .child(text::same_name_as(&other.alias, category)),
-                    )
-                    .child(
-                        self.page_control(
-                            SharedString::from(format!("project-merge-{alias}-{}", other.alias)),
-                            crate::i18n::t(text::MERGE),
-                            cx,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.merge_project_name(&project, id, into, window, cx)
-                            },
-                        )),
-                    ),
-            );
-        }
-        let said =
-            |refusal: &Refusal| said && matches!(refusal, Refusal::NoLabel | Refusal::KnownWord);
-        let refused = (page.refusal.as_ref()).filter(|(of, why)| *of == id && !said(why));
-        if let Some((_, refusal)) = refused {
-            let (reason, offer) = match refusal {
-                Refusal::NoLabel => (crate::review::text::NO_LABEL.into(), None),
-                Refusal::KnownWord => (crate::review::text::KNOWN_WORD.into(), None),
-                Refusal::OtherCategory(theirs) => (
-                    text::other_category(crate::i18n::t(theirs.label())),
-                    Some(*theirs),
-                ),
-                Refusal::Changed => (text::NAME_CHANGED.into(), None),
-                Refusal::Failed(error) => (text::names_not_written(error), None),
-            };
-            let mut refused = div().flex().items_center().gap_2().child(
-                div()
-                    .id("project-name-error")
-                    .map(selector("project-name-error".into()))
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                    .text_color(warning)
-                    .child(crate::i18n::message(reason)),
-            );
-            if let Some(category) = offer {
-                let project = project.to_string();
-                refused = refused.child(
-                    self.page_control(
-                        SharedString::from(format!("project-make-{alias}-{}", category.token())),
-                        text::make_it(crate::i18n::t(category.label())),
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.recategorize_project_name(&project, id, category, cx)
-                    })),
-                );
-            }
-            body = body.child(refused);
-        }
-        div()
-            .id(SharedString::from(format!("project-identity-{alias}")))
-            .map(selector(format!("project-identity-{alias}")))
-            .py_1()
-            .child(body)
-            .into_any_element()
-    }
-
     /// Under the Rename field: the alias that `label` gives name `id`, or why it
     /// gives none.
     fn renamed_line(&self, project: &str, id: Number, label: &str) -> Option<AnyElement> {
@@ -587,7 +261,7 @@ impl Workspace {
     }
 
     /// Focus on the row's Rename.
-    pub(super) fn focus_rename(
+    fn focus_rename(
         &mut self,
         project: &str,
         id: Number,
@@ -759,5 +433,116 @@ impl Workspace {
             false => text::NO_NAMES_MATCH,
         };
         empty_line(crate::i18n::t(line), theme.pdf_style())
+    }
+
+    /// The list and the details beside each other, or one of them where the
+    /// page is narrow.
+    pub(super) fn names_segment(&self, project: &Project, cx: &mut Context<Self>) -> AnyElement {
+        let page = self.project_ui.page.as_ref().unwrap();
+        let tab = &page.names;
+        let p = self.window.theme.get().pdf_style();
+        let drawn = tab.width.clone();
+        let split = div()
+            .id("project-names-split")
+            .relative()
+            .size_full()
+            .flex()
+            .child(
+                gpui::canvas(
+                    move |bounds, window, _| {
+                        let width = bounds.size.width / px(1.);
+                        if (width - drawn.replace(width)).abs() > 0.5 {
+                            window.on_next_frame(|window, _| window.refresh());
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            );
+        if tab.single() {
+            let shown = match tab.in_details {
+                true => self.name_details(project, cx),
+                false => self.names_list(project, cx),
+            };
+            return split.child(shown).into_any_element();
+        }
+        let width = tab.list_width(self.project_ui.names_width);
+        split
+            .child(
+                div()
+                    .w(px(width))
+                    .h_full()
+                    .flex_shrink_0()
+                    .border_r_1()
+                    .border_color(p.border)
+                    .child(self.names_list(project, cx)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(self.name_details(project, cx)),
+            )
+            .child(self.names_divider(width, cx))
+            .on_drag_move(
+                cx.listener(|this, event: &gpui::DragMoveEvent<NamesResize>, _, cx| {
+                    let width = (event.event.position.x - event.bounds.left()) / px(1.);
+                    this.resize_names_list(width, cx);
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// The edge between them, dragged or moved by Left and Right.
+    fn names_divider(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = &self.project_ui.page.as_ref().unwrap().names;
+        let ring = self.window.theme.get().focus_ring();
+        div()
+            .id("project-names-divider")
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "project-names-divider".into())
+            })
+            .role(gpui::Role::Splitter)
+            .aria_label(crate::i18n::t(text::LIST_WIDTH))
+            .track_focus(&tab.divider_focus)
+            .absolute()
+            .left(px(width - 4.))
+            .top_0()
+            .bottom_0()
+            .w(px(7.))
+            .cursor_col_resize()
+            .focus_visible(move |v| v.bg(ring))
+            .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
+                let to = match event.keystroke.key.as_str() {
+                    "left" => width - 24.,
+                    "right" => width + 24.,
+                    _ => return,
+                };
+                this.resize_names_list(to, cx);
+                cx.stop_propagation();
+            }))
+            .on_drag(NamesResize, |drag, _, _, cx| {
+                cx.stop_propagation();
+                cx.new(|_| drag.clone())
+            })
+    }
+
+    fn resize_names_list(&mut self, width: f32, cx: &mut Context<Self>) {
+        if let Some(page) = &self.project_ui.page {
+            self.project_ui.names_width = Some(page.names.list_width(Some(width)));
+            cx.notify();
+        }
+    }
+}
+
+/// A drag of the edge between the list and the details.
+#[derive(Clone)]
+struct NamesResize;
+
+impl Render for NamesResize {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::Empty
     }
 }

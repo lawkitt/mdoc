@@ -108,10 +108,10 @@ impl Workspace {
         let row = self.names_of_row(&menu.project, menu.id);
         if row.is_empty() || row != menu.row {
             self.answer(&menu.project, menu.id, Err(Refusal::Changed), cx);
-            return self.focus_rename(&menu.project, menu.id, window, cx);
+            return self.focus_name_details(window, cx);
         }
         self.merge_project_name(&menu.project, menu.id, into, window, cx);
-        self.focus_rename(&menu.project, into, window, cx);
+        self.focus_name_details(window, cx);
     }
 
     /// The open menu.

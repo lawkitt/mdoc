@@ -166,11 +166,13 @@ impl Sidebar {
     }
     /// Reserve the text first, including both pages even with no Inspector.
     /// If even the full window cannot fit a pair, the reader shows one page.
+    /// `page`: what a page without a document wants beside the full sidebar.
     pub(in crate::workspace) fn settle(
         &mut self,
         window_width: f32,
         front: Option<gpui::EntityId>,
         pair: bool,
+        page: f32,
         panel: Option<SidePanel>,
         settings: bool,
     ) -> Settled {
@@ -197,7 +199,7 @@ impl Sidebar {
         // One point for the expanded card's leading rule.
         self.most = Some(window_width - least - 1.);
         self.rail_fits = beside(window_width - RAIL) >= least;
-        self.constrained = beside(window_width - self.width - 1.) < least;
+        self.constrained = beside(window_width - self.width - 1.) < least.max(page);
         if !self.constrained || (self.front == front && panel.as_ref().is_some_and(|p| !p.aside)) {
             self.held_open = false;
         }

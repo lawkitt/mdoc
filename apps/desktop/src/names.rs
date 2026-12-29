@@ -2,7 +2,12 @@
 //! one row for each that shows, with those combined into it, whether a
 //! document uses it, and the others that have the same words.
 
+mod find;
+mod sentences;
+
+pub(crate) use find::Line;
 pub(crate) use mdoc_session::names::Listed;
+pub(crate) use sentences::{Sentence, sentences};
 
 use mdoc_editor::on_one_line;
 use mdoc_pii::{
@@ -24,6 +29,11 @@ pub(crate) struct Row {
     pub(crate) name: Listed,
     /// The names combined into it, each with its Separate.
     pub(crate) members: Vec<Listed>,
+    /// The words it is shown by.
+    pub(crate) title: String,
+    /// Its words as they read, each with its places in the Project's
+    /// documents as they were last saved, the most first.
+    pub(crate) spellings: Vec<(String, usize)>,
     /// How many documents of the Project have one of them.
     pub(crate) documents: usize,
     /// The other rows that have some of its words, in capitals or not.
@@ -101,6 +111,25 @@ impl Row {
         self.all().map(|one| one.number)
     }
 
+    pub(crate) fn places(&self) -> usize {
+        self.spellings.iter().map(|(_, places)| places).sum()
+    }
+
+    /// The documents that have it, by `spelling` alone where one is given,
+    /// and at how many places.
+    pub(crate) fn stands(&self, spelling: Option<&str>) -> BTreeMap<&str, usize> {
+        let mut stands = BTreeMap::new();
+        for (document, words) in self.all().flat_map(|one| &one.documents) {
+            let read = |words: &str| spelling.is_none_or(|only| on_one_line(words) == only);
+            let places = words.iter().filter(|(words, _)| read(words));
+            let places: usize = places.map(|(_, places)| places).sum();
+            if places > 0 {
+                *stands.entry(document.as_str()).or_default() += places;
+            }
+        }
+        stands
+    }
+
     /// All its names, as the list shows them.
     pub(crate) fn listed(&self) -> Vec<Listed> {
         self.all().cloned().collect()
@@ -123,13 +152,33 @@ fn rows(list: Vec<Listed>, names: &mdoc_pii::rules::Names) -> Vec<Row> {
         let row = Row {
             name: shown.into_iter().next()?,
             members,
+            title: String::new(),
+            spellings: Vec::new(),
             documents: 0,
             duplicates: Vec::new(),
         };
-        let documents: BTreeSet<_> = row.all().flat_map(|one| &one.documents).collect();
+        let documents: BTreeSet<_> = row.all().flat_map(|one| one.documents.keys()).collect();
         let documents = documents.len();
-        let has_words = row.words().next().is_some();
-        has_words.then_some(Row { documents, ..row })
+        let title = row.words().next()?;
+        let mut spellings: Vec<(String, usize)> = Vec::new();
+        for words in row.words() {
+            if !spellings.iter().any(|(same, _)| *same == words) {
+                spellings.push((words, 0));
+            }
+        }
+        for (words, places) in row.all().flat_map(|one| one.documents.values().flatten()) {
+            let words = on_one_line(words);
+            if let Some((_, all)) = spellings.iter_mut().find(|(same, _)| *same == words) {
+                *all += places;
+            }
+        }
+        spellings.sort_by_key(|(_, places)| std::cmp::Reverse(*places));
+        Some(Row {
+            title,
+            spellings,
+            documents,
+            ..row
+        })
     });
     let mut rows: Vec<Row> = rows.collect();
     let mut having: BTreeMap<String, Vec<usize>> = BTreeMap::new();

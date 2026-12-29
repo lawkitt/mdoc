@@ -251,25 +251,61 @@ pub(crate) const DELETE: &str = "Delete…";
 /// The Names segment: the search field and the add field.
 pub(crate) const SEARCH_NAMES: &str = "Search names";
 pub(crate) const ADD_A_NAME: &str = "Add a name";
-/// What joins a row's parts.
-pub(crate) const DOT: &str = " · ";
+/// The Names tab's own search, over its list.
+pub(crate) const SEARCH_NAMES_OR_ALIASES: &str = "Search names or aliases";
+pub(crate) const ADD_NAME: &str = "Add name";
+pub(crate) const ADD: &str = "Add";
+pub(crate) const SCAN_SETTINGS: &str = "Scan settings";
+/// The edge between the list and the details, as a screen reader names it.
+pub(crate) const LIST_WIDTH: &str = "Width of the list";
+/// Before the words that a search found, where the line doesn't show them:
+/// "also Dan 2".
+pub(crate) const ALSO: &str = "also";
+/// A name's details: nothing chosen, what the AI gets, and its places.
+pub(crate) const CHOOSE_A_NAME: &str = "Choose a name to see where it stands.";
+pub(crate) fn ai_sees(alias: &str) -> String {
+    phrase("AI sees {alias}", &[("alias", &alias)])
+}
+pub(crate) fn actions_for_name(name: &str) -> String {
+    phrase("Actions for “{name}”", &[("name", &name)])
+}
+pub(crate) const ALL: &str = "All";
+pub(crate) const JOINED_NAMES: &str = "Joined names";
+pub(crate) const IN_NO_DOCUMENT: &str = "In none of this Project's documents.";
+pub(crate) const DOCUMENT_NOT_READ: &str = "This document can't be read.";
+pub(crate) fn places(places: usize) -> String {
+    localized(
+        "Places: {places}",
+        &[("places", &places)],
+        || match places {
+            1 => "1 place".into(),
+            n => format!("{n} places"),
+        },
+    )
+}
+pub(crate) fn places_in(all: usize, documents: usize) -> String {
+    let values: &[(&str, &dyn std::fmt::Display)] = &[("places", &all), ("documents", &documents)];
+    localized("Places: {places} · Documents: {documents}", values, || {
+        let documents = match documents {
+            1 => "1 document".into(),
+            n => format!("{n} documents"),
+        };
+        format!("{} in {documents}", places(all))
+    })
+}
+pub(crate) fn places_of(shown: usize, all: usize) -> String {
+    phrase(
+        "{shown} of {places} places",
+        &[("shown", &shown), ("places", &all)],
+    )
+}
+pub(crate) fn show_more(more: usize) -> String {
+    phrase("Show {n} more", &[("n", &more)])
+}
+pub(crate) const SHOW_FEWER: &str = "Show fewer";
 /// An identity's alias and its first original.
 pub(crate) fn identity_line(alias: &str, original: &str) -> String {
     format!("{} · {}", alias, original)
-}
-/// An identity's variants, and how many documents have it: "Unused" says none.
-pub(crate) fn variants(n: usize, documents: usize) -> String {
-    let variants = localized("{n} variants", &[("n", &n)], || match n {
-        1 => "1 variant".into(),
-        n => format!("{n} variants"),
-    });
-    match documents {
-        0 => variants,
-        n => format!(
-            "{variants}{DOT}{}",
-            crate::workspace::home::text::document_count(n)
-        ),
-    }
 }
 pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget identity…";
 /// Forgetting an identity, with the names merged into it: the question,
@@ -331,8 +367,6 @@ pub(crate) fn forget_identity_gone(alias: &str) -> String {
 pub(crate) const NO_NAMES: &str =
     "No names yet. Names replaced in this Project's documents appear here.";
 pub(crate) const NO_NAMES_MATCH: &str = "No names match.";
-/// A name no document of the Project refers to.
-pub(crate) const UNUSED: &str = "Unused";
 /// Another name that shows apart and holds a wording of this one, with its
 /// category when that differs.
 pub(crate) fn same_name_as(alias: &str, category: Option<&str>) -> String {
@@ -346,13 +380,6 @@ pub(crate) fn same_name_as(alias: &str, category: Option<&str>) -> String {
 }
 pub(crate) const MERGE: &str = "Merge";
 pub(crate) const MERGE_WITH: &str = "Merge with…";
-/// A name linked into the row's, with its Separate.
-pub(crate) fn merged_name(alias: &str, wording: &str) -> String {
-    phrase(
-        "Merged: {alias} · {wording}",
-        &[("alias", &alias), ("wording", &wording)],
-    )
-}
 pub(crate) const SEPARATE: &str = "Separate";
 pub(crate) const RENAME_NAME: &str = "Rename";
 pub(crate) const NEW_ALIAS: &str = "New alias";

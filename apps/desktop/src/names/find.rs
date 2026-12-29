@@ -1,0 +1,161 @@
+//! The lines of the names list: by category, or what a search finds, with
+//! what it found and where. No GPUI.
+use super::{Names, Row, alias_has};
+use mdoc_pii::Category;
+use std::{cmp::Reverse, collections::HashSet, ops::Range};
+
+/// A line of the list.
+pub(crate) enum Line {
+    /// A category over its names, and how many it has.
+    Category(Category, usize),
+    /// By its place in [`Names::rows`].
+    Name(usize, Found),
+}
+
+/// What a search found of a name: the part of its title or its alias, or
+/// else the words that the list doesn't show.
+#[derive(Default)]
+pub(crate) struct Found {
+    pub(crate) title: Option<Range<usize>>,
+    pub(crate) alias: Option<Range<usize>>,
+    pub(crate) also: Option<Also>,
+}
+
+pub(crate) struct Also {
+    pub(crate) text: String,
+    pub(crate) part: Range<usize>,
+    /// The places of these words; none for an alias.
+    pub(crate) places: Option<usize>,
+}
+
+/// How well words fit what was typed: the greater, the better.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fit {
+    Within,
+    Begins,
+    Whole,
+}
+
+impl Names {
+    /// All names by category, each by the alphabet; none under those of
+    /// `folded`.
+    pub(crate) fn by_category(&self, folded: &HashSet<Category>) -> Vec<Line> {
+        let mut lines = Vec::new();
+        for category in Category::ALL {
+            let mut rows: Vec<_> = (self.rows.iter().enumerate())
+                .filter(|(_, row)| row.name.category == category)
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            lines.push(Line::Category(category, rows.len()));
+            if folded.contains(&category) {
+                continue;
+            }
+            rows.sort_by_cached_key(|(_, row)| (row.title.to_lowercase(), row.name.number));
+            lines.extend(
+                rows.into_iter()
+                    .map(|(at, _)| Line::Name(at, Found::default())),
+            );
+        }
+        lines
+    }
+
+    /// The names that `typed` finds in any case, those it is all of first.
+    pub(crate) fn found(&self, typed: &str) -> Vec<Line> {
+        let typed = typed.trim().to_lowercase();
+        let mut found: Vec<_> = (self.rows.iter().enumerate())
+            .filter_map(|(at, row)| {
+                let (fit, found) = found(row, &typed)?;
+                Some((fit, at, found))
+            })
+            .collect();
+        found.sort_by_cached_key(|(fit, at, _)| {
+            let row = &self.rows[*at];
+            (Reverse(*fit), row.title.to_lowercase(), row.name.number)
+        });
+        let lines = found.into_iter();
+        lines.map(|(_, at, found)| Line::Name(at, found)).collect()
+    }
+}
+
+fn found(row: &Row, typed: &str) -> Option<(Fit, Found)> {
+    let title = fits(&row.title, typed);
+    let mut best = title.clone().map(|(fit, _)| (fit, None));
+    // Only what fits better than the title: a line says it.
+    let mut better = |fit: Fit, also: Option<Also>| {
+        if best.as_ref().is_none_or(|(best, _)| fit > *best) {
+            best = Some((fit, also));
+        }
+    };
+    let alias = |alias: &str| {
+        let number = alias.rsplit('_').next() == Some(typed);
+        alias_has(alias, row.name.category, typed)
+            .then(|| fits(alias, typed))
+            .flatten()
+            .map(|(fit, part)| (if number { Fit::Whole } else { fit }, part))
+    };
+    let own = alias(&row.name.alias);
+    if let Some((fit, _)) = own {
+        better(fit, None);
+    }
+    for (words, places) in &row.spellings {
+        if let Some((fit, part)) = fits(words, typed).filter(|_| *words != row.title) {
+            let (text, places) = (words.clone(), Some(*places));
+            better(fit, Some(Also { text, part, places }));
+        }
+    }
+    for member in &row.members {
+        if let Some((fit, part)) = alias(&member.alias) {
+            let (text, places) = (member.alias.clone(), None);
+            better(fit, Some(Also { text, part, places }));
+        }
+    }
+    let (fit, also) = best?;
+    let found = Found {
+        title: title.map(|(_, part)| part),
+        alias: own.map(|(_, part)| part),
+        also,
+    };
+    Some((fit, found))
+}
+
+/// How well `text` fits `typed`, which is in small letters, and the part of
+/// it that does: the first that begins a word, or else the first.
+fn fits(text: &str, typed: &str) -> Option<(Fit, Range<usize>)> {
+    let mut within = None;
+    let mut word = true;
+    for (at, c) in text.char_indices() {
+        let begins = std::mem::replace(&mut word, !c.is_alphanumeric());
+        let Some(end) = reads(&text[at..], typed) else {
+            continue;
+        };
+        let part = at..at + end;
+        if part == (0..text.len()) {
+            return Some((Fit::Whole, part));
+        }
+        if begins {
+            return Some((Fit::Begins, part));
+        }
+        within.get_or_insert(part);
+    }
+    within.map(|part| (Fit::Within, part))
+}
+
+/// Where `typed` ends in `text`, which starts with it in any case.
+fn reads(text: &str, typed: &str) -> Option<usize> {
+    let mut typed = typed.chars();
+    let mut next = typed.next()?;
+    for (at, c) in text.char_indices() {
+        for c in c.to_lowercase() {
+            if c != next {
+                return None;
+            }
+            match typed.next() {
+                Some(c) => next = c,
+                None => return text[at..].chars().next().map(|c| at + c.len_utf8()),
+            }
+        }
+    }
+    None
+}

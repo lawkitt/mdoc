@@ -10,7 +10,7 @@ use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
 use crate::workspace::projects::text;
-use gpui::{Context, Focusable, PathPromptOptions, Window, prelude::*, px};
+use gpui::{Context, PathPromptOptions, Window, prelude::*, px};
 use mdoc_pii::rules::Number;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{DocumentSummary, ReplySummary, VaultError};
@@ -103,13 +103,9 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 match this.forget_project_name(&project, name, &asked, cx) {
                     Ok(()) => {
-                        if let Some(page) = this
-                            .project_ui
-                            .page
-                            .as_ref()
-                            .filter(|page| page.id == project)
-                        {
-                            window.focus(&page.add.read(cx).focus_handle(cx), cx);
+                        let page = this.project_ui.page.as_ref();
+                        if page.is_some_and(|page| page.id == project) {
+                            this.focus_names_list(window, cx);
                         }
                     }
                     Err(VaultError::Changed) => {
@@ -184,13 +180,19 @@ impl Workspace {
                 .with_placeholder(placeholder)
                 .with_key_context(context)
         };
-        let filter = cx.new(|cx| input(cx, text::SEARCH_NAMES, "ProjectPageFilter"));
+        let filter = cx.new(|cx| input(cx, text::SEARCH_NAMES_OR_ALIASES, "ProjectPageFilter"));
         let add = cx.new(|cx| input(cx, text::ADD_A_NAME, "ProjectTerm"));
-        let changes = cx.subscribe(&filter, |_, _, _: &SearchInputEvent, cx| cx.notify());
+        let changes = cx.subscribe(&filter, |this, _, _: &SearchInputEvent, cx| {
+            this.names_searched(cx)
+        });
         let segment = match place {
             Place::Categories => Segment::Names,
             Place::Header | Place::Rename | Place::Delete => Segment::Documents,
         };
+        let mut names = super::names::NamesTab::new(cx);
+        if matches!(place, Place::Categories) {
+            names.show_scan_settings();
+        }
         let page = ProjectPage {
             id: id.into(),
             segment,
@@ -210,6 +212,7 @@ impl Workspace {
             renaming: None,
             renaming_from: String::new(),
             refusal: None,
+            names,
             _filter_changes: changes,
         };
         let focus = match place {
