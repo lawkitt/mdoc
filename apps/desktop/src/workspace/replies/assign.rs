@@ -184,7 +184,12 @@ impl Workspace {
                         this.choose_alias_name(name, window, cx)
                     }));
             let focus = self.menus.row(&row(name), cx);
-            list = list.child(ui::menu_row_focus(item, focus, &menu.scroll, window, theme));
+            // The first may be who is meant: the mouse, which opened the menu,
+            // shows no row as chosen.
+            list = list.child(match window.last_input_was_keyboard() {
+                true => ui::menu_row_focus(item, focus, &menu.scroll, window, theme),
+                false => ui::reveal_focus(item.track_focus(&focus), focus, menu.scroll.clone()),
+            });
         }
         panel = panel.child(list).child(ui::menu_divider(theme)).child(
             ui::control(
