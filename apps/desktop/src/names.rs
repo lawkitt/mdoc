@@ -142,15 +142,6 @@ pub(crate) fn is_into(names: &mdoc_pii::rules::Names, number: Number, root: Numb
     names.get(number).and_then(|name| name.into) == Some(root)
 }
 
-/// Whether the search for `typed`, in small letters, finds a name by its
-/// `alias`: by the number, or by a label the user gave. "per" is no search for
-/// every "PERSON_12".
-pub(crate) fn alias_has(alias: &str, category: Category, typed: &str) -> bool {
-    let label = alias.trim_end_matches(|c: char| c.is_ascii_digit());
-    let given = label.trim_end_matches('_') != category.token();
-    (given || typed.contains(char::is_numeric)) && alias.to_lowercase().contains(typed)
-}
-
 impl Row {
     fn all(&self) -> impl Iterator<Item = &Listed> {
         std::iter::once(&self.name).chain(&self.members)

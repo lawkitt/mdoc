@@ -198,18 +198,6 @@ impl Workspace {
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.copy_saved_reply(cx))),
                     )
-                    .when(unresolved, |v| {
-                        v.child(
-                            control(
-                                "reply-page-next",
-                                t(text::NEXT_UNRECOGNIZED).into(),
-                                &page.next_focus,
-                            )
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.next_saved_unrecognised(cx)),
-                            ),
-                        )
-                    })
                     .child(
                         control(
                             "reply-page-promote",
@@ -230,7 +218,21 @@ impl Workspace {
                         .on_click(cx.listener(
                             move |this, _, window, cx| this.confirm_delete_reply(&id, window, cx),
                         )),
-                    ),
+                    )
+                    // Last: it goes with the last choice, and no other
+                    // button may move under the pointer.
+                    .when(unresolved, |v| {
+                        v.child(
+                            control(
+                                "reply-page-next",
+                                t(text::NEXT_UNRECOGNIZED).into(),
+                                &page.next_focus,
+                            )
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.next_saved_unrecognised(cx)),
+                            ),
+                        )
+                    }),
             )
             .child(
                 ui::focus_ring("reply-page-text", theme)

@@ -63,10 +63,11 @@ impl OpenReply {
         aliases.into_iter().nth(before)
     }
 
-    /// Whom an alias may mean, by their words here; two of the same words
-    /// each with their alias.
-    pub fn choices(&mut self) -> Vec<(Number, String)> {
+    /// Whom the alias at `at` may mean, by their words here: first those who
+    /// stood under it. Two of the same words each with their alias.
+    pub fn choices(&mut self, at: &Range<usize>) -> Vec<(Number, String)> {
         let project = self.known.project();
+        let stood = project.may_mean(&self.reply, at);
         let roots = (project.names.iter()).filter(|(_, name)| name.into.is_none());
         let mut choices: Vec<_> = roots
             .filter_map(|(number, _)| {
@@ -74,7 +75,7 @@ impl OpenReply {
                 Some((number, words))
             })
             .collect();
-        choices.sort_by_key(|(_, words)| words.to_lowercase());
+        choices.sort_by_key(|(number, words)| (!stood.contains(number), words.to_lowercase()));
         let all: Vec<String> = choices.iter().map(|(_, words)| words.clone()).collect();
         let twice = |words: &String| all.iter().filter(|one| *one == words).count() > 1;
         for (number, words) in &mut choices {

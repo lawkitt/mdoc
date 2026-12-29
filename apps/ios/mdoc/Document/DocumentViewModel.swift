@@ -643,10 +643,10 @@ final class DocumentViewModel {
         applyReview(session.showReply(id))
     }
 
-    /// The names an unrecognized alias of saved reply `reply` may be given
+    /// The names the unrecognized `alias` of saved reply `reply` may be given
     /// there; none when they can't be read.
-    func replyChoices(_ reply: ReplyID) -> [AliasChoice] {
-        (try? session.replyChoices(reply)) ?? []
+    func replyChoices(_ reply: ReplyID, _ alias: String) -> [AliasChoice] {
+        (try? session.replyChoices(reply, alias: alias)) ?? []
     }
 
     /// `alias` reads `name` in saved reply `reply` alone (#1785).

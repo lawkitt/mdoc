@@ -1,7 +1,8 @@
 //! The lines of the names list: by category, or what a search finds, with
 //! what it found and where. No GPUI.
-use super::{Names, Row, alias_has};
+use super::{Names, Row};
 use mdoc_pii::Category;
+use mdoc_session::names::alias_has;
 use std::{cmp::Reverse, collections::HashSet, ops::Range};
 
 /// What names stand under.

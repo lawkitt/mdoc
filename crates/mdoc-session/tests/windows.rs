@@ -831,7 +831,9 @@ impl World {
                     let marks: Vec<_> = marks.restored.iter().chain(&marks.unresolved).collect();
                     let mark = dice.of(&marks).map(|mark| mark.range().start);
                     let alias = mark.and_then(|mark| open.alias_at(mark));
-                    let who = dice.of(&open.choices()).map(|(number, _)| *number);
+                    let who = dice
+                        .of(&open.choices(&alias.clone().unwrap_or_default()))
+                        .map(|(number, _)| *number);
                     say(format!("{name}: in answer {at}, {alias:?} is {who:?}"));
                     let (Some(alias), Some(who)) = (alias, who) else {
                         return Ok(());
@@ -1866,6 +1868,33 @@ fn whom_the_user_names_for_an_alias_fills_no_count() {
     open.tell(vault, 0..8, 2).expect("Maya Hart");
     let read = "Maya Hart gives each person 1 key, says Maya Hart.";
     assert_eq!(open.shown(), read);
+}
+
+/// Two people had PERSON_1 and are apart now: "Who is PERSON_1" lists them
+/// before all others.
+#[test]
+fn those_whom_an_alias_may_mean_are_listed_first() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Maya Hart met Daniel Hart. Ann Lee paid.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let done = letter.open.replace_all(Some(vault), None);
+    letter.took(done).expect("the names");
+    let owner = Owner::Document(id.clone());
+    let combine = |p: &mut rules::Project<'_>| p.combine(2, 1);
+    vault.act_on_names(&owner, None, combine).expect("one");
+    letter.open.follow(vault).expect("one");
+    (letter.open.let_out(vault, &Way::ByHand, None)).expect("a copy");
+    let separate = |p: &mut rules::Project<'_>| p.separate(2);
+    vault.act_on_names(&owner, None, separate).expect("two");
+    let from = SharedFrom::Document(id);
+    let answer = vault.receive_reply(&from, "R".into(), None, "PERSON_1 agrees.");
+    let (reply, _) = answer.expect("an answer");
+    let mut open = OpenReply::open(vault, &reply.id).expect("an answer");
+    let choices = open.choices(&(0..8)).into_iter();
+    let words: Vec<_> = choices.map(|(_, words)| words).collect();
+    assert_eq!(words, ["Daniel Hart", "Maya Hart", "Ann Lee"]);
 }
 
 /// A backup brought back an older file of the names.

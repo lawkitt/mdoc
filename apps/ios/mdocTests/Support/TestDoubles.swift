@@ -63,7 +63,9 @@ final class SlowJobs: mdoc.DocumentSession, @unchecked Sendable {
     func restoreReply(_ reply: String) throws -> DocumentSnapshot { try base.restoreReply(reply) }
     func showReply(_ id: ReplyID) -> DocumentSnapshot { base.showReply(id) }
     func clearReply() throws -> DocumentSnapshot { try base.clearReply() }
-    func replyChoices(_ reply: ReplyID) throws -> [AliasChoice] { try base.replyChoices(reply) }
+    func replyChoices(_ reply: ReplyID, alias: String) throws -> [AliasChoice] {
+        try base.replyChoices(reply, alias: alias)
+    }
     func assignReplyAlias(_ reply: ReplyID, alias: String, name: String) throws -> DocumentSnapshot {
         try base.assignReplyAlias(reply, alias: alias, name: name)
     }

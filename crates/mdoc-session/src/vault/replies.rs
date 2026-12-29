@@ -16,7 +16,7 @@ use super::{
 use crate::{CoreError, open::OpenReply, text::RestoredReply};
 use mdoc_pii::rules;
 use mdoc_vault::{DocumentSummary, Known, Reply, ReplySummary, VaultError};
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 /// Where the text a reply answers was shared from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,9 +119,12 @@ impl Vault {
         restore(&self.store, &id)
     }
 
-    /// Whom an alias of saved reply `id` that reads nobody may mean.
-    pub fn reply_choices(&self, id: String) -> Result<Vec<ReplyChoice>, CoreError> {
-        let choices = OpenReply::open(&self.store, &id)?.choices().into_iter();
+    /// Whom `alias` of saved reply `id`, where it reads nobody, may mean:
+    /// first those who stood under it.
+    pub fn reply_choices(&self, id: String, alias: String) -> Result<Vec<ReplyChoice>, CoreError> {
+        let mut reply = OpenReply::open(&self.store, &id)?;
+        let at = unread(&mut reply, &alias).unwrap_or_default();
+        let choices = reply.choices(&at).into_iter();
         Ok(choices
             .map(|(number, wording)| ReplyChoice {
                 name: number.to_string(),
@@ -139,9 +142,7 @@ impl Vault {
         name: String,
     ) -> Result<RestoredReply, CoreError> {
         let mut reply = OpenReply::open(&self.store, &id)?;
-        let mut unread = reply.unread().into_iter();
-        let at = unread.find(|at| reply.text()[at.clone()] == *alias);
-        let told = match at {
+        let told = match unread(&mut reply, &alias) {
             Some(at) => reply.tell(&self.store, at, number(&name)?),
             None => Err(VaultError::Changed),
         };
@@ -174,6 +175,12 @@ impl Vault {
         let document = self.store.promote_answer(&id)?;
         Ok(super::document_info(DocumentSummary::of(&document)))
     }
+}
+
+/// The first place of `alias` in `reply` that reads nobody.
+fn unread(reply: &mut OpenReply, alias: &str) -> Option<Range<usize>> {
+    let mut unread = reply.unread().into_iter();
+    unread.find(|at| reply.text()[at.clone()] == *alias)
 }
 
 impl ReplyVault {

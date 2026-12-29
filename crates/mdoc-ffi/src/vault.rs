@@ -13,6 +13,13 @@ pub use mdoc_session::{
 use mdoc_session::{ReplyVault as CoreReplyVault, Vault as CoreVault};
 use std::sync::Arc;
 
+/// Whether the search for `typed` finds a name by its `alias`: by the number,
+/// or by a label the user gave.
+#[uniffi::export]
+pub fn alias_has(alias: String, category: Category, typed: String) -> bool {
+    mdoc_session::names::alias_has(&alias, category.into(), &typed.to_lowercase())
+}
+
 /// The Restore extension's handle on the Vault: it reads the Projects and
 /// documents and saves new replies, and writes nothing else. It never
 /// writes the manifest, not even one it finds stale or missing; the app
@@ -408,6 +415,8 @@ impl Vault {
         self.0.set_name_category(project_id, name, category, seen)
     }
 
+    /// The two become one: the fuller name keeps its alias, or else `into`,
+    /// the one that the user chose.
     pub fn merge_name(
         &self,
         project_id: String,
@@ -519,9 +528,10 @@ impl Vault {
         self.0.restore_reply(id)
     }
 
-    /// Whom an alias of saved reply `id` that reads nobody may mean.
-    pub fn reply_choices(&self, id: String) -> Result<Vec<ReplyChoice>, CoreError> {
-        self.0.reply_choices(id)
+    /// Whom `alias` of saved reply `id`, where it reads nobody, may mean:
+    /// first those who stood under it.
+    pub fn reply_choices(&self, id: String, alias: String) -> Result<Vec<ReplyChoice>, CoreError> {
+        self.0.reply_choices(id, alias)
     }
 
     /// `alias` means `name` in saved reply `id` alone, wherever it reads

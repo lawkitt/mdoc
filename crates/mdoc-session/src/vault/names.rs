@@ -4,6 +4,7 @@ use super::Vault;
 use crate::{
     CoreError,
     document_session::Category,
+    may_be::fullness,
     names::{self, Listed},
 };
 use mdoc_pii::rules::{self, Number, Refused};
@@ -162,6 +163,8 @@ impl Vault {
         })
     }
 
+    /// The two become one: the fuller name keeps its alias, or else `into`,
+    /// the one that the user chose.
     pub fn merge_name(
         &self,
         project_id: String,
@@ -169,6 +172,11 @@ impl Vault {
         into: String,
         seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
+        let full = |id: &String| {
+            let one = seen.iter().find(|one| one.id == *id)?;
+            one.wordings.first().map(|words| fullness(words))
+        };
+        let chosen_stays = full(&name) <= full(&into);
         let (name, into) = (listed(&name)?, listed(&into)?);
         let mut other = None;
         let done = self.act(project_id, seen, |project| {
@@ -176,7 +184,10 @@ impl Vault {
             let category = |number| shown(number).map(|name| name.category);
             other =
                 category(into).filter(|there| category(name).is_some_and(|here| here != *there));
-            project.combine(name, into)
+            match chosen_stays {
+                true => project.combine(name, into),
+                false => project.combine(into, name),
+            }
         });
         match other {
             Some(category) => Err(TableRefusal::OtherCategory {

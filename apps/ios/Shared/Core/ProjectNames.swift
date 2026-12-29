@@ -80,6 +80,7 @@ protocol ProjectNames: AnyObject {
     func renamed(_ name: String, to label: String) throws -> String
     /// The name and every name whose links pass through it.
     func setCategory(_ name: String, to category: Category, seen: [NameView]) throws
+    /// The fuller name keeps its alias, or else `into`, the one chosen.
     func merge(_ name: String, into: String, seen: [NameView]) throws
     func separate(_ name: String, seen: [NameView]) throws
     /// Erases the wordings of the name and of each name whose links pass
@@ -105,6 +106,9 @@ struct NameRow: Identifiable, Hashable, Sendable {
 
     /// The group's wordings, the shown name's first.
     var wordings: [String] { names.flatMap(\.wordings) }
+
+    /// What the row is called where one line names it.
+    var title: String { wordings.onOneLine.first ?? name.alias }
 
     /// Those that its names go by.
     var called: [String] { names.flatMap { $0.wordings.prefix($0.called) } }
@@ -168,14 +172,25 @@ struct NameRow: Identifiable, Hashable, Sendable {
         return rows
     }
 
+    /// Whether the search `typed` finds the row: by a wording, or by an alias
+    /// as `aliasHas` reads it.
+    func found(by typed: String) -> Bool {
+        let typed = typed.trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty || wordings.onOneLine.contains { $0.localizedStandardContains(typed) }
+            || names.contains { aliasHas(alias: $0.alias, category: $0.category, typed: typed) }
+    }
+
+    /// Those of `rows` that this one may be made one with: of its category, by
+    /// the alphabet.
+    func others(in rows: [NameRow]) -> [NameRow] {
+        rows.filter { $0.id != id && $0.name.category == name.category }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     /// The rows matching `query` (by alias or wording), grouped by category
     /// in the categories' order, each group by alias.
     static func grouped(_ rows: [NameRow], matching query: String) -> [(Category, [NameRow])] {
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        let found = rows.filter { row in
-            needle.isEmpty || row.names.contains { $0.alias.localizedStandardContains(needle) }
-                || row.wordings.onOneLine.contains { $0.localizedStandardContains(needle) }
-        }
+        let found = rows.filter { $0.found(by: query) }
         return Category.allCases.compactMap { category in
             let group = found.filter { $0.name.category == category }
                 .sorted { $0.name.alias.localizedStandardCompare($1.name.alias) == .orderedAscending }

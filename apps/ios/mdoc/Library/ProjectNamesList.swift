@@ -3,10 +3,12 @@ import SwiftUI
 /// A Project page's names list (#1599): one row per group of names. A row
 /// shows Unused when no document refers to it, its merged
 /// names with Separate, the names apart from it that hold one
-/// of its wordings with Merge, Rename, and Forget,
+/// of its wordings with Merge, Rename, Same as…, and Forget,
 /// which asks first. The names are the Vault's table's (#1642).
 struct ProjectNamesList: View {
     let names: NamesListModel
+    /// All rows: Same as… shows where one has others of its category.
+    let rows: [NameRow]
     /// The rows matching the search, read once by the page.
     let groups: [(Category, [NameRow])]
 
@@ -29,6 +31,11 @@ struct ProjectNamesList: View {
         Button("Rename…", systemImage: "pencil") {
             names.renaming = row
         }
+        if rows.contains(where: { $0.id != row.id && $0.name.category == row.name.category }) {
+            Button("Same as…", systemImage: "link") {
+                names.joining = row
+            }
+        }
         // The group as it shows now: Forget erases it, or nothing when
         // another window changed it before the answer (ADR 0130).
         Button("Forget identity…", systemImage: "trash", role: .destructive) {
@@ -38,7 +45,7 @@ struct ProjectNamesList: View {
 }
 
 /// The names list's state on a Project's page: its rows, the refusal
-/// under each, and the Rename and Forget asked.
+/// under each, and the Rename, Same as… and Forget asked.
 @MainActor
 @Observable
 final class NamesListModel {
@@ -51,6 +58,8 @@ final class NamesListModel {
     /// (ADR 0130).
     var changedMeanwhile = false
     var renaming: NameRow?
+    /// The group that Same as… asks about, as it showed when asked.
+    var joining: NameRow?
     /// The group Forget asks about, as it showed when asked.
     var forgetting: NameRow?
 
@@ -73,12 +82,17 @@ final class NamesListModel {
     func act(on row: NameRow, _ action: ProjectNameRowView.Action) {
         switch action {
         case .merge(let other):
-            act(on: row.id) { try $0.merge(row.name.id, into: other.other.id, seen: row.names + other.names) }
+            merge(row, with: other.names)
         case .separate(let member):
             act(on: row.id) { try $0.separate(member.id, seen: row.names) }
         case .changeCategory(let category):
             act(on: row.id) { try $0.setCategory(row.name.id, to: category, seen: row.names) }
         }
+    }
+
+    /// `row` and the group `other` are one from now on, as Separate undoes.
+    func merge(_ row: NameRow, with other: [NameView]) {
+        act(on: row.id) { try $0.merge(row.name.id, into: other[0].id, seen: row.names + other) }
     }
 
     /// What Rename would make of `label`, for the user to see before.
@@ -152,7 +166,7 @@ private struct RenameNameSheet: View {
                         .onChange(of: label) { tried = false }
                         .accessibilityIdentifier("project-name-new-alias")
                 } header: {
-                    Text(row.name.wordings.onOneLine.first ?? row.name.alias)
+                    Text(row.title)
                         .textCase(nil)
                 } footer: {
                     if let says { RenamedLine(says: says, tried: tried) }
@@ -185,13 +199,69 @@ private struct RenameNameSheet: View {
     }
 }
 
-/// Forget's question and Rename's sheet, once on the page, not per row.
+/// Same as…: the Project's other names of the category, searchable. The one
+/// chosen and `row` are one.
+private struct SameAsNameSheet: View {
+    let names: NamesListModel
+    let row: NameRow
+    /// As they showed when asked: one that changed since is refused.
+    let others: [NameRow]
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+
+    init(names: NamesListModel, row: NameRow) {
+        self.names = names
+        self.row = row
+        others = row.others(in: (try? names.read().get()) ?? [])
+    }
+
+    var body: some View {
+        let found = others.filter { $0.found(by: query) }
+        NavigationStack {
+            List(found) { other in
+                Button {
+                    dismiss()
+                    names.merge(row, with: other.names)
+                } label: {
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text(other.title)
+                        AliasTag(alias: other.name.alias, category: other.name.category)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("project-name-same-as")
+            }
+            .overlay {
+                if found.isEmpty { ContentUnavailableView.search(text: query) }
+            }
+            .searchable(text: $query, prompt: Text("Names and aliases"))
+            .navigationTitle("Same as…")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text("Same as…").font(.headline)
+                        Text(row.title).font(Typography.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Forget's question, and the sheets of Rename and Same as…, once on the
+/// page, not per row.
 struct NamesListDialogs: ViewModifier {
     @Bindable var names: NamesListModel
 
     func body(content: Content) -> some View {
         content
             .sheet(item: $names.renaming) { RenameNameSheet(names: names, row: $0) }
+            .sheet(item: $names.joining) { SameAsNameSheet(names: names, row: $0) }
             .confirmationDialog(
                 names.forgetting.map(Self.forgetQuestion) ?? "",
                 isPresented: present($names.forgetting), titleVisibility: .visible

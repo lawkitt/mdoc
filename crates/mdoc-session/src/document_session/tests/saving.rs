@@ -209,6 +209,39 @@ fn a_list_from_before_a_merge_changes_nobody() {
     assert_eq!(names(), after);
 }
 
+/// Of two made one the fuller name stays, whichever the user began with.
+#[test]
+fn the_fuller_of_two_names_made_one_stays() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Lease".into()).unwrap().id;
+    let session = phone.scanned("Ann Lee met Lee.", &["Ann Lee"], Some(&project));
+    replace(&session, "Ann Lee");
+    let short = phone.scanned("Moss called.", &["Moss"], Some(&project));
+    replace(&short, "Moss");
+    for session in [&session, &short] {
+        session.save_into_vault().unwrap();
+    }
+    let names = || phone.vault.project_names(project.clone()).unwrap();
+    let id = |words: &str| {
+        let found = names().into_iter().find(|one| one.wordings[0] == words);
+        found.unwrap().id
+    };
+    let (full, short) = (id("Ann Lee"), id("Moss"));
+    for (name, into) in [(&full, &short), (&short, &full)] {
+        let merged = (phone.vault).merge_name(project.clone(), name.clone(), into.clone(), names());
+        merged.unwrap();
+        let into = |id: &String| {
+            let one = names().into_iter().find(|one| one.id == *id);
+            one.unwrap().merged_into
+        };
+        assert_eq!((into(&short), into(&full)), (Some(full.clone()), None));
+        (phone
+            .vault
+            .separate_name(project.clone(), short.clone(), names()))
+        .unwrap();
+    }
+}
+
 /// Forget reaches the open document, where nothing brings the words back.
 #[test]
 fn a_forgotten_name_is_gone_from_an_open_document() {
@@ -523,7 +556,10 @@ fn the_user_says_whom_an_alias_means() {
         saved.unwrap().id
     };
     let (one, other) = (reply("PERSON_9 and PERSON_9."), reply("PERSON_9."));
-    let choices = phone.vault.reply_choices(one.clone()).unwrap();
+    let choices = phone
+        .vault
+        .reply_choices(one.clone(), "PERSON_9".into())
+        .unwrap();
     assert_eq!(choices[0].wording, "Ann Lee");
     let tell = |name: &str| {
         let alias = "PERSON_9".to_owned();
@@ -543,7 +579,7 @@ fn the_user_says_whom_an_alias_means() {
     replace(&other, "Ann Lee");
     let mention = mention(&other, "Ann Lee", 0);
     (other.review(ReviewAction::NewAlias { mention })).unwrap();
-    let choices = phone.vault.reply_choices(one).unwrap();
+    let choices = phone.vault.reply_choices(one, "PERSON_9".into()).unwrap();
     let choices: Vec<_> = choices.into_iter().map(|one| one.wording).collect();
     assert_eq!(choices, ["Ann Lee (PERSON_1)", "Ann Lee (PERSON_2)"]);
 }

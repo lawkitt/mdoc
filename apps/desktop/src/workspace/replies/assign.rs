@@ -54,7 +54,7 @@ impl Workspace {
             return self.refresh_reply_page(cx);
         };
         let read = !reply.unread().contains(&alias);
-        let choices = reply.choices();
+        let choices = reply.choices(&alias);
         let first = choices.first().map(|(name, _)| row(*name));
         self.opening_menu(window, cx);
         self.reply_menu = Some(AliasMenu {
@@ -77,7 +77,7 @@ impl Workspace {
         };
         if matches!(menu.reply.follow(vault), Ok(false)) {
             menu.read = !menu.reply.unread().contains(&menu.alias);
-            menu.choices = menu.reply.choices();
+            menu.choices = menu.reply.choices(&menu.alias);
             self.reply_menu = Some(menu);
         }
     }
@@ -163,14 +163,15 @@ impl Workspace {
                     .child(crate::i18n::t(text::NO_NAMES_TO_CHOOSE)),
             );
         }
-        // A long list scrolls; the question and Leave unresolved stay.
+        // A long list scrolls; the question and Leave unresolved stay. The
+        // last name in view is cut, so that it says that there are more.
         let mut list = div()
             .id("reply-alias-choices")
             .track_scroll(&menu.scroll)
             .flex()
             .flex_col()
             .gap_1()
-            .max_h(px(320.))
+            .max_h(px(304.))
             .overflow_y_scroll();
         for (at, choice) in menu.choices.iter().enumerate() {
             let (name, words) = choice.clone();

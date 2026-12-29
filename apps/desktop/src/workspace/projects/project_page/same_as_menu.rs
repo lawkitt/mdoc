@@ -1,7 +1,7 @@
 //! "Same as…" of a name: the Project's other names of its category, searched by
 //! their words, their number or a label the user gave. The details then compare
 //! the two.
-use crate::names::{Row, alias_has};
+use crate::names::Row;
 use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::ui::{self, MenuPanel};
 use crate::workspace::Workspace;
@@ -77,7 +77,7 @@ impl Workspace {
                 row.name.category == own.name.category && row.name.number != own.name.number
             })
             .filter(|row| {
-                alias_has(&row.name.alias, row.name.category, &typed)
+                mdoc_session::names::alias_has(&row.name.alias, row.name.category, &typed)
                     || (row.words()).any(|words| words.to_lowercase().contains(&typed))
             })
             .cloned()
