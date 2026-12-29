@@ -7,7 +7,10 @@ use super::{
     words::{self, Text, Words},
 };
 use crate::Category;
-use std::{collections::HashMap, ops::Range};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 use unicode_normalization::char::is_combining_mark;
 
 /// Words that the user says are not what a document has them for.
@@ -619,6 +622,7 @@ impl Project<'_> {
         let open = Open::of(&d.state);
         let nobody = Documents::of(&[]);
         let mut places: Vec<Used> = Vec::new();
+        let mut titles: HashMap<Number, HashSet<bool>> = HashMap::new();
         {
             let seen = Seen::of(self.names, &nobody, &d.id, &open);
             for (at, mark) in open.marks.iter().enumerate() {
@@ -630,11 +634,16 @@ impl Project<'_> {
                     What::Left { .. } => continue,
                 };
                 let (by_hand, teaches) = (mark.by_hand(), seen.teaches[at]);
+                titles
+                    .entry(number)
+                    .or_default()
+                    .extend(seen.text.woman(&mark.range));
                 let used = Used {
                     number,
                     words,
                     by_hand,
                     teaches,
+                    woman: None,
                     ids: Vec::new(),
                 };
                 match places.iter_mut().find(|p| {
@@ -651,11 +660,16 @@ impl Project<'_> {
                 }
             }
         }
+        for used in &mut places {
+            let said = &titles[&used.number];
+            used.woman = said.iter().next().copied().filter(|_| said.len() == 1);
+        }
         places.extend(open.once.iter().map(|once| Used {
             number: once.number,
             words: Some(once.words.clone()),
             by_hand: once.by_hand,
             teaches: !once.by_hand,
+            woman: None,
             ids: Vec::new(),
         }));
         let mut finds: Vec<(String, Category)> = Vec::new();

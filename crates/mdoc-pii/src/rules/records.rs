@@ -445,6 +445,11 @@ pub struct Used {
     /// They say something of other documents: no choice by hand, and no lone
     /// word that may be half of a longer name.
     pub teaches: bool,
+    /// Whether the titles before the name here are a woman's; none without
+    /// one, or with both kinds. Only keeps mdoc from asking whether a Mr and a
+    /// Mrs are one: it never says whose a place is, and nothing shows it.
+    #[serde(default)]
+    pub woman: Option<bool>,
     /// None where they stand no more.
     pub ids: Vec<PlaceId>,
 }
