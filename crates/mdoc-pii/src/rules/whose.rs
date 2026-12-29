@@ -158,6 +158,8 @@ struct NoName {
     hides: Hides,
     /// The names that may stand inside them; none: all that are known.
     others: Option<Vec<(Rc<Words>, Category)>>,
+    /// After a move also where a new document's search finds one.
+    stand: Vec<Range<usize>>,
 }
 
 /// A longer name that holds the words asked about.
@@ -446,6 +448,15 @@ impl<'a> Seen<'a> {
             (Rc::new(words), find.category)
         }));
         let elsewhere = self.others_say();
+        // What a new document would be asked about there: "Annas" may be Anna.
+        let searched: OnceCell<Vec<Range<usize>>> = OnceCell::new();
+        let search = || {
+            let known = with_alone(elsewhere.clone()).into_iter();
+            let stands = |(name, category): (Rc<Words>, _)| {
+                self.text.occurrences(&name, category == Category::Person)
+            };
+            known.flat_map(stands).collect()
+        };
         let mut found = Vec::new();
         for (mark, words) in none {
             let its = |(name, category): &(Rc<Words>, Category)| says_all(words, name, *category);
@@ -456,11 +467,18 @@ impl<'a> Seen<'a> {
                 _ => false,
             };
             let moved = moved();
-            if mark.is_rest() || moved && elsewhere.iter().any(its) {
+            // "Mr Annas", too.
+            let stands = |at: &Range<usize>| {
+                overlap(at, &mark.range) && self.text.is_all_of(at, &mark.range)
+            };
+            let there =
+                || elsewhere.iter().any(its) || searched.get_or_init(search).iter().any(stands);
+            if mark.is_rest() || moved && there() {
                 found.push(NoName {
                     range: mark.range.clone(),
                     hides: Hides::Nothing,
                     others: None,
+                    stand: Vec::new(),
                 });
                 continue;
             }
@@ -471,6 +489,7 @@ impl<'a> Seen<'a> {
                         range: mark.range.clone(),
                         hides: Hides::Whole,
                         others: Some(with_alone(elsewhere.clone())),
+                        stand: searched.get_or_init(search).clone(),
                     });
                 }
                 continue;
@@ -484,6 +503,7 @@ impl<'a> Seen<'a> {
                 range: mark.range.clone(),
                 hides: Hides::Whole,
                 others,
+                stand: Vec::new(),
             });
         }
         found
@@ -559,7 +579,7 @@ impl<'a> Seen<'a> {
                     let inside = one.range.start <= range.start && range.end <= one.range.end;
                     let words = Words::of(&self.open.text[range.clone()]);
                     let known = |all: &Vec<(Rc<Words>, _)>| all.iter().any(|(w, _)| w.same(&words));
-                    inside && !one.others.as_ref().is_none_or(known)
+                    inside && !one.others.as_ref().is_none_or(known) && !one.stand.contains(range)
                 })
         };
         // What takes a part of `range` away: not the words that it was found in,

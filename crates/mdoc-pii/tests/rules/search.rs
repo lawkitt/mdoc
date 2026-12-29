@@ -248,6 +248,28 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         let mark = format!("{one}: mark {part}#{}", dice.below(3)).replace('\n', "\\n");
         return vec![not, mark];
     }
+    // No name in one letter, which then moves to where somebody may be meant.
+    if letters.len() > 1 && dice.below(6) == 0 {
+        let (full, short) = *dice.of(&[
+            ("Sabine Müller", "Sabines"),
+            ("Robert Stone", "Roberts"),
+            ("Ann Lee", "Anns"),
+            ("Maya Hart", "Harts"),
+        ]);
+        let project = 1 + dice.below(2);
+        let title = *dice.of(&["", "", "Mr "]);
+        return vec![
+            format!("A: move {project}"),
+            format!("B: move {}", 3 - project),
+            format!("A: type {full} called."),
+            format!("A: scan {full}"),
+            "A: all".to_owned(),
+            format!("B: type {title}{short} paid."),
+            format!("B: mark {title}{short}"),
+            format!("B: not {title}{short}"),
+            format!("B: move {project}"),
+        ];
+    }
     // A lone word that two people have, said to be one of them in a letter, and
     // then in another one.
     if letters.len() > 2 && dice.below(4) == 0 {
@@ -1553,6 +1575,7 @@ impl Judge {
         let typed = self.known.typed.contains(letter);
         fits_one(world, letter, &asked, &self.stood, typed)?;
         answered_there(world, letter, &asked)?;
+        asked_after_a_move(world, letter, &asked)?;
         is_who_it_was(world, letter, &asked)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -2592,6 +2615,39 @@ fn fits_one(
         }
         if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {
             return Err(format!("{:?} fits two, but is {number}", p.words));
+        }
+    }
+    Ok(())
+}
+
+/// A lone word with an "s" that was called no name elsewhere is asked about in
+/// a Project where a new letter with it is, whatever this letter itself says.
+fn asked_after_a_move(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+    let owner @ Owner::Project(id) = world.owner(letter) else {
+        return Ok(());
+    };
+    let state = &world.letters[letter].d.state;
+    let moved = state.left.iter().filter(|left| {
+        let there = left
+            .said_in
+            .as_ref()
+            .filter(|there| **there != id.to_string());
+        there.is_some() && matches!(left.how, Left::NotAName(_))
+    });
+    for left in moved {
+        let words = &state.text[left.range.clone()];
+        let words = words.strip_prefix("Mr ").unwrap_or(words);
+        let plain = words.chars().all(|c| c.is_ascii_alphabetic());
+        let touches = |at: Range<usize>| at.start < left.range.end && left.range.start < at.end;
+        let places = state.places.iter().map(|p| p.range.clone());
+        let mut stands = places.chain(asked.iter().map(|p| p.at.start.offset..p.at.end.offset));
+        if !plain || !words.ends_with('s') || stands.any(touches) {
+            continue;
+        }
+        let mut others = world.clone();
+        others.letters.remove(letter);
+        if knows(&mut others, &owner, words) {
+            return Err(format!("{words:?} is asked about in a new letter only"));
         }
     }
     Ok(())

@@ -1529,24 +1529,34 @@ impl<'s> Text<'s> {
         sentence_start_near(self.source, range.start)
     }
 
+    /// Whether it is no word of a name: a title, or the name of a tag.
+    fn no_word_of(&self, word: &Placed) -> bool {
+        TITLES.contains(&word.word.lower.as_str()) || self.is_syntax(&word.at)
+    }
+
+    /// Whether the name at `range` has each word of `mark`, but for titles and
+    /// the names of tags.
+    pub fn is_all_of(&self, range: &Range<usize>, mark: &Range<usize>) -> bool {
+        let mut all = self.touched(mark).filter(|w| !self.no_word_of(w));
+        all.all(|w| range.start <= w.at.start && w.at.end <= range.end)
+    }
+
     /// Whether each word in `range` is under one of `over`, titles, the names
     /// of tags and what stands beside the words aside.
     pub fn covered(&self, range: &Range<usize>, over: &[Over]) -> bool {
-        let aside = |w: &&Placed| TITLES.contains(&w.word.lower.as_str()) || self.is_syntax(&w.at);
-        let mut words: Vec<_> = self.touched(range).filter(|w| !aside(w)).collect();
+        let mut words: Vec<_> = self
+            .touched(range)
+            .filter(|w| !self.no_word_of(w))
+            .collect();
         // "Rob Hart" of `Os<span title="Rob Hart">trand` is no part of the word.
         match self.reading.is_aside(range) {
             true => words.retain(|w| self.reading.is_aside(&w.at)),
             false => self.only_words(&mut words, |w| &w.at),
         }
-        let whole = |mark: &Range<usize>| {
-            let mut all = self.touched(mark).filter(|w| !aside(w));
-            all.all(|w| range.start <= w.at.start && w.at.end <= range.end)
-        };
         let over: Vec<_> = (over.iter())
             .filter(|mark| match mark.hides {
                 Hides::All => true,
-                Hides::Whole => whole(&mark.range),
+                Hides::Whole => self.is_all_of(range, &mark.range),
                 Hides::Nothing => false,
             })
             .collect();

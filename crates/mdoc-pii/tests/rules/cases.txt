@@ -1586,6 +1586,22 @@ A: doc Luca Bianchi met Vera Fox. Luca Bianchi paid. / A: scan Vera Fox / A: fix
 A@0: doc The old Luca pays A. Hart, old Daniel Andrew Hart. A. Hart too. / A: add Daniel A. Hart / A: not Hart / A: same Daniel Andrew|A. Hart / A: asks / A: move 2 / A: asks Hart / A: refused / A: move 0 / A: asks
 ## after a move a firm that the Project knows with its legal form
 A: doc Quennell Estates Ltd sat. / A: scan Quennell Estates Ltd=org / A: all / B@2: doc We met Quennell Estates today. / B: scan Quennell Estates=org / B: not Quennell Estates / B: move 1 / B: asks Quennell Estates / B: refused / B: not Quennell Estates / B: asks
+## after a move a first name with an "s", as in a new letter there
+A: doc Anna Berg sat. / A: scan Anna Berg / A: all / B@2: doc Annas agreed. / B: scan Annas / B: not Annas / B: = Annas agreed. / B: move 1 / B: asks Annas / B: refused / C: doc Annas agreed. / C: asks Annas / C: refused
+-- moved back, it stands
+B: move 2 / B: asks / B: = Annas agreed.
+-- and there again, none is said for there
+B: move 1 / B: refused / B: not Annas / B: asks / B: = Annas agreed.
+## with a title
+A: doc Daniel Hart sat. / A: scan Daniel Hart / A: all / B@2: doc Then Mr Daniels agreed. / B: mark Mr Daniels / B: not Mr Daniels / B: = Then Mr Daniels agreed. / B: move 1 / B: asks Daniels / B: refused / B: not Daniels#1 / B: asks / B: = Then Mr Daniels agreed.
+## inside longer words that this letter says of somebody itself
+A: doc Daniel Hart sat. / A: scan Daniel Hart / A: all / B@2: doc The landlord Daniels pays. The landlord Daniels left. / B: scan landlord Daniels=org / B: replace landlord Daniels#0 / B: not-one landlord Daniels#0 / B: asks / B: move 1 / B: asks Daniels / B: refused
+## the Project knows no Anna
+A: doc Daniel Reed sat. / A: scan Daniel Reed / A: all / B@2: doc Annas agreed. / B: scan Annas / B: not Annas / B: move 1 / B: asks / B: = Annas agreed.
+## an ordinary word that is a name with an "s" by its letters
+A: doc Mark Reed sat. / A: scan Mark Reed / A: all / B@2: doc The marks were low. / B: scan marks / B: not marks / B: move 1 / B: asks / B: = The marks were low. / C: doc The marks were low. / C: asks / C: = The marks were low.
+## in one Project it stays none
+A: doc Annas agreed. / A: scan Annas / A: not Annas / B: doc Anna Berg sat. / B: scan Anna Berg / B: all / A: asks / A: = Annas agreed.
 ## after a move a name in words that this letter says of somebody itself
 A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B@2: doc The landlord Oakes pays. The landlord Oakes left. / B: scan landlord Oakes=org / B: replace landlord Oakes#0 / B: not-one landlord Oakes#0 / B: asks / B: move 1 / B: asks Oakes / B: refused
 ## a firm called as a title is
