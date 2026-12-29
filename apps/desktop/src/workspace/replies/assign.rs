@@ -163,15 +163,18 @@ impl Workspace {
                     .child(crate::i18n::t(text::NO_NAMES_TO_CHOOSE)),
             );
         }
-        // A long list scrolls; the question and Leave unresolved stay. The
-        // last name in view is cut, so that it says that there are more.
+        // A long list scrolls; the question and Leave unresolved stay. Its
+        // height cuts a name in the middle, at every interface size, so that
+        // it says that there are more. A row: its line, padding and gap.
+        let line = crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY) * 1.618;
+        let row_height = line + px(12.);
         let mut list = div()
             .id("reply-alias-choices")
             .track_scroll(&menu.scroll)
             .flex()
             .flex_col()
             .gap_1()
-            .max_h(px(304.))
+            .max_h(row_height * 9.5)
             .overflow_y_scroll();
         for (at, choice) in menu.choices.iter().enumerate() {
             let (name, words) = choice.clone();
