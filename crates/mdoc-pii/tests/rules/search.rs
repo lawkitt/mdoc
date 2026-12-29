@@ -332,9 +332,14 @@ fn spelt(dice: &mut Dice, alias: &str) -> String {
     }
 }
 
-/// An answer that says each of `aliases` once.
+/// An answer that says each of `aliases`, and at times one again, perhaps in
+/// another spelling.
 fn says_all(dice: &mut Dice, aliases: &[String]) -> String {
-    let all: Vec<_> = aliases.iter().map(|alias| spelt(dice, alias)).collect();
+    let mut all: Vec<_> = aliases.iter().map(|alias| spelt(dice, alias)).collect();
+    if !aliases.is_empty() && dice.below(3) == 0 {
+        let again = dice.of(aliases).clone();
+        all.push(spelt(dice, &again));
+    }
     format!("{}.", all.join(" met "))
 }
 
@@ -929,6 +934,13 @@ fn bare(alias: &str) -> &str {
 /// "person 1" as mdoc writes it.
 fn strict(alias: &str) -> String {
     alias.replace(' ', "_").to_uppercase()
+}
+
+/// Whether a blank is before the number: "Tenant 3" may be three of something,
+/// so nobody is read there until the user says who.
+fn may_count(alias: &str) -> bool {
+    let number = alias.rfind(|c: char| !c.is_ascii_digit());
+    number.is_some_and(|at| alias[at..].starts_with([' ', '\u{a0}']))
 }
 
 /// A saved answer to a letter: whom each alias read when it came, or whom the
@@ -1664,7 +1676,8 @@ impl Judge {
             let read = |alias: &str| {
                 let one = self.who(world, letter, &strict(alias));
                 let own = self.own_numbers(world, letter, &strict(alias));
-                (alias.to_owned(), one.and(own.first().copied()))
+                let read = one.and(own.first().copied());
+                (alias.to_owned(), read.filter(|_| !may_count(alias)))
             };
             // "Person 1" that a sent text says itself is no alias.
             let own = |alias: &str| !alias.contains('_') && self.says_loosely(alias);
@@ -1746,14 +1759,16 @@ impl Judge {
             if shown != want {
                 return Err(format!("a saved answer shows {shown:?}, not {want:?}"));
             }
-            // It asks about each that it read before, or that was sent so.
+            // It asks about each that it read before, or that was sent so, but
+            // no text's own "person 1".
             let asked = world.unread(one.at);
             let mut all = one
                 .reads
                 .iter()
                 .filter(|(alias, _)| !shown.contains_key(*alias));
             if let Some((alias, _)) = all.find(|(alias, read)| {
-                (alias.contains('_') || read.is_some()) && !asked.contains(alias)
+                let own = may_count(alias) && self.says_loosely(alias);
+                (read.is_some() || !own) && !asked.contains(alias)
             }) {
                 return Err(format!("a saved answer does not ask about {alias:?}"));
             }
@@ -1796,14 +1811,25 @@ impl Judge {
                         sent.letter
                     ));
                 }
-                // "Managing director 1", which no sent text says itself.
+                // "managing director-1", which no sent text says itself, reads
+                // as the alias does; "managing director 1" is asked about.
                 let loose = alias.replace('_', " ").to_lowercase();
-                if !self.says_loosely(&loose) {
-                    let reply = world.receive(&sent.letter, &format!("{loose} agreed"), |_| true);
+                if self.says_loosely(&loose) {
+                    continue;
+                }
+                let (label, number) = loose.rsplit_once(' ').unwrap_or_default();
+                let hyphen = format!("{label}-{number}");
+                for (alias, want) in [(&hyphen, &want), (&loose, &BTreeSet::new())] {
+                    let text = format!("{alias} agreed");
+                    let reply = world.receive(&sent.letter, &text, |_| true);
                     let read = reply.state.names.iter().map(|read| names.root(read.number));
                     let read: BTreeSet<Number> = read.collect();
-                    if read != want {
-                        return Err(format!("{loose:?} reads {read:?}, not {want:?}"));
+                    if read != *want {
+                        return Err(format!("{alias:?} reads {read:?}, not {want:?}"));
+                    }
+                    let asked = world.asked(&sent.letter, &reply);
+                    if want.is_empty() && asked != [alias.as_str()] {
+                        return Err(format!("{alias:?} is not asked about: {asked:?}"));
                     }
                 }
             }

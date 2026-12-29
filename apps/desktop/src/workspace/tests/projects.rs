@@ -668,6 +668,30 @@ fn restore_clipboard_and_the_copy_keys_work_from_the_document(cx: &mut TestAppCo
     cx.run_until_parked();
     assert_eq!(clipboard(cx), "Nothing to restore.");
 
+    // "person 1" may be one of something: it stays, and the notice says so.
+    for (given, want, says) in [
+        (
+            "PERSON_1 gives each person 1 key.",
+            "Anna Petrova gives each person 1 key.",
+            "Restored 1 name from this document in the clipboard; 1 alias unrecognized, left as is.",
+        ),
+        (
+            "Give each person 1 key.",
+            "Give each person 1 key.",
+            "No names from this document were restored: 1 alias unrecognized. The clipboard is unchanged.",
+        ),
+    ] {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(given.into()));
+        cx.dispatch_action(crate::workspace::RestoreClipboard);
+        cx.run_until_parked();
+        assert_eq!(clipboard(cx), want);
+        assert_eq!(restored(cx), given != want);
+        let notice = view.read_with(cx, |view, _| {
+            view.clipboard_notice.text().map(str::to_owned)
+        });
+        assert_eq!(notice.as_deref(), Some(says));
+    }
+
     cx.update(|window, cx| window.focus(&focus, cx));
     cx.simulate_keystrokes("secondary-shift-m");
     cx.run_until_parked();

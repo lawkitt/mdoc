@@ -136,8 +136,8 @@ from it: words the user corrected away or called no name.
   forms first, after Combine the kept name's, else in the Project.
 - An alias reads whoever is now at its places in the copies, else its number;
   nobody where two are, until the user says who, for each reply.
-- `Person 1`, `person-1` and the user's `Agent 1` read as aliases, unless the
-  document says so itself. `Person 12` and `xPerson 1` are other words;
+- `person-1` and the user's `Agent-1` read as aliases, unless the document says
+  so itself; `Person 1` only asks. `Person-12` and `xPerson-1` are other words;
   `XPERSON_1` reads.
 - An edit rereads only the aliases it touches.
 

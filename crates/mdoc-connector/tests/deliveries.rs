@@ -492,6 +492,58 @@ fn who_the_user_says_is_meant_is_named_in_the_title_too() {
     assert_eq!(made.title, "What Tom Reed says");
 }
 
+/// "Person 1" may be one of something, so what the user says for it and for
+/// PERSON_1 stays apart in the title, too.
+#[test]
+fn whom_the_user_names_for_a_count_is_no_alias_in_the_title() {
+    let f = fixture();
+    let shared = f.project("Shared");
+    let letter = f.ready(Some(&shared), "Letter", "Anna Petrova met Tom Reed.");
+    let owner = Owner::Project(shared.clone());
+    let names = |act: fn(&mut rules::Project<'_>) -> Result<(), rules::Refused>| {
+        f.vault.act_on_names(&owner, None, act).unwrap();
+    };
+    names(|p| p.combine(2, 1));
+    f.connector.share(&shared).unwrap();
+    f.read(CLAUDE, &letter);
+    let answer = Delivery {
+        title: Some("What PERSON_1 gives person 1".into()),
+        ..reply(&[&letter], "PERSON_1 agrees with Person 1.")
+    };
+    let id = f.deliver(answer).unwrap().reply;
+    let tell = |at: std::ops::Range<usize>, number: u64| {
+        let tell = |p: &rules::Project<'_>, reply: &mut rules::Reply| {
+            p.tell(reply, at, number);
+            Ok(())
+        };
+        f.vault.act_on_reply(&id, None, tell).unwrap();
+    };
+    tell(21..29, 1);
+    assert_eq!(f.title(&id), "What Anna Petrova gives Anna Petrova");
+    names(|p| p.separate(2));
+    assert_eq!(f.title(&id), "What PERSON_1 gives Anna Petrova");
+    tell(0..8, 2);
+    assert_eq!(f.title(&id), "What Tom Reed gives Anna Petrova");
+    assert_eq!(f.shown(&id), "Tom Reed agrees with Anna Petrova.");
+}
+
+/// A title is cut inside no number: "Person 12" is no "Person 1".
+#[test]
+fn a_long_title_is_cut_inside_no_number() {
+    let f = fixture();
+    let shared = twelve(&f);
+    let id = f.showing(&shared, "PERSON_1 met PERSON_12.");
+    f.connector.share(&shared).unwrap();
+    f.read(CLAUDE, &id);
+    let long = "x".repeat(111);
+    let answer = Delivery {
+        title: Some(format!("{long} Person 12 agrees")),
+        ..reply(&[&id], "PERSON_1 agrees.")
+    };
+    let reply = f.deliver(answer).unwrap().reply;
+    assert_eq!(f.title(&reply).trim_end(), format!("{long} Person"));
+}
+
 const TWELVE: [&str; 12] = [
     "Anna Petrova",
     "Tom Reed",

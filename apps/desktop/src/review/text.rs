@@ -649,6 +649,9 @@ pub(super) fn restored_clipboard(restored: usize, unrecognised: usize, source: &
         let key = match (restored, unrecognised) {
             (0, 0) => "No aliases from {source} were found in the clipboard. It is unchanged.",
             (_, 0) => "Clipboard · {source} · Names restored: {n}",
+            (0, _) => {
+                "Clipboard · {source} · No names restored. Unrecognized aliases left unchanged: {m}."
+            }
             _ => {
                 "Clipboard · {source} · Names restored: {n}. Unrecognized aliases left unchanged: {m}."
             }
@@ -667,6 +670,10 @@ pub(super) fn restored_clipboard(restored: usize, unrecognised: usize, source: &
         (n, 0) => format!(
             "Restored {} from {source} in the clipboard.",
             plural(n, "name", "names")
+        ),
+        (0, m) => format!(
+            "No names from {source} were restored: {} unrecognized. The clipboard is unchanged.",
+            plural(m, "alias", "aliases")
         ),
         (n, m) => format!(
             "Restored {} from {source} in the clipboard; {} unrecognized, left as is.",

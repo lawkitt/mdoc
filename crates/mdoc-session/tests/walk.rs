@@ -314,6 +314,8 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             let gone: Vec<_> = gone.map(|place| &state.text[place.range.clone()]).collect();
             let mut names = beside_forgotten(&words, &gone);
             names.retain(|name| !world::no_find(name, world::category(&words)));
+            // Nor is one that the text says itself.
+            names.retain(|name| !world::bare_alias(name));
             held.found.extend(names);
             if let Some(bare) = world.bare(letter) {
                 return Err(format!("nobody asks about {bare:?}, which a scan found"));
