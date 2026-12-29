@@ -1,12 +1,12 @@
 //! A name that may be somebody else: a line under it in the Names panel, and
 //! the question in its card. Nothing waits for the answer, and mdoc never
 //! joins by itself.
-use super::panel_rows::MENTION_INSET;
+use super::{Scope, panel_rows::MENTION_INSET};
 use crate::i18n::t;
 use crate::review::doing::Did;
 use crate::review::shown::{Place, name_id};
 use crate::review::text;
-use crate::workspace::{ProjectEvent, TabEvent};
+use crate::workspace::{ProjectEvent, TabEvent, TakeBack};
 use crate::{document::DocumentView, ui, ui::tokens};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 use mdoc_pii::{Category, rules::Number};
@@ -122,6 +122,71 @@ impl DocumentView {
             cx.emit(TabEvent::Project(ProjectEvent::Apart(pairs)));
         }
         cx.notify();
+    }
+
+    /// Not the same, or none of them, in the card of name `id`.
+    fn answer_apart(
+        &mut self,
+        id: u64,
+        name: &Who,
+        others: &[Who],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.still_answering(cx) {
+            return;
+        }
+        let words = self.words_of_name(id);
+        self.keep_apart(name, others, cx);
+        if let Some(words) = words {
+            cx.emit(TabEvent::Project(ProjectEvent::Said {
+                line: text::on_its_own(&words),
+                back: TakeBack::Apart(name.clone(), others.to_vec()),
+            }));
+        }
+        self.answered(window, cx);
+    }
+
+    /// Whether the user's answer that `name` is none of `others` still is as it
+    /// was given: each is there, and is itself.
+    pub(crate) fn are_apart(&self, name: &Who, others: &[Who]) -> bool {
+        let apart = &self.pii.mapping.apart;
+        let itself = |who: &Who| match who {
+            Who::Known(number) => {
+                (self.pii.open.names().get(*number)).is_some_and(|name| name.into.is_none())
+            }
+            who => self.pii.shown.name(name_id(who)).is_some(),
+        };
+        itself(name)
+            && others.iter().all(itself)
+            && others.iter().all(|other| match (name, other) {
+                (Who::Known(a), Who::Known(b)) => {
+                    apart.known.contains(&(*a, *b)) || apart.known.contains(&(*b, *a))
+                }
+                _ => (apart.waiting.iter()).any(|pair| (&pair.0, &pair.1) == (name, other)),
+            })
+    }
+
+    /// Takes that answer back: mdoc asks again. Those of the pairs that the
+    /// Project keeps.
+    pub(crate) fn ask_about(
+        &mut self,
+        name: &Who,
+        others: &[Who],
+        cx: &mut Context<Self>,
+    ) -> Vec<(Number, Number)> {
+        let apart = &mut self.pii.mapping.apart;
+        let mut kept = Vec::new();
+        for other in others {
+            match (name, other) {
+                (Who::Known(a), Who::Known(b)) => kept.push((*a, *b)),
+                _ => (apart.waiting).retain(|pair| (&pair.0, &pair.1) != (name, other)),
+            }
+        }
+        (apart.known).retain(|(a, b)| !kept.contains(&(*a, *b)) && !kept.contains(&(*b, *a)));
+        apart.changes += 1;
+        cx.notify();
+        kept
     }
 
     /// Where the names stand that wait for a number.
@@ -287,6 +352,8 @@ impl DocumentView {
                     let first = this.pii.shown.of_name(id).next();
                     if let Some((place, at)) = first.map(|one| (one.id, one.range.start)) {
                         this.navigate_identity_mention(place, at, window, cx);
+                        // The question is about all of it.
+                        this.pii.mapping.set_scope(Scope::All);
                     }
                 })),
             )
@@ -301,6 +368,10 @@ impl DocumentView {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // An answer is for all of the name.
+        if self.pii.mapping.scope == Scope::This {
+            return None;
+        }
         let fits = self.fits(id);
         let name = self.pii.shown.name(id)?.who.clone();
         if fits.is_empty() {
@@ -391,10 +462,7 @@ impl DocumentView {
             .border_1()
             .border_color(p.border)
             .on_click(cx.listener(move |this, _, window, cx| {
-                if !this.still_answering(cx) {
-                    this.keep_apart(&name, &others, cx);
-                    this.answered(window, cx);
-                }
+                this.answer_apart(id, &name, &others, window, cx);
             }));
         let link = page.map(|number| {
             let label = t(text::COMPARE_ON_NAMES_PAGE);

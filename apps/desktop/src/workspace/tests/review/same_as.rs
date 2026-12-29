@@ -1,7 +1,7 @@
 //! "Same as…" means anybody of the Project, also one who stands only in its
 //! other documents.
 use crate::workspace::{PasteAiResponse, tests::*};
-use mdoc_pii::Category::Person;
+use mdoc_pii::Category::{Organization, Person};
 
 /// Notes say "daniel" of Daniel Okafor, whom only the statement names: the
 /// mark is a person's, and the card finds him by his name and by his alias.
@@ -250,4 +250,274 @@ fn a_name_that_stands_elsewhere_is_changed_only_here_when_asked(cx: &mut TestApp
     click_toolbar(cx, "direct-separate");
     assert_eq!(read(&call, cx), "PERSON_2 called.");
     assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_2 paid.");
+}
+
+/// Two who still wait are joined by the card's question, and Undo takes that
+/// back: nobody is joined any more, and the message says nothing of it.
+#[gpui::test]
+fn the_message_of_a_join_goes_with_undo(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let first = open_applied(&tabs, cx, dir.path(), "a.md", "Nothing here.", &[]);
+    let project = new_project(&tabs, cx, first);
+    let text = "Hartley Heating called. Hartley-Heating did not.";
+    let second = open_applied(&tabs, cx, dir.path(), "b.md", text, &[]);
+    move_tab(&tabs, cx, second, Some(&project));
+    let view = active(&tabs, cx);
+    let names = [
+        ("Hartley Heating", Organization),
+        ("Hartley-Heating", Organization),
+    ];
+    view.update_in(cx, |view, window, cx| {
+        view.scan_names(&names, cx);
+        let asked = view.asked_names()[0];
+        let words = view.pii.shown().name(asked).unwrap().words().to_string();
+        view.open_card(&words, 0, window, cx);
+    });
+    cx.run_until_parked();
+    click_toolbar(cx, "direct-same-0");
+    draw(cx);
+    let said = |cx: &mut VisualTestContext| {
+        let texts = tabs.read_with(cx, |tabs, _| tabs.toasts.texts());
+        texts.iter().any(|text| text.contains("is now"))
+    };
+    let read = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
+    };
+    assert_eq!(read(cx), "ORG_1 called. ORG_1 did not.");
+    assert!(said(cx));
+    view.update_in(cx, |view, window, cx| {
+        (view.editor).update(cx, |editor, cx| editor.undo_step(window, cx));
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(read(cx), text);
+    assert!(!said(cx), "the message stays after Undo");
+}
+
+/// Two brothers whom the Project knows by full names, in `first`, and Samuel
+/// twice in another document, which shows.
+fn brothers<'a>(
+    cx: &'a mut TestAppContext,
+    dir: &std::path::Path,
+) -> (
+    Entity<Workspace>,
+    [Entity<DocumentView>; 2],
+    String,
+    &'a mut VisualTestContext,
+) {
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Samuel Okafor", Person), ("Daniel Okafor", Person)];
+    let text = "Samuel Okafor signed. Daniel Okafor paid.";
+    let first = open_applied(&tabs, cx, dir, "statement.md", text, &names);
+    let project = new_project(&tabs, cx, first);
+    let statement = active(&tabs, cx);
+    let text = "Samuel Okafor rang. Samuel Okafor wrote.";
+    let second = open_applied(&tabs, cx, dir, "call.md", text, &names[..1]);
+    move_tab(&tabs, cx, second, Some(&project));
+    let call = active(&tabs, cx);
+    (tabs, [statement, call], project, cx)
+}
+
+fn read(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
+    view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
+}
+
+fn toasts(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<String> {
+    draw(cx);
+    tabs.read_with(cx, |tabs, _| tabs.toasts.texts())
+}
+
+/// "Same as…" between two known by full names corrects these places: both of
+/// this document, in one step, and nothing in the other one.
+#[gpui::test]
+fn two_known_people_are_not_joined_from_a_place(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, [statement, call], project, cx) = brothers(cx, dir.path());
+    assert_eq!(read(&call, cx), "PERSON_1 rang. PERSON_1 wrote.");
+    let choose = |whom: u64, cx: &mut VisualTestContext| {
+        call.update_in(cx, |view, window, cx| {
+            view.open_card("Samuel Okafor", 0, window, cx);
+            view.type_in_card(&format!("person_{whom}"), window, cx);
+        });
+        draw(cx);
+        click_toolbar(cx, format!("target-{whom}").leak());
+    };
+    choose(2, cx);
+    assert_eq!(read(&call, cx), "PERSON_2 rang. PERSON_2 wrote.");
+    assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_2 paid.");
+    let says = "Samuel Okafor is now Daniel Okafor in these 2 places";
+    assert!(toasts(&tabs, cx).iter().any(|text| text == says));
+    let names = project_names(&tabs, cx, &project);
+    assert!((names.iter().filter(|name| name.number < 3)).all(|name| name.into.is_none()));
+
+    click_toolbar(cx, "move-toast-undo");
+    assert_eq!(read(&call, cx), "PERSON_1 rang. PERSON_1 wrote.");
+    assert!(toasts(&tabs, cx).iter().all(|text| text != says));
+
+    // The document's own Undo takes the message away, too.
+    choose(2, cx);
+    call.update_in(cx, |view, window, cx| {
+        (view.editor).update(cx, |editor, cx| editor.undo_step(window, cx));
+    });
+    assert!(
+        toasts(&tabs, cx)
+            .iter()
+            .all(|text| !text.contains("in these"))
+    );
+}
+
+/// Separate takes back the newest join first, and says which.
+#[gpui::test]
+fn separate_names_the_join_that_it_takes_back(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [
+        ("Okafor", Person),
+        ("Samuel Reed", Person),
+        ("Daniel Blum", Person),
+    ];
+    let text = "Okafor rang. Samuel Reed wrote. Daniel Blum paid.";
+    let tab = open_applied(&tabs, cx, dir.path(), "a.md", text, &names);
+    let project = new_project(&tabs, cx, tab);
+    let view = active(&tabs, cx);
+    let vault = vault(&tabs, cx);
+    let owner = mdoc_vault::Owner::Project(project.clone());
+    for (name, into) in [(1, 2), (2, 3)] {
+        let join = |names: &mut mdoc_pii::rules::Project<'_>| names.combine(name, into);
+        vault.act_on_names(&owner, None, join).unwrap();
+    }
+    tabs.update(cx, |tabs, cx| tabs.project_names_changed(&project, cx));
+    assert_eq!(
+        read(&view, cx),
+        "PERSON_3 rang. PERSON_3 wrote. PERSON_3 paid."
+    );
+    let separate = |cx: &mut VisualTestContext| {
+        view.update_in(cx, |view, window, cx| {
+            view.open_card("Okafor", 0, window, cx);
+            view.type_in_card("person", window, cx);
+        });
+        draw(cx);
+        click_toolbar(cx, "direct-separate");
+    };
+    separate(cx);
+    assert_eq!(
+        read(&view, cx),
+        "PERSON_2 rang. PERSON_2 wrote. PERSON_3 paid."
+    );
+    // Whom the user chose keeps the places given to them.
+    view.update_in(cx, |view, window, cx| {
+        view.open_card("Daniel Blum", 0, window, cx);
+        view.type_in_card("person_2", window, cx);
+    });
+    draw(cx);
+    click_toolbar(cx, "target-2");
+    separate(cx);
+    assert_eq!(
+        read(&view, cx),
+        "PERSON_1 rang. PERSON_2 wrote. PERSON_2 paid."
+    );
+}
+
+/// The same right after Undo, before a save tells the Project again who
+/// stands only in this document.
+#[gpui::test]
+fn known_people_stay_two_right_after_undo(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, [statement, call], _, cx) = brothers(cx, dir.path());
+    tabs.update_in(cx, |tabs, window, cx| tabs.navigate(true, window, cx));
+    let choose = |from: &str, whom: u64, cx: &mut VisualTestContext| {
+        statement.update_in(cx, |view, window, cx| {
+            view.open_card(from, 0, window, cx);
+            view.type_in_card(&format!("person_{whom}"), window, cx);
+        });
+        draw(cx);
+        click_toolbar(cx, format!("target-{whom}").leak());
+    };
+    choose("Daniel Okafor", 1, cx);
+    wait(cx, 3000);
+    statement.update_in(cx, |view, window, cx| {
+        (view.editor).update(cx, |editor, cx| editor.undo_step(window, cx));
+        view.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
+    });
+    choose("Samuel Okafor", 2, cx);
+    assert_eq!(read(&statement, cx), "PERSON_2 signed. PERSON_2 paid.");
+    assert_eq!(read(&call, cx), "PERSON_1 rang. PERSON_1 wrote.");
+}
+
+/// The question is about all of a name: "Only here" hides it. "Not the same"
+/// says so, and Undo asks again, before the names have numbers and after.
+#[gpui::test]
+fn not_the_same_is_said_and_taken_back(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let first = open_applied(&tabs, cx, dir.path(), "a.md", "Nothing here.", &[]);
+    let project = new_project(&tabs, cx, first);
+    let text = "Hartley Heating met Hartley-Heating. Hartley Heating met Hartley-Heating.";
+    let second = open_applied(&tabs, cx, dir.path(), "b.md", text, &[]);
+    move_tab(&tabs, cx, second, Some(&project));
+    let view = active(&tabs, cx);
+    let names = [
+        ("Hartley Heating", Organization),
+        ("Hartley-Heating", Organization),
+    ];
+    view.update(cx, |view, cx| view.scan_names(&names, cx));
+    for replaced in [false, true] {
+        if replaced {
+            view.update_in(cx, |view, window, cx| {
+                view.apply_all_pii(&crate::review::PiiApplyAll, window, cx)
+            });
+        }
+        view.update_in(cx, |view, window, cx| {
+            let asked = view.asked_names()[0];
+            let words = view.pii.shown().name(asked).unwrap().words().to_string();
+            view.open_card(&words, 0, window, cx);
+            view.only_here();
+        });
+        draw(cx);
+        assert!(cx.debug_bounds("direct-may-be").is_none());
+        click_toolbar(cx, "scope-2");
+        click_toolbar(cx, "direct-not-the-same");
+        let asked =
+            |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.asked_names().len());
+        assert_eq!(asked(cx), 0, "{replaced}");
+        let said = |text: &String| text.contains("stays on its own");
+        assert!(toasts(&tabs, cx).iter().any(said), "{replaced}");
+        click_toolbar(cx, "move-toast-undo");
+        assert_eq!(asked(cx), 1, "{replaced}");
+        assert!(!toasts(&tabs, cx).iter().any(said), "{replaced}");
+        let kept = tabs.read_with(cx, |tabs, _| {
+            tabs.projects.project(&project).unwrap().dismissed.len()
+        });
+        assert_eq!(kept, 0, "{replaced}");
+        view.update_in(cx, |view, window, cx| {
+            view.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
+        });
+        wait(cx, 1000);
+    }
+}
+
+/// Replace comes where Find names was: a press meant for that one does
+/// nothing.
+#[gpui::test]
+fn replace_takes_no_press_meant_for_find_names(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Samuel Okafor rang.";
+    open_applied(&tabs, cx, dir.path(), "call.md", text, &[]);
+    let view = active(&tabs, cx);
+    draw(cx);
+    view.update(cx, |view, cx| {
+        view.scan_names(&[("Samuel Okafor", Person)], cx)
+    });
+    click_toolbar(cx, "primary-apply");
+    assert_eq!(read(&view, cx), text);
+    wait(cx, 600);
+    click_toolbar(cx, "primary-apply");
+    assert_eq!(read(&view, cx), "PERSON_1 rang.");
 }

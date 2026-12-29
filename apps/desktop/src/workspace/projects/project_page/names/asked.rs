@@ -5,7 +5,7 @@ use crate::i18n::t;
 use crate::names::{Group, Line, Names, Row, Sentence};
 use crate::ui::{self, tokens};
 use crate::workspace::Workspace;
-use crate::workspace::projects::{ProjectChange, text};
+use crate::workspace::projects::text;
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 use mdoc_pii::rules::Number;
 use mdoc_vault::{DocumentSummary, Project};
@@ -494,11 +494,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         let pairs = fits.iter().map(|one| (name, *one)).collect();
-        let kept = self.change_project(project, ProjectChange::Apart { pairs, apart }, cx);
-        if kept {
-            self.project_names_changed(project, cx);
-        }
-        kept
+        self.set_pairs_apart(project, pairs, apart, cx)
     }
 
     /// Later: the question stays where it is. After the last one, the first

@@ -48,39 +48,13 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     d.capture_with("names-tab-found", page())?;
     d.change(|w, _, cx| w.show_spelling(Some("Dan".into()), cx))?;
     d.capture_with("names-tab-spelling", page())?;
-    // To a place in the invoice's table, and back to the same page.
-    d.change(|w, window, cx| {
-        let vault = w.vault.vault().cloned().ok_or("the fixture Vault")?;
-        let documents = vault.documents_in(Some(&id));
-        let invoice = documents
-            .iter()
-            .find(|one| one.title.starts_with("Invoice"));
-        let invoice = invoice.ok_or("the invoice")?.id.clone();
-        // As the invoice calls Daniel.
-        let read = sentences(&vault, &id, &invoice, &[daniel + 14]);
-        let read = read.map_err(|e| e.to_string())?.unwrap_or_default();
-        let place = read.last().ok_or("its place")?.place;
-        let document = VaultId::parse(&invoice).ok_or("the document's id")?;
-        w.open_place(document, place, window, cx);
-        Ok::<_, String>(())
-    })??;
-    let mut opened = false;
-    for _ in 0..600 {
-        d.settle()?;
-        opened = d.change(|w, _, cx| {
-            (w.active_view()).is_some_and(|view| view.read(cx).active_annotation().is_some())
-        })?;
-        if opened {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    if !opened {
-        return Err("timed out waiting for the place".into());
-    }
+    // To a place in the invoice's table, as the invoice calls Daniel, and back
+    // to the same page.
+    open_place(d, &id, "Invoice", daniel + 14)?;
     d.capture_with("names-place", json!({"project_page": false}))?;
     d.change(|w, window, cx| w.navigate(true, window, cx))?;
     d.capture_with("names-tab-back", page())?;
+    cards(d, &id, daniel)?;
     search(d, "")?;
     // Nobody joined yet: the questions, one after the other. "Okafor" of the
     // e-mails may be Daniel or Samuel, "D. Okafor" only Daniel; "Dan" is
@@ -129,6 +103,73 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         let documents = mdoc_vault::ProjectDocuments::Delete;
         w.forget_project(&id, documents, members, window, cx);
     })?;
+    d.settle()
+}
+
+/// Opens the last place of name `number` in the paper that `title` begins.
+fn open_place(d: &mut Driver, project: &str, title: &str, number: Number) -> Result<()> {
+    d.change(|w, window, cx| {
+        let vault = w.vault.vault().cloned().ok_or("the fixture Vault")?;
+        let documents = vault.documents_in(Some(project));
+        let paper = documents.iter().find(|one| one.title.starts_with(title));
+        let paper = paper.ok_or("the paper")?.id.clone();
+        let read = sentences(&vault, project, &paper, &[number]);
+        let read = read.map_err(|e| e.to_string())?.unwrap_or_default();
+        let place = read.last().ok_or("its place")?.place;
+        let document = VaultId::parse(&paper).ok_or("the document's id")?;
+        w.open_place(document, place, window, cx);
+        Ok::<_, String>(())
+    })??;
+    for _ in 0..600 {
+        d.settle()?;
+        let opened = d.change(|w, _, cx| {
+            (w.active_view()).is_some_and(|view| view.read(cx).active_annotation().is_some())
+        })?;
+        if opened {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Err("timed out waiting for the place".into())
+}
+
+/// The card's menu, where each row says how far it goes: Daniel's places in
+/// the letter as Samuel's, and the way back of a join.
+fn cards(d: &mut Driver, project: &str, daniel: Number) -> Result<()> {
+    let step = |d: &mut Driver, step: &'static str| {
+        d.change(|w, window, cx| {
+            let view = w.active_view().ok_or("the paper")?;
+            view.update(cx, |view, cx| view.render_card_step(step, window, cx));
+            Ok::<_, String>(())
+        })??;
+        d.settle()
+    };
+    open_place(d, project, "Letter", daniel)?;
+    step(d, "all")?;
+    d.capture_with("names-card-reach", json!({}))?;
+    step(d, "category")?;
+    d.capture_with("names-card-category", json!({}))?;
+    step(d, "alias")?;
+    d.capture_with("names-card-same-as", json!({}))?;
+    step(d, "same-as-samuel")?;
+    let says = "Daniel Okafor is now Samuel Okafor in these 3 places";
+    d.capture_with("names-card-given", json!({"move_toast": says}))?;
+    step(d, "undo")?;
+    d.change(|w, window, cx| w.navigate(true, window, cx))?;
+    open_place(d, project, "Emails", daniel + 9)?;
+    step(d, "all")?;
+    step(d, "alias")?;
+    d.capture_with("names-card-separate", json!({}))?;
+    d.resize(720., 480.)?;
+    languages::select(d, "ru")?;
+    tokens::set_interface_size(InterfaceSize::Large);
+    step(d, "alias")?;
+    d.capture_with("names-card-large-ru", json!({"viewport": [720., 480.]}))?;
+    tokens::set_interface_size(InterfaceSize::Default);
+    languages::select(d, "en")?;
+    d.resize(WIDTH, HEIGHT)?;
+    step(d, "close")?;
+    d.change(|w, window, cx| w.navigate(true, window, cx))?;
     d.settle()
 }
 

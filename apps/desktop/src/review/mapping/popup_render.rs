@@ -1211,7 +1211,8 @@ impl DocumentView {
                     // No tail: the highlight on the word ties the card to it.
                     .child(crate::ui::fade_in("menu-fade", div().child(panel), cx)),
             )
-            .with_priority(2)
+            // Under a message, which may say what the card just did.
+            .with_priority(1)
             .into_any_element(),
         )
     }
@@ -1488,10 +1489,9 @@ impl DocumentView {
             )
         })
     }
-    /// How far a choice in the alias menu goes. It changes the name in every
-    /// document of the Project, unlike Replace and Keep, so the card's own
-    /// choice says nothing of the others. A name with one place here and more
-    /// in others is asked about here alone.
+    /// What the choices of the alias menu are for, where the card doesn't ask or
+    /// may be covered: a name with one place here and more in others is asked
+    /// about here alone. Each row of the menu says how far it goes itself.
     fn reach_heading(
         &self,
         name: &Name,
@@ -1519,11 +1519,8 @@ impl DocumentView {
             );
         }
         // A menu shifted up to fit the window can cover the card's radios.
-        let heading = match self.pii.mapping.scope {
-            Scope::This => only_here,
-            _ => everywhere?,
-        };
-        Some(self.menu_heading(heading).into_any_element())
+        let here = self.pii.mapping.scope == Scope::This;
+        here.then(|| self.menu_heading(only_here).into_any_element())
     }
     fn menu_heading(&self, text: impl Into<SharedString>) -> gpui::Div {
         div()
@@ -1567,6 +1564,10 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let back = self.pii.popup_control_focus("direct-category", cx);
+        let all = identity.filter(|_| self.pii.mapping.scope == Scope::All);
+        let everywhere = all.and_then(|name| self.everywhere(&name.who));
+        let these = (all.filter(|_| everywhere.is_some()))
+            .map_or(String::new(), |name| text::these_places(name.places()));
         // Leave the dropdown gap and the window inset on both sides.
         let menu = self
             .menu_surface("direct-category-menu")
@@ -1580,6 +1581,8 @@ impl DocumentView {
             Self::close_picker,
             cx,
         )
+        // A category is a name's own; what is no name is said of places.
+        .children(everywhere.map(|everywhere| self.menu_heading(everywhere)))
         .children(
             identity
                 .into_iter()
@@ -1619,12 +1622,18 @@ impl DocumentView {
         )
         // Ownership opens in the menu's place.
         .when_some(owner, |v, owner| {
+            let owner = owner.unwrap_or_else(|| t(text::NOBODY_OWNER).into());
+            // Kept in this document alone.
+            let owner = match these.as_str() {
+                "" => owner,
+                these => format!("{owner} · {these}"),
+            };
             v.child(self.category_menu_divider())
                 .child(crate::ui::reveal_focus(
                     self.menu_action_row(
                         "direct-owner",
                         t(text::BELONGS_TO_MENU),
-                        owner.unwrap_or_else(|| t(text::NOBODY_OWNER).into()),
+                        owner,
                         enabled,
                         cx,
                     )
@@ -1646,12 +1655,18 @@ impl DocumentView {
             v.child(self.category_menu_divider())
         })
         .child(crate::ui::reveal_focus(
-            self.menu_action_row("direct-not-a-name", t(text::NOT_A_NAME), "", enabled, cx)
-                .aria_label(t(text::NOT_A_NAME))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pii.mapping.close_pickers();
-                    this.not_a_name(window, cx);
-                })),
+            self.menu_action_row(
+                "direct-not-a-name",
+                t(text::NOT_A_NAME),
+                these.clone(),
+                enabled,
+                cx,
+            )
+            .aria_label(t(text::NOT_A_NAME))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.pii.mapping.close_pickers();
+                this.not_a_name(window, cx);
+            })),
             self.pii.popup_control_focus("direct-not-a-name", cx),
             scroll.clone(),
         ))
@@ -1760,21 +1775,39 @@ impl DocumentView {
             .child(why)
             .into_any_element()
     }
-    /// The alias in full, with the count below it where both don't fit, read
+    /// The alias in full, with how far it goes below it where both don't fit, read
     /// out as it changes.
-    fn rename_row(&self, alias: &str, count: usize, enabled: bool, cx: &App) -> crate::ui::Control {
+    fn rename_row(
+        &self,
+        alias: &str,
+        reach: String,
+        enabled: bool,
+        cx: &App,
+    ) -> crate::ui::Control {
         let label = text::rename_label(alias);
-        let count = counted("{n} mentions", count, text::mentions);
-        let spoken = format!("{label}, {count}");
-        self.menu_control("direct-use-alias", enabled, cx)
-            .aria_label(spoken.clone())
+        let spoken = format!("{label}, {reach}");
+        let says = crate::ui::live_text("direct-alias-renamed", spoken.clone());
+        self.whole_row("direct-use-alias", says, label, reach, enabled, cx)
+            .aria_label(spoken)
+    }
+    /// A row whose words show whole: how far it goes wraps under them where
+    /// the menu is too narrow for both.
+    fn whole_row(
+        &self,
+        id: &'static str,
+        says: gpui::Stateful<gpui::Div>,
+        label: String,
+        reach: String,
+        enabled: bool,
+        cx: &App,
+    ) -> crate::ui::Control {
+        self.menu_control(id, enabled, cx)
             .w_full()
             .flex()
             .gap_2()
             .child(div().w(px(12.)).flex_shrink_0())
             .child(
-                crate::ui::live_text("direct-alias-renamed", spoken)
-                    .flex_1()
+                says.flex_1()
                     .min_w_0()
                     .flex()
                     .flex_wrap()
@@ -1786,7 +1819,7 @@ impl DocumentView {
                         div()
                             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
                             .text_color(self.theme.get().pdf_style().header_muted)
-                            .child(count),
+                            .child(reach),
                     ),
             )
     }
@@ -1831,15 +1864,32 @@ impl DocumentView {
             0
         };
         let here = self.pii.mapping.scope == Scope::This;
-        // Somebody new has only places of this document.
-        let new_reach = match identity.places() {
-            _ if here || self.everywhere(&identity.who).is_none() => String::new(),
-            1 => t(text::ONLY_HERE).to_string(),
-            places => counted("All {n} places", places, text::all_places),
+        let everywhere = self.everywhere(&identity.who).filter(|_| !here);
+        // Somebody new has only places of this document, and so has one of two
+        // known by full names.
+        let these = match &everywhere {
+            Some(_) => text::these_places(identity.places()),
+            None => String::new(),
+        };
+        let own = identity.id;
+        let in_full = self.known_in_full(own);
+        // Known by a full name, it goes as far as each row below says.
+        let each_says = everywhere.is_some() && in_full;
+        let same_reach = everywhere.clone().filter(|_| !in_full);
+        // One that can't have an alias stays as it is.
+        let places = self.places_to_give(own).count();
+        let every_document = match &everywhere {
+            Some(_) => t(text::IN_EVERY_DOCUMENT),
+            None => "",
+        };
+        let rename_reach = match every_document {
+            "" => counted("{n} mentions", selected_count, text::mentions),
+            everywhere => everywhere.to_owned(),
         };
         let field = self.pii.mapping.alias.read(cx).focus_handle(cx);
         self.focus_menu(
-            self.menu_surface("direct-alias-menu"),
+            // Room for a whole name beside its alias and how far it goes.
+            self.menu_surface("direct-alias-menu").w(px(340.)),
             &self.pii.mapping.alias_menu_focus,
             &field,
             Self::close_picker,
@@ -1860,7 +1910,7 @@ impl DocumentView {
                 says => {
                     let alias = says.as_ref().and_then(|says| says.as_deref().ok());
                     v.child(
-                        self.rename_row(alias.unwrap_or(draft), selected_count, enabled, cx)
+                        self.rename_row(alias.unwrap_or(draft), rename_reach, enabled, cx)
                             .when(marked.is_none(), |v| {
                                 v.bg(self.theme.get().pdf_style().placeholder_bg)
                             })
@@ -1877,12 +1927,12 @@ impl DocumentView {
             self.menu_action_row(
                 "direct-new-alias",
                 t(text::NEW_ALIAS),
-                new_reach.clone(),
+                these.clone(),
                 enabled,
                 cx,
             )
-            .when(!new_reach.is_empty(), |v| {
-                v.aria_label(format!("{} · {new_reach}", t(text::NEW_ALIAS)))
+            .when(!these.is_empty(), |v| {
+                v.aria_label(format!("{} · {these}", t(text::NEW_ALIAS)))
             })
             .on_click(cx.listener(|this, _, window, cx| {
                 this.separate_with_new_alias(cx);
@@ -1890,19 +1940,34 @@ impl DocumentView {
             })),
         )
         // It separates the two in every document, never here alone.
-        .when_some(self.joined_here().filter(|_| !here), |v, joined| {
+        .when_some(self.joined_here().filter(|_| !here), |v, join| {
+            let says = text::separate(&join.words, &join.into);
             v.child(
-                self.menu_action_row("direct-separate", t("Separate"), "", enabled, cx)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.pii.mapping.close_pickers();
-                        this.separate_name(joined, cx);
-                        window.focus(&this.pii.focus, cx);
-                    })),
+                self.whole_row(
+                    "direct-separate",
+                    div().id("direct-separate-says"),
+                    says.clone(),
+                    every_document.to_owned(),
+                    enabled,
+                    cx,
+                )
+                .aria_label(match every_document {
+                    "" => says,
+                    reach => format!("{says} · {reach}"),
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.pii.mapping.close_pickers();
+                    this.separate_name(join.name, cx);
+                    window.focus(&this.pii.focus, cx);
+                })),
             )
         })
         // The name it stands for now, ticked, before the others.
         .child(crate::ui::menu_divider(self.theme.get()))
-        .child(self.menu_heading(t(text::SAME_AS)))
+        .child(self.menu_heading(match same_reach {
+            None => t(text::SAME_AS).to_owned(),
+            Some(reach) => format!("{} · {reach}", t(text::SAME_AS)),
+        }))
         .children(self.selected_entity().map(|current| {
             self.menu_row(
                 "direct-current-alias",
@@ -1943,6 +2008,15 @@ impl DocumentView {
                                     ..
                                 } = targets[index].clone();
                                 let palette = this.theme.get().pdf_style();
+                                // Known by less than a full name, it becomes
+                                // one with this one.
+                                let alias = match each_says {
+                                    false => alias,
+                                    true if this.known_in_full(target) => {
+                                        format!("{alias} · {}", text::only_in(places))
+                                    }
+                                    true => format!("{alias} · {}", t(text::EVERYWHERE)),
+                                };
                                 this.menu_control(
                                     SharedString::from(format!("direct-target-{target}")),
                                     !this.pii.scanning(),
@@ -2097,6 +2171,8 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let palette = self.theme.get().pdf_style();
+        let name = self.active_name();
+        let elsewhere = name.is_some_and(|name| self.pii.open.elsewhere(&name.who) > 0);
         // Two radios, the wider scope first: all of this name's places, or
         // only the one clicked.
         div()
@@ -2125,7 +2201,14 @@ impl DocumentView {
                         t(text::ONLY_THIS_MENTION).to_string(),
                     ),
                     _ => (
-                        counted("All {n} places", mentions, text::all_places),
+                        match elsewhere {
+                            true => counted(
+                                "All {n} places in this document",
+                                mentions,
+                                text::all_places_here,
+                            ),
+                            false => counted("All {n} places", mentions, text::all_places),
+                        },
                         localized(
                             "All {n} mentions of {alias}, in every spelling",
                             &[("n", &mentions), ("alias", &alias)],

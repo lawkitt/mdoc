@@ -3,10 +3,13 @@
 mod common;
 
 use common::{Editor, Folder};
-use mdoc_pii::{Category, Detection, Recognizer, rules::Number};
+use mdoc_pii::{
+    Category, Detection, Recognizer,
+    rules::{Number, Refused},
+};
 use mdoc_session::{
     may_be, names,
-    open::{Done, Looked, OpenDocument, Who, Whom},
+    open::{Choice, Done, Looked, OpenDocument, Reach, Spot, Who, Whom},
 };
 use mdoc_store::lists::Lists;
 use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
@@ -304,4 +307,147 @@ fn a_first_name_fits_both_full_names() {
     let all = ["Daniel Robert", "Daniel Roberts", "Daniel James Robert"];
     let all = all.map(str::to_owned).to_vec();
     assert!(letters.asked(&[]).contains(&("Daniel".to_owned(), all)));
+}
+
+/// "Daniel Okafor" in a letter is his brother Samuel, says the user: nobody
+/// asks whether the two are one because of it, whoever has the lower number.
+/// Undo brings back what was asked.
+#[test]
+fn words_given_by_hand_ask_nothing() {
+    let brothers = ["Samuel Okafor", "Daniel Okafor"];
+    for first in [0, 1] {
+        let letters = Letters::new();
+        letters.replaced("Okafor called.", &["Okafor"]);
+        for name in [brothers[first], brothers[1 - first]] {
+            letters.replaced(&format!("{name} signed."), &[name]);
+        }
+        let text = "Daniel Okafor rang. Daniel Okafor wrote.";
+        let mut letter = letters.replaced(text, &brothers[1..]);
+        let mut editor = Editor::of(&letter);
+        let (before, on_page) = (asked_in(&mut letter, &[]), letters.asked(&[]));
+        assert_eq!((before.len(), on_page.len()), (0, 1));
+        let list = names::list(&mut letter.known().clone());
+        let samuel = list.iter().find(|one| one.words == brothers[..1]);
+        let samuel = samuel.expect("his name").number;
+        let give = |letter: &mut OpenDocument, editor: &mut Editor, reach| {
+            let mentions = letter.mentions();
+            let mut his = mentions.iter().filter(|one| one.who != Who::Known(samuel));
+            let at = his.next().expect("a place").at;
+            let whom = Whom::Name(samuel);
+            let done = letter.same_as(Some(&letters.vault), &[Choice { at, reach }], whom);
+            let done = done.expect("his brother's");
+            editor.act(letter, &done.edits, done.step);
+            assert_eq!(asked_in(letter, &[]), []);
+            assert_eq!(letters.asked(&[]), on_page);
+        };
+        // One of the two places, and then the other: all are given by hand.
+        give(&mut letter, &mut editor, Reach::This);
+        give(&mut letter, &mut editor, Reach::All);
+        while editor.travel(&mut letter, true) {}
+        assert_eq!(asked_in(&mut letter, &[]), before);
+        assert_eq!(letter.text().matches("PERSON").count(), 2);
+    }
+}
+
+/// Nor where all that another letter has of Samuel is given by hand, too.
+#[test]
+fn words_given_by_hand_ask_nothing_beside_others() {
+    let letters = Letters::new();
+    letters.replaced("Daniel Okafor paid.", &["Daniel Okafor"]);
+    let mut other = letters.letter("Samuel Okafor wrote.", &["Samuel Okafor"]);
+    let first = |open: &OpenDocument| Choice {
+        at: open.mentions()[0].at,
+        reach: Reach::This,
+    };
+    let vault = Some(&letters.vault);
+    let this = first(&other);
+    let samuel = other.new_alias(vault, this, None).expect("a name").answer;
+    let mut letter = letters.replaced("Daniel Okafor rang.", &["Daniel Okafor"]);
+    let this = first(&letter);
+    let done = letter.same_as(vault, &[this], Whom::Name(samuel));
+    done.expect("his brother's");
+    assert_eq!(asked_in(&mut letter, &[]), []);
+}
+
+/// Somebody all of whose places are given by hand, and who stands nowhere
+/// else, goes by those words: "Hart" may be Maya Hart.
+#[test]
+fn words_given_by_hand_ask_where_there_are_no_others() {
+    let letters = Letters::new();
+    let found = ["Ann Lee", "Maya Hart"];
+    let mut letter = letters.replaced("Ann Lee met Maya Hart.", &found);
+    for from in ["Ann Lee", "Maya Hart"] {
+        let mentions = letter.mentions();
+        let at = |words: &str| {
+            let mut of = mentions.iter();
+            let of = of.find(|one| one.words.as_deref() == Some(words));
+            of.expect("a place").at
+        };
+        let this = Choice {
+            at: at(from),
+            reach: Reach::This,
+        };
+        let vault = Some(&letters.vault);
+        match from {
+            "Ann Lee" => drop(letter.new_alias(vault, this, None).expect("somebody new")),
+            _ => drop(
+                letter
+                    .same_as(vault, &[this], Whom::At(at("Ann Lee")))
+                    .expect("the same"),
+            ),
+        }
+    }
+    let at = letter.text().len();
+    let done = letter.act(Some(&letters.vault), |p, d| {
+        p.edit(d, at..at, " Hart left.")?;
+        p.point(d, (at + 1).into()..(at + 5).into(), Category::Person);
+        Ok(())
+    });
+    done.expect("pointed at");
+    let asked = asked_in(&mut letter, &[]);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+}
+
+/// Two stay two, too, where no alias can replace the full name of the one, who
+/// is somebody new, and "Lee" alone gets the number.
+#[test]
+fn a_full_name_that_stays_in_the_text_counts() {
+    let letters = Letters::new();
+    let vault = Some(&letters.vault);
+    letters.replaced("Miriam Reed called.", &["Miriam Reed"]);
+    let text = "Miriam Reed met Lee. The old Ann** Lee left.";
+    let mut letter = letters.replaced(text, &["Miriam Reed"]);
+    // The user corrects how long her name is, and then makes a part bold.
+    for real in [16..19, 25..38, 29..38] {
+        let at = letter.shown(&real);
+        letter.point(vault, at, Category::Person).expect("a name");
+    }
+    let bold = letter.act(vault, |p, d| {
+        let at = d.state.text.find("old").ok_or(Refused::Missing)?;
+        p.edit(d, at..at, "**")
+    });
+    bold.expect("typed");
+    letter.asks();
+    let miriam = Choice {
+        at: Spot { start: 0, end: 11 },
+        reach: Reach::All,
+    };
+    let lee = Whom::At(Spot { start: 16, end: 19 });
+    letter.same_as(vault, &[miriam], lee).expect("Lee's place");
+    assert!((letter.names().iter()).all(|(_, name)| name.into.is_none()));
+}
+
+/// "J. Lee" is no full name, whatever is bold in it.
+#[test]
+fn a_bold_initial_is_no_full_name() {
+    let letters = Letters::new();
+    let letter = letters.replaced("**J.** Lee met Ann Lee.", &["**J.** Lee", "Ann Lee"]);
+    let full = letter.known_in_full();
+    let words = |number: &Number| {
+        let mut places = letter.state().places.iter();
+        let place = places.find(|place| place.number == *number);
+        place.and_then(|place| place.words.clone())
+    };
+    let full: Vec<_> = full.iter().filter_map(words).collect();
+    assert_eq!(full, ["Ann Lee"]);
 }

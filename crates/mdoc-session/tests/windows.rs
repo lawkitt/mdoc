@@ -1282,6 +1282,153 @@ fn a_name_combined_in_another_window_is_not_who_was_chosen() {
     assert_eq!(done.expect("Miriam Reed").answer, miriam);
 }
 
+/// Two known by full names stay two: the places of this letter go to the one
+/// chosen in one step, but for the one that no alias can replace. A link of
+/// the names makes them one.
+#[test]
+fn two_known_by_full_names_stay_two() {
+    let folder = Folder::new();
+    let (vault, project, [letter, other]) = two_letters(&folder);
+    let owner = Owner::Project(project);
+    let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, "Miriam Reed");
+    let miriam = vault.act_on_names(&owner, None, add).expect("a name").0;
+    let mut letter = Letter::of(&vault, &letter);
+    let end = letter.open.text().len();
+    let again = " Ann Lee paid. The **old A**nn Lee left.";
+    letter.typed(end..end, again);
+    letter.scan(Looked::Through);
+    letter.open.asks();
+    let ann = Choice {
+        reach: Reach::All,
+        ..choice(&letter, "Ann Lee")
+    };
+    let before = letter.open.real_text();
+    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(miriam));
+    letter.took(done).expect("her places");
+    let of = |letter: &Letter| {
+        let places = letter.open.state().places.iter();
+        places.filter(|place| place.number == miriam).count()
+    };
+    assert_eq!(of(&letter), 2);
+    assert_eq!(letter.open.real_text(), before);
+    let combined = |letter: &Letter| {
+        let mut names = letter.open.names().iter();
+        names.any(|(_, name)| name.into.is_some())
+    };
+    assert!(!combined(&letter));
+    let there = OpenDocument::open(&vault, &other).expect("opens");
+    assert!((there.state().places.iter()).all(|place| place.number != miriam));
+    letter.travel(true);
+    assert_eq!(of(&letter), 0);
+
+    letter.open.asks();
+    let done = (letter.open).link(Some(&vault), &[ann], Whom::Name(miriam));
+    letter.took(done).expect("one person");
+    assert!(combined(&letter));
+}
+
+/// Another window made "Sam" Daniel Reed meanwhile, whose full name this one
+/// has not read, or took him from Sam again, whom this one still shows with it:
+/// he and Ann Lee stay two.
+#[test]
+fn a_full_name_that_another_window_gave_or_took_counts() {
+    for gave in [true, false] {
+        let folder = Folder::new();
+        let (vault, project, [letter, _]) = two_letters(&folder);
+        let owner = Owner::Project(project);
+        let add = |words| {
+            let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, words);
+            vault.act_on_names(&owner, None, add).expect("a name").0
+        };
+        let (sam, daniel) = (add("Sam"), add("Daniel Reed"));
+        let combine = || {
+            let combine = |p: &mut rules::Project<'_>| p.combine(daniel, sam);
+            vault.act_on_names(&owner, None, combine).expect("one");
+        };
+        if !gave {
+            combine();
+        }
+        let mut letter = Letter::of(&vault, &letter);
+        letter.open.asks();
+        if gave {
+            combine();
+        } else {
+            let separate = |p: &mut rules::Project<'_>| p.separate(daniel);
+            vault.act_on_names(&owner, None, separate).expect("two");
+        }
+        let ann = Choice {
+            reach: Reach::All,
+            ..choice(&letter, "Ann Lee")
+        };
+        let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(sam));
+        letter.took(done).expect("his place");
+        let names = letter.open.names().iter();
+        let combined = names.filter(|(_, name)| name.into.is_some()).count();
+        assert_eq!(combined, usize::from(gave));
+    }
+}
+
+/// Maya Hart waits for an answer in this letter: Ann Lee's places here are
+/// hers, and Ann Lee is no Maya Hart in the other letter.
+#[test]
+fn somebody_new_with_a_full_name_stays_two() {
+    let folder = Folder::new();
+    let (vault, _, [letter, _]) = two_letters(&folder);
+    let mut letter = Letter::of(&vault, &letter);
+    letter.scan(Looked::Through);
+    letter.open.asks();
+    let ann = Choice {
+        reach: Reach::All,
+        ..choice(&letter, "Ann Lee")
+    };
+    let maya = choice(&letter, "Maya Hart").at;
+    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::At(maya));
+    letter.took(done).expect("her place");
+    assert!((letter.open.names().iter()).all(|(_, name)| name.into.is_none()));
+}
+
+/// "Lee" was replaced, and the user then pointed at all of "Ann Lee": that is
+/// her full name already, and all of it is given away.
+#[test]
+fn a_full_name_that_is_only_pointed_at_counts() {
+    let folder = Folder::new();
+    let (vault, project, [_, letter]) = two_letters(&folder);
+    let owner = Owner::Project(project);
+    let add = |words| {
+        let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, words);
+        vault.act_on_names(&owner, None, add).expect("a name").0
+    };
+    let (danno, miriam) = (add("Danno"), add("Miriam Reed"));
+    let mut letter = Letter::of(&vault, &letter);
+    let act = |letter: &mut Letter, act: &dyn Fn(&mut rules::Project<'_>, &mut rules::Document)| {
+        let done = letter.open.act(Some(&vault), |p, d| {
+            act(p, d);
+            Ok(())
+        });
+        letter.took(done).expect("done");
+    };
+    act(&mut letter, &|p, d| {
+        let end = d.state.text.len();
+        p.edit(d, end..end, " Jon Danno left.").expect("typed");
+        let at = d.state.text.find("Danno").expect("there");
+        let his = at..at + 5;
+        p.assign(d, std::slice::from_ref(&his), danno).expect("his");
+        let at = d.state.text.find("Jon").expect("there");
+        let end = d.state.text.find(" left").expect("there");
+        p.point(d, at.into()..end.into(), Category::Person);
+    });
+    letter.open.asks();
+    let whole = Choice {
+        reach: Reach::All,
+        ..choice(&letter, "Jon Danno")
+    };
+    let done = (letter.open).same_as(Some(&vault), &[whole], Whom::Name(miriam));
+    letter.took(done).expect("her place");
+    assert!((letter.open.names().iter()).all(|(_, name)| name.into.is_none()));
+    let text = letter.open.text();
+    assert!(!text.contains("Jon"), "{text}");
+}
+
 /// Where no alias can stand, the user is not told of one.
 #[test]
 fn a_rename_of_one_place_says_that_no_alias_fits_there() {

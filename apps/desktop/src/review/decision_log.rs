@@ -48,6 +48,12 @@ pub enum Decision {
         from: Arc<str>,
         into: Arc<str>,
     },
+    /// Only these places of a name are another's.
+    Give {
+        from: Arc<str>,
+        into: Arc<str>,
+        places: usize,
+    },
     /// Mentions moved to an identity of their own, in `category` when the
     /// split also changed it.
     Split {
@@ -93,6 +99,7 @@ impl Decision {
                 format!("Changed “{original}” to {}", category.label())
             }
             Self::Merge { from, into } => format!("Merged “{from}” into “{into}”"),
+            Self::Give { from, into, places } => super::text::is_in_places(from, into, *places),
             Self::Split {
                 original,
                 category: None,

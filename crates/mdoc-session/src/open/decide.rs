@@ -1,11 +1,11 @@
 //! What the user decides at a mention, for it alone or for all of its name.
-use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why};
+use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why, view::in_full};
 use mdoc_pii::{
     Category,
     rules::{Document, Left, Number, Project, Proposal, Refused, State, Whose},
 };
 use mdoc_vault::{Known, Vault};
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 /// Which mentions an action is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +38,8 @@ pub enum Whom {
 struct Chosen {
     first: Mention,
     real: Vec<Range<usize>>,
+    /// Those of `real` where no alias can stand.
+    blocked: Vec<Range<usize>>,
     /// The proposals among them.
     asked: Vec<Proposal>,
 }
@@ -63,6 +65,10 @@ impl Chosen {
         });
         Ok(Self {
             real: all.iter().map(real).collect(),
+            blocked: (all.iter())
+                .filter(|one| matches!(&one.is, Is::Asked(asked) if asked.blocked.is_some()))
+                .map(real)
+                .collect(),
             asked: asked.collect(),
             first,
         })
@@ -109,7 +115,19 @@ impl Chosen {
 
     /// Gives all of them to `number`.
     fn give(&self, p: &mut Project<'_>, d: &mut Document, number: Number) -> Result<(), Refused> {
-        p.assign(d, &self.ranges(&d.state), number)
+        // "Lee" inside "Ann Lee" goes with it.
+        let mut real = self.real.clone();
+        real.sort_by_key(|at| (at.start, std::cmp::Reverse(at.end)));
+        let mut to = 0;
+        real.retain(|at| {
+            let more = at.end > to;
+            if !self.blocked.contains(at) {
+                to = to.max(at.end);
+            }
+            more
+        });
+        let ranges: Vec<_> = real.iter().map(|real| shown(&d.state, real)).collect();
+        p.assign(d, &ranges, number)
     }
 
     fn ranges(&self, state: &State) -> Vec<Range<usize>> {
@@ -243,13 +261,37 @@ impl OpenDocument {
     }
 
     /// Same as: all of `choices` are `whom`, in one step. Two known names are
-    /// combined, where all of the one is meant; Separate takes that back. All
-    /// of a name is never one with a name of another category.
+    /// combined, where all of the one is meant; Separate takes that back. Two
+    /// who are [`Self::known_in_full`] stay two: `whom` gets the places here
+    /// alone, but for those where no alias can stand. All of a name is never
+    /// one with a name of another category.
     pub fn same_as(
         &mut self,
         vault: Option<&Vault>,
         choices: &[Choice],
         whom: Whom,
+    ) -> Result<Done<Number>, Undone> {
+        self.give_or_combine(vault, choices, whom, true)
+    }
+
+    /// [`Self::same_as`] where the user says it of the names themselves, not
+    /// from a place: any two of them are combined.
+    pub fn link(
+        &mut self,
+        vault: Option<&Vault>,
+        choices: &[Choice],
+        whom: Whom,
+    ) -> Result<Done<Number>, Undone> {
+        self.give_or_combine(vault, choices, whom, false)
+    }
+
+    /// `stay_two`: two who go by full names.
+    fn give_or_combine(
+        &mut self,
+        vault: Option<&Vault>,
+        choices: &[Choice],
+        whom: Whom,
+        stay_two: bool,
     ) -> Result<Done<Number>, Undone> {
         let one = |choice: &Choice| Ok((self.chosen(*choice)?, choice.reach));
         let chosen: Vec<_> = choices.iter().map(one).collect::<Result<_, Undone>>()?;
@@ -266,6 +308,12 @@ impl OpenDocument {
             .as_ref()
             .err()
             .map(|number| self.names().seen(*number));
+        let mut asked = self.asked_of();
+        // As the user saw them, and below as every window has left them.
+        let seen = match stay_two {
+            true => self.known_in_full(),
+            false => HashSet::new(),
+        };
         self.act(vault, |p, d| {
             let into = match &other {
                 Ok(other) => other.number(p, d)?,
@@ -275,9 +323,30 @@ impl OpenDocument {
                 Err(number) => *number,
             };
             let category = p.names.seen(into).map(|(_, _, category)| category);
+            let root = p.names.root(into);
+            // Somebody new, by all that is asked about, also where no alias can
+            // stand.
+            let new = other.iter().flat_map(|other| &other.asked);
+            asked.extend(new.map(|proposal| (root, proposal.words.clone())));
+            let known = chosen
+                .iter()
+                .filter_map(|(one, reach)| match one.first.who {
+                    Who::Known(number) if *reach == Reach::All => Some(number),
+                    _ => None,
+                });
+            let now = match stay_two {
+                true => in_full(p, d, &asked, known.chain([root]).collect()),
+                false => HashSet::new(),
+            };
+            let stay_two = |one| {
+                let both = |two: &HashSet<_>| two.contains(&one) && two.contains(&root);
+                one != root && (both(&seen) || both(&now))
+            };
             for (chosen, reach) in &chosen {
                 match (&chosen.first.who, reach) {
-                    (Who::Known(number), Reach::All) => p.combine(*number, into)?,
+                    (Who::Known(number), Reach::All) if !stay_two(*number) => {
+                        p.combine(*number, into)?;
+                    }
                     (_, Reach::All) if Some(chosen.first.category) != category => {
                         return Err(Refused::NotTwoAlike);
                     }

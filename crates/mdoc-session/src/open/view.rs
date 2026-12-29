@@ -2,17 +2,49 @@
 //! which names look like one.
 use super::OpenDocument;
 use crate::{
-    may_be::{self, Apart, One, Question},
+    may_be::{self, Apart, One, Question, fullness},
     names,
 };
 use mdoc_pii::{
     Category,
-    rules::{Document, Left, Number, PlaceId, Proposal, State, Whose, goes_by},
+    rules::{
+        Document, Documents, Left, Name, Number, PlaceId, Project, Proposal, State, Whose, goes_by,
+    },
 };
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ops::Range,
 };
+
+/// Which of `numbers` go by a full name: in `d` as it is now, `asked` with it,
+/// or in another document of `p`. Nobody of an Unfiled one stands elsewhere.
+pub(super) fn in_full(
+    p: &mut Project<'_>,
+    d: &Document,
+    asked: &[(Number, String)],
+    numbers: Vec<Number>,
+) -> HashSet<Number> {
+    if p.id.is_none() {
+        return HashSet::new();
+    }
+    let mut documents = p.documents.to_vec();
+    documents.retain(|one| one.document != d.id);
+    documents.push(p.summary(d));
+    let p = Project {
+        names: &mut *p.names,
+        numbers: &mut *p.numbers,
+        documents: Documents::of(&documents),
+        ..*p
+    };
+    let full = |words: &str| fullness(words).0 > 1;
+    let goes_by_one = |number: &Number| {
+        let (words, called) = p.listed(&p.names.group(*number));
+        let mut asked = asked.iter();
+        words[..called].iter().any(|words| full(words))
+            || asked.any(|(of, words)| p.names.root(*of) == *number && full(words))
+    };
+    numbers.into_iter().filter(goes_by_one).collect()
+}
 
 /// Whom a mention is of.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -73,7 +105,8 @@ pub struct Row {
     /// one of a combined name and then the fullest first. Where none here is
     /// its own, what the Project calls it comes before them.
     pub words: Vec<String>,
-    /// What it goes by in this document alone, for "Looks like …".
+    /// What it goes by in this document alone, for "May be the same": not the
+    /// words of another that the user gave to it.
     pub called: Vec<String>,
     pub asked: usize,
     pub placed: usize,
@@ -188,6 +221,44 @@ impl OpenDocument {
         all.filter(|document| *document != self.document.id).count()
     }
 
+    /// The names that go by a full name, one of two whole words, in this
+    /// document as it is now or in another of its Project.
+    pub fn known_in_full(&self) -> HashSet<Number> {
+        let mut known = self.known.clone();
+        let shown = known.names().iter().filter(|(_, name)| name.into.is_none());
+        let shown = shown.map(|(number, _)| number).collect();
+        in_full(
+            &mut known.project(),
+            &self.document,
+            &self.asked_of(),
+            shown,
+        )
+    }
+
+    /// The words that are asked about as a known name's.
+    pub(super) fn asked_of(&self) -> Vec<(Number, String)> {
+        let asked = self.last_asked().iter();
+        let of = asked.filter_map(|proposal| match proposal.whose {
+            Whose::Known(number) => Some((number, proposal.words.clone())),
+            Whose::New(_) => None,
+        });
+        of.collect()
+    }
+
+    /// What `number` goes by in all but this document.
+    fn called_elsewhere(&mut self, number: Number, category: Category) -> Vec<String> {
+        let project = self.known.project();
+        let known = project.names.get(number).into_iter();
+        let held = known.flat_map(Name::known);
+        let held = held.map(|held| (held.words.as_str(), held.by_hand));
+        let others = (project.documents.iter()).filter(|one| one.document != self.document.id);
+        let used = (others.flat_map(|one| &one.places)).filter(|used| used.number == number);
+        let used = used.filter_map(|used| Some((used.words.as_deref()?, used.by_hand)));
+        let all: Vec<_> = held.chain(used).collect();
+        let own = goes_by(&all, Some(category)).into_iter();
+        own.map(str::to_owned).collect()
+    }
+
     /// The names in `mentions`, by category and then by first mention.
     pub fn rows(&mut self, mentions: &[Mention]) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
@@ -260,7 +331,21 @@ impl OpenDocument {
                 });
                 called.sort_by_key(|words| Some(*words) != kept);
             }
-            row.called = called.iter().map(|words| (*words).to_owned()).collect();
+            for (number, said) in said {
+                // What the others call it says whether a place that the user
+                // gave to it here says more of its name, or somebody else's.
+                let known = match row.who {
+                    Who::Known(root) if !found(said) => {
+                        self.called_elsewhere(number.unwrap_or(root), row.category)
+                    }
+                    _ => Vec::new(),
+                };
+                let known = known.iter().map(|words| (words.as_str(), false));
+                let all: Vec<_> = known.chain(said.iter().copied()).collect();
+                let here = |words: &&str| said.iter().any(|(one, _)| one == words);
+                let own = goes_by(&all, Some(row.category)).into_iter().filter(here);
+                row.called.extend(own.map(str::to_owned));
+            }
             row.words.extend(known.map(|(_, words)| words));
             for words in called
                 .into_iter()

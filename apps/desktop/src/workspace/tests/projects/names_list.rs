@@ -117,7 +117,7 @@ fn forget_asks_first_and_takes_the_names_combined_into_it(cx: &mut TestAppContex
     let view = cx.update(|_, cx| tabs.read(cx).tab_view(tab).unwrap());
     view.update_in(cx, |view, window, cx| view.toggle_compare(window, cx));
     choose(cx, "forget", "PERSON_1");
-    cx.simulate_prompt_answer("Forget Identities");
+    cx.simulate_prompt_answer("Forget Names");
     cx.run_until_parked();
     assert_eq!(known(&tabs, cx, &id), [2]);
 
@@ -144,13 +144,13 @@ fn forget_asks_again_when_its_names_changed_elsewhere(cx: &mut TestAppContext) {
     let (tabs, cx, _, id) = names_list(cx, dir.path());
     choose(cx, "forget", "PERSON_1");
     combine_elsewhere(&tabs, cx, &id, (3, 1));
-    cx.simulate_prompt_answer("Forget Identity");
+    cx.simulate_prompt_answer("Forget Name");
     cx.run_until_parked();
     assert_eq!(known(&tabs, cx, &id), [1, 2, 3]);
     let (question, _) = cx.pending_prompt().expect("it asks again");
     let mut both = ["“Anna Petrova” (PERSON_1)", "“A. Petrova” (PERSON_3)"].iter();
     assert!(both.all(|one| question.contains(one)), "{question}");
-    cx.simulate_prompt_answer("Forget Identities");
+    cx.simulate_prompt_answer("Forget Names");
     cx.run_until_parked();
     assert_eq!(known(&tabs, cx, &id), [2]);
 }
@@ -162,7 +162,7 @@ fn forget_stops_when_its_name_was_combined_elsewhere(cx: &mut TestAppContext) {
     let (tabs, cx, _, id) = names_list(cx, dir.path());
     choose(cx, "forget", "PERSON_1");
     combine_elsewhere(&tabs, cx, &id, (1, 3));
-    cx.simulate_prompt_answer("Forget Identity");
+    cx.simulate_prompt_answer("Forget Name");
     cx.run_until_parked();
     assert!(cx.pending_prompt().is_none());
     assert_eq!(known(&tabs, cx, &id), [1, 2, 3]);

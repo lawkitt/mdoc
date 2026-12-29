@@ -275,7 +275,7 @@ pub(crate) fn actions_for_name(name: &str) -> String {
 }
 pub(crate) const ALL: &str = "All";
 pub(crate) const JOINED_NAMES: &str = "Joined names";
-pub(crate) const IN_NO_DOCUMENT: &str = "No document has this name yet.";
+pub(crate) const IN_NO_DOCUMENT: &str = "This name isn't in the text of any document.";
 pub(crate) const DOCUMENT_NOT_READ: &str = "This document can't be read.";
 pub(crate) const PLACE_GONE: &str = "This place is not in the document any more.";
 pub(crate) fn places(places: usize) -> String {
@@ -309,8 +309,8 @@ pub(crate) fn show_more(more: usize) -> String {
 }
 pub(crate) const SHOW_FEWER: &str = "Show fewer";
 pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget…";
-/// Forgetting an identity, with the names merged into it: the question,
-/// naming each one it erases, by its words and its alias, its detail and its
+/// Forgetting a name, with those joined to it: the question, naming each one
+/// it erases, by its words and its alias, its detail and its
 /// button.
 pub(crate) fn forget_identity_question(names: &[mdoc_session::names::Listed]) -> String {
     let quoted = names.iter().map(|one| match one.words.first() {
@@ -319,32 +319,30 @@ pub(crate) fn forget_identity_question(names: &[mdoc_session::names::Listed]) ->
     });
     let quoted: Vec<String> = quoted.collect();
     match quoted.as_slice() {
-        [] => t("Forget identity?").into(),
-        [one] => phrase("Forget identity {alias}?", &[("alias", one)]),
-        [rest @ .., last] => localized(
-            "Forget identities {aliases}?",
-            &[("aliases", &quoted.join(", "))],
-            || format!("Forget identities {} and {last}?", rest.join(", ")),
-        ),
+        [] => t("Forget name?").into(),
+        [one] => phrase("Forget {name}?", &[("name", one)]),
+        [rest @ .., last] => localized("Forget {names}?", &[("names", &quoted.join(", "))], || {
+            format!("Forget {} and {last}?", rest.join(", "))
+        }),
     }
 }
-/// The detail under Forget's question for `count` identities; `changed`:
-/// it asks again because the identities changed while it asked (#1665).
+/// The detail under Forget's question for `count` names; `changed`:
+/// it asks again because the names changed while it asked (#1665).
 pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
     // After forgetting a merged group each name shows its own alias again.
     let detail = if count > 1 {
         t(
-            "mdoc permanently forgets these identities' originals in this Project. In document text, each merged name shows its own alias again. A document outside this Project keeps them and brings them back when you move it here.",
+            "mdoc permanently forgets these names in this Project. In document text, each joined name shows its own alias again. A document outside this Project keeps the names and brings them back when you move it here.",
         )
     } else {
         t(
-            "mdoc permanently forgets this identity's originals in this Project. In document text, its alias stays. A document outside this Project keeps them and brings them back when you move it here.",
+            "mdoc permanently forgets this name in this Project. In document text, its alias stays. A document outside this Project keeps the name and brings it back when you move it here.",
         )
     };
     if changed {
         format!(
             "{} {detail}",
-            t("The identities to forget changed since you were asked.")
+            t("The names to forget changed since you were asked.")
         )
     } else {
         detail.into()
@@ -352,13 +350,13 @@ pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
 }
 pub(crate) fn forget_button(count: usize) -> &'static str {
     if count > 1 {
-        "Forget Identities"
+        "Forget Names"
     } else {
-        "Forget Identity"
+        "Forget Name"
     }
 }
 /// Forget's answer after another window or app merged or forgot that
-/// identity meanwhile (#1706).
+/// name meanwhile (#1706).
 pub(crate) fn forget_identity_gone(alias: &str) -> String {
     phrase(
         "Nothing was forgotten: another window or app changed “{alias}” since you were asked.",
@@ -410,9 +408,7 @@ pub(crate) fn both_use(alias: &str) -> String {
         &[("alias", &alias)],
     )
 }
-pub(crate) fn on_its_own(name: &str) -> String {
-    phrase("“{name}” stays on its own", &[("name", &name)])
-}
+pub(crate) use crate::review::text::on_its_own;
 pub(crate) const NOT_ASKED_AGAIN: &str = "mdoc won't ask about these names again.";
 pub(crate) const KEPT_FOR_LATER: &str = "The question stays in the list";
 pub(crate) fn next_question(name: &str) -> String {
