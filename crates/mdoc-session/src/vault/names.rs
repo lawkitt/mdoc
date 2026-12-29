@@ -172,11 +172,6 @@ impl Vault {
         into: String,
         seen: Vec<TableName>,
     ) -> Result<(), TableRefusal> {
-        let full = |id: &String| {
-            let one = seen.iter().find(|one| one.id == *id)?;
-            one.wordings.first().map(|words| fullness(words))
-        };
-        let chosen_stays = full(&name) <= full(&into);
         let (name, into) = (listed(&name)?, listed(&into)?);
         let mut other = None;
         let done = self.act(project_id, seen, |project| {
@@ -184,7 +179,12 @@ impl Vault {
             let category = |number| shown(number).map(|name| name.category);
             other =
                 category(into).filter(|there| category(name).is_some_and(|here| here != *there));
-            match chosen_stays {
+            // As they are now: another window may have changed the words.
+            let full = |number| {
+                let words = project.words_of(&[number]);
+                words.first().map(|words| fullness(words))
+            };
+            match full(name) <= full(into) {
                 true => project.combine(name, into),
                 false => project.combine(into, name),
             }

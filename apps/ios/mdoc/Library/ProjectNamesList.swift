@@ -205,34 +205,38 @@ private struct SameAsNameSheet: View {
     let names: NamesListModel
     let row: NameRow
     /// As they showed when asked: one that changed since is refused.
-    let others: [NameRow]
+    let others: Result<[NameRow], NameRefusal>
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
 
     init(names: NamesListModel, row: NameRow) {
         self.names = names
         self.row = row
-        others = row.others(in: (try? names.read().get()) ?? [])
+        others = names.read().map(row.others(in:))
     }
 
     var body: some View {
-        let found = others.filter { $0.found(by: query) }
+        let found = ((try? others.get()) ?? []).filter { $0.found(by: query) }
         NavigationStack {
-            List(found) { other in
-                Button {
-                    dismiss()
-                    names.merge(row, with: other.names)
-                } label: {
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text(other.title)
-                        AliasTag(alias: other.name.alias, category: other.name.category)
+            List {
+                if !found.isEmpty {
+                    Section {
+                        ForEach(found, content: choice)
+                    } header: {
+                        Text("Both names use one alias throughout this Project.")
+                            .textCase(nil)
                     }
                 }
-                .foregroundStyle(.primary)
-                .accessibilityIdentifier("project-name-same-as")
             }
             .overlay {
-                if found.isEmpty { ContentUnavailableView.search(text: query) }
+                if case .failure(let refusal) = others {
+                    ContentUnavailableView(
+                        "Names couldn't be read",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text(refusal.readMessage))
+                } else if found.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
             }
             .searchable(text: $query, prompt: Text("Names and aliases"))
             .navigationTitle("Same as…")
@@ -250,6 +254,20 @@ private struct SameAsNameSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func choice(_ other: NameRow) -> some View {
+        Button {
+            dismiss()
+            names.merge(row, with: other.names)
+        } label: {
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(other.title)
+                AliasTag(alias: other.name.alias, category: other.name.category)
+            }
+        }
+        .foregroundStyle(.primary)
+        .accessibilityIdentifier("project-name-same-as")
     }
 }
 

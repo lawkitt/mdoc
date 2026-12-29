@@ -209,7 +209,8 @@ fn a_list_from_before_a_merge_changes_nobody() {
     assert_eq!(names(), after);
 }
 
-/// Of two made one the fuller name stays, whichever the user began with.
+/// Of two made one the fuller name stays, whichever the user began with, and
+/// also where the list has older words.
 #[test]
 fn the_fuller_of_two_names_made_one_stays() {
     let phone = Phone::new();
@@ -228,7 +229,9 @@ fn the_fuller_of_two_names_made_one_stays() {
     };
     let (full, short) = (id("Ann Lee"), id("Moss"));
     for (name, into) in [(&full, &short), (&short, &full)] {
-        let merged = (phone.vault).merge_name(project.clone(), name.clone(), into.clone(), names());
+        let mut seen = names();
+        seen.iter_mut().for_each(|one| one.wordings.clear());
+        let merged = (phone.vault).merge_name(project.clone(), name.clone(), into.clone(), seen);
         merged.unwrap();
         let into = |id: &String| {
             let one = names().into_iter().find(|one| one.id == *id);

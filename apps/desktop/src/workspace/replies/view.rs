@@ -174,17 +174,6 @@ impl Workspace {
                     })
                     .child(page.summary()),
             )
-            .when(page.restored.values == 0, |v| {
-                v.child(
-                    div()
-                        .id("reply-page-nothing")
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "reply-page-nothing".into())
-                        })
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                        .child(text::nothing_restored(page.before_a_copy)),
-                )
-            })
             .child(
                 div()
                     .flex()
@@ -234,6 +223,18 @@ impl Workspace {
                         )
                     }),
             )
+            // Below the buttons: it goes with the first choice, too.
+            .when(page.restored.values == 0, |v| {
+                v.child(
+                    div()
+                        .id("reply-page-nothing")
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "reply-page-nothing".into())
+                        })
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                        .child(text::nothing_restored(page.before_a_copy)),
+                )
+            })
             .child(
                 ui::focus_ring("reply-page-text", theme)
                     .when(cfg!(test), |v| {

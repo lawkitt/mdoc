@@ -107,6 +107,8 @@ final class ProjectNamesTests: XCTestCase {
         let row = try XCTUnwrap(rows.first { $0.id == ann })
         let others = row.others(in: rows)
         XCTAssertEqual(others.map(\.id), [bob], "neither itself, a merged one, an organization nor one without words")
+        let empty = try XCTUnwrap(rows.first { $0.wordings.isEmpty })
+        XCTAssertTrue(empty.others(in: rows).isEmpty, "nobody knows whose it is")
         XCTAssertEqual(["roe", "2", "per"].map(others[0].found), [true, true, false])
         list.merge(row, with: others[0].names)
         XCTAssertEqual(try table.view("PERSON_1").mergedInto, bob)

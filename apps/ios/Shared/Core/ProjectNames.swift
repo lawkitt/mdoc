@@ -181,9 +181,9 @@ struct NameRow: Identifiable, Hashable, Sendable {
     }
 
     /// Whether the user may make this one and `other` one: of one category, and
-    /// `other` has words to know it by.
+    /// both have words to know them by.
     func mayBe(_ other: NameRow) -> Bool {
-        other.id != id && other.name.category == name.category && !other.wordings.isEmpty
+        other.id != id && other.name.category == name.category && !wordings.isEmpty && !other.wordings.isEmpty
     }
 
     /// Those of `rows` that this one may be made one with, by the alphabet.
