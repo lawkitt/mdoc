@@ -149,11 +149,7 @@ impl Project<'_> {
             if is_loose && self.copies.iter().any(|copy| copy.aliases.iter().any(own)) {
                 return None;
             }
-            let stood = self.stood(&mine, label, number);
-            let stood = match stood.is_empty() {
-                true => self.stood(&all, label, number),
-                false => stood,
-            };
+            let stood = self.stood_for(&mine, &all, label, number);
             let names: Option<Vec<Number>> = stood.into_iter().collect();
             self.names.one_of(&names?)
         };
@@ -177,6 +173,19 @@ impl Project<'_> {
             (said.range, who)
         });
         read.collect()
+    }
+
+    /// Everybody who stood under the alias at `range` of an answer, as
+    /// [`Self::read`] looks for them.
+    pub fn may_mean(&self, reply: &Reply, range: &Range<usize>) -> BTreeSet<Number> {
+        let mut aliases = self.aliases(&reply.state.text).into_iter();
+        let Some(said) = aliases.find(|said| said.range == *range) else {
+            return BTreeSet::new();
+        };
+        let (mine, all) = self.copies_of(reply.answers.as_deref());
+        let stood = self.stood_for(&mine, &all, &said.label, said.number);
+        let people = stood.into_iter().flatten();
+        people.map(|number| self.names.root(number)).collect()
     }
 
     /// The copies of the document that is answered, and all.
@@ -250,6 +259,16 @@ impl Project<'_> {
             all.entry(sent.number).or_default().push(sent.label.clone());
         }
         sorted(all)
+    }
+
+    /// Who stood under an alias in the copies of the document that is
+    /// answered, or, where those never held one, in all.
+    fn stood_for(&self, mine: &[&Copy], all: &[&Copy], label: &str, number: Number) -> Stood {
+        let stood = self.stood(mine, label, number);
+        match stood.is_empty() {
+            true => self.stood(all, label, number),
+            false => stood,
+        }
     }
 
     /// Who stood under an alias in `copies`; nobody for a text's own words.

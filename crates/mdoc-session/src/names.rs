@@ -65,6 +65,15 @@ pub fn list(known: &mut Known) -> Vec<Listed> {
     project.names.iter().map(name).collect()
 }
 
+/// Whether the search for `typed`, in small letters, finds a name by its
+/// `alias`: by the number, or by a label the user gave. "per" is no search for
+/// every "PERSON_12".
+pub fn alias_has(alias: &str, category: Category, typed: &str) -> bool {
+    let label = alias.trim_end_matches(|c: char| c.is_ascii_digit());
+    let given = label.trim_end_matches('_') != category.token();
+    (given || typed.contains(char::is_numeric)) && alias.to_lowercase().contains(typed)
+}
+
 /// `action` on the names of `owner`; `seen`: those it is about, each with all
 /// that it was one with.
 pub fn act<T>(

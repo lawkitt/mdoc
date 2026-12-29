@@ -228,7 +228,7 @@ struct ProjectPage: View {
             ContentUnavailableView.search(text: query)
                 .listRowBackground(Color.clear)
         }
-        ProjectNamesList(names: namesList, groups: groups)
+        ProjectNamesList(names: namesList, rows: rows, groups: groups)
     }
 }
 

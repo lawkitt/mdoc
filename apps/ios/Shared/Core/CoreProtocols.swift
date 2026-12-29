@@ -208,9 +208,9 @@ protocol DocumentSession: AnyObject, Sendable {
     func showReply(_ id: ReplyID) -> DocumentSnapshot
     /// Remove reply: deletes the reply the pane shows from the Vault.
     func clearReply() throws -> DocumentSnapshot
-    /// The names that an unrecognized alias of saved reply `reply` may be
-    /// given there (#1785).
-    func replyChoices(_ reply: ReplyID) throws -> [AliasChoice]
+    /// The names that the unrecognized `alias` of saved reply `reply` may be
+    /// given there (#1785), first those who stood under it.
+    func replyChoices(_ reply: ReplyID, alias: String) throws -> [AliasChoice]
     /// Gives `alias` the name `name` in saved reply `reply`, the one its
     /// dialog was opened for, and in no other; the names and other replies
     /// stay as they are.

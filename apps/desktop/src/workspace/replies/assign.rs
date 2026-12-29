@@ -54,7 +54,7 @@ impl Workspace {
             return self.refresh_reply_page(cx);
         };
         let read = !reply.unread().contains(&alias);
-        let choices = reply.choices();
+        let choices = reply.choices(&alias);
         let first = choices.first().map(|(name, _)| row(*name));
         self.opening_menu(window, cx);
         self.reply_menu = Some(AliasMenu {
@@ -77,7 +77,7 @@ impl Workspace {
         };
         if matches!(menu.reply.follow(vault), Ok(false)) {
             menu.read = !menu.reply.unread().contains(&menu.alias);
-            menu.choices = menu.reply.choices();
+            menu.choices = menu.reply.choices(&menu.alias);
             self.reply_menu = Some(menu);
         }
     }
@@ -163,14 +163,18 @@ impl Workspace {
                     .child(crate::i18n::t(text::NO_NAMES_TO_CHOOSE)),
             );
         }
-        // A long list scrolls; the question and Leave unresolved stay.
+        // A long list scrolls; the question and Leave unresolved stay. Its
+        // height cuts a name in the middle, at every interface size, so that
+        // it says that there are more. A row: its line, padding and gap.
+        let line = crate::ui::tokens::text(crate::ui::tokens::TEXT_BODY) * 1.618;
+        let row_height = line + px(12.);
         let mut list = div()
             .id("reply-alias-choices")
             .track_scroll(&menu.scroll)
             .flex()
             .flex_col()
             .gap_1()
-            .max_h(px(320.))
+            .max_h(row_height * 9.5)
             .overflow_y_scroll();
         for (at, choice) in menu.choices.iter().enumerate() {
             let (name, words) = choice.clone();
@@ -183,7 +187,12 @@ impl Workspace {
                         this.choose_alias_name(name, window, cx)
                     }));
             let focus = self.menus.row(&row(name), cx);
-            list = list.child(ui::menu_row_focus(item, focus, &menu.scroll, window, theme));
+            // The first may be who is meant: the mouse, which opened the menu,
+            // shows no row as chosen.
+            list = list.child(match window.last_input_was_keyboard() {
+                true => ui::menu_row_focus(item, focus, &menu.scroll, window, theme),
+                false => ui::reveal_focus(item.track_focus(&focus), focus, menu.scroll.clone()),
+            });
         }
         panel = panel.child(list).child(ui::menu_divider(theme)).child(
             ui::control(

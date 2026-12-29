@@ -1465,10 +1465,10 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return snapshot()
     }
 
-    /// The names that an unrecognized alias of saved reply `reply` may be
-    /// given.
-    func replyChoices(_ reply: ReplyID) throws -> [AliasChoice] {
-        let choices = try core { try library.vault.replyChoices(id: reply.rawValue) }
+    /// The names that the unrecognized `alias` of saved reply `reply` may be
+    /// given, first those who stood under it.
+    func replyChoices(_ reply: ReplyID, alias: String) throws -> [AliasChoice] {
+        let choices = try core { try library.vault.replyChoices(id: reply.rawValue, alias: alias) }
         return choices.map { AliasChoice(id: $0.name, wording: $0.wording) }
     }
 

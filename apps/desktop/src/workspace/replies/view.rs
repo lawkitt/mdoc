@@ -174,17 +174,6 @@ impl Workspace {
                     })
                     .child(page.summary()),
             )
-            .when(page.restored.values == 0, |v| {
-                v.child(
-                    div()
-                        .id("reply-page-nothing")
-                        .when(cfg!(test), |v| {
-                            v.debug_selector(|| "reply-page-nothing".into())
-                        })
-                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
-                        .child(text::nothing_restored(page.before_a_copy)),
-                )
-            })
             .child(
                 div()
                     .flex()
@@ -198,18 +187,6 @@ impl Workspace {
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.copy_saved_reply(cx))),
                     )
-                    .when(unresolved, |v| {
-                        v.child(
-                            control(
-                                "reply-page-next",
-                                t(text::NEXT_UNRECOGNIZED).into(),
-                                &page.next_focus,
-                            )
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.next_saved_unrecognised(cx)),
-                            ),
-                        )
-                    })
                     .child(
                         control(
                             "reply-page-promote",
@@ -230,8 +207,34 @@ impl Workspace {
                         .on_click(cx.listener(
                             move |this, _, window, cx| this.confirm_delete_reply(&id, window, cx),
                         )),
-                    ),
+                    )
+                    // Last: it goes with the last choice, and no other
+                    // button may move under the pointer.
+                    .when(unresolved, |v| {
+                        v.child(
+                            control(
+                                "reply-page-next",
+                                t(text::NEXT_UNRECOGNIZED).into(),
+                                &page.next_focus,
+                            )
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.next_saved_unrecognised(cx)),
+                            ),
+                        )
+                    }),
             )
+            // Below the buttons: it goes with the first choice, too.
+            .when(page.restored.values == 0, |v| {
+                v.child(
+                    div()
+                        .id("reply-page-nothing")
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "reply-page-nothing".into())
+                        })
+                        .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
+                        .child(text::nothing_restored(page.before_a_copy)),
+                )
+            })
             .child(
                 ui::focus_ring("reply-page-text", theme)
                     .when(cfg!(test), |v| {

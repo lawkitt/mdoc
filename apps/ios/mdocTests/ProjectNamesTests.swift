@@ -96,4 +96,24 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertFalse(try table.knows("PERSON_2"))
         XCTAssertTrue(try table.knows("PERSON_3"), "apart since: not forgotten")
     }
+
+    /// Same as… offers the names of the category, found by their words, or by
+    /// a number; the one chosen and the row are one, and Separate undoes it.
+    func testSameAsMakesTwoNamesWithoutACommonWordOne() throws {
+        let table = try table()
+        let list = NamesListModel(library: table.app.library, projectID: table.project)
+        let rows = try list.read().get()
+        let (ann, bob) = try (table.id("PERSON_1"), table.id("PERSON_2"))
+        let row = try XCTUnwrap(rows.first { $0.id == ann })
+        let others = row.others(in: rows)
+        XCTAssertEqual(others.map(\.id), [bob], "neither itself, a merged one, an organization nor one without words")
+        let empty = try XCTUnwrap(rows.first { $0.wordings.isEmpty })
+        XCTAssertTrue(empty.others(in: rows).isEmpty, "nobody knows whose it is")
+        XCTAssertEqual(["roe", "2", "per"].map(others[0].found), [true, true, false])
+        list.merge(row, with: others[0].names)
+        XCTAssertEqual(try table.view("PERSON_1").mergedInto, bob)
+        let one = try XCTUnwrap(try list.read().get().first { $0.id == bob })
+        list.act(on: one, .separate(try table.view("PERSON_1")))
+        XCTAssertNil(try table.view("PERSON_1").mergedInto)
+    }
 }
