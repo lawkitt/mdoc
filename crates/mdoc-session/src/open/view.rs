@@ -1,15 +1,18 @@
 //! What an app shows of a document: each mention, a row for each name, and
 //! which names look like one.
 use super::OpenDocument;
+use crate::{
+    may_be::{self, Apart, One, Question},
+    names,
+};
 use mdoc_pii::{
     Category,
-    merge_hints::{HintIdentity, merge_hints},
-    rules::{Left, Number, PlaceId, Proposal, State, Whose, goes_by},
+    rules::{Document, Left, Number, PlaceId, Proposal, State, Whose, goes_by},
 };
+use mdoc_vault::Known;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
-    sync::Arc,
 };
 
 /// Whom a mention is of.
@@ -78,15 +81,6 @@ pub struct Row {
     pub kept: usize,
     /// Belongs to.
     pub belongs: Option<Number>,
-}
-
-/// Two names that look like one; only the user combines them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hint {
-    pub from: Number,
-    pub into: Number,
-    /// Of `into`: "Looks like …".
-    pub words: String,
 }
 
 impl OpenDocument {
@@ -283,28 +277,77 @@ impl OpenDocument {
         rows
     }
 
-    /// Names of `rows` that look like one, but for the pairs the user
-    /// `dismissed`.
-    pub fn hints(&self, rows: &[Row], dismissed: impl Fn(Number, Number) -> bool) -> Vec<Hint> {
-        let names: Vec<HintIdentity> = (rows.iter())
-            .filter_map(|row| match row.who {
-                Who::Known(id) if row.placed + row.asked > 0 => Some(HintIdentity {
-                    id,
-                    category: row.category,
-                    wordings: (row.called.iter()).map(|w| Arc::from(w.as_str())).collect(),
-                }),
-                _ => None,
+    /// Whom the names of `rows` may be, in all of the Project and here, but for
+    /// the pairs that are `apart` and those of `dismissed`.
+    pub fn may_be(
+        &self,
+        rows: &[Row],
+        dismissed: &[(Number, Number)],
+        apart: &[(Who, Who)],
+    ) -> Vec<Question<Who>> {
+        let mut known = self.known.clone();
+        let list = names::list(&mut known);
+        let mut all: Vec<One<Who>> = (may_be::names(&mut known, &list).into_iter())
+            .map(|one| One {
+                who: Who::Known(one.who),
+                category: one.category,
+                words: one.words,
+                titles: one.titles,
             })
             .collect();
-        let hints = merge_hints(&names).into_iter();
-        hints
-            .filter(|hint| !dismissed(hint.from, hint.into))
-            .map(|hint| Hint {
-                from: hint.from,
-                into: hint.into,
-                words: hint.wording.to_string(),
-            })
-            .collect()
+        let titles = self.titles(known);
+        for row in rows.iter().filter(|row| row.asked + row.placed > 0) {
+            let titles = titles.get(&row.who).cloned().unwrap_or_default();
+            match all.iter_mut().find(|one| one.who == row.who) {
+                Some(one) => {
+                    one.words.extend(row.called.iter().cloned());
+                    one.titles.extend(titles);
+                }
+                None => all.push(One {
+                    who: row.who.clone(),
+                    category: row.category,
+                    words: row.called.clone(),
+                    titles,
+                }),
+            }
+        }
+        let two = Apart::of(&self.known, dismissed);
+        let apart = |a: &Who, b: &Who| match (a, b) {
+            (Who::Known(a), Who::Known(b)) => two.has(*a, *b),
+            _ => (apart.iter()).any(|(c, d)| (a, b) == (c, d) || (a, b) == (d, c)),
+        };
+        let mut asked = may_be::questions(&all, apart);
+        asked.retain(|one| rows.iter().any(|row| row.who == one.name));
+        asked
+    }
+}
+
+impl OpenDocument {
+    /// What the titles before each name here say, also of those it only asks
+    /// about: as if all of them were replaced.
+    fn titles(&self, mut known: Known) -> HashMap<Who, BTreeSet<bool>> {
+        let asked = self.last_asked();
+        let mut document = Document::clone(&self.document);
+        let mut project = known.project();
+        let replaced = project.accept(&mut document, asked).is_ok();
+        let mut new = HashMap::new();
+        for one in asked.iter().filter(|_| replaced) {
+            if let Whose::New(key) = &one.whose {
+                let real = self.state().real(one.at.start)..self.state().real(one.at.end);
+                let at = document.state.shown(&document.state.of_real(&real)).start;
+                let place = document.state.places.iter().find(|p| p.range.start == at);
+                new.extend(place.map(|place| (place.number, key.clone())));
+            }
+        }
+        let mut titles: HashMap<Who, BTreeSet<bool>> = HashMap::new();
+        for used in project.summary(&document).places {
+            let who = match new.get(&used.number) {
+                Some(key) => Who::New(key.clone()),
+                None => Who::Known(project.names.root(used.number)),
+            };
+            titles.entry(who).or_default().extend(used.woman);
+        }
+        titles
     }
 }
 

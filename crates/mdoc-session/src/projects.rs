@@ -1,5 +1,5 @@
 //! Changes to a Project's own fields: its name, the categories it
-//! skips and the merge hints dismissed in it.
+//! skips and the names the user said are two.
 use mdoc_pii::rules::Number;
 use mdoc_vault::{Project, Vault, VaultError};
 
@@ -14,8 +14,11 @@ pub enum ProjectChange {
         tokens: Vec<String>,
         skipped: bool,
     },
-    /// A merge hint a member dismissed, by its two names.
-    DismissHint(Number, Number),
+    /// The names of each pair are two, or mdoc may ask about them again.
+    Apart {
+        pairs: Vec<(Number, Number)>,
+        apart: bool,
+    },
 }
 
 impl ProjectChange {
@@ -35,7 +38,16 @@ impl ProjectChange {
                 }
                 project.skip.len() != before
             }
-            Self::DismissHint(from, into) => project.dismiss(*from, *into),
+            Self::Apart { pairs, apart } => {
+                let before = project.dismissed.len();
+                for (a, b) in pairs {
+                    match apart {
+                        true => project.dismiss(*a, *b),
+                        false => project.ask_again(*a, *b),
+                    };
+                }
+                project.dismissed.len() != before
+            }
         }
     }
 }

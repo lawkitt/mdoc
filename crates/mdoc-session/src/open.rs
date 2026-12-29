@@ -21,7 +21,7 @@ pub use ready::NotReady;
 pub use reply::{OpenReply, read_as_reply};
 pub use scan::{Looked, Scanned, ToScan};
 pub use selection::SelectionCheck;
-pub use view::{Hint, Is, Mention, Row, Spot, Who};
+pub use view::{Is, Mention, Row, Spot, Who};
 
 use mdoc_pii::rules::{self, Proposal, Refused, State, Way, Whose};
 use mdoc_vault::{

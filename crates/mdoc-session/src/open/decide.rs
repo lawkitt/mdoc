@@ -281,6 +281,42 @@ impl OpenDocument {
         })
     }
 
+    /// Same person: all of the name at `name` is `whom`, in the whole Project.
+    /// One that has no number yet is replaced here first. The number of the
+    /// name, which Separate takes, and of `whom`.
+    pub fn same_person(
+        &mut self,
+        vault: Option<&Vault>,
+        name: Spot,
+        whom: Whom,
+    ) -> Result<Done<(Number, Number)>, Undone> {
+        let all = |at| Choice {
+            at,
+            reach: Reach::All,
+        };
+        let name = self.chosen(all(name))?;
+        let there = match whom {
+            Whom::At(at) => Some(self.chosen(all(at))?),
+            Whom::Name(_) => None,
+        };
+        // As in `same_as`: another window may have made it somebody else.
+        let was = match whom {
+            Whom::Name(number) => self.names().seen(number),
+            Whom::At(_) => None,
+        };
+        self.act(vault, |p, d| {
+            let number = name.number(p, d)?;
+            let whom = match (&there, whom) {
+                (Some(there), _) => there.number(p, d)?,
+                (None, Whom::Name(whom)) if p.names.seen(whom) == was => whom,
+                _ => return Err(Refused::Missing),
+            };
+            let root = p.names.root(number);
+            p.combine(root, whom)?;
+            Ok((root, p.names.root(whom)))
+        })
+    }
+
     /// Separate: `name`, which was combined into another, is itself again.
     pub fn separate(&mut self, vault: &Vault, name: Number) -> Result<Done, Undone> {
         self.act_on_names(vault, |p| p.separate(name))

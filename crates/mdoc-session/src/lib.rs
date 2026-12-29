@@ -7,6 +7,7 @@
 pub mod document_session;
 mod error;
 pub mod file_names;
+pub mod may_be;
 pub mod moves;
 pub mod names;
 pub mod open;
