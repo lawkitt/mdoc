@@ -592,3 +592,110 @@ fn same_as_of_a_surname_with_a_title_is_for_this_letter() {
     assert_eq!([of(&first), of(&second)], [own, own]);
     assert!(second.only_here(&[]).has(own, &Who::Known(sam)));
 }
+
+/// The same for "Same person", the answer to the question of a letter: the
+/// other letter with that open "Okafor" keeps its question.
+#[test]
+fn the_same_person_is_for_this_letter_where_two_fit() {
+    for replaced in [false, true] {
+        let letters = Letters::new();
+        letters.replaced("Daniel Okafor rents it.", &["Daniel Okafor"]);
+        letters.replaced("Samuel Okafor pays.", &["Samuel Okafor"]);
+        let first = letters.replaced("Okafor cut the hedge.", &["Okafor"]);
+        let text = "Okafor put the bins out. The bill went to Okafor.";
+        let mut second = match replaced {
+            true => letters.replaced(text, &["Okafor"]),
+            false => letters.letter(text, &["Okafor"]),
+        };
+        let open = Who::Known(first.state().places[0].number);
+        let (before, shown) = (whose(&mut second), second.text().to_owned());
+        assert_eq!(before, [open.clone(), open.clone()]);
+        let mut editor = Editor::of(&second);
+        let samuel = Who::Known(2);
+        let done = say_same(&letters, &mut second, &open, &samuel);
+        editor.act(&mut second, &done.edits, done.step);
+        assert_eq!(whose(&mut second), [samuel.clone(), samuel.clone()]);
+        assert_eq!(asked_in(&mut second, &[]), []);
+        let mut there = OpenDocument::open(&letters.vault, first.id().unwrap()).unwrap();
+        assert_eq!(whose(&mut there), [open]);
+        assert_eq!(asked_in(&mut there, &[]).len(), 1);
+        assert!(editor.travel(&mut second, true));
+        assert_eq!((whose(&mut second), second.text()), (before, &*shown));
+        assert!(editor.travel(&mut second, false));
+        assert_eq!(whose(&mut second), [samuel.clone(), samuel]);
+    }
+}
+
+/// Samuel Okafor of this letter is the open "Okafor", says the user: the other
+/// letter's Okafor is not Samuel for that.
+#[test]
+fn who_is_given_to_an_open_name_is_so_in_this_letter() {
+    let letters = Letters::new();
+    letters.replaced("Daniel Okafor rents it.", &["Daniel Okafor"]);
+    letters.replaced("Samuel Okafor pays.", &["Samuel Okafor"]);
+    let first = letters.replaced("Okafor cut the hedge.", &["Okafor"]);
+    let mut own = letters.replaced("Samuel Okafor wrote.", &["Samuel Okafor"]);
+    let open = first.state().places[0].number;
+    let Who::Known(samuel) = whose(&mut own)[0] else {
+        panic!("he has a number");
+    };
+    assert!(own.only_here(&[]).has(samuel, &Who::Known(open)));
+    let all = Choice {
+        at: own.mentions()[0].at,
+        reach: Reach::All,
+    };
+    let done = own.same_as(Some(&letters.vault), &[all], Whom::Name(open), &[]);
+    done.expect("whom the user chose");
+    assert_eq!(whose(&mut own), [Who::Known(open)]);
+    let mut there = OpenDocument::open(&letters.vault, first.id().unwrap()).unwrap();
+    assert_eq!(whose(&mut there), [Who::Known(open)]);
+    assert!((own.names().iter()).all(|(_, name)| name.into.is_none()));
+}
+
+/// "Okafor" is a lone surname before it has a number, too: the menu says that
+/// Danno is he in this letter alone, and so it is.
+#[test]
+fn who_is_given_to_a_new_name_that_fits_two_is_so_in_this_letter() {
+    let letters = Letters::new();
+    letters.replaced("Daniel Okafor rents it.", &["Daniel Okafor"]);
+    letters.replaced("Samuel Okafor pays.", &["Samuel Okafor"]);
+    let first = letters.replaced("Danno cut the hedge.", &["Danno"]);
+    let danno = first.state().places[0].number;
+    let mut second = letters.letter("Danno rang. Okafor wrote.", &["Danno", "Okafor"]);
+    let mentions = second.mentions();
+    let [one, okafor] = &mentions[..] else {
+        panic!("two names");
+    };
+    assert!(matches!(okafor.who, Who::New(_)));
+    assert!(second.only_here(&[]).has(danno, &okafor.who));
+    let all = Choice {
+        at: one.at,
+        reach: Reach::All,
+    };
+    let done = second.same_as(Some(&letters.vault), &[all], Whom::At(okafor.at), &[]);
+    done.expect("whom the user chose");
+    let mut there = OpenDocument::open(&letters.vault, first.id().unwrap()).unwrap();
+    assert_eq!(whose(&mut there), [Who::Known(danno)]);
+    assert!((second.names().iter()).all(|(_, name)| name.into.is_none()));
+}
+
+/// Who was joined into Samuel and stands first here takes nothing with them
+/// that was given to him.
+#[test]
+fn what_is_given_to_samuel_stays_his_when_another_is_separated() {
+    let letters = Letters::new();
+    let vault = &letters.vault;
+    letters.replaced("Daniel Okafor rents it.", &["Daniel Okafor"]);
+    letters.replaced("Samuel Okafor pays.", &["Samuel Okafor"]);
+    let first = letters.replaced("Okafor cut the hedge.", &["Okafor"]);
+    let open = Who::Known(first.state().places[0].number);
+    let mut second = letters.replaced("Alex rang. Okafor wrote.", &["Alex", "Okafor"]);
+    let alex = second.state().places[0].number;
+    let owner = Owner::Project(letters.project.clone());
+    let join = |p: &mut mdoc_pii::rules::Project<'_>| p.combine(alex, 2);
+    vault.act_on_names(&owner, None, join).expect("one person");
+    second.follow(vault).unwrap();
+    same(&letters, &mut second, &open, &Who::Known(2));
+    second.separate(vault, alex).unwrap();
+    assert_eq!(whose(&mut second), [Who::Known(alex), Who::Known(2)]);
+}

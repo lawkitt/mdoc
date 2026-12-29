@@ -16,14 +16,14 @@ use std::{
     ops::Range,
 };
 
-/// Of which two names "Same as…" makes no one: all of the one is the other in
-/// this document alone. What the action does, and its menu says.
+/// Of which two names a choice in this document makes no one: all of the one
+/// is the other here alone. What the actions do, and the menu says.
 pub struct OnlyHere {
     /// Who goes by a full name: two of them are two people.
     full: HashSet<Who>,
     /// Those whose lone word fits two people: whose it is counts only for the
     /// documents that it stands in.
-    lone: HashSet<Number>,
+    lone: HashSet<Who>,
     /// Those the user said are two.
     apart: Apart,
 }
@@ -57,7 +57,7 @@ impl OnlyHere {
             ..*p
         };
         let is_full = |words: &str| fullness(words).0 > 1;
-        let mut people: Vec<(Number, Vec<String>)> = Vec::new();
+        let mut people: Vec<(Who, Vec<String>)> = Vec::new();
         for number in numbers {
             let (mut words, called) = with.listed(&with.names.group(number));
             words.truncate(called);
@@ -69,12 +69,15 @@ impl OnlyHere {
                 only.full.insert(Who::Known(number));
             }
             if matches!(with.names.seen(number), Some((.., Category::Person))) {
-                people.push((number, words));
+                people.push((Who::Known(number), words));
             }
         }
-        let new = asked.iter().filter(|(_, words)| is_full(words));
-        let new = new.filter(|(who, _)| matches!(who, Who::New(_)));
-        only.full.extend(new.map(|(who, _)| who.clone()));
+        for (who, words) in asked {
+            if let Who::New(_) = who {
+                only.full.extend(is_full(words).then(|| who.clone()));
+                people.push((who.clone(), vec![words.clone()]));
+            }
+        }
         // Each once: a long text says a name often.
         let words: BTreeSet<_> = people.iter().flat_map(|(_, words)| words).collect();
         let words: Vec<_> = words.into_iter().map(String::as_str).collect();
@@ -88,22 +91,29 @@ impl OnlyHere {
             let again = |words: &String| again.contains(words.as_str());
             words.iter().any(again) && words.iter().all(|words| again(words) || !is_full(words))
         });
-        only.lone = lone.map(|(number, _)| *number).collect();
+        only.lone = lone.map(|(who, _)| who.clone()).collect();
         only
     }
 
-    /// Whether it may have `name` with somebody.
-    pub fn any(&self, name: Number) -> bool {
-        let known = Who::Known(name);
-        self.lone.contains(&name) || self.full.contains(&known) || self.apart.any(name)
+    /// Whether it may have `name`, one of `category`, with somebody.
+    pub fn any(&self, name: Number, category: Category) -> bool {
+        self.full.contains(&Who::Known(name))
+            || self.apart.any(name)
+            || category == Category::Person && !self.lone.is_empty()
     }
 
-    /// Whether `whom` gets only the places here of `name`.
+    /// Whether "Same as…" gives `whom` only the places here of `name`.
     pub fn has(&self, name: Number, whom: &Who) -> bool {
         let two = |whom: Number| name != whom && self.apart.has(name, whom);
-        self.lone.contains(&name)
+        self.is_open(name, whom)
             || self.full.contains(&Who::Known(name)) && self.full.contains(whom)
             || matches!(whom, Who::Known(whom) if two(*whom))
+    }
+
+    /// The same for an answer to "May be the same": the lone word of the one
+    /// fits two people, and other documents still ask whose theirs is.
+    pub(super) fn is_open(&self, name: Number, whom: &Who) -> bool {
+        self.lone.contains(&Who::Known(name)) || self.lone.contains(whom)
     }
 }
 

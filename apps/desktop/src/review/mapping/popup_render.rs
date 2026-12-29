@@ -1874,7 +1874,7 @@ impl DocumentView {
         let own = identity.id;
         // It may go as far as each row below says.
         let each_says = (number_of(own).filter(|_| everywhere.is_some()))
-            .filter(|own| self.known_names().only_here.any(*own));
+            .filter(|own| (self.known_names().only_here).any(*own, identity.category));
         let same_reach = everywhere.clone().filter(|_| each_says.is_none());
         // One that can't have an alias stays as it is.
         let places = self.places_to_give(own).count();

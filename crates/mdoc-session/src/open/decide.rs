@@ -277,7 +277,7 @@ impl OpenDocument {
     }
 
     /// [`Self::same_as`] where the user says it of the names themselves, not
-    /// from a place: any two of them are combined.
+    /// from a place: two full names are combined, too.
     pub fn link(
         &mut self,
         vault: Option<&Vault>,
@@ -287,7 +287,7 @@ impl OpenDocument {
         self.give_or_combine(vault, choices, whom, None)
     }
 
-    /// With `stay_two`, those that [`OnlyHere`] has stay two.
+    /// With `stay_two`, all that [`OnlyHere`] has stay two.
     fn give_or_combine(
         &mut self,
         vault: Option<&Vault>,
@@ -317,7 +317,7 @@ impl OpenDocument {
             .map(|number| self.names().seen(*number));
         let mut asked = self.asked_of();
         // As the user saw them, and below as every window has left them.
-        let seen = stay_two.map(|dismissed| self.only_here(dismissed));
+        let seen = self.only_here(stay_two.unwrap_or_default());
         let whom = match &other {
             Ok(other) => other.first.who.clone(),
             Err(number) => Who::Known(*number),
@@ -343,10 +343,11 @@ impl OpenDocument {
                     _ => None,
                 });
             let known: Vec<_> = known.chain([root]).collect();
-            let now = stay_two.map(|_| OnlyHere::of(p, d, &asked, &dismissed, known));
+            let now = OnlyHere::of(p, d, &asked, &dismissed, known);
             let stay_two = |one| {
-                let had = |only: &Option<OnlyHere>, whom: &Who| {
-                    only.as_ref().is_some_and(|only| only.has(one, whom))
+                let had = |only: &OnlyHere, whom: &Who| match stay_two {
+                    Some(_) => only.has(one, whom),
+                    None => only.is_open(one, whom),
                 };
                 one != root && (had(&seen, &whom) || had(&now, &Who::Known(root)))
             };
@@ -365,9 +366,11 @@ impl OpenDocument {
         })
     }
 
-    /// Same person: all of the name at `name` is `whom`, in the whole Project.
-    /// Where the two still wait here, they are replaced first. The number of
-    /// the name, which Separate takes, and of `whom`.
+    /// Same person, the answer to "May be the same": all of the name at `name`
+    /// is `whom`, in the whole Project, or here alone where [`OnlyHere`] says
+    /// that others still ask. Where the two still wait here, they are replaced
+    /// first. The number of the name, which Separate takes where the two are
+    /// one now, and of `whom`.
     pub fn same_person(
         &mut self,
         vault: Option<&Vault>,
@@ -388,6 +391,11 @@ impl OpenDocument {
             Whom::Name(number) => self.names().seen(number),
             Whom::At(_) => None,
         };
+        let seen = self.only_here(&[]);
+        let shown = match (&there, whom) {
+            (None, Whom::Name(number)) => Some(Who::Known(number)),
+            (there, _) => there.as_ref().map(|there| there.first.who.clone()),
+        };
         // At once: a proposal says where it is in the text as it was read.
         let both = [Some(&name), there.as_ref()].into_iter().flatten();
         let mut asked: Vec<_> = both.flat_map(|one| &one.asked).cloned().collect();
@@ -402,8 +410,17 @@ impl OpenDocument {
                 (None, Whom::Name(whom)) if p.names.seen(whom) == was => whom,
                 _ => return Err(Refused::Missing),
             };
-            let root = p.names.root(number);
-            p.combine(root, whom)?;
+            let (root, into) = (p.names.root(number), p.names.root(whom));
+            // Somebody new has only places of this document.
+            let open = matches!(name.first.who, Who::Known(_)) && root != into && {
+                let now = OnlyHere::of(p, d, &[], &[], vec![root, into]);
+                shown.is_some_and(|whom| seen.is_open(root, &whom))
+                    || now.is_open(root, &Who::Known(into))
+            };
+            match open {
+                true => name.give(p, d, into)?,
+                false => p.combine(root, whom)?,
+            }
             Ok((root, p.names.root(whom)))
         })
     }

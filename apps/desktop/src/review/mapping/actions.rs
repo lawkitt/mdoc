@@ -214,11 +214,7 @@ impl DocumentView {
             let joined = whole.and_then(combined);
             // Two who go by full names stay two.
             if whole.is_some() && joined.is_none() {
-                let line = text::is_in_places(&from, &into, places);
-                let back = TakeBack::Step(self.editor.read(cx).history_id());
-                cx.emit(TabEvent::Project(ProjectEvent::Said { line, back }));
-                let given = Decision::Give { from, into, places };
-                self.record_decision(did.before, given, cx);
+                self.given([from, into], places, did.before, cx);
                 return true;
             }
             if let Some((name, root)) = joined {
@@ -248,6 +244,22 @@ impl DocumentView {
             line: text::now_is(words, aliases),
             back: TakeBack::Join { name, root },
         }));
+    }
+    /// So many places of the one are the other's now, and the names stay two;
+    /// `words`: of both.
+    pub(super) fn given(
+        &mut self,
+        words: [Arc<str>; 2],
+        places: usize,
+        before: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let [from, into] = words;
+        let line = text::is_in_places(&from, &into, places);
+        let back = TakeBack::Step(self.editor.read(cx).history_id());
+        cx.emit(TabEvent::Project(ProjectEvent::Said { line, back }));
+        let given = Decision::Give { from, into, places };
+        self.record_decision(before, given, cx);
     }
     /// All of name `name` was joined to `root`; `words`: of both.
     pub(super) fn joined(
