@@ -42,7 +42,7 @@ fn a_reply_is_kept_as_received_and_sealed() {
     let people = ["Anna Ivanova", "Boris Petrov"];
     let text = "Anna Ivanova wrote to Boris Petrov.";
     handed(&vault, Some(&project), text, &people);
-    let text = "Person 1 wrote to PERSON_2; PERSON_9 and PERSON_2 agree.";
+    let text = "Person-1 wrote to PERSON_2; PERSON_9 and PERSON_2 agree.";
     let reply = save(&vault, &SharedFrom::Project(project.clone()), text);
     assert_eq!(reply.markdown, text, "as received");
     assert_eq!(reply.source_app.as_deref(), Some("Claude"));

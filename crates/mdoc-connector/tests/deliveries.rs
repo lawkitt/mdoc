@@ -492,6 +492,31 @@ fn who_the_user_says_is_meant_is_named_in_the_title_too() {
     assert_eq!(made.title, "What Tom Reed says");
 }
 
+/// "Person 1" may be one of something: the user's word for it says nothing of
+/// the PERSON_1 in the title.
+#[test]
+fn whom_the_user_names_for_a_count_changes_no_alias_in_the_title() {
+    let f = fixture();
+    let shared = f.project("Shared");
+    let text = "Anna Petrova met Tom Reed.";
+    f.add(&shared, &["Anna Petrova", "Tom Reed"]);
+    let letter = f.ready(Some(&shared), "Letter", text);
+    f.connector.share(&shared).unwrap();
+    f.read(CLAUDE, &letter);
+    let answer = Delivery {
+        title: Some("What PERSON_1 gives person 1".into()),
+        ..reply(&[&letter], "Person 1 agrees with PERSON_1.")
+    };
+    let id = f.deliver(answer).unwrap().reply;
+    let tell = |p: &rules::Project<'_>, reply: &mut rules::Reply| {
+        p.tell(reply, 0..8, 2);
+        Ok(())
+    };
+    f.vault.act_on_reply(&id, None, tell).unwrap();
+    assert_eq!(f.title(&id), "What Anna Petrova gives Tom Reed");
+    assert_eq!(f.shown(&id), "Tom Reed agrees with Anna Petrova.");
+}
+
 const TWELVE: [&str; 12] = [
     "Anna Petrova",
     "Tom Reed",

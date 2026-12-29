@@ -542,8 +542,13 @@ impl World {
     /// The aliases that saved answer `i` asks about.
     pub fn unread(&mut self, i: usize) -> Vec<String> {
         let reply = self.replies[i].1.clone();
-        let owner = (self.answered(reply.answers.as_deref().unwrap_or_default())).0;
-        let asked = self.within(&owner, |project, _| project.unread(&reply));
+        self.asked(reply.answers.as_deref().unwrap_or_default(), &reply)
+    }
+
+    /// The same of an answer to `to`.
+    pub fn asked(&mut self, to: &str, reply: &Reply) -> Vec<String> {
+        let owner = self.answered(to).0;
+        let asked = self.within(&owner, |project, _| project.unread(reply));
         let asked = asked.into_iter();
         asked.map(|at| reply.state.text[at].to_owned()).collect()
     }

@@ -90,14 +90,13 @@ fn ai_reply_round_trip_saves_the_reply_and_shows_it_restored(cx: &mut TestAppCon
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
     more(cx, "more-paste-reply");
     cx.run_until_parked();
-    let restored =
-        "**Anna Petrova** owes Northwind Traders Ltd; Anna Petrova and PERSON_7 disagree.";
+    let restored = "**Anna Petrova** owes Northwind Traders Ltd; person 1 and PERSON_7 disagree.";
     cx.update(|_, cx| {
         let w = tabs.read(cx);
         assert_eq!(w.tabs.active(), first_id, "no tab is opened");
         let page = w.reply_page.as_ref().expect("the Reply page shows");
         assert_eq!(page.restored().text, restored);
-        assert_eq!(page.restored().unresolved.len(), 1);
+        assert_eq!(page.restored().unresolved.len(), 2);
         assert_eq!(
             first.read(cx).editor.read(cx).text(),
             "PERSON_1 met ORG_2.",

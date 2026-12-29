@@ -376,7 +376,7 @@ A: reads PERSON_1は同意した。契約はPERSON_1と締結。 => Anna Petrova
 A: reads PERSON_1同意了。由PERSON_1签署。 => Anna Petrova同意了。由Anna Petrova签署。 / A: reads PERSON_1은 동의했다. => Anna Petrova은 동의했다.
 A: reads PERSON_1ลงนาม => Anna Petrovaลงนาม / A: reads وPERSON_1 وقع => وAnna Petrova وقع / A: reads PERSON_12 met PERSON_1. => Bob Cox met Anna Petrova.
 A: reads PERSON\_1 signed => Anna Petrova signed / A: reads Person_1 and person_1 => Anna Petrova and Anna Petrova / A: reads ORG_1 and TENANT_12 => ORG_1 and TENANT_12
-A: reads In Case 1, person 1 and PERSON 1 => In Case 1, Anna Petrova and Anna Petrova / A: reads lease_2024_v1 and form_30 => lease_2024_v1 and form_30
+A: reads In Case 1, person-1 and PERSON 1 => In Case 1, Anna Petrova and PERSON 1 / A: reads lease_2024_v1 and form_30 => lease_2024_v1 and form_30
 A: reads PERSON_100 => PERSON_100 / A: reads PERSON_1's lease => Anna Petrova's lease / A: reads PERSON_1-led talks, PERSON_1_contract.docx => Anna Petrova-led talks, Anna Petrova_contract.docx
 ## D1 a correction leaves a longer find to decide
 A: doc Dr Mary Jane Watson / A: mark Dr Mary Jane / A: all / A: scan Mary Jane Watson / A: fix Dr Mary Jane|Mary Jane / A: refused / A: asks Watson
@@ -540,8 +540,8 @@ A: doc Maya Bennett came. / A: scan Maya Bennett / A: all / A: org Maya Bennett 
 ## words taken back stay so when their name gets others
 A: doc Tenant Ann Lee signed. Bob paid. / A: scan Tenant Ann Lee|Bob / A: all / A: copy / A: not Tenant Ann Lee / A: give Bob|1 / A: over Bob|He / B: doc Tenant Ann Lee sat. / B: asks
 ## an answer typed at its aliases reads as one that came so
-A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: copy / A: save x Person 1 sat. / A: answer-over x |xy / A: saved xyPerson 1 sat.
-A: save x Person 1 sat. / A: answer-over 1|1x / A: saved x Person 1x sat.
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / A: copy / A: save x Person-1 sat. / A: answer-over x |xy / A: saved xyPerson-1 sat.
+A: save x Person-1 sat. / A: answer-over 1|1x / A: saved x Person-1x sat.
 A: rename Ann Lee|Buyer / A: copy / A: rename Ann Lee|Co buyer / A: copy / A: save x BUYER_1 sat. / A: answer-over x |x CO_ / A: saved x Ann Lee sat.
 ## the clipboard takes as many turns as its names need
 A: doc Maya Hart came. / A: scan Maya Hart / A: all / A: clip Then Daniel Hart met Daniel Moss. Then Ben Moss met Ben Hill. => Then PERSON_2 met PERSON_3. Then PERSON_4 met PERSON_5.
@@ -898,7 +898,7 @@ A: doc Dee met 12 Harbour Street, Leeds. / A: scan 12 Harbour Street, Leeds / A:
 C: doc Dee met Elm\n- Row Ltd paid. / C: = Dee met Elm\n- Row Ltd paid.
 ## reshaped aliases still read
 A: doc Anna Petrova met Northwind Ltd. / A: scan Anna Petrova|Northwind Ltd / A: all / A: = PERSON_1 met ORG_2.
-A: reads PERSON 1 signs. => Anna Petrova signs. / A: reads PERSON_01 signs. => Anna Petrova signs. / A: reads PERSON-1 signs. => Anna Petrova signs. / A: reads **PERSON_1** signs. => **Anna Petrova** signs. / A: reads `PERSON_1` signs. => `Anna Petrova` signs. / A: reads PERSON_1’s notice => Anna Petrova’s notice / A: reads [mail](mailto:PERSON_1) => [mail](mailto:Anna Petrova)
+A: unread PERSON 1 signs. => PERSON 1 / A: reads PERSON_01 signs. => Anna Petrova signs. / A: reads PERSON-1 signs. => Anna Petrova signs. / A: reads **PERSON_1** signs. => **Anna Petrova** signs. / A: reads `PERSON_1` signs. => `Anna Petrova` signs. / A: reads PERSON_1’s notice => Anna Petrova’s notice / A: reads [mail](mailto:PERSON_1) => [mail](mailto:Anna Petrova)
 ## what only looks like an alias reads nobody
 A: doc Anna Petrova met Northwind Ltd. / A: scan Anna Petrova|Northwind Ltd / A: all / A: = PERSON_1 met ORG_2.
 A: reads PERSONS_1, PERSON__1 and PERSON 1a => PERSONS_1, PERSON__1 and PERSON 1a
@@ -1458,11 +1458,11 @@ A: doc Martin Brandt runs Martin Brandt Ltd now. / A: detect Martin Brandt|Ltd=o
 B@2: doc Martin Brandt runs a Ltd now. / B: detect Ltd=always / B: asks Ltd
 ## a label that the user gave is read loosely too, but never what a sent text says itself
 A: doc Ann Lee met Bob Hart. / A: scan Ann Lee|Bob Hart / A: all / A: rename Ann Lee|Agent / A: rename Bob Hart|Managing director / A: copy
-A: reads Agent 1, agent-1 and agent_1 met Managing director 2 and MANAGING\_DIRECTOR\_2. => Ann Lee, Ann Lee and Ann Lee met Bob Hart and Bob Hart.
-A: reads Agent 12, Agents 1 and subagent 1 met Agent 2. => Agent 12, Agents 1 and subagent 1 met Agent 2.
-B: doc Agent 1 called Ann Lee. / B: scan Ann Lee / B: all / B: copy / B: reads Agent 1 called AGENT_1. => Agent 1 called Ann Lee.
+A: reads Agent 1, agent-1 and agent_1 met Managing director-2 and MANAGING\_DIRECTOR\_2. => Agent 1, Ann Lee and Ann Lee met Bob Hart and Bob Hart.
+A: unread Agent 1 met Managing director 2, Agent 12, Agents 1, subagent 1 and Agent 2. => Agent 1|Managing director 2 / A: reads Agent-12, Agents-1 and subagent-1 met Agent-2. => Agent-12, Agents-1 and subagent-1 met Agent-2.
+B: doc Agent 1 called Ann Lee. / B: scan Ann Lee / B: all / B: copy / B: reads Agent-1 called AGENT_1. => Agent-1 called Ann Lee. / B: unread Agent 1 called AGENT_1.
 C@2: doc Ann Lee sat. / D@2: doc Contact PERSON_3 called. / C: scan Ann Lee / C: all / C: rename Ann Lee|Contact person / C: copy / D: copy
-C: reads Contact Person 3 sat. Contact PERSON_3 left. => Ann Lee sat. Contact PERSON_3 left. / D: reads Contact PERSON_3 sat. => Contact PERSON_3 sat.
+C: reads Contact Person-3 sat. Contact PERSON_3 left. => Ann Lee sat. Contact PERSON_3 left. / D: reads Contact PERSON_3 sat. => Contact PERSON_3 sat.
 E@2: doc Then CONTACT\_PERSON\_3 called. / E: copy / E: reads CONTACT\_PERSON\_3 sat. => CONTACT\_PERSON\_3 sat.
 ## the basic form of a name comes first among those with as many words
 A: doc С Олегом Титовым говорили. Олег Титов подписал. / A: scan Олегом Титовым|Олег Титов / A: all / A: copy / A: reads PERSON_1 подписал. => Олег Титов подписал. / A: lists 1 => Олег Титов|Олегом Титовым
@@ -1472,10 +1472,17 @@ A: doc Ann Lee sat. Ann Lee left. / A: scan Ann Lee / A: all / A: copy / A: save
 A: tell PERSON_1|2 / A: saved Ann Lee agrees. / A: new Ann Lee#0 / A: saved Ann Lee agrees.
 B@2: doc Eva Stein met Nora Blum. / B: scan Eva Stein|Nora Blum / B: all / B: copy / B: save PERSON_4 met PERSON_5. / B: give Nora Blum|4 / B: saved Eva Stein met Eva Stein. / B: give Nora Blum|5 / B: saved Eva Stein met Nora Blum.
 B: give Nora Blum|4 / B: copy / B: give Nora Blum|5 / B: saved PERSON_4 met Nora Blum. / B: tell PERSON_4|4 / B: list-merge 4|5 / B: unmerge 4 / B: saved Eva Stein met Nora Blum. / B: forget 4 / B: saved PERSON_4 met Nora Blum.
-C@3: doc Ann Lee sat. Ann Lee left. / C: scan Ann Lee / C: all / C: copy / C: save The PERSON_6 agrees, as person 6 said. / C: rename Ann Lee|The person / C: saved The Ann Lee agrees, as Ann Lee said.
-D@3: doc Person 6 came. / D: copy / C: new Ann Lee#1 / C: saved The PERSON_6 agrees, as person 6 said. / C: saved-asks PERSON_6|person 6
+C@3: doc Ann Lee sat. Ann Lee left. / C: scan Ann Lee / C: all / C: copy / C: save The PERSON_6 agrees, as person-6 said. / C: rename Ann Lee|The person / C: saved The Ann Lee agrees, as Ann Lee said.
+D@3: doc Person 6 came. / D: copy / C: new Ann Lee#1 / C: saved The PERSON_6 agrees, as person-6 said. / C: saved-asks PERSON_6|person-6
 ## a saved answer reads whoever is at the places of its alias now
 B: doc Lena Marsh called. / B: scan Lena Marsh / B: all / A: doc Greta Holm paid. Ivor Dunn signs. / A: scan Greta Holm|Ivor Dunn / A: all / A: give Greta Holm|1 / A: stands PERSON_1 paid. PERSON_3 signs. / A: copy
 A: save PERSON_1 paid the deposit. / A: saved Greta Holm paid the deposit. / A: give Greta Holm|2 / A: saved Greta Holm paid the deposit. / A: new Greta Holm / A: saved Greta Holm paid the deposit.
 A: give Greta Holm|3 / A: saved Ivor Dunn paid the deposit. / A: tell PERSON_1|1 / A: saved Lena Marsh paid the deposit. / A: new Greta Holm / A: saved Lena Marsh paid the deposit.
 D@2: doc Lena Marsh called. / D: scan Lena Marsh / D: all / C@2: doc Greta Holm paid. / C: scan Greta Holm / C: all / C: give Greta Holm|6 / C: copy / C: save PERSON_6 paid. / C: give Greta Holm|7 / C: forget 6 / C: saved Greta Holm paid.
+## with a blank before its number an alias is asked about, and read only as the user says
+A: doc Ann Lee met Bob Hart. Cy Lane pays. / A: scan Ann Lee|Bob Hart|Cy Lane / A: all / A: rename Cy Lane|Mieter / A: copy / A: rename Cy Lane|Tenant / A: copy
+A: save The Landlord shall give the Tenant 3 months' notice. / A: saved The Landlord shall give the Tenant 3 months' notice. / A: saved-asks Tenant 3
+A: save Zahlt der Mieter 3 Monate nicht, geht er. / A: saved Zahlt der Mieter 3 Monate nicht, geht er. / A: saved-asks Mieter 3
+A: save Give each person 2 keys, and PERSON 2 one. / A: saved Give each person 2 keys, and PERSON 2 one. / A: saved-asks person 2|PERSON 2
+A: reads tenant-3, TENANT_3, person-2 and person_2 pay. => Cy Lane, Cy Lane, Bob Hart and Bob Hart pay.
+A: save Person 1 agrees. / A: tell Person 1|1 / A: saved Ann Lee agrees. / A: new Ann Lee / A: saved Ann Lee agrees.

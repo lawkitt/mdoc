@@ -3,7 +3,7 @@
 use super::{
     Copy, DocumentId, Names, Number, Project, Reply,
     open::overlap,
-    out::{Labels, loose, starts, written},
+    out::{Labels, loose, may_count, starts, written},
     records::{Held, Name, Read, ReplyState, Sent, Source, Summary},
     words::Words,
 };
@@ -123,16 +123,25 @@ impl Project<'_> {
     }
 
     /// Whom the user said that an alias of `answer` means, it means in its
-    /// `title`, too.
+    /// `title`, too, where that is written and read the same way.
     pub fn tell_title(&self, title: &mut Reply, answer: &Reply) {
-        let text = |reply: &Reply, at: &Range<usize>| written(&reply.state.text[at.clone()]);
+        let read = |reply: &Reply| -> HashMap<Range<usize>, Option<Number>> {
+            let read = self.read(&reply.state.text, reply.answers.as_deref());
+            read.into_iter().collect()
+        };
+        let as_read = |reply: &Reply, read: &HashMap<_, _>, at: &Range<usize>| {
+            let alias = written(&reply.state.text[at.clone()])?;
+            Some((alias, read.get(at).copied().flatten()))
+        };
+        let (here, there) = (read(title), read(answer));
         let told = answer.state.names.iter().filter(|read| read.told);
-        let told: HashMap<_, _> =
-            (told.filter_map(|read| Some((text(answer, &read.at)?, read.number)))).collect();
+        let told: HashMap<_, _> = told
+            .filter_map(|read| Some((as_read(answer, &there, &read.at)?, read.number)))
+            .collect();
         let mut all = self.unread(title);
         all.extend(title.state.names.iter().map(|read| read.at.clone()));
         for at in all {
-            if let Some(number) = text(title, &at).and_then(|alias| told.get(&alias)) {
+            if let Some(number) = as_read(title, &here, &at).and_then(|alias| told.get(&alias)) {
                 self.tell(title, at, *number);
             }
         }
@@ -140,7 +149,7 @@ impl Project<'_> {
 
     /// The aliases of `text`, each with the one person it stood for: in what
     /// was sent of the document it answers, or, where that never held one, in
-    /// all.
+    /// all. One with a blank before its number reads nobody by itself.
     fn read(&self, text: &str, answers: Option<&str>) -> Vec<(Range<usize>, Option<Number>)> {
         let (mine, all) = self.copies_of(answers);
         let one = |label: &str, number: Number, is_loose: bool| {
@@ -169,7 +178,13 @@ impl Project<'_> {
             })
         };
         let aliases = self.aliases(text).into_iter();
-        let read = aliases.map(|said| (said.range, one(&said.label, said.number, said.is_loose)));
+        let read = aliases.map(|said| {
+            let who = match may_count(&text[said.range.clone()]) {
+                true => None,
+                false => one(&said.label, said.number, said.is_loose),
+            };
+            (said.range, who)
+        });
         read.collect()
     }
 
@@ -298,10 +313,13 @@ impl Project<'_> {
         let mut known = HashMap::new();
         let mut now = |read: &Read| -> Option<Number> {
             // As it was read: the labels may be others now.
-            let alias = written(&reply.state.text[read.at.clone()]).filter(|_| !read.told);
-            let Some(alias) = alias else {
+            let text = &reply.state.text[read.at.clone()];
+            let Some(alias) = written(text).filter(|_| !read.told) else {
                 return Some(read.number);
             };
+            if may_count(text) {
+                return None;
+            }
             let (people, stand) = known.entry(alias).or_insert_with_key(|(label, number)| {
                 let (people, stand) = self.people(&mine, label, *number);
                 match people.is_empty() {

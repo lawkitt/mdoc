@@ -243,6 +243,13 @@ pub(super) fn starts(text: &str, label: &str, is_loose: bool) -> Option<usize> {
     Some(left.len())
 }
 
+/// Whether `alias` has a blank right before its number. It may be no alias
+/// then: "give the Tenant 3 months' notice".
+pub(super) fn may_count(alias: &str) -> bool {
+    let label = alias.trim_end_matches(|c: char| c.is_ascii_digit());
+    label.ends_with([' ', '\u{a0}'])
+}
+
 /// The label and the number that `alias` says, however it is written:
 /// "Person 01" is PERSON_1.
 pub fn written(alias: &str) -> Option<(String, Number)> {
