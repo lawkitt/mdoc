@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-474 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+475 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1806,3 +1806,5 @@ A@0: doc Maya Hart came. Maya Hart sat. / B@2: doc Peter Hart left. / B: scan Pe
 B: doc Then Ivo Ashgrove sat. / B: detect Ivo|Ashgrove / B: mark Then Ivo Ashgrove=org / B: not Then Ivo Ashgrove / B: asks Ivo Ashgrove
 ## an initial before the next surname is not asked about with the name before it
 A@2: doc DANIEL A HART met DANIEL A HART. A HART paid. / N@2: doc DANIEL A HART ran. DANIEL A ran. / A: detect DANIEL / A: fix DANIEL|DANIEL A / A: all / N: asks DANIEL|DANIEL A / A: not-one DANIEL#0 / A: asks / A: = PERSON_1 HART met DANIEL A HART. A HART paid.
+## two firms that a later scan finds in words that are nobody's name
+A: doc Compare Northwind Contoso rates. / A: scan Northwind Contoso / A: not Northwind Contoso / A: detect Northwind=org|Contoso=org / A: asks Northwind|Contoso / A: refused

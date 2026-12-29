@@ -5,7 +5,7 @@ use super::{
     answers::goes_by,
     firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
-    records::{Number, Summary},
+    records::{Left, Number, Summary},
     words::{self, ByPlace, Over, Text, Words, title},
 };
 use crate::{Category, wordings::own_aliases};
@@ -375,23 +375,37 @@ impl<'a> Seen<'a> {
         left.any(|mark| overlap(&mark.range, near) && (mark.is_rest() || !inside(&mark.range)))
     }
 
-    /// Those of `finds` that mdoc asks about as one name, and that one was left:
-    /// "Maya" and "Hart" of "Maya Hart".
+    /// Those of `finds` that mdoc asks about as one person, and that one was
+    /// left: "Maya" and "Hart" of "Maya Hart".
     pub fn answered_halves(&self, finds: &[Range<usize>]) -> Vec<Range<usize>> {
         let left = |at: &Range<usize>| {
-            let mut left = self.open.marks.iter().filter(|mark| mark.is_left());
+            let person = |mark: &&Mark| {
+                let what = &mark.what;
+                matches!(
+                    what,
+                    What::Left {
+                        how: Left::Keep(Category::Person) | Left::NotAName(Category::Person),
+                        ..
+                    }
+                )
+            };
+            let mut left = self.open.marks.iter().filter(person);
             left.any(|mark| {
                 self.text.is_all_of(&mark.range, at) && self.text.is_all_of(at, &mark.range)
             })
         };
+        let person = |at: &Range<usize>| {
+            let mut found = self.open.finds.iter().filter(|find| find.range == *at);
+            found.any(|find| find.category == Category::Person)
+        };
         let near = |half: &Range<usize>| {
             let lone = Words::of(&self.open.text[half.clone()]).len() == 1;
-            let near = self.half_of(half).filter(|_| lone)?;
+            let near = self.half_of(half).filter(|_| lone && person(half))?;
             left(&near).then_some(near)
         };
         let half = |half: &&Range<usize>| {
             let other = |near: &Range<usize>| {
-                (finds.iter()).any(|other| other != *half && overlap(other, near))
+                (finds.iter()).any(|other| other != *half && person(other) && overlap(other, near))
             };
             near(half).as_ref().is_some_and(other)
         };
