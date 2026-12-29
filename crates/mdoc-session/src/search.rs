@@ -403,6 +403,67 @@ struct Written {
     forgotten: BTreeSet<usize>,
 }
 
+/// What an alias of an answer reads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    Somebody,
+    /// The people it stood for are apart.
+    Nobody,
+    /// One of them isn't replaced, or was again since: only the app says
+    /// whether they are still one.
+    Unsaid,
+}
+
+impl Written {
+    /// Whom `alias` stood for in its copies, else in those by the names of
+    /// `project`.
+    fn stood(&self, alias: &str, project: &Option<String>) -> Option<&BTreeMap<usize, Number>> {
+        let of = |project: &Option<String>| self.sent.get(&(project.clone(), alias.to_owned()));
+        of(&None).or_else(|| of(project))
+    }
+
+    /// What `alias` of an answer reads where this shows `slots`; none where it
+    /// never left.
+    fn reads(&self, alias: &str, project: &Option<String>, slots: &Slots) -> Option<Reads> {
+        let people = self.stood(alias, project)?;
+        let shown = slots.iter().zip(self.names);
+        let shown = shown.filter_map(|(slot, who)| Some((number_of(slot), people.get(&who)?)));
+        let shown: Vec<_> = shown.collect();
+        // Somebody else may be the kept one since.
+        let one = shown
+            .first()
+            .map_or(number_of(alias), |(number, _)| *number);
+        Some(
+            if people.len() == 1 || one.is_some() && shown.iter().all(|(number, _)| *number == one)
+            {
+                Reads::Somebody
+            } else if (shown.iter()).all(|(number, last)| number.is_some_and(|one| one <= **last)) {
+                Reads::Nobody
+            } else {
+                Reads::Unsaid
+            },
+        )
+    }
+
+    /// Whether `name` is somebody else than all who are where `alias` stood.
+    /// Not where one was replaced again since: after a merge and an Undo the
+    /// first numbers stay one, a known limit.
+    fn is_else(&self, name: usize, alias: &str, project: &Option<String>, slots: &Slots) -> bool {
+        let Some(people) = self.stood(alias, project) else {
+            return false;
+        };
+        let at = |who: &dyn Fn(&usize) -> bool| -> BTreeSet<Number> {
+            let slots = slots.iter().zip(self.names);
+            let slots = slots.filter(|(_, one)| who(one));
+            slots.filter_map(|(slot, _)| number_of(slot)).collect()
+        };
+        let (there, his) = (at(&|who| people.contains_key(who)), at(&|who| *who == name));
+        let last = people.values().min();
+        let since = there.iter().chain(&his).any(|number| Some(number) > last);
+        !since && !there.is_empty() && !his.is_empty() && there.is_disjoint(&his)
+    }
+}
+
 /// What one sequence knows from outside the app.
 struct World {
     finder: fn(&str) -> Vec<Detection>,
@@ -814,23 +875,14 @@ impl<D: Driver> Run<'_, D> {
     fn reply_to(&mut self, document: usize) -> Option<String> {
         let slots = self.slots(document).ok()?;
         let project = self.project(document);
-        let Written { names, sent, .. } = &self.world.documents[document];
+        let written = &self.world.documents[document];
         let (mut due, mut nobodys) = (BTreeSet::new(), BTreeSet::new());
         for slot in &slots {
-            let own = sent.get(&(None, slot.clone()));
-            let Some(people) = own.or_else(|| sent.get(&(project.clone(), slot.clone()))) else {
-                continue;
+            match written.reads(slot, &project, &slots) {
+                Some(Reads::Somebody) => due.insert(slot.clone()),
+                Some(Reads::Nobody) => nobodys.insert(slot.clone()),
+                Some(Reads::Unsaid) | None => false,
             };
-            let shown = slots.iter().zip(names);
-            let shown = shown.filter_map(|(slot, who)| Some((number_of(slot), people.get(who)?)));
-            let shown: Vec<_> = shown.collect();
-            if people.len() == 1 || shown.iter().all(|(number, _)| *number == number_of(slot)) {
-                due.insert(slot.clone());
-            } else if (shown.iter()).all(|(number, last)| number.is_some_and(|one| one <= **last)) {
-                nobodys.insert(slot.clone());
-            }
-            // Where one of them isn't replaced now, or was again since, only
-            // the app says whether they are still one.
         }
         if slots.iter().all(|slot| name_in(slot) != Ok(None)) {
             return None;
@@ -1040,13 +1092,20 @@ impl<D: Driver> Run<'_, D> {
         let tag: usize = tag
             .and_then(|tag| tag.parse().ok())
             .ok_or_else(|| format!("no reply of the sequence: {reply:?}"))?;
+        let document = self.world.replies[tag].document;
+        // It is read anew each time: as its document shows them, or as it is
+        // stored.
+        let project = self.project(document);
+        let shown = [self.slots(document)?, self.stored(document)?];
         let Pasted {
-            document,
             slots,
             due,
             nobodys,
+            ..
         } = &self.world.replies[tag];
+        let written = &self.world.documents[document];
         for (slot, now) in slots.iter().zip(read(restored)?) {
+            let is_nobody = |slots| written.reads(slot, &project, slots) == Some(Reads::Nobody);
             let Some(number) = number_of(slot) else {
                 if *slot != now {
                     return Err(format!(
@@ -1056,7 +1115,7 @@ impl<D: Driver> Run<'_, D> {
                 continue;
             };
             let Some(name) = name_in(&now)? else {
-                if due.contains(slot) && !self.world.forgot {
+                if due.contains(slot) && !self.world.forgot && !shown.iter().any(is_nobody) {
                     return Err(format!(
                         "{what} to document {document} restores no one for {slot}"
                     ));
@@ -1066,6 +1125,19 @@ impl<D: Driver> Run<'_, D> {
             if nobodys.contains(slot) {
                 return Err(format!(
                     "{what} to document {document} names {now} for {slot}, which stood for two people"
+                ));
+            }
+            if !self.world.forgot && shown.iter().all(is_nobody) {
+                return Err(format!(
+                    "{what} to document {document} names {name} for {slot}, who are two people now",
+                    name = NAMES[name].0
+                ));
+            }
+            let is_else = |slots| written.is_else(name, slot, &project, slots);
+            if !self.world.forgot && shown.iter().all(is_else) {
+                return Err(format!(
+                    "{what} to document {document} names {name} for {slot}, who is not there now",
+                    name = NAMES[name].0
                 ));
             }
             self.world.reached.restored += 1;

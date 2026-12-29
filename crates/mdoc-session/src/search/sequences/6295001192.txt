@@ -1,0 +1,3 @@
+# Two people made one while the document was outside its Project, which still
+# has them as two: once it is back, its saved answer reads nobody for them.
+(6295001192, &[op(Mark, 0, 4, true), op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(CopyText, 0, 0, true), op(PasteReply, 0, 0, true), op(UndoMove, 0, 0, true), op(Merge, 0, 0, true), op(CopyText, 0, 0, true), op(Move, 0, 5, true), ])
