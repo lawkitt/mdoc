@@ -145,6 +145,7 @@ fn cards(d: &mut Driver, project: &str, daniel: Number) -> Result<()> {
         d.settle()
     };
     open_place(d, project, "Letter", daniel)?;
+    step(d, "all")?;
     d.capture_with("names-card-reach", json!({}))?;
     step(d, "category")?;
     d.capture_with("names-card-category", json!({}))?;
@@ -156,6 +157,7 @@ fn cards(d: &mut Driver, project: &str, daniel: Number) -> Result<()> {
     step(d, "undo")?;
     d.change(|w, window, cx| w.navigate(true, window, cx))?;
     open_place(d, project, "Emails", daniel + 9)?;
+    step(d, "all")?;
     step(d, "alias")?;
     d.capture_with("names-card-separate", json!({}))?;
     d.resize(720., 480.)?;

@@ -1622,12 +1622,18 @@ impl DocumentView {
         )
         // Ownership opens in the menu's place.
         .when_some(owner, |v, owner| {
+            let owner = owner.unwrap_or_else(|| t(text::NOBODY_OWNER).into());
+            // Kept in this document alone.
+            let owner = match these.as_str() {
+                "" => owner,
+                these => format!("{owner} · {these}"),
+            };
             v.child(self.category_menu_divider())
                 .child(crate::ui::reveal_focus(
                     self.menu_action_row(
                         "direct-owner",
                         t(text::BELONGS_TO_MENU),
-                        owner.unwrap_or_else(|| t(text::NOBODY_OWNER).into()),
+                        owner,
                         enabled,
                         cx,
                     )
@@ -1649,12 +1655,18 @@ impl DocumentView {
             v.child(self.category_menu_divider())
         })
         .child(crate::ui::reveal_focus(
-            self.menu_action_row("direct-not-a-name", t(text::NOT_A_NAME), these, enabled, cx)
-                .aria_label(t(text::NOT_A_NAME))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pii.mapping.close_pickers();
-                    this.not_a_name(window, cx);
-                })),
+            self.menu_action_row(
+                "direct-not-a-name",
+                t(text::NOT_A_NAME),
+                these.clone(),
+                enabled,
+                cx,
+            )
+            .aria_label(t(text::NOT_A_NAME))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.pii.mapping.close_pickers();
+                this.not_a_name(window, cx);
+            })),
             self.pii.popup_control_focus("direct-not-a-name", cx),
             scroll.clone(),
         ))

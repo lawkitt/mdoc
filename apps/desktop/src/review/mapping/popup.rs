@@ -173,7 +173,9 @@ impl DocumentView {
             return false;
         };
         let full = |words: &str| fullness(words).0 > 1;
-        (self.pii.shown.name(id)).is_some_and(|name| name.words.iter().any(|words| full(words)))
+        // What the user put under it alone may be anybody's name.
+        (self.pii.shown.of_name(id).filter(|place| !place.alone))
+            .any(|place| place.words.as_ref().is_some_and(|words| full(words)))
             || (self.known_names().names.row(number)).is_some_and(|row| full(&row.title))
     }
     /// Whether all of name `from` as `into` means its places here alone. Two
@@ -788,7 +790,7 @@ impl DocumentView {
         }
     }
     /// Renders work the card as clicks would: "alias" opens its alias
-    /// menu, "same-as-samuel" takes Samuel there, "close" closes its menus,
+    /// menu, "category" the other one, "all" means all of its places, "same-as-samuel" takes Samuel there, "close" closes its menus,
     /// "ask-keep" asks to confirm a Keep,
     /// "keep" keeps its name, "undo" takes the last step back.
     #[cfg(all(
@@ -809,6 +811,11 @@ impl DocumentView {
             }
             "close" => {
                 self.pii.mapping.close_pickers();
+            }
+            "all" => self.pii.mapping.set_scope(Scope::All),
+            "category" => {
+                self.pii.mapping.close_pickers();
+                self.pii.mapping.toggle_category_picker();
             }
             "same-as-samuel" => {
                 let samuel = self.alias_targets("samuel", false);
