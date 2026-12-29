@@ -297,11 +297,6 @@ impl OpenDocument {
     ) -> Result<Done<Number>, Undone> {
         let one = |choice: &Choice| Ok((self.chosen(*choice)?, choice.reach));
         let chosen: Vec<_> = choices.iter().map(one).collect::<Result<_, Undone>>()?;
-        // As every window left them.
-        let dismissed = (vault.zip(self.project()).filter(|_| stay_two.is_some()))
-            .and_then(|(vault, project)| vault.project(project).ok())
-            .map(|project| project.dismissed)
-            .unwrap_or_default();
         let other = match whom {
             Whom::Name(number) => Err(number),
             Whom::At(at) => Ok(self.chosen(Choice {
@@ -343,7 +338,8 @@ impl OpenDocument {
                     _ => None,
                 });
             let known: Vec<_> = known.chain([root]).collect();
-            let now = OnlyHere::of(p, d, &asked, &dismissed, known);
+            let apart = p.apart;
+            let now = OnlyHere::of(p, d, &asked, apart, known);
             let stay_two = |one| {
                 let had = |only: &OnlyHere, whom: &Who| match stay_two {
                     Some(_) => only.has(one, whom),

@@ -3,8 +3,8 @@ use super::{
     Document, Number, Project, Refused,
     open::{Open, Span, What, overlap, shown},
     records::{Held, Left, Name, Once, Place, PlaceId, Read, Reply, Source, Summary},
-    whose::{Seen, Wordings},
-    words::{Text, Words, latin},
+    whose::{Seen, Wordings, two},
+    words::{Text, Words, latin, title},
 };
 use crate::Category;
 use std::{
@@ -49,8 +49,8 @@ impl Project<'_> {
         Ok(number)
     }
 
-    /// Which of `words` are a lone word that fits two people, with `d` as it is
-    /// now: whose one is counts only in the documents that it stands in, and
+    /// Which of `words` are a lone word that may be two people, with `d` as it
+    /// is now: whose one is counts only in the documents that it stands in, and
     /// each new one asks again.
     pub fn asked_again(&self, d: &Document, words: &[&str]) -> Vec<bool> {
         let open = Open::of(&d.state);
@@ -73,7 +73,8 @@ impl Project<'_> {
             {
                 let read = Rc::new(read.clone());
                 let all = Wordings::of(&[&seen], std::slice::from_ref(&read));
-                let held = self.names.one_of(&seen.holders(&read, category, &all));
+                let held = seen.holders(&read, category, title(words), &all);
+                let held = self.names.one_of(&held);
                 let firm = category == Category::Organization;
                 held.or_else(|| seen.firm(&read).filter(|_| firm))
             }
@@ -471,7 +472,8 @@ fn meeting(
 ) -> BTreeMap<Number, Number> {
     let here = Seen::of(from.names, &from.documents, &d.id, open);
     let nothing = Open::default();
-    let there = Seen::of(to.names, &to.documents, &d.id, &nothing);
+    let mut there = Seen::of(to.names, &to.documents, &d.id, &nothing);
+    there.apart = to.apart;
     let been: BTreeSet<Number> = (groups.values().flatten().copied())
         .filter(|number| to.names.get(*number).is_some())
         .collect();
@@ -484,7 +486,7 @@ fn meeting(
             })
     };
     let wordings = Wordings::of(&[&here, &there], &[]);
-    let waits: Vec<_> = here.waits_here().collect();
+    let waits: Vec<_> = here.waits_here().zip(here.titles_here()).collect();
     let mut met: Vec<(&Vec<Number>, Option<Number>)> = Vec::new();
     for (root, group) in groups {
         let mut known: BTreeSet<Number> = group
@@ -507,14 +509,17 @@ fn meeting(
             for words in full.filter(|words| !shared(words, *root)) {
                 let firm = || (!person).then(|| there.firm(words)).flatten();
                 let mut held = match from.names.category(*root) {
-                    Some(category) => there.holders(words, category, &wordings),
+                    Some(category) => there.holders(words, category, here.woman(*root), &wordings),
                     None => Vec::new(),
                 };
                 // The document's own full name comes first, also while it waits
                 // to be replaced.
+                let woman = here.woman(*root);
                 let own: Vec<_> = (waits.iter())
+                    .filter(|(_, other)| !two(woman, *other))
+                    .map(|(full, _)| full)
                     .filter(|full| person && words.len() == 1 && words.shortens(full))
-                    .map(|full| there.holders(full, Category::Person, &wordings))
+                    .map(|full| there.holders(full, Category::Person, None, &wordings))
                     .collect();
                 if !own.is_empty() {
                     held = match own.iter().any(Vec::is_empty) {
@@ -535,7 +540,9 @@ fn meeting(
                     .any(|n| !held.contains(&to.names.root(*n)));
                 doubt |= (open.marks.iter().zip(&here.words))
                     .filter(|(mark, w)| mark.by_hand() && w.same(words))
-                    .any(|(mark, _)| mark.name().map(|n| from.names.root(n)) != Some(*root));
+                    .filter_map(|(mark, w)| Some((mark.name()?, w)))
+                    .filter(|(n, w)| words.len() < 2 || here.is_called(*n, w))
+                    .any(|(n, _)| from.names.root(n) != *root);
                 known.extend(held);
             }
         }

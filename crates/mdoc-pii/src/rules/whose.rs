@@ -2,10 +2,11 @@
 //! place is.
 use super::{
     Names, Proposal, Whose,
+    answers::goes_by,
     firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
-    words::{self, ByPlace, Hides, Over, Text, Words},
+    words::{self, ByPlace, Hides, Over, Text, Words, title},
 };
 use crate::{Category, wordings::own_aliases};
 use std::{
@@ -30,6 +31,8 @@ struct Said {
     places: Vec<There>,
     /// By category, in the order of all of them.
     finds: Vec<(Rc<Words>, Category, Only)>,
+    /// Whose title is a woman's or a man's, and in which document.
+    titles: Vec<(Number, bool, usize)>,
     words: RefCell<HashMap<String, Rc<Words>>>,
 }
 
@@ -72,6 +75,7 @@ impl Said {
         let mut said = Self {
             places: Vec::new(),
             finds: Vec::new(),
+            titles: Vec::new(),
             words: RefCell::default(),
         };
         let also = |only: &mut Only, at: usize| *only = only.filter(|one| *one == at);
@@ -79,6 +83,7 @@ impl Said {
         let mut finds: HashMap<_, usize> = HashMap::new();
         for (at, document) in all.iter().enumerate() {
             for used in &document.places {
+                (said.titles).extend(used.woman.map(|woman| (used.number, woman, at)));
                 let Some(words) = &used.words else { continue };
                 let (by_hand, teaches) = (used.by_hand, used.teaches);
                 let stands = !used.ids.is_empty();
@@ -134,6 +139,8 @@ pub(super) struct Seen<'a> {
     own: Option<usize>,
     /// The Project's id; none for an Unfiled document.
     pub project: Option<&'a str>,
+    /// Pairs of names that the user said are two.
+    pub apart: &'a [(Number, Number)],
     pub text: Text<'a>,
     /// The words at each of the document's marks.
     pub words: Vec<Rc<Words>>,
@@ -207,6 +214,7 @@ impl<'a> Seen<'a> {
             said: documents.said(),
             own: (documents.iter()).position(|one| one.document == id),
             project: None,
+            apart: &[],
             text,
             words,
             teaches,
@@ -1112,7 +1120,7 @@ impl<'a> Asked<'a> {
                 return names.one_of(&lone).ok_or_else(new);
             }
         }
-        let mut exact = seen.holders(words, category, &self.wordings);
+        let mut exact = seen.holders(words, category, woman, &self.wordings);
         let firm = || match exact.is_empty() {
             true => self.firm(words),
             false => self.of_two_firms(words),
@@ -1548,8 +1556,9 @@ impl Words {
 }
 
 impl Seen<'_> {
-    /// Whom the user gave `words` by hand: a full name in any document of the
-    /// Project, one word only in this one.
+    /// Whom the user gave `words` by hand: one word only in this document, a
+    /// full name in any one of the Project, if that person goes by it. "Олег
+    /// Титов" under Марк Титов was a slip there and says nothing elsewhere.
     pub fn given(&self, words: &Words, wordings: &Wordings) -> Vec<Number> {
         let here = self
             .named()
@@ -1559,15 +1568,35 @@ impl Seen<'_> {
             .map(|one| (one.number, &one.words));
         (here.map(|(_, n, w)| (n, w)).chain(there))
             .filter(|(_, w)| wordings.one(w, words))
+            .filter(|(n, w)| words.len() < 2 || self.is_called(*n, w))
             .map(|(n, _)| n)
             .collect()
     }
 
+    /// Whether `number` goes by these `words` of it ([`goes_by`]).
+    pub fn is_called(&self, number: Number, words: &Words) -> bool {
+        let here = (self.named()).map(|(at, n, w)| (n, w, self.open.marks[at].by_hand()));
+        let there = (self.elsewhere()).map(|(n, w, by_hand, _)| (n, w, by_hand));
+        let all = here.chain(there).chain(self.remembered());
+        let all: Vec<_> = (all.filter(|(n, ..)| *n == number))
+            .map(|(_, w, by_hand)| (w.written.as_str(), by_hand))
+            .collect();
+        goes_by(&all, self.names.category(number)).contains(&words.written.as_str())
+    }
+
     /// Whose these words are in the Project, by the full names there. A lone
     /// word is whoever's it is in this document, else somebody's of whom the
-    /// Project knows no more. Whom the user said it is elsewhere counts only
-    /// where one full name fits it: "Okafor" may be Daniel or Samuel Okafor.
-    pub fn holders(&self, words: &Words, is: Category, wordings: &Wordings) -> Vec<Number> {
+    /// Project knows no more, unless they are another person than a full name
+    /// that it fits. Whom the user said it is elsewhere counts only where one
+    /// full name fits it: "Okafor" may be Daniel or Samuel Okafor. `woman`:
+    /// what the title before the words says; it rules people out.
+    pub fn holders(
+        &self,
+        words: &Words,
+        is: Category,
+        woman: Option<bool>,
+        wordings: &Wordings,
+    ) -> Vec<Number> {
         // Each form it has: "Петрову" is his or hers.
         let fits = |w: &Rc<Words>| words.same(w) || words.len() != w.len() && w.len() > 1;
         let mut held: Vec<Number> = (self.full.iter())
@@ -1579,6 +1608,12 @@ impl Seen<'_> {
         if words.len() > 1 || !held.iter().any(person) {
             return held;
         }
+        // "Mrs Whitlock" is nobody known as a Mr, and "Mr Whitlock" not Agnes.
+        let may_be = |n: Number| !two(self.woman(n), woman);
+        held.retain(|n| !person(n) || may_be(*n));
+        if !held.iter().any(person) {
+            return Vec::new();
+        }
         let placed = (self.named())
             .filter(|(at, ..)| self.teaches[*at])
             .map(|(_, n, w)| (n, w));
@@ -1587,20 +1622,67 @@ impl Seen<'_> {
             .filter(|(_, w)| wordings.one(words, w))
             .map(|(n, _)| n)
             .collect();
-        // A firm of this name says nothing of the people.
-        let open = |n: &Number| {
-            let group = self.names.group(*n);
-            let mut known = (group.iter().filter_map(|n| self.full.get(n))).flatten();
-            person(n) && known.all(|w| w.len() < 2)
-        };
         if held.iter().any(|n| here.contains(n)) {
             held.retain(|n| here.contains(n));
-        } else if held.iter().any(open) {
-            held.retain(|n| open(n) || !person(n) && is != Category::Person);
-        } else if self.two_fit(words, wordings) {
+            return held;
+        }
+        let mut full = self.fitting(words, wordings);
+        full.retain(|one| one.is_none_or(may_be));
+        if held.iter().any(|n| self.is_open(*n)) {
+            // Whom it may be: a "Mr Whitlock" beside a "Mrs Whitlock", too.
+            let open = held.iter().filter(|n| self.is_open(**n));
+            full.extend(open.map(|n| Some(self.names.root(*n))));
+            let shares = |n: &Number| self.is_open(*n) && !self.is_other(*n, &full);
+            let any = held.iter().any(shares);
+            // A firm of this name says nothing of the people.
+            held.retain(|n| any && (shares(n) || !person(n) && is != Category::Person));
+            // "Mr Whitlock" is the one with that title before one without.
+            let titled = |n: &Number| person(n) && woman.is_some() && self.woman(*n) == woman;
+            if held.iter().any(titled) {
+                held.retain(titled);
+            }
+        } else if full.len() > 1 {
             held.clear();
         }
         held
+    }
+
+    /// Whether `number` is a person of whom the Project knows a lone word only.
+    fn is_open(&self, number: Number) -> bool {
+        let group = self.names.group(number);
+        let mut known = (group.iter().filter_map(|n| self.full.get(n))).flatten();
+        self.names.is_person(number) && known.all(|w| w.len() < 2)
+    }
+
+    /// Whether `number` is somebody else than one of `all`: the user said so,
+    /// or one is a Mr and the other a Mrs.
+    fn is_other(&self, number: Number, all: &[Option<Number>]) -> bool {
+        let root = |number: Number| self.names.root(number);
+        let apart = |one: Number| {
+            (self.apart.iter()).any(|(a, b)| {
+                let pair = (root(*a), root(*b));
+                pair == (root(number), one) || pair == (one, root(number))
+            })
+        };
+        (all.iter().flatten()).any(|one| apart(*one) || two(self.woman(*one), self.woman(number)))
+    }
+
+    /// Whether the titles before `number`, and before all that is combined
+    /// with it, are a woman's; none without one, or with both kinds.
+    pub fn woman(&self, number: Number) -> Option<bool> {
+        let root = self.names.root(number);
+        let its = |n: Number| self.names.root(n) == root;
+        let here = (self.named().filter(|(_, n, _)| its(*n)))
+            .filter_map(|(at, ..)| self.text.woman(&self.open.marks[at].range));
+        let there = (self.said.titles.iter())
+            .filter(|(n, _, at)| Some(*at) != self.own && its(*n))
+            .map(|(_, woman, _)| *woman);
+        // "Mr Whitlock", added on the Names page.
+        let added = (self.names.group(root).into_iter())
+            .filter_map(|n| self.names.get(n))
+            .flat_map(|name| name.known().filter_map(|held| title(&held.words)));
+        let said: HashSet<bool> = here.chain(there).chain(added).collect();
+        said.iter().next().copied().filter(|_| said.len() == 1)
     }
 
     /// The people's names that wait here to be replaced.
@@ -1610,6 +1692,12 @@ impl Seen<'_> {
             let words = &self.open.text[find.range.clone()];
             Rc::new(Words::named(words, Some(find.category)))
         })
+    }
+
+    /// What the title before each of [`Self::waits_here`] says.
+    pub fn titles_here(&self) -> impl Iterator<Item = Option<bool>> {
+        let people = (self.open.finds.iter()).filter(|find| find.category == Category::Person);
+        people.map(|find| self.text.woman(&find.range))
     }
 
     /// Those, and the ones of the other documents.
@@ -1622,10 +1710,29 @@ impl Seen<'_> {
         })
     }
 
-    /// Whether a `lone` word is a shorter form of the full names of two people
-    /// that the Project knows, also of those who wait. "D. Okafor" may be
-    /// Daniel Okafor, and is no second one.
+    /// Whether a `lone` word may be two people that the Project knows: the
+    /// full names of two fit it, or somebody known by the word alone is not
+    /// one of the others whom it may be.
     pub fn two_fit(&self, lone: &Words, wordings: &Wordings) -> bool {
+        let mut all = self.fitting(lone, wordings);
+        if all.len() > 1 {
+            return true;
+        }
+        let known = |all: &[Rc<Words>]| all.iter().any(|w| wordings.one(lone, w));
+        let open = (self.full.iter())
+            .filter(|(n, all)| lone.len() == 1 && known(all) && self.is_open(**n));
+        let open: Vec<Number> = open.map(|(n, _)| self.names.root(*n)).collect();
+        all.extend(open.iter().map(|n| Some(*n)));
+        open.iter().any(|n| self.is_other(*n, &all))
+    }
+
+    /// The people whose full name a `lone` word shortens, by their roots; none:
+    /// one who waits to be replaced. "D. Okafor" may be Daniel Okafor, and is
+    /// no second one.
+    fn fitting(&self, lone: &Words, wordings: &Wordings) -> Vec<Option<Number>> {
+        if lone.len() != 1 {
+            return Vec::new();
+        }
         let shortens = |full: &Words| lone.shortens(full) && !full.key().contains('@');
         // Those who wait have no number: each is a known one, or one more.
         let mut fit: Vec<(Option<Number>, Vec<&Rc<Words>>)> = Vec::new();
@@ -1648,7 +1755,7 @@ impl Seen<'_> {
             (one.iter()).all(|words| words.loose() && of(words))
         };
         let own = (fit.iter()).filter(|(_, one)| !fit.iter().any(|(_, all)| shorter(one, all)));
-        lone.len() == 1 && own.count() > 1
+        own.map(|(who, _)| *who).collect()
     }
 
     /// Whether `number` stands in this document for nobody but whom `words`
@@ -1684,6 +1791,11 @@ impl Seen<'_> {
                 Some(at) == self.own || fit(&there, words, self.names.is_person(number))
             })
     }
+}
+
+/// Whether one title is a man's and the other a woman's.
+pub(super) fn two(one: Option<bool>, other: Option<bool>) -> bool {
+    one.zip(other).is_some_and(|(one, other)| one != other)
 }
 
 /// Whether the fullest of `all` are `words`, in a longer or shorter form.

@@ -57,6 +57,8 @@ pub struct Known {
     numbers: Numbers,
     documents: Vec<Summary>,
     copies: Vec<Copy>,
+    /// Pairs of names that the user said are two.
+    apart: Vec<(rules::Number, rules::Number)>,
     /// A Document that doesn't open and may be of this Project, with names
     /// that nobody can say.
     unread: Option<String>,
@@ -119,6 +121,7 @@ impl Known {
             numbers: Numbers::default(),
             documents: Vec::new(),
             copies: Vec::new(),
+            apart: Vec::new(),
             unread: None,
             unstored: false,
             copies_unstored: false,
@@ -169,6 +172,7 @@ impl Known {
             },
             documents: rules::Documents::of(&self.documents),
             copies: &self.copies,
+            apart: &self.apart,
         }
     }
 
@@ -415,12 +419,21 @@ impl Vault {
             summary
         }));
         let (copies, copies_unstored) = self.copies(owner, &file, lost)?;
+        let apart = match owner {
+            // One that doesn't open says nothing: mdoc only asks once more.
+            Owner::Project(id) => match self.load_record::<Project>(id) {
+                Err(VaultError::Damaged { .. }) => Vec::new(),
+                read => read?.dismissed,
+            },
+            Owner::Document(_) => Vec::new(),
+        };
         Ok(Known {
             owner: owner.clone(),
             file,
             numbers: self.access.device()?.given,
             documents,
             copies,
+            apart,
             unread: match owner {
                 Owner::Project(_) => self.state().manifest.documents.unread(),
                 Owner::Document(_) => None,

@@ -17,8 +17,7 @@ Whose a place is and what leaves
 - **Reply**: the text received, what it answers, and each alias's number, read
   or told by the user. Never a restored text.
 - **Copy**: written once when a text leaves: the document, its Project then,
-  the way out, and who stood under each alias and where, without words. A
-  connected app is its share and the name it gives itself.
+  the way out, and who stood under each alias and where, without words.
 
 ## Aliases
 
@@ -44,8 +43,9 @@ Decided once, when a find is accepted; only the user changes it.
   "Cмирнова" with a Latin C is "Смирнова". Fitting two, or somebody
   forgotten there, it joins nobody.
 - **A lone word new to a document** joins a name of only that word, else whom
-  the user said it is, unless two full names fit: such an answer counts only in
-  its documents.
+  the user said it is, unless two people fit: two full names, or one and
+  somebody known by that word whom a title or the user keeps apart. Such an
+  answer counts only in its documents. The other title rules people out.
 - **May be the same**: mdoc asks about a shorter form elsewhere, a doubtful
   case form or other capitals, never about two full names, Mr with Mrs or
   pairs kept apart.
@@ -61,7 +61,7 @@ Decided once, when a find is accepted; only the user changes it.
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
   nowhere there. If it can be the other's basic form, it is nobody's,
-  as "Титов" beside "Олега Титова" or, its first name unknown, "Вера Титова".
+  as "Титов" beside "Олега Титова".
   Initials fit in their order.
 - **A case form that can be another person's own name** is not joined:
   "Александра Петрова" beside "Александр Петров".
@@ -72,8 +72,9 @@ Decided once, when a find is accepted; only the user changes it.
   beside a known surname belong to it.
 - **A choice by hand** counts for its place, not for a firm's name over it. Its
   words name that person only if they say more of the name or stand alone. If
-  mdoc would say somebody else, new finds of a full name in the Project, or a
-  single word in that document, get their own alias.
+  two people then go by a full name, or nobody, new finds of it get their own
+  alias. So does a single word in that document, if mdoc would say somebody
+  else.
 - **Belongs to** (an address, a phone) is one field and decides nothing.
 
 All else gets its own alias.
@@ -82,7 +83,7 @@ All else gets its own alias.
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
   Whose it is, is decided again, with those mdoc had put under that number
-  there; a choice by hand stays. Marking part of a waiting find is the same. No
+  there; a choice by hand stays. No
   longer name reaches over corrected words. What a correction cuts off is asked
   about: capitalized words, and any where the place was corrected before.
 - **Typing into an alias** drops the place; its words stay known.
@@ -94,8 +95,7 @@ All else gets its own alias.
   two names of one category and moves no number. None is in a document's Undo.
 - **Forget** removes the person's words from every document, name and Undo
   of the Project. Places stay as bare aliases, and saved replies read
-  nobody there. A document from outside brings the person back when
-  filed.
+  nobody there.
 - **A move** asks nothing and keeps numbers and links. The same words there are
   combined; Separate undoes it. In a Project a Keep asks again, and Not a name
   if others there know those words; moved back, it stands.
@@ -133,8 +133,7 @@ corrected away or called no name.
   places in the copies, else its number; nobody where two are, until the user
   says who, for each reply.
 - `person-1` and the user's `Agent-1` read as aliases, unless the document says
-  so itself; `Person 1` only asks. `Person-12` and `xPerson-1` are other words;
-  `XPERSON_1` reads. An edit rereads only the aliases it touches.
+  so itself; `Person 1` only asks. An edit rereads only the aliases it touches.
 
 ## The commit
 
@@ -153,6 +152,7 @@ None reads as empty; mdoc says so.
   from the Project's documents.
 - **A document that Forget couldn't reach** brings its person back; a bare
   alias never does. A place without a name is refused.
+- **A Project's record** loses pairs kept apart: mdoc asks again.
 
 ## Known limits
 

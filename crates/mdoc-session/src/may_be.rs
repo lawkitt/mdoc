@@ -4,7 +4,7 @@ use crate::names::Listed;
 use mdoc_pii::{
     Category,
     merge_hints::{Someone, may_be_same},
-    rules::{Document, Names, Number},
+    rules::{Document, Names, Number, title},
 };
 use mdoc_vault::Known;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -120,6 +120,8 @@ pub(crate) fn names(known: &mut Known, list: &[Listed]) -> Vec<One<Number>> {
         let category = (known.names().seen(root)).map_or(listed.category, |(.., own)| own);
         let name = (shown.entry(root)).or_insert_with(|| one(root, category));
         let called = listed.words[..listed.called].iter().cloned();
+        name.titles
+            .extend(called.clone().filter_map(|words| title(&words)));
         name.words.extend(called);
     }
     let project = known.project();

@@ -1664,3 +1664,73 @@ E@0: doc Okafor ran. Olivia Okafor sat. / E: scan Okafor#0|Olivia Okafor / E: re
 F@0: doc Okafor ran. Samuel Okafor sat. / F: scan Okafor#0|Samuel Okafor / F: replace-one Okafor#0 / F: move 1 / F: all / F: = PERSON_1 ran. PERSON_1 sat.
 ## the same person waiting in another letter is no second one
 A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C: doc Samuel Okafor sat. / C: scan Samuel Okafor / D: doc Okafor left. / D: scan Okafor / D: all / D: stands PERSON_1 left.
+
+# 2170, decision 10: a place given by hand
+
+## one of his places given to somebody with a full name of his own: he keeps his name
+A: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / A: scan Олег Титов|Марк Кравец / A: all / A: give Олег Титов#1|2 / A: stands PERSON_1 sat. PERSON_2 left. PERSON_2 ran. / B: doc Олег Титов paid. / B: scan Олег Титов / B: all / B: stands PERSON_1 paid.
+-- in a case form; "Олега Титова" gets a name of its own, as with no place given
+C: doc Рад с Олегом Титовым. / C: scan Олегом Титовым / C: all / C: stands Рад с PERSON_1. / D: doc Олега Титова нет. / D: scan Олега Титова / D: all / D: stands PERSON_3 нет.
+-- and in the same letter
+A: type Олег Титов called. / A: scan Олег Титов / A: all / A: stands PERSON_1 sat. PERSON_2 left. PERSON_2 ran. PERSON_1 called.
+## the other letter first
+B: doc Олег Титов paid. / B: scan Олег Титов / A: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / A: scan Олег Титов|Марк Кравец / A: all / A: give Олег Титов#1|2 / B: all / B: stands PERSON_1 paid.
+## a letter moves in where one of his places was given
+A: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / A: scan Олег Титов|Марк Кравец / A: all / A: give Олег Титов#1|2 / A: stands PERSON_1 sat. PERSON_2 left. PERSON_2 ran. / B@0: doc Олег Титов paid. / B: scan Олег Титов / B: all / B: move 1 / B: = PERSON_1 paid.
+## a letter moves in with one of his places given
+A: doc Олег Титов paid. / A: scan Олег Титов / A: all / B@0: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / B: scan Олег Титов|Марк Кравец / B: all / B: give Олег Титов#1|3 / B: = PERSON_2 sat. PERSON_3 left. PERSON_3 ran. / B: move 1 / B: = PERSON_1 sat. PERSON_3 left. PERSON_3 ran.
+## one of them made somebody new: two people go by it
+A: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / A: scan Олег Титов|Марк Кравец / A: all / A: new Олег Титов#1 / A: stands PERSON_1 sat. PERSON_3 left. PERSON_2 ran. / B: doc Олег Титов paid. / B: scan Олег Титов / B: all / B: stands PERSON_4 paid.
+-- in a case form
+C: doc Рад с Олегом Титовым. / C: scan Олегом Титовым / C: all / C: stands Рад с PERSON_5.
+## the other letter first
+B: doc Олег Титов paid. / B: scan Олег Титов / A: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / A: scan Олег Титов|Марк Кравец / A: all / A: new Олег Титов#1 / B: all / B: stands PERSON_4 paid.
+## a letter moves in where two people go by it
+A: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / A: scan Олег Титов|Марк Кравец / A: all / A: new Олег Титов#1 / B@0: doc Олег Титов paid. / B: scan Олег Титов / B: all / B: move 1 / B: = PERSON_4 paid.
+## all of his places given away: nobody goes by it
+A: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / A: scan Олег Титов|Марк Кравец / A: all / A: give Олег Титов#0|2 / A: give Олег Титов#1|2 / A: stands PERSON_2 sat. PERSON_2 left. PERSON_2 ran. / B: doc Олег Титов paid. / B: scan Олег Титов / B: all / B: stands PERSON_3 paid.
+## a letter moves in where nobody goes by it
+A: doc Олег Титов sat. Олег Титов left. Марк Кравец ran. / A: scan Олег Титов|Марк Кравец / A: all / A: give Олег Титов#0|2 / A: give Олег Титов#1|2 / B@0: doc Олег Титов paid. / B: scan Олег Титов / B: all / B: move 1 / B: = PERSON_3 paid.
+
+# 2170, decision 9: somebody known only by the lone word is one whom it may be
+
+## a title rules her full name out, so a later one is hers or his
+A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B: doc Mr Whitlock rang. / B: scan Whitlock / B: all / B: stands Mr PERSON_2 rang. / C: doc Whitlock called. / C: scan Whitlock / C: asks Whitlock / C: all / C: stands PERSON_3 called.
+-- the next letter shares the open one
+D: doc Whitlock left. / D: scan Whitlock / D: all / D: stands PERSON_3 left.
+-- an answer is for those letters
+D: list-merge 3|1 / D: = PERSON_1 left. / E: doc Whitlock sat. / E: scan Whitlock / E: all / E: stands PERSON_4 sat. / B: stands Mr PERSON_2 rang.
+## one with his title is he
+A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B: doc Mr Whitlock rang. / B: scan Whitlock / B: all / C: doc Mr Whitlock called. / C: scan Whitlock / C: all / C: stands Mr PERSON_2 called.
+-- also while one without a title waits for an answer
+E: doc Whitlock sat. / E: scan Whitlock / E: all / E: stands PERSON_3 sat. / F: doc Mr Whitlock ran. / F: scan Whitlock / F: all / F: stands Mr PERSON_2 ran.
+-- and one with hers is not
+D: doc Mrs Whitlock left. / D: scan Whitlock / D: all / D: stands Mrs PERSON_3 left.
+## the title rules out who is known by the word alone, also from another letter
+A: doc Mrs Agnes Whitlock is here. / A: scan Agnes Whitlock / A: all / B: doc Mr Whitlock rang. / B: scan Whitlock / B: all / B: = Mr PERSON_2 rang. / C: doc Mrs Whitlock has it. / C: scan Whitlock / C: all / C: = Mrs PERSON_3 has it.
+-- where nobody else is known, too
+A@2: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B@2: doc Mrs Whitlock has it. / B: scan Whitlock / B: all / B: stands Mrs PERSON_5 has it.
+## where only he is known, the word is his
+A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Whitlock called. / B: scan Whitlock / B: all / B: stands PERSON_1 called.
+## "None of them"
+A: doc Nora Falk met Ivo Falk. / A: scan Nora Falk|Ivo Falk / A: all / B: doc Falk wrote. / B: scan Falk / B: all / C: doc Falk sat. / C: scan Falk / C: all / C: stands PERSON_3 sat.
+B: apart 3|1 / B: apart 3|2 / D: doc Falk left. / D: scan Falk / D: all / D: stands PERSON_4 left. / E: doc Falk ran. / E: scan Falk / E: all / E: stands PERSON_4 ran. / C: stands PERSON_3 sat.
+## "Not the same" beside the only full name
+A: doc Nora Falk paid. / A: scan Nora Falk / A: all / B: doc Falk wrote. / B: scan Falk / B: all / B: stands PERSON_2 wrote. / B: apart 2|1 / C: doc Falk sat. / C: scan Falk / C: all / C: stands PERSON_3 sat.
+## the titles of all that is combined count
+A: doc Mr Yusuf Demir told it. / A: scan Yusuf Demir / A: all / B: doc Mrs Demir rang. Mr Demir is ill. / B: scan Demir / B: all / B: stands Mrs PERSON_2 rang. Mr PERSON_3 is ill. / B: list-merge 3|1
+C: doc The teacher Demir left. / C: scan Demir / C: asks Demir / C: all / C: stands The teacher PERSON_4 left.
+## in a move
+A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B: doc Mr Whitlock rang. / B: scan Whitlock / B: all / C@0: doc Whitlock called. / C: scan Whitlock / C: all / C: move 1 / C: stands PERSON_3 called.
+## and in Russian
+A: doc Г-жа Вера Кравец была. / A: scan Вера Кравец / A: all / B: doc Г-н Кравец звонил. / B: scan Кравец / B: all / C: doc Кравец ждал. / C: scan Кравец / C: all / C: stands PERSON_3 ждал.
+## a Mr and a Mrs, both known by the word alone: nobody can say which
+A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B: doc Mr Whitlock met Mrs Whitlock. / B: scan Whitlock / B: all / C: doc Whitlock called. / C: scan Whitlock / C: all / C: stands PERSON_4 called. / D: doc Whitlock sat. / D: scan Whitlock / D: all / D: stands PERSON_4 sat.
+-- also where there is no full name
+A@2: doc Mr Demir met Mrs Demir. / A: scan Demir / A: all / A: stands Mr PERSON_5 met Mrs PERSON_6. / B@2: doc Demir called. / B: scan Demir / B: all / B: stands PERSON_7 called. / C@2: doc Demir sat. / C: scan Demir / C: all / C: stands PERSON_7 sat.
+## the other title in a letter that has him without one
+A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Whitlock called. / B: scan Whitlock / B: all / B: type Mrs Whitlock left. / B: scan Whitlock / B: all / B: stands PERSON_1 called. Mrs PERSON_2 left.
+## a letter moves in where only she waits
+A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B@0: doc Mrs Agnes Whitlock arrived. Mr Whitlock left. / B: scan Agnes Whitlock|Whitlock / B: replace-one Whitlock#0 / B: move 1 / B: stands Mrs Agnes Whitlock arrived. Mr PERSON_2 left.
+## a title in Add name
+A: doc So it was. / A: add Mr Whitlock / B: doc Mrs Whitlock called. / B: scan Whitlock / B: all / B: stands Mrs PERSON_2 called. / C: doc Mr Whitlock left. / C: scan Whitlock / C: all / C: stands Mr PERSON_1 left.

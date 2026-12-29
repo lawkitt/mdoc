@@ -181,6 +181,7 @@ impl Vault {
         let stored: Document = self.load_record(id)?;
         let mut project = Self::new_project(new, setup)?;
         let mut known = self.empty(Owner::Project(project.id.clone()))?;
+        known.apart.clone_from(&project.dismissed);
         let mut from = self.known_with_all_copies(&owner_of(&stored))?;
         let was = from.file.clone();
         let mut open = self.opened_by(&stored, unsaved, &mut from)?;
@@ -212,6 +213,7 @@ impl Vault {
             numbers: self.access.device()?.given,
             documents: Vec::new(),
             copies: Vec::new(),
+            apart: Vec::new(),
             unread: None,
             unstored: false,
             copies_unstored: false,

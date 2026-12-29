@@ -92,6 +92,7 @@ impl Project<'_> {
     pub(super) fn seen<'s>(&'s self, id: &str, open: &'s Open) -> Seen<'s> {
         let mut seen = Seen::of(self.names, &self.documents, id, open);
         seen.project = self.id;
+        seen.apart = self.apart;
         seen
     }
 

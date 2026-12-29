@@ -248,6 +248,68 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         let mark = format!("{one}: mark {part}#{}", dice.below(3)).replace('\n', "\\n");
         return vec![not, mark];
     }
+    // One place of somebody given to another person, or made somebody new.
+    if letters.len() > 1 && dice.below(6) == 0 {
+        let (full, other) = *dice.of(&[
+            ("Олег Титов", "Марк Кравец"),
+            ("Robert Stone", "Belle Le Marchant"),
+        ]);
+        let project = 1 + dice.below(2);
+        let there = *dice.of(&[0, project]);
+        let mut steps = vec![
+            format!("A: move {project}"),
+            format!("B: move {there}"),
+            format!("A: type {full} met {full} and {other}."),
+            format!("A: scan {full}"),
+            format!("A: scan {other}"),
+            "A: all".to_owned(),
+        ];
+        let given = match dice.below(3) {
+            0 => format!("A: new {full}#1"),
+            _ => format!("A: same {full}#1|{other}"),
+        };
+        let met = [
+            format!("B: type {full} paid."),
+            format!("B: scan {full}"),
+            format!("B: move {project}"),
+        ];
+        match dice.below(2) {
+            0 => steps.extend(std::iter::once(given).chain(met)),
+            _ => steps.extend(met.into_iter().chain([given])),
+        }
+        return steps;
+    }
+    // Somebody known only by a surname, who is none of the full name with it.
+    if letters.len() > 2 && dice.below(6) == 0 {
+        let (full, lone) = *dice.of(&[("Belle Stone", "Stone"), ("Ann Lee", "Lee")]);
+        let project = 1 + dice.below(2);
+        let there = *dice.of(&[0, project]);
+        let titled = dice.below(3) > 0;
+        let title = *dice.of(&["", "", "Mr ", "Ms "]);
+        let mut steps = vec![
+            format!("A: move {project}"),
+            format!("B: move {project}"),
+            format!("C: move {there}"),
+            format!("A: type Ms {full} came."),
+            format!("A: scan {full}"),
+            "A: all".to_owned(),
+            match titled {
+                true => format!("B: type Mr {lone} rang."),
+                false => format!("B: type {lone} rang."),
+            },
+            format!("B: scan {lone}"),
+            "B: all".to_owned(),
+        ];
+        if !titled {
+            steps.push(format!("B: apart {lone}|{full}"));
+        }
+        steps.extend([
+            format!("C: type {title}{lone} paid."),
+            format!("C: scan {lone}"),
+            format!("C: move {project}"),
+        ]);
+        return steps;
+    }
     // No name in one letter, which then moves to where somebody may be meant.
     if letters.len() > 1 && dice.below(6) == 0 {
         let (full, short) = *dice.of(&[
@@ -963,6 +1025,8 @@ struct Sent {
     text: String,
     /// Under each alias, who stood there and where.
     stood: Stood,
+    /// Where each of them ends in the text.
+    ends: BTreeSet<usize>,
 }
 
 impl Sent {
@@ -984,26 +1048,20 @@ impl Sent {
         if !label.is_empty() && !plain(alias) {
             let number = &alias[alias.rfind('_').unwrap_or_default()..];
             let part = |c: char| c.is_alphabetic() || c == '_';
-            let all = text.match_indices(number).map(|(at, _)| at);
-            let all = all.filter(|at| !text[at + number.len()..].starts_with(digit));
-            // "FOR._2" has no label.
-            let all = all.filter(|at| text[..*at].ends_with(char::is_alphabetic));
-            let label = |at: usize| {
-                let label = &text[text[..at].trim_end_matches(part).len()..at];
-                label.trim_start_matches('_')
-            };
-            let said: Vec<&str> = all.map(label).collect();
-            let stood = |is: &dyn Fn(&str) -> bool| -> usize {
-                let mine = self.stood.iter().filter(|(a, _)| is(a));
-                let places = mine.flat_map(|(_, places)| places.values());
-                places.map(BTreeSet::len).sum()
-            };
-            // "ORG_1" is no other label's.
-            let tokens = Category::ALL.iter().map(|c| {
-                let own = said.iter().filter(|label| **label == c.token()).count();
-                own.saturating_sub(stood(&|a| a == format!("{}{number}", c.token())))
+            // Its own words, not what mdoc put there: "ОРЛОPERSON_1" is an
+            // alias beside a letter, "xPERSON_1" may be the user's.
+            let all = self.text.match_indices(number);
+            let all = all.filter(|(at, _)| !self.ends.contains(&(at + number.len())));
+            let mut own = all.filter_map(|(at, _)| {
+                let after = &self.text[at + number.len()..];
+                let before = &self.text[..at];
+                // "FOR._2" has no label.
+                let label = !after.starts_with(digit) && before.ends_with(char::is_alphabetic);
+                let from = before.trim_end_matches(part).len();
+                label.then(|| before[from..].trim_start_matches('_').to_uppercase())
             });
-            return said.len() > stood(&|a| a.ends_with(number)) + tokens.sum::<usize>();
+            // "ORG_1" is no other label's.
+            return own.any(|label| Category::ALL.iter().all(|c| c.token() != label));
         }
         let places = self.stood.get(alias).into_iter().flat_map(BTreeMap::values);
         said.count() > places.map(BTreeSet::len).sum()
@@ -1586,6 +1644,7 @@ impl Judge {
         fits_one(world, letter, &asked, &self.stood, typed)?;
         answered_there(world, letter, &asked)?;
         asked_after_a_move(world, letter, &asked)?;
+        one_place_given(world, letter, &asked)?;
         is_who_it_was(world, letter, &asked)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -1839,6 +1898,7 @@ impl Judge {
             letter: letter.into(),
             text,
             stood,
+            ends: d.state.places.iter().map(|p| p.range.end).collect(),
         });
         Ok(())
     }
@@ -2668,8 +2728,96 @@ fn asked_after_a_move(world: &World, letter: &str, asked: &[Proposal]) -> Result
     Ok(())
 }
 
+/// A full name that one person has stays that person's where the user gave one
+/// of the places to somebody with a full name of another kind. Made somebody
+/// new, two people have it, and nobody can say whose a new one is.
+fn one_place_given(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+    let owner = world.owner(letter);
+    let names = world.names.get(&owner).cloned().unwrap_or_default();
+    let person = |n: Number| names.get(n).is_some_and(|x| x.category == Category::Person);
+    // Whose words are these, and did the user say so?
+    let mut said: Vec<(Number, String, bool)> = Vec::new();
+    let mut stand = Vec::new();
+    for id in world.letters_of(&owner) {
+        let state = &world.letters[&id].d.state;
+        if state
+            .places
+            .iter()
+            .any(|p| p.words.is_none() || p.corrected)
+        {
+            return Ok(());
+        }
+        let places = state.places.iter();
+        let all = places.filter_map(|p| Some((p.number, p.words.clone()?, p.by_hand)));
+        said.extend(all.clone());
+        // The user's word counts while its place stands.
+        stand.extend(all.filter(|(.., by_hand)| *by_hand));
+        said.extend((state.once.iter()).map(|o| (o.number, o.words.clone(), o.by_hand)));
+    }
+    let held = names
+        .iter()
+        .flat_map(|(n, name)| name.known().map(move |h| (n, h)));
+    said.extend(held.map(|(n, h)| (n, h.words.clone(), h.by_hand)));
+    let here = &world.letters[letter].d.state;
+    for p in asked.iter().filter(|p| p.category == Category::Person) {
+        let plain = |w: &str| w.chars().all(|c| c.is_alphabetic() || c == ' ');
+        let own = stems(&p.words);
+        if !plain(&p.words) || own.len() != 2 || own.iter().any(|w| w.chars().count() < 3) {
+            continue;
+        }
+        let touches = |w: &str| stems(w).iter().any(|w| own.contains(w));
+        // Only where nothing else has a word of it, here or in the Project.
+        let mut others = said.iter().filter(|(_, w, _)| bag(w) != bag(&p.words));
+        let mut beside = asked.iter().filter(|q| bag(&q.words) != bag(&p.words));
+        if others.any(|(_, w, _)| touches(w))
+            || beside.any(|q| touches(&q.words))
+            || here
+                .places
+                .iter()
+                .any(|q| q.words.as_deref().is_some_and(touches))
+            || !here.once.is_empty()
+            || !here.left.is_empty()
+        {
+            continue;
+        }
+        let have = |all: &[(Number, String, bool)], by_hand: bool| -> BTreeSet<Number> {
+            let its =
+                (all.iter()).filter(|(_, w, hand)| bag(w) == bag(&p.words) && *hand == by_hand);
+            its.map(|(n, ..)| *n).collect()
+        };
+        let (mine, given) = (have(&said, false), have(&stand, true));
+        let alone = |n: &Number| names.group(*n).len() == 1 && person(*n);
+        let (Some(one), 1, false) = (mine.first(), mine.len(), given.is_empty()) else {
+            continue;
+        };
+        if !alone(one) || given.contains(one) || !given.iter().all(alone) {
+            continue;
+        }
+        // "Олега Титова" may be a woman's own name.
+        let its = |(n, w, _): &(Number, String, bool)| n == one && *w == p.words;
+        if !said.iter().any(its) {
+            continue;
+        }
+        // Whether each of them has a full name besides, which mdoc found.
+        let full = |w: &str| plain(w) && stems(w).len() > 1;
+        let called = |n: &&Number| said.iter().any(|(m, w, hand)| m == *n && !hand && full(w));
+        let all = given.iter().filter(called).count();
+        // A lone word is a name of theirs, too.
+        let named = |n: &Number| said.iter().any(|(m, _, hand)| m == n && !hand);
+        let new = matches!(p.whose, Whose::New(_));
+        if all == given.len() && new {
+            return Err(format!("{:?} is {one}, who keeps the name", p.words));
+        }
+        if !given.iter().any(named) && !new {
+            return Err(format!("{:?} is one of two people", p.words));
+        }
+    }
+    Ok(())
+}
+
 /// Whom the user said a lone word is in some letters, it is not in another one
-/// by itself, where two full names of the Project have it.
+/// by itself, where two full names of the Project have it, or one that is not
+/// this person's. Nor is it ever anybody with the other title.
 fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
     let owner = world.owner(letter);
     let names = world.names.get(&owner).cloned().unwrap_or_default();
@@ -2679,6 +2827,32 @@ fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         .map(|number| names.root(number))
         .collect();
     let text = stems(&state.text);
+    // What the titles before each say, in all letters.
+    let mut titles: BTreeMap<Number, BTreeSet<bool>> = BTreeMap::new();
+    let mut placed: Vec<(Number, String)> = Vec::new();
+    for other in world.letters_of(&owner) {
+        let state = &world.letters[&other].d.state;
+        for place in &state.places {
+            let its = place.words.as_deref().unwrap_or_default();
+            // Also at the end of the line before.
+            let before = state.text[..place.range.start].replace('\n', " ");
+            let said = title(&before, its);
+            (titles.entry(names.root(place.number)).or_default()).extend(said);
+            placed.push((place.number, its.replace('\n', " ")));
+        }
+        placed.extend((state.once.iter()).map(|once| (once.number, once.words.clone())));
+    }
+    let woman = |n: Number| {
+        let said = titles.get(&names.root(n)).filter(|said| said.len() == 1);
+        said.and_then(|said| said.first().copied())
+    };
+    let two = |a: Option<bool>, b: Option<bool>| a.zip(b).is_some_and(|(a, b)| a != b);
+    let none = Vec::new();
+    let apart = |a: Number, b: Number| {
+        let pairs = world.apart.get(&owner).unwrap_or(&none);
+        let mut pairs = pairs.iter().map(|(a, b)| (names.root(*a), names.root(*b)));
+        two(woman(a), woman(b)) || pairs.any(|pair| pair == (a, b) || pair == (b, a))
+    };
     for p in asked {
         let Whose::Known(number) = p.whose else {
             continue;
@@ -2725,6 +2899,25 @@ fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         let more = waits.iter().any(|w| !w.iter().all(known));
         if full.contains_key(&root) && (full.len() > 1 || more) {
             return Err(format!("{:?} was {root} in other letters", p.words));
+        }
+        let before = title(&state.text[..p.range.start], &p.words);
+        if two(before, woman(root)) {
+            return Err(format!("{:?} is {root}, with the other title", p.words));
+        }
+        let other = |n: &Number| apart(root, *n) && !two(before, woman(*n));
+        // Of somebody with another full name the user's answer counts.
+        let long = |n: Number| {
+            let all = names.group(n).into_iter();
+            let mut all = all.filter_map(|n| names.get(n)).flat_map(Name::known);
+            let stands = |(n, w): &(Number, String)| names.root(*n) == root && w.contains(' ');
+            all.any(|held| held.words.contains(' ')) || placed.iter().any(stands)
+        };
+        let person = names
+            .get(root)
+            .is_some_and(|name| name.category == Category::Person);
+        let alone = person && !full.contains_key(&root) && !long(root);
+        if alone && full.keys().any(other) {
+            return Err(format!("{:?} may be somebody else than {root}", p.words));
         }
     }
     Ok(())
