@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-475 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+481 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1806,5 +1806,18 @@ A@0: doc Maya Hart came. Maya Hart sat. / B@2: doc Peter Hart left. / B: scan Pe
 B: doc Then Ivo Ashgrove sat. / B: detect Ivo|Ashgrove / B: mark Then Ivo Ashgrove=org / B: not Then Ivo Ashgrove / B: asks Ivo Ashgrove
 ## an initial before the next surname is not asked about with the name before it
 A@2: doc DANIEL A HART met DANIEL A HART. A HART paid. / N@2: doc DANIEL A HART ran. DANIEL A ran. / A: detect DANIEL / A: fix DANIEL|DANIEL A / A: all / N: asks DANIEL|DANIEL A / A: not-one DANIEL#0 / A: asks / A: = PERSON_1 HART met DANIEL A HART. A HART paid.
+## two known names that were left as one: each is answered for those words alone
+A: doc Agnes Whitlock met Margaret Oakes. / A: scan Agnes Whitlock|Margaret Oakes / A: all / B: doc We met at Whitlock Oakes. Whitlock came late. Then to Whitlock Oakes. / B: scan Whitlock Oakes / B: not Whitlock Oakes / B: asks Whitlock|Oakes|Whitlock|Whitlock|Oakes / B: not-one Oakes / B: not Whitlock#0 / B: asks Whitlock|Oakes / B: refused
+-- replaced instead
+C: doc We met at Whitlock Oakes. Whitlock came late. / C: scan Whitlock Oakes / C: not Whitlock Oakes / C: replace-one Oakes / C: not Whitlock#0 / C: asks Whitlock / C: refused
+-- once each part of them is answered, too
+D: doc At Whitlock Oakes. Whitlock came late. Then to Whitlock Oakes. / D: scan Whitlock Oakes / D: not Whitlock Oakes / D: not Oakes / D: not-one Whitlock#0 / D: not Whitlock#2 / D: asks Whitlock / D: refused
 ## two firms that a later scan finds in words that are nobody's name
 A: doc Compare Northwind Contoso rates. / A: scan Northwind Contoso / A: not Northwind Contoso / A: detect Northwind=org|Contoso=org / A: asks Northwind|Contoso / A: refused
+## what a correction cuts off a name in words that are none is asked about
+A: doc Then Oleg Stone paid. / A: scan Oleg Stone / A: scan Oleg Stone paid / A: not Oleg Stone paid / A: mark Stone / A: asks Oleg|Stone / A: refused
+B: doc Then Oleg Stone paid. / B: scan Oleg Stone / B: scan Oleg Stone paid / B: not Oleg Stone paid / B: fix Oleg Stone|Stone / B: asks Oleg|Stone / B: refused
+## what stands beside an alias in words that were left is asked about
+B: doc Tenant Lucas Meyer met Lucas Meyer. / B: scan Tenant Lucas Meyer / B: not-one Tenant Lucas Meyer#0 / B: detect Lucas / B: replace Lucas Meyer#0 / B: asks Lucas Meyer / B: refused
+-- also where more was marked over it
+C@0: doc Ann Lee called Mr Ann Lee. Ann Lee left. / C: scan Lee#1 / C: detect Ann / C: keep-one Ann Lee#2 / C: replace Lee#0 / C: asks / C: mark Lee. Ann Lee / C: asks Ann Lee / C: refused

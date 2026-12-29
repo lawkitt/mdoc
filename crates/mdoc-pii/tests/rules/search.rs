@@ -314,7 +314,29 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     if dice.below(3) == 0 {
         let forms = *dice.of(&NAMES);
         let (full, short) = (forms[0], *dice.of(&forms[..forms.len().min(2)]));
-        let (text, wide) = match dice.below(4) {
+        let (text, wide) = match dice.below(5) {
+            // Two that are known, as one.
+            3 => {
+                let (first, second) = *dice.of(&[
+                    (("Maya Hart", "Hart"), ("Robert Stone", "Stone")),
+                    (("Lucas Meyer", "Meyer"), ("Peter Roberts", "Roberts")),
+                ]);
+                let ((full, one_of), (other_full, next)) = (first, second);
+                let pair = format!("{one_of} {next}");
+                let mut steps = vec![
+                    format!("{one}: add {full}"),
+                    format!("{one}: add {other_full}"),
+                    format!("{one}: type We met at {pair}. {one_of} paid, then to {pair}."),
+                    format!("{one}: scan {pair}"),
+                    format!("{one}: not {pair}"),
+                ];
+                for _ in 0..1 + dice.below(4) {
+                    let words = *dice.of(&[one_of, next]);
+                    let says = dice.of(&["not", "not-one", "keep", "replace-one", "mark"]);
+                    steps.push(format!("{one}: {says} {words}#{}", dice.below(3)));
+                }
+                return steps;
+            }
             0 => (
                 format!("It was paid by {full} on Monday. {short} called."),
                 format!("paid by {full} on Monday"),
@@ -1381,7 +1403,23 @@ impl Known {
                 if full.contains('@') && !full.contains(' ') && !words.contains('@') {
                     return false;
                 }
+                // In "A. Mx. Lee" the "Mx" is one of the name's words.
+                let mut named = false;
+                let word = |w: &str| {
+                    let title = TITLES.contains(&w.trim_matches('.').to_lowercase().as_str());
+                    let own = named && title;
+                    named |= !title;
+                    match own {
+                        true => format!("{}a", w.trim_matches('.')),
+                        false => w.to_owned(),
+                    }
+                };
                 let full = &unmixed(full);
+                let full = &full
+                    .split_whitespace()
+                    .map(word)
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 let own = stems(full);
                 // "Ann" is no word of "Daniel A. Hart".
                 let initial = |w: &str| w.trim_matches('.').chars().count() == 1;
@@ -1640,6 +1678,7 @@ impl Judge {
         self.known.check(world)?;
         decides(world, &before, letter, act)?;
         nothing_bared(world, &before, letter, act)?;
+        knows_its_rests(world)?;
         leaves_just_that(world, &before, letter, act)?;
         still_asked(world, &before, letter, act)?;
         self.numbers(world, &before)?;
@@ -2638,25 +2677,34 @@ fn is_too_wide(long: &str) -> bool {
 }
 
 /// The longer words around those at `at` that the user left as they are, also
-/// where these were replaced since.
-fn left_around(d: &Document, text: &str, at: &Range<usize>) -> Option<Range<usize>> {
-    let left = |rest: bool| {
-        let left = d.state.left.iter();
-        let left = left.filter(move |left| !rest || left.said_in.is_none());
-        left.map(|left| real(d, left.range.start)..real(d, left.range.end))
-    };
-    let whole = |long: &Range<usize>| long.start <= at.start && at.end <= long.end && long != at;
-    if let Some(long) = left(false).find(whole) {
-        return Some(long);
+/// where the user said something of a part of them since.
+fn left_around(d: &Document, at: &Range<usize>) -> Option<Range<usize>> {
+    let left = d.state.left.iter().filter(|left| left.said_in.is_some());
+    let left = left.map(|left| real(d, left.range.start)..real(d, left.range.end));
+    (left.chain(wide(d)))
+        .filter(|long| long.start <= at.start && at.end <= long.end && long != at)
+        .min_by_key(|long| long.len())
+}
+
+/// The words that were left and of which mdoc says that a part was decided.
+fn wide(d: &Document) -> impl Iterator<Item = Range<usize>> {
+    let wide = d.state.wide.iter().map(|wide| &wide.range);
+    wide.map(|at| d.state.real(at.start)..d.state.real(at.end))
+}
+
+/// What is left of longer words still has those around it.
+fn knows_its_rests(world: &World) -> Result<(), String> {
+    for (id, letter) in &world.letters {
+        let d = &letter.d;
+        for rest in d.state.left.iter().filter(|left| left.said_in.is_none()) {
+            let at = real(d, rest.range.start)..real(d, rest.range.end);
+            if !wide(d).any(|long| long.start <= at.start && at.end <= long.end) {
+                let words = &d.state.text[rest.range.clone()];
+                return Err(format!("{words:?} of {id} is a rest of nothing"));
+            }
+        }
     }
-    let beside = |a: usize, b: usize| {
-        let format = |c: char| c.is_whitespace() || "*_".contains(c);
-        text.get(a..b).is_some_and(|text| text.chars().all(format))
-    };
-    let before = left(true).find(|left| beside(left.end, at.start));
-    let after = left(true).find(|left| beside(at.end, left.start));
-    let long = before.map_or(at.start, |left| left.start)..after.map_or(at.end, |left| left.end);
-    (long != *at).then_some(long)
+    Ok(())
 }
 
 /// Not a name and Keep are said of just those words: of the same ones elsewhere
@@ -2680,7 +2728,7 @@ fn leaves_just_that(
     let all = before.mentions(letter);
     let (d, owner) = (&before.letters[letter].d, world.owner(letter));
     let text = d.real_text();
-    let around = |m: &Mention| left_around(d, &text, &m.real).map(|at| stems(&text[at]));
+    let around = |m: &Mention| left_around(d, &m.real).map(|at| stems(&text[at]));
     // "Титову" is "Титов" in a case.
     let start = |w: &String| w.chars().take(3).collect::<String>();
     // "Петрова, Анна" is "Анна Петрова".
@@ -2707,7 +2755,7 @@ fn leaves_just_that(
     let waits = |o: &Mention| {
         let own = words(o);
         let shares = |n: &Mention| words(n).iter().any(|w| own.contains(w));
-        left_around(d, &text, &o.real).is_some_and(|long| {
+        left_around(d, &o.real).is_some_and(|long| {
             !is_too_wide(&text[long])
                 || (now.iter()).any(|n| matches!(n.is, Is::Asked(_)) && shares(n))
         })
@@ -2790,7 +2838,7 @@ fn still_asked(world: &mut World, before: &World, letter: &str, act: &str) -> Re
         }
         let now = world.mentions(&id);
         for at in all {
-            let long = left_around(d, &text, &at).filter(|long| {
+            let long = left_around(d, &at).filter(|long| {
                 is_too_wide(&text[long.clone()])
                     && stems(&text[long.clone()]) != stems(&text[at.clone()])
             });

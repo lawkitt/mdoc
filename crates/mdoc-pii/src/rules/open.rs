@@ -2,7 +2,7 @@
 //! about them, in positions of those.
 use super::{
     Names,
-    records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State},
+    records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State, Wide},
     words::Over,
 };
 use crate::{Category, wordings::own_aliases};
@@ -14,6 +14,8 @@ pub(super) struct Open {
     /// In order, none over another.
     pub marks: Vec<Mark>,
     pub finds: Vec<Span>,
+    /// [`State::wide`].
+    pub wide: Vec<Wide<usize>>,
     pub once: Vec<Once>,
     pub needs_scan: bool,
     pub roles: Vec<String>,
@@ -117,12 +119,10 @@ impl Mark {
     pub(crate) fn is_rest(&self) -> bool {
         matches!(self.what, What::Left { said_in: None, .. })
     }
-    /// What it hides of the names there.
-    pub(crate) fn hides(&self) -> Over {
-        Over {
-            range: self.range.clone(),
-            replaced: !self.is_left(),
-            rest: self.is_rest(),
+    pub(crate) fn said_in(&self) -> Option<&str> {
+        match &self.what {
+            What::Left { said_in, .. } => said_in.as_deref(),
+            _ => None,
         }
     }
     pub(crate) fn is_gone(&self) -> bool {
@@ -184,6 +184,12 @@ impl Open {
                 range: real(find.range.start)..real(find.range.end),
                 category: find.category,
                 corrected: find.corrected,
+            })
+            .collect();
+        open.wide = (state.wide.iter())
+            .map(|wide| Wide {
+                range: real(wide.range.start)..real(wide.range.end),
+                said_in: wide.said_in.clone(),
             })
             .collect();
         open
@@ -258,28 +264,56 @@ impl Open {
                 corrected: find.corrected,
             })
             .collect();
+        for wide in self.wide.iter().filter(|wide| self.is_split(wide)) {
+            let range = kept(&state, &wide.range);
+            if !state.wide.iter().any(|other| other.range == range) {
+                let said_in = wide.said_in.clone();
+                state.wide.push(Wide { range, said_in });
+            }
+        }
         state
     }
 
+    /// Whether something is still said in `wide`, but not of all of it anew.
+    fn is_split(&self, wide: &Wide<usize>) -> bool {
+        let at = &wide.range;
+        let mut met = self.marks.iter().filter(|mark| mark.over(at)).peekable();
+        met.peek().is_some()
+            && !met.any(|mark| mark.range.start <= at.start && at.end <= mark.range.end)
+    }
+
+    /// What is decided, and in which Project words were left as they are. Of a
+    /// rest of longer ones nothing is said but with all of them.
+    pub fn over(&self) -> impl Iterator<Item = (Over, Option<&str>)> {
+        let marks = self.marks.iter().filter(|mark| !mark.is_rest());
+        let marks = marks.map(|mark| (&mark.range, !mark.is_left(), mark.said_in()));
+        let wide = self.wide.iter().filter(|wide| self.is_split(wide));
+        let wide =
+            wide.filter_map(|wide| Some((&wide.range, false, Some(wide.said_in.as_deref()?))));
+        marks.chain(wide).map(|(range, replaced, said_in)| {
+            let range = range.clone();
+            (Over { range, replaced }, said_in)
+        })
+    }
+
+    /// Whether `at` is all of words in which something was decided since.
+    pub fn is_wide(&self, at: &Range<usize>) -> bool {
+        self.wide.iter().any(|wide| wide.range == *at)
+    }
+
     /// The longer words around `at` that the user left as they are, also where
-    /// something was said of a part of them since.
+    /// something was decided in them since.
     pub fn left_around(&self, at: &Range<usize>) -> Option<Range<usize>> {
-        if let Some(mark) = self.marks.iter().find(|mark| mark.leaves(at)) {
-            return (mark.range != *at).then(|| mark.range.clone());
-        }
-        let beside = |a: usize, b: usize| {
-            let format = |c: char| c.is_whitespace() || "*_-".contains(c);
-            (self.text.get(a..b)).is_some_and(|text| text.chars().all(format))
-        };
-        let mut all = at.clone();
-        let rest = || self.marks.iter().filter(|mark| mark.is_rest());
-        for mark in rest().filter(|mark| beside(at.end, mark.range.start)) {
-            all.end = mark.range.end;
-        }
-        for mark in rest().filter(|mark| beside(mark.range.end, at.start)) {
-            all.start = mark.range.start;
-        }
-        (all != *at).then_some(all)
+        let left = self
+            .marks
+            .iter()
+            .filter(|mark| mark.is_left() && !mark.is_rest());
+        (left
+            .map(|mark| &mark.range)
+            .chain(self.wide.iter().map(|wide| &wide.range)))
+        .filter(|wide| wide.start <= at.start && at.end <= wide.end && *wide != at)
+        .min_by_key(|wide| wide.len())
+        .cloned()
     }
 
     pub fn sort(&mut self) {
@@ -355,6 +389,7 @@ impl Open {
         };
         for range in (self.marks.iter_mut().map(|mark| &mut mark.range))
             .chain(self.finds.iter_mut().map(|find| &mut find.range))
+            .chain(self.wide.iter_mut().map(|wide| &mut wide.range))
         {
             *range = moved(range.start)..moved(range.end);
         }

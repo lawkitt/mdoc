@@ -6,7 +6,7 @@ use super::{
     firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
-    words::{self, ByPlace, Over, Text, Words, title},
+    words::{self, ByPlace, Decisions, Over, Text, Words, title},
 };
 use crate::{Category, wordings::own_aliases};
 use std::{
@@ -424,7 +424,14 @@ impl<'a> Seen<'a> {
 
     /// `found`: also what is still to decide.
     fn all_known(&self, found: bool) -> Known {
-        let said: Vec<_> = self.said_by(found).collect();
+        // Each once, however often it stands.
+        let mut once = HashSet::new();
+        let said: Vec<_> = (self.said_by(found))
+            .filter(|one| {
+                let written = one.words.written.clone();
+                once.insert((one.number, written, one.category, one.here))
+            })
+            .collect();
         let mut wordings: Vec<(Rc<Words>, Category)> = Vec::new();
         let mut by: Vec<Vec<usize>> = Vec::new();
         let mut at: HashMap<(String, Category), usize> = HashMap::new();
@@ -485,14 +492,9 @@ impl<'a> Seen<'a> {
         })
     }
 
-    /// Whether the words at `mark` were left as they are in another Project.
-    fn left_away(&self, mark: &Mark) -> bool {
-        match (&mark.what, self.project) {
-            (What::Left { said_in, .. }, Some(here)) => {
-                said_in.as_deref().is_some_and(|there| there != here)
-            }
-            _ => false,
-        }
+    /// Whether that is another Project than this one.
+    fn is_away(&self, said_in: Option<&str>) -> bool {
+        (self.project).is_some_and(|here| said_in.is_some_and(|there| there != here))
     }
 
     /// The proposals whose words the user corrected: nothing reaches over
@@ -558,7 +560,8 @@ impl<'a> Seen<'a> {
             unknown
         });
         let decided = Decided::of(self, &said, &own, &known);
-        let marks: Vec<Range<usize>> = decided.ranges().collect();
+        let marks = decided.ranges().filter(|at| !self.open.is_wide(at));
+        let marks: Vec<Range<usize>> = marks.collect();
         let known: Vec<_> = (known.into_iter())
             .filter(|(range, .., who)| !who.iter().all(|one| decided.hides(range, Some(*one))))
             .collect();
@@ -1514,38 +1517,36 @@ impl<'a> Asked<'a> {
     }
 }
 
+/// Where a known name stands, whether it is a lone word of one, and by which of
+/// what is said it is known.
+type KnownAt = (Range<usize>, Category, bool, Rc<Vec<usize>>);
+
 /// What was decided in a document, and what of all that is `said` it hides:
 /// just the words it was said of, and what is known by their name alone.
 struct Decided<'s> {
     seen: &'s Seen<'s>,
     said: &'s [SaidBy],
-    over: Vec<Over>,
+    over: Decisions,
     /// The same without words that were left in another Project: what this one
     /// knows, nobody said there.
-    here: Vec<Over>,
+    here: Decisions,
     /// Where all words of a longer name are decided, and whose it is.
     whole: Vec<(Range<usize>, usize)>,
+    whole_at: ByPlace,
 }
 
 impl<'s> Decided<'s> {
     /// An alias that the text says itself, one of `own`, is as one of its
     /// places.
-    fn of(
-        seen: &'s Seen<'s>,
-        said: &'s [SaidBy],
-        own: &[Range<usize>],
-        known: &[(Range<usize>, Category, bool, Rc<Vec<usize>>)],
-    ) -> Self {
+    fn of(seen: &'s Seen<'s>, said: &'s [SaidBy], own: &[Range<usize>], known: &[KnownAt]) -> Self {
         let marks = |all: bool| {
-            let marks = seen.open.marks.iter();
-            let marks = marks.filter(move |mark| all || !seen.left_away(mark));
+            let over = (seen.open.over()).filter(|(_, said_in)| all || !seen.is_away(*said_in));
             let own = seen.fixed().map(|find| &find.range).chain(own);
             let own = own.map(|range| Over {
                 range: range.clone(),
                 replaced: true,
-                rest: false,
             });
-            marks.map(Mark::hides).chain(own).collect()
+            Decisions::of(over.map(|(over, _)| over).chain(own).collect())
         };
         let mut decided = Self {
             seen,
@@ -1553,6 +1554,7 @@ impl<'s> Decided<'s> {
             over: marks(true),
             here: marks(false),
             whole: Vec::new(),
+            whole_at: ByPlace::default(),
         };
         let long = known.iter().filter(|(.., lone, _)| !lone);
         let all = long.flat_map(|(range, .., who)| who.iter().map(move |one| (range, *one)));
@@ -1560,11 +1562,12 @@ impl<'s> Decided<'s> {
             .filter(|(range, one)| decided.hides(range, Some(*one)))
             .map(|(range, one)| (range.clone(), one))
             .collect();
+        decided.whole_at = ByPlace::of(decided.whole.iter().map(|(range, _)| range));
         decided
     }
 
     fn ranges(&self) -> impl Iterator<Item = Range<usize>> {
-        self.over.iter().map(|over| over.range.clone())
+        self.over.all.iter().map(|over| over.range.clone())
     }
 
     /// Whether nothing asks about `range` any more, which is known by what
@@ -1580,14 +1583,17 @@ impl<'s> Decided<'s> {
     }
 
     /// Whether `range` is in words that are decided and are that name's.
-    fn is_own_part(&self, range: &Range<usize>, one: &SaidBy, over: &[Over]) -> bool {
+    fn is_own_part(&self, range: &Range<usize>, one: &SaidBy, over: &Decisions) -> bool {
         let inside = |at: &Range<usize>| at.start <= range.start && range.end <= at.end;
         let is_one = |other: &SaidBy| match (one.number, other.number) {
             (None, None) => one.words == other.words && one.category == other.category,
             (one, other) => one == other,
         };
-        let mut whole = self.whole.iter();
-        let mut left = over.iter().filter(|over| !over.replaced && !over.rest);
+        let whole = self.whole_at.touched(range).into_iter();
+        let mut whole = whole.map(|at| &self.whole[at]);
+        // In words where something was decided since, she may be known anew.
+        let is_left = |over: &&Over| !over.replaced && !self.seen.open.is_wide(&over.range);
+        let mut left = over.at(range).filter(is_left);
         whole.any(|(at, who)| inside(at) && is_one(&self.said[*who]))
             || left.any(|over| {
                 let words = || Words::of(&self.seen.open.text[over.range.clone()]);
@@ -1604,11 +1610,12 @@ impl<'s> Decided<'s> {
     /// The words left in another Project that `range` has all of, where another
     /// document of this one says it.
     fn left_elsewhere(&self, range: &Range<usize>, who: &[usize]) -> Vec<Range<usize>> {
-        if self.here.len() == self.over.len() || who.iter().all(|one| self.said[*one].here) {
+        if self.here.all.len() == self.over.all.len() || who.iter().all(|one| self.said[*one].here)
+        {
             return Vec::new();
         }
         let marks = self.seen.open.marks.iter();
-        let left = marks.filter(|mark| self.seen.left_away(mark) && mark.over(range));
+        let left = marks.filter(|mark| self.seen.is_away(mark.said_in()) && mark.over(range));
         left.map(|mark| mark.range.clone())
             .filter(|at| self.seen.text.is_all_of(range, at))
             .collect()

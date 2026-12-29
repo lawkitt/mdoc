@@ -1187,6 +1187,7 @@ const HYPHENS: [char; 5] = ['-', '\'', '’', '\u{2010}', '\u{2011}'];
 type Index = HashMap<String, Vec<usize>>;
 
 /// Words, or names, by where they stand.
+#[derive(Default)]
 pub(super) struct ByPlace {
     /// Which one, where it is, and how far any up to it reach.
     sorted: Vec<(usize, Range<usize>, usize)>,
@@ -1554,7 +1555,7 @@ impl<'s> Text<'s> {
 
     /// Whether each word in `range` is under one of `over`, titles, the names
     /// of tags and what stands beside the words aside.
-    pub fn covered(&self, range: &Range<usize>, over: &[Over]) -> bool {
+    pub fn covered(&self, range: &Range<usize>, over: &Decisions) -> bool {
         let mut words: Vec<_> = self
             .touched(range)
             .filter(|w| !self.no_word_of(w))
@@ -1564,15 +1565,13 @@ impl<'s> Text<'s> {
             true => words.retain(|w| self.reading.is_aside(&w.at)),
             false => self.only_words(&mut words, |w| &w.at),
         }
-        let over: Vec<_> = (over.iter())
+        let over: Vec<_> = (over.at(range))
             .filter(|mark| mark.replaced || self.is_all_of(range, &mark.range))
             .collect();
         if words.is_empty() {
             return self.is_under(range, &over);
         }
-        let said: Vec<_> = over.iter().filter(|mark| !mark.rest).copied().collect();
         words.iter().all(|w| self.is_under(&w.at, &over))
-            && words.iter().any(|w| self.is_under(&w.at, &said))
     }
 
     /// `words` without a link's address or what a tag says, which are no part
@@ -2129,9 +2128,24 @@ fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usi
 pub(super) struct Over {
     pub range: Range<usize>,
     pub replaced: bool,
-    /// What is left of longer words that the user left: nothing was said of it
-    /// alone.
-    pub rest: bool,
+}
+
+/// All that was decided in a document, by where it stands.
+pub(super) struct Decisions {
+    pub all: Vec<Over>,
+    by_place: ByPlace,
+}
+
+impl Decisions {
+    pub fn of(all: Vec<Over>) -> Self {
+        let by_place = ByPlace::of(all.iter().map(|over| &over.range));
+        Self { all, by_place }
+    }
+
+    /// Those that `range` overlaps.
+    pub fn at(&self, range: &Range<usize>) -> impl Iterator<Item = &Over> {
+        (self.by_place.touched(range).into_iter()).map(|at| &self.all[at])
+    }
 }
 
 /// Whether words parted by `here` can be a name written with `wanted`

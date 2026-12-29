@@ -152,6 +152,8 @@ pub struct State {
     pub places: Vec<Place>,
     pub left: Vec<LeftAsIs>,
     pub finds: Vec<Find>,
+    #[serde(default)]
+    pub wide: Vec<Wide<At>>,
     /// The words of its places that were typed over, or went otherwise: they
     /// stay known. Not where the user said that they are no name's.
     pub once: Vec<Once>,
@@ -196,6 +198,15 @@ pub struct LeftAsIs {
     /// Unfiled document. None for what is left of longer ones: of a name that
     /// is all of this the user said nothing.
     #[serde(default)]
+    pub said_in: Option<String>,
+}
+
+/// Words that were left as is and in which something was decided since: they
+/// stay whole, whatever becomes of their parts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wide<T> {
+    pub range: Range<T>,
+    /// As in [`LeftAsIs`]; none once something was typed into them.
     pub said_in: Option<String>,
 }
 

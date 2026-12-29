@@ -2,9 +2,9 @@
 use super::{
     Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
     open::{Mark, Open, Span, What, kept, overlap, real},
-    records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used},
+    records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used, Wide},
     whose::{Asked, Documents, Seen},
-    words::{self, Text, Words},
+    words::{self, Decisions, Text, Words},
 };
 use crate::Category;
 use std::{
@@ -395,6 +395,10 @@ impl Project<'_> {
                     what: what.clone(),
                 }));
                 open.marks.sort_by_key(|mark| mark.range.start);
+                if over.iter().any(|mark| overlap(mark, &at)) {
+                    let said_in = Some(project.id.unwrap_or_default().to_owned());
+                    open.wide.push(Wide { range: at, said_in });
+                }
             }
             decided(open);
             Ok(rejected)
@@ -785,9 +789,15 @@ fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mar
     let (met, kept): (Vec<_>, Vec<_>) =
         (open.marks.drain(..)).partition(|mark| which(mark) && mark.over(at));
     open.marks = kept;
+    (open.wide).retain(|wide| wide.range.start < at.start || at.end < wide.range.end);
     if (met.iter()).all(|mark| at.start <= mark.range.start && mark.range.end <= at.end) {
         return (met, Vec::new());
     }
+    let left = met.iter().filter(|mark| mark.is_left() && !mark.is_rest());
+    open.wide.extend(left.map(|mark| Wide {
+        range: mark.range.clone(),
+        said_in: mark.said_in().map(str::to_owned),
+    }));
     let mut over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
     over.push(at.clone());
     let mut cuts = open.cuts();
@@ -833,11 +843,13 @@ fn known_again(open: &mut Open, words: &Words, category: Category) {
         }
     }
     let text = &open.text;
-    open.marks.retain(|mark| {
-        let left = || Words::of(&text[mark.range.clone()]);
-        // "A Hart" is found by its very words: "A" may be an article.
-        !(person && none(mark) && (left().within(words, true) || left().same(words)))
-    });
+    // "A Hart" is found by its very words: "A" may be an article.
+    let says = |at: &Range<usize>| {
+        let left = Words::of(&text[at.clone()]);
+        left.within(words, true) || left.same(words)
+    };
+    (open.marks).retain(|mark| !(person && none(mark) && says(&mark.range)));
+    open.wide.retain(|wide| !(person && says(&wide.range)));
 }
 
 /// A new mark at `range` meets the old ones, and they make room: of words
@@ -900,7 +912,9 @@ fn cut_off(
     category: Category,
     all: bool,
 ) {
-    let mut over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
+    // Of a rest of longer words that were left, nothing was said.
+    let said = open.marks.iter().filter(|mark| !mark.is_rest());
+    let mut over: Vec<_> = said.map(|mark| mark.range.clone()).collect();
     over.push(range.clone());
     let mut cuts = open.cuts();
     cuts.extend([was.start, was.end, range.start, range.end]);
@@ -953,7 +967,7 @@ fn decided(open: &mut Open) {
     if open.finds.is_empty() {
         return;
     }
-    let over: Vec<_> = open.marks.iter().map(Mark::hides).collect();
+    let over = Decisions::of(open.over().map(|(over, _)| over).collect());
     let left: Vec<Span> = {
         let text = Text::of(&open.text, &open.cuts());
         open.finds
@@ -1034,6 +1048,16 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     state
         .finds
         .sort_by_key(|find| (find.range.start, find.range.end));
+    for wide in &was.wide {
+        if inside(&was.shown(&wide.range)) {
+            let range = at(wide.range.start)..at(wide.range.end);
+            (state.wide).retain(|other| other.range != range);
+            state.wide.push(Wide {
+                range,
+                ..wide.clone()
+            });
+        }
+    }
 }
 
 /// `new` over `range` of the real words. No place is cut by it.
@@ -1057,18 +1081,29 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
     };
     let text = &open.text;
     let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || is_combining_mark(c));
+    // "Ann" left as is that grew into "Annette".
+    let grew = |was: &Range<usize>, now: &Range<usize>| {
+        was.end == start && word(text[now.end..].chars().next())
+            || was.start == end && word(text[..now.start].chars().next_back())
+    };
     open.marks = (open.marks.iter())
         .filter(|mark| !cuts(&mark.range))
         .filter_map(|mark| Some((mark, moved(&mark.range)?)))
-        .filter(|(mark, now)| {
-            // "Ann" left as is that grew into "Annette".
-            let grew = mark.range.end == start && word(text[now.end..].chars().next())
-                || mark.range.start == end && word(text[..now.start].chars().next_back());
-            !mark.is_left() || !grew
-        })
+        .filter(|(mark, now)| !mark.is_left() || !grew(&mark.range, now))
         .map(|(mark, range)| Mark {
             range,
             what: mark.what.clone(),
+        })
+        .collect();
+    open.wide = (open.wide.iter())
+        .filter_map(|wide| {
+            let now = moved(&wide.range)?;
+            let same = !cuts(&wide.range) && !grew(&wide.range, &now);
+            let said_in = wide.said_in.clone().filter(|_| same);
+            Some(Wide {
+                range: now,
+                said_in,
+            })
         })
         .collect();
     let edges = open.edges();
