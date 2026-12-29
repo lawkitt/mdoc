@@ -3,7 +3,11 @@
 use super::{Popup, Scope};
 use crate::document::DocumentView;
 use crate::review::card_place;
-use crate::review::{decision_log::Decision, shown::number_of, text};
+use crate::review::{
+    decision_log::Decision,
+    shown::{Place, number_of},
+    text,
+};
 use crate::workspace::{ProjectEvent, TabEvent, TakeBack};
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
 use mdoc_pii::{
@@ -197,17 +201,18 @@ impl DocumentView {
         let named = words(self, from.at).zip(self.words_of_name(into));
         let whole = (self.pii.shown.at(from.at)).filter(|_| from.reach == Scope::All);
         let whole = whole.map(|place| place.name);
-        let here = whole.filter(|name| self.only_these_places(*name, into));
-        let choices = here.map_or(vec![from], |name| self.each_place(name));
-        let whole = whole.filter(|_| here.is_none()).and_then(number_of);
+        let places = whole.map_or(0, |name| self.places_to_give(name).count());
+        let whole = whole.and_then(number_of);
         let alias = whole.and_then(|name| self.pii.open.names().alias(name));
-        let did = self.act(cx, |open, vault| open.same_as(vault, &choices, to));
+        let did = self.act(cx, |open, vault| open.same_as(vault, &[from], to));
         let Some(did) = did else {
             return false;
         };
         if let Some((from, into)) = named {
-            if here.is_some() {
-                let places = choices.len();
+            let combined = |name| Some((name, self.pii.open.names().get(name)?.into?));
+            let joined = whole.and_then(combined);
+            // Two who go by full names stay two.
+            if whole.is_some() && joined.is_none() {
                 let line = text::is_in_places(&from, &into, places);
                 let back = TakeBack::Step(self.editor.read(cx).history_id());
                 cx.emit(TabEvent::Project(ProjectEvent::Said { line, back }));
@@ -215,8 +220,7 @@ impl DocumentView {
                 self.record_decision(did.before, given, cx);
                 return true;
             }
-            let combined = |name| Some((name, self.pii.open.names().get(name)?.into?));
-            if let Some((name, root)) = whole.and_then(combined) {
+            if let Some((name, root)) = joined {
                 let now = self.pii.open.names().alias(root);
                 let aliases = [&alias, &now].map(|alias| alias.as_deref().unwrap_or_default());
                 self.say_joined([&from, &into], aliases, name, root, cx);
@@ -225,19 +229,10 @@ impl DocumentView {
         }
         true
     }
-    /// The places of name `name` here, each by itself. One that can't have an
-    /// alias doesn't stop the others.
-    pub(super) fn each_place(&self, name: u64) -> Vec<Choice> {
+    /// The places of name `name` here that can be somebody else's.
+    pub(super) fn places_to_give(&self, name: u64) -> impl Iterator<Item = &Place> {
         let places = self.pii.shown.of_name(name);
-        let (free, blocked): (Vec<_>, Vec<_>) = places.partition(|place| place.blocked.is_none());
-        let these = if free.is_empty() { blocked } else { free };
-        let reach = Scope::This;
-        (these.iter())
-            .map(|place| Choice {
-                at: place.at,
-                reach,
-            })
-            .collect()
+        places.filter(|place| place.blocked.is_none())
     }
     /// Name `name` is `root` now, which the workspace says, with Separate.
     fn say_joined(

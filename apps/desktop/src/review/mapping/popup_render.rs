@@ -1877,7 +1877,7 @@ impl DocumentView {
         let each_says = everywhere.is_some() && in_full;
         let same_reach = everywhere.clone().filter(|_| !in_full);
         // One that can't have an alias stays as it is.
-        let places = self.each_place(own).len();
+        let places = self.places_to_give(own).count();
         let every_document = match &everywhere {
             Some(_) => t(text::IN_EVERY_DOCUMENT),
             None => "",
@@ -2012,7 +2012,7 @@ impl DocumentView {
                                 // one with this one.
                                 let alias = match each_says {
                                     false => alias,
-                                    true if this.only_these_places(own, target) => {
+                                    true if this.known_in_full(target) => {
                                         format!("{alias} · {}", text::only_in(places))
                                     }
                                     true => format!("{alias} · {}", t(text::EVERYWHERE)),

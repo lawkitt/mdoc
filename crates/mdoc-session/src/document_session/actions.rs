@@ -430,7 +430,10 @@ impl Document {
                 target,
             } => {
                 let one = self.mention(mention)?;
-                self.same_as(store, &one, &[choice(mention, scope)], &target)?;
+                let choices = [choice(mention, scope)];
+                self.same_as(store, &one, &target, |open, vault, whom| {
+                    open.same_as(vault, &choices, whom)
+                })?;
             }
             A::NewAlias { mention } => {
                 let one = self.mention(mention)?;
@@ -457,7 +460,9 @@ impl Document {
                 };
                 let choices: Vec<_> = all.iter().map(choice).collect();
                 let one = all.first().ok_or(ReviewError::NotFound)?;
-                self.same_as(store, one, &choices, &into)?;
+                self.same_as(store, one, &into, |open, vault, whom| {
+                    open.link(vault, &choices, whom)
+                })?;
             }
             A::Separate { mention } => {
                 let one = self.mention(mention)?;
@@ -489,8 +494,8 @@ impl Document {
         &mut self,
         store: &Store,
         one: &Mention,
-        choices: &[Choice],
         target: &str,
+        act: impl FnOnce(&mut OpenDocument, Option<&Store>, Whom) -> Result<Done<Number>, Undone>,
     ) -> Result<(), ReviewError> {
         let there = self.first_of(target);
         let subject = there.as_ref().ok().and_then(|there| there.words.clone());
@@ -506,7 +511,7 @@ impl Document {
         };
         self.act(
             store,
-            |open, vault| open.same_as(vault, choices, whom),
+            |open, vault| act(open, vault, whom),
             |number, open| step(open, *number),
         )
         .map(drop)

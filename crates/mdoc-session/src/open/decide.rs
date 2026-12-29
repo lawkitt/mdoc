@@ -5,7 +5,7 @@ use mdoc_pii::{
     rules::{Document, Left, Number, Project, Proposal, Refused, State, Whose},
 };
 use mdoc_vault::{Known, Vault};
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 /// Which mentions an action is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,13 +243,38 @@ impl OpenDocument {
     }
 
     /// Same as: all of `choices` are `whom`, in one step. Two known names are
-    /// combined, where all of the one is meant; Separate takes that back. All
-    /// of a name is never one with a name of another category.
+    /// combined, where all of the one is meant; Separate takes that back. Two
+    /// who are [`Self::known_in_full`] stay two: `whom` gets the places here
+    /// alone, but for those where no alias can stand. All of a name is never
+    /// one with a name of another category.
     pub fn same_as(
         &mut self,
         vault: Option<&Vault>,
         choices: &[Choice],
         whom: Whom,
+    ) -> Result<Done<Number>, Undone> {
+        let two = self.known_in_full();
+        self.give_or_combine(vault, choices, whom, &two)
+    }
+
+    /// [`Self::same_as`] where the user says it of the names themselves, not
+    /// from a place: any two of them are combined.
+    pub fn link(
+        &mut self,
+        vault: Option<&Vault>,
+        choices: &[Choice],
+        whom: Whom,
+    ) -> Result<Done<Number>, Undone> {
+        self.give_or_combine(vault, choices, whom, &HashSet::new())
+    }
+
+    /// `two`: those who are combined with no other of them.
+    fn give_or_combine(
+        &mut self,
+        vault: Option<&Vault>,
+        choices: &[Choice],
+        whom: Whom,
+        two: &HashSet<Number>,
     ) -> Result<Done<Number>, Undone> {
         let one = |choice: &Choice| Ok((self.chosen(*choice)?, choice.reach));
         let chosen: Vec<_> = choices.iter().map(one).collect::<Result<_, Undone>>()?;
@@ -275,9 +300,13 @@ impl OpenDocument {
                 Err(number) => *number,
             };
             let category = p.names.seen(into).map(|(_, _, category)| category);
+            let root = p.names.root(into);
+            let stay_two = |one| one != root && two.contains(&one) && two.contains(&root);
             for (chosen, reach) in &chosen {
                 match (&chosen.first.who, reach) {
-                    (Who::Known(number), Reach::All) => p.combine(*number, into)?,
+                    (Who::Known(number), Reach::All) if !stay_two(*number) => {
+                        p.combine(*number, into)?;
+                    }
                     (_, Reach::All) if Some(chosen.first.category) != category => {
                         return Err(Refused::NotTwoAlike);
                     }

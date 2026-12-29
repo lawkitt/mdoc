@@ -2,15 +2,15 @@
 //! which names look like one.
 use super::OpenDocument;
 use crate::{
-    may_be::{self, Apart, One, Question},
+    may_be::{self, Apart, One, Question, fullness},
     names,
 };
 use mdoc_pii::{
     Category,
-    rules::{Document, Left, Number, PlaceId, Proposal, State, Whose, goes_by},
+    rules::{Document, Documents, Left, Number, PlaceId, Project, Proposal, State, Whose, goes_by},
 };
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ops::Range,
 };
 
@@ -186,6 +186,29 @@ impl OpenDocument {
         };
         let all = self.known.standing(*number);
         all.filter(|document| *document != self.document.id).count()
+    }
+
+    /// The names that go by a full name, one of two whole words, in this
+    /// document as it is now or in another of its Project. An Unfiled document
+    /// has none: nobody of it stands elsewhere.
+    pub fn known_in_full(&self) -> HashSet<Number> {
+        if self.project().is_none() {
+            return HashSet::new();
+        }
+        let mut known = self.known.clone().without(&self.document.id);
+        let project = known.project();
+        let mut documents = project.documents.to_vec();
+        documents.push(project.summary(&self.document));
+        let project = Project {
+            documents: Documents::of(&documents),
+            ..project
+        };
+        let full = |number: &Number| {
+            let (words, called) = project.listed(&project.names.group(*number));
+            words[..called].iter().any(|words| fullness(words).0 > 1)
+        };
+        let shown = project.names.iter().filter(|(_, name)| name.into.is_none());
+        shown.map(|(number, _)| number).filter(full).collect()
     }
 
     /// The names in `mentions`, by category and then by first mention.

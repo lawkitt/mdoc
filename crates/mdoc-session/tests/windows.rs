@@ -1282,6 +1282,51 @@ fn a_name_combined_in_another_window_is_not_who_was_chosen() {
     assert_eq!(done.expect("Miriam Reed").answer, miriam);
 }
 
+/// Two known by full names stay two: the places of this letter go to the one
+/// chosen in one step, but for the one that no alias can replace. A link of
+/// the names makes them one.
+#[test]
+fn two_known_by_full_names_stay_two() {
+    let folder = Folder::new();
+    let (vault, project, [letter, other]) = two_letters(&folder);
+    let owner = Owner::Project(project);
+    let add = |p: &mut rules::Project<'_>| p.add_name(Category::Person, "Miriam Reed");
+    let miriam = vault.act_on_names(&owner, None, add).expect("a name").0;
+    let mut letter = Letter::of(&vault, &letter);
+    let end = letter.open.text().len();
+    let again = " Ann Lee paid. The **old A**nn Lee left.";
+    letter.typed(end..end, again);
+    letter.scan(Looked::Through);
+    letter.open.asks();
+    let ann = Choice {
+        reach: Reach::All,
+        ..choice(&letter, "Ann Lee")
+    };
+    let before = letter.open.real_text();
+    let done = (letter.open).same_as(Some(&vault), &[ann], Whom::Name(miriam));
+    letter.took(done).expect("her places");
+    let of = |letter: &Letter| {
+        let places = letter.open.state().places.iter();
+        places.filter(|place| place.number == miriam).count()
+    };
+    assert_eq!(of(&letter), 2);
+    assert_eq!(letter.open.real_text(), before);
+    let combined = |letter: &Letter| {
+        let mut names = letter.open.names().iter();
+        names.any(|(_, name)| name.into.is_some())
+    };
+    assert!(!combined(&letter));
+    let there = OpenDocument::open(&vault, &other).expect("opens");
+    assert!((there.state().places.iter()).all(|place| place.number != miriam));
+    letter.travel(true);
+    assert_eq!(of(&letter), 0);
+
+    letter.open.asks();
+    let done = (letter.open).link(Some(&vault), &[ann], Whom::Name(miriam));
+    letter.took(done).expect("one person");
+    assert!(combined(&letter));
+}
+
 /// Where no alias can stand, the user is not told of one.
 #[test]
 fn a_rename_of_one_place_says_that_no_alias_fits_there() {

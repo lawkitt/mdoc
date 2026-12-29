@@ -393,6 +393,39 @@ fn a_place_given_to_one_of_another_document_says_whose_it_is() {
     }
 }
 
+/// A letter's "Same as…" for all of Samuel gives his places there to Daniel,
+/// whom the Project knows by a full name, too, and one Undo takes them back.
+#[test]
+fn two_brothers_stay_two_when_a_letter_is_corrected() {
+    let phone = Phone::new();
+    let project = phone.vault.create_project("Lease".into()).unwrap().id;
+    let brothers = ["Samuel Okafor", "Daniel Okafor"];
+    let both = phone.scanned(
+        "Samuel Okafor met Daniel Okafor.",
+        &brothers,
+        Some(&project),
+    );
+    let known = both.review(ReviewAction::ReplaceAll).unwrap();
+    let id = both.save_into_vault().unwrap().id;
+    let text = "Samuel Okafor rang. Samuel Okafor wrote.";
+    let letter = phone.scanned(text, &brothers[..1], Some(&project));
+    let replaced = letter.review(ReviewAction::ReplaceAll).unwrap();
+    let same = ReviewAction::SameAs {
+        mention: replaced.mentions[0].id,
+        scope: Scope::All,
+        target: identity(&known, "Daniel Okafor"),
+    };
+    let given = letter.review(same).unwrap();
+    assert_eq!(given.text, "PERSON_2 rang. PERSON_2 wrote.");
+    let undone = letter.review(ReviewAction::Undo).unwrap();
+    assert_eq!(undone.text, replaced.text);
+    letter.review(ReviewAction::Redo).unwrap();
+    letter.save_into_vault().unwrap();
+    let there = phone.reopened(&id).snapshot().unwrap();
+    assert_eq!(there.text, "PERSON_1 met PERSON_2.");
+    assert_eq!(there.identities.len(), 2);
+}
+
 /// A label that says a name known since leaves with the user's own copy only,
 /// which is then marked.
 #[test]

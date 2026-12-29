@@ -17,9 +17,8 @@ use mdoc_pii::{
     Category,
     rules::{Number, Refused},
 };
-use mdoc_session::may_be::fullness;
 use mdoc_session::open::{Choice, Why};
-use std::{ops::Range, rc::Rc, sync::Arc};
+use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
 
 /// Where ‹ › and ← → move the popup among an entity's mentions.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,6 +67,8 @@ pub(super) struct ProjectNames {
     /// Those of its Project for "Same as…", also who stands in none of its
     /// text.
     targets: Arc<[AliasTarget]>,
+    /// Those that go by a full name.
+    in_full: HashSet<Number>,
 }
 /// A join that Separate takes back: the last one made, of all that the name of
 /// a place went through.
@@ -151,7 +152,11 @@ impl DocumentView {
                 }
             })
             .collect();
-        let names = Rc::new(ProjectNames { names, targets });
+        let names = Rc::new(ProjectNames {
+            names,
+            targets,
+            in_full: self.pii.open.known_in_full(),
+        });
         *last = Some((revision, names.clone()));
         names
     }
@@ -166,22 +171,10 @@ impl DocumentView {
             .flat_map(|one| one.documents.keys())
             .any(|document| Some(document.as_str()) != here)
     }
-    /// Whether the Project knows name `id` by a full name. What stands here says
-    /// so itself: the Project learns of it with the next save.
+    /// Whether name `id` goes by a full name. "Same as…" makes no two of those
+    /// one: it gives the places here.
     pub(super) fn known_in_full(&self, id: u64) -> bool {
-        let Some(number) = number_of(id).filter(|_| self.pii.open.project().is_some()) else {
-            return false;
-        };
-        let full = |words: &str| fullness(words).0 > 1;
-        // What the user put under it alone may be anybody's name.
-        (self.pii.shown.of_name(id).filter(|place| !place.alone))
-            .any(|place| place.words.as_ref().is_some_and(|words| full(words)))
-            || (self.known_names().names.row(number)).is_some_and(|row| full(&row.title))
-    }
-    /// Whether all of name `from` as `into` means its places here alone. Two
-    /// whom the Project knows by full names are joined on the Names page.
-    pub(super) fn only_these_places(&self, from: u64, into: u64) -> bool {
-        self.known_in_full(from) && self.known_in_full(into)
+        number_of(id).is_some_and(|number| self.known_names().in_full.contains(&number))
     }
     /// What name `id` is called, here or in the Project.
     pub(super) fn words_of_name(&self, id: u64) -> Option<Arc<str>> {
@@ -529,7 +522,7 @@ impl DocumentView {
                 .collect(),
             None => Vec::new(),
         };
-        let applied_ranges: std::collections::HashSet<_> = (self.pii.shown.all(Kind::Replaced))
+        let applied_ranges: HashSet<_> = (self.pii.shown.all(Kind::Replaced))
             .map(|place| (place.range.start, place.range.end))
             .collect();
         let outlines = ranges
