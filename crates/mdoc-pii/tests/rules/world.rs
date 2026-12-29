@@ -996,7 +996,8 @@ impl World {
                         }
                         Ok(())
                     })?;
-                    if verb == "scan" {
+                    // A PERSON_1 that the text says itself is no find.
+                    if verb == "scan" && !bare_alias(&text[first.clone()]) {
                         let held = self.letters.get_mut(letter).expect("it is there");
                         held.found.extend(whole.then(|| text[first].to_owned()));
                     }
