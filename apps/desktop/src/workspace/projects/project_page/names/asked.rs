@@ -127,10 +127,15 @@ impl Workspace {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let spoken = format!("{}. {}", said.line, said.more);
+        // The button stands beside what is read out, not in it: pointed at, a
+        // screen reader finds the button.
         let line = ui::live_text("project-name-said", spoken)
             .when(cfg!(test), |v| {
                 v.debug_selector(|| "project-name-said".into())
             })
+            .min_w_0()
+            .child(said.line.clone());
+        let line = div()
             .flex()
             .flex_wrap()
             .items_center()
@@ -142,7 +147,7 @@ impl Workspace {
             .rounded(px(tokens::RADIUS_CONTROL))
             .bg(p.placeholder_bg)
             .text_size(tokens::text(tokens::TEXT_BODY))
-            .child(div().min_w_0().child(said.line.clone()));
+            .child(line);
         let back = button.map(|label| {
             self.page_control("project-name-take-back", t(label), cx)
                 .border_1()
