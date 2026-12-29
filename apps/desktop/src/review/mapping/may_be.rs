@@ -68,6 +68,16 @@ impl DocumentView {
         questions
     }
 
+    /// The documents that an answer about name `id` counts for, and how many;
+    /// none where that is all of its Project, or this document alone.
+    fn counts_in(&self, id: u64) -> Option<(String, usize)> {
+        self.project.link()?;
+        let questions = self.questions();
+        let asked = questions.iter().find(|one| name_id(&one.name) == id)?;
+        let documents = self.pii.open.elsewhere(&asked.name) + 1;
+        (!asked.everywhere).then(|| (text::papers(&self.title_in_view(), documents), documents))
+    }
+
     /// Whom name `id` may be.
     pub(super) fn fits(&self, id: u64) -> Vec<Fit> {
         let questions = self.questions();
@@ -137,10 +147,14 @@ impl DocumentView {
             return;
         }
         let words = self.words_of_name(id);
+        let papers = self.counts_in(id);
         self.keep_apart(name, others, cx);
         if let Some(words) = words {
             cx.emit(TabEvent::Project(ProjectEvent::Said {
-                line: text::on_its_own(&words),
+                line: match papers {
+                    Some((papers, _)) => text::on_its_own_in(&words, &papers),
+                    None => text::on_its_own(&words),
+                },
                 back: TakeBack::Apart(name.clone(), others.to_vec()),
             }));
         }
@@ -279,6 +293,7 @@ impl DocumentView {
         let Some((from, words)) = self.all_of(id).zip(self.words_of_name(id)) else {
             return;
         };
+        let papers = self.counts_in(id).map(|(papers, _)| papers);
         let places = self.places_to_give(id).count();
         let did = self.act(cx, |open, vault| open.same_person(vault, from.at, to));
         if let Some(Did { answer, before }) = did {
@@ -286,7 +301,7 @@ impl DocumentView {
             let into = whom.words.as_str().into();
             let one = (self.pii.open.names().get(name)).is_some_and(|name| name.into.is_some());
             match one {
-                true => self.joined([&words, &into], name, root, before, cx),
+                true => self.joined([&words, &into], name, root, papers, before, cx),
                 false => self.given([words, into], places, before, cx),
             }
         }
@@ -374,7 +389,6 @@ impl DocumentView {
             return None;
         }
         let fits = self.fits(id);
-        let name = self.pii.shown.name(id)?.who.clone();
         if fits.is_empty() {
             return None;
         }
@@ -384,15 +398,23 @@ impl DocumentView {
         let in_project = self.project.link().is_some();
         // The Names page has the names that have a number.
         let there = fits.iter().any(|fit| matches!(fit.who, Who::Known(_)));
-        let page = match &name {
-            Who::Known(number) if in_project && there => Some(*number),
+        let page = match self.pii.shown.name(id)?.who {
+            Who::Known(number) if in_project && there => Some(number),
             _ => None,
         };
+        let link = page.map(|number| {
+            let label = t(text::COMPARE_ON_NAMES_PAGE);
+            self.popup_control("direct-compare", label, true, cx)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(TabEvent::Project(ProjectEvent::Compare(number)));
+                }))
+                .ml(px(-8.))
+                .self_start()
+        });
         let same = t(text::same_one(category));
+        let counts = self.counts_in(id);
         // Where others still ask, it is said of this document.
-        let everywhere =
-            (self.questions().iter()).any(|one| name_id(&one.name) == id && one.everywhere);
-        let both = match (fits.as_slice(), in_project && everywhere) {
+        let both = match (fits.as_slice(), in_project && counts.is_none()) {
             (
                 [
                     Fit {
@@ -411,6 +433,11 @@ impl DocumentView {
             ) => text::both_will_use_here(alias),
             (_, true) => t(text::ONE_ALIAS_FOR_BOTH).to_owned(),
             (_, false) => t(text::ONE_ALIAS_FOR_BOTH_HERE).to_owned(),
+        };
+        // "None of them" counts for the others that have the name, too.
+        let both = match counts {
+            Some((_, 1)) => text::counts_for(1),
+            _ => both,
         };
         let waits = (self.pii.shown.name(id)).is_some_and(|name| name.asked > 0);
         let both = match waits {
@@ -457,24 +484,6 @@ impl DocumentView {
                     })),
                 )
         });
-        let others: Vec<Who> = fits.iter().map(|fit| fit.who.clone()).collect();
-        let label = match fits.len() {
-            1 => text::NOT_THE_SAME,
-            _ => text::NONE_OF_THEM,
-        };
-        let none = (self.popup_control("direct-not-the-same", t(label), enabled, cx))
-            .border_1()
-            .border_color(p.border)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.answer_apart(id, &name, &others, window, cx);
-            }));
-        let link = page.map(|number| {
-            let label = t(text::COMPARE_ON_NAMES_PAGE);
-            self.popup_control("direct-compare", label, true, cx)
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.emit(TabEvent::Project(ProjectEvent::Compare(number)));
-                }))
-        });
         Some(
             div()
                 .id("direct-may-be")
@@ -502,18 +511,43 @@ impl DocumentView {
                                 .child(both),
                         ),
                 )
+                // Before the people, however many: their sentences are there.
+                .children(link)
                 .children(rows)
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_x(px(8.))
-                        .child(none)
-                        .children(link),
-                )
                 .into_any_element(),
         )
+    }
+
+    /// The answer under that question that is nobody's, in the card's foot:
+    /// always in reach, however many fit.
+    pub(super) fn may_be_none(
+        &self,
+        id: u64,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.pii.mapping.scope == Scope::This {
+            return None;
+        }
+        let fits = self.fits(id);
+        let name = self.pii.shown.name(id)?.who.clone();
+        if fits.is_empty() {
+            return None;
+        }
+        let border = self.theme.get().pdf_style().border;
+        let others: Vec<Who> = fits.iter().map(|fit| fit.who.clone()).collect();
+        let label = match fits.len() {
+            1 => text::NOT_THE_SAME,
+            _ => text::NONE_OF_THEM,
+        };
+        let none = (self.fixed_control("direct-not-the-same", t(label), enabled, cx))
+            .border_1()
+            .border_color(border)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.answer_apart(id, &name, &others, window, cx);
+            }));
+        let foot = div().flex().pt(px(10.)).border_t_1().border_color(border);
+        Some(foot.child(none).into_any_element())
     }
 
     /// The names that may be somebody else, as the panel lists them.

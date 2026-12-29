@@ -62,7 +62,11 @@ impl Workspace {
             let known = self.vault.vault()?.known(&Owner::Project(id.to_string()));
             Some(
                 known
-                    .map(|known| Names::of(known, apart))
+                    .map(|known| {
+                        let mut names = Names::of(known, apart);
+                        names.order_questions(&self.counted_documents(id));
+                        names
+                    })
                     .map_err(|error| error.to_string()),
             )
         })

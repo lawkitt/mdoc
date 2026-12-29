@@ -33,6 +33,11 @@ impl Workspace {
         let searched = !page.filter.read(cx).value().trim().is_empty();
         let nobody =
             searched && (names.as_ref()).is_some_and(|names| self.name_lines(names, cx).is_empty());
+        let asked = match (&names, row) {
+            (Some(names), Some(row)) if !nobody => self.asked(names, cx).map(|asked| (row, asked)),
+            _ => None,
+        };
+        let answers = asked.map(|(row, asked)| self.answers(project, row, &asked, cx));
         let body = match (names.as_ref(), row) {
             _ if nobody => gpui::Empty.into_any_element(),
             (Some(names), Some(row)) => self.name_shown(project, names, row, cx),
@@ -48,7 +53,9 @@ impl Workspace {
             .flex_col()
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
-                    this.focus_names_list(window, cx);
+                    if !this.clear_among(cx) {
+                        this.focus_names_list(window, cx);
+                    }
                     cx.stop_propagation();
                 }
             }))
@@ -95,6 +102,7 @@ impl Workspace {
                     // A line longer than this is hard to read.
                     .child(div().max_w(px(720.)).child(body)),
             )
+            .children(answers)
             .into_any_element()
     }
 

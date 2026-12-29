@@ -190,6 +190,27 @@ fn a_question_says_whether_its_answer_counts_everywhere() {
     assert_eq!(everywhere(&[(2, 4), (2, 3)]), [false, true]);
 }
 
+/// A name that no letter has is nobody's to ask about, but may be the one whom
+/// a letter means.
+#[test]
+fn a_name_in_no_letter_is_only_somebody_who_fits() {
+    let letters = Letters::new();
+    letters.replaced("Daniel Okafor rents it.", &["Daniel Okafor"]);
+    let owner = Owner::Project(letters.project.clone());
+    let add = |words: &str| {
+        let add = |p: &mut mdoc_pii::rules::Project<'_>| p.add_name(Category::Person, words);
+        letters.vault.act_on_names(&owner, None, add).unwrap();
+    };
+    add("D. Okafor");
+    assert_eq!(letters.asked(&[]), []);
+    add("Samuel Okafor");
+    letters.replaced("Okafor called.", &["Okafor"]);
+    let asked = letters.asked(&[]);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].0, "Okafor");
+    assert!(asked[0].1.contains(&"Samuel Okafor".to_owned()));
+}
+
 /// Also where the second one's name was typed over in this letter: the next
 /// letter asks again, and Review says so.
 #[test]

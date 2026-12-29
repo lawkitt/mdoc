@@ -13,7 +13,7 @@ use gpui::{
 };
 use mdoc_pii::{Category, rules::Number};
 use mdoc_vault::Project;
-use std::{ops::Range, rc::Rc};
+use std::{collections::HashMap, ops::Range, rc::Rc};
 
 const ROW: f32 = 34.;
 /// A line that also says what the search found.
@@ -114,6 +114,7 @@ impl Workspace {
         let height =
             px(if two { TWO_LINES } else { ROW }) * (tokens::text(100.) / px(100.)).max(1.);
         let count = lines.len();
+        let alike = names.alike(&self.counted_documents(&page.id));
         div()
             .id("project-names-list")
             .when(cfg!(test), |v| {
@@ -132,7 +133,9 @@ impl Workspace {
                     count,
                     cx.processor(move |this, range: Range<usize>, window, cx| {
                         range
-                            .map(|at| this.name_line(&names, &lines[at], height, window, cx))
+                            .map(|at| {
+                                this.name_line(&names, &alike, &lines[at], height, window, cx)
+                            })
                             .collect()
                     }),
                 )
@@ -147,6 +150,7 @@ impl Workspace {
     fn name_line(
         &self,
         names: &Names,
+        alike: &HashMap<Number, String>,
         line: &Line,
         height: gpui::Pixels,
         window: &Window,
@@ -191,6 +195,7 @@ impl Workspace {
                         category_heading(category),
                         Some(ui::category_dot(theme.category(category))),
                     ),
+                    Group::Nowhere => ("nowhere", t(text::NOWHERE), None),
                 };
                 return base(format!("project-names-{id}"))
                     .role(gpui::Role::Button)
@@ -286,9 +291,15 @@ impl Workspace {
                     .children(count.map(|count| div().flex_shrink_0().child(count))),
             );
         }
+        // The same words more than once: which of them this is.
+        let which = alike.get(&number).filter(|_| asks.is_some());
         if let Some(asks) = &asks {
-            says = format!("{}, {alias}, {asks}", row.title);
+            says = match which.filter(|which| *which != alias) {
+                Some(papers) => format!("{}, {alias}, {papers}, {asks}", row.title),
+                None => format!("{}, {alias}, {asks}", row.title),
+            };
         }
+        let asks = asks.map(|asks| which.cloned().unwrap_or(asks));
         let line = base(format!("project-identity-{alias}"))
             .role(gpui::Role::ListBoxOption)
             .aria_label(says)
@@ -493,6 +504,7 @@ impl Workspace {
         self.clear_name_search(cx);
         if let Some(page) = self.project_ui.page.as_mut() {
             page.names.adding = false;
+            page.names.folded.remove(&Group::Nowhere);
         }
         self.choose_name(number, cx);
         self.focus_name_details(window, cx);

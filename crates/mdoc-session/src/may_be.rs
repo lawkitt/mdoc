@@ -91,7 +91,8 @@ pub fn fullness(words: &str) -> (usize, usize) {
 }
 
 /// The questions about the names of `known`, as [`list`] has them, but for the
-/// pairs of `dismissed`: those the user said are two.
+/// pairs of `dismissed`: those the user said are two. A name that stands in no
+/// document may be somebody's, but isn't asked about.
 ///
 /// [`list`]: crate::names::list
 pub fn of_project(
@@ -103,7 +104,11 @@ pub fn of_project(
     let all = names(known, list);
     let nowhere = Document::default();
     let again = |words: &[&str]| known.project().asked_again(&nowhere, words);
-    questions(&all, |a, b| apart.has(*a, *b), again)
+    let mut questions = questions(&all, |a, b| apart.has(*a, *b), again);
+    let standing = list.iter().filter(|one| !one.documents.is_empty());
+    let standing: HashSet<_> = standing.map(|one| known.names().root(one.number)).collect();
+    questions.retain(|one| standing.contains(&one.name));
+    questions
 }
 
 /// The names of `list` that show.

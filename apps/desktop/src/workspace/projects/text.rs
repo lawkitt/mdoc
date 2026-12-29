@@ -6,7 +6,7 @@
 use crate::i18n::{localized, phrase, t};
 pub(crate) use crate::review::text::{
     COMPARE, MAY_BE_THE_SAME, NONE_OF_THEM, NOT_THE_SAME, ONE_ALIAS_FOR_BOTH, both_will_use,
-    may_be, same_one, so_many_fit,
+    counts_for, may_be, now_is_in, same_one, so_many_fit,
 };
 use mdoc_pii::Category;
 
@@ -276,6 +276,8 @@ pub(crate) fn actions_for_name(name: &str) -> String {
 pub(crate) const ALL: &str = "All";
 pub(crate) const JOINED_NAMES: &str = "Joined names";
 pub(crate) const IN_NO_DOCUMENT: &str = "This name isn't in the text of any document.";
+/// The heading over those, and the same beside one of them.
+pub(crate) const NOWHERE: &str = "In no document";
 pub(crate) const DOCUMENT_NOT_READ: &str = "This document can't be read.";
 pub(crate) const PLACE_GONE: &str = "This place is not in the document any more.";
 pub(crate) fn places(places: usize) -> String {
@@ -394,6 +396,14 @@ pub(crate) fn is_the_same(name: &str, other: &str) -> String {
     phrase("Is “{name}” the same as “{other}”?", values)
 }
 pub(crate) const LATER: &str = "Later";
+/// None of them, while a search shows only some.
+pub(crate) fn none_of_all(people: usize) -> String {
+    phrase("None of the {n}", &[("n", &people)])
+}
+pub(crate) const SEARCH_THESE: &str = "Search these names";
+pub(crate) fn so_many_of(shown: usize, all: usize) -> String {
+    phrase("{at} of {of}", &[("at", &shown), ("of", &all)])
+}
 pub(crate) fn show_all_places(places: usize) -> String {
     phrase("Show all {n} places", &[("n", &places)])
 }
@@ -403,12 +413,14 @@ pub(crate) fn now_is(name: &crate::names::Row, other: &crate::names::Row) -> Str
     crate::review::text::now_is([&name.title, &other.title], aliases)
 }
 pub(crate) fn both_use(alias: &str) -> String {
-    phrase(
-        "Both use {alias} throughout this Project.",
-        &[("alias", &alias)],
-    )
+    phrase("Both use {alias}.", &[("alias", &alias)])
 }
-pub(crate) use crate::review::text::on_its_own;
+pub(crate) fn both_would_use(alias: &str) -> String {
+    let alias: &[(&str, &dyn std::fmt::Display)] = &[("alias", &alias)];
+    phrase("If they are the same, both use {alias}.", alias)
+}
+pub(crate) use crate::review::text::{on_its_own, on_its_own_in};
+pub(crate) const ASKED_AGAIN: &str = "mdoc asks again in a new document.";
 pub(crate) const NOT_ASKED_AGAIN: &str = "mdoc won't ask about these names again.";
 pub(crate) const KEPT_FOR_LATER: &str = "The question stays in the list";
 pub(crate) fn next_question(name: &str) -> String {

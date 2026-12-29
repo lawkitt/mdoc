@@ -220,7 +220,7 @@ impl DocumentView {
             if let Some((name, root)) = joined {
                 let now = self.pii.open.names().alias(root);
                 let aliases = [&alias, &now].map(|alias| alias.as_deref().unwrap_or_default());
-                self.say_joined([&from, &into], aliases, name, root, cx);
+                self.say_joined(text::now_is([&from, &into], aliases), name, root, cx);
             }
             self.record_decision(did.before, Decision::Merge { from, into }, cx);
         }
@@ -232,16 +232,9 @@ impl DocumentView {
         places.filter(|place| place.blocked.is_none())
     }
     /// Name `name` is `root` now, which the workspace says, with Separate.
-    fn say_joined(
-        &self,
-        words: [&str; 2],
-        aliases: [&str; 2],
-        name: Number,
-        root: Number,
-        cx: &mut Context<Self>,
-    ) {
+    fn say_joined(&self, line: String, name: Number, root: Number, cx: &mut Context<Self>) {
         cx.emit(TabEvent::Project(ProjectEvent::Said {
-            line: text::now_is(words, aliases),
+            line,
             back: TakeBack::Join { name, root },
         }));
     }
@@ -261,12 +254,14 @@ impl DocumentView {
         let given = Decision::Give { from, into, places };
         self.record_decision(before, given, cx);
     }
-    /// All of name `name` was joined to `root`; `words`: of both.
+    /// All of name `name` was joined to `root`; `words`: of both. `papers`:
+    /// which documents that counts for, where it isn't the whole Project.
     pub(super) fn joined(
         &mut self,
         words: [&Arc<str>; 2],
         name: Number,
         root: Number,
+        papers: Option<String>,
         before: u64,
         cx: &mut Context<Self>,
     ) {
@@ -274,7 +269,11 @@ impl DocumentView {
         let own = names.get(name).map(|own| format!("{}_{name}", own.label));
         let aliases = [own, names.alias(root)].map(Option::unwrap_or_default);
         let aliases = [&aliases[0], &aliases[1]].map(String::as_str);
-        self.say_joined(words.map(|words| &**words), aliases, name, root, cx);
+        let line = match papers {
+            Some(papers) => text::now_is_in(words[0], words[1], &papers),
+            None => text::now_is(words.map(|words| &**words), aliases),
+        };
+        self.say_joined(line, name, root, cx);
         let [from, into] = words.map(Clone::clone);
         self.record_decision(before, Decision::Merge { from, into }, cx);
     }

@@ -11,6 +11,8 @@ pub(crate) enum Group {
     /// "May be the same".
     Asked,
     Of(Category),
+    /// Those that no document has, at the end.
+    Nowhere,
 }
 
 /// So many questions show before "Show N more".
@@ -53,8 +55,9 @@ enum Fit {
 }
 
 impl Names {
-    /// Those who may be the same, and the others by category, each by the
-    /// alphabet; none under those of `folded`. `all`: every question.
+    /// Those who may be the same, the others by category, and those in no
+    /// document, each by the alphabet; none under those of `folded`. `all`:
+    /// every question.
     pub(crate) fn grouped(&self, folded: &HashSet<Group>, all: bool) -> Vec<Line> {
         let mut lines = Vec::new();
         let at = |number| self.rows.iter().position(|row| row.name.number == number);
@@ -70,15 +73,22 @@ impl Names {
                 lines.extend((more > 0).then_some(Line::More(more)));
             }
         }
-        for category in Category::ALL {
+        // Before the first document is read, all are listed as usual.
+        let some = self.rows.iter().any(|row| row.places() > 0);
+        let group = |row: &Row| match some && row.places() == 0 {
+            true => Group::Nowhere,
+            false => Group::Of(row.name.category),
+        };
+        let groups = Category::ALL.into_iter().map(Group::Of);
+        for of in groups.chain([Group::Nowhere]) {
             let mut rows: Vec<_> = (self.rows.iter().enumerate())
-                .filter(|(at, row)| row.name.category == category && !asked.contains(at))
+                .filter(|(at, row)| group(row) == of && !asked.contains(at))
                 .collect();
             if rows.is_empty() {
                 continue;
             }
-            lines.push(Line::Group(Group::Of(category), rows.len()));
-            if folded.contains(&Group::Of(category)) {
+            lines.push(Line::Group(of, rows.len()));
+            if folded.contains(&of) {
                 continue;
             }
             rows.sort_by_cached_key(|(_, row)| (row.title.to_lowercase(), row.name.number));
@@ -109,6 +119,11 @@ impl Names {
 }
 
 impl Row {
+    /// Whether `typed` finds this name.
+    pub(crate) fn has(&self, typed: &str) -> bool {
+        found(self, &typed_small(typed)).is_some()
+    }
+
     /// The words that the list doesn't show, by which `typed` finds this name.
     pub(crate) fn asked(&self, typed: &str) -> Option<String> {
         let (_, found) = found(self, &typed_small(typed))?;
