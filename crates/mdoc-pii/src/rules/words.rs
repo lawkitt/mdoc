@@ -1529,9 +1529,6 @@ impl<'s> Text<'s> {
     pub fn covered(&self, range: &Range<usize>, over: &[Over]) -> bool {
         let aside = |w: &&Placed| TITLES.contains(&w.word.lower.as_str()) || self.is_syntax(&w.at);
         let mut words: Vec<_> = self.touched(range).filter(|w| !aside(w)).collect();
-        if words.is_empty() {
-            return self.is_under(range, &over.iter().collect::<Vec<_>>());
-        }
         // "Rob Hart" of `Os<span title="Rob Hart">trand` is no part of the word.
         match self.reading.is_aside(range) {
             true => words.retain(|w| self.reading.is_aside(&w.at)),
@@ -1548,6 +1545,9 @@ impl<'s> Text<'s> {
                 Hides::Nothing => false,
             })
             .collect();
+        if words.is_empty() {
+            return self.is_under(range, &over);
+        }
         words.iter().all(|w| self.is_under(&w.at, &over))
     }
 

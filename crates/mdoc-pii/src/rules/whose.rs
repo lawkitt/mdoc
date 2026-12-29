@@ -331,7 +331,20 @@ impl<'a> Seen<'a> {
         let found = (self.said.finds.iter())
             .filter(|(.., only)| self.others(*only))
             .map(|(words, category, _)| (words.clone(), *category));
-        named.chain(found).collect()
+        let mut all: Vec<_> = named.chain(found).collect();
+        let short = firm::without_forms(&all);
+        all.extend(
+            short
+                .into_iter()
+                .map(|words| (words, Category::Organization)),
+        );
+        all
+    }
+
+    /// Whether anybody is called `words` but for what waits here.
+    pub fn is_known(&self, words: &Words) -> bool {
+        let mut known = self.decided().into_iter().chain(self.others_say());
+        known.any(|(name, category)| says_all(words, &name, category))
     }
 
     /// Whether the user left a word of `near` beside `lone` as it is, or all of
@@ -432,16 +445,15 @@ impl<'a> Seen<'a> {
         let elsewhere = self.others_say();
         let mut found = Vec::new();
         for (mark, words) in none {
-            let its = |(name, category): &(Rc<Words>, Category)| {
-                words.same(name) || *category == Category::Person && words.within(name, true)
-            };
+            let its = |(name, category): &(Rc<Words>, Category)| says_all(words, name, *category);
             // Said nowhere of all of these, or in another Project: this one
             // knows somebody by them.
             let moved = || match (&mark.what, self.project) {
                 (What::Left { said_in, .. }, Some(here)) => said_in.as_deref() != Some(here),
                 _ => false,
             };
-            if mark.is_rest() || moved() && elsewhere.iter().any(its) {
+            let moved = moved();
+            if mark.is_rest() || moved && elsewhere.iter().any(its) {
                 found.push(NoName {
                     range: mark.range.clone(),
                     hides: Hides::Nothing,
@@ -450,6 +462,14 @@ impl<'a> Seen<'a> {
                 continue;
             }
             if decided.iter().any(its) {
+                // What this document alone says hides nobody of the new Project.
+                if moved {
+                    found.push(NoName {
+                        range: mark.range.clone(),
+                        hides: Hides::Whole,
+                        others: Some(with_alone(elsewhere.clone())),
+                    });
+                }
                 continue;
             }
             // Where they wait in another document, that says nothing of their parts.
@@ -1479,6 +1499,12 @@ impl<'a> Asked<'a> {
             .find(|w| self.wordings.one(w, words))
             .map_or_else(|| words.key(), |w| w.key())
     }
+}
+
+/// Whether `words` are all of the known `name`, or a shorter form of a
+/// person's.
+fn says_all(words: &Words, name: &Words, category: Category) -> bool {
+    words.same(name) || category == Category::Person && words.within(name, true)
 }
 
 impl Words {

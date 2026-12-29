@@ -988,9 +988,8 @@ struct Known {
     added: Vec<(Owner, Number, String)>,
     /// What the last step said to be no name there.
     no: Option<(String, Pairs)>,
-    /// All words that the user ever called no name, by the letter, and whose
-    /// names were known there.
-    none: BTreeMap<String, BTreeSet<(Owner, String)>>,
+    /// All words that the user ever called no name, by the letter.
+    none: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Known {
@@ -1027,7 +1026,7 @@ impl Known {
             let none = self.none.entry(letter.into()).or_default();
             if verb == "leave" {
                 nobody.push(bag(rest));
-                none.insert((from.clone(), rest.replace("\\n", "\n")));
+                none.insert(rest.replace("\\n", "\n"));
             } else if verb.starts_with("not")
                 && let Ok(m) = mid.mention(letter, rest)
             {
@@ -1036,7 +1035,7 @@ impl Known {
                     _ => vec![m],
                 };
                 nobody.extend(all.iter().map(|m| bag(&m.words)));
-                none.extend(all.into_iter().map(|m| (from.clone(), m.words)));
+                none.extend(all.into_iter().map(|m| m.words));
             }
             let mid = &mid.letters[letter].d.state.places;
             let steps = was.state.places.iter().map(|p| (p, mid));
@@ -1127,7 +1126,7 @@ impl Known {
             }
         }
         let left: Vec<_> = (d.state.left.iter())
-            .map(|left| (real(&left.range), left.how))
+            .map(|left| (real(&left.range), left))
             .collect();
         let nothing = BTreeSet::new();
         let none = self.none.get(&d.id).unwrap_or(&nothing);
@@ -1169,19 +1168,19 @@ impl Known {
             });
         words.all(|word| {
             let mut here = left.iter().filter(|(at, _)| covers(at, &word));
-            here.any(|(_, how)| {
-                matches!(how, Left::Keep(_))
-                    || none.iter().any(|(there, said)| {
-                        let moved = there != owner && matches!(owner, Owner::Project(_));
-                        if moved && known(said, true) {
-                            return false;
-                        }
-                        let mut there = text.match_indices(&said[..]);
-                        there.any(|(at, _)| {
-                            let at = at..at + said.len();
-                            covers(&at, &word) && (whole(&at) || known(said, false))
-                        })
-                    })
+            here.any(|(at, left)| {
+                if matches!(left.how, Left::Keep(_)) {
+                    return true;
+                }
+                // Of what is left of longer words the user said nothing.
+                let (Some(there), said) = (&left.said_in, &text[at.clone()]) else {
+                    return false;
+                };
+                let moved = matches!(owner, Owner::Project(id) if id.to_string() != *there);
+                let theirs = |words: &str| moved && known(words, true);
+                none.iter().any(|one| stems(one) == stems(said))
+                    && !theirs(said)
+                    && (whole(at) || known(said, false) && !theirs(&text[name.clone()]))
             })
         })
     }

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-378 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+383 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1584,3 +1584,13 @@ A: doc Daniel Reed sat. / A: scan Daniel Reed / A: all / B@2: doc Margaret Oakes
 A: doc Luca Bianchi met Vera Fox. Luca Bianchi paid. / A: scan Vera Fox / A: fix Vera Fox|Vera Fox. Luca / A: not Bianchi#0 / A: scan Luca Bianchi paid / A: asks Luca|Vera Fox. Luca / A: new Vera Fox. Luca / A: refused
 ## after a move a word beside a replaced place, too
 A@0: doc The old Luca pays A. Hart, old Daniel Andrew Hart. A. Hart too. / A: add Daniel A. Hart / A: not Hart / A: same Daniel Andrew|A. Hart / A: asks / A: move 2 / A: asks Hart / A: refused / A: move 0 / A: asks
+## after a move a firm that the Project knows with its legal form
+A: doc Quennell Estates Ltd sat. / A: scan Quennell Estates Ltd=org / A: all / B@2: doc We met Quennell Estates today. / B: scan Quennell Estates=org / B: not Quennell Estates / B: move 1 / B: asks Quennell Estates / B: refused / B: not Quennell Estates / B: asks
+## after a move a name in words that this letter says of somebody itself
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B@2: doc The landlord Oakes pays. The landlord Oakes left. / B: scan landlord Oakes=org / B: replace landlord Oakes#0 / B: not-one landlord Oakes#0 / B: asks / B: move 1 / B: asks Oakes / B: refused
+## a firm called as a title is
+A: doc MS sat. / A: scan MS=org / A: all / B: doc The supplier MS pays. / B: scan supplier MS=org / B: not supplier MS / B: asks MS / B: refused / B: not MS / B: asks
+## a part first, and then the longer name that became known
+B: doc We met Quennell Estates today. / B: scan Quennell=org / B: not Quennell / A: doc Quennell Estates sat. / A: scan Quennell Estates=org / A: all / B: asks Quennell Estates / B: refused / B: not Quennell Estates / B: asks / B: = We met Quennell Estates today.
+## a part first, and then longer words that nobody has: the part isn't asked about again
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The landlord Oakes pays. / B: not Oakes / B: scan landlord Oakes=org / B: not landlord Oakes|landlord / B: asks

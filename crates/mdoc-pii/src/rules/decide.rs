@@ -325,8 +325,16 @@ impl Project<'_> {
             .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()))
             .collect();
             for at in &ranges {
-                // A name inside words that are none.
-                if (open.marks.iter()).any(|mark| mark.leaves(at) && mark.range != *at) {
+                let mut left = open.marks.iter().filter(|mark| mark.is_left());
+                let inside = left
+                    .clone()
+                    .any(|mark| mark.leaves(at) && mark.range != *at);
+                let beside = left.any(|mark| mark.over(at) && mark.range != *at);
+                // A name inside words that are none, or a known one over them.
+                if inside
+                    || beside
+                        && (project.seen(&d.id, open)).is_known(&Words::of(&open.text[at.clone()]))
+                {
                     decide_anew(open, at);
                 }
             }
