@@ -678,7 +678,7 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     for c in unmixed(&words)
         .chars()
         .map(|c| if "._«»".contains(c) { ' ' } else { c })
-        .filter(|c| !"[*,&?~=`".contains(*c))
+        .filter(|c| !"[*,;&?~=`".contains(*c))
     {
         if apart
             && (bare.chars().next_back())
@@ -774,7 +774,7 @@ fn fuller(full: &str, words: &str) -> bool {
 fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
     let letters = |text: &str| -> Vec<String> {
         let lower = text.split_whitespace().map(str::to_lowercase);
-        let bare = lower.map(|w| w.trim_matches(['.', ',']).to_owned());
+        let bare = lower.map(|w| w.trim_matches(['.', ',', ';']).to_owned());
         bare.filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
             .collect()
     };
