@@ -3134,7 +3134,26 @@ fn joins_by_full_name(world: &World, before: &World, letter: &str) -> Result<(),
         {
             return Err(format!("the move joined a lone {word:?} with {theirs:?}"));
         }
-        if most > 0 && !theirs.is_empty() && !same && !(firm && full.iter().any(by_form)) {
+        // The letter's own full name says whose a lone word is, also while it
+        // waits to be replaced. Not if the letter has two of them.
+        let state = &before.letters[letter].d.state;
+        let person = |n: Number| {
+            (old.get(old.root(n))).is_some_and(|name| name.category == Category::Person)
+        };
+        let waits = (state.finds.iter())
+            .filter(|find| find.category == Category::Person)
+            .map(|find| stems(&state.text[state.shown(&find.range)]));
+        let stands = (state.places.iter())
+            .filter(|p| person(p.number))
+            .filter_map(|p| Some(stems(p.words.as_ref()?)));
+        let own: BTreeSet<BTreeSet<String>> = (waits.chain(stands))
+            .filter(|w| w.len() > 1 && lone.len() == 1 && lone.iter().all(|one| w.contains(one)))
+            .map(|w| sorted(&w))
+            .collect();
+        let own =
+            own.len() == 1 && person(number) && theirs.iter().any(|t| own.contains(&sorted(t)));
+        let firm = firm && full.iter().any(by_form);
+        if most > 0 && !theirs.is_empty() && !same && !firm && !own {
             return Err(format!("the move joined {mine:?} with {theirs:?}"));
         }
     }
