@@ -103,7 +103,8 @@ pub struct Row {
     /// one of a combined name and then the fullest first. Where none here is
     /// its own, what the Project calls it comes before them.
     pub words: Vec<String>,
-    /// What it goes by in this document alone, for "Looks like …".
+    /// What it goes by in this document alone, for "May be the same": not the
+    /// words of another that the user gave to it.
     pub called: Vec<String>,
     pub asked: usize,
     pub placed: usize,
@@ -314,7 +315,23 @@ impl OpenDocument {
                 });
                 called.sort_by_key(|words| Some(*words) != kept);
             }
-            row.called = called.iter().map(|words| (*words).to_owned()).collect();
+            for (number, said) in said {
+                // What the Project calls it says whether a place that the user
+                // gave to it says more of its name, or somebody else's.
+                let known = match row.who {
+                    Who::Known(root) if !found(said) => {
+                        let project = self.known.project();
+                        let (words, called) = project.listed(&[number.unwrap_or(root)]);
+                        words.into_iter().next().filter(|_| called > 0)
+                    }
+                    _ => None,
+                };
+                let known = known.iter().map(|words| (words.as_str(), false));
+                let all: Vec<_> = known.chain(said.iter().copied()).collect();
+                let here = |words: &&str| said.iter().any(|(one, _)| one == words);
+                let own = goes_by(&all, Some(row.category)).into_iter().filter(here);
+                row.called.extend(own.map(str::to_owned));
+            }
             row.words.extend(known.map(|(_, words)| words));
             for words in called
                 .into_iter()

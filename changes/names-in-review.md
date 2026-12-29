@@ -7,3 +7,4 @@
 - *Replace* takes no press that was meant for *Find names*.
 - *Forget* speaks of a name, and the message after a join goes when Undo takes
   the join back.
+- A place given to somebody else asks no "May be the same" about the two.

@@ -6,7 +6,7 @@ use common::{Editor, Folder};
 use mdoc_pii::{Category, Detection, Recognizer, rules::Number};
 use mdoc_session::{
     may_be, names,
-    open::{Done, Looked, OpenDocument, Who, Whom},
+    open::{Choice, Done, Looked, OpenDocument, Reach, Who, Whom},
 };
 use mdoc_store::lists::Lists;
 use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
@@ -254,4 +254,44 @@ fn a_first_name_fits_both_full_names() {
     let all = ["Daniel Robert", "Daniel Roberts", "Daniel James Robert"];
     let all = all.map(str::to_owned).to_vec();
     assert!(letters.asked(&[]).contains(&("Daniel".to_owned(), all)));
+}
+
+/// "Daniel Okafor" in a letter is his brother Samuel, says the user: nobody
+/// asks whether the two are one because of it, whoever has the lower number.
+/// Undo brings back what was asked.
+#[test]
+fn words_given_by_hand_ask_nothing() {
+    let brothers = ["Samuel Okafor", "Daniel Okafor"];
+    for first in [0, 1] {
+        let letters = Letters::new();
+        letters.replaced("Okafor called.", &["Okafor"]);
+        for name in [brothers[first], brothers[1 - first]] {
+            letters.replaced(&format!("{name} signed."), &[name]);
+        }
+        let text = "Daniel Okafor rang. Daniel Okafor wrote.";
+        let mut letter = letters.replaced(text, &brothers[1..]);
+        let mut editor = Editor::of(&letter);
+        let (before, on_page) = (asked_in(&mut letter, &[]), letters.asked(&[]));
+        assert_eq!((before.len(), on_page.len()), (0, 1));
+        let list = names::list(&mut letter.known().clone());
+        let samuel = list.iter().find(|one| one.words == brothers[..1]);
+        let samuel = samuel.expect("his name").number;
+        let give = |letter: &mut OpenDocument, editor: &mut Editor, reach| {
+            let mentions = letter.mentions();
+            let mut his = mentions.iter().filter(|one| one.who != Who::Known(samuel));
+            let at = his.next().expect("a place").at;
+            let whom = Whom::Name(samuel);
+            let done = letter.same_as(Some(&letters.vault), &[Choice { at, reach }], whom);
+            let done = done.expect("his brother's");
+            editor.act(letter, &done.edits, done.step);
+            assert_eq!(asked_in(letter, &[]), []);
+            assert_eq!(letters.asked(&[]), on_page);
+        };
+        // One of the two places, and then the other: all are given by hand.
+        give(&mut letter, &mut editor, Reach::This);
+        give(&mut letter, &mut editor, Reach::All);
+        while editor.travel(&mut letter, true) {}
+        assert_eq!(asked_in(&mut letter, &[]), before);
+        assert_eq!(letter.text().matches("PERSON").count(), 2);
+    }
 }
