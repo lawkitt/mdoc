@@ -14,7 +14,7 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 47] = [
+const NAMES: [&[&str]; 52] = [
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
@@ -94,6 +94,12 @@ const NAMES: [&[&str]; 47] = [
     &["Daniel James Harts", "Daniel Harts", "Harts"],
     &["John Mark Hart", "J. M. Hart", "Hart"],
     &["Mark John Hart", "M. J. Hart", "Harts"],
+    // A surname in a case, and one that is somebody's first name.
+    &["Олег Титов", "Олега Титова", "О. С. Титова", "Титов"],
+    &["Антон Титов", "Антону Титову", "Титов"],
+    &["Вера Титова", "Титова"],
+    &["Peter Roberts", "Roberts"],
+    &["Robert Stone", "Robert", "Stone"],
     // Two firms and what both are called, so that they meet.
     &["Elm Row Ltd", "Elm Row Limited", "Elm Row", "Elm Row LLP"],
     &[
@@ -672,7 +678,7 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     for c in unmixed(&words)
         .chars()
         .map(|c| if "._«»".contains(c) { ' ' } else { c })
-        .filter(|c| !"[*,&?~=`".contains(*c))
+        .filter(|c| !"[*,;&?~=`".contains(*c))
     {
         if apart
             && (bare.chars().next_back())
@@ -706,7 +712,9 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
         };
         match russian && long > 3 {
             true => ending.to_owned(),
-            false if ["müllers", "harts"].contains(&&w[..]) => w.trim_end_matches('s').to_owned(),
+            false if ["müllers", "harts", "roberts"].contains(&&w[..]) => {
+                w.trim_end_matches('s').to_owned()
+            }
             false => w,
         }
     })
@@ -766,7 +774,7 @@ fn fuller(full: &str, words: &str) -> bool {
 fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
     let letters = |text: &str| -> Vec<String> {
         let lower = text.split_whitespace().map(str::to_lowercase);
-        let bare = lower.map(|w| w.trim_matches(['.', ',']).to_owned());
+        let bare = lower.map(|w| w.trim_matches(['.', ',', ';']).to_owned());
         bare.filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
             .collect()
     };
@@ -791,7 +799,11 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
     let whole = whole.into_iter().map(|w| (w, false));
     let mut each = whole.chain(initials.into_iter().map(|w| (w, true)));
     let all = each.all(|(word, initial)| {
-        let is = |w: &String| w == word || initial && w.starts_with(word.as_str());
+        // Bob may be short for Robert.
+        let nick = !sure && person && word == "bob";
+        let is = |w: &String| {
+            w == word || initial && w.starts_with(word.as_str()) || nick && w == "robert"
+        };
         let hit = left.iter().position(is);
         hit.map(|at| left.remove(at)).is_some()
     });
@@ -2065,7 +2077,8 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             let longer = |q: &&Place| {
                 let full = q.words.as_deref().map(stems).unwrap_or_default();
                 // "Elm Row" is the whole name of "Elm Row Ltd".
-                let bare = q.words.as_deref().and_then(without_form).map(stems);
+                let line = q.words.as_deref().map(on_one_line);
+                let bare = line.as_deref().and_then(without_form).map(stems);
                 q.number == p.number
                     && full.len() > words.len()
                     && !q.by_hand
@@ -2243,9 +2256,45 @@ fn fits_one(
         if person && gone && !inside && under(false) && !under(true) && !known {
             return Err(format!("{:?} may be the forgotten one", p.words));
         }
-        if !person || words.len() != 1 || words[0].len() < 3 || !words[0].is_ascii() {
+        let raw = p.words.to_lowercase();
+        let russian = ["петров", "титов"].contains(&&raw[..]);
+        let latin = person && words.iter().all(|w| w.is_ascii());
+        let russian = russian && p.category == Category::Person;
+        if !(latin || russian) || words.len() != 1 || words[0].len() < 3 {
             continue;
         }
+        let says = |q: &Place, word: &str| {
+            let words = q.words.as_deref().unwrap_or_default().to_lowercase();
+            words.split(|c: char| !c.is_alphabetic()).any(|w| w == word)
+        };
+        // "Олега Титова" is a Титов in a case, and "Вера Титова" may be one for
+        // all that anybody knows; "Анна Титова" is none.
+        let in_case = |q: &Place| {
+            let ends = [
+                ("а", &["ивана", "олега", "вера"][..]),
+                ("у", &["ивану", "антону"]),
+            ];
+            let full = q.words.as_deref().map(stems).unwrap_or_default();
+            let initials = full.iter().filter(|w| w.chars().count() > 1).count() == 1;
+            ends.iter().any(|(end, first)| {
+                says(q, &format!("{raw}{end}"))
+                    && (initials || first.iter().any(|name| says(q, name)))
+            })
+        };
+        // "Peter Roberts" is no Robert beside "Robert Stone", nor is that one a
+        // Roberts: only a surname is one beside another.
+        let with_s = format!("{}s", words[0]);
+        let written = if raw == with_s { &raw } else { &words[0] };
+        let last = |q: &Place| {
+            let full = q.words.as_deref().map(stems).unwrap_or_default();
+            full.len() > 1 && full.last() == Some(&words[0])
+        };
+        let of_root = |q: &&Place| names.root(q.number) == names.root(number);
+        let surname = places.iter().filter(of_root).any(last);
+        let fits = |q: &Place| match russian {
+            true => says(q, &raw) || in_case(q),
+            false => says(q, written) || surname && last(q),
+        };
         // No man's name is a woman's.
         let text = &world.letters[letter].d.state.text;
         let woman = title(&text[..p.range.start], &p.words);
@@ -2278,7 +2327,9 @@ fn fits_one(
             let fit = places.iter().filter(own).filter(person).filter(|p| {
                 let full = p.words.as_deref().map(stems).unwrap_or_default();
                 let long = full.iter().filter(|w| w.len() > 1).count();
-                full.contains(&words[0]) && if lone { full.len() == 1 } else { long > 1 }
+                full.contains(&words[0])
+                    && (lone || fits(p))
+                    && if lone { full.len() == 1 } else { long > 1 }
             });
             let fit = fit.map(|p| names.root(p.number));
             fit.filter(|number| lone || !other(*number)).collect()
@@ -2297,6 +2348,13 @@ fn fits_one(
             .any(|once| names.root(once.number) == root && stems(&once.words) == words);
         if other(root) && !of(true).contains(&root) && !fixed && !said {
             return Err(format!("{:?} has the other title than {number}", p.words));
+        }
+        // Nor is "Hart" Daniel Harts, whatever a title says of others.
+        let long = |q: &&Place| (q.words.as_deref()).is_some_and(|w| stems(w).len() > 1);
+        let mut theirs = places.iter().filter(of_root).filter(long).peekable();
+        let only_with_s = theirs.peek().is_some() && theirs.all(|q| last(q) && says(q, &with_s));
+        if raw == words[0] && only_with_s && !of(true).contains(&root) && !own && !fixed && !said {
+            return Err(format!("{:?} is only like {number}", p.words));
         }
         if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {
             return Err(format!("{:?} fits two, but is {number}", p.words));

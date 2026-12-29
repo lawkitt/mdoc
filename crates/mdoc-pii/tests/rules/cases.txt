@@ -1486,3 +1486,25 @@ A: save Zahlt der Mieter 3 Monate nicht, geht er. / A: saved Zahlt der Mieter 3 
 A: save Give each person 2 keys, and PERSON 2 one. / A: saved Give each person 2 keys, and PERSON 2 one. / A: saved-asks person 2|PERSON 2
 A: reads tenant-3, TENANT_3, person-2 and person_2 pay. => Cy Lane, Cy Lane, Bob Hart and Bob Hart pay.
 A: save Person 1 agrees. / A: tell Person 1|1 / A: saved Ann Lee agrees. / A: new Ann Lee / A: saved Ann Lee agrees.
+## a lone surname that can be the basic form of two is nobody's, also where one of them stands in a case
+A@1: doc Олега Титова не было. Игорь Титов подписал. Титов ушёл. / A: scan Олега Титова|Игорь Титов / A: all / A: all / A: stands PERSON_1 не было. PERSON_2 подписал. PERSON_3 ушёл.
+B@2: doc Титова Олега Сергеевича не было. Титов Игорь Петрович подписал. Титов ушёл. / B: scan Титова Олега Сергеевича|Титов Игорь Петрович / B: all / B: all / B: stands PERSON_4 не было. PERSON_5 подписал. PERSON_6 ушёл.
+C@3: doc Daniel Harts Brief kam an. Maya Hart las ihn. Hart ging. / C: scan Daniel Harts|Maya Hart / C: all / C: all / C: stands PERSON_7 Brief kam an. PERSON_8 las ihn. PERSON_9 ging.
+D@4: doc Daniel Harts Brief kam. Daniel Hart las ihn. Hart ging. / D: scan Daniel Harts|Daniel Hart / D: all / D: all / D: stands PERSON_10 Brief kam. PERSON_11 las ihn. PERSON_12 ging.
+## with initials too, and a title that rules one out doesn't make it the other's
+A@1: doc Олега Титова не было. И. П. Титов подписал. Титов ушёл. / A: scan Олега Титова|И. П. Титов / A: all / A: all / A: stands PERSON_1 не было. PERSON_2 подписал. PERSON_3 ушёл.
+B@2: doc Титова О. С. не было. Игорь Титов подписал. Титов ушёл. / B: scan Титова О. С.|Игорь Титов / B: all / B: all / B: stands PERSON_4 не было. PERSON_5 подписал. PERSON_6 ушёл.
+C@3: doc Daniel Harts Brief kam. M. J. Hart las ihn. Hart ging. / C: scan Daniel Harts|M. J. Hart / C: all / C: all / C: stands PERSON_7 Brief kam. PERSON_8 las ihn. PERSON_9 ging.
+D@4: doc Ms Maya Hart signed. Daniel Harts left. Mr Hart called. / D: scan Ms Maya Hart|Daniel Harts / D: all / D: all / D: stands PERSON_10 signed. PERSON_11 left. Mr PERSON_12 called.
+E@5: doc Титов О. С. и Титова В. И. пришли. Титов ушёл. / E: scan Титов О. С.|Титова В. И. / E: all / E: all / E: stands PERSON_13 и PERSON_14 пришли. PERSON_15 ушёл.
+F@6: doc Титов Олег Сергеевич подписал. Титова О. С. не было. Титов ушёл. / F: scan Титов Олег Сергеевич|Титова О. С. / F: all / F: all / F: stands PERSON_16 подписал. PERSON_16 не было. PERSON_16 ушёл.
+## but only where both can be, a surname against a surname
+A@1: doc Олег Титов и Марина Титова пришли. Титов ушёл. / A: scan Олег Титов|Марина Титова / A: all / A: all / A: stands PERSON_1 и PERSON_2 пришли. PERSON_1 ушёл.
+B@2: doc Олег Титов ждал Анны Титовой. Титов ушёл. / B: scan Олег Титов|Анны Титовой / B: all / B: all / B: stands PERSON_3 ждал PERSON_4. PERSON_3 ушёл.
+C@3: doc Peter Roberts met Robert Stone. Robert left. / C: scan Peter Roberts|Robert Stone / C: all / C: all / C: stands PERSON_5 met PERSON_6. PERSON_6 left.
+D@4: doc Олега Титова не было. Титов ушёл. / D: scan Олега Титова / D: all / D: all / D: stands PERSON_7 не было. PERSON_8 ушёл.
+## whether an unknown first name is a man's in a case nobody can say: Вера beside Анна, whose name is known
+A@1: doc Олег Титов и Вера Титова пришли. Титов ушёл. / A: scan Олег Титов|Вера Титова / A: all / A: all / A: stands PERSON_1 и PERSON_2 пришли. PERSON_3 ушёл.
+B@2: doc Олег Титов и Анна Титова пришли. Титов ушёл. / B: scan Олег Титов|Анна Титова / B: all / B: all / B: stands PERSON_4 и PERSON_5 пришли. PERSON_4 ушёл.
+C@3: doc Титов Олег Петрович и Титова Вера Ивановна пришли. Титов ушёл. / C: scan Титов Олег Петрович|Титова Вера Ивановна / C: all / C: all / C: stands PERSON_6 и PERSON_7 пришли. PERSON_6 ушёл.
+D@4: doc Ивана Титова не было. Иван Титов подписал. Титов ушёл. / D: scan Ивана Титова|Иван Титов / D: all / D: all / D: stands PERSON_8 не было. PERSON_9 подписал. PERSON_10 ушёл.

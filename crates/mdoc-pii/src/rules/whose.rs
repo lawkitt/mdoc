@@ -1236,6 +1236,19 @@ impl<'a> Asked<'a> {
             }
         };
         let may = |category: Category| category == Category::Person;
+        // They only take the word from others: no title makes it theirs.
+        let mut behind: Vec<Longer> = Vec::new();
+        let mut add = |full: &Rc<Words>, who: Option<Number>, lends: bool| {
+            if words.len() == 1 && words.surname_behind(full) {
+                let words = Some(full.clone());
+                behind.push(Longer {
+                    words,
+                    who,
+                    lends: false,
+                });
+            }
+            add(full, who, lends);
+        };
         for (mark, full) in seen.open.marks.iter().zip(&seen.words) {
             let who = mark.name().map(|n| seen.names.root(n));
             let category = match mark.what {
@@ -1327,6 +1340,17 @@ impl<'a> Asked<'a> {
                     exact.next().unwrap_or_default() || written(one, &|full| words.basic_in(full))
                 });
             }
+        }
+        // "Титов" is no more Игорь Титов than the one of "Олега Титова".
+        let surname =
+            |one: &Longer| (one.words.as_ref()).is_some_and(|full| words.surname_in(full));
+        if out.iter().any(surname) {
+            let same = |a: &Longer, b: &Longer| match (who(a), who(b)) {
+                (Some(a), Some(b)) => a == b,
+                _ => matches!((&a.words, &b.words), (Some(a), Some(b)) if a.same(b)),
+            };
+            behind.retain(|other| !out.iter().any(|one| same(one, other)));
+            out.append(&mut behind);
         }
         out
     }

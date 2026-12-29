@@ -1030,6 +1030,34 @@ impl Words {
         basic && (self.words.iter()).all(|word| full.words.iter().any(|w| w.lower == word.lower))
     }
 
+    /// The surname of a full name, also one with initials alone.
+    fn surnames(&self) -> impl Iterator<Item = &Word> {
+        let initials = self.fullness().0 == 1;
+        (self.words.iter()).filter(move |w| w.surname || initials && w.long)
+    }
+
+    /// Whether it is the surname of `full`, in any form.
+    pub fn surname_in(&self, full: &Self) -> bool {
+        let is = |word: &Word| full.surnames().any(|w| w.alike(word));
+        self.words.iter().all(is)
+    }
+
+    /// Whether it can be the basic form of a surname that `full` has in
+    /// another case: "Титов" of "Олега Титова", "Hart" of "Daniel Harts".
+    /// It is none of "Анна Титова"; but nothing here says whether "Вера" is a
+    /// woman's own name, as "Олега" is not, nor whose "О. С. Титова" is.
+    pub fn surname_behind(&self, full: &Self) -> bool {
+        let may_be_case =
+            |w: &Word| !w.surname && w.bases.len() > 1 && nicknames(&w.lower).is_empty();
+        let his = full.woman() != Some(true)
+            && (full.fullness().0 == 1 || full.words.iter().any(may_be_case));
+        let is = |word: &Word, w: &Word| {
+            w.with_s.contains(&word.lower) || his && surname_of_both(&word.lower, &w.lower)
+        };
+        let of = |word: &Word| full.surnames().any(|w| is(word, w));
+        full.len() > 1 && self.words.iter().all(of)
+    }
+
     /// Whether it is a word of `full` in its basic form, or a case of one
     /// that `full` has in its basic form.
     pub fn basic_in(&self, full: &Self) -> bool {
