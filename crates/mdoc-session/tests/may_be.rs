@@ -295,3 +295,62 @@ fn words_given_by_hand_ask_nothing() {
         assert_eq!(letter.text().matches("PERSON").count(), 2);
     }
 }
+
+/// Nor where all that another letter has of Samuel is given by hand, too.
+#[test]
+fn words_given_by_hand_ask_nothing_beside_others() {
+    let letters = Letters::new();
+    letters.replaced("Daniel Okafor paid.", &["Daniel Okafor"]);
+    let mut other = letters.letter("Samuel Okafor wrote.", &["Samuel Okafor"]);
+    let first = |open: &OpenDocument| Choice {
+        at: open.mentions()[0].at,
+        reach: Reach::This,
+    };
+    let vault = Some(&letters.vault);
+    let this = first(&other);
+    let samuel = other.new_alias(vault, this, None).expect("a name").answer;
+    let mut letter = letters.replaced("Daniel Okafor rang.", &["Daniel Okafor"]);
+    let this = first(&letter);
+    let done = letter.same_as(vault, &[this], Whom::Name(samuel));
+    done.expect("his brother's");
+    assert_eq!(asked_in(&mut letter, &[]), []);
+}
+
+/// Somebody all of whose places are given by hand, and who stands nowhere
+/// else, goes by those words: "Hart" may be Maya Hart.
+#[test]
+fn words_given_by_hand_ask_where_there_are_no_others() {
+    let letters = Letters::new();
+    let found = ["Ann Lee", "Maya Hart"];
+    let mut letter = letters.replaced("Ann Lee met Maya Hart.", &found);
+    for from in ["Ann Lee", "Maya Hart"] {
+        let mentions = letter.mentions();
+        let at = |words: &str| {
+            let mut of = mentions.iter();
+            let of = of.find(|one| one.words.as_deref() == Some(words));
+            of.expect("a place").at
+        };
+        let this = Choice {
+            at: at(from),
+            reach: Reach::This,
+        };
+        let vault = Some(&letters.vault);
+        match from {
+            "Ann Lee" => drop(letter.new_alias(vault, this, None).expect("somebody new")),
+            _ => drop(
+                letter
+                    .same_as(vault, &[this], Whom::At(at("Ann Lee")))
+                    .expect("the same"),
+            ),
+        }
+    }
+    let at = letter.text().len();
+    let done = letter.act(Some(&letters.vault), |p, d| {
+        p.edit(d, at..at, " Hart left.")?;
+        p.point(d, (at + 1).into()..(at + 5).into(), Category::Person);
+        Ok(())
+    });
+    done.expect("pointed at");
+    let asked = asked_in(&mut letter, &[]);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+}

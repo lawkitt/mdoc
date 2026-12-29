@@ -330,12 +330,14 @@ impl OpenDocument {
                     Who::Known(number) if *reach == Reach::All => Some(number),
                     _ => None,
                 });
-            let mut two = match stay_two {
+            let now = match stay_two {
                 true => in_full(p, d, &asked, known.chain([root]).collect()),
                 false => HashSet::new(),
             };
-            two.extend(seen);
-            let stay_two = |one| one != root && two.contains(&one) && two.contains(&root);
+            let stay_two = |one| {
+                let both = |two: &HashSet<_>| two.contains(&one) && two.contains(&root);
+                one != root && (both(&seen) || both(&now))
+            };
             for (chosen, reach) in &chosen {
                 match (&chosen.first.who, reach) {
                     (Who::Known(number), Reach::All) if !stay_two(*number) => {

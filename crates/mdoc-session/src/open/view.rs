@@ -7,7 +7,9 @@ use crate::{
 };
 use mdoc_pii::{
     Category,
-    rules::{Document, Documents, Left, Number, PlaceId, Project, Proposal, State, Whose, goes_by},
+    rules::{
+        Document, Documents, Left, Name, Number, PlaceId, Project, Proposal, State, Whose, goes_by,
+    },
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -243,6 +245,20 @@ impl OpenDocument {
         of.collect()
     }
 
+    /// What `number` goes by in all but this document.
+    fn called_elsewhere(&mut self, number: Number, category: Category) -> Vec<String> {
+        let project = self.known.project();
+        let known = project.names.get(number).into_iter();
+        let held = known.flat_map(Name::known);
+        let held = held.map(|held| (held.words.as_str(), held.by_hand));
+        let others = (project.documents.iter()).filter(|one| one.document != self.document.id);
+        let used = (others.flat_map(|one| &one.places)).filter(|used| used.number == number);
+        let used = used.filter_map(|used| Some((used.words.as_deref()?, used.by_hand)));
+        let all: Vec<_> = held.chain(used).collect();
+        let own = goes_by(&all, Some(category)).into_iter();
+        own.map(str::to_owned).collect()
+    }
+
     /// The names in `mentions`, by category and then by first mention.
     pub fn rows(&mut self, mentions: &[Mention]) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
@@ -316,15 +332,13 @@ impl OpenDocument {
                 called.sort_by_key(|words| Some(*words) != kept);
             }
             for (number, said) in said {
-                // What the Project calls it says whether a place that the user
-                // gave to it says more of its name, or somebody else's.
+                // What the others call it says whether a place that the user
+                // gave to it here says more of its name, or somebody else's.
                 let known = match row.who {
                     Who::Known(root) if !found(said) => {
-                        let project = self.known.project();
-                        let (words, called) = project.listed(&[number.unwrap_or(root)]);
-                        words.into_iter().next().filter(|_| called > 0)
+                        self.called_elsewhere(number.unwrap_or(root), row.category)
                     }
-                    _ => None,
+                    _ => Vec::new(),
                 };
                 let known = known.iter().map(|words| (words.as_str(), false));
                 let all: Vec<_> = known.chain(said.iter().copied()).collect();
