@@ -31,7 +31,7 @@ struct ProjectNamesList: View {
         Button("Rename…", systemImage: "pencil") {
             names.renaming = row
         }
-        if rows.contains(where: { $0.id != row.id && $0.name.category == row.name.category }) {
+        if rows.contains(where: row.mayBe) {
             Button("Same as…", systemImage: "link") {
                 names.joining = row
             }

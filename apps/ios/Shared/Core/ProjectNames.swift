@@ -180,10 +180,15 @@ struct NameRow: Identifiable, Hashable, Sendable {
             || names.contains { aliasHas(alias: $0.alias, category: $0.category, typed: typed) }
     }
 
-    /// Those of `rows` that this one may be made one with: of its category, by
-    /// the alphabet.
+    /// Whether the user may make this one and `other` one: of one category, and
+    /// `other` has words to know it by.
+    func mayBe(_ other: NameRow) -> Bool {
+        other.id != id && other.name.category == name.category && !other.wordings.isEmpty
+    }
+
+    /// Those of `rows` that this one may be made one with, by the alphabet.
     func others(in rows: [NameRow]) -> [NameRow] {
-        rows.filter { $0.id != id && $0.name.category == name.category }
+        rows.filter(mayBe)
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
