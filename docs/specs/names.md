@@ -72,8 +72,9 @@ Decided once, when a find is accepted; only the user changes it.
   beside a known surname belong to it.
 - **A choice by hand** counts for its place, not for a firm's name over it. Its
   words name that person only if they say more of the name or stand alone. If
-  mdoc would say somebody else, new finds of a full name in the Project, or a
-  single word in that document, get their own alias.
+  two people then go by a full name, or nobody, new finds of it get their own
+  alias. So does a single word in that document, if mdoc would say somebody
+  else.
 - **Belongs to** (an address, a phone) is one field and decides nothing.
 
 All else gets its own alias.
@@ -82,7 +83,7 @@ All else gets its own alias.
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
   Whose it is, is decided again, with those mdoc had put under that number
-  there; a choice by hand stays. Marking part of a waiting find is the same. No
+  there; a choice by hand stays. No
   longer name reaches over corrected words. What a correction cuts off is asked
   about: capitalized words, and any where the place was corrected before.
 - **Typing into an alias** drops the place; its words stay known.

@@ -2,6 +2,7 @@
 //! place is.
 use super::{
     Names, Proposal, Whose,
+    answers::goes_by,
     firm::{self, Firm},
     open::{Mark, Open, Span, What, cuts_alias, overlap, real},
     records::{Left, Number, Summary},
@@ -1548,8 +1549,9 @@ impl Words {
 }
 
 impl Seen<'_> {
-    /// Whom the user gave `words` by hand: a full name in any document of the
-    /// Project, one word only in this one.
+    /// Whom the user gave `words` by hand: one word only in this document, a
+    /// full name in any one of the Project, if that person goes by it. "Олег
+    /// Титов" under Марк Титов was a slip there and says nothing elsewhere.
     pub fn given(&self, words: &Words, wordings: &Wordings) -> Vec<Number> {
         let here = self
             .named()
@@ -1559,8 +1561,20 @@ impl Seen<'_> {
             .map(|one| (one.number, &one.words));
         (here.map(|(_, n, w)| (n, w)).chain(there))
             .filter(|(_, w)| wordings.one(w, words))
+            .filter(|(n, w)| words.len() < 2 || self.is_called(*n, w))
             .map(|(n, _)| n)
             .collect()
+    }
+
+    /// Whether `number` goes by these `words` of it ([`goes_by`]).
+    pub fn is_called(&self, number: Number, words: &Words) -> bool {
+        let here = (self.named()).map(|(at, n, w)| (n, w, self.open.marks[at].by_hand()));
+        let there = (self.elsewhere()).map(|(n, w, by_hand, _)| (n, w, by_hand));
+        let all = here.chain(there).chain(self.remembered());
+        let all: Vec<_> = (all.filter(|(n, ..)| *n == number))
+            .map(|(_, w, by_hand)| (w.written.as_str(), by_hand))
+            .collect();
+        goes_by(&all, self.names.category(number)).contains(&words.written.as_str())
     }
 
     /// Whose these words are in the Project, by the full names there. A lone

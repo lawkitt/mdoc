@@ -535,7 +535,9 @@ fn meeting(
                     .any(|n| !held.contains(&to.names.root(*n)));
                 doubt |= (open.marks.iter().zip(&here.words))
                     .filter(|(mark, w)| mark.by_hand() && w.same(words))
-                    .any(|(mark, _)| mark.name().map(|n| from.names.root(n)) != Some(*root));
+                    .filter_map(|(mark, w)| Some((mark.name()?, w)))
+                    .filter(|(n, w)| words.len() < 2 || here.is_called(*n, w))
+                    .any(|(n, _)| from.names.root(n) != *root);
                 known.extend(held);
             }
         }
