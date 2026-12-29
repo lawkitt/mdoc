@@ -1,14 +1,20 @@
 //! A Project's names as the names list shows them ([`mdoc_session::names`]):
 //! one row for each that shows, with those combined into it, whether a
-//! document uses it, and the others that have the same words.
+//! document uses it, and who may be the same.
 
+mod find;
+mod sentences;
+
+pub(crate) use find::{Found, Group, Line};
 pub(crate) use mdoc_session::names::Listed;
+pub(crate) use sentences::{Sentence, sentences};
 
 use mdoc_editor::on_one_line;
 use mdoc_pii::{
     Category,
     rules::{Number, Refused},
 };
+use mdoc_session::may_be::{self, Question};
 use mdoc_vault::Known;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Names {
     known: Known,
     pub(crate) rows: Vec<Row>,
+    /// Those who may be somebody else here, by the alphabet.
+    pub(crate) questions: Vec<Question<Number>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,16 +32,61 @@ pub(crate) struct Row {
     pub(crate) name: Listed,
     /// The names combined into it, each with its Separate.
     pub(crate) members: Vec<Listed>,
+    /// The words it is shown by.
+    pub(crate) title: String,
+    /// Its words as they read, each with its places in the Project's
+    /// documents as they were last saved, the most first.
+    pub(crate) spellings: Vec<(String, usize)>,
     /// How many documents of the Project have one of them.
     pub(crate) documents: usize,
-    /// The other rows that have some of its words, in capitals or not.
-    pub(crate) duplicates: Vec<Listed>,
 }
 
 impl Names {
-    pub(crate) fn of(mut known: Known) -> Self {
-        let rows = rows(mdoc_session::names::list(&mut known), known.names());
-        Self { known, rows }
+    /// `apart`: the pairs of which the user said that they are two.
+    pub(crate) fn of(mut known: Known, apart: &[(Number, Number)]) -> Self {
+        let list = mdoc_session::names::list(&mut known);
+        let questions = may_be::of_project(&mut known, &list, apart);
+        let rows = rows(list, known.names());
+        let mut names = Self {
+            known,
+            rows,
+            questions: Vec::new(),
+        };
+        let by_title = |number: &Number| names.row(*number).map(|row| row.title.to_lowercase());
+        let mut questions = questions;
+        for one in &mut questions {
+            one.fits.sort_by_cached_key(by_title);
+        }
+        questions.sort_by_cached_key(|one| by_title(&one.name));
+        names.questions = questions;
+        names
+    }
+
+    /// Whom `row` may be.
+    pub(crate) fn asked(&self, row: &Row) -> Option<&Question<Number>> {
+        (self.questions.iter()).find(|one| one.name == row.name.number)
+    }
+
+    /// Of two rows the one that shows as the other once they are one: the
+    /// fuller name keeps its alias, or else `chosen`.
+    pub(crate) fn joins(&self, one: &Row, chosen: &Row) -> (Number, Number) {
+        let full = |row: &Row| may_be::fullness(&row.title);
+        let (one_is, chosen_is) = (one.name.number, chosen.name.number);
+        let asked = (self.asked(one)).is_some_and(|asked| asked.fits.contains(&chosen_is));
+        match !asked && full(one) > full(chosen) {
+            true => (chosen_is, one_is),
+            false => (one_is, chosen_is),
+        }
+    }
+
+    /// Which alias name `number` would have in each category.
+    pub(crate) fn in_categories(&self, number: Number) -> Vec<(Category, String)> {
+        let mut known = self.known.clone();
+        let alias = |category| {
+            known.project().set_category(number, category).ok()?;
+            Some((category, known.names().alias(number)?))
+        };
+        Category::ALL.into_iter().filter_map(alias).collect()
     }
 
     /// Whether `known` has the same names in the same documents.
@@ -59,6 +112,22 @@ impl Names {
     /// Whether name `number` is combined into `root` itself.
     pub(crate) fn is_into(&self, number: Number, root: Number) -> bool {
         is_into(self.known.names(), number, root)
+    }
+
+    /// The words of those that hang below name `number`, joined to it itself or
+    /// to one of them: they go where it goes.
+    pub(crate) fn below(&self, number: Number) -> Vec<String> {
+        let names = self.known.names();
+        let hangs = |one: &&Listed| {
+            let mut into = one.into;
+            while let Some(on) = into.filter(|on| *on != number) {
+                into = names.get(on).and_then(|name| name.into);
+            }
+            into.is_some()
+        };
+        let row = self.row(number).into_iter().flat_map(|row| &row.members);
+        let below = row.filter(hangs).filter_map(|one| one.words.first());
+        below.map(|words| on_one_line(words)).collect()
     }
 
     /// The row of name `number`, also of one combined into another.
@@ -92,13 +161,33 @@ impl Row {
         (self.all().flat_map(|one| &one.words)).map(|words| on_one_line(words))
     }
 
-    /// Those of [`Self::words`] that its names go by.
-    fn called(&self) -> impl Iterator<Item = String> {
-        (self.all().flat_map(|one| &one.words[..one.called])).map(|words| on_one_line(words))
-    }
-
     pub(crate) fn ids(&self) -> impl Iterator<Item = Number> + '_ {
         self.all().map(|one| one.number)
+    }
+
+    pub(crate) fn places(&self) -> usize {
+        self.spellings.iter().map(|(_, places)| places).sum()
+    }
+
+    /// The documents that have it, by `spelling` alone where one is given,
+    /// and at how many places.
+    pub(crate) fn stands(&self, spelling: Option<&str>) -> BTreeMap<&str, usize> {
+        let mut stands = BTreeMap::new();
+        for (document, words) in self.all().flat_map(|one| &one.documents) {
+            let read = |words: &str| spelling.is_none_or(|only| on_one_line(words) == only);
+            let places = words.iter().filter(|(words, _)| read(words));
+            let places: usize = places.map(|(_, places)| places).sum();
+            if places > 0 {
+                *stands.entry(document.as_str()).or_default() += places;
+            }
+        }
+        stands
+    }
+
+    /// Its own words, where a document has them: what one sentence of it shows.
+    pub(crate) fn own_words(&self) -> Option<&str> {
+        let own = Some(self.title.as_str());
+        own.filter(|_| !self.stands(own).is_empty())
     }
 
     /// All its names, as the list shows them.
@@ -123,35 +212,32 @@ fn rows(list: Vec<Listed>, names: &mdoc_pii::rules::Names) -> Vec<Row> {
         let row = Row {
             name: shown.into_iter().next()?,
             members,
+            title: String::new(),
+            spellings: Vec::new(),
             documents: 0,
-            duplicates: Vec::new(),
         };
-        let documents: BTreeSet<_> = row.all().flat_map(|one| &one.documents).collect();
+        let documents: BTreeSet<_> = row.all().flat_map(|one| one.documents.keys()).collect();
         let documents = documents.len();
-        let has_words = row.words().next().is_some();
-        has_words.then_some(Row { documents, ..row })
+        let title = row.words().next()?;
+        let mut spellings: Vec<(String, usize)> = Vec::new();
+        for words in row.words() {
+            if !spellings.iter().any(|(same, _)| *same == words) {
+                spellings.push((words, 0));
+            }
+        }
+        for (words, places) in row.all().flat_map(|one| one.documents.values().flatten()) {
+            let words = on_one_line(words);
+            if let Some((_, all)) = spellings.iter_mut().find(|(same, _)| *same == words) {
+                *all += places;
+            }
+        }
+        spellings.sort_by_key(|(_, places)| std::cmp::Reverse(*places));
+        Some(Row {
+            title,
+            spellings,
+            documents,
+            ..row
+        })
     });
-    let mut rows: Vec<Row> = rows.collect();
-    let mut having: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (at, row) in rows.iter().enumerate() {
-        for words in row.called() {
-            // "Hartley Heating" is "HARTLEY HEATING".
-            let rows = having.entry(words.to_lowercase()).or_default();
-            if rows.last() != Some(&at) {
-                rows.push(at);
-            }
-        }
-    }
-    for having in having.values() {
-        for at in having {
-            for other in having.iter().filter(|other| *other != at) {
-                let other = rows[*other].name.clone();
-                let duplicates = &mut rows[*at].duplicates;
-                if !duplicates.contains(&other) {
-                    duplicates.push(other);
-                }
-            }
-        }
-    }
-    rows
+    rows.collect()
 }

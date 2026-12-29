@@ -32,7 +32,7 @@ fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppCo
     cx.run_until_parked();
     assert_eq!(project(&tabs, cx, &id).name, "Petrova v Northwind");
     tabs.update(cx, |tabs, cx| {
-        tabs.add_project_name(&id, "Project Bluebird", cx)
+        tabs.add_project_name(&id, "Project Bluebird", mdoc_pii::Category::Person, cx);
     });
     cx.run_until_parked();
     let words = |cx: &mut VisualTestContext| {

@@ -200,9 +200,10 @@ pub(super) enum ProjectEvent {
     Moved,
     /// Add a name to the tab's Project before it appears.
     AddTerm(String),
-    /// Keep a dismissed merge hint, as its (shorter, fuller) names, in the
-    /// tab's Project.
-    DismissHint(Number, Number),
+    /// The user said that these pairs are two: the Project keeps it.
+    Apart(Vec<(Number, Number)>),
+    /// Show whom this name may be, on the Project's Names page.
+    Compare(Number),
     /// The user merged a name into another.
     Merged {
         /// "Clara Voss is now Ada Kern".
@@ -767,6 +768,7 @@ impl Workspace {
             || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
+            || self.scan_settings_open()
     }
     /// Focus the active document without changing which document is active.
     fn focus_active(&self, window: &mut Window, cx: &mut App) {
@@ -885,6 +887,7 @@ impl Workspace {
             || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
+            || self.scan_settings_open()
             || self.palette.palette.is_some()
             || self.palette.shortcuts.is_some()
             || window

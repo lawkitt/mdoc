@@ -10,7 +10,7 @@ use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
 use crate::workspace::projects::text;
-use gpui::{Context, Focusable, PathPromptOptions, Window, prelude::*, px};
+use gpui::{Context, PathPromptOptions, Window, prelude::*, px};
 use mdoc_pii::rules::Number;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{DocumentSummary, ReplySummary, VaultError};
@@ -32,7 +32,8 @@ impl Workspace {
 
     /// Esc in the Add name field empties it.
     pub(super) fn clear_page_name(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = &self.project_ui.page {
+        if let Some(page) = self.project_ui.page.as_mut() {
+            page.names.new_category = None;
             page.add.update(cx, |input, cx| input.reset(cx));
         }
     }
@@ -103,13 +104,9 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 match this.forget_project_name(&project, name, &asked, cx) {
                     Ok(()) => {
-                        if let Some(page) = this
-                            .project_ui
-                            .page
-                            .as_ref()
-                            .filter(|page| page.id == project)
-                        {
-                            window.focus(&page.add.read(cx).focus_handle(cx), cx);
+                        let page = this.project_ui.page.as_ref();
+                        if page.is_some_and(|page| page.id == project) {
+                            this.focus_names_list(window, cx);
                         }
                     }
                     Err(VaultError::Changed) => {
@@ -168,62 +165,51 @@ impl Workspace {
             return;
         }
         self.close_menus(window, cx);
-        if let Some(view) = self.active_view() {
-            view.update(cx, |view, _| {
-                view.active = false;
-                view.pii.dismiss_popup();
-            });
+        // The sheet opens over the page as it stands.
+        if matches!(place, Place::ScanSettings)
+            && (self.project_ui.page.as_ref()).is_some_and(|page| page.id == id)
+        {
+            let back = window.focused(cx);
+            return self.open_scan_settings(back, cx);
         }
-        self.reply_page = None;
-        self.project_ui.list_open = false;
-        self.project_ui.project_list_return = None;
-        self.end_rename(true, cx);
         let input = |cx: &mut gpui::Context<SearchInput>, placeholder, context| {
             SearchInput::new(cx)
                 .with_theme(self.window.theme.clone())
                 .with_placeholder(placeholder)
                 .with_key_context(context)
         };
-        let filter = cx.new(|cx| input(cx, text::SEARCH_NAMES, "ProjectPageFilter"));
+        let filter = cx.new(|cx| input(cx, text::SEARCH_NAMES_OR_ALIASES, "ProjectPageFilter"));
         let add = cx.new(|cx| input(cx, text::ADD_A_NAME, "ProjectTerm"));
-        let changes = cx.subscribe(&filter, |_, _, _: &SearchInputEvent, cx| cx.notify());
-        let segment = match place {
-            Place::Categories => Segment::Names,
-            Place::Header | Place::Rename | Place::Delete => Segment::Documents,
-        };
+        let changes = cx.subscribe(&filter, |this, _, _: &SearchInputEvent, cx| {
+            this.names_searched(cx)
+        });
         let page = ProjectPage {
             id: id.into(),
-            segment,
-            #[cfg(all(
-                debug_assertions,
-                feature = "headless-renders",
-                any(target_os = "macos", target_os = "windows")
-            ))]
-            place,
+            segment: Segment::Documents,
             filter,
             add,
             scroll: gpui::ScrollHandle::new(),
             title_focus: cx.focus_handle().tab_index(0).tab_stop(true),
-            category_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             controls: RefCell::new(HashMap::new()),
             grid_width: Default::default(),
             renaming: None,
             renaming_from: String::new(),
             refusal: None,
+            names: super::names::NamesTab::new(cx),
+            scan_settings: None,
+            back_to: None,
             _filter_changes: changes,
         };
-        let focus = match place {
-            Place::Categories => page.category_focus.clone(),
-            _ => page.title_focus.clone(),
-        };
-        self.project_ui.page = Some(page);
-        self.note_destination(crate::workspace::sidebar::navigation::Arrival::Visit, cx);
-        self.drop_if_empty_new(self.tabs.active(), window, cx);
+        let focus = page.title_focus.clone();
+        self.put_project_page(page, window, cx);
         match place {
             Place::Rename => self.start_rename_project(id.into(), window, cx),
             Place::Delete => self.delete_project(id.into(), window, cx),
             // Controls are mounted on the next frame; GPUI reveals a focused descendant.
             _ => window.defer(cx, move |window, cx| window.focus(&focus, cx)),
+        }
+        if matches!(place, Place::ScanSettings) {
+            self.open_scan_settings(None, cx);
         }
         cx.notify();
     }
@@ -257,6 +243,7 @@ impl Workspace {
             return;
         }
         page.segment = segment;
+        page.back_to = None;
         if segment == Segment::Activity {
             let id = page.id.clone();
             self.load_ai_activity(&id);
@@ -355,19 +342,19 @@ impl Workspace {
         members
     }
 
+    /// Those of [`Self::member_summaries`], and the ones that don't open: the
+    /// names count them as they were last read.
+    pub(in crate::workspace) fn counted_documents(&self, id: &str) -> Vec<DocumentSummary> {
+        let mut counted = self.member_summaries(id);
+        if let Some(vault) = self.vault.vault() {
+            counted.extend(vault.unopened_in(Some(id)));
+        }
+        counted
+    }
+
     /// Project `id`'s AI Replies, newest first: its own and its documents'.
     pub(in crate::workspace) fn project_replies(&self, id: &str) -> Vec<ReplySummary> {
         (self.vault.vault()).map_or_else(Vec::new, |vault| vault.project_replies(id))
-    }
-
-    pub(in crate::workspace) fn add_page_name(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = &self.project_ui.page else {
-            return;
-        };
-        let (id, input) = (page.id.clone(), page.add.clone());
-        let term = input.read(cx).value().to_string();
-        self.add_project_name(&id, &term, cx);
-        input.update(cx, |input, cx| input.reset(cx));
     }
 
     /// Every document's title by its id, for the replies their owners' names.

@@ -472,7 +472,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(document::pdf_source::locked(d))?;
     scene!(document::docx_source::scenes(d))?;
     scene!(document::rtl::scenes(d))?;
-    scene!(review::merge_hint(d))?;
+    scene!(review::may_be(d))?;
     scene!(table_names::scenes(d))?;
     scene!(table_names::linked(d))?;
     scene!(table_names::over_lines(d))?;
@@ -496,6 +496,7 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     scene!(vault::unavailable_home(d))?;
     scene!(vault::recovery_key(d))?;
     scene!(ai::companion::scenes(d))?;
+    scene!(projects::five_papers::scenes(d))?;
     // Last: it leaves the Vault locked.
     scene!(shelf::scenes(d))
 }

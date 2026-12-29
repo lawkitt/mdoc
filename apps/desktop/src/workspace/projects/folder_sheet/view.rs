@@ -4,12 +4,8 @@
 
 use crate::i18n::{localized, t};
 use crate::ui;
-use crate::workspace::projects::text;
-use crate::workspace::{
-    Close, Import, New, Open, OpenPalette, OpenProject, PasteAiResponse, PseudonymizeClipboard,
-    RetryDocument, Settings, SwitchDocument, SwitchDocumentBack, ToggleSidebar, Workspace,
-    palette::shortcuts_ui::ShowShortcuts, projects::folder_sheet::CAP_NOTE,
-};
+use crate::workspace::Workspace;
+use crate::workspace::projects::{block_window_commands, folder_sheet::CAP_NOTE, text};
 use gpui::{AnyElement, ClickEvent, Context, Window, div, prelude::*, px};
 
 impl Workspace {
@@ -109,7 +105,7 @@ impl Workspace {
                     .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(gpui::MouseButton::Middle, |_, _, cx| cx.stop_propagation())
                     .child(
-                        ui::sheet_panel(
+                        block_window_commands(ui::sheet_panel(
                             "folder-sheet",
                             theme,
                             gpui::Role::Dialog,
@@ -120,29 +116,7 @@ impl Workspace {
                             ),
                             &focus.group,
                             Some("FolderSheet"),
-                        )
-                        // Window commands wait until the sheet is answered.
-                        .on_action(|_: &Close, _, _| {})
-                        .on_action(|_: &New, _, _| {})
-                        .on_action(|_: &Open, _, _| {})
-                        .on_action(|_: &Import, _, _| {})
-                        .on_action(|_: &OpenProject, _, _| {})
-                        .on_action(|_: &crate::workspace::NewProject, _, _| {})
-                        .on_action(|_: &Settings, _, _| {})
-                        .on_action(|_: &OpenPalette, _, _| {})
-                        .on_action(|_: &ShowShortcuts, _, _| {})
-                        .on_action(|_: &crate::commands::menus::About, _, _| {})
-                        .on_action(|_: &SwitchDocument, _, _| {})
-                        .on_action(|_: &SwitchDocumentBack, _, _| {})
-                        .on_action(|_: &ToggleSidebar, _, _| {})
-                        .on_action(|_: &RetryDocument, _, _| {})
-                        .on_action(|_: &crate::workspace::home::ShowHome, _, _| {})
-                        .on_action(|_: &crate::workspace::home::PasteAsNewTab, _, _| {})
-                        .on_action(|_: &PasteAiResponse, _, _| {})
-                        .on_action(|_: &PseudonymizeClipboard, _, _| {})
-                        .on_action(|_: &crate::workspace::RestoreClipboard, _, _| {})
-                        .on_action(|_: &crate::workspace::CheckForUpdates, _, _| {})
-                        .on_action(|_: &crate::review::PiiApplyAll, _, _| {})
+                        ))
                         .on_key_down(cx.listener(Self::folder_sheet_key))
                         .w(px(480.))
                         .max_w_full()

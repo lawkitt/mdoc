@@ -150,6 +150,13 @@ impl Known {
             .map(|one| one.document.as_str())
     }
 
+    /// Without what Document `id` said when it was last saved: where it is
+    /// open, it says for itself what stands in it.
+    pub fn without(mut self, id: &str) -> Self {
+        self.documents.retain(|one| one.document != id);
+        self
+    }
+
     /// For what a rule only reads. What it changes in the names is stored by
     /// the Vault's own actions only.
     pub fn project(&mut self) -> rules::Project<'_> {

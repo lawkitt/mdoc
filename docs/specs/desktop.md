@@ -27,7 +27,8 @@ renders show the screens. Terms are in
   `⌃Tab` switches by recency.
 - Projects start collapsed and remember expansion. Unfiled shows the
   latest 7 and Show all.
-- Project pages separate Documents, Replies and Names.
+- Project pages separate Documents, Replies and Names
+  ([Project page](project-page.md)).
 - Copy for AI copies once. Ask AI always requires choosing an app.
 - Every header and ⋯ action also appears in the palette and menu bar.
 - Only temporary Library and Outline cover text, without dimming or reflow.
@@ -76,13 +77,6 @@ renders show the screens. Terms are in
   phones, and opens the empty Project's page once it is written.
 - An empty Project's delete asks Delete or Cancel; a non-empty one adds Move
   to Unfiled and Delete Documents.
-- The Project page opens on `Documents`; Replies list newest first, and the
-  Names search is always shown.
-- `Documents` shows cards or a list, one choice for every Project, saved
-  with the session. Both show title, type, status and day. The status says
-  "Reviewed", not "Ready": whether a document may leave is checked when it
-  leaves. Move to Unfiled is in a member's menu. Text previews wait for
-  their opt-in (#1879).
 - Inspector tabs are Review, Replies and Notes. Notes autosave on pause
   and close. AI never receives them.
 

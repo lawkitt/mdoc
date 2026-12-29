@@ -69,10 +69,10 @@ pub(super) struct Renamed {
     says: Option<Result<String, String>>,
 }
 impl DocumentView {
-    fn all_alias_targets(&self, query: &str, owner: bool, cx: &App) -> Vec<AliasTarget> {
+    fn all_alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
         let active = self.selected_entity();
         let category = self.own_category();
-        let alike = active.map_or_else(Vec::new, |id| self.names_like(id, cx));
+        let alike = active.map_or_else(Vec::new, |id| self.names_like(id));
         let elsewhere = self.project_targets();
         let mut targets: Vec<_> = (self.pii.shown.names.iter())
             .filter(|name| Some(name.id) != active && name.asked + name.replaced > 0)
@@ -119,7 +119,7 @@ impl DocumentView {
             return targets.clone();
         }
         let known = (self.pii.open.project()).map(|_| self.pii.open.known().clone());
-        let names = known.map(crate::names::Names::of);
+        let names = known.map(|known| crate::names::Names::of(known, &[]));
         let rows = names.iter().flat_map(|names| &names.rows);
         let targets: Arc<[_]> = rows
             .map(|row| {
@@ -149,8 +149,8 @@ impl DocumentView {
     /// The alias menu's names. All of a name can only be one of its category;
     /// for a place alone, other categories wait behind one row, unless
     /// searched for.
-    pub(super) fn alias_targets(&self, query: &str, owner: bool, cx: &App) -> Vec<AliasTarget> {
-        let mut targets = self.all_alias_targets(query, owner, cx);
+    pub(super) fn alias_targets(&self, query: &str, owner: bool) -> Vec<AliasTarget> {
+        let mut targets = self.all_alias_targets(query, owner);
         let others = !query.is_empty() || self.pii.mapping.pickers.others;
         if !owner && (self.pii.mapping.scope == Scope::All || !others) {
             let category = self.own_category();
@@ -169,12 +169,12 @@ impl DocumentView {
         }
     }
     /// How many names of other categories the alias menu holds back.
-    pub(super) fn other_category_targets(&self, cx: &App) -> usize {
+    pub(super) fn other_category_targets(&self) -> usize {
         if self.pii.mapping.pickers.others || self.pii.mapping.scope == Scope::All {
             return 0;
         }
         let category = self.own_category();
-        (self.all_alias_targets("", false, cx).iter())
+        (self.all_alias_targets("", false).iter())
             .filter(|t| Some(t.category) != category)
             .count()
     }
@@ -183,7 +183,7 @@ impl DocumentView {
     }
     pub(super) fn step_alias_choice(&mut self, backwards: bool, cx: &mut Context<Self>) {
         let query = self.alias_query(cx);
-        let targets = self.alias_targets(&query, false, cx);
+        let targets = self.alias_targets(&query, false);
         let count = targets.len();
         self.pii.mapping.pickers.alias = true;
         if count == 0 {
@@ -230,7 +230,7 @@ impl DocumentView {
             return;
         }
         let query = self.alias_query(cx);
-        let targets = self.alias_targets(&query, false, cx);
+        let targets = self.alias_targets(&query, false);
         if let Some(target) = self.marked_target(&targets, &query) {
             self.link_to_entity(targets[target].id, cx);
         } else if !self.confirm_alias(cx) {
@@ -260,7 +260,7 @@ impl DocumentView {
     pub(super) fn active_original(&self) -> Option<Arc<str>> {
         self.active_place().map(Place::label)
     }
-    pub(in crate::review) fn active_annotation(&self) -> Option<u64> {
+    pub(crate) fn active_annotation(&self) -> Option<u64> {
         self.active_place().map(|place| place.id)
     }
     /// Whether the popup's mention is a kept original (Replace unticked).
@@ -405,7 +405,7 @@ impl DocumentView {
     /// The other name whose whole alias is typed in the field.
     fn typed_name(&self, cx: &App) -> Option<u64> {
         let typed = self.alias_query(cx);
-        let targets = self.alias_targets(&typed, false, cx);
+        let targets = self.alias_targets(&typed, false);
         let target = targets.iter().find(|target| target.is_alias(&typed))?;
         Some(target.id)
     }
@@ -922,6 +922,10 @@ impl DocumentView {
     /// Enter in the popup: the alias field opens its choices; after a manual
     /// addition, Apply.
     pub(super) fn confirm_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Held since it answered a question.
+        if self.still_answering(cx) {
+            return cx.stop_propagation();
+        }
         if self
             .pii
             .mapping

@@ -312,8 +312,15 @@ impl Workspace {
                 }
             }
             TabEvent::Project(ProjectEvent::AddTerm(term)) => self.add_project_term(id, term, cx),
-            TabEvent::Project(ProjectEvent::DismissHint(from, into)) => {
-                self.dismiss_project_hint(id, (*from, *into), cx)
+            TabEvent::Project(ProjectEvent::Apart(pairs)) => self.keep_apart(id, pairs.clone(), cx),
+            TabEvent::Project(ProjectEvent::Compare(name)) => {
+                let project = (self.tab_view(id))
+                    .and_then(|view| view.read(cx).project.link().map(|link| link.id.clone()));
+                if let Some(project) = project {
+                    self.open_project(&project, window, cx);
+                    self.show_project_segment(super::projects::project_page::Segment::Names, cx);
+                    self.compare_names(*name, None, window, cx);
+                }
             }
             TabEvent::Project(ProjectEvent::Merged { line, name, root }) => {
                 let project = (self.tab_view(id))

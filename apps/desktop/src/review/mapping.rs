@@ -4,14 +4,13 @@ use super::Popup;
 use crate::review::{shown::Kind, text};
 use crate::{document::DocumentView, ui::text_field};
 use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, px};
-use mdoc_pii::rules::Number;
 use mdoc_session::open::Spot;
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 mod actions;
 mod checklist;
 mod keep_row;
-mod merge_hint;
+mod may_be;
 mod panel;
 mod panel_keys;
 mod panel_rows;
@@ -218,15 +217,14 @@ pub(super) struct MappingUi {
     /// A name's category menu can open over the mention popup.
     category_menu: crate::ui::MenuFocus,
     category_scroll: gpui::ScrollHandle,
-    /// Merge hints dismissed in this tab or its Project, the lesser number
-    /// first.
-    dismissed_hints: std::collections::HashSet<(Number, Number)>,
-    /// Names taken out of one that had no number yet, by its key: no hint for
-    /// the two once it has one.
-    apart: Vec<(Number, String)>,
-    /// Each shown hint's Merge and × Tab stops, by (from, into) identity.
-    pub(super) hint_focus:
-        std::cell::RefCell<std::collections::HashMap<(u64, u64), [FocusHandle; 2]>>,
+    /// The names that the user said are two, here or in the Project.
+    apart: may_be::Apart,
+    /// Whom the names shown may be, as last read, with what they are of.
+    questions: std::cell::RefCell<Option<may_be::Read>>,
+    /// When a question was answered in the card.
+    answered: Option<std::time::Instant>,
+    /// Each line's Compare, by its name.
+    compare_focus: std::cell::RefCell<std::collections::HashMap<u64, FocusHandle>>,
 }
 impl MappingUi {
     pub(super) fn invalidate_source_edit(&mut self, cx: &mut Context<DocumentView>) {
@@ -351,17 +349,6 @@ impl MappingUi {
     }
     pub(super) fn record_kept(&mut self, count: usize, history: u64) {
         self.kept = Some((count, history));
-    }
-    /// Hide the hint between the names `a` and `b`; false when it was
-    /// hidden already.
-    pub(super) fn dismiss_hint(&mut self, a: Number, b: Number) -> bool {
-        self.dismissed_hints.insert((a.min(b), a.max(b)))
-    }
-    pub(super) fn hint_dismissed(&self, a: Number, b: Number) -> bool {
-        self.dismissed_hints.contains(&(a.min(b), a.max(b)))
-    }
-    pub(super) fn dismissed_hint_count(&self) -> usize {
-        self.dismissed_hints.len()
     }
     pub(super) fn record_applied(&mut self, count: usize, history: u64) {
         self.applied = Some((count, history));
@@ -518,9 +505,10 @@ impl MappingUi {
             filter_menu_focus: cx.focus_handle(),
             category_menu: crate::ui::MenuFocus::new(cx),
             category_scroll: gpui::ScrollHandle::new(),
-            dismissed_hints: Default::default(),
-            apart: Vec::new(),
-            hint_focus: Default::default(),
+            apart: Default::default(),
+            questions: Default::default(),
+            answered: None,
+            compare_focus: Default::default(),
         }
     }
 }

@@ -1,5 +1,5 @@
-//! Changes to a Project's own fields: its name, its lists, the categories it
-//! skips and the merge hints dismissed in it.
+//! Changes to a Project's own fields: its name, the categories it
+//! skips and the names the user said are two.
 use mdoc_pii::rules::Number;
 use mdoc_vault::{Project, Vault, VaultError};
 
@@ -9,18 +9,16 @@ use mdoc_vault::{Project, Vault, VaultError};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectChange {
     Name(String),
-    /// The Project page's Remove on an Always (`always`) or Never entry.
-    Unlist {
-        always: bool,
-        wording: String,
-    },
-    /// A category switched off (`skipped`), or back on.
+    /// Categories switched off (`skipped`), or back on.
     Skip {
-        token: String,
+        tokens: Vec<String>,
         skipped: bool,
     },
-    /// A merge hint a member dismissed, by its two names.
-    DismissHint(Number, Number),
+    /// The names of each pair are two, or mdoc may ask about them again.
+    Apart {
+        pairs: Vec<(Number, Number)>,
+        apart: bool,
+    },
 }
 
 impl ProjectChange {
@@ -32,25 +30,24 @@ impl ProjectChange {
                 project.name.clone_from(name);
                 changed
             }
-            Self::Unlist {
-                always: true,
-                wording,
-            } => project.lists.remove_always(wording),
-            Self::Unlist {
-                always: false,
-                wording,
-            } => project.lists.remove_never(wording),
-            Self::Skip { token, skipped } => {
-                if project.skip.contains(token) == *skipped {
-                    return false;
+            Self::Skip { tokens, skipped } => {
+                let before = project.skip.len();
+                project.skip.retain(|token| !tokens.contains(token));
+                if *skipped {
+                    project.skip.extend(tokens.iter().cloned());
                 }
-                match skipped {
-                    true => project.skip.push(token.clone()),
-                    false => project.skip.retain(|s| s != token),
-                }
-                true
+                project.skip.len() != before
             }
-            Self::DismissHint(from, into) => project.dismiss(*from, *into),
+            Self::Apart { pairs, apart } => {
+                let before = project.dismissed.len();
+                for (a, b) in pairs {
+                    match apart {
+                        true => project.dismiss(*a, *b),
+                        false => project.ask_again(*a, *b),
+                    };
+                }
+                project.dismissed.len() != before
+            }
         }
     }
 }

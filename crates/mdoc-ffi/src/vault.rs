@@ -6,9 +6,9 @@ use crate::{
     text::RestoredReply,
 };
 pub use mdoc_session::{
-    DocumentInfo, DocumentMove, DocumentSourceKind, ListedWording, OriginalFile, ProjectDocuments,
-    ProjectInfo, ProjectName, ProjectPage, ReplyChoice, ReplyInfo, ReplyOwner, SavedReply,
-    SharedFrom, TableName, TableRefusal,
+    DocumentInfo, DocumentMove, DocumentSourceKind, OriginalFile, ProjectDocuments, ProjectInfo,
+    ProjectName, ProjectPage, ReplyChoice, ReplyInfo, ReplyOwner, SavedReply, SharedFrom,
+    TableName, TableRefusal,
 };
 use mdoc_session::{ReplyVault as CoreReplyVault, Vault as CoreVault};
 use std::sync::Arc;
@@ -91,26 +91,13 @@ pub struct ProjectName {
     pub originals: Vec<String>,
 }
 
-/// A wording on a Project's Always list, with the category scans propose
-/// it in.
-#[uniffi::remote(Record)]
-pub struct ListedWording {
-    pub wording: String,
-    pub category: Category,
-}
-
 /// A Project page's data: the Project, its documents (most recently
-/// updated first), its names that still restore, and its Always and Never
-/// lists.
+/// updated first) and its names that still restore.
 #[uniffi::remote(Record)]
 pub struct ProjectPage {
     pub project: ProjectInfo,
     pub documents: Vec<DocumentInfo>,
     pub names: Vec<ProjectName>,
-    /// Wordings its scans always propose.
-    pub always: Vec<ListedWording>,
-    /// Wordings its scans never propose.
-    pub never: Vec<String>,
 }
 
 /// What deleting a Project does with its documents; the app asks.
@@ -284,19 +271,6 @@ impl Vault {
     /// A Project page: the Project, its documents and its names.
     pub fn project_page(&self, id: String) -> Result<ProjectPage, CoreError> {
         self.0.project_page(id)
-    }
-
-    /// Remove `wording` from Project `project_id`'s Always list, or its
-    /// Never list when `always` is false, as the lists compare wordings
-    /// (case and spacing aside). Nothing else changes: its documents keep
-    /// their names. Removing a wording not on the list changes nothing.
-    pub fn remove_listed(
-        &self,
-        project_id: String,
-        wording: String,
-        always: bool,
-    ) -> Result<ProjectInfo, CoreError> {
-        self.0.remove_listed(project_id, wording, always)
     }
 
     pub fn create_project(&self, name: String) -> Result<ProjectInfo, CoreError> {

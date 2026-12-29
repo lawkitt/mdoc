@@ -426,6 +426,7 @@ impl Workspace {
                 this.attach_project(id, cx);
                 // Opened from an AI notification: for review.
                 this.review_if_asked(id, window, cx);
+                this.show_place_if_asked(id, window, cx);
                 this.refresh_saved_replies(cx);
                 // A view kept while it loaded may be evicted now.
                 this.evict(window, cx);
@@ -461,7 +462,7 @@ impl Workspace {
             return;
         }
         self.close_menus(window, cx);
-        self.project_ui.page = None;
+        self.leave_project_page(window, cx);
         self.reply_page = None;
         self.end_rename(true, cx);
         // Viewed again before its eviction's write ended: it stays. An
@@ -508,17 +509,16 @@ impl Workspace {
     pub(crate) fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> u64 {
         let page = self.project_ui.page.as_ref();
         let project = page.and_then(|page| self.projects.project(page.id()));
-        let project = project.map(|p| (p.id.clone(), p.skipped(), p.lists.clone()));
+        let project = project.map(|p| (p.id.clone(), p.skipped()));
         let id = self.blank_tab(window, cx);
         if let Some(view) = self.tab_view(id) {
             view.update(cx, |view, _| {
-                let (starts_in, skip, lists) = match project {
-                    Some((id, skip, lists)) => (Some(id), skip, lists),
+                let (starts_in, skip) = match project {
+                    Some((id, skip)) => (Some(id), skip),
                     None => Default::default(),
                 };
                 view.project.starts_in = starts_in;
                 view.project.set_skip(skip);
-                view.project.set_lists(lists);
             });
         }
         id

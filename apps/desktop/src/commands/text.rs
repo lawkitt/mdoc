@@ -54,8 +54,8 @@ pub(crate) const MOVE_TO_NEW_PROJECT: &str = "Move to New Project";
 pub(crate) const ADD_DOCUMENT_TO_PROJECT: &str = "Add document to Project…";
 pub(crate) const ADD_DOCUMENT_MENU: &str = "Add Document…";
 pub(crate) const RENAME_PROJECT: &str = "Rename Project";
-pub(crate) const PROJECT_CATEGORIES: &str = "Project categories to detect";
-pub(crate) const PROJECT_CATEGORIES_MENU: &str = "Categories to Detect";
+pub(crate) const PROJECT_CATEGORIES: &str = "Project scan settings";
+pub(crate) const PROJECT_CATEGORIES_MENU: &str = "Scan Settings…";
 pub(crate) const EXPORT_PROJECT: &str = "Export Project…";
 pub(crate) const DELETE_PROJECT: &str = "Delete Project…";
 

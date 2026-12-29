@@ -115,7 +115,7 @@ impl Driver {
                     "move_toast": w.toasts.texts().last().cloned(),
                     "project_page_members": members,
                     "project_rename": w.project_ui.renaming.is_some(),
-                    "project_categories": w.project_ui.page.as_ref().is_some_and(|page| page.categories()),
+                    "scan_settings": w.scan_settings_open(),
                     "keychain_explainer": w.keychain.explainer,
                     "folder_sheet": w.project_ui.folder_sheets.sheet().map(|s| s.primary_label()),
                     "folder_sheet_ticked": w.project_ui.folder_sheets.sheet().map(|s| s.ticked_count()),
@@ -136,10 +136,7 @@ impl Driver {
                             "past_limit": count(EntryState::PastLimit),
                         })
                     }),
-                    "merge_hints": w.active_view().map_or(0, |v| {
-                        let pii = &v.read(cx).pii;
-                        pii.open().hints(&pii.shown().rows, |_, _| false).len()
-                    }),
+                    "questions": w.active_view().map_or(0, |v| v.read(cx).asked_names().len()),
                     "scanning": w.active_view().is_some_and(|v| v.read(cx).pii.scanning()),
                     "import_note": w.active_view().and_then(|v| v.read(cx).session.warning.clone()),
                     "left_out": w.active_view().and_then(|v| v.read(cx).left_out()),

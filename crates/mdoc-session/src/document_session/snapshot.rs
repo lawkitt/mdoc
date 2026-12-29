@@ -321,7 +321,23 @@ impl Document {
         let replaceable = Proposal::for_all(asks).len() as u64;
         let shown = self.open.mentions();
         let rows = self.open.rows(&shown);
-        let hints = self.open.hints(&rows, |a, b| self.is_dismissed(a, b));
+        let may_be = self.open.may_be(&rows, &self.dismissed, &[]);
+        let known = |who: &Who| matches!(who, Who::Known(_)).then(|| identity_id(who));
+        let mut link_hints = Vec::new();
+        for one in &may_be {
+            for whom in &one.fits {
+                // The phones merge what stands here.
+                let into = rows.iter().find(|row| row.who == *whom);
+                if let (Some(from), Some(id), Some(into)) = (known(&one.name), known(whom), into) {
+                    let wording = into.words.first().cloned().unwrap_or_default();
+                    link_hints.push(LinkHint {
+                        from,
+                        into: id,
+                        wording,
+                    });
+                }
+            }
+        }
         let mentions: Vec<Mention> = shown.iter().map(mention).collect();
         let count = |state| mentions.iter().filter(|one| one.state == state).count() as u64;
         let step = |step: &Step| {
@@ -352,13 +368,7 @@ impl Document {
             left_out: self.note.left_out.clone(),
             text_revision: text_revision(&text),
             text,
-            link_hints: (hints.into_iter())
-                .map(|hint| LinkHint {
-                    from: identity_id(&Who::Known(hint.from)),
-                    into: identity_id(&Who::Known(hint.into)),
-                    wording: hint.words,
-                })
-                .collect(),
+            link_hints,
             proposed,
             replaceable,
             replaced: count(MentionState::Replaced),

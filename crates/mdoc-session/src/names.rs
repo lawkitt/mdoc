@@ -6,7 +6,7 @@ use mdoc_pii::{
     rules::{self, Number, Refused},
 };
 use mdoc_vault::{Known, Owner, Project, Vault, VaultError};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// One name of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,19 +23,30 @@ pub struct Listed {
     pub called: usize,
     /// The name it was combined into, which it shows as.
     pub into: Option<Number>,
-    /// The documents it stands in, as they were last saved.
-    pub documents: BTreeSet<String>,
+    /// The documents it stands in, as they were last saved, and how often
+    /// which words do there.
+    pub documents: BTreeMap<String, Stands>,
 }
+
+/// Words that stand in a document, and at how many places.
+pub type Stands = Vec<(String, usize)>;
 
 /// All names of `known`, in the order they were made.
 pub fn list(known: &mut Known) -> Vec<Listed> {
     let project = known.project();
-    let mut documents: HashMap<Number, BTreeSet<String>> = HashMap::new();
+    let mut documents: HashMap<Number, BTreeMap<String, Stands>> = HashMap::new();
     for one in project.documents.iter() {
         for used in one.places.iter().filter(|used| !used.ids.is_empty()) {
             let of = documents.entry(used.number).or_default();
-            if !of.contains(&one.document) {
-                of.insert(one.document.clone());
+            if !of.contains_key(&one.document) {
+                of.insert(one.document.clone(), Stands::new());
+            }
+            let (Some(stands), Some(words)) = (of.get_mut(&one.document), &used.words) else {
+                continue;
+            };
+            match stands.iter_mut().find(|(same, _)| same == words) {
+                Some((_, places)) => *places += used.ids.len(),
+                None => stands.push((words.clone(), used.ids.len())),
             }
         }
     }
@@ -75,7 +86,7 @@ pub fn renamed(known: &Known, number: Number, label: &str) -> Result<String, Ref
 }
 
 /// The words of name `number` of `project`, and of all it is one with, go for
-/// good, also from the Project's lists. `seen`: all of these names, as Forget
+/// good. `seen`: all of these names, as Forget
 /// asked about them, with their words. The Project as it is stored now.
 pub fn forget(
     vault: &Vault,

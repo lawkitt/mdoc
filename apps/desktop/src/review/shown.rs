@@ -5,7 +5,7 @@ use super::{APPLIED_ID, KEPT_ID, refusal::Readiness};
 use mdoc_editor::on_one_line;
 use mdoc_pii::{
     Category,
-    rules::{Number, Proposal},
+    rules::{Number, PlaceId, Proposal},
     wordings::InTextCause,
 };
 use mdoc_session::open::{Is, Mention, OpenDocument, Row, Spot, Who};
@@ -41,6 +41,8 @@ pub(crate) struct Place {
     pub alias: String,
     pub category: Category,
     pub kind: Kind,
+    /// The document's own id for it, once it is replaced.
+    pub placed: Option<PlaceId>,
     /// Its own name, where the user combined that into `name`.
     pub joined: Option<Number>,
     /// The user put it under `name`, which has other places too: the card
@@ -142,6 +144,10 @@ fn place(one: Mention) -> Place {
         alias: one.alias,
         category: one.category,
         kind,
+        placed: match one.is {
+            Is::Placed { id, .. } => Some(id),
+            _ => None,
+        },
         joined: one.joined,
         alone: one.alone,
         blocked: match one.is {

@@ -24,6 +24,7 @@ pub(super) use mdoc_session::projects::ProjectChange;
 pub(crate) use state::ProjectLink;
 pub(super) use state::Projects;
 pub(in crate::workspace) use text::MOVE_TO_UNFILED;
+use view::block_window_commands;
 
 gpui::actions!(
     projects,
@@ -43,14 +44,18 @@ pub(crate) fn bind_keys(cx: &mut App) {
 
 pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) page: Option<crate::workspace::projects::project_page::ProjectPage>,
+    /// The place that a document is being opened for.
+    open_at: Option<(mdoc_store::document_id::VaultId, mdoc_pii::rules::PlaceId)>,
     /// The Project page's Ask menu (Milestone 2 item 10).
     pub(in crate::workspace) ask_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
-    /// Merge with… of a row in the names list.
-    pub(in crate::workspace) merge_menu: Option<project_page::merge_menu::MergeMenu>,
+    /// "Same as…" of a name of the Project page.
+    pub(in crate::workspace) same_as_menu: Option<project_page::same_as_menu::SameAsMenu>,
     pub(in crate::workspace) renaming: Option<(String, Entity<text_field::SearchInput>)>,
     /// Saves the rename when focus leaves its field.
     rename_blur: Option<gpui::Subscription>,
     pub(in crate::workspace) list_open: bool,
+    /// The width of the names list, once the user moved its edge.
+    names_width: Option<f32>,
     /// The Project page shows documents as a list, not cards (#1434).
     pub(in crate::workspace) as_list: bool,
     /// Member loader invocations, including attempts that would fail to read.
@@ -69,16 +74,23 @@ pub(in crate::workspace) struct ProjectsState {
 }
 
 impl ProjectsState {
+    /// Somebody goes elsewhere: no place is waited for.
+    pub(in crate::workspace) fn forget_place(&mut self) {
+        self.open_at = None;
+    }
+
     /// Nothing open yet: no page, menu, sheet or toast.
     pub(in crate::workspace) fn new(cx: &mut gpui::App) -> Self {
         Self {
             page: None,
             ask_menu: None,
-            merge_menu: None,
+            same_as_menu: None,
             renaming: None,
             rename_blur: None,
             list_open: false,
+            names_width: None,
             as_list: false,
+            open_at: None,
             #[cfg(test)]
             member_reads: 0,
             project_list_focus: cx.focus_handle(),

@@ -7,6 +7,7 @@
 pub mod document_session;
 mod error;
 pub mod file_names;
+pub mod may_be;
 pub mod moves;
 pub mod names;
 pub mod open;
@@ -35,9 +36,9 @@ pub use setup::{
 };
 pub use text::{EditorEdit, RestoredReply, TextRange};
 pub use vault::{
-    DocumentInfo, DocumentMove, DocumentSourceKind, ListedWording, OriginalFile, ProjectDocuments,
-    ProjectInfo, ProjectName, ProjectPage, ReplyChoice, ReplyInfo, ReplyOwner, ReplyVault,
-    SavedReply, SharedFrom, TableName, TableRefusal, Vault,
+    DocumentInfo, DocumentMove, DocumentSourceKind, OriginalFile, ProjectDocuments, ProjectInfo,
+    ProjectName, ProjectPage, ReplyChoice, ReplyInfo, ReplyOwner, ReplyVault, SavedReply,
+    SharedFrom, TableName, TableRefusal, Vault,
 };
 
 #[cfg(test)]

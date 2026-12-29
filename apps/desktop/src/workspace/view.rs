@@ -44,6 +44,7 @@ impl Workspace {
             window.viewport_size().width / px(1.),
             view.as_ref().map(|(id, _)| *id),
             view.is_some_and(|(_, view)| view.pair().is_some()),
+            self.page_width_wanted(),
             panel.map(|(_, view)| crate::workspace::sidebar::state::SidePanel {
                 width: crate::document::DocumentView::panel_width_in,
                 aside: view.panel_aside(),
@@ -415,7 +416,8 @@ impl Render for Workspace {
             .children(self.object_menu_view(cx))
             .children(self.alias_menu_view(window, cx))
             .children(self.project_ask_menu(cx))
-            .children(self.merge_menu_view(window, cx))
+            .children(self.same_as_menu_view(window, cx))
+            .children(self.scan_settings_view(window, cx))
             .children(self.folder_sheet_view(window, cx))
             .children(self.new_project_view(window, cx))
             .children(self.keychain_explainer(window, cx))

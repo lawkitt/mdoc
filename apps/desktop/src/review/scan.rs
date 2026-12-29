@@ -69,15 +69,9 @@ impl DocumentView {
             .map(|p| p.categories.skipped())
             .unwrap_or_default()
     }
-    /// The lists this tab's scans use: its Project's over the
-    /// user-wide ones of Settings › Detection, or those alone outside a
-    /// Project.
+    /// The lists that scans use, from Settings › Detection.
     pub(crate) fn scan_lists(&self, cx: &gpui::App) -> Lists {
-        let panel = self.model_panel.read(cx);
-        Lists::effective(
-            (self.in_project()).then(|| self.project.lists()),
-            panel.user_lists(),
-        )
+        self.model_panel.read(cx).user_lists().clone()
     }
     /// Settings › Detection stopped detecting `categories`. A tab
     /// without a Project drops their unapplied scan proposals; applied
@@ -244,8 +238,8 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// The document takes what was `found` in `scan`'s text: with its Project's
-    /// lists, or the user's, and without the categories switched off.
+    /// The document takes what was `found` in `scan`'s text: with the
+    /// lists of Settings and without the categories switched off.
     pub(super) fn take_scan(
         &mut self,
         scan: &ToScan,

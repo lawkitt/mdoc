@@ -248,7 +248,7 @@ impl DocumentView {
                 self.mention_row(base, &row, annotation, range, n, cx)
             }
             PanelItem::Header => self.header_row(base, &row, window, cx),
-            PanelItem::Hint(hint) => self.hint_row(index, hint, cx),
+            PanelItem::MayBe => self.may_be_row(index, id, row.category, cx),
             PanelItem::KeepQuestion(places) => self.keep_question_row(index, places),
             PanelItem::KeepAnswers(places) => self.keep_answers_row(index, places, cx),
         }
@@ -290,14 +290,7 @@ impl DocumentView {
             .gap(px(6.))
             .text_size(crate::ui::tokens::text(crate::ui::tokens::TEXT_SMALL))
             .text_color(palette.header_muted)
-            .child(
-                div()
-                    .mb(px(5.))
-                    .size(px(7.))
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .bg(theme.category(category)),
-            )
+            .child(ui::category_dot(theme.category(category)).mb(px(5.)))
             // The group in plain words; each row carries its own count.
             .child(
                 div()

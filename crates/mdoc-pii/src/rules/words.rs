@@ -974,6 +974,13 @@ impl Words {
         full_name && self.some_of(full, person)
     }
 
+    /// Whether it is a shorter form of a person's `full` name by its own
+    /// words, not by a nickname.
+    pub fn shortens(&self, full: &Self) -> bool {
+        let said = |word: &Word| !word.long || full.words.iter().any(|w| word.alike(w));
+        self.words.iter().all(said) && self.within(full, true)
+    }
+
     fn some_of(&self, full: &Self, person: bool) -> bool {
         let mut left: Vec<&[Word]> = full.whole().collect();
         let first = |word: &&[Word]| word[0].lower.chars().next();

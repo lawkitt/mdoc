@@ -4,6 +4,11 @@
 //! here.
 
 use crate::i18n::{localized, phrase, t};
+pub(crate) use crate::review::text::{
+    COMPARE, MAY_BE_THE_SAME, NONE_OF_THEM, NOT_THE_SAME, ONE_ALIAS_FOR_BOTH, both_will_use,
+    may_be, same_one, so_many_fit,
+};
+use mdoc_pii::Category;
 
 // ---- Export ---------------------------------------------------------------
 
@@ -195,7 +200,6 @@ pub(crate) const PROJECT_VIEW: &str = "Project view";
 pub(crate) const PROJECT: &str = "Project";
 /// The ⋯ menu.
 pub(crate) const RENAME: &str = "Rename";
-pub(crate) const CATEGORIES_TO_DETECT: &str = "Categories to detect";
 pub(crate) const EXPORT_PROJECT: &str = crate::commands::table::EXPORT_PROJECT.label;
 pub(crate) const DELETE_PROJECT: &str = crate::commands::table::DELETE_PROJECT.label;
 /// The header's controls, as a screen reader names them.
@@ -251,27 +255,60 @@ pub(crate) const DELETE: &str = "Delete…";
 /// The Names segment: the search field and the add field.
 pub(crate) const SEARCH_NAMES: &str = "Search names";
 pub(crate) const ADD_A_NAME: &str = "Add a name";
-/// What joins a row's parts.
-pub(crate) const DOT: &str = " · ";
-/// An identity's alias and its first original.
-pub(crate) fn identity_line(alias: &str, original: &str) -> String {
-    format!("{} · {}", alias, original)
+/// The Names tab's own search, over its list.
+pub(crate) const SEARCH_NAMES_OR_ALIASES: &str = "Search names or aliases";
+pub(crate) const ADD_NAME: &str = "Add name";
+pub(crate) const ADD: &str = "Add";
+pub(crate) const SCAN_SETTINGS: &str = "Scan settings";
+/// The edge between the list and the details, as a screen reader names it.
+pub(crate) const LIST_WIDTH: &str = "Width of the list";
+/// Before the words that a search found, where the line doesn't show them:
+/// "also Dan 2".
+pub(crate) const ALSO: &str = "also";
+/// A name's details: nothing chosen, what the AI gets, and its places.
+pub(crate) const CHOOSE_A_NAME: &str = "Choose a name to see where it stands.";
+pub(crate) fn ai_sees(alias: &str) -> String {
+    phrase("AI sees {alias}", &[("alias", &alias)])
 }
-/// An identity's variants, and how many documents have it: "Unused" says none.
-pub(crate) fn variants(n: usize, documents: usize) -> String {
-    let variants = localized("{n} variants", &[("n", &n)], || match n {
-        1 => "1 variant".into(),
-        n => format!("{n} variants"),
-    });
-    match documents {
-        0 => variants,
-        n => format!(
-            "{variants}{DOT}{}",
-            crate::workspace::home::text::document_count(n)
-        ),
-    }
+pub(crate) fn actions_for_name(name: &str) -> String {
+    phrase("Actions for “{name}”", &[("name", &name)])
 }
-pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget identity…";
+pub(crate) const ALL: &str = "All";
+pub(crate) const JOINED_NAMES: &str = "Joined names";
+pub(crate) const IN_NO_DOCUMENT: &str = "No document has this name yet.";
+pub(crate) const DOCUMENT_NOT_READ: &str = "This document can't be read.";
+pub(crate) const PLACE_GONE: &str = "This place is not in the document any more.";
+pub(crate) fn places(places: usize) -> String {
+    localized(
+        "Places: {places}",
+        &[("places", &places)],
+        || match places {
+            1 => "1 place".into(),
+            n => format!("{n} places"),
+        },
+    )
+}
+pub(crate) fn places_in(all: usize, documents: usize) -> String {
+    let values: &[(&str, &dyn std::fmt::Display)] = &[("places", &all), ("documents", &documents)];
+    localized("Places: {places} · Documents: {documents}", values, || {
+        let documents = match documents {
+            1 => "1 document".into(),
+            n => format!("{n} documents"),
+        };
+        format!("{} in {documents}", places(all))
+    })
+}
+pub(crate) fn places_of(shown: usize, all: usize) -> String {
+    phrase(
+        "{shown} of {places} places",
+        &[("shown", &shown), ("places", &all)],
+    )
+}
+pub(crate) fn show_more(more: usize) -> String {
+    phrase("Show {n} more", &[("n", &more)])
+}
+pub(crate) const SHOW_FEWER: &str = "Show fewer";
+pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget…";
 /// Forgetting an identity, with the names merged into it: the question,
 /// naming each one it erases, by its words and its alias, its detail and its
 /// button.
@@ -331,61 +368,109 @@ pub(crate) fn forget_identity_gone(alias: &str) -> String {
 pub(crate) const NO_NAMES: &str =
     "No names yet. Names replaced in this Project's documents appear here.";
 pub(crate) const NO_NAMES_MATCH: &str = "No names match.";
-/// A name no document of the Project refers to.
-pub(crate) const UNUSED: &str = "Unused";
-/// Another name that shows apart and holds a wording of this one, with its
-/// category when that differs.
-pub(crate) fn same_name_as(alias: &str, category: Option<&str>) -> String {
+/// The names page before it has names: what comes next.
+pub(crate) const NO_DOCUMENTS_NO_NAMES: &str =
+    "Add a document. mdoc then lists the names it finds.";
+pub(crate) fn wait_for_a_scan(documents: usize) -> String {
+    localized(
+        "Documents that wait for a scan: {n}. Open one to find its names.",
+        &[("n", &documents)],
+        || match documents {
+            1 => "1 document waits for a scan. Open it to find its names.".into(),
+            n => format!("{n} documents wait for a scan. Open one to find its names."),
+        },
+    )
+}
+pub(crate) fn nothing_has(typed: &str) -> String {
+    phrase("No name or alias has “{typed}”.", &[("typed", &typed)])
+}
+pub(crate) const CLEAR_SEARCH: &str = "Clear search";
+pub(crate) fn who_is(name: &str, category: Category) -> String {
     match category {
-        Some(category) => phrase(
-            "Same name as {alias} ({category})",
-            &[("alias", &alias), ("category", &category)],
-        ),
-        None => phrase("Same name as {alias}", &[("alias", &alias)]),
+        Category::Person => phrase("Who does “{name}” refer to?", &[("name", &name)]),
+        _ => phrase("What does “{name}” refer to?", &[("name", &name)]),
     }
 }
-pub(crate) const MERGE: &str = "Merge";
-pub(crate) const MERGE_WITH: &str = "Merge with…";
-/// A name linked into the row's, with its Separate.
-pub(crate) fn merged_name(alias: &str, wording: &str) -> String {
+pub(crate) fn is_the_same(name: &str, other: &str) -> String {
+    let values: &[(&str, &dyn std::fmt::Display)] = &[("name", &name), ("other", &other)];
+    phrase("Is “{name}” the same as “{other}”?", values)
+}
+pub(crate) const LATER: &str = "Later";
+pub(crate) fn show_all_places(places: usize) -> String {
+    phrase("Show all {n} places", &[("n", &places)])
+}
+/// What an answer did, and what a screen reader adds to it.
+pub(crate) fn now_is(name: &crate::names::Row, other: &crate::names::Row) -> String {
+    let aliases = [&name.name.alias, &other.name.alias].map(String::as_str);
+    crate::review::text::now_is([&name.title, &other.title], aliases)
+}
+pub(crate) fn both_use(alias: &str) -> String {
     phrase(
-        "Merged: {alias} · {wording}",
-        &[("alias", &alias), ("wording", &wording)],
+        "Both use {alias} throughout this Project.",
+        &[("alias", &alias)],
+    )
+}
+pub(crate) fn on_its_own(name: &str) -> String {
+    phrase("“{name}” stays on its own", &[("name", &name)])
+}
+pub(crate) const NOT_ASKED_AGAIN: &str = "mdoc won't ask about these names again.";
+pub(crate) const KEPT_FOR_LATER: &str = "The question stays in the list";
+pub(crate) fn next_question(name: &str) -> String {
+    phrase("Next question: {name}", &[("name", &name)])
+}
+pub(crate) const UNDO_ANSWER: &str = "Undo";
+pub(crate) const SAME_AS: &str = "Same as…";
+/// Those that go with a name when it is separated.
+pub(crate) fn comes_along(names: &str) -> String {
+    phrase("Comes along: {names}", &[("names", &names)])
+}
+pub(crate) const CHANGE_CATEGORY: &str = "Change category…";
+/// Adding a name: the Project has its words already, or scans leave its
+/// category out.
+pub(crate) fn already_here(name: &str, alias: &str) -> String {
+    let values: &[(&str, &dyn std::fmt::Display)] = &[("name", &name), ("alias", &alias)];
+    phrase("Already here: {name}, {alias}", values)
+}
+pub(crate) const SHOW_NAME: &str = "Show";
+pub(crate) fn off_in_scan_settings(category: &str) -> String {
+    phrase(
+        "{category} is off in this Project's scan settings.",
+        &[("category", &category)],
+    )
+}
+/// Why a label is refused.
+pub(crate) fn known_word(label: &str) -> String {
+    phrase(
+        "“{word}” is part of a name. AI would see it.",
+        &[("word", &label)],
     )
 }
 pub(crate) const SEPARATE: &str = "Separate";
-pub(crate) const RENAME_NAME: &str = "Rename";
+pub(crate) const CHANGE_ALIAS: &str = "Change alias…";
 pub(crate) const NEW_ALIAS: &str = "New alias";
 pub(crate) const SAVE_ALIAS: &str = "Save";
-/// Merge refused across categories: the user changes one first.
-pub(crate) fn other_category(theirs: &str) -> String {
-    phrase(
-        "That name's category is {theirs}. Give this one the same category first, then merge.",
-        &[("theirs", &theirs)],
-    )
-}
-/// Gives the row's name the other's category.
-pub(crate) fn make_it(category: &str) -> String {
-    phrase("Change to {category}", &[("category", &category)])
-}
 /// Any other refusal: the list changed under the action.
 pub(crate) const NAME_CHANGED: &str = "That name changed meanwhile. Try again.";
-/// The categories to detect.
-pub(crate) const CATEGORIES_NOTE: &str =
-    "Scans skip categories that are off. Names you mark yourself are still replaced.";
-/// The Project's lists.
-pub(crate) const ALWAYS_AND_NEVER: &str = "Always and never replace";
-pub(crate) const LISTS_NOTE: &str = "Scans in this Project's documents propose what you marked yourself and skip \
-                 what you kept.";
-pub(crate) const ALWAYS_REPLACE: &str = "Always replace";
-pub(crate) const NEVER_REPLACE: &str = "Never replace";
-pub(crate) const NO_ALWAYS: &str = "Nothing yet. Words you mark yourself appear here.";
-pub(crate) const NO_NEVER: &str =
-    "Nothing yet. Names you keep everywhere in a document appear here.";
-pub(crate) const REMOVE: &str = "Remove";
-pub(crate) fn remove_named(wording: &str) -> String {
-    format!("Remove “{wording}”")
+/// Scan settings, in its sheet.
+pub(crate) fn scan_settings_off(off: usize) -> String {
+    phrase("Scan settings · {off} off", &[("off", &off)])
 }
+pub(crate) fn scan_settings_for(project: &str) -> String {
+    phrase("Scan settings for {project}", &[("project", &project)])
+}
+pub(crate) const SCAN_SETTINGS_NOTE: &str =
+    "For the next scans. Names you already replaced stay replaced.";
+pub(crate) const WHAT_TO_LOOK_FOR: &str = "What to look for";
+pub(crate) const TURN_ALL_ON: &str = "Turn all on";
+pub(crate) const SKIP_DURING_SCANS: &str = "Skip during scans";
+pub(crate) const ALWAYS_SUGGEST: &str = "Always suggest";
+/// Beside the phrases: they are changed there.
+pub(crate) const FROM_SETTINGS: &str = "Settings › Detection";
+/// Under a phrase that scans leave out while its category is off.
+pub(crate) fn off_because(category: &str) -> String {
+    phrase("Off, because {category} is off", &[("category", &category)])
+}
+pub(crate) const DONE: &str = "Done";
 /// A document's file family, as its icon's tooltip names it.
 pub(crate) const PDF: &str = "PDF document";
 pub(crate) const DOC: &str = "Word document";

@@ -96,7 +96,7 @@ impl Workspace {
             .unwrap_or_default();
         let dismissed = self
             .tab_view(id)
-            .map(|view| view.read(cx).dismissed_merge_hints())
+            .map(|view| view.read(cx).kept_apart())
             .unwrap_or_default();
         self.queue_move(
             document,

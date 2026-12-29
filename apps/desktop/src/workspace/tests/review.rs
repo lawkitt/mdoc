@@ -68,18 +68,94 @@ fn find_names_searches_a_document_with_known_names(cx: &mut TestAppContext) {
     }
 }
 
-/// A merge changes only the names: its toast takes back the merge, not the
-/// step before it, also with Replies beside the text.
+/// Said before Replace, "Not the same" is kept for the Project once both have a
+/// number, also where each is replaced by itself.
 #[gpui::test]
-fn the_toast_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
+fn not_the_same_before_replace_is_kept(cx: &mut TestAppContext) {
+    not_the_same_before_replace(cx, false);
+}
+
+#[gpui::test]
+fn not_the_same_is_kept_after_an_undo(cx: &mut TestAppContext) {
+    not_the_same_before_replace(cx, true);
+}
+
+fn not_the_same_before_replace(cx: &mut TestAppContext, undone: bool) {
+    use mdoc_pii::Category::Organization;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_home(cx, Session::default());
     cx.simulate_resize(size(px(1400.), px(850.)));
-    let names = [("Maya Bennett", Person), ("Maya Benett", Person)];
-    let text = "Maya Bennett met Maya Benett.";
+    let text = "Hartley Heating met Hartley-Heating.";
+    let first = open_applied(&tabs, cx, dir.path(), "a.md", text, &[]);
+    let project = new_project(&tabs, cx, first);
+    let view = active(&tabs, cx);
+    let names = [
+        ("Hartley Heating", Organization),
+        ("Hartley-Heating", Organization),
+    ];
+    view.update_in(cx, |view, window, cx| {
+        view.scan_names(&names, cx);
+        view.inspector = crate::document::Inspector::Review;
+        if !view.replacements_open() {
+            view.toggle_replacements_panel(window, cx);
+        }
+    });
+    wait(cx, 500);
+    let asked = view.read_with(cx, |view, _| view.asked_names()[0]);
+    for (open, press) in [
+        (format!("may-be-compare-{asked}"), "direct-not-the-same"),
+        (String::new(), "direct-apply"),
+    ] {
+        if !open.is_empty() {
+            click_toolbar(cx, open.leak());
+        }
+        wait(cx, 600);
+        draw(cx);
+        let at = cx.debug_bounds(press).unwrap().center();
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+    }
+    let read = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string())
+    };
+    assert_eq!(read(cx).matches("ORG_").count(), 1);
+    if undone {
+        view.update_in(cx, |view, window, cx| {
+            let undo = &mdoc_editor::Undo;
+            (view.editor).update(cx, |editor, cx| editor.undo(undo, window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(read(cx), text);
+    }
+    view.update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&crate::review::PiiApplyAll, window, cx)
+    });
+    cx.run_until_parked();
+    let text = read(cx);
+    let numbers: Vec<u64> = (text.split(|c: char| !c.is_ascii_digit()))
+        .filter_map(|number| number.parse().ok())
+        .collect();
+    let (a, b) = (numbers[0].min(numbers[1]), numbers[0].max(numbers[1]));
+    let apart = vault(&tabs, cx).project(&project).unwrap().dismissed;
+    let kept = |pair: &(u64, u64)| (pair.0.min(pair.1), pair.0.max(pair.1)) == (a, b);
+    assert!(a != b && apart.iter().any(kept), "{text} {apart:?}");
+}
+
+/// Same organization changes only the names: its toast takes back the answer, not the
+/// step before it, also with Replies beside the text.
+#[gpui::test]
+fn the_toast_of_an_answer_separates_the_two_again(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Organization;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [
+        ("Hartley Heating", Organization),
+        ("Hartley-Heating", Organization),
+    ];
+    let text = "Hartley Heating met Hartley-Heating.";
     let first = open_applied(&tabs, cx, dir.path(), "a.md", text, &names);
-    let merge = |cx: &mut VisualTestContext| {
+    let same = |cx: &mut VisualTestContext| {
         let view = active(&tabs, cx);
         view.update_in(cx, |view, window, cx| {
             view.inspector = crate::document::Inspector::Review;
@@ -88,9 +164,12 @@ fn the_toast_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
             }
         });
         wait(cx, 500);
-        let merge = cx.debug_bounds("merge-hint-merge-2").unwrap().center();
+        let asked = view.read_with(cx, |view, _| view.asked_names()[0]);
+        click_toolbar(cx, format!("may-be-compare-{asked}").leak());
+        draw(cx);
+        let answer = cx.debug_bounds("direct-same-0").unwrap().center();
         tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-        cx.simulate_click(merge, Default::default());
+        cx.simulate_click(answer, Default::default());
         cx.run_until_parked();
         view.update_in(cx, |view, window, cx| view.show_replies(window, cx));
         draw(cx);
@@ -99,15 +178,15 @@ fn the_toast_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
     let read = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string())
     };
-    merge(cx);
-    assert_eq!(read(cx), "PERSON_1 met PERSON_1.");
+    same(cx);
+    assert_eq!(read(cx), "ORG_1 met ORG_1.");
     click_toolbar(cx, "move-toast-undo");
-    assert_eq!(read(cx), "PERSON_1 met PERSON_2.");
+    assert_eq!(read(cx), "ORG_1 met ORG_2.");
     draw(cx);
     assert!(cx.debug_bounds("move-toast-undo").is_none());
 
     // Filed, the document has the Project's names: they are not taken back.
-    merge(cx);
+    same(cx);
     let project = new_project(&tabs, cx, first);
     draw(cx);
     let toasts = tabs.read_with(cx, |tabs, _| tabs.toasts.texts());
@@ -119,24 +198,24 @@ fn the_toast_of_a_merge_separates_the_two_again(cx: &mut TestAppContext) {
     tabs.update(cx, |tabs, cx| tabs.project_names_changed(&project, cx));
 
     // Also where both still wait, and no text changes.
-    let text = "Maya Bennett wrote to Maya Benett.";
+    let text = "Hartley Heating wrote to Hartley-Heating.";
     let second = open_applied(&tabs, cx, dir.path(), "b.md", text, &[]);
     move_tab(&tabs, cx, second, Some(&project));
     active(&tabs, cx).update(cx, |view, cx| view.scan_names(&names, cx));
     cx.run_until_parked();
-    merge(cx);
-    assert_eq!(read(cx), "PERSON_1 met PERSON_1.");
+    same(cx);
+    assert_eq!(read(cx), "ORG_1 met ORG_1.");
     click_toolbar(cx, "move-toast-undo");
-    assert_eq!(read(cx), "PERSON_1 met PERSON_2.");
+    assert_eq!(read(cx), "ORG_1 met ORG_2.");
     draw(cx);
     assert!(cx.debug_bounds("move-toast-undo").is_none());
 
     // Nor does it take back what another window made of the name since, also
     // with the pointer on it.
-    merge(cx);
+    same(cx);
     let toast = cx.debug_bounds("move-toast").unwrap().center();
     cx.simulate_mouse_move(toast, None, Default::default());
-    let nora = add_name(&vault, &project, Person, "Nora Blum");
+    let nora = add_name(&vault, &project, Organization, "Blum Heating");
     let moved = |names: &mut mdoc_pii::rules::Project<'_>| {
         names.separate(2)?;
         names.combine(2, nora)?;

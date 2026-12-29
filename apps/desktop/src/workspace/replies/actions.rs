@@ -101,7 +101,7 @@ impl Workspace {
         }
         self.end_rename(true, cx);
         self.project_ui.list_open = false;
-        self.project_ui.page = None;
+        self.leave_project_page(window, cx);
         let theme = self.window.theme.get();
         let scroll = gpui::ScrollHandle::new();
         let editor = cx.new(|cx| {
@@ -443,11 +443,12 @@ impl Workspace {
                 return;
             }
         }
-        self.navigation.forget(&Stop::Reply(id.to_string()));
+        // Home takes this stop first, not the one before it.
         if self.reply_page.as_ref().is_some_and(|page| page.id == id) {
             self.reply_page = None;
             self.show_home_as(Arrival::Replace, window, cx);
         }
+        self.navigation.forget(&Stop::Reply(id.to_string()));
         self.refresh_saved_replies(cx);
         cx.notify();
     }

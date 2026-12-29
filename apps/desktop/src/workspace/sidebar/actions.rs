@@ -704,7 +704,7 @@ impl Workspace {
         self.sidebar_controls.move_menu = None;
         self.object_menu = None;
         self.project_ui.ask_menu = None;
-        self.project_ui.merge_menu = None;
+        self.project_ui.same_as_menu = None;
         self.reply_menu = None;
     }
     /// Every open menu closes, the shown document's too, and the keyboard
@@ -752,6 +752,7 @@ impl Workspace {
     }
     pub(in crate::workspace) fn note_destination(&mut self, arrival: Arrival, cx: &App) {
         self.close_page_menus();
+        self.project_ui.forget_place();
         self.sidebar.dismiss();
         self.tree.set_cursor(None);
         let stop = self.place(cx);
@@ -837,6 +838,7 @@ impl Workspace {
             || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
+            || self.scan_settings_open()
             || self.palette.palette.is_some()
             || window.has_active_prompt()
             || self.quit_flow.quitting()
@@ -850,6 +852,7 @@ impl Workspace {
         else {
             return;
         };
+        self.leave_project_page(window, cx);
         let stop = self.navigation.go(index);
         self.close_shortcuts(window, cx);
         self.close_page_menus();
@@ -860,7 +863,10 @@ impl Workspace {
             Stop::Home => self.show_home(window, cx),
             Stop::Tab(id) => self.activate(id, window, cx),
             Stop::Document(id) => self.open_vault_document(id, window, cx),
-            Stop::Project(id) => self.show_project_page(&id, Place::Header, window, cx),
+            Stop::Project(id) => match self.navigation.take_page() {
+                Some(page) => self.return_to_project_page(page, window, cx),
+                None => self.show_project_page(&id, Place::Header, window, cx),
+            },
             Stop::Reply(id) => self.show_reply_page(&id, Arrival::Visit, window, cx),
         }
     }

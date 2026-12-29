@@ -119,8 +119,8 @@ and after a denial.
 **Case number**: the category of a claim or case number after a label (Claim
 No, Дело №), aliased `CASE_1`; not a **Project**.
 
-**Always and Never lists**: wordings always or never proposed, per Project
-and user-wide.
+**Always and Never lists**: wordings always or never proposed, in every
+document; they are set in Settings.
 
 **Not a name**: unmarking with no trace.
 

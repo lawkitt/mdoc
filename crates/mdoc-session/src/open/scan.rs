@@ -53,7 +53,7 @@ pub struct Scanned {
 
 impl Look {
     /// Reads a scan's `detections` of `scan`'s text, off the main thread too:
-    /// with `lists`, the Project's and the user's, and without the kinds in
+    /// with the user's `lists`, and without the kinds in
     /// `skip`. None where the text changed meanwhile.
     pub fn read(
         mut self,

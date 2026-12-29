@@ -223,6 +223,7 @@ impl Workspace {
     pub(in crate::workspace) fn sheet_up(&self, window: &Window) -> bool {
         window.has_active_prompt()
             || self.project_ui.new_project.is_some()
+            || self.scan_settings_open()
             || self.project_ui.folder_sheets.open()
             || self.keychain.explainer
     }

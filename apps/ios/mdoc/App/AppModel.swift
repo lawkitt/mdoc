@@ -859,15 +859,6 @@ final class AppModel {
         show(ToastMessage(text: String(localized: "Deleted \(project.name)")))
     }
 
-    /// A swipe on a Project page's Always or Never row.
-    func removeListed(_ wording: String, always: Bool, from project: ProjectID) {
-        do {
-            try library.removeListed(wording, always: always, from: project)
-        } catch {
-            present(error)
-        }
-    }
-
     /// The scene went to the background: nothing waits on a toast the user
     /// may never come back to. (Inactive is not enough: Control Center or
     /// an alert over mdoc keeps the toast and its Undo.)

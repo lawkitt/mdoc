@@ -522,7 +522,6 @@ impl Vault {
             created: now,
             updated: now,
             revision: 1,
-            lists: Lists::default(),
             skip: Vec::new(),
             dismissed: Vec::new(),
         };

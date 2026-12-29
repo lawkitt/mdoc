@@ -203,7 +203,7 @@ fn the_clipboard_replaces_all_that_the_project_knows(cx: &mut TestAppContext) {
     vault(&tabs, cx).act(&id, None, left).unwrap();
     tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
     tabs.update(cx, |tabs, cx| {
-        tabs.add_project_name(&project, "Maya Bennett", cx)
+        tabs.add_project_name(&project, "Maya Bennett", Person, cx);
     });
     cx.run_until_parked();
     let known = vault(&tabs, cx).known(&owner).unwrap();

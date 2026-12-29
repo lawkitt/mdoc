@@ -24,26 +24,30 @@ pub struct Project {
     /// Bumped on every change; a handle never writes one older than the
     /// last it wrote.
     pub revision: u64,
-    /// Its Always and Never lists, from its Documents' manual marks and
-    /// Keeps; they win over the user-wide ones (`Lists::effective`).
-    #[serde(default)]
-    pub lists: Lists,
     /// Category tokens scans in its Documents skip.
     #[serde(default)]
     pub skip: Vec<String>,
-    /// Pairs of names that the user said to suggest no Combine for.
+    /// Pairs of names that the user said are two.
     #[serde(default)]
     pub dismissed: Vec<(rules::Number, rules::Number)>,
 }
 
 impl Project {
-    /// Suggests no Combine of `a` and `b` any more; `false` where it didn't.
+    /// Asks no more whether `a` and `b` are one; `false` where it didn't.
     pub fn dismiss(&mut self, a: rules::Number, b: rules::Number) -> bool {
         let new = !(self.dismissed.iter()).any(|pair| *pair == (a, b) || *pair == (b, a));
         if new {
             self.dismissed.push((a, b));
         }
         new
+    }
+
+    /// Asks about `a` and `b` again; `false` where it did.
+    pub fn ask_again(&mut self, a: rules::Number, b: rules::Number) -> bool {
+        let before = self.dismissed.len();
+        self.dismissed
+            .retain(|pair| *pair != (a, b) && *pair != (b, a));
+        self.dismissed.len() != before
     }
 
     /// The categories its scans skip.
@@ -409,7 +413,7 @@ pub struct DocumentSummary {
     pub created: u64,
     pub updated: u64,
     /// Its record's: which of two summaries is the later one.
-    pub(crate) revision: u64,
+    pub revision: u64,
     /// The original's SHA-256 in hex, for the repeated-import check.
     #[serde(default)]
     pub source_sha256: Option<String>,

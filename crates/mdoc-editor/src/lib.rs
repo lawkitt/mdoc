@@ -45,7 +45,7 @@ pub use markdown_syntax::{Heading, SyntaxStyle, headings};
 
 mod search_geometry;
 pub use mdoc_editor_core::hidden::on_one_line;
-pub use mdoc_editor_core::search::{SearchIndex, SearchMatch, SearchOptions};
+pub use mdoc_editor_core::search::{Passage, SearchIndex, SearchMatch, SearchOptions};
 pub use mdoc_editor_core::spell_exclusions::spell_exclusions;
 
 mod input;

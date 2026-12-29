@@ -157,6 +157,7 @@ impl Workspace {
             || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
+            || self.scan_settings_open()
             || self.palette.palette.is_some()
             || self.palette.shortcuts.is_some()
     }

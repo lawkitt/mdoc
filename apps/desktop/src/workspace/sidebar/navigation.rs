@@ -1,5 +1,6 @@
 //! Back and Forward's history: the places this window showed, kept in
 //! memory only.
+use crate::workspace::projects::project_page::ProjectPage;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) enum Stop {
@@ -27,9 +28,21 @@ pub(in crate::workspace) enum Arrival {
     Unrecorded,
 }
 
+/// A stop, with the Project page as it was left there.
+struct Visited {
+    stop: Stop,
+    page: Option<Box<ProjectPage>>,
+}
+
+impl Visited {
+    fn new(stop: Stop) -> Self {
+        Self { stop, page: None }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::workspace) struct History {
-    stops: Vec<Stop>,
+    stops: Vec<Visited>,
     cursor: usize,
     /// The position is just before `stops[cursor]`, on no stop: the current
     /// stop went and no stop preceded it.
@@ -41,19 +54,34 @@ impl History {
         if self.before {
             return None;
         }
-        self.stops.get(self.cursor)
+        self.stops.get(self.cursor).map(|one| &one.stop)
+    }
+
+    /// The current stop is `page`'s Project, which is being left: going back
+    /// there finds the page as it is.
+    pub(in crate::workspace) fn keep_page(&mut self, page: ProjectPage) {
+        let here = matches!(self.current(), Some(Stop::Project(id)) if id == page.id());
+        if here {
+            self.stops[self.cursor].page = Some(Box::new(page));
+        }
+    }
+
+    /// The page that was left at the current stop.
+    pub(in crate::workspace) fn take_page(&mut self) -> Option<ProjectPage> {
+        let here = self.stops.get_mut(self.cursor).filter(|_| !self.before);
+        here?.page.take().map(|page| *page)
     }
 
     pub(in crate::workspace) fn arrive(&mut self, stop: Stop, arrival: Arrival) {
         match arrival {
             Arrival::Visit => self.visit(stop),
             Arrival::Replace if self.before => {
-                self.stops.insert(self.cursor, stop);
+                self.stops.insert(self.cursor, Visited::new(stop));
                 self.before = false;
                 self.normalize(|_| true);
             }
             Arrival::Replace if !self.stops.is_empty() => {
-                self.stops[self.cursor] = stop;
+                self.stops[self.cursor] = Visited::new(stop);
                 self.normalize(|_| true);
             }
             Arrival::Replace => self.visit(stop),
@@ -66,7 +94,7 @@ impl History {
             return;
         }
         self.stops.truncate(self.edge());
-        self.stops.push(stop);
+        self.stops.push(Visited::new(stop));
         if self.stops.len() > 50 {
             self.stops.remove(0);
         }
@@ -76,9 +104,9 @@ impl History {
 
     /// `from` is known as `to` from now on: a New document got its id.
     pub(in crate::workspace) fn rename(&mut self, from: &Stop, to: Stop) {
-        for stop in &mut self.stops {
-            if stop == from {
-                *stop = to.clone();
+        for one in &mut self.stops {
+            if one.stop == *from {
+                one.stop = to.clone();
             }
         }
         self.normalize(|_| true);
@@ -91,17 +119,22 @@ impl History {
         self.normalize(|stop| stop != gone);
     }
 
-    /// Keep the stops `keep` accepts, merging neighbours that became equal.
+    /// Keep the stops `keep` accepts, merging neighbours that became equal:
+    /// the page left at the one nearer to the position stays.
     fn normalize(&mut self, keep: impl Fn(&Stop) -> bool) {
-        let mut kept: Vec<Stop> = Vec::with_capacity(self.stops.len());
+        let mut kept: Vec<Visited> = Vec::with_capacity(self.stops.len());
         let mut position = None;
-        for (index, stop) in std::mem::take(&mut self.stops).into_iter().enumerate() {
+        for (index, one) in std::mem::take(&mut self.stops).into_iter().enumerate() {
             let on = index == self.cursor;
             if on && self.before {
                 position = Some((kept.len(), true));
             }
-            if keep(&stop) && kept.last() != Some(&stop) {
-                kept.push(stop);
+            if keep(&one.stop) {
+                match kept.last_mut().filter(|last| last.stop == one.stop) {
+                    Some(last) if index <= self.cursor => last.page = one.page,
+                    Some(_) => {}
+                    None => kept.push(one),
+                }
             }
             if on && !self.before {
                 // A dropped stop leaves the position on the kept one before
@@ -127,7 +160,10 @@ impl History {
         here: &Stop,
         live: impl Fn(&Stop) -> bool,
     ) -> Option<usize> {
-        let wanted = |&i: &usize| &self.stops[i] != here && live(&self.stops[i]);
+        let wanted = |&i: &usize| {
+            let stop = &self.stops[i].stop;
+            stop != here && live(stop)
+        };
         // Back looks at the current stop and those before it; Forward at the rest.
         let edge = self.edge().min(self.stops.len());
         if backwards {
@@ -154,13 +190,13 @@ impl History {
         live: impl Fn(&Stop) -> bool,
     ) -> Option<&Stop> {
         self.target_index(backwards, here, live)
-            .map(|i| &self.stops[i])
+            .map(|i| &self.stops[i].stop)
     }
 
     /// Move to the stop `target_index` found.
     pub(in crate::workspace) fn go(&mut self, index: usize) -> Stop {
         self.cursor = index;
         self.before = false;
-        self.stops[index].clone()
+        self.stops[index].stop.clone()
     }
 }

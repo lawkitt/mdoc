@@ -31,7 +31,35 @@ pub use whose::Documents;
 pub use words::no_name;
 
 use crate::{Category, wordings::InTextCause};
-use std::{collections::HashMap, ops::Range};
+use std::{
+    collections::{BTreeSet, HashMap},
+    ops::Range,
+};
+
+/// Which of `names`, names of people, are a shorter form of which other one, as
+/// (short, full): "Okafor" and "D. Okafor" of "Daniel Okafor". Decides nothing:
+/// mdoc asks about them. A nickname is none, nor are two different full names.
+pub(crate) fn shorter_forms(names: &[&str]) -> Vec<(usize, usize)> {
+    let names: Vec<_> = names.iter().map(|name| words::Words::of(name)).collect();
+    // Each word of a shorter form begins as one of the full name's does.
+    let mut begins: HashMap<char, Vec<usize>> = HashMap::new();
+    for (at, name) in names.iter().enumerate() {
+        let letters: BTreeSet<char> = name.letters().chars().collect();
+        for letter in letters {
+            begins.entry(letter).or_default().push(at);
+        }
+    }
+    let mut found = Vec::new();
+    for (at, short) in names.iter().enumerate() {
+        let alike = short.letters().chars().next();
+        for &full in alike.iter().flat_map(|letter| &begins[letter]) {
+            if short.shortens(&names[full]) {
+                found.push((at, full));
+            }
+        }
+    }
+    found
+}
 
 /// Which of `names`, full names of people, are a case form of which other
 /// one, as (form, basic form), and whether each may be somebody's own name:

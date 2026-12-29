@@ -7,10 +7,11 @@ use super::text;
 use crate::workspace::{Workspace, projects::ProjectLink, saving::autosave::Write};
 use crate::{document::DocumentView, ui::text_field};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
-use mdoc_pii::rules::Number;
+use mdoc_pii::{Category, rules::Number};
 use mdoc_session::writer::Target;
-use mdoc_store::{document_id::VaultId, lists::Lists};
+use mdoc_store::document_id::VaultId;
 use mdoc_vault::Owner;
+use std::collections::HashSet;
 
 impl Workspace {
     /// The Open Project list's Delete: the list closes, and the Project's
@@ -186,7 +187,7 @@ impl Workspace {
 
     /// Tab `id`'s document is in another Project than the tab says, or its
     /// Project's record is known only now: the tab takes that Project's
-    /// lists, skipped categories and names.
+    /// skipped categories and names.
     pub(in crate::workspace) fn attach_project(&mut self, id: u64, cx: &mut Context<Self>) {
         if !self.projects.loaded() {
             self.load_projects(cx);
@@ -216,12 +217,11 @@ impl Workspace {
             return;
         };
         let link = ProjectLink::of(project);
-        let (skip, lists) = (project.skipped(), project.lists.clone());
+        let skip = project.skipped();
         let dismissed = project.dismissed.clone();
         view.update(cx, |view, cx| {
             view.project.set_skip(skip);
-            view.project.set_lists(lists);
-            view.dismiss_project_hints(&dismissed, cx);
+            view.set_kept_apart(&dismissed, cx);
             view.project.attach(Some(link.clone()));
         });
         self.project_names_changed_but(&link.id, Some(&view), cx);
@@ -276,15 +276,19 @@ impl Workspace {
         else {
             return;
         };
-        self.add_project_name(&link.id, term, cx);
+        let term = term.trim();
+        if !term.is_empty() {
+            let category = mdoc_detect::guess_category(term, 0..term.len());
+            self.add_project_name(&link.id, term, category, cx);
+        }
     }
 
-    /// A member dismissed a merge hint: the Project keeps it and its other
-    /// open members hide it too.
-    pub(in crate::workspace) fn dismiss_project_hint(
+    /// The user said in member tab `id` that each of `pairs` are two, or no
+    /// longer (`apart`): the Project keeps it.
+    pub(in crate::workspace) fn keep_apart(
         &mut self,
         id: u64,
-        pair: (Number, Number),
+        pairs: Vec<(Number, Number)>,
         cx: &mut Context<Self>,
     ) {
         let Some(link) = self
@@ -293,42 +297,33 @@ impl Workspace {
         else {
             return;
         };
-        let change = ProjectChange::DismissHint(pair.0, pair.1);
-        if !self.change_project(&link.id, change, cx) {
-            return;
-        }
-        for tab in &self.tabs {
-            if let Some(view) = tab.view()
-                && view.read(cx).project.is(&link.id)
-            {
-                let pair = std::slice::from_ref(&pair);
-                view.update(cx, |view, cx| view.dismiss_project_hints(pair, cx));
-            }
+        let change = ProjectChange::Apart { pairs, apart: true };
+        if self.change_project(&link.id, change, cx) {
+            self.project_names_changed(&link.id, cx);
         }
     }
 
+    /// Adds `words` to Project `project_id` as a name of its own; its number.
     pub(in crate::workspace) fn add_project_name(
         &mut self,
         project_id: &str,
-        term: &str,
+        words: &str,
+        category: mdoc_pii::Category,
         cx: &mut Context<Self>,
-    ) {
-        let term = term.trim();
-        if term.is_empty() {
-            return;
-        }
-        let Some(vault) = self.vault.vault().cloned() else {
-            return;
-        };
-        let category = mdoc_detect::guess_category(term, 0..term.len());
+    ) -> Option<Number> {
+        let vault = self.vault.vault().cloned()?;
         let owner = Owner::Project(project_id.to_string());
-        let made = vault.act_on_names(&owner, None, |project| project.add_name(category, term));
-        if let Err(error) = made {
-            self.notices.post(text::names_not_written(&error));
-            cx.notify();
-            return;
+        match vault.act_on_names(&owner, None, |project| project.add_name(category, words)) {
+            Ok((number, _)) => {
+                self.project_names_changed(project_id, cx);
+                Some(number)
+            }
+            Err(error) => {
+                self.notices.post(text::names_not_written(&error));
+                cx.notify();
+                None
+            }
         }
-        self.project_names_changed(project_id, cx);
     }
 
     /// Make `change` to Project `id` in this window, and queue it as its
@@ -380,13 +375,18 @@ impl Workspace {
             }
         }
         let id = stored.id.clone();
-        let (link, lists) = (ProjectLink::of(&stored), stored.lists.clone());
+        let link = ProjectLink::of(&stored);
+        let skip = stored.skipped();
         let kept = self
             .projects
             .project(&id)
-            .map(|p| (ProjectLink::of(p), p.lists.clone()));
+            .map(|p| (ProjectLink::of(p), p.skipped(), p.dismissed.clone()));
+        let apart = stored.dismissed.clone();
         self.projects.put(stored);
-        if kept.as_ref().is_none_or(|(kept, _)| *kept != link) {
+        if kept.as_ref().is_some_and(|(.., kept)| *kept != apart) {
+            self.project_names_changed(&id, cx);
+        }
+        if kept.as_ref().is_none_or(|(kept, ..)| *kept != link) {
             for view in self.tabs.iter().filter_map(|tab| tab.view()) {
                 view.update(cx, |view, cx| {
                     if view.project.is(&id) {
@@ -396,8 +396,10 @@ impl Workspace {
                 });
             }
         }
-        if kept.is_none_or(|(_, kept)| kept != lists) {
-            self.project_lists_changed(&id, &lists, cx);
+        // The last change of the scan settings may be the one that failed.
+        if kept.is_none_or(|(_, off, _)| off != skip) {
+            self.scan_settings_changed(&id, &skip, cx);
+            self.forget_scan_undo(&id);
         }
         cx.notify();
     }
@@ -585,64 +587,40 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Switch a category on or off for a Project and its open members.
-    pub(in crate::workspace) fn toggle_project_category(
+    /// Change what scans of Project `project_id` look for: its open members
+    /// scan with it from now on. Whether anything changed.
+    pub(in crate::workspace) fn change_scan_settings(
         &mut self,
         project_id: &str,
-        category: mdoc_pii::Category,
+        change: ProjectChange,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.change_project(project_id, change, cx) {
+            return false;
+        }
+        let Some(project) = self.projects.project(project_id) else {
+            return false;
+        };
+        let skip = project.skipped();
+        self.scan_settings_changed(project_id, &skip, cx);
+        true
+    }
+
+    /// Project `project_id` skips `skip`: its open members scan so.
+    fn scan_settings_changed(
+        &mut self,
+        project_id: &str,
+        skip: &HashSet<Category>,
         cx: &mut Context<Self>,
     ) {
-        let Some(project) = self.projects.project(project_id) else {
-            return;
-        };
-        let token = category.token().to_string();
-        let skipped = !project.skip.contains(&token);
-        self.change_project(project_id, ProjectChange::Skip { token, skipped }, cx);
-        let Some(skip) = self.projects.project(project_id).map(|p| p.skipped()) else {
-            return;
-        };
         for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
             view.update(cx, |view, cx| {
-                if view.project.project_skip_changed(project_id, &skip) {
+                if view.project.project_skip_changed(project_id, skip) {
                     cx.notify();
                 }
             });
         }
         cx.notify();
-    }
-
-    /// Project `project_id`'s lists changed: its open members scan with
-    /// them.
-    pub(in crate::workspace) fn project_lists_changed(
-        &mut self,
-        project_id: &str,
-        lists: &Lists,
-        cx: &mut Context<Self>,
-    ) {
-        for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
-            view.update(cx, |view, _| {
-                view.project.project_lists_changed(project_id, lists)
-            });
-        }
-        cx.notify();
-    }
-
-    /// The Project page's Remove on an Always (`always`) or Never entry.
-    pub(in crate::workspace) fn remove_project_list_entry(
-        &mut self,
-        project_id: &str,
-        always: bool,
-        wording: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let wording = wording.to_string();
-        if !self.change_project(project_id, ProjectChange::Unlist { always, wording }, cx) {
-            return;
-        }
-        let Some(lists) = self.projects.project(project_id).map(|p| p.lists.clone()) else {
-            return;
-        };
-        self.project_lists_changed(project_id, &lists, cx);
     }
 
     /// How many documents Project `id` holds, for the Open Project list.

@@ -5,12 +5,9 @@ Whose a place is and what leaves
 0135](../adr/0135-a-place-keeps-its-words-and-a-number.md)). A wrong rule
 changes here, with the maintainer.
 
-In `crates/mdoc-pii/src/rules`, run under the Vault's lock
-(`crates/mdoc-vault/src/vault/acts.rs`).
+In `crates/mdoc-pii/src/rules`.
 
 ## What is stored
-
-In `rules/records.rs`.
 
 - **Name**: a number, a label, a category and the number it is combined into. A
   Project has one set, an Unfiled document its own. A name holds words
@@ -24,8 +21,6 @@ In `rules/records.rs`.
 - **Copy**: written once when a text leaves: the document, its Project then,
   the way out, and who stood under each alias, at which places, without
   words. A connected app is its share and the name it gives itself.
-- Names, documents and replies count their changes by device, for a transfer
-  ([ADR 0127](../adr/0127-cross-device-p2p-vault-transfer.md)).
 
 ## Aliases
 
@@ -50,7 +45,10 @@ Decided once, when a find is accepted; only the user changes it.
 - **A shorter form in one document** is the only full name there that it fits; a
   person's fits people only. A surname with initials counts as a full name.
   "Cмирнова" with a Latin C is "Смирнова". Fitting two, or somebody
-  forgotten there, it joins nobody. It says nothing about other documents.
+  forgotten there, it joins nobody.
+- **May be the same**: mdoc asks about a shorter form elsewhere, a doubtful
+  case form or other capitals, never about two full names, Mr with Mrs or
+  pairs kept apart.
 - **Two people joined** by "and", "&", "и", "und" or "et" are two finds, if
   each side can be a person's name: up to four words. No firm is cut.
 - **The legal form** is no part of a firm's name, nor a find alone; one word ("Apple
@@ -96,8 +94,8 @@ All else gets its own alias.
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links
   two names of one category and moves no number. None is in a document's Undo.
-- **Forget** removes the person's words from every document, name, list and
-  Undo of the Project. Places stay as bare aliases, and saved replies read
+- **Forget** removes the person's words from every document, name and Undo
+  of the Project. Places stay as bare aliases, and saved replies read
   nobody there. A document outside the Project brings the person back when
   filed.
 - **A move** asks nothing and keeps numbers and links. As after a scan

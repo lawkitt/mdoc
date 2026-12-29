@@ -437,7 +437,9 @@ impl Workspace {
                     "more-move" => crate::i18n::t(table::MOVE_TO_PROJECT.label).into(),
                     _ => item.label.to_string(),
                 };
-                add(label, Command::More(item.icon, item.run));
+                if let Some(icon) = item.icon {
+                    add(label, Command::More(icon, item.run));
+                }
             }
             menu.extend([
                 &table::FIND,
@@ -731,6 +733,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         use crate::workspace::projects::project_page::Place;
+        // The menu bar reaches past the sheet, which is answered first.
+        if self.scan_settings_open() {
+            return;
+        }
         let reply = self.reply_page.as_ref().map(|page| page.id().to_string());
         // The Project shown, else the active document's.
         let project = (self.project_ui.page.as_ref())
@@ -748,7 +754,7 @@ impl Workspace {
                 self.show_project_page(&id, Place::Rename, window, cx)
             }
             (PageAction::ProjectCategories, _, Some(id)) => {
-                self.show_project_page(&id, Place::Categories, window, cx)
+                self.show_project_page(&id, Place::ScanSettings, window, cx)
             }
             (PageAction::ExportProject, _, Some(id)) => self.export_project(id, window, cx),
             (PageAction::DeleteProject, _, Some(id)) => self.delete_project(id, window, cx),

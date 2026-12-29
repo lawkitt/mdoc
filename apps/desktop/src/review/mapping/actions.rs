@@ -6,7 +6,10 @@ use crate::review::card_place;
 use crate::review::{decision_log::Decision, shown::number_of, text};
 use crate::workspace::{ProjectEvent, TabEvent};
 use gpui::{App, Context, Focusable, Pixels, Size, Window, px};
-use mdoc_pii::{Category, rules::Number};
+use mdoc_pii::{
+    Category,
+    rules::{Number, PlaceId},
+};
 use mdoc_session::open::Spot;
 use mdoc_session::open::{Choice, Who, Whom, Why};
 use std::sync::Arc;
@@ -201,15 +204,43 @@ impl DocumentView {
             if let Some((name, root)) = whole.and_then(combined) {
                 let now = self.pii.open.names().alias(root);
                 let aliases = [&alias, &now].map(|alias| alias.as_deref().unwrap_or_default());
-                cx.emit(TabEvent::Project(ProjectEvent::Merged {
-                    line: text::now_is([&from, &into], aliases),
-                    name,
-                    root,
-                }));
+                self.say_joined([&from, &into], aliases, name, root, cx);
             }
             self.record_decision(did.before, Decision::Merge { from, into }, cx);
         }
         true
+    }
+    /// Name `name` is `root` now, which the workspace says, with Separate.
+    fn say_joined(
+        &self,
+        words: [&str; 2],
+        aliases: [&str; 2],
+        name: Number,
+        root: Number,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(TabEvent::Project(ProjectEvent::Merged {
+            line: text::now_is(words, aliases),
+            name,
+            root,
+        }));
+    }
+    /// All of name `name` was joined to `root`; `words`: of both.
+    pub(super) fn joined(
+        &mut self,
+        words: [&Arc<str>; 2],
+        name: Number,
+        root: Number,
+        before: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let names = self.pii.open.names();
+        let own = names.get(name).map(|own| format!("{}_{name}", own.label));
+        let aliases = [own, names.alias(root)].map(Option::unwrap_or_default);
+        let aliases = [&aliases[0], &aliases[1]].map(String::as_str);
+        self.say_joined(words.map(|words| &**words), aliases, name, root, cx);
+        let [from, into] = words.map(Clone::clone);
+        self.record_decision(before, Decision::Merge { from, into }, cx);
     }
     /// The places of `choice` get an alias of their own, as `label` where one
     /// is typed.
@@ -226,10 +257,8 @@ impl DocumentView {
         let (Some(did), Some(original)) = (did, original) else {
             return false;
         };
-        match left {
-            Some(Who::Known(left)) => self.keep_apart(did.answer, left, cx),
-            Some(Who::New(left)) => self.pii.mapping.apart.push((did.answer, left)),
-            _ => {}
+        if let Some(left @ (Who::Known(_) | Who::New(_))) = left {
+            self.keep_apart(&Who::Known(did.answer), &[left], cx);
         }
         let decision = Decision::Split {
             original,
@@ -303,6 +332,22 @@ impl DocumentView {
         self.leave_original(window, cx);
         self.editor.update(cx, |e, cx| e.set_cursor(offset, cx));
         self.activate_annotation(annotation, window, cx);
+    }
+
+    /// Shows place `place` with its card. Whether the text still has it.
+    pub(crate) fn show_place(
+        &mut self,
+        place: PlaceId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let found = (self.pii.shown.places.iter())
+            .find(|one| one.placed == Some(place) && one.words.is_some())
+            .map(|one| (one.id, one.range.start));
+        if let Some((annotation, offset)) = found {
+            self.navigate_identity_mention(annotation, offset, window, cx);
+        }
+        found.is_some()
     }
 
     /// Show the active `annotation` at `offset` with its popup, as

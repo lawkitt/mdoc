@@ -1,6 +1,6 @@
 //! Pseudonymization review: the Replacements panel, the word popup, model
 //! setup, Side by side, an applied alias selected at the minimum window
-//! size, the merge hint, the list of a source selection's places and a
+//! size, who may be the same, the list of a source selection's places and a
 //! running scan.
 pub(super) mod restore;
 use super::{Driver, HEIGHT, Result, WIDTH};
@@ -584,23 +584,24 @@ pub(super) fn applied_alias(d: &mut Driver, view: &Entity<DocumentView>) -> Resu
     d.resize(WIDTH, HEIGHT)
 }
 
-/// A synthetic proposal pair, rendered on both shipped targets
+/// A name that may be two others, rendered on both shipped targets
 /// in each theme. No scan, model, Project key or native window is involved.
-pub(super) fn merge_hint(d: &mut Driver) -> Result<()> {
+pub(super) fn may_be(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| {
         w.new_tab(window, cx);
         w.active_view().unwrap().update(cx, |v, cx| {
-            v.put_text("Maya Bennett signed. Maya Benett agreed.".into(), cx);
+            v.put_text(
+                "Daniel Okafor signed.\n\nSamuel Okafor agreed.\n\nOkafor paid the rent.".into(),
+                cx,
+            );
         });
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
-            // A slip that the hint offers to combine; a short form of the
-            // name would be the same person's anyway.
-            let names = ["Maya Bennett", "Maya Benett"].map(|name| (name, Category::Person));
-            v.scan_names(&names, cx);
-            v.apply_all_pii(&PiiApplyAll, window, cx);
+            // Both fit, and the user says who it is.
+            let names = ["Daniel Okafor", "Samuel Okafor", "Okafor"];
+            v.scan_names(&names.map(|name| (name, Category::Person)), cx);
             v.inspector = crate::document::Inspector::Review;
             if !v.replacements_open() {
                 v.toggle_replacements_panel(window, cx);
@@ -608,7 +609,18 @@ pub(super) fn merge_hint(d: &mut Driver) -> Result<()> {
             window.focus(&v.replacements_focus(), cx);
         });
     })?;
-    d.capture_with("merge-hint", json!({"merge_hints": 1}))
+    d.capture_with("may-be-names", json!({"questions": 1}))?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let shown = v.pii.shown();
+            let loose = shown.names.iter().find(|name| &*name.words() == "Okafor");
+            let place = loose.and_then(|name| shown.of_name(name.id).next());
+            let place = place.ok_or("the loose name's place")?.id;
+            v.activate_annotation(place, window, cx);
+            Ok::<_, String>(())
+        })
+    })??;
+    d.capture_with("may-be-card", json!({"questions": 1}))
 }
 
 /// Replace with alias from the Original for a name the Markdown holds three

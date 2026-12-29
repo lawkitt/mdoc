@@ -1,8 +1,7 @@
-//! "Merge with…" of a row in the names list: the Project's other names of
-//! its category, searched by their words, their number or a label the user gave.
-//! The row then shows as the one chosen, as with its Merge.
-use super::names::Refusal;
-use crate::names::alias_has;
+//! "Same as…" of a name: the Project's other names of its category, searched by
+//! their words, their number or a label the user gave. The details then compare
+//! the two.
+use crate::names::{Row, alias_has};
 use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::ui::{self, MenuPanel};
 use crate::workspace::Workspace;
@@ -14,11 +13,10 @@ use gpui::{
 use mdoc_pii::rules::Number;
 
 /// The open menu.
-pub(in crate::workspace) struct MergeMenu {
+pub(in crate::workspace) struct SameAsMenu {
     project: String,
-    /// The row's name, and all that it stood for as the menu opened.
+    /// The name it is about.
     id: Number,
-    row: Vec<Number>,
     search: Entity<SearchInput>,
     scroll: gpui::ScrollHandle,
     at: Point<Pixels>,
@@ -26,9 +24,9 @@ pub(in crate::workspace) struct MergeMenu {
 }
 
 impl Workspace {
-    /// Offer the names that name `id` of `project` may be merged with, in a
-    /// menu at `at`, its search focused.
-    pub(in crate::workspace) fn open_merge_menu(
+    /// Offer the names that name `id` of `project` can be one with, in a menu
+    /// at `at`, its search focused.
+    pub(in crate::workspace) fn open_same_as_menu(
         &mut self,
         project: &str,
         id: Number,
@@ -37,7 +35,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.opening_menu(window, cx);
-        let row = self.names_of_row(project, id);
         let theme = self.window.theme.clone();
         let search = cx.new(|cx| {
             SearchInput::new(cx)
@@ -45,16 +42,15 @@ impl Workspace {
                 .with_placeholder(text::SEARCH_NAMES)
         });
         let typed = cx.subscribe(&search, |this, _, _: &SearchInputEvent, cx| {
-            if let Some(menu) = &this.project_ui.merge_menu {
+            if let Some(menu) = &this.project_ui.same_as_menu {
                 menu.scroll.set_offset(Point::default());
             }
             cx.notify();
         });
         window.focus(&search.read(cx).focus_handle(cx), cx);
-        self.project_ui.merge_menu = Some(MergeMenu {
+        self.project_ui.same_as_menu = Some(SameAsMenu {
             project: project.to_owned(),
             id,
-            row,
             search,
             scroll: Default::default(),
             at,
@@ -63,8 +59,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The names the open menu lists, each as its row reads.
-    fn merge_targets(&self, menu: &MergeMenu, cx: &gpui::App) -> Vec<(Number, String)> {
+    /// The names the open menu lists: those that may be the same first, then
+    /// by the alphabet.
+    fn same_as_names(&self, menu: &SameAsMenu, cx: &gpui::App) -> Vec<Row> {
         let Some(names) = self.project_names(&menu.project) else {
             return Vec::new();
         };
@@ -72,7 +69,10 @@ impl Workspace {
             return Vec::new();
         };
         let typed = menu.search.read(cx).value().trim().to_lowercase();
-        (names.rows.iter())
+        let asked = |one: &Row, other: &Row| {
+            (names.asked(one)).is_some_and(|asked| asked.fits.contains(&other.name.number))
+        };
+        let mut rows: Vec<Row> = (names.rows.iter())
             .filter(|row| {
                 row.name.category == own.name.category && row.name.number != own.name.number
             })
@@ -80,54 +80,38 @@ impl Workspace {
                 alias_has(&row.name.alias, row.name.category, &typed)
                     || (row.words()).any(|words| words.to_lowercase().contains(&typed))
             })
-            .map(|row| {
-                let words = row.words().next().unwrap_or_default();
-                (
-                    row.name.number,
-                    text::identity_line(&row.name.alias, &words),
-                )
-            })
-            .collect()
+            .cloned()
+            .collect();
+        rows.sort_by_cached_key(|row| {
+            let may = asked(own, row) || asked(row, own);
+            (!may, row.title.to_lowercase(), row.name.number)
+        });
+        rows
     }
 
-    /// All names of the row that shows `id` as its name.
-    fn names_of_row(&self, project: &str, id: Number) -> Vec<Number> {
-        let names = self.project_names(project);
-        let row = names.as_ref().and_then(|names| names.row(id));
-        let row = row.filter(|row| row.name.number == id);
-        row.map(|row| row.ids().collect()).unwrap_or_default()
-    }
-
-    /// The name chosen: the row shows as it, and has the focus. A row that
-    /// another window changed since stays as it is, and says so.
-    fn choose_merge_name(&mut self, into: Number, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = self.project_ui.merge_menu.take() else {
+    /// The name chosen: the details compare the two.
+    fn choose_same_as(&mut self, other: Number, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.project_ui.same_as_menu.take() else {
             return;
         };
         self.menus.menu_return = None;
-        let row = self.names_of_row(&menu.project, menu.id);
-        if row.is_empty() || row != menu.row {
-            self.answer(&menu.project, menu.id, Err(Refusal::Changed), cx);
-            return self.focus_rename(&menu.project, menu.id, window, cx);
-        }
-        self.merge_project_name(&menu.project, menu.id, into, window, cx);
-        self.focus_rename(&menu.project, into, window, cx);
+        self.compare_names(menu.id, Some(other), window, cx);
     }
 
     /// The open menu.
-    pub(in crate::workspace) fn merge_menu_view(
+    pub(in crate::workspace) fn same_as_menu_view(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let menu = self.project_ui.merge_menu.as_ref()?;
+        let menu = self.project_ui.same_as_menu.as_ref()?;
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let targets = self.merge_targets(menu, cx);
-        let first = targets.first().map(|(number, _)| *number);
+        let targets = self.same_as_names(menu, cx);
+        let first = targets.first().map(|row| row.name.number);
         let search = menu.search.clone();
         let mut list = div()
-            .id("project-merge-targets")
+            .id("project-same-as-names")
             .track_scroll(&menu.scroll)
             .flex()
             .flex_col()
@@ -143,26 +127,49 @@ impl Workspace {
                     .child(crate::i18n::t(text::NO_NAMES_MATCH)),
             );
         }
-        for (number, line) in targets {
-            let id = SharedString::from(format!("project-merge-into-{number}"));
+        for other in targets {
+            let number = other.name.number;
+            let (alias, places) = (&other.name.alias, text::places(other.places()));
+            let says = format!("{}, {alias}, {places}", other.title);
+            let quiet = |words: String, color| {
+                div()
+                    .flex_shrink_0()
+                    .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
+                    .text_color(color)
+                    .child(words)
+            };
+            let id = SharedString::from(format!("project-same-as-{number}"));
             let focus = self.menus.row(&id, cx);
-            let row = ui::control(id.clone(), line, theme, true)
+            let row = ui::control(id.clone(), "", theme, true)
+                .aria_label(says)
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(other.title.clone()),
+                )
+                .child(quiet(alias.clone(), theme.applied()))
+                .child(quiet(other.places().to_string(), p.header_muted))
                 .h(px(ui::tokens::MENU_ROW_HEIGHT))
                 .flex_shrink_0()
                 .when(cfg!(test), move |v| {
                     v.debug_selector(move || id.to_string())
                 })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.choose_merge_name(number, window, cx)
-                }));
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.choose_same_as(number, window, cx)),
+                );
             list = list.child(ui::menu_row_focus(row, focus, &menu.scroll, window, theme));
         }
-        let panel = ui::panel("project-merge-menu", theme)
+        let panel = ui::panel("project-same-as-menu", theme)
             .when(cfg!(test), |v| {
-                v.debug_selector(|| "project-merge-menu".into())
+                v.debug_selector(|| "project-same-as-menu".into())
             })
             .role(gpui::Role::Menu)
-            .aria_label(crate::i18n::t(text::MERGE_WITH))
+            .aria_label(crate::i18n::t(text::SAME_AS))
             .menu_focus(
                 &self.menus.menu_focus,
                 "UiPanel UiMenu MenuList",
@@ -181,7 +188,7 @@ impl Workspace {
                         && search.read(cx).focus_handle(cx).is_focused(window)
                         && let Some(first) = first
                     {
-                        this.choose_merge_name(first, window, cx);
+                        this.choose_same_as(first, window, cx);
                         cx.stop_propagation();
                     }
                 }),
@@ -195,7 +202,7 @@ impl Workspace {
             .w(px(320.))
             .text_size(ui::tokens::text(ui::tokens::TEXT_BODY))
             .menu_dismiss(cx, |this, _, _, cx| {
-                this.project_ui.merge_menu = None;
+                this.project_ui.same_as_menu = None;
                 cx.notify();
             })
             .child(

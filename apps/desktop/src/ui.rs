@@ -36,8 +36,8 @@ pub use cards::{
     guide_strip, model_attribution, setup_progress, state_card,
 };
 pub use controls::{
-    Check, Tone, badge, checkbox, count_badge, destructive, field, list_row, radio, switch, toast,
-    toggle_chip,
+    Check, Tone, badge, category_dot, checkbox, count_badge, destructive, field, list_row, radio,
+    switch, toast, toggle_chip,
 };
 pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
@@ -45,7 +45,7 @@ pub use menus::{MenuItem, MenuRun, menu, menu_divider, menu_item, menu_row, menu
 pub use motion::fade_in;
 pub use popover::{MenuFocus, MenuPanel, Placement, menu_row_focus, popover, popover_of_field};
 pub use segmented::{segment, segment_control, segmented, segmented_track, text_tab, text_tabs};
-pub use sheet::{sheet_panel, sheet_scrim};
+pub use sheet::{scroll_by_key, sheet_panel, sheet_scrim};
 pub use title_bar::{no_drag, notice_bell, title_bar, title_drag};
 
 /// The one keyboard focus indicator.

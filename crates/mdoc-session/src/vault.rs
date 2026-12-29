@@ -100,26 +100,13 @@ pub struct ProjectName {
     pub originals: Vec<String>,
 }
 
-/// A wording on a Project's Always list, with the category scans propose
-/// it in.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ListedWording {
-    pub wording: String,
-    pub category: Category,
-}
-
 /// A Project page's data: the Project, its documents (most recently
-/// updated first), its names that still restore, and its Always and Never
-/// lists.
+/// updated first) and its names that still restore.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectPage {
     pub project: ProjectInfo,
     pub documents: Vec<DocumentInfo>,
     pub names: Vec<ProjectName>,
-    /// Wordings its scans always propose.
-    pub always: Vec<ListedWording>,
-    /// Wordings its scans never propose.
-    pub never: Vec<String>,
 }
 
 /// What deleting a Project does with its documents; the app asks.
@@ -204,45 +191,11 @@ impl Vault {
     pub fn project_page(&self, id: String) -> Result<ProjectPage, CoreError> {
         let project = self.store.project(&id)?;
         let names = project_names(&mut self.store.known(&Owner::Project(id.clone()))?);
-        let always = (project.lists.always.iter())
-            .map(|entry| ListedWording {
-                wording: entry.wording.clone(),
-                category: entry.category().into(),
-            })
-            .collect();
         Ok(ProjectPage {
             documents: document_infos(self.store.documents_in(Some(&id))),
             project: self.project_info(&project),
             names,
-            always,
-            never: project.lists.never.clone(),
         })
-    }
-
-    /// Remove `wording` from Project `project_id`'s Always list, or its
-    /// Never list when `always` is false, as the lists compare wordings
-    /// (case and spacing aside). Nothing else changes: its documents keep
-    /// their names. Removing a wording not on the list changes nothing.
-    pub fn remove_listed(
-        &self,
-        project_id: String,
-        wording: String,
-        always: bool,
-    ) -> Result<ProjectInfo, CoreError> {
-        let project = self.store.project(&project_id)?;
-        let listed = if always {
-            project.lists.always_for(&wording).is_some()
-        } else {
-            project.lists.never_has(&wording)
-        };
-        if !listed {
-            return Ok(self.project_info(&project));
-        }
-        let change = ProjectChange::Unlist { always, wording };
-        let project = self.store.update_project(&project_id, |project| {
-            change.apply(project);
-        })?;
-        Ok(self.project_info(&project))
     }
 
     pub fn create_project(&self, name: String) -> Result<ProjectInfo, CoreError> {

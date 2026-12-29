@@ -13,6 +13,9 @@ use mdoc_markdown::{lines, spans, tables};
 
 use crate::markdown;
 
+mod passages;
+pub use passages::Passage;
+
 /// One logical search occurrence. A match can cover several source ranges when
 /// hidden Markdown syntax lies between its visible characters.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -239,10 +242,12 @@ impl SearchIndex {
         if names.is_empty() {
             return self;
         }
+        let mut names: Vec<_> = names.iter().collect();
+        names.sort_by_key(|(range, _)| range.start);
         let name_at = |source: &Range<usize>| {
-            names
-                .iter()
-                .find(|(range, _)| range.start <= source.start && source.end <= range.end)
+            let after = names.partition_point(|(range, _)| range.start <= source.start);
+            let (range, display) = names.get(after.checked_sub(1)?)?;
+            (source.end <= range.end).then_some((range, display))
         };
         let segments = self
             .segments

@@ -133,8 +133,8 @@ struct ProjectPage: View {
         .accessibilityIdentifier("project-title")
     }
 
-    /// ⋯: Rename… and Delete Project… (Colour, Categories and the lists'
-    /// own commands are later work).
+    /// ⋯: Rename… and Delete Project… (Colour and Categories are later
+    /// work).
     private var projectMenu: some View {
         Menu {
             Button {
@@ -207,12 +207,9 @@ struct ProjectPage: View {
 
     @ViewBuilder
     private var names: some View {
-        let details = library.details(of: projectID)
         let read = namesList.read()
         let rows = (try? read.get()) ?? []
         let groups = NameRow.grouped(rows, matching: query)
-        let always = details.always.filter { !LibraryModel.wordings([$0.wording], matching: query).isEmpty }
-        let never = LibraryModel.wordings(details.never, matching: query)
         if case .failure(let refusal) = read {
             // Not an empty or stale list: the names as stored are unknown.
             ContentUnavailableView(
@@ -227,68 +224,11 @@ struct ProjectPage: View {
                 systemImage: "person.text.rectangle",
                 description: Text("The names its documents replace show here, with their aliases."))
                 .listRowBackground(Color.clear)
-        } else if groups.isEmpty && always.isEmpty && never.isEmpty {
+        } else if groups.isEmpty {
             ContentUnavailableView.search(text: query)
                 .listRowBackground(Color.clear)
         }
         ProjectNamesList(names: namesList, groups: groups)
-        if query.isEmpty || !always.isEmpty {
-            Section("Always replace") {
-                if always.isEmpty {
-                    emptyList
-                }
-                ForEach(always, id: \.wording) { entry in
-                    listedRow(entry.wording, detail: entry.category.label, always: true)
-                }
-            }
-        }
-        if query.isEmpty || !never.isEmpty {
-            Section("Never replace") {
-                if never.isEmpty {
-                    emptyList
-                }
-                ForEach(never, id: \.self) { wording in
-                    listedRow(wording, detail: nil, always: false)
-                }
-            }
-        }
-    }
-
-    private var emptyList: some View {
-        Text("None")
-            .font(Typography.caption)
-            .foregroundStyle(.secondary)
-    }
-
-    /// An Always or Never wording, with Remove at its end and on a swipe.
-    /// Nothing is added here, as on desktop.
-    private func listedRow(_ wording: String, detail: String?, always: Bool) -> some View {
-        let remove = { app.removeListed(wording, always: always, from: projectID) }
-        return HStack(spacing: Space.s) {
-            HStack(spacing: Space.s) {
-                UnhyphenatedText(wording)
-                Spacer(minLength: Space.xs)
-                if let detail {
-                    Text(detail)
-                        .font(Typography.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            Button(action: remove) {
-                Image(systemName: "minus.circle")
-                    .foregroundStyle(.secondary)
-                    .frame(width: Size.target, height: Size.target)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(Text("Remove “\(wording)”"))
-            .accessibilityIdentifier("remove-listed")
-        }
-        .swipeActions {
-            Button("Remove", role: .destructive, action: remove)
-        }
-        .accessibilityIdentifier(always ? "always-row" : "never-row")
     }
 }
 
@@ -299,7 +239,7 @@ private struct NamesSearch: ViewModifier {
 
     func body(content: Content) -> some View {
         if shown {
-            content.searchable(text: $query, prompt: Text("Names and wordings"))
+            content.searchable(text: $query, prompt: Text("Names and aliases"))
         } else {
             content
         }

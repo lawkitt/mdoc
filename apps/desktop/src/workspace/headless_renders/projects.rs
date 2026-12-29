@@ -4,12 +4,13 @@
 //! the Project page's three segments and its ⋯ menu,
 //! its names list with an unused name, a duplicate, Separate, the alias
 //! refusal and Forget's question,
-//! the Project page with its rename, categories and lists, the Keychain
+//! the Project page with its rename and Scan settings, the Keychain
 //! explainer, and the delete question.
+pub(super) mod five_papers;
 pub(super) mod folder_sheet;
 pub(super) mod names_list;
 pub(super) mod new_project;
-use super::{Driver, Result, expect::ensure};
+use super::{Driver, HEIGHT, Result, WIDTH, expect::ensure, languages};
 use crate::workspace::projects::project_page::{Place, Segment};
 use mdoc_pii::rules::Way;
 use mdoc_store::settings::AskWith;
@@ -126,7 +127,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         w.show_project_segment(Segment::Documents, cx);
         let width = window.viewport_size().width;
         // The ⋯'s bottom right corner, as its click passes it.
-        let at = gpui::point(width / 2. + gpui::px(560.), gpui::px(114.));
+        let at = gpui::point(width / 2. + gpui::px(560.), gpui::px(88.));
         let of = crate::workspace::object_menu::MenuOf::Project(id.clone());
         w.open_object_menu(of, at, true, window, cx);
     })?;
@@ -135,31 +136,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     d.change(|w, window, cx| w.start_rename_project(id.clone(), window, cx))?;
     d.capture_with("rename-project", json!({"project_page": true}))?;
     d.key("escape")?;
-    d.change(|w, window, cx| {
-        w.show_project_page(&id, Place::Categories, window, cx);
-    })?;
-    d.capture_with("project-categories", json!({"project_page": true}))?;
-    // The Project's Always and Never lists, each entry with Remove.
-    d.change(|w, window, cx| {
-        w.projects.edit(&id, |project| {
-            use mdoc_pii::Category;
-            project
-                .lists
-                .add_always("Northwind Holdings", Category::Organization);
-            project.lists.add_always("Maya Bennett", Category::Person);
-            project.lists.add_never("High Court");
-            project.lists.add_never("Riverside Clinic");
-            Some(())
-        });
-        w.show_project_page(&id, Place::Categories, window, cx);
-    })?;
-    d.capture_with("project-page-lists", json!({"project_page": true}))?;
-    d.change(|w, _, _| {
-        w.projects.edit(&id, |project| {
-            project.lists = Default::default();
-            Some(())
-        });
-    })?;
+    scan_settings(d, &id)?;
     d.change(|w, window, cx| w.activate(w.tabs.active(), window, cx))?;
     d.change(|w, _, cx| {
         // Preview only. Continue is never invoked and no OS key is read.
@@ -503,4 +480,45 @@ fn documents_layouts(d: &mut Driver, id: &str) -> Result<()> {
         Ok(())
     })??;
     Ok(())
+}
+
+/// The sheet with only its categories; with phrases of Settings while Organizations is off; the same in a small window.
+fn scan_settings(d: &mut Driver, id: &str) -> Result<()> {
+    use mdoc_pii::Category::{Address, Organization, Person};
+    let sheet = || json!({"project_page": true, "scan_settings": true});
+    d.change(|w, window, cx| w.show_project_page(id, Place::ScanSettings, window, cx))?;
+    d.capture_with("scan-settings", sheet())?;
+    let user = d.change(|w, _, cx| {
+        let mut user = mdoc_store::lists::Lists::default();
+        user.add_always("Head Office", Address);
+        user.add_always("Harrow & Finch Ltd", Organization);
+        user.add_always("Maya Bennett", Person);
+        user.add_never("Supreme Court");
+        user.add_never("The Landlord and Tenant Act 1985");
+        w.projects.edit(id, |project| {
+            project.skip = vec![Organization.token().into()];
+            Some(())
+        });
+        let before = w.settings.read(cx).user_lists().clone();
+        (w.settings).update(cx, |settings, cx| settings.set_user_lists(Some(user), cx));
+        cx.notify();
+        before
+    })?;
+    d.capture_with("scan-settings-phrases", sheet())?;
+    d.resize(720., 480.)?;
+    languages::select(d, "de")?;
+    let small = json!({"project_page": true, "scan_settings": true, "viewport": [720., 480.]});
+    d.capture_with("scan-settings-narrow-de", small)?;
+    d.key("escape")?;
+    let small = json!({"project_page": true, "scan_settings": false, "viewport": [720., 480.]});
+    d.capture_with("project-page-narrow-de", small)?;
+    languages::select(d, "en")?;
+    d.resize(WIDTH, HEIGHT)?;
+    d.change(|w, _, cx| {
+        w.projects.edit(id, |project| {
+            project.skip = Vec::new();
+            Some(())
+        });
+        (w.settings).update(cx, |settings, cx| settings.set_user_lists(Some(user), cx));
+    })
 }

@@ -554,9 +554,6 @@
     "also %@" : {
 
     },
-    "Always replace" : {
-
-    },
     "An empty document to write in." : {
 
     },
@@ -689,19 +686,13 @@
     "Names" : {
 
     },
-    "Names and wordings" : {
-
-    },
-    "Never replace" : {
+    "Names and aliases" : {
 
     },
     "No documents yet" : {
 
     },
     "No replies yet" : {
-
-    },
-    "None" : {
 
     },
     "Notes" : {
@@ -738,12 +729,6 @@
 
     },
     "Promote to Document" : {
-
-    },
-    "Remove" : {
-
-    },
-    "Remove “%@”" : {
 
     },
     "Replies" : {

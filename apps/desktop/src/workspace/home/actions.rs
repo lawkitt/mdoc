@@ -70,7 +70,7 @@ impl Workspace {
             old.update(cx, |view, _| view.pii.dismiss_popup());
         }
         self.reply_page = None;
-        self.project_ui.page = None;
+        self.leave_project_page(window, cx);
         self.end_rename(true, cx);
         self.tabs.show_home();
         self.note_destination(arrival, cx);
