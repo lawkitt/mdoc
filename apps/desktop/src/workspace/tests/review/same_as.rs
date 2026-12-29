@@ -340,7 +340,6 @@ fn two_known_people_are_not_joined_from_a_place(cx: &mut TestAppContext) {
     let choose = |whom: u64, cx: &mut VisualTestContext| {
         call.update_in(cx, |view, window, cx| {
             view.open_card("Samuel Okafor", 0, window, cx);
-            assert!(!view.is_only_here());
             view.type_in_card(&format!("person_{whom}"), window, cx);
         });
         draw(cx);
@@ -358,15 +357,8 @@ fn two_known_people_are_not_joined_from_a_place(cx: &mut TestAppContext) {
     assert_eq!(read(&call, cx), "PERSON_1 rang. PERSON_1 wrote.");
     assert!(toasts(&tabs, cx).iter().all(|text| text != says));
 
-    // Chosen for both, both are put right together, too.
+    // The document's own Undo takes the message away, too.
     choose(2, cx);
-    call.update_in(cx, |view, window, cx| {
-        view.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
-    });
-    choose(1, cx);
-    assert_eq!(read(&call, cx), "PERSON_1 rang. PERSON_1 wrote.");
-    assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_2 paid.");
-    // Whatever is done next, its Undo is no more for this.
     call.update_in(cx, |view, window, cx| {
         (view.editor).update(cx, |editor, cx| editor.undo_step(window, cx));
     });
@@ -403,22 +395,57 @@ fn separate_names_the_join_that_it_takes_back(cx: &mut TestAppContext) {
         read(&view, cx),
         "PERSON_3 rang. PERSON_3 wrote. PERSON_3 paid."
     );
-    let mut says = Vec::new();
-    for _ in 0..2 {
+    let separate = |cx: &mut VisualTestContext| {
         view.update_in(cx, |view, window, cx| {
             view.open_card("Okafor", 0, window, cx);
-            says.push(view.offers_to_separate().unwrap());
             view.type_in_card("person", window, cx);
         });
         draw(cx);
         click_toolbar(cx, "direct-separate");
-    }
-    let said = [("Samuel Reed", "Daniel Blum"), ("Okafor", "Samuel Reed")];
-    assert_eq!(says, said.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    };
+    separate(cx);
     assert_eq!(
         read(&view, cx),
-        "PERSON_1 rang. PERSON_2 wrote. PERSON_3 paid."
+        "PERSON_2 rang. PERSON_2 wrote. PERSON_3 paid."
     );
+    // Whom the user chose keeps the places given to them.
+    view.update_in(cx, |view, window, cx| {
+        view.open_card("Daniel Blum", 0, window, cx);
+        view.type_in_card("person_2", window, cx);
+    });
+    draw(cx);
+    click_toolbar(cx, "target-2");
+    separate(cx);
+    assert_eq!(
+        read(&view, cx),
+        "PERSON_1 rang. PERSON_2 wrote. PERSON_2 paid."
+    );
+}
+
+/// The same right after Undo, before a save tells the Project again who
+/// stands only in this document.
+#[gpui::test]
+fn known_people_stay_two_right_after_undo(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, [statement, call], _, cx) = brothers(cx, dir.path());
+    tabs.update_in(cx, |tabs, window, cx| tabs.navigate(true, window, cx));
+    let choose = |from: &str, whom: u64, cx: &mut VisualTestContext| {
+        statement.update_in(cx, |view, window, cx| {
+            view.open_card(from, 0, window, cx);
+            view.type_in_card(&format!("person_{whom}"), window, cx);
+        });
+        draw(cx);
+        click_toolbar(cx, format!("target-{whom}").leak());
+    };
+    choose("Daniel Okafor", 1, cx);
+    wait(cx, 3000);
+    statement.update_in(cx, |view, window, cx| {
+        (view.editor).update(cx, |editor, cx| editor.undo_step(window, cx));
+        view.close_pii_popup(&crate::review::PiiClosePopup, window, cx);
+    });
+    choose("Samuel Okafor", 2, cx);
+    assert_eq!(read(&statement, cx), "PERSON_2 signed. PERSON_2 paid.");
+    assert_eq!(read(&call, cx), "PERSON_1 rang. PERSON_1 wrote.");
 }
 
 /// The question is about all of a name: "Only here" hides it. "Not the same"

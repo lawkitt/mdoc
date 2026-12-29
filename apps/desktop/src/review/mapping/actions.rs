@@ -148,14 +148,9 @@ impl DocumentView {
     /// The scope that the card of the selected place starts with.
     pub(in crate::review) fn first_scope(&self) -> Scope {
         match self.active_place() {
-            // All of its places here are put there by hand: none is another's.
-            Some(place) if place.alone && !self.all_by_hand(place.name) => Scope::This,
+            Some(place) if place.alone => Scope::This,
             _ => Scope::All,
         }
-    }
-    fn all_by_hand(&self, name: u64) -> bool {
-        let several = (self.pii.shown.name(name)).is_some_and(|name| name.places() > 1);
-        several && self.pii.shown.of_name(name).all(|place| place.alone)
     }
     /// The selected name's alias and category.
     pub(in crate::review) fn selected_name(&self) -> Option<(String, Category)> {
@@ -185,9 +180,11 @@ impl DocumentView {
     /// of the Project: the two are one from now on, or only these places are
     /// `into`'s.
     pub(super) fn merge_names(&mut self, from: Choice, into: u64, cx: &mut Context<Self>) -> bool {
-        let to = match (self.all_of(into), number_of(into)) {
-            (Some(to), _) => Whom::At(to.at),
-            (None, Some(number)) => Whom::Name(number),
+        // By its number where it has one: its first place here may be that of a
+        // name that was combined into it, and may be separated again.
+        let to = match (number_of(into), self.all_of(into)) {
+            (Some(number), _) => Whom::Name(number),
+            (None, Some(to)) => Whom::At(to.at),
             (None, None) => return false,
         };
         let words = |this: &Self, at| {
@@ -199,20 +196,17 @@ impl DocumentView {
         };
         let named = words(self, from.at).zip(self.words_of_name(into));
         let whole = (self.pii.shown.at(from.at)).filter(|_| from.reach == Scope::All);
-        let here = whole.is_some_and(|place| self.only_these_places(place.name, into));
-        let choices = match here {
-            true => self.each_place(from),
-            false => vec![from],
-        };
-        let whole = whole.filter(|_| !here);
-        let whole = whole.and_then(|place| number_of(place.name));
+        let whole = whole.map(|place| place.name);
+        let here = whole.filter(|name| self.only_these_places(*name, into));
+        let choices = here.map_or(vec![from], |name| self.each_place(name));
+        let whole = whole.filter(|_| here.is_none()).and_then(number_of);
         let alias = whole.and_then(|name| self.pii.open.names().alias(name));
         let did = self.act(cx, |open, vault| open.same_as(vault, &choices, to));
         let Some(did) = did else {
             return false;
         };
         if let Some((from, into)) = named {
-            if here {
+            if here.is_some() {
                 let places = choices.len();
                 let line = text::is_in_places(&from, &into, places);
                 let back = TakeBack::Step(self.editor.read(cx).history_id());
@@ -231,13 +225,10 @@ impl DocumentView {
         }
         true
     }
-    /// The places that `all` of a name means, each by itself. One that can't
-    /// have an alias doesn't stop the others.
-    fn each_place(&self, all: Choice) -> Vec<Choice> {
-        let name = self.pii.shown.at(all.at).map(|place| place.name);
-        let places = name
-            .into_iter()
-            .flat_map(|name| self.pii.shown.of_name(name));
+    /// The places of name `name` here, each by itself. One that can't have an
+    /// alias doesn't stop the others.
+    pub(super) fn each_place(&self, name: u64) -> Vec<Choice> {
+        let places = self.pii.shown.of_name(name);
         let (free, blocked): (Vec<_>, Vec<_>) = places.partition(|place| place.blocked.is_none());
         let these = if free.is_empty() { blocked } else { free };
         let reach = Scope::This;

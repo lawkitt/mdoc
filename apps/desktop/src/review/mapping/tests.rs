@@ -62,11 +62,6 @@ impl DocumentView {
         window.focus(&field, cx);
     }
 
-    /// Whom the card's Separate takes from whom.
-    pub(crate) fn offers_to_separate(&self) -> Option<(String, String)> {
-        self.joined_here().map(|join| (join.words, join.into))
-    }
-
     /// The open card's Replace.
     pub(crate) fn replace_in_card(&mut self, cx: &mut Context<Self>) -> bool {
         self.apply_scope(cx)

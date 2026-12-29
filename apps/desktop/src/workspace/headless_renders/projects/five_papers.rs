@@ -146,6 +146,8 @@ fn cards(d: &mut Driver, project: &str, daniel: Number) -> Result<()> {
     };
     open_place(d, project, "Letter", daniel)?;
     d.capture_with("names-card-reach", json!({}))?;
+    step(d, "category")?;
+    d.capture_with("names-card-category", json!({}))?;
     step(d, "alias")?;
     d.capture_with("names-card-same-as", json!({}))?;
     step(d, "same-as-samuel")?;

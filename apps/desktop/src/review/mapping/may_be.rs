@@ -148,15 +148,23 @@ impl DocumentView {
     }
 
     /// Whether the user's answer that `name` is none of `others` still is as it
-    /// was given.
+    /// was given: each is there, and is itself.
     pub(crate) fn are_apart(&self, name: &Who, others: &[Who]) -> bool {
         let apart = &self.pii.mapping.apart;
-        others.iter().all(|other| match (name, other) {
-            (Who::Known(a), Who::Known(b)) => {
-                apart.known.contains(&(*a, *b)) || apart.known.contains(&(*b, *a))
+        let itself = |who: &Who| match who {
+            Who::Known(number) => {
+                (self.pii.open.names().get(*number)).is_some_and(|name| name.into.is_none())
             }
-            _ => (apart.waiting.iter()).any(|pair| (&pair.0, &pair.1) == (name, other)),
-        })
+            who => self.pii.shown.name(name_id(who)).is_some(),
+        };
+        itself(name)
+            && others.iter().all(itself)
+            && others.iter().all(|other| match (name, other) {
+                (Who::Known(a), Who::Known(b)) => {
+                    apart.known.contains(&(*a, *b)) || apart.known.contains(&(*b, *a))
+                }
+                _ => (apart.waiting.iter()).any(|pair| (&pair.0, &pair.1) == (name, other)),
+            })
     }
 
     /// Takes that answer back: mdoc asks again. Those of the pairs that the

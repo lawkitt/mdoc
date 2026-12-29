@@ -1564,6 +1564,10 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let back = self.pii.popup_control_focus("direct-category", cx);
+        let all = identity.filter(|_| self.pii.mapping.scope == Scope::All);
+        let everywhere = all.and_then(|name| self.everywhere(&name.who));
+        let these = (all.filter(|_| everywhere.is_some()))
+            .map_or(String::new(), |name| text::these_places(name.places()));
         // Leave the dropdown gap and the window inset on both sides.
         let menu = self
             .menu_surface("direct-category-menu")
@@ -1577,6 +1581,8 @@ impl DocumentView {
             Self::close_picker,
             cx,
         )
+        // A category is a name's own; what is no name is said of places.
+        .children(everywhere.map(|everywhere| self.menu_heading(everywhere)))
         .children(
             identity
                 .into_iter()
@@ -1643,7 +1649,7 @@ impl DocumentView {
             v.child(self.category_menu_divider())
         })
         .child(crate::ui::reveal_focus(
-            self.menu_action_row("direct-not-a-name", t(text::NOT_A_NAME), "", enabled, cx)
+            self.menu_action_row("direct-not-a-name", t(text::NOT_A_NAME), these, enabled, cx)
                 .aria_label(t(text::NOT_A_NAME))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.pii.mapping.close_pickers();
@@ -1858,7 +1864,8 @@ impl DocumentView {
         // Known by a full name, it goes as far as each row below says.
         let each_says = everywhere.is_some() && in_full;
         let same_reach = everywhere.clone().filter(|_| !in_full);
-        let places = identity.places();
+        // One that can't have an alias stays as it is.
+        let places = self.each_place(own).len();
         let every_document = match &everywhere {
             Some(_) => t(text::IN_EVERY_DOCUMENT),
             None => "",

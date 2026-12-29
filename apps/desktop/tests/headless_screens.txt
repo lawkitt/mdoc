@@ -356,6 +356,7 @@ names-tab-spelling
 names-place
 names-tab-back
 names-card-reach
+names-card-category
 names-card-same-as
 names-card-given
 names-card-separate

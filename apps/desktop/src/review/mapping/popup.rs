@@ -166,11 +166,15 @@ impl DocumentView {
             .flat_map(|one| one.documents.keys())
             .any(|document| Some(document.as_str()) != here)
     }
-    /// Whether the Project knows name `id` by a full name.
+    /// Whether the Project knows name `id` by a full name. What stands here says
+    /// so itself: the Project learns of it with the next save.
     pub(super) fn known_in_full(&self, id: u64) -> bool {
-        let known = self.known_names();
-        let row = number_of(id).and_then(|number| known.names.row(number));
-        self.pii.open.project().is_some() && row.is_some_and(|row| fullness(&row.title).0 > 1)
+        let Some(number) = number_of(id).filter(|_| self.pii.open.project().is_some()) else {
+            return false;
+        };
+        let full = |words: &str| fullness(words).0 > 1;
+        (self.pii.shown.name(id)).is_some_and(|name| name.words.iter().any(|words| full(words)))
+            || (self.known_names().names.row(number)).is_some_and(|row| full(&row.title))
     }
     /// Whether all of name `from` as `into` means its places here alone. Two
     /// whom the Project knows by full names are joined on the Names page.
