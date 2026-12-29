@@ -168,7 +168,8 @@ impl Workspace {
         if matches!(place, Place::ScanSettings)
             && (self.project_ui.page.as_ref()).is_some_and(|page| page.id == id)
         {
-            return self.open_scan_settings(window, cx);
+            let back = window.focused(cx);
+            return self.open_scan_settings(back, cx);
         }
         if let Some(view) = self.active_view() {
             view.update(cx, |view, _| {
@@ -218,7 +219,7 @@ impl Workspace {
             _ => window.defer(cx, move |window, cx| window.focus(&focus, cx)),
         }
         if matches!(place, Place::ScanSettings) {
-            self.open_scan_settings(window, cx);
+            self.open_scan_settings(None, cx);
         }
         cx.notify();
     }

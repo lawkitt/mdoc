@@ -20,7 +20,7 @@ pub(super) struct ScanSettings {
     group: FocusHandle,
     first: FocusHandle,
     done: FocusHandle,
-    /// Where focus goes back.
+    /// Where focus goes back; none is the page's title.
     back: Option<FocusHandle>,
     pub(super) scroll: ScrollHandle,
     /// What takes the last change back.
@@ -115,13 +115,13 @@ impl Workspace {
         (self.project_ui.page.as_ref()).is_some_and(|page| page.scan_settings.is_some())
     }
 
-    /// Opens the sheet over the page; focus is on its first category.
+    /// Opens the sheet over the page; focus is on its first category, and
+    /// afterwards on `back`.
     pub(in crate::workspace) fn open_scan_settings(
         &mut self,
-        window: &mut Window,
+        back: Option<FocusHandle>,
         cx: &mut Context<Self>,
     ) {
-        let back = window.focused(cx);
         let Some(page) = self.project_ui.page.as_mut() else {
             return;
         };
@@ -164,6 +164,15 @@ impl Workspace {
         }
     }
 
+    /// Project `id`'s settings are others than the last change here left.
+    pub(in crate::workspace) fn forget_scan_undo(&mut self, id: &str) {
+        if let Some(page) = (self.project_ui.page.as_mut()).filter(|page| page.id == id)
+            && let Some(sheet) = page.scan_settings.as_mut()
+        {
+            sheet.undo = None;
+        }
+    }
+
     fn undo_scan_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.project_ui.page.as_mut() else {
             return;
@@ -201,9 +210,14 @@ impl Workspace {
         let [skipped, always] = phrases(project, self.settings.read(cx).user_lists());
         let off = project.skipped();
         let title = text::scan_settings_for(&project.name);
+        // As much of a short window as there is.
+        let margin: f32 = match window.viewport_size().height < px(600.) {
+            true => 16.,
+            false => 48.,
+        };
+        let more = sheet.scroll.max_offset().y > px(1.);
         let body = div()
             .id("scan-settings-body")
-            .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&sheet.scroll)
@@ -225,7 +239,12 @@ impl Workspace {
             .gap_2()
             .px_5()
             .pt_3()
-            .pb_5()
+            .pb(px(margin.min(20.)))
+            .border_t_1()
+            .border_color(match more {
+                true => p.border,
+                false => gpui::transparent_black(),
+            })
             .child(
                 ui::action_control("scan-settings-undo", t(crate::ui::text::UNDO), theme, undo)
                     .when(cfg!(test), |v| {
@@ -247,11 +266,11 @@ impl Workspace {
                         cx.listener(|this, _, window, cx| this.close_scan_settings(window, cx)),
                     ),
             );
-        let height = (window.viewport_size().height - px(96.)).max(px(240.));
+        let height = (window.viewport_size().height - px(2. * margin)).max(px(240.));
         let workspace: Entity<Self> = cx.entity();
         Some(
             gpui::deferred(
-                ui::sheet_scrim("scan-settings-overlay", theme, 48.)
+                ui::sheet_scrim("scan-settings-overlay", theme, margin)
                     .absolute()
                     .inset_0()
                     .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
@@ -272,6 +291,14 @@ impl Workspace {
                             if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
                                 this.close_scan_settings(window, cx);
                                 cx.stop_propagation();
+                            }
+                            let scroll = (this.project_ui.page.as_ref())
+                                .and_then(|page| page.scan_settings.as_ref())
+                                .map(|sheet| &sheet.scroll);
+                            // Phrases from Settings have nothing to focus.
+                            if scroll.is_some_and(|scroll| ui::scroll_by_key(scroll, e, px(34.))) {
+                                cx.stop_propagation();
+                                cx.notify();
                             }
                         }))
                         .w(px(520.))
@@ -296,7 +323,21 @@ impl Workspace {
                                         .child(t(text::SCAN_SETTINGS_NOTE)),
                                 ),
                         )
-                        .child(body)
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_col()
+                                .min_h_0()
+                                .child(body)
+                                .child(gpui_pdf::scrollbar::overlay_scrollbar(
+                                    "scan-settings-scrollbar",
+                                    &sheet.scroll,
+                                    false,
+                                    p.header_muted,
+                                    cx,
+                                )),
+                        )
                         .child(footer),
                     ),
             )

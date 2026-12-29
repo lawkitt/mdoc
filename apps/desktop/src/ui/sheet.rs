@@ -53,3 +53,29 @@ pub fn sheet_panel(
             cx.stop_propagation();
         })
 }
+
+/// Scroll `scroll` as a list's keys do: ↑ ↓ by `line`, Page Up / Down, Home
+/// and End. Whether `event` was one of them.
+pub fn scroll_by_key(
+    scroll: &gpui::ScrollHandle,
+    event: &gpui::KeyDownEvent,
+    line: gpui::Pixels,
+) -> bool {
+    if event.keystroke.modifiers.modified() {
+        return false;
+    }
+    let page = (scroll.bounds().size.height - line).max(line);
+    let max = scroll.max_offset().y;
+    let y = -scroll.offset().y;
+    let y = match event.keystroke.key.as_str() {
+        "up" => y - line,
+        "down" => y + line,
+        "pageup" => y - page,
+        "pagedown" => y + page,
+        "home" => px(0.),
+        "end" => max,
+        _ => return false,
+    };
+    scroll.set_offset(gpui::point(px(0.), -y.clamp(px(0.), max.max(px(0.)))));
+    true
+}

@@ -731,6 +731,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         use crate::workspace::projects::project_page::Place;
+        // The menu bar reaches past the sheet, which is answered first.
+        if self.scan_settings_open() {
+            return;
+        }
         let reply = self.reply_page.as_ref().map(|page| page.id().to_string());
         // The Project shown, else the active document's.
         let project = (self.project_ui.page.as_ref())

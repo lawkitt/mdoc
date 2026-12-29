@@ -72,24 +72,9 @@ impl Workspace {
         let Some(sheet) = &self.palette.shortcuts else {
             return;
         };
-        if event.keystroke.modifiers.modified() {
+        if !crate::ui::scroll_by_key(&sheet.scroll, event, px(LINE)) {
             return;
         }
-        let page = (sheet.scroll.bounds().size.height - px(LINE)).max(px(LINE));
-        let max = sheet.scroll.max_offset().y;
-        let y = -sheet.scroll.offset().y;
-        let y = match event.keystroke.key.as_str() {
-            "up" => y - px(LINE),
-            "down" => y + px(LINE),
-            "pageup" => y - page,
-            "pagedown" => y + page,
-            "home" => px(0.),
-            "end" => max,
-            _ => return,
-        };
-        sheet
-            .scroll
-            .set_offset(point(px(0.), -y.clamp(px(0.), max.max(px(0.)))));
         cx.stop_propagation();
         cx.notify();
     }

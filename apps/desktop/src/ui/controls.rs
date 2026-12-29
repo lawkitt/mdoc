@@ -185,7 +185,7 @@ pub fn count_badge(text: impl Into<gpui::SharedString>, tone: Tone, theme: Theme
 
 /// A toggle chip (decision 33): `control`, built by the caller with its
 /// focus and click and no label, made a pill with `dot` and `label`. Its
-/// dot shows always; a chip that is off loses its fill, not its dot.
+/// dot shows always; a chip that is off loses its fill, and its dot's.
 pub fn toggle_chip(
     control: Control,
     label: impl Into<gpui::SharedString>,
@@ -219,7 +219,9 @@ pub fn toggle_chip(
                 .flex_shrink_0()
                 .size(px(super::tokens::DOT))
                 .rounded_full()
-                .bg(dot),
+                .border_1()
+                .border_color(dot)
+                .when(on, |v| v.bg(dot)),
         )
         .child(label)
 }

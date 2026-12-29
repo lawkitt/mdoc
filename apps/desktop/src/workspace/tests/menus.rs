@@ -21,7 +21,7 @@ const DOCUMENT: &[&str] = &[
 ];
 const PROJECT: &[&str] = &[
     "project-action-rename",
-    "project-action-categories",
+    "project-action-scan-settings",
     "project-action-export",
     "project-action-delete",
 ];

@@ -7,10 +7,11 @@ use super::text;
 use crate::workspace::{Workspace, projects::ProjectLink, saving::autosave::Write};
 use crate::{document::DocumentView, ui::text_field};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
-use mdoc_pii::rules::Number;
+use mdoc_pii::{Category, rules::Number};
 use mdoc_session::writer::Target;
 use mdoc_store::{document_id::VaultId, lists::Lists};
 use mdoc_vault::Owner;
+use std::collections::HashSet;
 
 impl Workspace {
     /// The Open Project list's Delete: the list closes, and the Project's
@@ -381,12 +382,13 @@ impl Workspace {
         }
         let id = stored.id.clone();
         let (link, lists) = (ProjectLink::of(&stored), stored.lists.clone());
+        let skip = stored.skipped();
         let kept = self
             .projects
             .project(&id)
-            .map(|p| (ProjectLink::of(p), p.lists.clone()));
+            .map(|p| (ProjectLink::of(p), p.lists.clone(), p.skipped()));
         self.projects.put(stored);
-        if kept.as_ref().is_none_or(|(kept, _)| *kept != link) {
+        if kept.as_ref().is_none_or(|(kept, ..)| *kept != link) {
             for view in self.tabs.iter().filter_map(|tab| tab.view()) {
                 view.update(cx, |view, cx| {
                     if view.project.is(&id) {
@@ -396,8 +398,10 @@ impl Workspace {
                 });
             }
         }
-        if kept.is_none_or(|(_, kept)| kept != lists) {
-            self.project_lists_changed(&id, &lists, cx);
+        // The last change of the scan settings may be the one that failed.
+        if kept.is_none_or(|(_, kept, off)| kept != lists || off != skip) {
+            self.scan_settings_changed(&id, &skip, &lists, cx);
+            self.forget_scan_undo(&id);
         }
         cx.notify();
     }
@@ -600,28 +604,25 @@ impl Workspace {
             return false;
         };
         let (skip, lists) = (project.skipped(), project.lists.clone());
-        for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
-            view.update(cx, |view, cx| {
-                if view.project.project_skip_changed(project_id, &skip) {
-                    cx.notify();
-                }
-            });
-        }
-        self.project_lists_changed(project_id, &lists, cx);
+        self.scan_settings_changed(project_id, &skip, &lists, cx);
         true
     }
 
-    /// Project `project_id`'s lists changed: its open members scan with
-    /// them.
-    pub(in crate::workspace) fn project_lists_changed(
+    /// Project `project_id` skips `skip` and has `lists`: its open members
+    /// scan with them.
+    fn scan_settings_changed(
         &mut self,
         project_id: &str,
+        skip: &HashSet<Category>,
         lists: &Lists,
         cx: &mut Context<Self>,
     ) {
         for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
-            view.update(cx, |view, _| {
-                view.project.project_lists_changed(project_id, lists)
+            view.update(cx, |view, cx| {
+                view.project.project_lists_changed(project_id, lists);
+                if view.project.project_skip_changed(project_id, skip) {
+                    cx.notify();
+                }
             });
         }
         cx.notify();

@@ -466,19 +466,22 @@ impl Workspace {
             cx,
         );
         let actions = div()
-            .flex_shrink_0()
+            .max_w_full()
             .ml_auto()
             .flex()
+            .flex_wrap()
             .items_center()
+            .justify_end()
             .gap_2()
             .children(self.project_ask_button(&project.id, cx))
             .child(
                 self.page_control("project-page-scan-settings", scans, cx)
                     .border_1()
                     .border_color(p.border)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.open_scan_settings(window, cx)),
-                    ),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let back = window.focused(cx);
+                        this.open_scan_settings(back, cx)
+                    })),
             )
             .child(
                 self.page_control("project-page-add-document", t(text::ADD_DOCUMENT), cx)
