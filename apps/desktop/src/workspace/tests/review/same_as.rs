@@ -174,7 +174,7 @@ fn a_wrong_choice_for_one_place_is_put_right_alone(cx: &mut TestAppContext) {
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_alias_menu(0, at, window, cx)
     });
-    click_toolbar(cx, "reply-alias-choice-1");
+    click_toolbar(cx, "reply-alias-choice-0");
     assert_eq!(page(cx), ("Eva Stein agrees.".into(), 0));
 }
 
