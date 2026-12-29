@@ -1,7 +1,7 @@
 //! What the Names tab shows: the name chosen, how the list and the details
 //! stand, and the sentences read for that name.
 use super::super::Segment;
-use crate::names::{Line, Names, Sentence, sentences};
+use crate::names::{Line, Names, Sentence};
 use crate::workspace::Workspace;
 use gpui::{Context, FocusHandle, Task, UniformListScrollHandle, Window, px};
 use mdoc_pii::{Category, rules::Number};
@@ -49,9 +49,11 @@ pub(in crate::workspace) struct NamesTab {
 
 /// The sentences of one name, by document; dropped with the name.
 struct Read {
-    names: Rc<Names>,
     of: Vec<Number>,
-    documents: HashMap<String, Option<Vec<Sentence>>>,
+    /// Those that have it, each by the revision that is read.
+    documents: HashMap<String, u64>,
+    /// None where a document can't be read.
+    sentences: HashMap<String, Option<Vec<Sentence>>>,
     _task: Task<()>,
 }
 
@@ -92,7 +94,7 @@ impl NamesTab {
 
     /// The sentences of document `id`: not read yet, or none where it can't be.
     pub(super) fn sentences(&self, id: &str) -> Option<Option<&[Sentence]>> {
-        let read = self.read.as_ref()?.documents.get(id)?;
+        let read = self.read.as_ref()?.sentences.get(id)?;
         Some(read.as_deref())
     }
 
@@ -144,14 +146,15 @@ impl Workspace {
                 (tab.selected, tab.started) = (first, first.is_some());
             }
         }
-        self.read_sentences(names, cx);
+        self.read_sentences(id, &names, cx);
     }
 
     /// Reads the sentences of the chosen name, document by document, unless
     /// they are read. Those of a name chosen before are dropped, and so is
-    /// what is still being read for it.
-    fn read_sentences(&mut self, names: Rc<Names>, cx: &mut Context<Self>) {
+    /// what is still being read for it; of a document that changed too.
+    fn read_sentences(&mut self, project: String, names: &Names, cx: &mut Context<Self>) {
         let vault = self.vault.vault().cloned();
+        let counted = self.counted_documents(&project);
         let Some(tab) = self.names_tab() else {
             return;
         };
@@ -160,24 +163,45 @@ impl Workspace {
             tab.read = None;
             return;
         };
-        let of: Vec<Number> = row.ids().collect();
-        let same = |read: &Read| read.of == of;
-        if (tab.read.as_ref()).is_some_and(|read| same(read) && Rc::ptr_eq(&read.names, &names)) {
-            return;
+        // After Separate, Merge or an edit, the one shown may be written
+        // nowhere, or be the only one.
+        let mut standing = row.spellings.iter().filter(|(_, places)| *places > 0);
+        if standing.clone().count() < 2
+            || !standing.any(|(words, _)| Some(words) == tab.spelling.as_ref())
+        {
+            tab.spelling = None;
         }
-        let documents: Vec<String> = row.stands(None).into_keys().map(str::to_owned).collect();
+        let of: Vec<Number> = row.ids().collect();
+        let stands = row.stands(None);
+        let documents: HashMap<String, u64> = (counted.into_iter())
+            .filter(|one| stands.contains_key(one.id.as_str()))
+            .map(|one| (one.id, one.revision))
+            .collect();
+        let mut sentences = HashMap::new();
+        if let Some(read) = tab.read.as_mut().filter(|read| read.of == of) {
+            if read.documents == documents {
+                return;
+            }
+            sentences = std::mem::take(&mut read.sentences);
+            sentences.retain(|id, _| documents.get(id) == read.documents.get(id));
+        }
+        let unread: Vec<String> = (documents.keys())
+            .filter(|id| !sentences.contains_key(*id))
+            .cloned()
+            .collect();
         let task = cx.spawn({
             let of = of.clone();
             async move |this, cx| {
-                for id in documents {
+                for id in unread {
                     let read = cx.background_executor().spawn({
-                        let (vault, id, of) = (vault.clone(), id.clone(), of.clone());
-                        async move { sentences(&vault, &id, &of).ok() }
+                        let (vault, project) = (vault.clone(), project.clone());
+                        let (id, of) = (id.clone(), of.clone());
+                        async move { crate::names::sentences(&vault, &project, &id, &of) }
                     });
-                    let read = read.await;
+                    let read = read.await.ok().flatten();
                     let shown = this.update(cx, |this, cx| {
                         if let Some(all) = this.names_tab().and_then(|tab| tab.read.as_mut()) {
-                            all.documents.insert(id, read);
+                            all.sentences.insert(id, read);
                             cx.notify();
                         }
                     });
@@ -187,12 +211,10 @@ impl Workspace {
                 }
             }
         });
-        // The same name in documents that changed: its old ones show until then.
-        let old = tab.read.take().filter(same);
         tab.read = Some(Read {
-            names,
             of,
-            documents: old.map(|read| read.documents).unwrap_or_default(),
+            documents,
+            sentences,
             _task: task,
         });
     }
@@ -240,6 +262,13 @@ impl Workspace {
             return;
         };
         let lines = self.name_lines(&names, cx);
+        // What is found has no categories.
+        if let Some(tab) = self.names_tab() {
+            tab.heading = None;
+        }
+        let Some(page) = &self.project_ui.page else {
+            return;
+        };
         if (page.names.scan_settings || page.names.name_line(&lines, &names).is_none())
             && let Some(first) = first_name(&lines, &names)
         {
@@ -282,7 +311,7 @@ impl Workspace {
                 self.focus_name_details(window, cx);
                 return true;
             }
-            ("enter" | "space", Some(category)) => {
+            (_, Some(category)) if key == "enter" || (key == "space" && in_list) => {
                 self.fold_names(category, cx);
                 return true;
             }
@@ -324,14 +353,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.names_tab() else {
+        let Some(page) = self.project_ui.page.as_mut() else {
             return;
         };
+        let tab = &mut page.names;
         if tab.selected.is_none() && !tab.scan_settings {
             return;
         }
         tab.in_details = true;
-        let focus = tab.details_focus.clone();
+        let focus = match tab.scan_settings {
+            true => page.category_focus.clone(),
+            false => page.names.details_focus.clone(),
+        };
         window.focus(&focus, cx);
         cx.notify();
     }

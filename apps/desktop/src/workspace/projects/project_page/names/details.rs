@@ -462,18 +462,10 @@ impl Workspace {
         let tab = &page.names;
         let p = self.window.theme.get().pdf_style();
         // The words that the search found, first: they are what was asked.
-        let asked = (self.project_names(&project.id)).and_then(|names| {
-            let lines = self.name_lines(&names, cx);
-            lines.into_iter().find_map(|line| match line {
-                crate::names::Line::Name(at, found) if names.rows[at].name == row.name => {
-                    found.also.map(|also| also.text)
-                }
-                _ => None,
-            })
-        });
+        let asked = row.asked(page.filter.read(cx).value());
         let stands = row.stands(tab.spelling.as_deref());
         let asked_in = asked.as_deref().map(|words| row.stands(Some(words)));
-        let mut documents: Vec<_> = (self.member_summaries(&project.id).into_iter())
+        let mut documents: Vec<_> = (self.counted_documents(&project.id).into_iter())
             .filter_map(|summary| {
                 let places = *stands.get(summary.id.as_str())?;
                 Some((summary, places))

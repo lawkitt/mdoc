@@ -13,13 +13,19 @@ pub(crate) struct Sentence {
     pub(crate) passage: Option<Passage>,
 }
 
-/// The places of `numbers`, one name, in document `id`, in its order.
+/// The places of `numbers`, one name of `project`, in its document `id`, in
+/// its order; none where the document was moved out of it.
 pub(crate) fn sentences(
     vault: &Vault,
+    project: &str,
     id: &str,
     numbers: &[Number],
-) -> Result<Vec<Sentence>, VaultError> {
-    let state = vault.document(id)?.open().state;
+) -> Result<Option<Vec<Sentence>>, VaultError> {
+    let document = vault.document(id)?;
+    if document.project.as_deref() != Some(project) {
+        return Ok(None);
+    }
+    let state = document.open().state;
     let mut places: Vec<_> = (state.places.iter())
         .filter_map(|place| Some((place, on_one_line(place.words.as_deref()?))))
         .collect();
@@ -36,7 +42,9 @@ pub(crate) fn sentences(
         .with_substitutions(&names)
         .passages(&state.text, &own);
     let places = places.into_iter().zip(passages);
-    Ok(places
-        .map(|((_, words), passage)| Sentence { words, passage })
-        .collect())
+    Ok(Some(
+        places
+            .map(|((_, words), passage)| Sentence { words, passage })
+            .collect(),
+    ))
 }

@@ -49,12 +49,21 @@ impl SearchIndex {
         (places.iter())
             .map(|place| {
                 let (block, shown) = &at[&place.start];
-                (shown.start < shown.end).then(|| self.passage(source, *block, shown.clone()))
+                (shown.start < shown.end)
+                    .then(|| self.passage(source, *block, shown.clone(), at.values()))
             })
             .collect()
     }
 
-    fn passage(&self, source: &str, block: usize, shown: Range<usize>) -> Passage {
+    /// `places`: all of them, by block. What follows `shown` ends before the
+    /// sentence of another, which has its own passage.
+    fn passage<'a>(
+        &self,
+        source: &str,
+        block: usize,
+        shown: Range<usize>,
+        places: impl Iterator<Item = &'a (usize, Range<usize>)>,
+    ) -> Passage {
         let own = &self.segments[block].text;
         let sentence = sentence(own, &shown);
         let mut text = String::new();
@@ -72,9 +81,16 @@ impl SearchIndex {
         }
         let after = text.len();
         if width(&text) < SHORT {
-            text.push_str(own[sentence.end..].trim_end());
-            for next in &self.segments[block + 1..] {
-                if width(&text) >= MOST / 2 {
+            let other = (places.filter(|(_, other)| other.start < other.end))
+                .filter(|(at, other)| (*at, other.start) >= (block, sentence.end))
+                .min_by_key(|(at, other)| (*at, other.start));
+            let end = match other {
+                Some((at, other)) if *at == block => self::sentence(own, other).start,
+                _ => own.len(),
+            };
+            text.push_str(own[sentence.end..end.max(sentence.end)].trim_end());
+            for (at, next) in self.segments.iter().enumerate().skip(block + 1) {
+                if width(&text) >= MOST / 2 || other.is_some_and(|(other, _)| *other <= at) {
                     break;
                 }
                 text.push_str(BLOCKS);
@@ -145,8 +161,9 @@ fn from(before: &str) -> usize {
             left > BEFORE
         })
         .map_or(0, |(at, c)| at + c.len_utf8());
-    let word = before[at..].find(char::is_whitespace);
-    word.map_or(at, |space| at + space + 1)
+    let mut words = before[at..].char_indices();
+    let space = words.find(|(_, c)| c.is_whitespace());
+    space.map_or(at, |(space, c)| at + space + c.len_utf8())
 }
 
 /// Ends `text` at a word once it is longer than [`MOST`], after `keep`.

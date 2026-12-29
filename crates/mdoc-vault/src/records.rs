@@ -409,7 +409,7 @@ pub struct DocumentSummary {
     pub created: u64,
     pub updated: u64,
     /// Its record's: which of two summaries is the later one.
-    pub(crate) revision: u64,
+    pub revision: u64,
     /// The original's SHA-256 in hex, for the repeated-import check.
     #[serde(default)]
     pub source_sha256: Option<String>,

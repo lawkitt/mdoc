@@ -358,6 +358,16 @@ impl Workspace {
         members
     }
 
+    /// Those of [`Self::member_summaries`], and the ones that don't open: the
+    /// names count them as they were last read.
+    pub(in crate::workspace) fn counted_documents(&self, id: &str) -> Vec<DocumentSummary> {
+        let mut counted = self.member_summaries(id);
+        if let Some(vault) = self.vault.vault() {
+            counted.extend(vault.unopened_in(Some(id)));
+        }
+        counted
+    }
+
     /// Project `id`'s AI Replies, newest first: its own and its documents'.
     pub(in crate::workspace) fn project_replies(&self, id: &str) -> Vec<ReplySummary> {
         (self.vault.vault()).map_or_else(Vec::new, |vault| vault.project_replies(id))

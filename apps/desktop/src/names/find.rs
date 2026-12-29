@@ -63,7 +63,7 @@ impl Names {
 
     /// The names that `typed` finds in any case, those it is all of first.
     pub(crate) fn found(&self, typed: &str) -> Vec<Line> {
-        let typed = typed.trim().to_lowercase();
+        let typed = typed_small(typed);
         let mut found: Vec<_> = (self.rows.iter().enumerate())
             .filter_map(|(at, row)| {
                 let (fit, found) = found(row, &typed)?;
@@ -77,6 +77,19 @@ impl Names {
         let lines = found.into_iter();
         lines.map(|(_, at, found)| Line::Name(at, found)).collect()
     }
+}
+
+impl Row {
+    /// The words that the list doesn't show, by which `typed` finds this name.
+    pub(crate) fn asked(&self, typed: &str) -> Option<String> {
+        let (_, found) = found(self, &typed_small(typed))?;
+        found.also.map(|also| also.text)
+    }
+}
+
+/// Letter by letter, as [`reads`] compares: "ΟΣ" is no word's end yet.
+fn typed_small(typed: &str) -> String {
+    typed.trim().chars().flat_map(char::to_lowercase).collect()
 }
 
 fn found(row: &Row, typed: &str) -> Option<(Fit, Found)> {
