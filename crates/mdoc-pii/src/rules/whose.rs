@@ -1236,11 +1236,16 @@ impl<'a> Asked<'a> {
             }
         };
         let may = |category: Category| category == Category::Person;
+        // They only take the word from others: no title makes it theirs.
         let mut behind: Vec<Longer> = Vec::new();
         let mut add = |full: &Rc<Words>, who: Option<Number>, lends: bool| {
             if words.len() == 1 && words.surname_behind(full) {
                 let words = Some(full.clone());
-                behind.push(Longer { words, who, lends });
+                behind.push(Longer {
+                    words,
+                    who,
+                    lends: false,
+                });
             }
             add(full, who, lends);
         };

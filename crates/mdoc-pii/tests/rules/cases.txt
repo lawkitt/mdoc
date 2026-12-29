@@ -1491,6 +1491,13 @@ A@1: doc Олега Титова не было. Игорь Титов подпи
 B@2: doc Титова Олега Сергеевича не было. Титов Игорь Петрович подписал. Титов ушёл. / B: scan Титова Олега Сергеевича|Титов Игорь Петрович / B: all / B: all / B: stands PERSON_4 не было. PERSON_5 подписал. PERSON_6 ушёл.
 C@3: doc Daniel Harts Brief kam an. Maya Hart las ihn. Hart ging. / C: scan Daniel Harts|Maya Hart / C: all / C: all / C: stands PERSON_7 Brief kam an. PERSON_8 las ihn. PERSON_9 ging.
 D@4: doc Daniel Harts Brief kam. Daniel Hart las ihn. Hart ging. / D: scan Daniel Harts|Daniel Hart / D: all / D: all / D: stands PERSON_10 Brief kam. PERSON_11 las ihn. PERSON_12 ging.
+## with initials too, and a title that rules one out doesn't make it the other's
+A@1: doc Олега Титова не было. И. П. Титов подписал. Титов ушёл. / A: scan Олега Титова|И. П. Титов / A: all / A: all / A: stands PERSON_1 не было. PERSON_2 подписал. PERSON_3 ушёл.
+B@2: doc Титова О. С. не было. Игорь Титов подписал. Титов ушёл. / B: scan Титова О. С.|Игорь Титов / B: all / B: all / B: stands PERSON_4 не было. PERSON_5 подписал. PERSON_6 ушёл.
+C@3: doc Daniel Harts Brief kam. M. J. Hart las ihn. Hart ging. / C: scan Daniel Harts|M. J. Hart / C: all / C: all / C: stands PERSON_7 Brief kam. PERSON_8 las ihn. PERSON_9 ging.
+D@4: doc Ms Maya Hart signed. Daniel Harts left. Mr Hart called. / D: scan Ms Maya Hart|Daniel Harts / D: all / D: all / D: stands PERSON_10 signed. PERSON_11 left. Mr PERSON_12 called.
+E@5: doc Титов О. С. и Титова В. И. пришли. Титов ушёл. / E: scan Титов О. С.|Титова В. И. / E: all / E: all / E: stands PERSON_13 и PERSON_14 пришли. PERSON_15 ушёл.
+F@6: doc Титов Олег Сергеевич подписал. Титова О. С. не было. Титов ушёл. / F: scan Титов Олег Сергеевич|Титова О. С. / F: all / F: all / F: stands PERSON_16 подписал. PERSON_16 не было. PERSON_16 ушёл.
 ## but only where both can be, a surname against a surname
 A@1: doc Олег Титов и Марина Титова пришли. Титов ушёл. / A: scan Олег Титов|Марина Титова / A: all / A: all / A: stands PERSON_1 и PERSON_2 пришли. PERSON_1 ушёл.
 B@2: doc Олег Титов ждал Анны Титовой. Титов ушёл. / B: scan Олег Титов|Анны Титовой / B: all / B: all / B: stands PERSON_3 ждал PERSON_4. PERSON_3 ушёл.

@@ -95,7 +95,7 @@ const NAMES: [&[&str]; 52] = [
     &["John Mark Hart", "J. M. Hart", "Hart"],
     &["Mark John Hart", "M. J. Hart", "Harts"],
     // A surname in a case, and one that is somebody's first name.
-    &["Олег Титов", "Олега Титова", "Титов"],
+    &["Олег Титов", "Олега Титова", "О. С. Титова", "Титов"],
     &["Антон Титов", "Антону Титову", "Титов"],
     &["Вера Титова", "Титова"],
     &["Peter Roberts", "Roberts"],
@@ -2274,8 +2274,11 @@ fn fits_one(
                 ("а", &["ивана", "олега", "вера"][..]),
                 ("у", &["ивану", "антону"]),
             ];
+            let full = q.words.as_deref().map(stems).unwrap_or_default();
+            let initials = full.iter().filter(|w| w.chars().count() > 1).count() == 1;
             ends.iter().any(|(end, first)| {
-                says(q, &format!("{raw}{end}")) && first.iter().any(|name| says(q, name))
+                says(q, &format!("{raw}{end}"))
+                    && (initials || first.iter().any(|name| says(q, name)))
             })
         };
         // "Peter Roberts" is no Robert beside "Robert Stone", nor is that one a
@@ -2345,6 +2348,13 @@ fn fits_one(
             .any(|once| names.root(once.number) == root && stems(&once.words) == words);
         if other(root) && !of(true).contains(&root) && !fixed && !said {
             return Err(format!("{:?} has the other title than {number}", p.words));
+        }
+        // Nor is "Hart" Daniel Harts, whatever a title says of others.
+        let long = |q: &&Place| (q.words.as_deref()).is_some_and(|w| stems(w).len() > 1);
+        let mut theirs = places.iter().filter(of_root).filter(long).peekable();
+        let only_with_s = theirs.peek().is_some() && theirs.all(|q| last(q) && says(q, &with_s));
+        if raw == words[0] && only_with_s && !of(true).contains(&root) && !own && !fixed && !said {
+            return Err(format!("{:?} is only like {number}", p.words));
         }
         if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {
             return Err(format!("{:?} fits two, but is {number}", p.words));

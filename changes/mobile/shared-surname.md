@@ -9,4 +9,5 @@
 - **A surname in another case may be somebody else's, too.** With "Олега Титова"
   and "Игорь Титов", or "Daniel Harts" and "Maya Hart" in a document, a lone
   "Титов" or "Hart" now gets an alias of its own. The same goes for "Титов" beside
-  "Олег Титов" and "Вера Титова" where mdoc doesn't know the first name.
+  "Олег Титов" and "Вера Титова" where mdoc doesn't know the first name, or
+  beside "Титова В. И.", whose initials don't tell.
