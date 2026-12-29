@@ -1837,6 +1837,37 @@ fn an_answer_to_an_unsaved_copy_reads_who_stood_there() {
     assert_eq!(open.shown(), "Ann Lee agrees.");
 }
 
+/// Two people had PERSON_1 and are apart now: it asks, as "person 1" always
+/// does, which may be one of something. Whom the user names for the one says
+/// nothing of the other.
+#[test]
+fn whom_the_user_names_for_an_alias_fills_no_count() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee met Maya Hart.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let done = letter.open.replace_all(Some(vault), None);
+    letter.took(done).expect("the names");
+    let owner = Owner::Document(id.clone());
+    let combine = |p: &mut rules::Project<'_>| p.combine(2, 1);
+    vault.act_on_names(&owner, None, combine).expect("one");
+    letter.open.follow(vault).expect("one");
+    let copy = letter.open.let_out(vault, &Way::ByHand, None);
+    assert_eq!(copy.expect("a copy").answer, "PERSON_1 met PERSON_1.");
+    let separate = |p: &mut rules::Project<'_>| p.separate(2);
+    vault.act_on_names(&owner, None, separate).expect("two");
+    let from = SharedFrom::Document(id);
+    let text = "PERSON_1 gives each person 1 key, says PERSON_1.";
+    let answer = vault.receive_reply(&from, "R".into(), None, text);
+    let (reply, _) = answer.expect("an answer");
+    let mut open = OpenReply::open(vault, &reply.id).expect("an answer");
+    assert_eq!(open.shown(), text);
+    open.tell(vault, 0..8, 2).expect("Maya Hart");
+    let read = "Maya Hart gives each person 1 key, says Maya Hart.";
+    assert_eq!(open.shown(), read);
+}
+
 /// A backup brought back an older file of the names.
 #[test]
 fn a_name_lost_to_damage_stops_no_action() {

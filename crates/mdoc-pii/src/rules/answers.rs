@@ -3,7 +3,7 @@
 use super::{
     Copy, DocumentId, Names, Number, Project, Reply,
     open::overlap,
-    out::{Labels, loose, may_count, starts, written},
+    out::{Labels, loose, may_count, spelt, starts, written},
     records::{Held, Name, Read, ReplyState, Sent, Source, Summary},
     words::Words,
 };
@@ -123,25 +123,16 @@ impl Project<'_> {
     }
 
     /// Whom the user said that an alias of `answer` means, it means in its
-    /// `title`, too, where that is written and read the same way.
+    /// `title`, too, where that is written the same way.
     pub fn tell_title(&self, title: &mut Reply, answer: &Reply) {
-        let read = |reply: &Reply| -> HashMap<Range<usize>, Option<Number>> {
-            let read = self.read(&reply.state.text, reply.answers.as_deref());
-            read.into_iter().collect()
-        };
-        let as_read = |reply: &Reply, read: &HashMap<_, _>, at: &Range<usize>| {
-            let alias = written(&reply.state.text[at.clone()])?;
-            Some((alias, read.get(at).copied().flatten()))
-        };
-        let (here, there) = (read(title), read(answer));
+        let text = |reply: &Reply, at: &Range<usize>| spelt(&reply.state.text[at.clone()]);
         let told = answer.state.names.iter().filter(|read| read.told);
-        let told: HashMap<_, _> = told
-            .filter_map(|read| Some((as_read(answer, &there, &read.at)?, read.number)))
-            .collect();
+        let told: HashMap<_, _> =
+            (told.filter_map(|read| Some((text(answer, &read.at)?, read.number)))).collect();
         let mut all = self.unread(title);
         all.extend(title.state.names.iter().map(|read| read.at.clone()));
         for at in all {
-            if let Some(number) = as_read(title, &here, &at).and_then(|alias| told.get(&alias)) {
+            if let Some(number) = text(title, &at).and_then(|alias| told.get(&alias)) {
                 self.tell(title, at, *number);
             }
         }

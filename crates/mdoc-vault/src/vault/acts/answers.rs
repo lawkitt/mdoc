@@ -422,7 +422,7 @@ impl Vault {
             .and_then(|title| title.lines().map(str::trim).find(|line| !line.is_empty()));
         let mut title = names.receive(given.unwrap_or_default(), answers.clone());
         cut(&mut title.state);
-        if given.is_none() {
+        if title.state.text.is_empty() {
             title.state.text = reply_to(&titles);
         }
         let answer = names.receive(&delivery.markdown, answers);
@@ -477,11 +477,16 @@ fn only_given(known: &mut Known, read: &Given) {
     });
 }
 
-/// A title of at most [`TITLE_CHARS`], that ends in no part of an alias.
+/// A title of at most [`TITLE_CHARS`], that ends in no part of an alias or a
+/// number.
 fn cut(title: &mut rules::ReplyState) {
     let end = (title.text.char_indices().nth(TITLE_CHARS)).map_or(title.text.len(), |(at, _)| at);
     let within = title.names.iter().find(|read| read.at.end > end);
-    let end = within.map_or(end, |read| read.at.start.min(end));
+    let mut end = within.map_or(end, |read| read.at.start.min(end));
+    let digit = |c: char| c.is_ascii_digit();
+    if title.text[end..].starts_with(digit) {
+        end = title.text[..end].trim_end_matches(digit).len();
+    }
     title.text.truncate(end);
     title.names.retain(|read| read.at.end <= end);
 }

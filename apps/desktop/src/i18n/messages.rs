@@ -7449,6 +7449,19 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "क्लिपबोर्ड · {source} · बहाल किए गए नाम: {n}",
             "클립보드 · {source} · 복원한 이름: {n}개",
         ],
+        "Clipboard · {source} · No names restored. Unrecognized aliases left unchanged: {m}." => {
+            &[
+                "Буфер обмена · {source} · Имена не восстановлены. Нераспознанных псевдонимов оставлено без изменений: {m}.",
+                "Portapapeles · {source} · No se restauró ningún nombre. Alias no reconocidos sin modificar: {m}.",
+                "Área de transferência · {source} · Nenhum nome restaurado. Pseudônimos não reconhecidos mantidos: {m}.",
+                "Presse-papiers · {source} · Aucun nom rétabli. Pseudonymes non reconnus laissés tels quels : {m}.",
+                "Zwischenablage · {source} · Keine Namen wiederhergestellt. Unbekannte Pseudonyme unverändert gelassen: {m}.",
+                "剪贴板 · {source} · 未还原任何名称。保留原样的未识别别名数：{m}。",
+                "クリップボード · {source} · 復元した名前はありません。未認識のまま残した別名：{m} 件。",
+                "क्लिपबोर्ड · {source} · कोई नाम बहाल नहीं हुआ। बिना बदले छोड़े गए अज्ञात उपनाम: {m}।",
+                "클립보드 · {source} · 복원한 이름이 없습니다. 인식하지 못해 그대로 둔 별칭: {m}개.",
+            ]
+        }
         "Clipboard · {source} · Names restored: {n}. Unrecognized aliases left unchanged: {m}." => {
             &[
                 "Буфер обмена · {source} · Восстановлено имён: {n}. Нераспознанных псевдонимов оставлено без изменений: {m}.",

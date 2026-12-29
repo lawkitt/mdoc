@@ -332,9 +332,14 @@ fn spelt(dice: &mut Dice, alias: &str) -> String {
     }
 }
 
-/// An answer that says each of `aliases` once.
+/// An answer that says each of `aliases`, and at times one again, perhaps in
+/// another spelling.
 fn says_all(dice: &mut Dice, aliases: &[String]) -> String {
-    let all: Vec<_> = aliases.iter().map(|alias| spelt(dice, alias)).collect();
+    let mut all: Vec<_> = aliases.iter().map(|alias| spelt(dice, alias)).collect();
+    if !aliases.is_empty() && dice.below(3) == 0 {
+        let again = dice.of(aliases).clone();
+        all.push(spelt(dice, &again));
+    }
     format!("{}.", all.join(" met "))
 }
 

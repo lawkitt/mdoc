@@ -1,7 +1,7 @@
 //! An answer from an AI, open: its aliases stay in it, and the names are
 //! worked out each time it is shown.
 use crate::text::RestoredReply;
-use mdoc_pii::rules::{Names, Number, Reply, ReplyState, written};
+use mdoc_pii::rules::{Names, Number, Reply, ReplyState, spelt};
 use mdoc_vault::{Known, Reply as Record, SharedFrom, Vault, VaultError};
 use std::{collections::BTreeSet, ops::Range};
 
@@ -91,7 +91,7 @@ impl OpenReply {
     }
 
     /// Who is: the alias at `at` means `number`, here and wherever else in
-    /// this answer it is read as it is there. Stored at once. Refused as
+    /// this answer it is written and read as it is there. Stored at once. Refused as
     /// [`VaultError::Changed`] where another window wrote the answer since, or
     /// made that name another, which this one shows now.
     pub fn tell(
@@ -108,7 +108,7 @@ impl OpenReply {
             let mut heard = heard.iter();
             heard.find(|(read, _)| read == at).map(|(_, who)| *who)
         };
-        let alias = |at: &Range<usize>| written(state.text.get(at.clone())?);
+        let alias = |at: &Range<usize>| spelt(state.text.get(at.clone())?);
         let (told, was) = (alias(&at), read(&at));
         let mut places = self.known.project().unread(&self.reply);
         places.extend(state.names.iter().map(|read| read.at.clone()));

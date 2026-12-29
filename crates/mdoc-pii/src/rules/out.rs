@@ -250,9 +250,15 @@ pub(super) fn may_count(alias: &str) -> bool {
     label.ends_with([' ', '\u{a0}'])
 }
 
+/// [`written`], and [`may_count`]: aliases that agree in both are one to the
+/// user who says whom one of them means.
+pub fn spelt(alias: &str) -> Option<((String, Number), bool)> {
+    Some((written(alias)?, may_count(alias)))
+}
+
 /// The label and the number that `alias` says, however it is written:
 /// "Person 01" is PERSON_1.
-pub fn written(alias: &str) -> Option<(String, Number)> {
+pub(super) fn written(alias: &str) -> Option<(String, Number)> {
     let label = alias.trim_end_matches(|c: char| c.is_ascii_digit());
     let number = alias[label.len()..].parse().ok()?;
     let label = label.to_uppercase().replace('\\', "").replace(BLANKS, "_");

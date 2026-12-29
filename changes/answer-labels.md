@@ -8,3 +8,5 @@
   person, and saved answers name that person, too. After you separate two people
   who had one alias, mdoc no longer guesses whom an answer meant, and asks. What
   you say for that answer stays.
+- **Restore Names in Clipboard says plainly when it restored nothing**, and
+  leaves the clipboard as it was.
