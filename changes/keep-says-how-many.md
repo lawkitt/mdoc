@@ -4,3 +4,5 @@
   Ellison" is kept. The question before a Keep names the words, too.
 - In the list, both take the words that the name's row shows. They took those of
   its first place, which may have been others.
+- Where only somebody else is left under a name, as "Bob Roe" put under "Ann
+  Lee", the list asks before AI sees the other's words, also in one place.
