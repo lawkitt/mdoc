@@ -13,14 +13,16 @@ extension IdentitiesView {
     }
 
     private func keepAll(_ identity: Identity) -> String {
-        let fewer = model.fewer(for: model.shownMention(of: identity.id))
+        let fewer = model.fewer(ofName: identity.id)
         return fewer.map(DocumentViewModel.keepText) ?? String(localized: "Keep all")
     }
 
-    /// VoiceOver's hint on the state button: what a tap does.
+    /// VoiceOver's hint on the state button: what a tap does, which is
+    /// nothing on a replaced name where no Keep is offered.
     private func stateHint(_ identity: Identity) -> String {
         guard identity.state == .replaced else { return String(localized: "Replaces every mention.") }
-        switch model.fewer(for: model.shownMention(of: identity.id)) {
+        guard model.offersKeep else { return "" }
+        switch model.fewer(ofName: identity.id) {
         case nil: return String(localized: "Keeps every mention.")
         case 1?: return String(localized: "Keeps 1 place.")
         case let places?: return String(localized: "Keeps \(places) places.")
@@ -28,7 +30,7 @@ extension IdentitiesView {
     }
 
     private func notAName(_ identity: Identity) -> String {
-        DocumentViewModel.notANameText(model.fewer(for: model.shownMention(of: identity.id)))
+        DocumentViewModel.notANameText(model.fewer(ofName: identity.id))
     }
 
     func row(_ identity: Identity) -> some View {

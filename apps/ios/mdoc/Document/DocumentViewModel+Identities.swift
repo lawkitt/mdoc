@@ -53,7 +53,7 @@ extension DocumentViewModel {
 
     /// The mention by which a decision goes to all of a name. Keep and Not a
     /// name take only the same words: those that the name's row shows.
-    func shownMention(of id: IdentityID) -> Candidate? {
+    private func shownMention(of id: IdentityID) -> Candidate? {
         let words = snapshot.identities.first { $0.id == id }?.primaryWording
         let mentions = snapshot.mentions(of: id)
         return mentions.first { $0.original == words } ?? mentions.first
@@ -61,13 +61,21 @@ extension DocumentViewModel {
 
     /// How many places Keep and Not a name change on all of the name of
     /// `candidate`, where those are fewer than it has: only the same words.
-    func fewer(for candidate: Candidate?) -> Int? {
-        guard let candidate,
-            let all = snapshot.identities.first(where: { $0.id == candidate.identityID })?.mentionCount, all > 1
-        else { return nil }
-        let places = leaving[candidate.id] ?? (try? session.leaves(candidate.id, scope: .all)) ?? all
-        leaving[candidate.id] = places
-        return places > 0 && places < all ? places : nil
+    func fewer(for candidate: Candidate) -> Int? {
+        if let known = leaving[candidate.id] { return known }
+        let all = snapshot.identities.first { $0.id == candidate.identityID }?.mentionCount ?? 1
+        let places = all > 1 ? try? session.leaves(candidate.id, scope: .all) : nil
+        let fewer = places.flatMap { $0 > 0 && $0 < all ? $0 : nil }
+        leaving.updateValue(fewer, forKey: candidate.id)
+        return fewer
+    }
+
+    /// The same from the name's row in the list.
+    func fewer(ofName id: IdentityID) -> Int? {
+        if let known = leaving[id] { return known }
+        let fewer = shownMention(of: id).flatMap { self.fewer(for: $0) }
+        leaving.updateValue(fewer, forKey: id)
+        return fewer
     }
 
     /// Keep on all of a name, where it changes only `places` of them.
