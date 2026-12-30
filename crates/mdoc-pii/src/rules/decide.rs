@@ -1061,8 +1061,11 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     state
         .finds
         .sort_by_key(|find| (find.range.start, find.range.end));
-    let shown = was.wide.iter().map(|wide| was.shown(&wide.range));
-    let around = Around::of(shown, |nth, at| inside(at) && goes(wide[nth]));
+    // By the real words: one may end inside an alias.
+    let real = |range: &Range<At>| was.real(range.start)..was.real(range.end);
+    let around = Around::of(was.wide.iter().map(|wide| real(&wide.range)), |nth, _| {
+        inside(&was.shown(&was.wide[nth].range)) && goes(wide[nth])
+    });
     let carried: Vec<_> = (was.wide.iter().zip(&around.live))
         .filter(|(_, lives)| **lives)
         .map(|(wide, _)| Wide {
@@ -1076,12 +1079,13 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     let carried: Vec<_> = (was.left.iter().zip(&left))
         .filter(|(left, _)| inside(&left.range))
         .filter(|(left, said)| {
+            let words = real(&(left.range.start.into()..left.range.end.into()));
             let goes = match left.said_in {
                 Some(_) => goes(**said),
                 // A rest goes with the longer words around it.
-                None => !around.over(&left.range).is_empty(),
+                None => !around.over(&words).is_empty(),
             };
-            goes && around.lets_live(&left.range)
+            goes && around.lets_live(&words)
         })
         .map(|(left, _)| LeftAsIs {
             range: moved_range(&left.range),

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-542 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+546 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1962,3 +1962,15 @@ B: over Dear|Dear Maria / B: over old|old Maria / B: scan Maria Farrow / B: all 
 ## a lone surname that was joined to a full name is that person's
 A: doc Edmund Farrow came. / A: scan Edmund Farrow / A: all / B: doc Dear Farrow, hello. / B: scan Farrow / B: new Farrow / B: list-merge 2|1
 B: over Dear|Dear Maria / B: scan Maria Farrow / B: asks Maria Farrow / B: all / B: = Dear PERSON_3, hello.
+## a slip elsewhere gives nobody a full name typed around his surname
+A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow / A: all / B: doc Lucas Farrow paid. / B: scan Lucas Farrow / B: give Lucas Farrow|1
+C: doc Dear Farrow, hello. / C: scan Farrow / C: give Farrow|1 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C: = Dear PERSON_2, hello.
+## nor where nobody else has that name
+A: doc Edmund Farrow sat. / A: scan Edmund Farrow / A: all / B: doc Lucas Farrow paid. / B: scan Lucas Farrow / B: give Lucas Farrow|1
+C: doc Dear Farrow, hello. / C: scan Farrow / C: give Farrow|1 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C: = Dear PERSON_2, hello.
+## a full name typed around a surname while two are one goes with its own one when they are parted
+A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow / A: all / C: doc Dear Farrow, hello. / C: scan Farrow / C: give Farrow|1
+C: list-merge 1|2 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C: unmerge 1 / C: = Dear PERSON_2, hello.
+## a Keep goes along with a sentence, also beside longer words that end inside an alias of it
+A: doc We met Cedar. Paid by Rosa Kim yesterday. It rained. / A: scan Rosa Kim / A: all / A: scan Cedar. Paid by=org / A: fix Cedar. Paid by|Cedar. Paid by Rosa
+A: not Cedar. Paid by Rosa / A: mark Paid by Rosa Kim / A: keep Paid by Rosa Kim / A: down Paid by / A: scan Paid by Rosa Kim / A: asks

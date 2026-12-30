@@ -1337,14 +1337,21 @@ impl<'a> Asked<'a> {
             .map(|(at, number, words)| (number, words, marks[at].by_hand()));
         let there = (seen.elsewhere()).map(|(number, words, by_hand, _)| (number, words, by_hand));
         let said: Vec<_> = here.chain(there).chain(seen.remembered()).collect();
-        // Whoever has the whole name comes first, also who has it by hand.
-        let by_hand = said.iter().filter(|(_, words, by_hand)| {
-            *by_hand && all.len() > 1 && self.wordings.one(words, &all)
-        });
+        // Whoever has the whole name comes first, or else who has it by hand;
+        // but this one not by a slip.
         let mut whole = seen.holders(&all, category, None, &self.wordings);
-        whole.extend(by_hand.map(|(number, ..)| *number));
+        if whole.is_empty() && all.len() > 1 {
+            let by_hand = said.iter().filter(|(number, words, by_hand)| {
+                *by_hand
+                    && self.wordings.one(words, &all)
+                    && (!is_one(*number) || seen.is_called(*number, words))
+            });
+            whole.extend(by_hand.map(|(number, ..)| *number));
+        }
         if !whole.is_empty() {
-            return whole.into_iter().any(is_one).then_some(one);
+            // Of some that are one, who has it: Separate gives it back.
+            let own = whole.contains(&one).then_some(one);
+            return own.or_else(|| whole.into_iter().find(|number| is_one(*number)));
         }
         // What the user said of "Farrow" says nothing of a "Lucas Farrow".
         if chosen.any(|words| words.len() > 1) {
