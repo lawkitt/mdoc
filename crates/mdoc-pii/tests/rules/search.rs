@@ -3480,14 +3480,6 @@ fn joins_by_full_name(world: &World, before: &World, letter: &str) -> Result<(),
                 && there.root(number) == number
                 && all.iter().any(|w| written(w) && w.contains(word))
         };
-        if let Some(word) = lone
-            .first()
-            .filter(|word| lone.len() == 1 && word.is_ascii())
-            && theirs.iter().any(|w| w.len() > 1)
-            && there.iter().filter(|(n, _)| has(*n, word)).count() > 1
-        {
-            return Err(format!("the move joined a lone {word:?} with {theirs:?}"));
-        }
         // The letter's own full name says whose a lone word is, also while it
         // waits to be replaced. Not if the letter has two of them.
         let state = &before.letters[letter].d.state;
@@ -3506,6 +3498,14 @@ fn joins_by_full_name(world: &World, before: &World, letter: &str) -> Result<(),
             .collect();
         let own =
             own.len() == 1 && person(number) && theirs.iter().any(|t| own.contains(&sorted(t)));
+        if let Some(word) = lone
+            .first()
+            .filter(|word| !own && lone.len() == 1 && word.is_ascii())
+            && theirs.iter().any(|w| w.len() > 1)
+            && there.iter().filter(|(n, _)| has(*n, word)).count() > 1
+        {
+            return Err(format!("the move joined a lone {word:?} with {theirs:?}"));
+        }
         let firm = firm && full.iter().any(by_form);
         if most > 0 && !theirs.is_empty() && !same && !firm && !own {
             return Err(format!("the move joined {mine:?} with {theirs:?}"));
