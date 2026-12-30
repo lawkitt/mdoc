@@ -58,12 +58,6 @@ impl ReplyPage {
         &self.restored
     }
 
-    /// Whether it says why it shows no reply.
-    #[cfg(test)]
-    pub(super) fn failed(&self) -> bool {
-        self.loaded.is_err()
-    }
-
     /// Whether it says that nothing was copied for AI yet.
     #[cfg(test)]
     pub(super) fn before_a_copy(&self) -> bool {

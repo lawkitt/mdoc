@@ -260,8 +260,21 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
+        cx.emit(crate::workspace::TabEvent::Reply(
+            crate::workspace::ReplyEvent::Clipboard(text),
+        ));
+    }
+    /// `text`, the clipboard's, with its names restored; `stored`: whether what
+    /// waited in the documents that say them could be stored.
+    pub(crate) fn restore_in_clipboard(
+        &mut self,
+        text: &str,
+        stored: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
         let source = self.names_source();
-        let restored = match self.read_as_reply(&text, cx) {
+        let stored = stored.map_err(|why| std::io::Error::other(why).into());
+        let restored = match stored.and_then(|()| self.read_as_reply(text)) {
             Ok(restored) => restored,
             Err(error) => {
                 let why = text::clipboard_refused(&error, &source, |id| self.title_of(id));
@@ -279,14 +292,7 @@ impl DocumentView {
         self.show_clipboard_notice(notice, cx);
     }
     /// `text` read as a reply to this document is: by the copies that left.
-    /// What waits here is stored first, or those copies are read by names that
-    /// an Undo has changed since.
-    pub(crate) fn read_as_reply(
-        &mut self,
-        text: &str,
-        cx: &mut Context<Self>,
-    ) -> Result<RestoredReply, VaultError> {
-        self.store_waiting(cx).map_err(std::io::Error::other)?;
+    pub(crate) fn read_as_reply(&self, text: &str) -> Result<RestoredReply, VaultError> {
         let (Some(vault), Some(id)) = (&self.pii.vault, self.pii.open.id()) else {
             return Err(VaultError::InvalidId);
         };

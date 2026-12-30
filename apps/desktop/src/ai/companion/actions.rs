@@ -161,8 +161,11 @@ impl CompanionView {
         let Some(reply) = &self.content.reply else {
             return;
         };
-        let text = (self.workspace.read(cx).ok()).and_then(|w| w.companion_reply_text(&reply.id));
-        self.not_copied = text.is_none().then(|| reply.id.clone());
+        let id = reply.id.clone();
+        let text =
+            (self.workspace).update(cx, |workspace, _, cx| workspace.companion_copy(&id, cx));
+        let text = text.ok().flatten();
+        self.not_copied = text.is_none().then_some(id);
         let Some(text) = text else {
             cx.notify();
             return;

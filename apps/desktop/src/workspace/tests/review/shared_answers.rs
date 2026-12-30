@@ -63,7 +63,7 @@ fn a_hand_copy_of_a_typed_alias_reads_nobody(cx: &mut TestAppContext) {
     });
     view.update(cx, |view, cx| view.left_by_hand(example, "PERSON_1", cx));
     cx.run_until_parked();
-    let read = view.update(cx, |view, cx| view.read_as_reply("PERSON_1 signs.", cx));
+    let read = view.read_with(cx, |view, _| view.read_as_reply("PERSON_1 signs."));
     assert_eq!(read.unwrap().text, "PERSON_1 signs.");
 }
 
@@ -92,7 +92,7 @@ fn a_hand_copy_with_a_name_and_a_typed_alias_reads_nobody(cx: &mut TestAppContex
     );
     view.update(cx, |view, cx| view.left_by_hand(all, &copy, cx));
     cx.run_until_parked();
-    let read = view.update(cx, |view, cx| view.read_as_reply("PERSON_1 signs.", cx));
+    let read = view.read_with(cx, |view, _| view.read_as_reply("PERSON_1 signs."));
     assert_eq!(read.unwrap().text, "PERSON_1 signs.");
 }
 

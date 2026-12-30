@@ -125,10 +125,10 @@ impl Workspace {
     ) -> Option<Result<RestoredReply, VaultError>> {
         let from = match source {
             ClipboardSource::Project { id, .. } => SharedFrom::Project(id.clone()),
-            ClipboardSource::Tab { id, .. } => {
-                let view = self.tab_view(*id)?;
-                return Some(view.update(cx, |view, cx| view.read_as_reply(text, cx)));
-            }
+            ClipboardSource::Tab { id, .. } => match self.tab_view(*id)?.read(cx).pii.open().id() {
+                Some(id) => SharedFrom::Document(id.to_owned()),
+                None => return Some(Err(VaultError::InvalidId)),
+            },
         };
         let stored = self.store_answered(&from, cx);
         let vault = self.vault.vault()?;
