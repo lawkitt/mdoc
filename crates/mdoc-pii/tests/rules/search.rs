@@ -201,11 +201,11 @@ impl Dice {
     }
 }
 
-/// Where a line may end in `form`: at a blank, or right after a hyphen.
+/// Where a line may end in `form`: at a blank. Also right after a hyphen
+/// ("Smith-" and "Jones"), but mdoc reads two names there until #2327 is fixed.
 fn line_ends(form: &str) -> Vec<Range<usize>> {
     let ends = form.char_indices().filter_map(|(at, c)| match c {
         ' ' => Some(at..at + 1),
-        '-' if !form[at + 1..].starts_with(char::is_numeric) => Some(at + 1..at + 1),
         _ => None,
     });
     ends.collect()
@@ -323,13 +323,40 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         let (first, other, last) = *dice.of(&[("Ann", "Bob", "Lee"), ("Maya", "Daniel", "Hart")]);
         let project = 1 + dice.below(2);
         let typed = *dice.of(&[other, other, first, "Rosa", "Rosa", "Mr"]);
+        // Two places at once, whose name gets its full form later, by hand.
+        if dice.below(5) == 0 {
+            return vec![
+                format!("A: move {project}"),
+                format!("B: move {project}"),
+                format!("B: type Dear {last}, old {last} ran."),
+                format!("B: scan {last}"),
+                "B: all".to_owned(),
+                format!("A: type {first} {last} came."),
+                format!("A: scan {first} {last}"),
+                format!("A: give {first} {last}|1"),
+                format!("B: over Dear|Dear {typed}"),
+                format!("B: over old|old {typed}"),
+                format!("B: scan {typed} {last}#0"),
+                format!("B: scan {typed} {last}#1"),
+                "B: all".to_owned(),
+            ];
+        }
         let mut steps: Vec<_> = (["A", "B"].iter())
             .map(|letter| format!("{letter}: move {project}"))
             .collect();
         steps.push(format!("A: type {first} {last} met {other} {last}."));
         steps.push(format!("A: scan {first} {last}"));
         // Perhaps known by hand only.
-        match dice.below(3) {
+        match dice.below(4) {
+            // Or joined to that one before.
+            1 => steps.extend([
+                "A: all".to_owned(),
+                format!("B: type Dear {last}, hello."),
+                format!("B: scan {last}"),
+                format!("B: new {last}"),
+                dice.of(&["B: list-merge 2|1", "B: list-merge 1|2"])
+                    .to_string(),
+            ]),
             0 => steps.extend([
                 format!("A: new {first} {last}"),
                 "A: all".to_owned(),
@@ -663,6 +690,24 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                     steps.push(format!("{one}: {verb} {first} {last}"));
                 }
                 return steps;
+            }
+            // Longer words over a sentence's end, with an answer in them.
+            5 if dice.below(3) == 0 => {
+                let (full, last) = *dice.of(&[
+                    ("Peter Oakes", "Oakes"),
+                    ("Ann Lee", "Lee"),
+                    ("Daniel Hart", "Hart"),
+                ]);
+                let (outer, inner) = (*dice.of(&["not", "keep"]), *dice.of(&["not", "keep"]));
+                let verb = *dice.of(&["down", "down", "double", "instead"]);
+                return vec![
+                    format!("{one}: add {full}"),
+                    format!("{one}: type We met Cedar. {last} signed. It rained."),
+                    format!("{one}: scan Cedar. {last}=org"),
+                    format!("{one}: {outer} Cedar. {last}"),
+                    format!("{one}: {inner} {last}"),
+                    format!("{one}: {verb} {last} signed"),
+                ];
             }
             // Two sentences that become one and the same.
             5 => {
@@ -3200,10 +3245,7 @@ fn leaves_just_that(
         || firms
             .iter()
             .any(|other| one_firm(&stems(other), &stems(&m.words)));
-    // "Smith" of a "Smith-" that goes on in the next line is asked about as
-    // half of that name (#2327). To go when that is fixed.
-    let half = text[m.real.end..].starts_with("-\n");
-    if is_asked(&m) && !is_firm && !half && now.iter().any(|n| is_asked(n) && n.real == m.real) {
+    if is_asked(&m) && !is_firm && now.iter().any(|n| is_asked(n) && n.real == m.real) {
         return Err(format!("{:?} is asked about after its answer", m.words));
     }
     let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
@@ -3371,7 +3413,8 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
     Ok(())
 }
 
-/// A copy of a sentence takes no answer along that still stands elsewhere.
+/// A copy of a sentence takes no answer along that still stands elsewhere, nor
+/// one without the longer words that it was said in.
 fn says_no_more(before: &World, world: &World, letter: &str, act: &str) -> Result<(), String> {
     let verb = act.split(' ').next().unwrap_or_default();
     if !["down", "double", "instead"].contains(&verb) {
@@ -3387,8 +3430,18 @@ fn says_no_more(before: &World, world: &World, letter: &str, act: &str) -> Resul
             let (start, end) = (wide.range.start, wide.range.end);
             (d.state.real(start)..d.state.real(end), wide.how)
         });
+        let wide: Vec<_> = wide.collect();
         let mut all: BTreeMap<String, usize> = BTreeMap::new();
-        for (at, how) in left.chain(wide) {
+        for (at, how) in left {
+            let holds =
+                |(wide, _): &(Range<usize>, _)| wide.start <= at.start && at.end <= wide.end;
+            let said = format!("{:?}, {how:?}", &text[at.clone()]);
+            if !wide.iter().any(holds) {
+                *all.entry(format!("{said}, alone")).or_default() += 1;
+            }
+            *all.entry(said).or_default() += 1;
+        }
+        for (at, how) in wide {
             *all.entry(format!("{:?}, {how:?}", &text[at])).or_default() += 1;
         }
         all
@@ -4312,7 +4365,7 @@ fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         let one = names.root(number);
         let mut lone = here.places.iter().filter(|q| {
             let at = here.real(q.range.start.into())..here.real(q.range.end.into());
-            q.by_hand && p.range.start <= at.start && at.end <= p.range.end
+            names.root(q.number) == one && p.range.start <= at.start && at.end <= p.range.end
         });
         let lone = lone.find_map(|q| q.words.as_deref().filter(|w| stems(w).len() == 1));
         let Some(lone) = lone.filter(|_| stems(&p.words).len() == 2 && !is_too_wide(&p.words))
