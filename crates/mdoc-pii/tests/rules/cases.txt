@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-482 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+485 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1823,3 +1823,10 @@ B: doc Then Oleg Stone paid. / B: scan Oleg Stone / B: scan Oleg Stone paid / B:
 B: doc Tenant Lucas Meyer met Lucas Meyer. / B: scan Tenant Lucas Meyer / B: not-one Tenant Lucas Meyer#0 / B: detect Lucas / B: replace Lucas Meyer#0 / B: asks Lucas Meyer / B: refused
 -- also where more was marked over it
 C@0: doc Ann Lee called Mr Ann Lee. Ann Lee left. / C: scan Lee#1 / C: detect Ann / C: keep-one Ann Lee#2 / C: replace Lee#0 / C: asks / C: mark Lee. Ann Lee / C: asks Ann Lee / C: refused
+## a name of which only a part was in the words is forgotten
+A: doc Then landlord Maximilian Stone / A: scan landlord Maximilian=org / A: not landlord Maximilian / A: scan Maximilian Stone / A: all / A: forget Maximilian Stone / A: type Bob Hart sat. / A: mark Bob Hart / A: asks Bob Hart
+## what is left of words that are no name is none itself
+A: doc So Then Ivo Ashgrove sat. / A: mark Then Ivo Ashgrove / A: not Then Ivo Ashgrove / A: mark Then / A: replace-one Then / A: detect Ivo|Ashgrove / A: asks Ivo|Ashgrove / A: refused
+## moved, words that were left stay so; doubled, nobody said it of both
+A: doc Rosa Oakes sat. / A: scan Rosa Oakes / A: all / B: doc Then Rosa Oakes pays. It rained. / B: not Rosa Oakes / B: mark Oakes / B: replace-one Oakes / B: asks / B: down / B: asks
+C: doc Then Rosa Oakes pays. It rained. / C: not Rosa Oakes / C: mark Oakes / C: replace-one Oakes / C: asks / C: double / C: asks Rosa Oakes / C: refused

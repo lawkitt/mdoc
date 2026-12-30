@@ -852,10 +852,7 @@ fn known_again(open: &mut Open, words: &Words, category: Category) {
     let wide = &mut open.wide;
     wide.retain(|wide| !(person && matches!(wide.how, Left::NotAName(_)) && says(&wide.range)));
     // The "Ms" of "Ms Hart".
-    let inside = |at: &Range<usize>| {
-        (wide.iter()).any(|wide| wide.range.start <= at.start && at.end <= wide.range.end)
-    };
-    (open.marks).retain(|mark| !mark.is_rest() || inside(&mark.range));
+    open.drop_lost();
 }
 
 /// A new mark at `range` meets the old ones, and they make room: of words
@@ -1025,8 +1022,14 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
         };
         of(state) >= of(was)
     };
+    // A rest only with the longer words around it.
+    let alone = |left: &LeftAsIs| {
+        let mut wide = was.wide.iter().map(|wide| was.shown(&wide.range));
+        let around = |at: &Range<usize>| at.start <= left.range.start && left.range.end <= at.end;
+        left.said_in.is_none() && !wide.any(|at| inside(&at) && around(&at))
+    };
     let carried: Vec<_> = (was.left.iter())
-        .filter(|left| inside(&left.range) && !as_often(left))
+        .filter(|left| inside(&left.range) && !as_often(left) && !alone(left))
         .collect();
     for left in carried {
         let range = moved_range(&left.range);
@@ -1055,7 +1058,14 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
         .finds
         .sort_by_key(|find| (find.range.start, find.range.end));
     for wide in &was.wide {
-        if inside(&was.shown(&wide.range)) {
+        let text = was.text.get(was.shown(&wide.range));
+        let count = |state: &State| {
+            let shown = state.wide.iter().map(|wide| state.shown(&wide.range));
+            shown
+                .filter(|at| state.text.get(at.clone()) == text)
+                .count()
+        };
+        if inside(&was.shown(&wide.range)) && count(state) < count(was) {
             let range = at(wide.range.start)..at(wide.range.end);
             (state.wide).retain(|other| other.range != range);
             state.wide.push(Wide {

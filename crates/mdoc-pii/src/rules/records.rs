@@ -152,7 +152,6 @@ pub struct State {
     pub places: Vec<Place>,
     pub left: Vec<LeftAsIs>,
     pub finds: Vec<Find>,
-    #[serde(default)]
     pub wide: Vec<Wide<At>>,
     /// The words of its places that were typed over, or went otherwise: they
     /// stay known. Not where the user said that they are no name's.

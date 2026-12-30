@@ -260,6 +260,7 @@ impl Project<'_> {
                 open.rewrite(at, &alias, What::Gone { number, id });
             }
         }
+        open.drop_lost();
         d.state = open.state(self.names, Some(&d.state));
     }
 }

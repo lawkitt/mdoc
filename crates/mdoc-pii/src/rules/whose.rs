@@ -389,27 +389,31 @@ impl<'a> Seen<'a> {
                     }
                 )
             };
-            let mut left = self.open.marks.iter().filter(person);
+            let mut left = (self.open.marks.iter()).filter(|mark| person(mark) && !mark.is_rest());
             left.any(|mark| {
-                self.text.is_all_of(&mark.range, at) && self.text.is_all_of(at, &mark.range)
+                mark.over(at)
+                    && self.text.is_all_of(&mark.range, at)
+                    && self.text.is_all_of(at, &mark.range)
             })
         };
-        let person = |at: &Range<usize>| {
-            let mut found = self.open.finds.iter().filter(|find| find.range == *at);
-            found.any(|find| find.category == Category::Person)
-        };
+        let people = self.open.finds.iter();
+        let people = people.filter(|find| find.category == Category::Person);
+        let people: HashSet<_> = people.map(|find| &find.range).collect();
+        let finds: Vec<_> = finds.iter().filter(|at| people.contains(at)).collect();
+        let by_place = ByPlace::of(finds.iter().copied());
         let near = |half: &Range<usize>| {
             let lone = Words::of(&self.open.text[half.clone()]).len() == 1;
-            let near = self.half_of(half).filter(|_| lone && person(half))?;
+            let near = self.half_of(half).filter(|_| lone)?;
             left(&near).then_some(near)
         };
-        let half = |half: &&Range<usize>| {
+        let half = |half: &&&Range<usize>| {
             let other = |near: &Range<usize>| {
-                (finds.iter()).any(|other| other != *half && person(other) && overlap(other, near))
+                let there = by_place.touched(near).into_iter();
+                there.map(|at| finds[at]).any(|other| other != **half)
             };
             near(half).as_ref().is_some_and(other)
         };
-        finds.iter().filter(half).cloned().collect()
+        finds.iter().filter(half).map(|at| (*at).clone()).collect()
     }
 
     /// All that anybody is called in the Project, or that was found.

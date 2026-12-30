@@ -130,7 +130,7 @@ const FRAMES: [&str; 19] = [
     "On 30 January {} told {}. January was cold. {} left.",
     "Bitte teilen Sie {} einen Termin mit. Haben Sie {} gesehen? Le 4 juin {} kam.",
 ];
-const VERBS: [&str; 45] = [
+const VERBS: [&str; 47] = [
     "all",
     "all",
     "all",
@@ -163,6 +163,8 @@ const VERBS: [&str; 45] = [
     "over",
     "after",
     "type",
+    "down",
+    "double",
     "undo",
     "redo",
     "forget",
@@ -314,7 +316,34 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     if dice.below(3) == 0 {
         let forms = *dice.of(&NAMES);
         let (full, short) = (forms[0], *dice.of(&forms[..forms.len().min(2)]));
-        let (text, wide) = match dice.below(5) {
+        let (text, wide) = match dice.below(6) {
+            // One that ends inside a name, whatever becomes of that.
+            4 => {
+                let (full, start) = *dice.of(&[
+                    ("Robert Stone", "Robert"),
+                    ("Кузьма Петров-Водкин", "Кузьма"),
+                    ("Александр Петров", "Александр"),
+                ]);
+                let wide = format!("landlord {start}");
+                let mut steps = vec![
+                    format!("{one}: type The landlord {full}"),
+                    format!("{one}: scan {wide}"),
+                    format!("{one}: {} {wide}", dice.of(&["not", "keep"])),
+                    format!("{one}: scan {full}"),
+                    format!("{one}: replace {full}"),
+                ];
+                for _ in 0..1 + dice.below(4) {
+                    steps.push(match dice.below(6) {
+                        0 => format!("{one}: down"),
+                        1 => format!("{one}: double"),
+                        2 => format!("{one}: undo"),
+                        3 => format!("{one}: mark landlord"),
+                        _ => format!("{one}: forget {full}"),
+                    });
+                }
+                steps.push(format!("{one}: mark landlord"));
+                return steps;
+            }
             // Two that are known, as one.
             3 => {
                 let (first, second) = *dice.of(&[
@@ -331,6 +360,9 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                     format!("{one}: not {pair}"),
                 ];
                 for _ in 0..1 + dice.below(4) {
+                    if dice.below(6) == 0 {
+                        steps.push(format!("{one}: {}", dice.of(&["down", "double"])));
+                    }
                     let words = *dice.of(&[one_of, next]);
                     let says = dice.of(&["not", "not-one", "keep", "replace-one", "mark"]);
                     steps.push(format!("{one}: {says} {words}#{}", dice.below(3)));
@@ -1772,7 +1804,8 @@ impl Judge {
         for (id, was) in &before.letters {
             let now = &world.letters[id];
             let names_only = matches!(verb, "list-merge" | "unmerge");
-            let edits = matches!(verb, "over" | "after" | "type" | "undo" | "redo" | "forget");
+            let typed = matches!(verb, "over" | "after" | "type" | "down" | "double");
+            let edits = typed || matches!(verb, "undo" | "redo" | "forget");
             if (id != letter || names_only) && verb != "forget" && places(&now.d) != places(&was.d)
             {
                 return Err(format!(

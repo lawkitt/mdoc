@@ -311,6 +311,15 @@ impl Open {
         })
     }
 
+    /// A rest without the longer words around it says nothing.
+    pub fn drop_lost(&mut self) {
+        let wide = &self.wide;
+        let inside = |at: &Range<usize>| {
+            (wide.iter()).any(|wide| wide.range.start <= at.start && at.end <= wide.range.end)
+        };
+        (self.marks).retain(|mark| !mark.is_rest() || inside(&mark.range));
+    }
+
     /// Whether `at` is all of words in which something was decided since.
     pub fn is_wide(&self, at: &Range<usize>) -> bool {
         self.wide.iter().any(|wide| wide.range == *at)
@@ -394,6 +403,9 @@ impl Open {
     /// The words at `mark` say `new` now; everything after them moves along.
     pub fn rewrite(&mut self, mark: usize, new: &str, what: What) {
         let was = self.marks[mark].range.clone();
+        // Words of which only a part goes are no longer those that were left.
+        let inside = |at: usize| was.start < at && at < was.end;
+        (self.wide).retain(|wide| !inside(wide.range.start) && !inside(wide.range.end));
         self.text.replace_range(was.clone(), new);
         let moved = |at: usize| {
             if at >= was.end {

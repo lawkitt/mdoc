@@ -4,7 +4,7 @@ use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{
         At, Copy, Document, Documents, Find, Grant, Left, Name, Names, Number, Numbers, Project,
-        Proposal, Refused, Reply, Way, Whose,
+        Proposal, Refused, Reply, State, Way, Whose,
     },
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -1315,6 +1315,32 @@ impl World {
                         true => Ok(()),
                         false => Err(Stop::Broken("typed words may leave before a scan".into())),
                     }
+                })
+            }
+            // The first sentence goes to the end, or stands there too.
+            "down" | "double" => {
+                let first = |state: &State| {
+                    let inside = |at: usize| {
+                        let mut places = state.places.iter();
+                        places.any(|p| p.range.start < at && at < p.range.end)
+                    };
+                    let mut stops = state.text.match_indices(". ").map(|(at, _)| at + 1);
+                    stops.find(|at| !inside(*at))
+                };
+                if first(&self.letters[letter].d.state).is_none() {
+                    return missing("one sentence");
+                }
+                self.on(letter, |project, d| {
+                    project.refresh(d);
+                    let first = first(&d.state).ok_or(Refused::Missing)?;
+                    let (new, end) = (format!(" {}", &d.state.text[..first]), d.state.text.len());
+                    let (edits, gone) = match verb {
+                        "down" => (vec![(0..first, ""), (end..end, &new[..])], first),
+                        _ => (vec![(end..end, &new[..])], 0),
+                    };
+                    project.edit_all(d, &edits, &[(0..first, end - gone + 1)])?;
+                    project.scanned(d, &[]);
+                    Ok(())
                 })
             }
             "undo" | "redo" => {
