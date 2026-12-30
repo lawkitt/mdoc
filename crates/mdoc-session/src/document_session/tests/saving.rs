@@ -213,12 +213,19 @@ fn a_list_from_before_a_merge_changes_nobody() {
 /// also where the list has older words.
 #[test]
 fn the_fuller_of_two_names_made_one_stays() {
+    // A title makes a name no fuller.
+    for short in ["Moss", "Mr Moss"] {
+        fuller_stays(short);
+    }
+}
+
+fn fuller_stays(moss: &str) {
     let phone = Phone::new();
     let project = phone.vault.create_project("Lease".into()).unwrap().id;
     let session = phone.scanned("Ann Lee met Lee.", &["Ann Lee"], Some(&project));
     replace(&session, "Ann Lee");
-    let short = phone.scanned("Moss called.", &["Moss"], Some(&project));
-    replace(&short, "Moss");
+    let short = phone.scanned("Mr Moss called.", &[moss], Some(&project));
+    replace(&short, moss);
     for session in [&session, &short] {
         session.save_into_vault().unwrap();
     }
@@ -227,7 +234,7 @@ fn the_fuller_of_two_names_made_one_stays() {
         let found = names().into_iter().find(|one| one.wordings[0] == words);
         found.unwrap().id
     };
-    let (full, short) = (id("Ann Lee"), id("Moss"));
+    let (full, short) = (id("Ann Lee"), id(moss));
     for (name, into) in [(&full, &short), (&short, &full)] {
         let mut seen = names();
         seen.iter_mut().for_each(|one| one.wordings.clear());

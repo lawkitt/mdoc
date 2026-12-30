@@ -1068,10 +1068,25 @@ fn says(label: &str, words: &str, person: bool) -> bool {
         bare
     };
     // "CO_TENANT" says the firm "Tenant".
-    let runs = (0..label.len()).flat_map(|from| (from..label.len()).map(move |to| from..=to));
-    let mut runs = runs.map(|run| label[run].concat());
-    runs.any(|run| [&whole, &bare].contains(&&run) && run.chars().count() > 1)
+    has_run(&label, &whole)
+        || has_run(&label, &bare)
         || person && single.any(|w| says(&w) || latin(&w).iter().any(|w| says(w)))
+}
+
+/// Whether some of `label`'s words that follow each other are `word`.
+fn has_run(label: &[String], word: &str) -> bool {
+    let mut runs = (0..label.len()).flat_map(|from| (from..label.len()).map(move |to| from..=to));
+    word.chars().count() > 1 && runs.any(|run| label[run].concat() == word)
+}
+
+/// Whether `label` says all that is Latin in a name that has another word, too:
+/// mdoc reads "Студия Design" as "Design" there, and refuses once too often
+/// (#2275).
+fn says_its_latin(label: &str, words: &str) -> bool {
+    let latin = |w: &str| -> String { w.nfd().filter(char::is_ascii_alphabetic).collect() };
+    let other = |w: &str| w.contains(char::is_alphabetic) && latin(w).is_empty();
+    let label: Vec<String> = label.split('_').map(str::to_uppercase).collect();
+    words.split_whitespace().any(other) && has_run(&label, &latin(words).to_uppercase())
 }
 
 /// The lowercase stems of a name's words, its title aside: rough, for the
@@ -2104,7 +2119,9 @@ impl Judge {
                 .filter_map(|word| word.rsplit_once('_'))
                 .any(|(label, _)| labels.iter().any(|one| one.contains(label)))
         };
-        let says_one = (all.iter().cloned().chain(once)).any(|(words, n)| said(&words, n) || alias(&words))
+        let latin = |words: &str| labels.iter().any(|label| says_its_latin(label, words));
+        let says_one = (all.iter().cloned().chain(once))
+            .any(|(words, n)| said(&words, n) || alias(&words) || latin(&words))
                 // A firm "Tenant Lee" may be combined with him.
                 || all.iter().any(|(words, _)| {
                     let mut first = words.split(' ').take(1).map(str::to_uppercase);

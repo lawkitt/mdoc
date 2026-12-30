@@ -4,7 +4,7 @@ use crate::names::Listed;
 use mdoc_pii::{
     Category,
     merge_hints::{Someone, may_be_same},
-    rules::{Document, Names, Number, title},
+    rules::{Document, Names, Number, title, untitled},
 };
 use mdoc_vault::Known;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -59,7 +59,8 @@ pub(crate) fn questions<T: Clone>(
     let again: BTreeSet<usize> = (asked.iter().zip(again(&words)))
         .filter_map(|((name, _), again)| again.then_some(*name))
         .collect();
-    let loose = |at: usize| (all[at].words.iter()).all(|words| fullness(words).0 < 2);
+    let loose =
+        |at: usize| (all[at].words.iter()).all(|words| fullness(words, all[at].category).0 < 2);
     let question = |(name, whom): (usize, Vec<usize>)| {
         // "D. Okafor" is Daniel or somebody of his own: Okafor may be Daniel.
         // "Daniel Robert" is a full name beside "Daniel Roberts": both fit.
@@ -77,9 +78,13 @@ pub(crate) fn questions<T: Clone>(
 }
 
 /// How much of a name `words` say: how many whole words, and how many with the
-/// initials.
-pub fn fullness(words: &str) -> (usize, usize) {
-    let words = || words.split_whitespace();
+/// initials. A person's title is none of them: "Mr Okafor" is a lone surname.
+pub fn fullness(words: &str, category: Category) -> (usize, usize) {
+    let own = match category {
+        Category::Person => untitled(words),
+        _ => words.to_owned(),
+    };
+    let words = || own.split_whitespace();
     // "J." is an initial, and so is "**J.**".
     let own = |word: &str| {
         word.trim_matches(|c: char| !c.is_alphanumeric())
