@@ -1,6 +1,6 @@
 use super::*;
 use crate::document::DocumentView;
-use gpui::{Context, Focusable};
+use gpui::{Context, Focusable, Window};
 use mdoc_pii::Category;
 
 const INITIALS: &str = "Павлова М.С.";
@@ -400,7 +400,7 @@ fn the_list_leaves_the_words_a_row_shows(cx: &mut gpui::TestAppContext) {
             assert_eq!(&*name.words(), "Maya Bennett");
             let mut leave = |app: &mut DocumentView, cx: &mut Context<DocumentView>| {
                 match not_a_name {
-                    true => app.not_a_name_identity(name.id, cx),
+                    true => app.not_a_name_identity(name.id, window, cx),
                     false => app.toggle_entity(name.id, window, cx),
                 }
                 app.editor.read(cx).text().to_string()
@@ -431,6 +431,109 @@ fn keep_asks_about_a_place_just_typed(cx: &mut gpui::TestAppContext) {
         let name = app.pii.shown().names[0].id;
         app.toggle_entity(name, window, cx);
         assert_eq!(app.pii.shown().count(Kind::Kept), 0, "it asks first");
+    });
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        assert!(app.list_keep(cx).is_some(), "and waits for the answer");
+    });
+}
+
+/// Where only somebody else is left under a name, its row still shows the
+/// name: Keep and Not a name ask before AI sees the other's words.
+#[gpui::test]
+fn the_list_asks_before_it_shows_somebody_else(cx: &mut gpui::TestAppContext) {
+    for not_a_name in [false, true] {
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update_in(cx, |app, window, cx| {
+            let found = [("Ann Lee", Category::Person), ("Bob Roe", Category::Person)];
+            app.show_scanned("Ann Lee met Bob Roe.", &found, cx);
+            app.open_card("Ann Lee", 0, window, cx);
+            app.apply_scope(cx);
+            let ann = app.place_of("Ann Lee", 0).name;
+            app.open_card("Bob Roe", 0, window, cx);
+            assert!(app.link_to_entity(ann, cx));
+            app.toggle_entity(ann, window, cx);
+            let text = app.editor.read(cx).text().to_string();
+            assert!(
+                text.starts_with("Ann Lee met ") && !text.contains("Bob"),
+                "{text}"
+            );
+            let ann = app.place_of("Bob Roe", 0).name;
+            assert_eq!(&*app.pii.shown().name(ann).unwrap().words(), "Ann Lee");
+            match not_a_name {
+                true => app.not_a_name_identity(ann, window, cx),
+                false => app.toggle_entity(ann, window, cx),
+            }
+            assert_eq!(app.editor.read(cx).text().to_string(), text);
+            app.confirm_list_keep(window, cx);
+            assert_eq!(
+                app.editor.read(cx).text().to_string(),
+                "Ann Lee met Bob Roe."
+            );
+        });
+    }
+}
+
+/// "Bennett paid. Maya Bennett called.", the second typed a moment ago: the
+/// list hasn't read it yet, and shows "Bennett" alone.
+fn typed_a_fuller_name(
+    app: &mut DocumentView,
+    window: &mut Window,
+    cx: &mut Context<DocumentView>,
+) {
+    let found = [
+        ("Maya Bennett", Category::Person),
+        ("Bennett", Category::Person),
+    ];
+    app.show_scanned("Bennett paid. Maya Bennett signed.", &found, cx);
+    app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+    let gone = app.place_of("Maya Bennett", 0).range.clone();
+    app.editor.update(cx, |editor, cx| {
+        let whole = editor.text().len();
+        assert!(editor.replace_ranges(
+            editor.revision(),
+            &[(gone.start..whole, String::new())],
+            cx
+        ));
+    });
+    app.read_questions(cx);
+    app.editor.update(cx, |editor, cx| {
+        let end = editor.text().len();
+        let typed = [(
+            end..end,
+            "Maya Bennett called. Maya Bennett left.".to_owned(),
+        )];
+        assert!(editor.replace_ranges(editor.revision(), &typed, cx));
+    });
+}
+
+/// A press keeps the words that the row showed, not those that a last look
+/// brings under it.
+#[gpui::test]
+fn a_press_keeps_the_words_it_saw(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        typed_a_fuller_name(app, window, cx);
+        let name = app.pii.shown().names[0].clone();
+        assert_eq!(&*name.words(), "Bennett");
+        app.toggle_entity(name.id, window, cx);
+        assert_eq!(app.place_of("Bennett", 0).kind, Kind::Kept);
+        assert_eq!(app.pii.shown().count(Kind::Kept), 1);
+    });
+}
+
+/// The list's menu says how many places Not a name changes, one typed a
+/// moment ago included.
+#[gpui::test]
+fn the_menu_counts_a_place_just_typed(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        typed_a_fuller_name(app, window, cx);
+        let name = app.pii.shown().names[0].id;
+        app.toggle_category_menu(name, Category::Person, window, cx);
+        assert_eq!(app.pii.shown().names[0].places(), 3);
+        let choice = app.shown_words_of(name).unwrap();
+        assert_eq!(app.leaves(choice).places, 2);
     });
 }
 

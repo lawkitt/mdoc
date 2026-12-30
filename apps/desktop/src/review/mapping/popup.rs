@@ -776,17 +776,8 @@ impl DocumentView {
             window.focus(&self.editor.read(cx).focus_handle(cx), cx);
         }
     }
-    /// Not a name for every mention of name `id`: the list's row menu.
-    pub(crate) fn not_a_name_identity(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(choice) = self.shown_words_of(id)
-            && self.leave_out(choice, cx)
-            && self.pii.popup.is_some()
-        {
-            self.pii.close_popup();
-        }
-    }
     /// Not a name for the places of `choice`. Whether anything came off.
-    fn leave_out(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
+    pub(super) fn leave_out(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
         let taken = self.pii.open.left_with(choice);
         let words = self.labels(choice, |place| {
             taken.contains(&(place.at.start..place.at.end))
