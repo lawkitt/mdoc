@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-525 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+532 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1916,3 +1916,20 @@ C: doc The rooms of Whitlock Oakes were cold. / C: scan Whitlock Oakes / C: not 
 D: doc The rooms of Whitlock Oakes were cold. / D: scan Whitlock Oakes / D: not Whitlock Oakes / D: not Oakes / D: not Whitlock / D: asks / D: over Whitlock Oakes|Whitlock\nOakes / D: asks Whitlock\nOakes / D: refused
 ## and where Return parts them
 A: doc Anna Whitlock sat. / A: scan Anna Whitlock / A: all / B: doc The kitchen at Whitlock Hall is cold. / B: scan Whitlock Hall / B: not Whitlock Hall / B: not Whitlock / B: asks / B: over Whitlock Hall|Whitlock\n\nHall / B: asks Whitlock / B: refused
+## a first name typed before a surname that was answered: whoever has both
+A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow / A: all / B: doc Dear Mr Farrow, we write. / B: scan Farrow / B: give Farrow|1 / B: over Mr|Mr Lucas / B: asks Lucas Farrow / B: refused / B: all / B: = Dear Mr PERSON_2, we write.
+B: undo / B: undo / B: stands Dear Mr PERSON_1, we write. / B: asks
+-- the surname first is somebody new, as "Farrow Lucas" is anywhere
+C: doc Dear Mr Farrow, we write. / C: scan Farrow / C: give Farrow|1 / C: over , we| Lucas, we / C: scan Farrow Lucas / C: all / C: = Dear Mr PERSON_3, we write.
+-- somebody whom nobody knows is new
+D: doc Dear Mr Farrow, we write. / D: scan Farrow / D: give Farrow|1 / D: over Mr|Miss Maria / D: scan Maria Farrow / D: asks Maria Farrow / D: all / D: = Dear Miss PERSON_4, we write.
+-- his own first name or its initial changes nothing
+E: doc Dear Mr Farrow, we write. / E: scan Farrow / E: give Farrow|1 / E: over Mr|Mr E. / E: scan E. Farrow / E: all / E: = Dear Mr PERSON_1, we write.
+F: doc Dear Mr Farrow, we write. / F: scan Farrow / F: give Farrow|1 / F: over Mr|Mr Edmund / F: all / F: = Dear Mr PERSON_1, we write.
+-- nor does a word that is no name
+G: doc Dear Mr Farrow, we write. / G: scan Farrow / G: give Farrow|1 / G: over Dear Mr|Dear old Mr / G: asks / G: = Dear old Mr PERSON_1, we write.
+## a surname typed behind a first name that was answered
+A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow / A: all / B: doc We met Lucas today. / B: scan Lucas / B: give Lucas|2 / B: over today|Reyes today / B: scan Lucas Reyes / B: asks Lucas Reyes / B: all / B: = We met PERSON_3 today.
+C: doc We met Lucas today. / C: scan Lucas / C: give Lucas|2 / C: over today|Farrow today / C: all / C: = We met PERSON_2 today.
+-- and one typed before a surname
+D: doc We met Farrow today. / D: scan Farrow / D: give Farrow|1 / D: over met|met Reyes / D: scan Reyes Farrow / D: asks Reyes Farrow / D: all / D: = We met PERSON_4 today.

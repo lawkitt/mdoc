@@ -1329,11 +1329,18 @@ impl<'a> Asked<'a> {
         if names.category(one) != Some(category) {
             return None;
         }
-        if inside.iter().any(|at| marks[*at].by_hand()) {
-            return Some(one);
-        }
         let all = Words::of(&seen.open.text[range.clone()]);
         let person = category == Category::Person;
+        // What the user said of "Farrow" says nothing of a "Lucas Farrow".
+        let says = |words: &Words| words.len() > 1 || words.same(&all);
+        let chosen = |at: &usize| marks[*at].by_hand() && says(&seen.words[*at]);
+        if inside.iter().any(chosen) {
+            return Some(one);
+        }
+        let whole = seen.holders(&all, category, None, &self.wordings);
+        if !whole.is_empty() && !whole.iter().any(|n| names.root(*n) == names.root(one)) {
+            return None;
+        }
         let other = |at: &usize| !marks[*at].by_hand() && !inside.contains(at);
         let mut others: Vec<_> = (seen.named())
             .filter(|(at, number, _)| *number == one && other(at))
