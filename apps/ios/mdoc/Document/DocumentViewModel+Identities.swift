@@ -30,15 +30,20 @@ extension DocumentViewModel {
         decide(identities: [identity.id], decision)
     }
 
-    /// Replace or Keep every mention of each identity, one undo step each;
+    /// Replace every mention of each identity, or Keep its next words, one undo step each;
     /// the toast's Undo takes them all back.
     func decide(identities ids: [IdentityID], _ decision: Decision) {
         guard !reviewWaitsForJob(), !ids.isEmpty, decision != .keep || offersKeep else { return }
-        let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
+        // Keep takes only the same words, so it says which.
+        let names = ids.compactMap { id in
+            decision == .keep
+                ? firstMention(of: id, for: .keep)?.original
+                : snapshot.identities.first { $0.id == id }?.primaryWording
+        }
         var steps = 0
         for id in ids {
             let before = snapshot.undoStep?.id
-            guard let first = snapshot.mentions(of: id).first else { continue }
+            guard let first = firstMention(of: id, for: decision) else { continue }
             guard decide(first.id, decision, scope: .all) else { break }
             if snapshot.undoStep?.id != before { steps += 1 }
         }
@@ -49,6 +54,12 @@ extension DocumentViewModel {
             ? "\(verb) \(names[0])"
             : (decision == .replace ? String(localized: "\(steps) replaced") : String(localized: "\(steps) kept"))
         toast = undoToast(text + leftToReview(of: ids), steps: steps)
+    }
+
+    /// The mention by which `decision` goes to all of a name. Keep takes only
+    /// the places with the same words, so it starts at one that isn't kept yet.
+    func firstMention(of id: IdentityID, for decision: Decision) -> Candidate? {
+        snapshot.mentions(of: id).first { decision != .keep || $0.state != .kept }
     }
 
     /// Not a name for every mention of each identity (ADR 0122), one undo

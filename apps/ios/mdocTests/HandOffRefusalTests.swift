@@ -192,4 +192,31 @@ final class HandOffRefusalTests: XCTestCase {
         XCTAssertEqual([offered.other, offered.filled], [.keep, .replace])
         XCTAssertEqual(unfiled.keyAction(.keep, for: proposed), .keep)
     }
+
+    /// A name with two wordings is kept one wording at a time, as Keep takes
+    /// only the same words; the second Keep did nothing (#2324). Undo takes
+    /// back one at a time.
+    func testKeepingANameAgainKeepsItsOtherWords() throws {
+        let seeded = try Fixture.seeded()
+        let text = "Maya Ellison met us. Ellison paid."
+        let session = try seeded.library.importDocument(.text(text), title: "Unfiled", into: nil)
+        _ = try session.recognize(observer: TestObserver())
+        _ = try session.propose([
+            .init(wording: "Maya Ellison", category: .person), .init(wording: "Ellison", category: .person),
+        ])
+        _ = try session.replaceAllPending()
+        let model = DocumentViewModel(
+            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: seeded.storage)
+        let kept = { model.snapshot.candidates.filter { $0.state == .kept }.map(\.original) }
+        let maya = try XCTUnwrap(model.snapshot.identities.first)
+        XCTAssertEqual(model.snapshot.mentions(of: maya.id).count, 2, "one person")
+        model.decide(identities: [maya.id], .keep)
+        XCTAssertEqual(kept(), ["Maya Ellison"])
+        model.decide(identities: [maya.id], .keep)
+        XCTAssertEqual(kept(), ["Maya Ellison", "Ellison"])
+        model.undoTapped()
+        XCTAssertEqual(kept(), ["Maya Ellison"])
+        model.undoTapped()
+        XCTAssertEqual(kept(), [])
+    }
 }
