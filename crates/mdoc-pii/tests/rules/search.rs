@@ -2915,19 +2915,21 @@ fn leaves_just_that(
             return Err(format!("{:?} is left with {:?}", o.words, m.words));
         }
     }
-    // mdoc asks about the halves of one person as that one: both are answered.
-    let people: Vec<_> = (d.state.finds.iter())
+    // mdoc asks about "Maya" and "Hart", found beside each other, as one
+    // person: both are answered with that one.
+    let lone: Vec<_> = (d.state.finds.iter())
         .filter(|find| find.category == Category::Person)
         .map(|f| d.state.real(f.range.start)..d.state.real(f.range.end))
+        .filter(|at| tokens(&text[at.clone()]).len() == 1)
         .collect();
     let of_halves = |t: &Mention| {
-        let half = |at: &Range<usize>| {
-            let mut halves = people.iter().filter(|half| **half != t.real);
-            halves.any(|half| half.start <= at.start && at.end <= half.end)
+        let person = matches!(&t.is, Is::Asked(asked) if asked.category == Category::Person);
+        let one = lone.iter().find(|half| half.start == t.real.start);
+        let other = lone.iter().find(|half| half.end == t.real.end);
+        let beside = |(one, other): (&Range<usize>, &Range<usize>)| {
+            one.end < other.start && text[one.end..other.start].trim().is_empty()
         };
-        let words = tokens(&t.words).into_iter();
-        let mut words = words.map(|at| t.real.start + at.start..t.real.start + at.end);
-        words.all(|at| half(&at))
+        person && one.zip(other).is_some_and(beside)
     };
     for find in finds {
         let inside = |t: &&Mention| {
@@ -3123,8 +3125,6 @@ fn finds_whole_names(
     Ok(())
 }
 
-/// A question about a name inside words that were left stays, whatever happens
-/// elsewhere, or if the letter moves; and what a scan finds there is one.
 /// However far mdoc reads the name that a scan found at `own`, it asks about no
 /// less of these words than if it had read just them.
 fn asks_what_it_found(
@@ -3154,6 +3154,8 @@ fn asks_what_it_found(
     Ok(())
 }
 
+/// A question about a name inside words that were left stays, whatever happens
+/// elsewhere, or if the letter moves; and what a scan finds there is one.
 fn still_asked(world: &mut World, before: &World, letter: &str, act: &str) -> Result<(), String> {
     let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
     let mut before = before.clone();
