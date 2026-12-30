@@ -206,7 +206,8 @@ pub struct LeftAsIs {
 pub struct Wide<T> {
     pub range: Range<T>,
     pub how: Left,
-    /// As in [`LeftAsIs`]; none once something was typed into them.
+    /// As in [`LeftAsIs`]. None only in older records, once something was typed
+    /// into them: now they go then.
     pub said_in: Option<String>,
 }
 

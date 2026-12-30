@@ -397,7 +397,7 @@ impl Project<'_> {
                 open.marks.sort_by_key(|mark| mark.range.start);
                 if over.iter().any(|mark| overlap(mark, &at)) {
                     let said_in = Some(project.id.unwrap_or_default().to_owned());
-                    // What was said of them before may be of other words.
+                    // What was said of them before counts no more.
                     open.wide.retain(|wide| wide.range != at);
                     open.wide.push(Wide {
                         range: at,
@@ -1156,8 +1156,21 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         was.end == start && word(text[now.end..].chars().next())
             || was.start == end && word(text[..now.start].chars().next_back())
     };
+    // An answer lives as long as the words it was said of, and in longer words
+    // as long as those. What is inside others that stay does, too.
+    let lost = |at: &Range<usize>| cuts(at) || moved(at).is_none_or(|now| grew(at, &now));
+    let inside = |at: &Range<usize>, wide: &Wide<usize>| {
+        wide.range.start <= at.start && at.end <= wide.range.end
+    };
+    let (gone, mut stay): (Vec<_>, Vec<_>) = std::mem::take(&mut open.wide)
+        .into_iter()
+        .partition(|wide| lost(&wide.range));
+    stay.retain(|one| !gone.iter().any(|wide| inside(&one.range, wide)));
+    let stands = |at: &Range<usize>| {
+        stay.iter().any(|wide| inside(at, wide)) || !gone.iter().any(|wide| inside(at, wide))
+    };
     open.marks = (open.marks.iter())
-        .filter(|mark| !cuts(&mark.range))
+        .filter(|mark| !cuts(&mark.range) && (!mark.is_left() || stands(&mark.range)))
         .filter_map(|mark| Some((mark, moved(&mark.range)?)))
         .filter(|(mark, now)| !mark.is_left() || !grew(&mark.range, now))
         .map(|(mark, range)| Mark {
@@ -1165,16 +1178,10 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             what: mark.what.clone(),
         })
         .collect();
-    open.wide = (open.wide.iter())
+    open.wide = (stay.into_iter())
         .filter_map(|wide| {
-            let now = moved(&wide.range)?;
-            let same = !cuts(&wide.range) && !grew(&wide.range, &now);
-            let said_in = wide.said_in.clone().filter(|_| same);
-            Some(Wide {
-                range: now,
-                how: wide.how,
-                said_in,
-            })
+            let range = moved(&wide.range)?;
+            Some(Wide { range, ..wide })
         })
         .collect();
     let edges = open.edges();
