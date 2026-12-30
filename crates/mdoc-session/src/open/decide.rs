@@ -343,7 +343,7 @@ impl OpenDocument {
             // Somebody new, by all that is asked about, also where no alias can
             // stand.
             let new = other.iter().flat_map(|other| &other.asked);
-            asked.extend(new.map(|proposal| (Who::Known(root), proposal.words.clone())));
+            asked.extend(new.map(|one| (Who::Known(root), one.category, one.words.clone())));
             let known = chosen
                 .iter()
                 .filter_map(|(one, reach)| match one.first.who {
