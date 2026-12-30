@@ -32,7 +32,7 @@ impl OnlyHere {
     pub(super) fn of(
         p: &mut Project<'_>,
         d: &Document,
-        asked: &[(Who, String)],
+        asked: &[(Who, Category, String)],
         dismissed: &[(Number, Number)],
         numbers: Vec<Number>,
     ) -> Self {
@@ -54,25 +54,28 @@ impl OnlyHere {
             documents: Documents::of(&documents),
             ..*p
         };
-        let is_full = |words: &str| fullness(words).0 > 1;
+        let is_full = |words: &str, category| fullness(words, category).0 > 1;
         let mut people: Vec<(Who, Vec<String>)> = Vec::new();
         for number in numbers {
             let (mut words, called) = with.listed(&with.names.group(number));
             words.truncate(called);
             let here = asked.iter().filter(
-                |(who, _)| matches!(who, Who::Known(one) if with.names.root(*one) == number),
+                |(who, ..)| matches!(who, Who::Known(one) if with.names.root(*one) == number),
             );
-            words.extend(here.map(|(_, words)| words.clone()));
-            if words.iter().any(|words| is_full(words)) {
+            words.extend(here.map(|(.., words)| words.clone()));
+            let category = with.names.seen(number).map(|(.., category)| category);
+            let category = category.unwrap_or(Category::Other);
+            if words.iter().any(|words| is_full(words, category)) {
                 only.full.insert(Who::Known(number));
             }
-            if matches!(with.names.seen(number), Some((.., Category::Person))) {
+            if category == Category::Person {
                 people.push((Who::Known(number), words));
             }
         }
-        for (who, words) in asked {
+        for (who, category, words) in asked {
             if let Who::New(_) = who {
-                only.full.extend(is_full(words).then(|| who.clone()));
+                only.full
+                    .extend(is_full(words, *category).then(|| who.clone()));
                 people.push((who.clone(), vec![words.clone()]));
             }
         }
@@ -87,7 +90,10 @@ impl OnlyHere {
         // Okafor, is himself.
         let lone = people.iter().filter(|(_, words)| {
             let again = |words: &String| again.contains(words.as_str());
-            words.iter().any(again) && words.iter().all(|words| again(words) || !is_full(words))
+            words.iter().any(again)
+                && words
+                    .iter()
+                    .all(|words| again(words) || !is_full(words, Category::Person))
         });
         only.lone = lone.map(|(who, _)| who.clone()).collect();
         only
@@ -298,15 +304,15 @@ impl OpenDocument {
         OnlyHere::of(project, &self.document, &asked, dismissed, shown)
     }
 
-    /// The words that are asked about, and as whose.
-    pub(super) fn asked_of(&self) -> Vec<(Who, String)> {
+    /// The words that are asked about, of which category, and as whose.
+    pub(super) fn asked_of(&self) -> Vec<(Who, Category, String)> {
         let asked = self.last_asked().iter();
         let of = asked.map(|proposal| {
             let who = match &proposal.whose {
                 Whose::Known(number) => Who::Known(*number),
                 Whose::New(key) => Who::New(key.clone()),
             };
-            (who, proposal.words.clone())
+            (who, proposal.category, proposal.words.clone())
         });
         of.collect()
     }

@@ -182,7 +182,7 @@ impl Vault {
             // As they are now: another window may have changed the words.
             let full = |number| {
                 let words = project.words_of(&[number]);
-                words.first().map(|words| fullness(words))
+                Some(fullness(words.first()?, category(number)?))
             };
             match full(name) <= full(into) {
                 true => project.combine(name, into),
