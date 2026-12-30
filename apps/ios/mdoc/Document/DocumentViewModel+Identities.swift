@@ -32,8 +32,9 @@ extension DocumentViewModel {
 
     /// Replace or Keep every mention of each identity, one undo step each;
     /// the toast's Undo takes them all back.
-    func decide(identities ids: [IdentityID], _ decision: Decision) {
+    func decide(identities ids: [IdentityID], _ decision: Decision, asked: Bool = false) {
         guard !reviewWaitsForJob(), !ids.isEmpty, decision != .keep || offersKeep else { return }
+        if decision == .keep, !asked, asksAboutOthers(ids, notAName: false) { return }
         let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
         var steps = 0
         for id in ids {
@@ -53,10 +54,35 @@ extension DocumentViewModel {
 
     /// The mention by which a decision goes to all of a name. Keep and Not a
     /// name take only the same words: those that the name's row shows.
+    /// Where no mention has those, the first one's: `asksAboutOthers`.
     private func shownMention(of id: IdentityID) -> Candidate? {
         let words = snapshot.identities.first { $0.id == id }?.primaryWording
         let mentions = snapshot.mentions(of: id)
         return mentions.first { $0.original == words } ?? mentions.first
+    }
+
+    /// Where only somebody else is left under a name, its row still shows the
+    /// name: before Keep or Not a name shows the other's words to the AI, the
+    /// list names them and asks. Whether it does.
+    private func asksAboutOthers(_ ids: [IdentityID], notAName: Bool) -> Bool {
+        let others = ids.compactMap { id -> String? in
+            let shown = snapshot.identities.first { $0.id == id }?.primaryWording
+            guard let words = shownMention(of: id)?.original, words != shown else { return nil }
+            return "“\(words)”"
+        }
+        guard !others.isEmpty else { return false }
+        showing = ShowsOthers(ids: ids, words: others.formatted(.list(type: .and)), notAName: notAName)
+        return true
+    }
+
+    /// The user's yes to that question.
+    func showOthers(_ asked: ShowsOthers) {
+        showing = nil
+        if asked.notAName {
+            notAName(identities: asked.ids, asked: true)
+        } else {
+            decide(identities: asked.ids, .keep, asked: true)
+        }
     }
 
     /// How many places Keep and Not a name change on all of the name of
@@ -94,8 +120,9 @@ extension DocumentViewModel {
 
     /// Not a name for every mention of each identity (ADR 0122), one undo
     /// step each; the toast's Undo takes them all back.
-    func notAName(identities ids: [IdentityID]) {
+    func notAName(identities ids: [IdentityID], asked: Bool = false) {
         guard !reviewWaitsForJob(), !ids.isEmpty else { return }
+        if !asked, asksAboutOthers(ids, notAName: true) { return }
         let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
         var steps = 0
         for id in ids {
@@ -174,4 +201,13 @@ extension DocumentViewModel {
             for _ in 0..<steps { self?.undoTapped() }
         }
     }
+}
+
+/// Keep, or Not a name, on names of the list whose places have other words
+/// than their rows show.
+struct ShowsOthers {
+    let ids: [IdentityID]
+    /// What the AI will see: "“Bob Roe”".
+    let words: String
+    let notAName: Bool
 }

@@ -491,6 +491,9 @@
     "Adds the text to mdoc as a new document in a Project, or in Unfiled when no Project is chosen, and opens it for review. Once it is reviewed, Copy for AI in mdoc gives its text with names replaced." : {
 
     },
+    "AI will see %@." : {
+
+    },
     "Alias" : {
 
     },

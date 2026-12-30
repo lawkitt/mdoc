@@ -193,6 +193,43 @@ final class HandOffRefusalTests: XCTestCase {
         XCTAssertEqual(unfiled.keyAction(.keep, for: proposed), .keep)
     }
 
+    /// Where only somebody else is left under a name, its row still shows the
+    /// name: Keep and Not a name ask before the AI sees the other's words.
+    func testTheListAsksBeforeItShowsSomebodyElse() throws {
+        for notAName in [false, true] {
+            let seeded = try Fixture.seeded()
+            let session = try seeded.library.importDocument(
+                .text("Ann Lee met Bob Roe."), title: "Unfiled", into: nil)
+            _ = try session.recognize(observer: TestObserver())
+            _ = try session.propose([
+                .init(wording: "Ann Lee", category: .person), .init(wording: "Bob Roe", category: .person),
+            ])
+            let model = DocumentViewModel(
+                session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()),
+                storage: seeded.storage)
+            let named = { (words: String) in
+                try XCTUnwrap(model.snapshot.identities.first { $0.primaryWording == words })
+            }
+            model.decide(identities: [try named("Ann Lee").id], .replace)
+            let bob = try XCTUnwrap(model.snapshot.candidates.first { $0.original == "Bob Roe" })
+            model.select(bob.id)
+            model.sameAs(try named("Ann Lee").id)
+            model.decide(identities: [try named("Ann Lee").id], .keep)
+            let ann = try XCTUnwrap(model.snapshot.identities.first { $0.state == .replaced })
+            XCTAssertEqual(ann.primaryWording, "Ann Lee")
+            let text = model.snapshot.markdown
+            XCTAssertFalse(text.contains("Bob Roe"))
+            if notAName {
+                model.notAName(identities: [ann.id])
+            } else {
+                model.decide(identities: [ann.id], .keep)
+            }
+            XCTAssertEqual(model.snapshot.markdown, text, "Not a name: \(notAName)")
+            model.showOthers(try XCTUnwrap(model.showing))
+            XCTAssertEqual(model.snapshot.markdown, "Ann Lee met Bob Roe.")
+        }
+    }
+
     /// Keep and Not a name take only the same words: in the list those that
     /// the name's row shows, wherever they stand (#2324). Another Keep takes
     /// its next ones; after Not a name, "Ellison" in those words is a

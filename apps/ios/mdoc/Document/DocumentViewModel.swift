@@ -148,6 +148,8 @@ final class DocumentViewModel {
     /// has been in another app.
     @ObservationIgnored var leftSinceAsk = false
     var errorMessage: String?
+    /// Keep or Not a name in the list, waiting for the user's word.
+    var showing: ShowsOthers?
     /// Copy for AI or Share refused on a tap: why, and the step that
     /// resolves it (#1209).
     var refusal: HandOffRefusal?
