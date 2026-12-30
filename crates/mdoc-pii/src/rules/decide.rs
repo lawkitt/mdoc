@@ -788,13 +788,17 @@ fn find(
 }
 
 /// The marks at `at` that `which` picks go. They are returned, with what is
-/// left of each of them beside it.
+/// left of each of them beside it. Nothing is left of longer words that were
+/// left, if `at` has all of them but the title: they were said of that name.
 fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mark>, Vec<Mark>) {
     let (met, kept): (Vec<_>, Vec<_>) =
         (open.marks.drain(..)).partition(|mark| which(mark) && mark.over(at));
     open.marks = kept;
     (open.wide).retain(|wide| wide.range.start < at.start || at.end < wide.range.end);
-    if (met.iter()).all(|mark| at.start <= mark.range.start && mark.range.end <= at.end) {
+    let inside = |range: &Range<usize>| at.start <= range.start && range.end <= at.end;
+    if met.iter().all(|mark| inside(&mark.range))
+        && !open.wide.iter().any(|wide| overlap(&wide.range, at))
+    {
         return (met, Vec::new());
     }
     open.wide.extend(met.iter().filter_map(Mark::to_split));
@@ -803,6 +807,8 @@ fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mar
     let mut cuts = open.cuts();
     cuts.extend([at.start, at.end]);
     let text = Text::of(&open.text, &cuts);
+    let all_of = |range: &Range<usize>| overlap(range, at) && text.is_all_of(at, range);
+    open.wide.retain(|wide| !all_of(&wide.range));
     let rest = |mark: &Mark| {
         let mut what = mark.what.clone();
         if let What::Left { said_in, .. } = &mut what {
@@ -814,7 +820,11 @@ fn cut(open: &mut Open, at: &Range<usize>, which: fn(&Mark) -> bool) -> (Vec<Mar
             what: what.clone(),
         })
     };
-    let rest = met.iter().flat_map(rest).collect();
+    let rest = (met.iter())
+        .filter(|mark| !(mark.is_left() && all_of(&mark.range)))
+        .flat_map(rest)
+        .collect();
+    open.drop_lost();
     (met, rest)
 }
 
