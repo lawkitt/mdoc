@@ -9,7 +9,7 @@ use crate::review::shown::{Place, name_id};
 use crate::review::text;
 use crate::workspace::{ProjectEvent, TabEvent, TakeBack};
 use crate::{document::DocumentView, ui, ui::tokens};
-use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, FocusHandle, SharedString, Window, div, prelude::*, px};
 use mdoc_pii::{Category, rules::Number};
 use mdoc_session::may_be::Question;
 use mdoc_session::open::{Spot, Who, Whom};
@@ -349,6 +349,21 @@ impl DocumentView {
         still
     }
 
+    /// Where the keys go from a closed card that `from` opened. Compare goes
+    /// with its question: then they stay in its list.
+    pub(in crate::review) fn back_from_card(
+        &self,
+        from: FocusHandle,
+        window: &Window,
+    ) -> FocusHandle {
+        let mapping = &self.pii.mapping;
+        let compare = mapping.compare_focus.borrow();
+        match compare.values().any(|one| *one == from) && !from.is_rendered(window) {
+            true => mapping.focus.clone(),
+            false => from,
+        }
+    }
+
     fn answered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pii.mapping.answered = Some(cx.background_executor().now());
         window.focus(&self.pii.focus, cx);
@@ -356,10 +371,23 @@ impl DocumentView {
     }
 
     /// Same person: all of name `id` is `whom`, in the whole Project, or here
-    /// alone where other documents still ask.
+    /// alone where other documents still ask. With "Only here" the card's place
+    /// is, and the names stay two.
     fn answer_same(&mut self, id: u64, whom: &Fit, window: &mut Window, cx: &mut Context<Self>) {
         if self.still_answering(cx) {
             return;
+        }
+        let here = (self.selected_choice()).filter(|choice| choice.reach == Scope::This);
+        if let Some(here) = here {
+            let (Some(words), Who::Known(number)) = (self.active_original(), &whom.who) else {
+                return;
+            };
+            let (to, apart) = (Whom::Name(*number), self.pii.mapping.apart.known.clone());
+            let did = self.act(cx, |open, vault| open.same_as(vault, &[here], to, &apart));
+            if let Some(did) = did {
+                self.given([words, whom.words.as_str().into()], 1, did.before, cx);
+            }
+            return self.answered(window, cx);
         }
         let there = self.all_of(name_id(&whom.who)).map(|to| Whom::At(to.at));
         let to = match (there, &whom.who) {
@@ -461,10 +489,6 @@ impl DocumentView {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // An answer is for all of the name.
-        if self.pii.mapping.scope == Scope::This {
-            return None;
-        }
         let fits = self.fits(id);
         if fits.is_empty() {
             return None;
@@ -531,6 +555,12 @@ impl DocumentView {
             true => text::replaces_this(same),
             false => both,
         };
+        let both = match self.pii.mapping.scope {
+            Scope::This => text::replaces_this(same),
+            _ => both,
+        };
+        // Somebody new gets a number with all of their own places.
+        let only_here = self.pii.mapping.scope == Scope::This;
         self.read_elsewhere(&fits, cx);
         let elsewhere = self.pii.mapping.elsewhere.borrow();
         let rows = fits.iter().enumerate().map(|(at, fit)| {
@@ -571,7 +601,7 @@ impl DocumentView {
                     self.popup_control(
                         SharedString::from(format!("direct-same-{at}")),
                         same,
-                        enabled,
+                        enabled && !(only_here && number.is_none()),
                         cx,
                     )
                     .aria_label(says)
@@ -653,6 +683,7 @@ impl DocumentView {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // It is about all of the name.
         if self.pii.mapping.scope == Scope::This {
             return None;
         }

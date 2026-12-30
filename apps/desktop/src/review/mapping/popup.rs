@@ -598,8 +598,8 @@ impl DocumentView {
     }
     /// Popup Enter: apply the proposals in the shown scope, then
     /// open the next proposal (this entity's next one under This one, else the
-    /// next entity's first in panel order), or close when none is left. A
-    /// fresh manual addition stays put so its Cancel is still offered.
+    /// next entity's first in panel order), or close when none is left. The
+    /// card of a fresh manual addition stays.
     pub(in crate::review) fn apply_and_advance(
         &mut self,
         window: &mut Window,

@@ -180,8 +180,15 @@ fn mark_by_hand(view: &Entity<DocumentView>, cx: &mut VisualTestContext, word: &
     draw(cx);
 }
 
-fn cancel_mark(cx: &mut VisualTestContext) {
-    click_toolbar(cx, "direct-cancel-addition");
+/// Cancel, in the card or, of a mark that is replaced, in the list's notice.
+fn cancel_mark(cx: &mut VisualTestContext, replaced: bool) {
+    click_toolbar(
+        cx,
+        match replaced {
+            true => "replacement-notice-undo",
+            false => "direct-cancel-addition",
+        },
+    );
 }
 
 /// What the list and Copy for AI say of `view`: names still asked about,
@@ -241,7 +248,7 @@ fn a_cancelled_mark_leaves_no_known_name(cx: &mut TestAppContext) {
         if saved {
             written(cx);
         }
-        cancel_mark(cx);
+        cancel_mark(cx, applied);
         let expected = "PERSON_1 wrote to PERSON_2 about the lease.";
         let (left, refused, copied) = leaves(&view, cx);
         assert_eq!((left, refused), (0, None), "{n}");
@@ -262,6 +269,37 @@ fn a_cancelled_mark_leaves_no_known_name(cx: &mut TestAppContext) {
         assert_eq!((left, refused), (0, None), "{n}, reopened");
         assert!(copied.ends_with(expected), "{n}, reopened: {copied}");
     }
+}
+
+/// #2328: the card of a mark offers Cancel until the mark is replaced. Then it
+/// is the card of any replaced name: whoever only wants to close it uncovers
+/// nothing.
+#[gpui::test]
+fn the_card_of_a_replaced_mark_has_no_cancel(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.update(|_, cx| crate::bind_all_keys(cx));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    open_applied(&tabs, cx, dir.path(), "letter.md", TEXT, &[]);
+    let view = active(&tabs, cx);
+    view.update(cx, |view, cx| {
+        view.scan_names(&[("Anna Petrova", Person)], cx)
+    });
+    mark_by_hand(&view, cx, "lease");
+    click_toolbar(cx, "direct-apply");
+    let text = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
+    };
+    let replaced = text(cx);
+    assert!(!replaced.contains("lease"));
+    key(cx, "escape");
+    view.update_in(cx, |view, window, cx| {
+        view.open_card("lease", 0, window, cx)
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("direct-cancel-addition").is_none());
+    key(cx, "escape");
+    assert_eq!(text(cx), replaced);
 }
 
 /// #1821: a name marked by hand and replaced does not count its document
