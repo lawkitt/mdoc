@@ -375,7 +375,7 @@ fn unticking_a_name_in_several_places_asks_first(cx: &mut gpui::TestAppContext) 
 }
 
 /// A name with two wordings is unticked one wording at a time: Keep reaches
-/// only the same words.
+/// only the same words. Undo takes back one at a time.
 #[gpui::test]
 fn unticking_a_name_again_keeps_its_other_words(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
@@ -391,7 +391,16 @@ fn unticking_a_name_again_keeps_its_other_words(cx: &mut gpui::TestAppContext) {
         assert_eq!(app.pii.shown().count(Kind::Kept), 1);
         app.toggle_entity(name, window, cx);
         assert_eq!(app.pii.shown().count(Kind::Kept), 2);
+        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
     });
+    for kept in [1, 0] {
+        cx.run_until_parked();
+        cx.dispatch_action(mdoc_editor::Undo);
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.pii.shown().count(Kind::Kept), kept, "one step each")
+        });
+    }
 }
 
 /// An open card's alias field takes the alias its name was given
