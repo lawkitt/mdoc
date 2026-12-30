@@ -1614,7 +1614,12 @@ impl<'s> Decided<'s> {
         // In words where something was decided since, she may be known anew.
         let is_left = |over: &&Over| !over.replaced && !self.seen.open.is_wide(&over.range);
         let mut left = over.at(range).filter(is_left);
-        whole.any(|(at, who)| inside(at) && is_one(&self.said[*who]))
+        // What this document alone says hides nobody of the new Project.
+        let counts = |at: &Range<usize>, other: &SaidBy| {
+            one.here || !other.here || self.seen.text.covered(at, &self.here)
+        };
+        let is_one_at = |at, other| inside(at) && is_one(other) && counts(at, other);
+        whole.any(|(at, who)| is_one_at(at, &self.said[*who]))
             || left.any(|over| {
                 let words = || Words::of(&self.seen.open.text[over.range.clone()]);
                 let says = |words: Words| {
