@@ -939,7 +939,9 @@ impl World {
                 || !words.contains('\n')
                 || words.contains("\n\n")
                 || words.contains(marks)
-                || line.is_some_and(|line| line.starts_with('#'))
+                || line.is_some_and(|line| {
+                    line.starts_with('#') || line.trim_start().starts_with("<!--")
+                })
             {
                 continue;
             }
@@ -1147,11 +1149,14 @@ impl World {
                     true => Left::Keep(self.category_of(letter, &m)),
                     false => Left::NotAName(self.category_of(letter, &m)),
                 };
-                let ranges: Vec<_> = (which.iter())
-                    .filter(|m| matches!(m.is, Is::Replaced(..) | Is::Asked(_)))
-                    .map(|m| m.range.clone())
-                    .collect();
-                self.on(letter, |project, d| project.leave(d, &ranges, how))
+                let which = which
+                    .into_iter()
+                    .filter(|m| matches!(m.is, Is::Replaced(..) | Is::Asked(_)));
+                let real: Vec<_> = which.map(|m| m.real).collect();
+                self.on(letter, |project, d| {
+                    let ranges: Vec<_> = real.into_iter().map(|at| span(d, at)).collect();
+                    project.leave(d, &ranges, how)
+                })
             }
             // Review again: a place that was replaced or kept.
             "ask" => {
@@ -1161,7 +1166,8 @@ impl World {
                 }
                 let category = self.category_of(letter, &m);
                 self.on(letter, |project, d| {
-                    project.leave(d, std::slice::from_ref(&m.range), Left::Keep(category))?;
+                    let there = d.state.of_real(&m.real);
+                    project.leave(d, std::slice::from_ref(&there), Left::Keep(category))?;
                     let there = d.state.of_real(&m.real);
                     project.point(d, there, category);
                     Ok(())
@@ -1419,7 +1425,7 @@ impl World {
             "leave" => {
                 let real = self.where_is(letter, rest)?;
                 self.on(letter, |project, d| {
-                    let range = d.state.shown(&span(d, real));
+                    let range = span(d, real);
                     project.leave(d, &[range], Left::NotAName(Category::Other))
                 })
             }

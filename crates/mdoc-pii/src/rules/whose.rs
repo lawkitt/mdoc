@@ -1320,45 +1320,61 @@ impl<'a> Asked<'a> {
             .filter(|at| marks[*at].over(range))
             .collect();
         let one = marks[*inside.last()?].name()?;
-        if inside
-            .iter()
-            .any(|at| marks[*at].name().map(|n| names.root(n)) != Some(names.root(one)))
+        let is_one = |number: Number| names.root(number) == names.root(one);
+        if !(inside.iter()).all(|at| marks[*at].name().is_some_and(is_one))
+            || names.category(one) != Some(category)
         {
             return None;
         }
-        if names.category(one) != Some(category) {
-            return None;
-        }
-        if inside.iter().any(|at| marks[*at].by_hand()) {
+        let all = Words::of(&seen.open.text[range.clone()]);
+        let mut chosen =
+            (inside.iter().filter(|at| marks[**at].by_hand())).map(|at| &seen.words[*at]);
+        if chosen.clone().any(|words| words.same(&all)) {
             return Some(one);
         }
-        let all = Words::of(&seen.open.text[range.clone()]);
-        let person = category == Category::Person;
-        let other = |at: &usize| !marks[*at].by_hand() && !inside.contains(at);
-        let mut others: Vec<_> = (seen.named())
-            .filter(|(at, number, _)| *number == one && other(at))
-            .map(|(.., words)| words)
+        // What else is said of names: here, in the other documents, and once.
+        let here = (seen.named().filter(|(at, ..)| !inside.contains(at)))
+            .map(|(at, number, words)| (number, words, marks[at].by_hand()));
+        let there = (seen.elsewhere()).map(|(number, words, by_hand, _)| (number, words, by_hand));
+        let said: Vec<_> = here.chain(there).chain(seen.remembered()).collect();
+        // Whoever has the whole name comes first, or else who has it by hand;
+        // but this one not by a slip.
+        let mut whole = seen.holders(&all, category, None, &self.wordings);
+        if whole.is_empty() && all.len() > 1 {
+            let by_hand = said.iter().filter(|(number, words, by_hand)| {
+                *by_hand
+                    && self.wordings.one(words, &all)
+                    && (!is_one(*number) || seen.is_called(*number, words))
+            });
+            whole.extend(by_hand.map(|(number, ..)| *number));
+        }
+        if !whole.is_empty() {
+            // Of some that are one, who has it: Separate gives it back.
+            let own = whole.contains(&one).then_some(one);
+            return own.or_else(|| whole.into_iter().find(|number| is_one(*number)));
+        }
+        // What the user said of "Farrow" says nothing of a "Lucas Farrow".
+        if chosen.any(|words| words.len() > 1) {
+            return Some(one);
+        }
+        // Nobody has it: it may be a form of what this one is called, by hand
+        // only where nothing else says a full name. No "Bob Lee" is Ann Lee.
+        let of_one = || said.iter().filter(|(number, ..)| is_one(*number));
+        let mut others: Vec<_> = (of_one().filter(|(.., by_hand)| !by_hand))
+            .map(|(_, words, _)| *words)
             .collect();
+        if others.iter().all(|words| words.len() < 2) {
+            others.extend((of_one().map(|(_, words, _)| *words)).filter(|words| words.len() > 1));
+        }
         // Another one asked about over a place of the same name, too: both may
         // be accepted at once.
         let beside = self.spans.iter().zip(&self.words).filter(|(find, _)| {
             let mut over = seen.named().filter(|(at, ..)| marks[*at].over(&find.range));
-            !overlap(&find.range, range) && over.any(|(at, number, _)| number == one && other(&at))
+            let other = |at: usize| !marks[at].by_hand() && !inside.contains(&at);
+            !overlap(&find.range, range) && over.any(|(at, number, _)| is_one(number) && other(at))
         });
         others.extend(beside.map(|(_, words)| words));
-        // Whoever has that number in the other documents, too.
-        others.extend(
-            (seen.elsewhere()).filter_map(|(number, words, by_hand, _)| {
-                (number == one && !by_hand).then_some(words)
-            }),
-        );
-        others.extend(
-            (seen.remembered()).filter_map(|(number, words, by_hand)| {
-                (number == one && !by_hand).then_some(words)
-            }),
-        );
-        // No "Bob Lee" is Ann Lee.
-        fit(&others, &all, person).then_some(one)
+        fit(&others, &all, category == Category::Person).then_some(one)
     }
 
     /// Whose the proposal `at` is, asked for a form of it: only of one that
@@ -1614,7 +1630,12 @@ impl<'s> Decided<'s> {
         // In words where something was decided since, she may be known anew.
         let is_left = |over: &&Over| !over.replaced && !self.seen.open.is_wide(&over.range);
         let mut left = over.at(range).filter(is_left);
-        whole.any(|(at, who)| inside(at) && is_one(&self.said[*who]))
+        // What this document alone says hides nobody of the new Project.
+        let counts = |at: &Range<usize>, other: &SaidBy| {
+            one.here || !other.here || self.seen.text.covered(at, &self.here)
+        };
+        let is_one_at = |at, other| inside(at) && is_one(other) && counts(at, other);
+        whole.any(|(at, who)| is_one_at(at, &self.said[*who]))
             || left.any(|over| {
                 let words = || Words::of(&self.seen.open.text[over.range.clone()]);
                 let says = |words: Words| {
@@ -1789,7 +1810,7 @@ impl Seen<'_> {
 
     /// The people's names that wait here to be replaced.
     pub fn waits_here(&self) -> impl Iterator<Item = Rc<Words>> {
-        let people = (self.open.finds.iter()).filter(|find| find.category == Category::Person);
+        let people = (self.open.waiting()).filter(|find| find.category == Category::Person);
         people.map(|find| {
             let words = &self.open.text[find.range.clone()];
             Rc::new(Words::named(words, Some(find.category)))
@@ -1798,7 +1819,7 @@ impl Seen<'_> {
 
     /// What the title before each of [`Self::waits_here`] says.
     pub fn titles_here(&self) -> impl Iterator<Item = Option<bool>> {
-        let people = (self.open.finds.iter()).filter(|find| find.category == Category::Person);
+        let people = (self.open.waiting()).filter(|find| find.category == Category::Person);
         people.map(|find| self.text.woman(&find.range))
     }
 

@@ -338,17 +338,17 @@ impl Project<'_> {
         });
     }
 
-    /// Words left as they are: proposals, or replaced places. What the user
+    /// Words left as they are: proposals, or replaced places. A proposal may
+    /// end inside an alias, which stays. What the user
     /// says is no name was none, and is known nowhere because of this document.
     pub fn leave(
         &mut self,
         d: &mut Document,
-        ranges: &[Range<usize>],
+        ranges: &[Range<At>],
         how: Left,
     ) -> Result<(), Refused> {
         let ranges: Vec<Range<usize>> = (ranges.iter())
-            .map(|range| d.state.whole(range.clone()))
-            .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()))
+            .map(|range| real(&d.state, range.start)..real(&d.state, range.end))
             .collect();
         self.commit(d, |project, d, open| {
             for at in &ranges {
@@ -397,6 +397,8 @@ impl Project<'_> {
                 open.marks.sort_by_key(|mark| mark.range.start);
                 if over.iter().any(|mark| overlap(mark, &at)) {
                     let said_in = Some(project.id.unwrap_or_default().to_owned());
+                    // What was said of them before counts no more.
+                    open.wide.retain(|wide| wide.range != at);
                     open.wide.push(Wide {
                         range: at,
                         how,
@@ -1059,32 +1061,31 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     state
         .finds
         .sort_by_key(|find| (find.range.start, find.range.end));
-    let mut around = Vec::new();
-    let mut carried = Vec::new();
-    for (wide, said) in was.wide.iter().zip(&wide) {
-        let shown = was.shown(&wide.range);
-        if inside(&shown) && goes(*said) {
-            around.push(shown);
-            carried.push(Wide {
-                range: at(wide.range.start)..at(wide.range.end),
-                ..wide.clone()
-            });
-        }
-    }
+    // By the real words: one may end inside an alias.
+    let real = |range: &Range<At>| was.real(range.start)..was.real(range.end);
+    let around = Around::of(was.wide.iter().map(|wide| real(&wide.range)), |nth, _| {
+        inside(&was.shown(&was.wide[nth].range)) && goes(wide[nth])
+    });
+    let carried: Vec<_> = (was.wide.iter().zip(&around.live))
+        .filter(|(_, lives)| **lives)
+        .map(|(wide, _)| Wide {
+            range: at(wide.range.start)..at(wide.range.end),
+            ..wide.clone()
+        })
+        .collect();
     let there: HashSet<_> = carried.iter().map(|wide| wide.range.clone()).collect();
     state.wide.retain(|wide| !there.contains(&wide.range));
     state.wide.extend(carried);
-    // A rest goes with the longer words around it.
-    let by_place = ByPlace::of(around.iter());
-    let has_around = |at: &Range<usize>| {
-        let holds = |wide: &Range<usize>| wide.start <= at.start && at.end <= wide.end;
-        (by_place.touched(at).into_iter()).any(|one| holds(&around[one]))
-    };
     let carried: Vec<_> = (was.left.iter().zip(&left))
         .filter(|(left, _)| inside(&left.range))
-        .filter(|(left, said)| match left.said_in {
-            Some(_) => goes(**said),
-            None => has_around(&left.range),
+        .filter(|(left, said)| {
+            let words = real(&(left.range.start.into()..left.range.end.into()));
+            let goes = match left.said_in {
+                Some(_) => goes(**said),
+                // A rest goes with the longer words around it.
+                None => !around.over(&words).is_empty(),
+            };
+            goes && around.lets_live(&words)
         })
         .map(|(left, _)| LeftAsIs {
             range: moved_range(&left.range),
@@ -1128,6 +1129,47 @@ fn times<'s>(
     all
 }
 
+/// The longer words that the user left, in an edit. An answer lives as long as
+/// the words it was said of, and in longer words as long as those.
+struct Around {
+    wide: Vec<Range<usize>>,
+    by_place: ByPlace,
+    live: Vec<bool>,
+}
+
+impl Around {
+    fn of(
+        wide: impl Iterator<Item = Range<usize>>,
+        mut lives: impl FnMut(usize, &Range<usize>) -> bool,
+    ) -> Self {
+        let wide: Vec<_> = wide.collect();
+        let mut all = Self {
+            by_place: ByPlace::of(wide.iter()),
+            live: (wide.iter().enumerate())
+                .map(|(nth, at)| lives(nth, at))
+                .collect(),
+            wide,
+        };
+        all.live = (all.wide.iter())
+            .map(|at| all.over(at).into_iter().all(|nth| all.live[nth]))
+            .collect();
+        all
+    }
+
+    /// Those that have all of `at`.
+    fn over(&self, at: &Range<usize>) -> Vec<usize> {
+        let mut over = self.by_place.touched(at);
+        over.retain(|nth| self.wide[*nth].start <= at.start && at.end <= self.wide[*nth].end);
+        over
+    }
+
+    /// Whether what was said at `at` does: with others that live, too.
+    fn lets_live(&self, at: &Range<usize>) -> bool {
+        let over = self.over(at);
+        over.is_empty() || over.into_iter().any(|nth| self.live[nth])
+    }
+}
+
 /// `new` over `range` of the real words. No place is cut by it.
 fn write(open: &mut Open, range: Range<usize>, new: &str) {
     let (start, end) = (range.start, range.end);
@@ -1154,8 +1196,12 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         was.end == start && word(text[now.end..].chars().next())
             || was.start == end && word(text[..now.start].chars().next_back())
     };
+    let lost = |at: &Range<usize>| cuts(at) || moved(at).is_none_or(|now| grew(at, &now));
+    let around = Around::of(open.wide.iter().map(|wide| wide.range.clone()), |_, at| {
+        !lost(at)
+    });
     open.marks = (open.marks.iter())
-        .filter(|mark| !cuts(&mark.range))
+        .filter(|mark| !cuts(&mark.range) && (!mark.is_left() || around.lets_live(&mark.range)))
         .filter_map(|mark| Some((mark, moved(&mark.range)?)))
         .filter(|(mark, now)| !mark.is_left() || !grew(&mark.range, now))
         .map(|(mark, range)| Mark {
@@ -1163,16 +1209,13 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             what: mark.what.clone(),
         })
         .collect();
-    open.wide = (open.wide.iter())
-        .filter_map(|wide| {
-            let now = moved(&wide.range)?;
-            let same = !cuts(&wide.range) && !grew(&wide.range, &now);
-            let said_in = wide.said_in.clone().filter(|_| same);
-            Some(Wide {
-                range: now,
-                how: wide.how,
-                said_in,
-            })
+    open.wide = (std::mem::take(&mut open.wide).into_iter().zip(&around.live))
+        .filter_map(|(wide, lives)| {
+            if !lives {
+                return None;
+            }
+            let range = moved(&wide.range)?;
+            Some(Wide { range, ..wide })
         })
         .collect();
     let edges = open.edges();
