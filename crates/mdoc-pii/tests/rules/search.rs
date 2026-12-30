@@ -3066,7 +3066,7 @@ fn leaves_just_that(
                 && *at != find
                 && !matches!(t.is, Is::Left(_))
                 && stems(&t.words) != stems(words)
-                && is_too_wide(&t.words)
+                && is_too_wide(&without_targets(&t.words))
                 && shown(at) != shown(&find)
                 && !of_halves(t)
         };
