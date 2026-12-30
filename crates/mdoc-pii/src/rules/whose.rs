@@ -1338,8 +1338,11 @@ impl<'a> Asked<'a> {
         }
         // Somebody else has the whole name, perhaps only by hand.
         let mut whole = seen.holders(&all, category, None, &self.wordings);
+        let here = (seen.named().filter(|(at, ..)| !inside.contains(at)))
+            .map(|(at, number, words)| (number, words, marks[at].by_hand()));
         let there = (seen.elsewhere()).map(|(number, words, by_hand, _)| (number, words, by_hand));
-        let by_hand = (there.chain(seen.remembered())).filter(|(_, words, by_hand)| {
+        let all_said = here.chain(there).chain(seen.remembered());
+        let by_hand = all_said.filter(|(_, words, by_hand)| {
             *by_hand && all.len() > 1 && self.wordings.one(words, &all)
         });
         whole.extend(by_hand.map(|(number, ..)| number));

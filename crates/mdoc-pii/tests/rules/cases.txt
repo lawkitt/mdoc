@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-534 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+535 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1939,3 +1939,6 @@ B: doc We met Ann Lee today. / B: scan Ann Lee / B: give Ann Lee|1 / B: over met
 ## also whom the user gave a new alias: as in any other letter
 A: doc Ann Lee ran. / A: scan Ann Lee / A: all / C: doc Mary Ann Lee sat. / C: scan Mary Ann Lee / C: new Mary Ann Lee / C: all
 B: doc We met Ann Lee today. / B: scan Ann Lee / B: give Ann Lee|1 / B: over met|met Mary / B: scan Mary Ann Lee / B: all / B: = We met PERSON_3 today.
+## also where that alias was chosen in the same letter
+A: doc Ann Lee ran. / A: scan Ann Lee / A: all / B: doc Mary Ann Lee sat. We met Ann Lee today. / B: scan Mary Ann Lee / B: new Mary Ann Lee
+B: scan Ann Lee / B: give Ann Lee|1 / B: over met|met Mary / B: scan Mary Ann Lee / B: all / B: = PERSON_2 sat. We met PERSON_3 today.
