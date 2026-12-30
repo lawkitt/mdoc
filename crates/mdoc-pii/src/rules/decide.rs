@@ -397,6 +397,8 @@ impl Project<'_> {
                 open.marks.sort_by_key(|mark| mark.range.start);
                 if over.iter().any(|mark| overlap(mark, &at)) {
                     let said_in = Some(project.id.unwrap_or_default().to_owned());
+                    // What was said of them before may be of other words.
+                    open.wide.retain(|wide| wide.range != at);
                     open.wide.push(Wide {
                         range: at,
                         how,

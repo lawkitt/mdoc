@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-509 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+512 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1882,3 +1882,10 @@ A: undo / A: asks Kim pays / A: replace Kim pays / A: undo / A: asks Kim pays / 
 ## and for words around a whole one
 A@0: doc It was paid by Rosa Kim again. / A: scan Rosa Kim / A: all / A: scan by=org / A: fix by|by Rosa Kim again / A: not by Rosa Kim again / A: asks / A: = It was paid by PERSON_1 again.
 A: undo / A: asks by Rosa Kim again / A: replace by Rosa Kim again / A: undo / A: asks by Rosa Kim again / A: keep by Rosa Kim again / A: asks / A: = It was paid by PERSON_1 again.
+## a new answer counts after a part of words that were left was typed over
+A@0: doc Robert Stone / A: scan Robert Stone / A: keep Robert Stone / A: mark Stone / A: over Stone|Hart / A: detect Robert / A: double Robert#0 / A: not-one Robert Hart#0 / A: asks Robert Hart / A: not Robert Hart / A: asks
+-- of the old words typed back nothing is said, neither what was said first nor what was said since
+A: over Hart|Stone / A: scan Robert Stone / A: asks Robert Stone / A: refused
+B@0: doc Rosa Kim paid. / B: scan Rosa Kim / B: keep Rosa Kim / B: over Kim|Lee / B: over Lee|Kim / B: scan Rosa Kim / B: asks Rosa Kim / B: refused
+-- but Undo brings the answer back
+C@0: doc Priya Nair paid. / C: scan Priya Nair / C: keep Priya Nair / C: over Nair|Shah / C: undo / C: scan Priya Nair / C: asks
