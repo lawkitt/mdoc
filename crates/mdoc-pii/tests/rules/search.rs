@@ -1007,7 +1007,8 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     let all = bare
         .split_whitespace()
         .map(|w| w.trim_end_matches('\'').to_lowercase())
-        .filter(|w| !w.is_empty() && !TITLES.contains(&w.as_str()))
+        // The mark of a list item is no word, wherever that is pasted.
+        .filter(|w| !matches!(&w[..], "" | "-") && !TITLES.contains(&w.as_str()))
         // One legal form.
         .map(|w| if w == "limited" { "ltd".into() } else { w });
     all.map(|w| {
@@ -1544,6 +1545,17 @@ impl Known {
             let own = real(&left.range);
             own.start < name.end && name.start < own.end && !covers(&own, &name)
         }) {
+            return true;
+        }
+        // These very words, also where a part of them was marked since.
+        let wide = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
+        let mut wide =
+            wide.map(|wide| d.state.real(wide.range.start)..d.state.real(wide.range.end));
+        let answered = |at: &Range<usize>| {
+            none.iter()
+                .any(|one| stems(one) == stems(&text[at.clone()]))
+        };
+        if wide.any(|at| at == name && answered(&at)) {
             return true;
         }
         // "Hart" of "Hart's".
@@ -2858,8 +2870,14 @@ fn leaves_just_that(
                 || (now.iter()).any(|n| matches!(n.is, Is::Asked(_)) && shares(n))
         })
     };
+    // These very words were left before: a name known elsewhere raised them again.
+    let left_before = |at: &Range<usize>| {
+        let mut left = d.state.left.iter().filter(|left| left.said_in.is_some());
+        left.any(|left| (real(d, left.range.start)..real(d, left.range.end)) == *at)
+    };
     for o in &all {
         let gone = !matches!(o.is, Is::Left(_))
+            && !left_before(&o.real)
             && !taken.iter().any(|t| meet(&t.real, &o.real))
             && !stands(&o.real);
         let is_name = || matches!(o.is, Is::Replaced(..)) || finds.contains(&o.real);
@@ -2867,6 +2885,20 @@ fn leaves_just_that(
             return Err(format!("{:?} is left with {:?}", o.words, m.words));
         }
     }
+    // mdoc asks about the halves of one person as that one: both are answered.
+    let people: Vec<_> = (d.state.finds.iter())
+        .filter(|find| find.category == Category::Person)
+        .map(|f| d.state.real(f.range.start)..d.state.real(f.range.end))
+        .collect();
+    let of_halves = |t: &Mention| {
+        let half = |at: &Range<usize>| {
+            let mut halves = people.iter().filter(|half| **half != t.real);
+            halves.any(|half| half.start <= at.start && at.end <= half.end)
+        };
+        let words = tokens(&t.words).into_iter();
+        let mut words = words.map(|at| t.real.start + at.start..t.real.start + at.end);
+        words.all(|at| half(&at))
+    };
     for find in finds {
         let inside = |t: &&Mention| {
             let (at, words) = (&t.real, &text[find.clone()]);
@@ -2876,6 +2908,7 @@ fn leaves_just_that(
                 && !matches!(t.is, Is::Left(_))
                 && stems(&t.words) != stems(words)
                 && is_too_wide(&t.words)
+                && !of_halves(t)
         };
         if taken.iter().copied().any(|t| inside(&t)) && !stands(&find) {
             return Err(format!(
@@ -3454,8 +3487,15 @@ fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         }
         placed.extend((state.once.iter()).map(|once| (once.number, once.words.clone())));
     }
+    // A firm has no title, whatever stood before its words.
+    let person = |n: &Number| {
+        names
+            .get(*n)
+            .is_some_and(|one| one.category == Category::Person)
+    };
     let woman = |n: Number| {
-        let said = titles.get(&names.root(n)).filter(|said| said.len() == 1);
+        let root = Some(names.root(n)).filter(person);
+        let said = titles.get(&root?).filter(|said| said.len() == 1);
         said.and_then(|said| said.first().copied())
     };
     let two = |a: Option<bool>, b: Option<bool>| a.zip(b).is_some_and(|(a, b)| a != b);
