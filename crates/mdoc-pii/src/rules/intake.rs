@@ -62,6 +62,9 @@ impl Project<'_> {
         let split = open.wide.iter().filter(|wide| wide.said_in.is_some());
         let split: Vec<_> = split.map(|wide| &wide.range).collect();
         let split_by = ByPlace::of(split.iter().copied());
+        // So do corrected ones beside it that wait.
+        let fixed = open.finds.iter().filter(|find| find.corrected);
+        let fixed: Vec<_> = fixed.map(|find| &find.range).collect();
         let stopped = |own: &Range<usize>, wide: &Range<usize>| {
             let [own, wide] =
                 [own, wide].map(|at| d.state.real(at.start.into())..d.state.real(at.end.into()));
@@ -76,7 +79,9 @@ impl Project<'_> {
                         && !all(&mark.range))
             };
             let (near, around) = (marks.touched(&wide), split_by.touched(&wide));
-            near.iter().any(|at| stops(&open.marks[*at])) || around.iter().any(|at| all(split[*at]))
+            near.iter().any(|at| stops(&open.marks[*at]))
+                || around.iter().any(|at| all(split[*at]))
+                || (fixed.iter()).any(|find| overlap(find, &wide) && !overlap(find, &own))
         };
         // The model may read a first name and miss the surname, or a surname
         // with it and miss the patronymic.

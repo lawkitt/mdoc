@@ -708,7 +708,10 @@ impl<'a> Seen<'a> {
                     let left: Vec<_> = self.open.marks.iter().filter(reaches).collect();
                     let mut over = but_around(&marks, range);
                     over.retain(|at| left.iter().all(|mark| mark.range != *at));
-                    all.extend(self.rest(&find, &over));
+                    // Of just that rest the user may have said something, too.
+                    let mut rest = self.rest(&find, &over);
+                    rest.retain(|rest| !self.text.covered(&rest.range, &decided.here));
+                    all.extend(rest);
                 }
             }
         }

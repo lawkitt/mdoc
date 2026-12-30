@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-496 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+498 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1846,6 +1846,10 @@ D@0: doc The office Robert Stone paid. / D: scan office=org / D: fix office|offi
 E@0: doc Ann Lee called. / E: scan Ann Lee / E: not Ann Lee / E: mark Lee / E: detect Ann / E: asks Ann|Lee / E: refused
 -- also between two corrected answers
 F@0: doc The office Robert Stone paid. / F: scan office=org / F: fix office|office Robert / F: not office Robert / F: scan Stone paid=org / F: fix Stone paid|Stone / F: not Stone / F: scan Robert Stone / F: asks Robert / F: refused
+-- until the user answers for what is between them
+H@0: doc The office Robert James Stone paid. / H: scan office Robert=org / H: not office Robert / H: scan Stone paid=org / H: fix Stone paid|Stone / H: not Stone / H: scan Robert James Stone paid=org / H: asks Robert James / H: not Robert James / H: asks
+-- and in lower case beside corrected words that wait
+I@0: doc anna Stone paid. / I: scan Stone paid / I: fix Stone paid|Stone / I: detect anna / I: asks anna|Stone / I: refused
 -- words that were typed into have no answer any more
 G@0: doc Ann Lee called. / G: scan Ann Lee / G: not Ann Lee / G: mark Lee / G: over Lee|Stone / G: detect Ann / G: asks Ann Stone / G: refused
 -- not if just that name was left

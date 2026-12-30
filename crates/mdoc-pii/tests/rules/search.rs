@@ -403,7 +403,10 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
             8 => {
                 let (first, last) =
                     *dice.of(&[("Robert", "Stone"), ("Maya", "Hart"), ("Анна", "Петрова")]);
-                let mut steps = vec![format!("{one}: type The office {first} {last} paid.")];
+                // At times with a middle name, which neither of them takes.
+                let middle = *dice.of(&["", "James "]);
+                let full = format!("{first} {middle}{last}");
+                let mut steps = vec![format!("{one}: type The office {full} paid.")];
                 let sides = [
                     (format!("office {first}"), "office".to_owned()),
                     (last.to_owned(), format!("{last} paid")),
@@ -418,8 +421,13 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                     }
                     steps.push(format!("{one}: {} {own}", dice.of(&["not", "keep"])));
                 }
-                let verb = dice.of(&["scan", "detect"]);
-                steps.push(format!("{one}: {verb} {first} {last}"));
+                steps.push(match dice.below(3) {
+                    0 => format!("{one}: detect {full}"),
+                    1 => format!("{one}: scan {full}"),
+                    _ => format!("{one}: scan {full} paid=org"),
+                });
+                let says = dice.of(&["not", "keep"]);
+                steps.push(format!("{one}: {says} {first} {}", middle.trim_end()));
                 return steps;
             }
             // Something is said of a name with its title, and the name marked.
@@ -2932,7 +2940,7 @@ fn knows_its_rests(world: &World) -> Result<(), String> {
 /// Not a name and Keep are said of just those words: of the same ones elsewhere
 /// where the user says all, in the same longer ones if those were left. All
 /// else that was replaced or asked about still is, and so is what a scan found
-/// in them.
+/// in them. That question itself is settled.
 fn leaves_just_that(
     world: &mut World,
     before: &World,
@@ -2965,6 +2973,12 @@ fn leaves_just_that(
     };
     let taken: Vec<&Mention> = all.iter().filter(is_one).collect();
     let now = world.mentions(letter);
+    let is_asked = |o: &Mention| matches!(o.is, Is::Asked(_));
+    // "Elm Row Ltd" is asked about again where "Elm Row LLP" is (#2275).
+    let is_firm = without_form(&on_one_line(&m.words)).is_some();
+    if is_asked(&m) && !is_firm && now.iter().any(|n| is_asked(n) && n.real == m.real) {
+        return Err(format!("{:?} is asked about after its answer", m.words));
+    }
     let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
     let stands =
         |at: &Range<usize>| (now.iter()).any(|n| !matches!(n.is, Is::Left(_)) && meet(&n.real, at));
