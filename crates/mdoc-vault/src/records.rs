@@ -270,11 +270,11 @@ impl ReviewCounts {
     pub(crate) fn of(document: &rules::Document, project: &rules::Project<'_>) -> Self {
         let state = &document.state;
         let count = |n: usize| n as u64;
-        let kept = |left: &&rules::LeftAsIs| matches!(left.how, rules::Left::Keep(_));
+        let asked = project.proposals(document);
         Self {
-            proposed: count(project.proposals(document).len()),
+            proposed: count(asked.len()),
             replaced: count(state.places.len()),
-            kept: count(state.left.iter().filter(kept).count()),
+            kept: count(state.kept(&asked).count()),
         }
     }
 }

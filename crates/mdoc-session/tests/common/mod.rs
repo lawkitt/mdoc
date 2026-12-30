@@ -1,5 +1,5 @@
 //! A Vault's folder, and an editor beside an open document.
-use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
+use mdoc_history::{Copied, EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_session::open::{Edit, Followed, OpenDocument};
 use std::{
     ops::Range,
@@ -83,13 +83,28 @@ impl Editor {
     }
 
     pub fn typed(&mut self, open: &mut OpenDocument, range: Range<usize>, new: &str) {
+        self.changed(open, &[(range, new.to_owned())], Vec::new());
+    }
+
+    /// Edits in order and apart, and what of them was in the text before.
+    pub fn changed(
+        &mut self,
+        open: &mut OpenDocument,
+        edits: &[(Range<usize>, String)],
+        copies: Vec<Copied>,
+    ) {
         self.undo.push((self.at, self.text.clone()));
         self.redo.clear();
-        self.text.replace_range(range.clone(), new);
-        let (before, new_len) = (self.at, new.len());
+        for (range, new) in edits.iter().rev() {
+            self.text.replace_range(range.clone(), new);
+        }
+        let edits = edits.iter().map(|(range, new)| SourceEdit {
+            range: range.clone(),
+            new_len: new.len(),
+        });
+        let before = self.at;
         self.at = self.next();
-        let edits = vec![SourceEdit { range, new_len }];
-        self.follow(open, before, edits);
+        self.follow(open, before, edits.collect(), copies);
     }
 
     /// False when there is nothing to undo.
@@ -104,16 +119,22 @@ impl Editor {
         let before = self.at;
         to.push((before, std::mem::replace(&mut self.text, text)));
         self.at = at;
-        self.follow(open, before, Vec::new());
+        self.follow(open, before, Vec::new(), Vec::new());
         true
     }
 
-    fn follow(&mut self, open: &mut OpenDocument, before: u64, edits: Vec<SourceEdit>) {
+    fn follow(
+        &mut self,
+        open: &mut OpenDocument,
+        before: u64,
+        edits: Vec<SourceEdit>,
+        copies: Vec<Copied>,
+    ) {
         let change = HistoryChange {
             before,
             after: self.at,
             edits,
-            copies: Vec::new(),
+            copies,
         };
         let transaction = EditorTransaction {
             revision: 0,

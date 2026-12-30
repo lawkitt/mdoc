@@ -660,6 +660,15 @@ impl World {
             .collect()
     }
 
+    /// Those of [`Self::alike`] that are left as they are with it.
+    pub fn left_alike(&mut self, letter: &str, of: &Mention) -> Vec<Mention> {
+        let mut all = self.alike(letter, of);
+        let mut places: Vec<_> = all.iter().map(|m| m.real.clone()).collect();
+        Project::alike(&self.letters[letter].d, &of.real, &mut places);
+        all.retain(|m| places.contains(&m.real));
+        all
+    }
+
     pub fn accept(&mut self, letter: &str, which: &[Mention]) -> Played {
         let asked: Vec<Proposal> = (which.iter())
             .filter_map(|m| match &m.is {
@@ -786,6 +795,9 @@ impl World {
                 | "over"
                 | "after"
                 | "type"
+                | "down"
+                | "double"
+                | "instead"
                 | "give"
                 | "leave"
                 | "late"
@@ -1128,7 +1140,7 @@ impl World {
                 let which = if verb.ends_with("one") {
                     vec![m.clone()]
                 } else {
-                    self.alike(letter, &m)
+                    self.left_alike(letter, &m)
                 };
                 let how = match verb.starts_with("keep") {
                     true => Left::Keep(self.category_of(letter, &m)),
@@ -1306,6 +1318,22 @@ impl World {
                         true => Ok(()),
                         false => Err(Stop::Broken("typed words may leave before a scan".into())),
                     }
+                })
+            }
+            // The first sentence goes to the end, or stands there too.
+            "down" | "double" | "instead" => {
+                if sentence_again(&self.letters[letter].d, verb, one).is_none() {
+                    return missing("one sentence");
+                }
+                self.on(letter, |project, d| {
+                    project.refresh(d);
+                    let (edits, copied) = sentence_again(d, verb, one).ok_or(Refused::Missing)?;
+                    let edits: Vec<_> = (edits.iter())
+                        .map(|(range, new)| (range.clone(), new.as_str()))
+                        .collect();
+                    project.edit_all(d, &edits, &[copied])?;
+                    project.scanned(d, &[]);
+                    Ok(())
                 })
             }
             "undo" | "redo" => {
@@ -1573,3 +1601,48 @@ fn cut_off(
     });
     words.collect()
 }
+
+/// The edits that bring the sentence with the words `one`, or the first one,
+/// "down" to the end, "double" it there or put it there "instead" of the next
+/// one, and what they copy to where.
+pub fn sentence_again(
+    d: &Document,
+    verb: &str,
+    one: &str,
+) -> Option<(Edits, (Range<usize>, usize))> {
+    let state = &d.state;
+    let (words, nth) = one.split_once('#').unwrap_or((one, "0"));
+    let words = words.replace("\\n", "\n");
+    let real = d.real_text();
+    let there = (real.match_indices(&words)).nth(nth.parse().unwrap_or_default());
+    let at = there.map_or(0, |(at, _)| state.of_real(&(at..at)).start.offset);
+    // Nor does one end after the "M." of an "M. Hart" that waits.
+    let finds = state.finds.iter().map(|find| state.shown(&find.range));
+    let names: Vec<_> = (state.places.iter().map(|place| place.range.clone()))
+        .chain(finds)
+        .collect();
+    let inside = |at: usize| (names.iter()).any(|name| name.start < at && at < name.end);
+    let end = state.text.len();
+    let stops = state.text.match_indices(". ").map(|(at, _)| at + 1);
+    let stops: Vec<usize> = stops.filter(|at| !inside(*at)).chain([end]).collect();
+    let nth = stops.iter().position(|stop| at < *stop)?;
+    let from = nth.checked_sub(1).map_or(0, |before| stops[before] + 1);
+    let one = from..stops[nth];
+    let again = state.text[one.clone()].to_owned();
+    if verb == "instead" {
+        let next = one.end + 1..*stops.get(nth + 1)?;
+        let to = next.start;
+        return Some((vec![(next, again)], (one, to)));
+    }
+    let mut edits = vec![(end..end, format!(" {again}"))];
+    let mut to = end + 1;
+    if verb == "down" {
+        // It is there already.
+        stops.get(nth + 1)?;
+        edits.insert(0, (one.clone(), String::new()));
+        to -= one.len();
+    }
+    Some((edits, (one, to)))
+}
+
+pub type Edits = Vec<(Range<usize>, String)>;

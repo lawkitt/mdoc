@@ -4,8 +4,8 @@
 use super::{
     Document, Find, Project,
     firm::only_form,
-    open::{Open, cuts_alias, named, overlap},
-    words::{Text, Words, only_roles},
+    open::{Mark, Open, cuts_alias, named, overlap},
+    words::{ByPlace, Text, Words, only_roles},
 };
 use crate::{
     Category, Detection, Recognizer, detected_span,
@@ -55,6 +55,34 @@ impl Project<'_> {
             }
             name.is_some()
         });
+        // Words that were left stop a name in them only if they are its own, or
+        // all that it would grow to, or if it would hold them once corrected:
+        // of others, nothing was said.
+        let marks = ByPlace::of(open.marks.iter().map(|mark| &mark.range));
+        let split = open.wide.iter().filter(|wide| wide.said_in.is_some());
+        let split: Vec<_> = split.map(|wide| &wide.range).collect();
+        let split_by = ByPlace::of(split.iter().copied());
+        // So do corrected ones beside it that wait.
+        let fixed = open.finds.iter().filter(|find| find.corrected);
+        let fixed: Vec<_> = fixed.map(|find| &find.range).collect();
+        let stopped = |own: &Range<usize>, wide: &Range<usize>| {
+            let [own, wide] =
+                [own, wide].map(|at| d.state.real(at.start.into())..d.state.real(at.end.into()));
+            let words = |at: &Range<usize>| Words::of(&open.text[at.clone()]);
+            let all = |at: &Range<usize>| words(at).same(&words(&wide));
+            let stops = |mark: &Mark| {
+                let inside = wide.start <= mark.range.start && mark.range.end <= wide.end;
+                !mark.is_rest()
+                    && !(mark.leaves(&own)
+                        && !(mark.corrected() && inside)
+                        && words(&mark.range).len() > words(&own).len()
+                        && !all(&mark.range))
+            };
+            let (near, around) = (marks.touched(&wide), split_by.touched(&wide));
+            near.iter().any(|at| stops(&open.marks[*at]))
+                || around.iter().any(|at| all(split[*at]))
+                || (fixed.iter()).any(|find| overlap(find, &wide) && !overlap(find, &own))
+        };
         // The model may read a first name and miss the surname, or a surname
         // with it and miss the patronymic.
         let found: Vec<_> = finds.iter().map(shown).collect();
@@ -64,11 +92,10 @@ impl Project<'_> {
             if wide == at {
                 continue;
             }
-            let real = d.state.real(wide.start.into())..d.state.real(wide.end.into());
             let other = |one: &Range<usize>| overlap(one, &wide) && *one != at;
             if !found.iter().any(other)
                 && !aliases().any(|alias| overlap(alias, &wide))
-                && !(open.marks.iter()).any(|mark| overlap(&mark.range, &real))
+                && !stopped(&at, &wide)
             {
                 find.range = wide.start.into()..wide.end.into();
             }

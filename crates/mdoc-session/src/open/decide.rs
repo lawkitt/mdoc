@@ -230,6 +230,18 @@ impl OpenDocument {
         })
     }
 
+    /// Where Keep and Not a name reach, in the real words: of all of a name
+    /// only the same words.
+    pub fn left_with(&self, choice: Choice) -> Vec<Range<usize>> {
+        let Ok(chosen) = Chosen::of(self, choice) else {
+            return Vec::new();
+        };
+        let mut real = chosen.real;
+        let first = chosen.first.at.start..chosen.first.at.end;
+        Project::alike(&self.document, &first, &mut real);
+        real
+    }
+
     /// Keep, or Not a name.
     pub fn leave(
         &mut self,
@@ -237,7 +249,8 @@ impl OpenDocument {
         choice: Choice,
         not_a_name: bool,
     ) -> Result<Done, Undone> {
-        let chosen = self.chosen(choice)?;
+        let mut chosen = self.chosen(choice)?;
+        chosen.real = self.left_with(choice);
         let how = match not_a_name {
             true => Left::NotAName(chosen.first.category),
             false => Left::Keep(chosen.first.category),

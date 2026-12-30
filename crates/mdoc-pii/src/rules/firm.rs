@@ -98,26 +98,29 @@ pub(super) fn one_firm(a: &Words, b: &Words) -> bool {
 }
 
 /// What the firms among `known` are called without their forms, where that is
-/// no person's name.
-pub(super) fn without_forms(known: &[(Rc<Words>, Category)]) -> Vec<Rc<Words>> {
-    let of = |one: Category| known.iter().filter(move |(_, category)| *category == one);
-    let firms = of(Category::Organization).filter_map(|(words, _)| words.firm());
+/// no person's name, each with that one's place among them.
+pub(super) fn without_forms(known: &[(Rc<Words>, Category)]) -> Vec<(usize, Rc<Words>)> {
+    let of = |one: Category| {
+        let all = known.iter().enumerate();
+        all.filter_map(move |(at, (words, category))| (*category == one).then_some((at, words)))
+    };
+    let firms = of(Category::Organization).filter_map(|(at, words)| Some((at, words.firm()?)));
     let firms: Vec<_> = firms
-        .filter(|firm| !firm.forms.is_empty() && !firm.lone)
+        .filter(|(_, firm)| !firm.forms.is_empty() && !firm.lone)
         .collect();
     if firms.is_empty() {
         return Vec::new();
     }
     let mut people: HashMap<String, Vec<&Words>> = HashMap::new();
-    for (words, _) in of(Category::Person) {
+    for (_, words) in of(Category::Person) {
         people.entry(words.letters()).or_default().push(words);
     }
     let person = |bare: &Words| {
         let alike = people.get(&bare.letters());
         alike.is_some_and(|alike| alike.iter().any(|words| words.same(bare)))
     };
-    (firms.into_iter().filter(|firm| !person(&firm.bare)))
-        .map(|firm| Rc::new(firm.bare))
+    (firms.into_iter().filter(|(_, firm)| !person(&firm.bare)))
+        .map(|(at, firm)| (at, Rc::new(firm.bare)))
         .collect()
 }
 

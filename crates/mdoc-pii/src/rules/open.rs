@@ -2,7 +2,8 @@
 //! about them, in positions of those.
 use super::{
     Names,
-    records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State},
+    records::{At, Find, Left, LeftAsIs, Number, Once, Place, PlaceId, State, Wide},
+    words::Over,
 };
 use crate::{Category, wordings::own_aliases};
 use std::ops::Range;
@@ -13,6 +14,8 @@ pub(super) struct Open {
     /// In order, none over another.
     pub marks: Vec<Mark>,
     pub finds: Vec<Span>,
+    /// [`State::wide`].
+    pub wide: Vec<Wide<usize>>,
     pub once: Vec<Once>,
     pub needs_scan: bool,
     pub roles: Vec<String>,
@@ -116,6 +119,23 @@ impl Mark {
     pub(crate) fn is_rest(&self) -> bool {
         matches!(self.what, What::Left { said_in: None, .. })
     }
+    /// Its words, whole while something is decided in them.
+    pub(crate) fn to_split(&self) -> Option<Wide<usize>> {
+        match &self.what {
+            What::Left { how, said_in, .. } if !self.is_rest() => Some(Wide {
+                range: self.range.clone(),
+                how: *how,
+                said_in: said_in.clone(),
+            }),
+            _ => None,
+        }
+    }
+    pub(crate) fn said_in(&self) -> Option<&str> {
+        match &self.what {
+            What::Left { said_in, .. } => said_in.as_deref(),
+            _ => None,
+        }
+    }
     pub(crate) fn is_gone(&self) -> bool {
         matches!(self.what, What::Gone { .. })
     }
@@ -175,6 +195,13 @@ impl Open {
                 range: real(find.range.start)..real(find.range.end),
                 category: find.category,
                 corrected: find.corrected,
+            })
+            .collect();
+        open.wide = (state.wide.iter())
+            .map(|wide| Wide {
+                range: real(wide.range.start)..real(wide.range.end),
+                how: wide.how,
+                said_in: wide.said_in.clone(),
             })
             .collect();
         open
@@ -249,7 +276,69 @@ impl Open {
                 corrected: find.corrected,
             })
             .collect();
+        for wide in self.wide.iter().filter(|wide| self.is_split(wide)) {
+            let range = kept(&state, &wide.range);
+            if !state.wide.iter().any(|other| other.range == range) {
+                state.wide.push(Wide {
+                    range,
+                    how: wide.how,
+                    said_in: wide.said_in.clone(),
+                });
+            }
+        }
         state
+    }
+
+    /// Whether something is still said in `wide`, but not of all of it anew.
+    fn is_split(&self, wide: &Wide<usize>) -> bool {
+        let at = &wide.range;
+        let mut met = self.marks.iter().filter(|mark| mark.over(at)).peekable();
+        met.peek().is_some()
+            && !met.any(|mark| mark.range.start <= at.start && at.end <= mark.range.end)
+    }
+
+    /// The marks that say something of their own words: of a rest of longer ones
+    /// that were left, nothing is said but with all of them.
+    pub fn said(&self) -> impl Iterator<Item = &Mark> {
+        self.marks.iter().filter(|mark| !mark.is_rest())
+    }
+
+    /// What is decided, and in which Project words were left as they are.
+    pub fn over(&self) -> impl Iterator<Item = (Over, Option<&str>)> {
+        let marks = (self.said()).map(|mark| (&mark.range, !mark.is_left(), mark.said_in()));
+        let wide = self.wide.iter().filter(|wide| self.is_split(wide));
+        let wide =
+            wide.filter_map(|wide| Some((&wide.range, false, Some(wide.said_in.as_deref()?))));
+        marks.chain(wide).map(|(range, replaced, said_in)| {
+            let range = range.clone();
+            (Over { range, replaced }, said_in)
+        })
+    }
+
+    /// A rest without the longer words around it says nothing.
+    pub fn drop_lost(&mut self) {
+        let wide = &self.wide;
+        let inside = |at: &Range<usize>| {
+            (wide.iter()).any(|wide| wide.range.start <= at.start && at.end <= wide.range.end)
+        };
+        (self.marks).retain(|mark| !mark.is_rest() || inside(&mark.range));
+    }
+
+    /// Whether `at` is all of words in which something was decided since.
+    pub fn is_wide(&self, at: &Range<usize>) -> bool {
+        self.wide.iter().any(|wide| wide.range == *at)
+    }
+
+    /// The longer words around `at` that the user left as they are, also where
+    /// something was decided in them since.
+    pub fn left_around(&self, at: &Range<usize>) -> Option<Range<usize>> {
+        let left = self.said().filter(|mark| mark.is_left());
+        (left
+            .map(|mark| &mark.range)
+            .chain(self.wide.iter().map(|wide| &wide.range)))
+        .filter(|wide| wide.start <= at.start && at.end <= wide.end && *wide != at)
+        .min_by_key(|wide| wide.len())
+        .cloned()
     }
 
     pub fn sort(&mut self) {
@@ -315,6 +404,9 @@ impl Open {
     /// The words at `mark` say `new` now; everything after them moves along.
     pub fn rewrite(&mut self, mark: usize, new: &str, what: What) {
         let was = self.marks[mark].range.clone();
+        // Words of which only a part goes are no longer those that were left.
+        let inside = |at: usize| was.start < at && at < was.end;
+        (self.wide).retain(|wide| !inside(wide.range.start) && !inside(wide.range.end));
         self.text.replace_range(was.clone(), new);
         let moved = |at: usize| {
             if at >= was.end {
@@ -325,6 +417,7 @@ impl Open {
         };
         for range in (self.marks.iter_mut().map(|mark| &mut mark.range))
             .chain(self.finds.iter_mut().map(|find| &mut find.range))
+            .chain(self.wide.iter_mut().map(|wide| &mut wide.range))
         {
             *range = moved(range.start)..moved(range.end);
         }

@@ -732,7 +732,9 @@ impl DocumentView {
         if self.project.link().is_some() {
             return false;
         }
-        let kept = self.labels(choice, |place| place.kind != Kind::Kept);
+        let taken = self.pii.open.left_with(choice);
+        let taken = |place: &Place| taken.contains(&(place.at.start..place.at.end));
+        let kept = self.labels(choice, |place| place.kind != Kind::Kept && taken(place));
         if kept.is_empty() {
             return false;
         }
@@ -768,7 +770,10 @@ impl DocumentView {
     }
     /// Not a name for the places of `choice`. Whether anything came off.
     fn leave_out(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
-        let words = self.labels(choice, |_| true);
+        let taken = self.pii.open.left_with(choice);
+        let words = self.labels(choice, |place| {
+            taken.contains(&(place.at.start..place.at.end))
+        });
         let Some(did) = self.act(cx, |open, vault| open.leave(vault, choice, true)) else {
             return false;
         };

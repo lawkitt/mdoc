@@ -152,6 +152,7 @@ pub struct State {
     pub places: Vec<Place>,
     pub left: Vec<LeftAsIs>,
     pub finds: Vec<Find>,
+    pub wide: Vec<Wide<At>>,
     /// The words of its places that were typed over, or went otherwise: they
     /// stay known. Not where the user said that they are no name's.
     pub once: Vec<Once>,
@@ -199,8 +200,18 @@ pub struct LeftAsIs {
     pub said_in: Option<String>,
 }
 
+/// Words that were left as is and in which something was decided since: they
+/// stay whole, whatever becomes of their parts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wide<T> {
+    pub range: Range<T>,
+    pub how: Left,
+    /// As in [`LeftAsIs`]; none once something was typed into them.
+    pub said_in: Option<String>,
+}
+
 /// How the user left words as they are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Left {
     Keep(Category),
     /// It was asked about as one of these.
@@ -227,7 +238,9 @@ impl Find {
 }
 
 /// A position in a document's real words.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct At {
     /// In the text; inside a replaced place, where its alias starts.
     pub offset: usize,

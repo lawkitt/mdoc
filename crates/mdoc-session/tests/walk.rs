@@ -13,6 +13,7 @@ mod search;
 mod world;
 
 use common::{Editor, Folder};
+use mdoc_history::Copied;
 use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{Left, Refused, Reply, State, Way},
@@ -341,7 +342,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             adopt(world, app, letter)?;
             return Ok(Both::Did(Ok(()), Ok(())));
         }
-        "over" | "after" | "type" | "twice" | "undo" | "redo" => {
+        "over" | "after" | "type" | "twice" | "down" | "double" | "instead" | "undo" | "redo" => {
             let mut now = was.clone();
             let mut twice = Vec::new();
             let played = if matches!(verb, "undo" | "redo") {
@@ -355,6 +356,19 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                     return Err(format!("only one has something to {verb}"));
                 }
                 did
+            } else if matches!(verb, "down" | "double" | "instead") {
+                let Some((edits, (from, to))) = world::sentence_again(&was, verb, one) else {
+                    return Ok(Both::Skipped);
+                };
+                let news = edits.iter().map(|(range, new)| (range.clone(), &new[..]));
+                let news: Vec<_> = news.collect();
+                now.step();
+                let (owner, copied) = (world.owner(letter), [(from.clone(), to)]);
+                (world.within(&owner, |p, _| p.edit_all(&mut now, &news, &copied)))
+                    .map_err(|why| format!("{why:?}"))?;
+                let Letter { open, editor, .. } = app.letters.get_mut(letter).expect("a letter");
+                editor.changed(open, &edits, vec![Copied { from, to }]);
+                true
             } else {
                 let text = &was.state.text;
                 let range = match verb {
@@ -689,7 +703,9 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
 /// there. An id that is none of the app's Projects stays, and is like nothing.
 fn in_world(projects: &BTreeMap<u32, String>, state: &State) -> State {
     let mut state = state.clone();
-    for said in state.left.iter_mut().filter_map(|l| l.said_in.as_mut()) {
+    let left = state.left.iter_mut().filter_map(|l| l.said_in.as_mut());
+    let wide = state.wide.iter_mut().filter_map(|w| w.said_in.as_mut());
+    for said in left.chain(wide) {
         if let Some((number, _)) = projects.iter().find(|(_, id)| *id == said) {
             *said = number.to_string();
         }
@@ -784,6 +800,10 @@ fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
         let places: Vec<_> = open.mentions().iter().map(|one| one.at).collect();
         if !places.is_sorted() {
             return Err(format!("{letter} has its mentions at {places:?}"));
+        }
+        // What is asked about is not kept as well.
+        if let Some(two) = places.windows(2).find(|two| two[0] == two[1]) {
+            return Err(format!("{letter} has two mentions at {:?}", two[0]));
         }
     }
     for at in 0..app.replies.len() {

@@ -14,8 +14,8 @@ use mdoc_pii::{
 };
 use mdoc_session::names::{Listed, list};
 use mdoc_session::open::{
-    Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, Spot, ToScan,
-    Undone, Who, Whom, Why,
+    Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, SelectionCheck,
+    Spot, ToScan, Undone, Who, Whom, Why,
 };
 use mdoc_store::lists::Lists;
 use mdoc_vault::{
@@ -1226,15 +1226,14 @@ fn names_of_two_categories_are_not_made_one() {
     let done = letter.open.leave(Some(vault), from[1], false);
     letter.took(done).expect("kept");
     letter.open.asks();
-    // It is kept without its "+".
-    let from = ["Ann Lee", &PHONE[1..]].map(|words| all(letter, words));
+    let from = ["Ann Lee", PHONE].map(|words| all(letter, words));
     let maya = choice(letter, "Maya Hart").at;
     let done = letter.open.same_as(Some(vault), &from, Whom::At(maya), &[]);
     let why = done.expect_err("nor is a kept one").why;
     assert!(matches!(why, Why::Refused(Refused::NotTwoAlike)), "{why:?}");
     assert!(letter.open.state().places.is_empty());
     // One place alone may be anybody's.
-    let one = choice(letter, &PHONE[1..]);
+    let one = choice(letter, PHONE);
     let done = letter
         .open
         .same_as(Some(vault), &[one], Whom::At(maya), &[]);
@@ -1686,6 +1685,25 @@ fn a_name_written_after_not_a_name_for_all_is_asked_about_after_an_undo() {
     assert_eq!(asked(&mut window), ["Maya Hart"]);
 }
 
+/// "Hart" in the same letter is said to be nothing by it.
+#[test]
+fn not_a_name_for_all_places_takes_only_the_same_words() {
+    for not_a_name in [true, false] {
+        let folder = Folder::new();
+        let (mut window, id) = letter(&folder, "Maya Hart agreed. Hart paid. Maya Hart left.");
+        opened(&mut window, &id);
+        let Window { vault, letters, .. } = &mut window;
+        letters[0].open.asks();
+        let all = Choice {
+            reach: Reach::All,
+            ..choice(&letters[0], "Maya Hart")
+        };
+        let done = letters[0].open.leave(Some(vault), all, not_a_name);
+        letters[0].took(done).expect("an answer");
+        assert_eq!(asked(&mut window), ["Hart"]);
+    }
+}
+
 /// A scan had found "Ann Lee" before "Ann Lee paid".
 #[test]
 fn a_name_that_a_correction_uncovers_is_asked_about() {
@@ -1703,6 +1721,77 @@ fn a_name_that_a_correction_uncovers_is_asked_about() {
     let done = letter.open.fix_words(Some(vault), at, 8..12);
     letter.took(done).expect("other words");
     assert_eq!(asked(&mut window), ["Ann Lee", "paid"]);
+}
+
+/// "Ann Lee" is all that is left of words that were kept, and a scan found her
+/// there: nobody kept her.
+#[test]
+fn a_corrected_name_in_words_that_were_kept_is_asked_about() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee paid.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let done = letter.open.point(Some(vault), 0..12, Category::Person);
+    letter.took(done).expect("a question");
+    letter.open.asks();
+    let wide = choice(letter, "Ann Lee paid");
+    let done = letter.open.leave(Some(vault), wide, false);
+    letter.took(done).expect("an answer");
+    let done = letter.open.point(Some(vault), 8..12, Category::Person);
+    letter.took(done).expect("a question");
+    letter.scan(Looked::Through);
+    letter.open.asks();
+    let at = choice(letter, "Ann Lee").at;
+    let done = letter.open.fix_words(Some(vault), at, 4..7);
+    letter.took(done).expect("other words");
+    assert_eq!(asked(&mut window), ["Ann", "Lee", "paid"]);
+}
+
+/// "Ann Lee" is what is left of words that were kept, and only "Lee" is asked
+/// about.
+#[test]
+fn a_copy_of_a_kept_word_beside_a_question_is_not_clean() {
+    let folder = Folder::new();
+    let vault = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    let new = NewProject {
+        name: "Lease".into(),
+        ..NewProject::default()
+    };
+    let new = NewDocument {
+        project: Some(vault.create_project(new).expect("a Project").id),
+        title: "A".into(),
+        source_kind: SourceKind::Markdown,
+        origin: DocumentOrigin::Ordinary,
+        markdown: "Ann Lee paid.".into(),
+    };
+    let id = vault.create_document(new).expect("a document").id;
+    let mut letter = Letter::of(&vault, &id);
+    let scan = letter.open.to_scan().expect("a new text");
+    let done = letter.open.point(Some(&vault), 0..12, Category::Person);
+    letter.took(done).expect("a question");
+    letter.open.asks();
+    let done = (letter.open).leave(Some(&vault), choice(&letter, "Ann Lee paid"), false);
+    letter.took(done).expect("an answer");
+    let done = letter.open.point(Some(&vault), 8..12, Category::Person);
+    letter.took(done).expect("a question");
+    let lee = Detection {
+        range: 4..7,
+        category: Category::Person,
+        score: 1.,
+        recognizer: Recognizer::Model,
+    };
+    assert!(letter.scanned(&scan, vec![lee], Looked::Through));
+    letter.open.asks();
+    let known = |range| match letter.open.check_selection(range) {
+        SelectionCheck::NotClean {
+            proposals,
+            known_names,
+            ..
+        } => (proposals, known_names),
+        _ => (0, 0),
+    };
+    assert_eq!([known(0..3), known(4..7)], [(0, 1), (1, 0)]);
 }
 
 /// What the user typed is stored with it.

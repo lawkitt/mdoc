@@ -27,6 +27,9 @@ final class HandOffRefusalTests: XCTestCase {
         let maya = try XCTUnwrap(model.snapshot.identities.first { $0.primaryWording == "Maya Ellison" })
         let first = try XCTUnwrap(model.snapshot.mentions(of: maya.id).first)
         XCTAssertTrue(model.perform { try model.session.decide(first.id, .keep, scope: .all) })
+        // "All" are the places with the same words: her short form has an answer of its own.
+        let short = try XCTUnwrap(model.snapshot.candidates.first { $0.original == "Ms Ellison" })
+        XCTAssertTrue(model.perform { try model.session.decide(short.id, .keep, scope: .all) })
         model.replaceAllPending()
         XCTAssertEqual(model.snapshot.phase, .ready)
         try model.session.saveChanges()
