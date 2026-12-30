@@ -180,16 +180,20 @@ impl DocumentView {
             reach: Scope::All,
         })
     }
+    /// Name `id`, by its number where it has one: its first place here may be
+    /// that of a name that was combined into it, and may be separated again.
+    pub(super) fn whom(&self, id: u64) -> Option<Whom> {
+        match number_of(id) {
+            Some(number) => Some(Whom::Name(number)),
+            None => self.all_of(id).map(|to| Whom::At(to.at)),
+        }
+    }
     /// Name `from` of the list is `into`, which may stand only in other documents
     /// of the Project: the two are one from now on, or only these places are
     /// `into`'s.
     pub(super) fn merge_names(&mut self, from: Choice, into: u64, cx: &mut Context<Self>) -> bool {
-        // By its number where it has one: its first place here may be that of a
-        // name that was combined into it, and may be separated again.
-        let to = match (number_of(into), self.all_of(into)) {
-            (Some(number), _) => Whom::Name(number),
-            (None, Some(to)) => Whom::At(to.at),
-            (None, None) => return false,
+        let Some(to) = self.whom(into) else {
+            return false;
         };
         let words = |this: &Self, at| {
             let place = this.pii.shown.at(at)?;
