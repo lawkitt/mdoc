@@ -523,12 +523,14 @@ fn keep_everywhere(places: usize) -> String {
 /// same name stay replaced.
 pub(super) fn keep_question(words: &str, leaves: Leaves) -> String {
     let places = leaves.places;
-    match leaves.fewer {
-        true => phrase(
+    let words = short_name(words);
+    match (leaves.fewer, places) {
+        (true, 1) => phrase("AI will see “{words}” in 1 place.", &[("words", &words)]),
+        (true, _) => phrase(
             "AI will see “{words}” in {n} places.",
-            &[("words", &short_name(words)), ("n", &places)],
+            &[("words", &words), ("n", &places)],
         ),
-        false => localized(
+        (false, _) => localized(
             "The AI copy will show this name in all {n} places.",
             &[("n", &places)],
             || keep_everywhere(places),

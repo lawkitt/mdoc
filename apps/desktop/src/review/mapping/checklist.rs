@@ -25,23 +25,22 @@ impl DocumentView {
     /// the same words only: those with the words that its row shows.
     pub(super) fn shown_words_of(&self, id: u64) -> Option<Choice> {
         let words = self.pii.shown.name(id)?.words();
-        let place = (self.pii.shown.of_name(id)).find(|place| place.label() == words);
-        place.map_or_else(
-            || self.all_of(id),
-            |place| {
-                Some(Choice {
-                    at: place.at,
-                    reach: Scope::All,
-                })
-            },
-        )
+        self.words_of(id, &words).map(|(choice, _)| choice)
     }
 
-    /// Untick a name: keep its originals.
-    pub(super) fn untick(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(choice) = self.shown_words_of(id) {
-            self.keep(choice, cx);
-        }
+    /// The places of a name that read `words`. Where none does, as when only
+    /// somebody else stands under it, those of its first place, and false:
+    /// the user hasn't seen whose words they are.
+    pub(super) fn words_of(&self, id: u64, words: &str) -> Option<(Choice, bool)> {
+        let mut places = self.pii.shown.of_name(id);
+        let Some(place) = places.find(|place| *place.label() == *words) else {
+            return Some((self.all_of(id)?, false));
+        };
+        let choice = Choice {
+            at: place.at,
+            reach: Scope::All,
+        };
+        Some((choice, true))
     }
 
     /// A click or Space on a name's checkbox.

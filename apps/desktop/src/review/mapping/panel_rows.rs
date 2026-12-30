@@ -249,7 +249,7 @@ impl DocumentView {
             }
             PanelItem::Header => self.header_row(base, &row, window, cx),
             PanelItem::MayBe => self.may_be_row(index, id, row.category, cx),
-            PanelItem::KeepQuestion(leaves) => self.keep_question_row(index, id, leaves),
+            PanelItem::KeepQuestion(leaves) => self.keep_question_row(index, leaves),
             PanelItem::KeepAnswers(leaves) => self.keep_answers_row(index, leaves, cx),
         }
     }
@@ -743,7 +743,7 @@ impl DocumentView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.close_category_for_change(window, cx);
-                        this.not_a_name_identity(id, cx);
+                        this.not_a_name_identity(id, window, cx);
                     })),
                 self.pii.popup_control_focus("panel-not-a-name", cx),
                 scroll.clone(),

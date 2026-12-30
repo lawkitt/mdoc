@@ -684,6 +684,8 @@ impl DocumentView {
                                 .aria_label(format!("{} · {}", t(category.label()), t(text::CORRECT_CATEGORY)))
                                 .when(identity.is_some() || kept, |v| {
                                     v.on_click(cx.listener(|this, _, window, cx| {
+                                        // Its Not a name says how many places it changes.
+                                        this.read_questions(cx);
                                         this.pii.mapping.toggle_category_picker();
                                         // The menu takes focus.
                                         if this.pii.mapping.pickers.category.is_some() {

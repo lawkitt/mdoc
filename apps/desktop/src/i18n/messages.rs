@@ -10873,6 +10873,17 @@ pub(super) fn lookup(english: &str) -> Option<&'static [&'static str; super::LAN
             "AI को {n} जगह “{words}” दिखेगा।",
             "AI가 {n}곳에서 “{words}”을(를) 보게 됩니다.",
         ],
+        "AI will see “{words}” in 1 place." => &[
+            "ИИ увидит «{words}» в 1 месте.",
+            "La IA verá «{words}» en 1 lugar.",
+            "A IA verá “{words}” em 1 ocorrência.",
+            "L’IA verra « {words} » à 1 endroit.",
+            "KI sieht „{words}“ an 1 Stelle.",
+            "AI 会在 1 处看到“{words}”。",
+            "AI には 1 か所で「{words}」が見えます。",
+            "AI को 1 जगह “{words}” दिखेगा।",
+            "AI가 1곳에서 “{words}”을(를) 보게 됩니다.",
+        ],
         "Keep as written · {n} places" => &[
             "Оставить · мест: {n}",
             "Conservar · {n} lugares",
