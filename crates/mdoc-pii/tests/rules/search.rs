@@ -322,23 +322,37 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     if letters.len() > 1 && dice.below(8) == 0 {
         let (first, other, last) = *dice.of(&[("Ann", "Bob", "Lee"), ("Maya", "Daniel", "Hart")]);
         let project = 1 + dice.below(2);
-        let typed = *dice.of(&[other, other, first, "Rosa", "Mr"]);
-        return vec![
-            format!("A: move {project}"),
-            format!("B: move {project}"),
-            format!("A: type {first} {last} met {other} {last}."),
-            format!("A: scan {first} {last}"),
-            format!("A: scan {other} {last}"),
-            "A: all".to_owned(),
-            format!("B: type {first} {last} came. Dear {last}, hello."),
-            format!("B: scan {first} {last}"),
-            "B: all".to_owned(),
-            format!("B: scan {last}"),
-            format!("B: same {last}|{first} {last}"),
+        let typed = *dice.of(&[other, other, first, "Rosa", "Rosa", "Mr"]);
+        let mut steps: Vec<_> = (["A", "B"].iter())
+            .map(|letter| format!("{letter}: move {project}"))
+            .collect();
+        steps.push(format!("A: type {first} {last} met {other} {last}."));
+        steps.push(format!("A: scan {first} {last}"));
+        // Perhaps known by hand only.
+        match dice.below(3) {
+            0 => steps.extend([
+                format!("A: new {first} {last}"),
+                "A: all".to_owned(),
+                format!("B: type Dear {last}, hello."),
+                format!("B: scan {last}"),
+                format!("B: give {last}|1"),
+            ]),
+            _ => steps.extend([
+                format!("A: scan {other} {last}"),
+                "A: all".to_owned(),
+                format!("B: type {first} {last} came. Dear {last}, hello."),
+                format!("B: scan {first} {last}"),
+                "B: all".to_owned(),
+                format!("B: scan {last}"),
+                format!("B: same {last}|{first} {last}"),
+            ]),
+        }
+        steps.extend([
             format!("B: over Dear|Dear {typed}"),
             format!("B: scan {typed} {last}"),
             "B: all".to_owned(),
-        ];
+        ]);
+        return steps;
     }
     // The same before a full name, where somebody has the longer one.
     if letters.len() > 2 && dice.below(8) == 0 {
@@ -987,7 +1001,9 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
     let near = match dice.below(3) {
         0 if !seen.is_empty() => {
             let m = dice.of(&seen).clone();
-            beside(dice, &m).map(|run| (m, run))
+            // No scan takes a list's marker for a part of the name.
+            let bare = |run: String| run.trim_start_matches("- ").to_owned();
+            beside(dice, &m).map(|run| (m, bare(run)))
         }
         _ => None,
     };
@@ -1019,7 +1035,9 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
             found.extend(firsts.filter(long).map(str::to_owned));
             match found {
                 all if all.is_empty() => "nothing".to_owned(),
-                all => (dice.of(&all).replace('\n', "\\n")).replace('|', "¦"),
+                all => (dice.of(&all).trim_start_matches("- "))
+                    .replace('\n', "\\n")
+                    .replace('|', "¦"),
             }
         }
         "same" | "merge" => format!("{}|{}", words(dice), words(dice)),
@@ -2223,6 +2241,7 @@ impl Judge {
         asked_after_a_move(world, letter, &asked)?;
         one_place_given(world, letter, &asked)?;
         is_who_it_was(world, letter, &asked)?;
+        is_no_one_else(world, letter, &asked)?;
         let d = &world.letters[letter].d;
         for p in &asked {
             let at = d.state.real(p.at.start)..d.state.real(p.at.end);
@@ -3098,6 +3117,8 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
 /// Whether `long` is more than a name: "paid by Ann Lee", "Tenant Lee".
 fn is_too_wide(long: &str) -> bool {
     let frame = ["Tenant", "Landlord", "Partner", "Hall"];
+    // What nobody sees makes one word of "Hart" and "and".
+    let long = long.replace('\u{200e}', "");
     (long.split(|c: char| !c.is_alphabetic()))
         .any(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_lowercase()) || frame.contains(&w))
 }
@@ -3309,7 +3330,9 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
         return Ok(());
     }
     let (from, to) = (start, old.len() - end);
-    let typed_in = |at: &Range<usize>| at.start < to.max(from + 1) && from < at.end;
+    let typed_in = |at: &Range<usize>| at.start < to && from < at.end;
+    // "Ann Lee" was typed over "Lee", or "Ann " before it: nobody sees which.
+    let either = |at: &Range<usize>| from == to && (at.start == from || at.end == from);
     let after = |at: &Range<usize>| match at.end <= from {
         true => at.clone(),
         false => at.start + new.len() - old.len()..at.end + new.len() - old.len(),
@@ -3327,14 +3350,16 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
     };
     let wide = was.state.wide.iter().filter(|wide| wide.said_in.is_some());
     let wide = wide.map(|wide| was.state.real(wide.range.start)..was.state.real(wide.range.end));
-    let (gone, stay): (Vec<_>, Vec<_>) = wide.partition(|at| typed_in(at) || grew(at));
+    let (unseen, wide): (Vec<_>, Vec<_>) = wide.partition(either);
+    let (gone, stay): (Vec<_>, Vec<_>) = wide.into_iter().partition(|at| typed_in(at) || grew(at));
     let inside = |at: &Range<usize>, all: &[Range<usize>]| {
         let mut all = all.iter();
         all.any(|wide| wide.start <= at.start && at.end <= wide.end)
     };
     let stay: Vec<_> = stay.into_iter().filter(|at| !inside(at, &gone)).collect();
     let still = said(now);
-    for at in said(was).iter().filter(|at| !typed_in(at)) {
+    let seen = |at: &&Range<usize>| !typed_in(at) && !either(at) && !inside(at, &unseen);
+    for at in said(was).iter().filter(seen) {
         let (words, now) = (&old[at.clone()], after(at));
         let lives = inside(at, &stay) || !inside(at, &gone);
         match (lives, still.contains(&now)) {
@@ -3854,7 +3879,9 @@ fn fits_one(
         // "Peter Roberts" is no Robert beside "Robert Stone", nor is that one a
         // Roberts: only a surname is one beside another.
         let with_s = format!("{}s", words[0]);
-        let written = if raw == with_s { &raw } else { &words[0] };
+        // Also after a title: "Mr Harts".
+        let ends_so = raw.split_whitespace().next_back() == Some(&with_s[..]);
+        let written = if ends_so { &with_s } else { &words[0] };
         let last = |q: &Place| {
             let full = q.words.as_deref().map(stems).unwrap_or_default();
             full.len() > 1 && full.last() == Some(&words[0])
@@ -4265,6 +4292,42 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
                 Whose::New(_) => format!("{:?} is asked about as somebody new", p.words),
                 Whose::Known(_) => format!("{:?} is asked about as somebody else", p.words),
             });
+        }
+    }
+    Ok(())
+}
+
+/// A whole name typed around a lone word is not that word's person, if only
+/// other whole names with it are known of that one: "Rosa Lee" is no "Ann Lee".
+fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+    let owner = world.owner(letter);
+    let names = (world.names.get(&owner).cloned()).unwrap_or_default();
+    let letters = world.letters_of(&owner).into_iter();
+    let states: Vec<_> = letters.map(|l| &world.letters[&l].d.state).collect();
+    let here = &world.letters[letter].d.state;
+    for p in asked {
+        let Whose::Known(number) = p.whose else {
+            continue;
+        };
+        let one = names.root(number);
+        let mut lone = here.places.iter().filter(|q| {
+            let at = here.real(q.range.start.into())..here.real(q.range.end.into());
+            q.by_hand && p.range.start <= at.start && at.end <= p.range.end
+        });
+        let lone = lone.find_map(|q| q.words.as_deref().filter(|w| stems(w).len() == 1));
+        let Some(lone) = lone.filter(|_| stems(&p.words).len() == 2 && !is_too_wide(&p.words))
+        else {
+            continue;
+        };
+        let placed = states.iter().flat_map(|state| &state.places);
+        let placed = placed.filter(|q| names.root(q.number) == one);
+        let held = names.iter().filter(|(n, _)| names.root(*n) == one);
+        let held = held.flat_map(|(_, name)| name.known().map(|held| &*held.words));
+        let full = placed.filter_map(|q| q.words.as_deref()).chain(held);
+        let full: Vec<&str> = full.filter(|w| stems(w).len() > 1).collect();
+        let other = |w: &&str| fuller(w, lone) && !may_be(w, &p.words) && !may_be(&p.words, w);
+        if !full.is_empty() && full.iter().all(other) {
+            return Err(format!("{:?} is asked about as {:?}", p.words, full[0]));
         }
     }
     Ok(())
