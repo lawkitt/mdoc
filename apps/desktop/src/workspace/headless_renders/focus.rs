@@ -386,6 +386,15 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
             });
         })
     };
+    // Of a name that the user joined to another, a card starts with one place.
+    let in_all_places = |d: &mut Driver, wording: &'static str| {
+        open(d, wording)?;
+        d.change(|w, window, cx| {
+            w.active_view()
+                .unwrap()
+                .update(cx, |v, cx| v.render_card_step("all", window, cx));
+        })
+    };
     open(d, "Flat 3, 41 Larch Road, Bristol BS6 9ZY")?;
     d.resize(720., 480.)?;
     d.settle()?;
@@ -394,7 +403,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Large);
     for language in ["ru", "hi", "ja"] {
         super::languages::select(d, language)?;
-        open(d, "Ms Bennett")?;
+        in_all_places(d, "Ms Bennett")?;
         d.settle()?;
         card_shows(d)?;
         d.capture_with(
@@ -410,9 +419,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         ("en", "name-card-keep-one", "name-card-keep-confirm"),
     ] {
         super::languages::select(d, language)?;
-        open(d, "Mia")?;
+        in_all_places(d, "Mia")?;
         d.capture_with(one, json!({}))?;
-        open(d, "Ms Bennett")?;
+        in_all_places(d, "Ms Bennett")?;
         // Keep in all places asks first: what leaves, Cancel or Keep.
         d.change(|w, window, cx| {
             w.active_view()
