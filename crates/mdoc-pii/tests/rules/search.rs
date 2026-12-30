@@ -3314,6 +3314,12 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
         true => at.clone(),
         false => at.start + new.len() - old.len()..at.end + new.len() - old.len(),
     };
+    // "Ann" may be a part of "Annette" now.
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    let grew = |at: &Range<usize>| {
+        let at = after(at);
+        new[..at.start].ends_with(part) || new[at.end..].starts_with(part)
+    };
     let said = |d: &Document| -> Vec<Range<usize>> {
         let left = d.state.left.iter().filter(|left| left.said_in.is_some());
         left.map(|left| real(d, left.range.start)..real(d, left.range.end))
@@ -3321,21 +3327,18 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
     };
     let wide = was.state.wide.iter().filter(|wide| wide.said_in.is_some());
     let wide = wide.map(|wide| was.state.real(wide.range.start)..was.state.real(wide.range.end));
-    let (gone, stay): (Vec<_>, Vec<_>) = wide.partition(typed_in);
+    let (gone, stay): (Vec<_>, Vec<_>) = wide.partition(|at| typed_in(at) || grew(at));
     let inside = |at: &Range<usize>, all: &[Range<usize>]| {
         let mut all = all.iter();
         all.any(|wide| wide.start <= at.start && at.end <= wide.end)
     };
     let stay: Vec<_> = stay.into_iter().filter(|at| !inside(at, &gone)).collect();
     let still = said(now);
-    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
     for at in said(was).iter().filter(|at| !typed_in(at)) {
         let (words, now) = (&old[at.clone()], after(at));
         let lives = inside(at, &stay) || !inside(at, &gone);
-        // "Ann" may be a part of "Annette" now.
-        let grew = new[..now.start].ends_with(part) || new[now.end..].starts_with(part);
         match (lives, still.contains(&now)) {
-            (true, false) if !grew => return Err(format!("the answer of {words:?} is gone")),
+            (true, false) if !grew(at) => return Err(format!("the answer of {words:?} is gone")),
             (false, true) => return Err(format!("the answer of {words:?} outlives the words")),
             _ => {}
         }
@@ -4251,7 +4254,12 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
             .chain(left)
             .filter(|w| stems(w).len() > stems(&p.words).len() && may_be(w, &p.words));
         // "Петров" alone is no "Анна Петрова".
-        let hers = |w: &str| fuller(&p.words, w) && (w.is_ascii() || stems(w).len() > 1);
+        // And "Hart" is not short for a "Hartу" with a Russian letter.
+        let mixed = stems(&p.words) != stems_of(&p.words, false);
+        let hers = |w: &str| {
+            let short = !mixed || stems(w).len() == stems(&p.words).len();
+            fuller(&p.words, w) && short && (w.is_ascii() || stems(w).len() > 1)
+        };
         if person && longer.next().is_none() && found.next().is_none() && also.all(hers) {
             return Err(match p.whose {
                 Whose::New(_) => format!("{:?} is asked about as somebody new", p.words),
