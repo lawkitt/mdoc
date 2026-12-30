@@ -342,7 +342,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             adopt(world, app, letter)?;
             return Ok(Both::Did(Ok(()), Ok(())));
         }
-        "over" | "after" | "type" | "twice" | "down" | "double" | "undo" | "redo" => {
+        "over" | "after" | "type" | "twice" | "down" | "double" | "instead" | "undo" | "redo" => {
             let mut now = was.clone();
             let mut twice = Vec::new();
             let played = if matches!(verb, "undo" | "redo") {
@@ -356,8 +356,8 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
                     return Err(format!("only one has something to {verb}"));
                 }
                 did
-            } else if matches!(verb, "down" | "double") {
-                let Some((edits, (from, to))) = world::sentence_again(&was.state, verb) else {
+            } else if matches!(verb, "down" | "double" | "instead") {
+                let Some((edits, (from, to))) = world::sentence_again(&was, verb, one) else {
                     return Ok(Both::Skipped);
                 };
                 let news = edits.iter().map(|(range, new)| (range.clone(), &new[..]));

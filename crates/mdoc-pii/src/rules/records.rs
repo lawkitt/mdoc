@@ -211,7 +211,7 @@ pub struct Wide<T> {
 }
 
 /// How the user left words as they are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Left {
     Keep(Category),
     /// It was asked about as one of these.
@@ -238,7 +238,9 @@ impl Find {
 }
 
 /// A position in a document's real words.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct At {
     /// In the text; inside a replaced place, where its alias starts.
     pub offset: usize,

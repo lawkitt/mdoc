@@ -389,7 +389,7 @@ impl<'a> Seen<'a> {
                     }
                 )
             };
-            let mut left = (self.open.marks.iter()).filter(|mark| person(mark) && !mark.is_rest());
+            let mut left = self.open.said().filter(person);
             left.any(|mark| {
                 mark.over(at)
                     && self.text.is_all_of(&mark.range, at)
@@ -664,7 +664,7 @@ impl<'a> Seen<'a> {
                         && near.category == Category::Person
                         && by_place.touched(&range).is_empty()
                         && !halves.iter().any(other)
-                        && !self.open.marks.iter().any(|mark| other(&mark.range));
+                        && !self.open.said().any(|mark| other(&mark.range));
                     beside.push(if whole { Span { range, ..near } } else { near });
                 }
             }
@@ -697,9 +697,7 @@ impl<'a> Seen<'a> {
                 true => all.extend(self.rest(&find, &but_around(&marks, &find.range))),
             }
         }
-        let marks: Vec<Range<usize>> = (self.open.marks.iter())
-            .map(|mark| mark.range.clone())
-            .collect();
+        let marks: Vec<Range<usize>> = self.open.said().map(|mark| mark.range.clone()).collect();
         all.extend(self.fixed().cloned());
         let placed = |find: Span, over: &[Range<usize>]| {
             let new = |range: &Range<usize>| {

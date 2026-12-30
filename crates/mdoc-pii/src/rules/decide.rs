@@ -4,7 +4,7 @@ use super::{
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used, Wide},
     whose::{Asked, Documents, Seen},
-    words::{self, Decisions, Text, Words},
+    words::{self, ByPlace, Decisions, Text, Words},
 };
 use crate::Category;
 use std::{
@@ -915,9 +915,7 @@ fn cut_off(
     category: Category,
     all: bool,
 ) {
-    // Of a rest of longer words that were left, nothing was said.
-    let said = open.marks.iter().filter(|mark| !mark.is_rest());
-    let mut over: Vec<_> = said.map(|mark| mark.range.clone()).collect();
+    let mut over: Vec<_> = open.said().map(|mark| mark.range.clone()).collect();
     over.push(range.clone());
     let mut cuts = open.cuts();
     cuts.extend([was.start, was.end, range.start, range.end]);
@@ -1013,33 +1011,26 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     }
     state.places.sort_by_key(|place| place.range.start);
     // Moved, words stay as they are; doubled, the user has not said so of both.
-    let as_often = |left: &LeftAsIs| {
-        let of = |state: &State| {
-            let same = |other: &&LeftAsIs| {
-                state.text.get(other.range.clone()) == was.text.get(left.range.clone())
-            };
-            state.left.iter().filter(same).count()
+    // So only as many answers go along as the edit took.
+    let mut gone = {
+        let still = answers(state);
+        let gone = |(said, times): (_, usize)| {
+            let still = still.get(&said).copied().unwrap_or_default();
+            (said, times.saturating_sub(still))
         };
-        of(state) >= of(was)
+        answers(was)
+            .into_iter()
+            .map(gone)
+            .collect::<HashMap<_, _>>()
     };
-    // A rest only with the longer words around it.
-    let alone = |left: &LeftAsIs| {
-        let mut wide = was.wide.iter().map(|wide| was.shown(&wide.range));
-        let around = |at: &Range<usize>| at.start <= left.range.start && left.range.end <= at.end;
-        left.said_in.is_none() && !wide.any(|at| inside(&at) && around(&at))
+    let mut goes = |said| {
+        let Some(times) = Option::and_then(said, |said| gone.get_mut(&said)) else {
+            return false;
+        };
+        let goes = *times > 0;
+        *times -= usize::from(goes);
+        goes
     };
-    let carried: Vec<_> = (was.left.iter())
-        .filter(|left| inside(&left.range) && !as_often(left) && !alone(left))
-        .collect();
-    for left in carried {
-        let range = moved_range(&left.range);
-        (state.left).retain(|other| !overlap(&other.range, &range));
-        state.left.push(LeftAsIs {
-            range,
-            ..left.clone()
-        });
-    }
-    state.left.sort_by_key(|left| left.range.start);
     let at = |at: At| At {
         offset: moved(at.offset),
         ..at
@@ -1057,23 +1048,73 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     state
         .finds
         .sort_by_key(|find| (find.range.start, find.range.end));
+    let mut around = Vec::new();
+    let mut carried = Vec::new();
     for wide in &was.wide {
-        let text = was.text.get(was.shown(&wide.range));
-        let count = |state: &State| {
-            let shown = state.wide.iter().map(|wide| state.shown(&wide.range));
-            shown
-                .filter(|at| state.text.get(at.clone()) == text)
-                .count()
-        };
-        if inside(&was.shown(&wide.range)) && count(state) < count(was) {
-            let range = at(wide.range.start)..at(wide.range.end);
-            (state.wide).retain(|other| other.range != range);
-            state.wide.push(Wide {
-                range,
+        let shown = was.shown(&wide.range);
+        if inside(&shown) && goes(said_of(was, &shown, wide.how, &wide.said_in, true)) {
+            around.push(shown);
+            carried.push(Wide {
+                range: at(wide.range.start)..at(wide.range.end),
                 ..wide.clone()
             });
         }
     }
+    let there: HashSet<_> = carried.iter().map(|wide| wide.range.clone()).collect();
+    state.wide.retain(|wide| !there.contains(&wide.range));
+    state.wide.extend(carried);
+    // A rest goes with the longer words around it.
+    let by_place = ByPlace::of(around.iter());
+    let has_around = |at: &Range<usize>| {
+        let holds = |wide: &Range<usize>| wide.start <= at.start && at.end <= wide.end;
+        (by_place.touched(at).into_iter()).any(|one| holds(&around[one]))
+    };
+    let carried: Vec<_> = (was.left.iter())
+        .filter(|left| inside(&left.range))
+        .filter(|left| match left.said_in {
+            Some(_) => goes(said_of(was, &left.range, left.how, &left.said_in, false)),
+            None => has_around(&left.range),
+        })
+        .map(|left| LeftAsIs {
+            range: moved_range(&left.range),
+            ..left.clone()
+        })
+        .collect();
+    let there = ByPlace::of(carried.iter().map(|left| &left.range));
+    (state.left).retain(|left| there.touched(&left.range).is_empty());
+    state.left.extend(carried);
+    state.left.sort_by_key(|left| left.range.start);
+}
+
+/// Words that the user left as they are, what was said, and in which Project;
+/// and whether something was decided in them since.
+type Said<'s> = (&'s str, Left, &'s str, bool);
+
+/// None where nothing is said of them any more.
+fn said_of<'s>(
+    state: &'s State,
+    range: &Range<usize>,
+    how: Left,
+    said_in: &'s Option<String>,
+    split: bool,
+) -> Option<Said<'s>> {
+    let words = state.text.get(range.clone())?;
+    Some((words, how, said_in.as_deref()?, split))
+}
+
+/// How often the user left the same words in `state` in the same way.
+fn answers(state: &State) -> HashMap<Said<'_>, usize> {
+    let left = (state.left.iter())
+        .filter_map(|left| said_of(state, &left.range, left.how, &left.said_in, false));
+    let wide = (state.wide.iter()).filter_map(|wide| {
+        let shown = state.shown(&wide.range);
+        said_of(state, &shown, wide.how, &wide.said_in, true)
+    });
+    let mut all = HashMap::new();
+    for said in left.chain(wide) {
+        *all.entry(said).or_default() += 1;
+    }
+    all
 }
 
 /// `new` over `range` of the real words. No place is cut by it.
@@ -1181,9 +1222,11 @@ impl State {
     /// `range` in the text, an alias it touches inside whole.
     pub fn shown(&self, range: &Range<At>) -> Range<usize> {
         let alias = |at: At| {
-            self.places
-                .iter()
-                .find(|p| p.range.start == at.offset && at.inside > 0)
+            let place = || {
+                self.places
+                    .binary_search_by_key(&at.offset, |p| p.range.start)
+            };
+            (at.inside > 0).then(place)?.ok().map(|at| &self.places[at])
         };
         let end = alias(range.end).map_or(range.end.offset, |place| place.range.end);
         range.start.offset..end

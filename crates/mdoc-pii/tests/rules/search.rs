@@ -6,7 +6,7 @@ use super::world::{
     span, tokens,
 };
 use mdoc_pii::rules::{
-    Document, Find, Left, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
+    Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
 };
 use mdoc_pii::{Category, LOOKALIKES};
 use std::collections::{BTreeMap, BTreeSet};
@@ -130,7 +130,7 @@ const FRAMES: [&str; 19] = [
     "On 30 January {} told {}. January was cold. {} left.",
     "Bitte teilen Sie {} einen Termin mit. Haben Sie {} gesehen? Le 4 juin {} kam.",
 ];
-const VERBS: [&str; 47] = [
+const VERBS: [&str; 48] = [
     "all",
     "all",
     "all",
@@ -165,6 +165,7 @@ const VERBS: [&str; 47] = [
     "type",
     "down",
     "double",
+    "instead",
     "undo",
     "redo",
     "forget",
@@ -316,7 +317,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     if dice.below(3) == 0 {
         let forms = *dice.of(&NAMES);
         let (full, short) = (forms[0], *dice.of(&forms[..forms.len().min(2)]));
-        let (text, wide) = match dice.below(6) {
+        let (text, wide) = match dice.below(7) {
             // One that ends inside a name, whatever becomes of that.
             4 => {
                 let (full, start) = *dice.of(&[
@@ -324,24 +325,60 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                     ("Кузьма Петров-Водкин", "Кузьма"),
                     ("Александр Петров", "Александр"),
                 ]);
-                let wide = format!("landlord {start}");
+                // At times with another word of the name before it.
+                let more = *dice.of(&["", "Alice "]);
+                let wide = format!("landlord {more}{start}");
                 let mut steps = vec![
-                    format!("{one}: type The landlord {full}"),
+                    format!("{one}: type The landlord {more}{full}"),
                     format!("{one}: scan {wide}"),
                     format!("{one}: {} {wide}", dice.of(&["not", "keep"])),
                     format!("{one}: scan {full}"),
                     format!("{one}: replace {full}"),
                 ];
+                if !more.is_empty() {
+                    steps.push(format!("{one}: scan {more}{full}"));
+                }
                 for _ in 0..1 + dice.below(4) {
                     steps.push(match dice.below(6) {
-                        0 => format!("{one}: down"),
-                        1 => format!("{one}: double"),
+                        0 => format!("{one}: down landlord"),
+                        1 => format!("{one}: double landlord"),
                         2 => format!("{one}: undo"),
                         3 => format!("{one}: mark landlord"),
                         _ => format!("{one}: forget {full}"),
                     });
                 }
                 steps.push(format!("{one}: mark landlord"));
+                return steps;
+            }
+            // Two sentences that become one and the same.
+            5 => {
+                let (first, second, last) = *dice.of(&[
+                    ("Ann", "Bob", "Lee"),
+                    ("Maya", "Daniel", "Hart"),
+                    ("Анна", "Вера", "Петрова"),
+                ]);
+                let says = *dice.of(&["not", "keep"]);
+                let mut steps = vec![format!(
+                    "{one}: type {first} {last} paid. {second} {last} left."
+                )];
+                for name in [first, second] {
+                    steps.push(format!("{one}: scan {name} {last}"));
+                    steps.push(format!("{one}: {says} {name} {last}"));
+                }
+                if dice.below(3) > 0 {
+                    steps.push(format!("{one}: mark {last}#0"));
+                    steps.push(format!("{one}: mark {last}#1"));
+                    steps.push(format!("{one}: replace {last}#0"));
+                }
+                for _ in 0..1 + dice.below(4) {
+                    steps.push(match dice.below(6) {
+                        0 => format!("{one}: down {last}"),
+                        1 => format!("{one}: double {last}"),
+                        2 => format!("{one}: undo"),
+                        3 => format!("{one}: over {second}|{first}"),
+                        _ => format!("{one}: instead {first} {last}"),
+                    });
+                }
                 return steps;
             }
             // Two that are known, as one.
@@ -361,7 +398,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                 ];
                 for _ in 0..1 + dice.below(4) {
                     if dice.below(6) == 0 {
-                        steps.push(format!("{one}: {}", dice.of(&["down", "double"])));
+                        steps.push(format!("{one}: {} {pair}", dice.of(&["down", "double"])));
                     }
                     let words = *dice.of(&[one_of, next]);
                     let says = dice.of(&["not", "not-one", "keep", "replace-one", "mark"]);
@@ -1712,6 +1749,8 @@ impl Judge {
         nothing_bared(world, &before, letter, act)?;
         knows_its_rests(world)?;
         leaves_just_that(world, &before, letter, act)?;
+        says_no_more(&before, world, letter, act)?;
+        forgets_only_that(world, &before, letter, act)?;
         still_asked(world, &before, letter, act)?;
         self.numbers(world, &before)?;
         self.untouched(world, &before, letter, verb)?;
@@ -1804,7 +1843,10 @@ impl Judge {
         for (id, was) in &before.letters {
             let now = &world.letters[id];
             let names_only = matches!(verb, "list-merge" | "unmerge");
-            let typed = matches!(verb, "over" | "after" | "type" | "down" | "double");
+            let typed = matches!(
+                verb,
+                "over" | "after" | "type" | "down" | "double" | "instead"
+            );
             let edits = typed || matches!(verb, "undo" | "redo" | "forget");
             if (id != letter || names_only) && verb != "forget" && places(&now.d) != places(&was.d)
             {
@@ -2822,6 +2864,106 @@ fn leaves_just_that(
     Ok(())
 }
 
+/// A copy of a sentence takes no answer along that still stands elsewhere.
+fn says_no_more(before: &World, world: &World, letter: &str, act: &str) -> Result<(), String> {
+    let verb = act.split(' ').next().unwrap_or_default();
+    if !["down", "double", "instead"].contains(&verb) {
+        return Ok(());
+    }
+    let answers = |world: &World| {
+        let d = &world.letters[letter].d;
+        let text = d.real_text();
+        let left = d.state.left.iter().filter(|left| left.said_in.is_some());
+        let left = left.map(|left| (real(d, left.range.start)..real(d, left.range.end), left.how));
+        let wide = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
+        let wide = wide.map(|wide| {
+            let (start, end) = (wide.range.start, wide.range.end);
+            (d.state.real(start)..d.state.real(end), wide.how)
+        });
+        let mut all: BTreeMap<String, usize> = BTreeMap::new();
+        for (at, how) in left.chain(wide) {
+            *all.entry(format!("{:?}, {how:?}", &text[at])).or_default() += 1;
+        }
+        all
+    };
+    let was = answers(before);
+    let more = |(said, times): &(String, usize)| was.get(said).is_none_or(|was| was < times);
+    match answers(world).into_iter().find(more) {
+        Some((said, _)) => Err(format!("nobody said it so often: {said}")),
+        None => Ok(()),
+    }
+}
+
+/// Of a name that waits, what stands beside the one that is forgotten waits on.
+fn forgets_only_that(
+    world: &mut World,
+    before: &World,
+    letter: &str,
+    act: &str,
+) -> Result<(), String> {
+    if !act.starts_with("forget ") {
+        return Ok(());
+    }
+    let mut before = before.clone();
+    let asked = before.mentions(letter);
+    let asked = asked.iter().filter(|m| matches!(m.is, Is::Asked(_)));
+    let (was, text) = (
+        &before.letters[letter].d,
+        before.letters[letter].d.real_text(),
+    );
+    let all = world.mentions(letter);
+    let now = &world.letters[letter].d;
+    // Where each word was, and where it is now.
+    let mut gone = Vec::new();
+    for p in &was.state.places {
+        let still = now.state.places.iter().find(|q| q.id == p.id);
+        let Some(q) = still.filter(|q| p.words.is_some() && q.words.is_none()) else {
+            continue;
+        };
+        gone.push((
+            real(was, p.range.start)..real(was, p.range.end),
+            real(now, q.range.start)..real(now, q.range.end),
+        ));
+    }
+    let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+    for m in asked {
+        if !gone.iter().any(|(was, _)| meet(was, &m.real)) {
+            continue;
+        }
+        for at in super::world::tokens(&text[m.real.clone()]) {
+            let at = m.real.start + at.start..m.real.start + at.end;
+            let word = &text[at.clone()];
+            let says = word.chars().count() > 2
+                && word.chars().all(char::is_alphabetic)
+                && word.starts_with(char::is_uppercase)
+                && !stems(word).is_empty()
+                && !is_too_wide(word);
+            if !says || gone.iter().any(|(was, _)| meet(was, &at)) {
+                continue;
+            }
+            let answered = |left: &LeftAsIs| {
+                left.said_in.is_some()
+                    && meet(
+                        &(real(was, left.range.start)..real(was, left.range.end)),
+                        &at,
+                    )
+            };
+            if was.state.left.iter().any(answered) {
+                continue;
+            }
+            let moved = |at: usize| {
+                let past = gone.iter().rev().find(|(was, _)| was.end <= at);
+                past.map_or(at, |(was, now)| at - was.end + now.end)
+            };
+            let at = moved(at.start)..moved(at.end);
+            if !(all.iter()).any(|n| !matches!(n.is, Is::Left(_)) && meet(&n.real, &at)) {
+                return Err(format!("{word:?} is forgotten, too"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A question about a name inside words that were left stays, whatever happens
 /// elsewhere, or if the letter moves; and what a scan finds there is one.
 fn still_asked(world: &mut World, before: &World, letter: &str, act: &str) -> Result<(), String> {
@@ -3521,16 +3663,35 @@ fn joins_by_full_name(world: &World, before: &World, letter: &str) -> Result<(),
         };
         let waits = (state.finds.iter())
             .filter(|find| find.category == Category::Person)
-            .map(|find| stems(&state.text[state.shown(&find.range)]));
+            .map(|find| state.shown(&find.range))
+            .map(|at| (at.start, &state.text[at]));
         let stands = (state.places.iter())
             .filter(|p| person(p.number))
-            .filter_map(|p| Some(stems(p.words.as_ref()?)));
-        let own: BTreeSet<BTreeSet<String>> = (waits.chain(stands))
-            .filter(|w| w.len() > 1 && lone.len() == 1 && lone.iter().all(|one| w.contains(one)))
-            .map(|w| sorted(&w))
+            .filter_map(|p| Some((p.range.start, p.words.as_deref()?)));
+        let whole: Vec<_> = (waits.chain(stands))
+            .map(|(at, words)| (sorted(&stems(words)), title(&state.text[..at], words)))
+            .filter(|(w, _)| {
+                w.len() > 1 && lone.len() == 1 && lone.iter().all(|one| w.contains(*one))
+            })
             .collect();
-        let own =
-            own.len() == 1 && person(number) && theirs.iter().any(|t| own.contains(&sorted(t)));
+        let own: BTreeSet<_> = whole.iter().map(|(words, _)| words).collect();
+        // Nor is "Mr Stone" that "Ms Belle Stone".
+        let titles = |w: &World, id: &str, numbers: &[Number]| -> BTreeSet<bool> {
+            let state = &w.letters[id].d.state;
+            let places = state.places.iter().filter(|p| numbers.contains(&p.number));
+            let words = |p: &Place| title(&state.text[..p.range.start], p.words.as_deref()?);
+            places.filter_map(words).collect()
+        };
+        let mut hers: BTreeSet<bool> = whole.iter().filter_map(|(_, title)| *title).collect();
+        for id in before.letters_of(&to) {
+            hers.extend(titles(before, &id, &there.group(there.root(into))));
+        }
+        let its = titles(before, letter, &old.group(number));
+        let against = its.iter().any(|title| hers == [!title].into());
+        let own = own.len() == 1
+            && person(number)
+            && !against
+            && theirs.iter().any(|t| own.contains(&sorted(t)));
         if let Some(word) = lone
             .first()
             .filter(|word| !own && lone.len() == 1 && word.is_ascii())

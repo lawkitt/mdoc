@@ -297,11 +297,15 @@ impl Open {
             && !met.any(|mark| mark.range.start <= at.start && at.end <= mark.range.end)
     }
 
-    /// What is decided, and in which Project words were left as they are. Of a
-    /// rest of longer ones nothing is said but with all of them.
+    /// The marks that say something of their own words: of a rest of longer ones
+    /// that were left, nothing is said but with all of them.
+    pub fn said(&self) -> impl Iterator<Item = &Mark> {
+        self.marks.iter().filter(|mark| !mark.is_rest())
+    }
+
+    /// What is decided, and in which Project words were left as they are.
     pub fn over(&self) -> impl Iterator<Item = (Over, Option<&str>)> {
-        let marks = self.marks.iter().filter(|mark| !mark.is_rest());
-        let marks = marks.map(|mark| (&mark.range, !mark.is_left(), mark.said_in()));
+        let marks = (self.said()).map(|mark| (&mark.range, !mark.is_left(), mark.said_in()));
         let wide = self.wide.iter().filter(|wide| self.is_split(wide));
         let wide =
             wide.filter_map(|wide| Some((&wide.range, false, Some(wide.said_in.as_deref()?))));
@@ -328,10 +332,7 @@ impl Open {
     /// The longer words around `at` that the user left as they are, also where
     /// something was decided in them since.
     pub fn left_around(&self, at: &Range<usize>) -> Option<Range<usize>> {
-        let left = self
-            .marks
-            .iter()
-            .filter(|mark| mark.is_left() && !mark.is_rest());
+        let left = self.said().filter(|mark| mark.is_left());
         (left
             .map(|mark| &mark.range)
             .chain(self.wide.iter().map(|wide| &wide.range)))

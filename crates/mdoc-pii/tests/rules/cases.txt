@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-485 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+487 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1830,3 +1830,7 @@ A: doc So Then Ivo Ashgrove sat. / A: mark Then Ivo Ashgrove / A: not Then Ivo A
 ## moved, words that were left stay so; doubled, nobody said it of both
 A: doc Rosa Oakes sat. / A: scan Rosa Oakes / A: all / B: doc Then Rosa Oakes pays. It rained. / B: not Rosa Oakes / B: mark Oakes / B: replace-one Oakes / B: asks / B: down / B: asks
 C: doc Then Rosa Oakes pays. It rained. / C: not Rosa Oakes / C: mark Oakes / C: replace-one Oakes / C: asks / C: double / C: asks Rosa Oakes / C: refused
+-- nor does it go along with one of another sentence that was made the same
+D: doc Rosa Oakes pays. Rita Oakes waits. It rained. / D: scan Rosa Oakes / D: scan Rita Oakes / D: not Rosa Oakes / D: not Rita Oakes / D: mark Oakes#0 / D: mark Oakes#1 / D: replace Oakes#0 / D: asks / D: over Rita|Rosa / D: instead Rosa Oakes / D: asks Rosa Oakes / D: refused
+## after Forget, the rest of a longer name that waits is asked about
+A: doc The office Alice Robert Stone. / A: scan office Alice Robert=org / A: keep office Alice Robert / A: scan Robert Stone / A: replace Robert Stone / A: scan Alice Robert Stone / A: forget Robert Stone / A: asks Alice / A: refused

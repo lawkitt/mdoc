@@ -4,7 +4,7 @@ use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{
         At, Copy, Document, Documents, Find, Grant, Left, Name, Names, Number, Numbers, Project,
-        Proposal, Refused, Reply, State, Way, Whose,
+        Proposal, Refused, Reply, Way, Whose,
     },
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -795,6 +795,9 @@ impl World {
                 | "over"
                 | "after"
                 | "type"
+                | "down"
+                | "double"
+                | "instead"
                 | "give"
                 | "leave"
                 | "late"
@@ -1318,13 +1321,13 @@ impl World {
                 })
             }
             // The first sentence goes to the end, or stands there too.
-            "down" | "double" => {
-                if sentence_again(&self.letters[letter].d.state, verb).is_none() {
+            "down" | "double" | "instead" => {
+                if sentence_again(&self.letters[letter].d, verb, one).is_none() {
                     return missing("one sentence");
                 }
                 self.on(letter, |project, d| {
                     project.refresh(d);
-                    let (edits, copied) = sentence_again(&d.state, verb).ok_or(Refused::Missing)?;
+                    let (edits, copied) = sentence_again(d, verb, one).ok_or(Refused::Missing)?;
                     let edits: Vec<_> = (edits.iter())
                         .map(|(range, new)| (range.clone(), new.as_str()))
                         .collect();
@@ -1599,23 +1602,45 @@ fn cut_off(
     words.collect()
 }
 
-/// The edits that bring the first sentence "down" to the end, or "double" it
-/// there, and what they copy to where.
-pub fn sentence_again(state: &State, verb: &str) -> Option<(Edits, (Range<usize>, usize))> {
+/// The edits that bring the sentence with the words `one`, or the first one,
+/// "down" to the end, "double" it there or put it there "instead" of the next
+/// one, and what they copy to where.
+pub fn sentence_again(
+    d: &Document,
+    verb: &str,
+    one: &str,
+) -> Option<(Edits, (Range<usize>, usize))> {
+    let state = &d.state;
+    let (words, nth) = one.split_once('#').unwrap_or((one, "0"));
+    let words = words.replace("\\n", "\n");
+    let real = d.real_text();
+    let there = (real.match_indices(&words)).nth(nth.parse().unwrap_or_default());
+    let at = there.map_or(0, |(at, _)| state.of_real(&(at..at)).start.offset);
     let inside = |at: usize| {
         let mut places = state.places.iter();
         places.any(|p| p.range.start < at && at < p.range.end)
     };
-    let mut stops = state.text.match_indices(". ").map(|(at, _)| at + 1);
-    let first = 0..stops.find(|at| !inside(*at))?;
     let end = state.text.len();
-    let mut edits = vec![(end..end, format!(" {}", &state.text[first.clone()]))];
+    let stops = state.text.match_indices(". ").map(|(at, _)| at + 1);
+    let stops: Vec<usize> = stops.filter(|at| !inside(*at)).chain([end]).collect();
+    let nth = stops.iter().position(|stop| at < *stop)?;
+    let from = nth.checked_sub(1).map_or(0, |before| stops[before] + 1);
+    let one = from..stops[nth];
+    let again = state.text[one.clone()].to_owned();
+    if verb == "instead" {
+        let next = one.end + 1..*stops.get(nth + 1)?;
+        let to = next.start;
+        return Some((vec![(next, again)], (one, to)));
+    }
+    let mut edits = vec![(end..end, format!(" {again}"))];
     let mut to = end + 1;
     if verb == "down" {
-        edits.insert(0, (first.clone(), String::new()));
-        to -= first.end;
+        // It is there already.
+        stops.get(nth + 1)?;
+        edits.insert(0, (one.clone(), String::new()));
+        to -= one.len();
     }
-    Some((edits, (first, to)))
+    Some((edits, (one, to)))
 }
 
 pub type Edits = Vec<(Range<usize>, String)>;

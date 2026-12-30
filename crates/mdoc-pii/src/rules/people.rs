@@ -222,7 +222,7 @@ impl Project<'_> {
         let mut open = Open::of(&d.state);
         // What it only proposed stays a proposal, also beside her words.
         self.note_asked(&d.id, &mut open);
-        let marks: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
+        let marks: Vec<_> = open.said().map(|mark| mark.range.clone()).collect();
         let rest: Vec<Span> = {
             let text = Text::of(&open.text, &open.cuts());
             let rest = |find: &Span| {
