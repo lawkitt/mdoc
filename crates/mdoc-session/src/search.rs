@@ -399,8 +399,8 @@ struct Written {
     /// number seen by then; those of the clipboard with the Project whose
     /// names replaced them, which keeps them when the document leaves.
     sent: BTreeMap<(Option<String>, String), BTreeMap<usize, Number>>,
-    /// The aliases that a copy of it with places held, and those that one
-    /// without did, as the clipboard's.
+    /// The aliases that a copy of it held with their places, and those that one
+    /// held without, as the clipboard does.
     held: [BTreeSet<String>; 2],
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
@@ -753,15 +753,13 @@ impl<D: Driver> Run<'_, D> {
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
             CopyText => {
                 if let Some(view) = self.show(document) {
-                    // One of a text that is not saved yet has no places, as the
-                    // clipboard's.
-                    let waits = self.slots(document)? != self.stored(document)?;
+                    let stored = self.stored(document)?;
                     self.app.set_clipboard(BEFORE);
                     self.app.copy_text(&view);
                     self.settle();
                     let copied = self.app.clipboard();
                     if copied != BEFORE {
-                        self.sent(document, None, &read(&copied)?, waits)?;
+                        self.sent(document, None, &read(&copied)?, Some(&stored))?;
                     }
                 }
             }
@@ -944,7 +942,7 @@ impl<D: Driver> Run<'_, D> {
         self.world.reached.copies += 1;
         let copied = read(&copied)?;
         self.check_known("Copy for AI", document, &copied)?;
-        self.sent(document, None, &copied, false)
+        self.sent(document, None, &copied, Some(&copied))
     }
 
     /// Replace Known Names in Clipboard, over the letter as written.
@@ -967,27 +965,30 @@ impl<D: Driver> Run<'_, D> {
         let copied = read(&copied)?;
         self.check_aliased("the clipboard", document, &copied, Self::stored)?;
         let project = self.project(document);
-        self.sent(document, project, &copied, true)
+        self.sent(document, project, &copied, None)
     }
 
-    /// `copied` left `document`, or by the names of `project` alone.
+    /// `copied` left `document`, or by the names of `project` alone. Its
+    /// aliases have places where `stored` has them, too: not those that an Undo
+    /// brought back and no save has stored yet, nor the clipboard's.
     fn sent(
         &mut self,
         document: usize,
         project: Option<String>,
         copied: &Slots,
-        clipboard: bool,
+        stored: Option<&Slots>,
     ) -> Result<(), String> {
         self.check_slots("a copy", document, copied)?;
         let last = (self.world.whose.last_key_value()).map_or(0, |(number, _)| *number);
         let Written {
             names, sent, held, ..
         } = &mut self.world.documents[document];
-        for (alias, name) in copied.iter().zip(names) {
+        for (at, (alias, name)) in copied.iter().zip(names).enumerate() {
             if number_of(alias).is_some() {
                 let stood = sent.entry((project.clone(), alias.clone())).or_default();
                 stood.insert(*name, last);
-                held[usize::from(clipboard)].insert(alias.clone());
+                let placed = stored.is_some_and(|stored| stored[at] == *alias);
+                held[usize::from(!placed)].insert(alias.clone());
             }
         }
         Ok(())
