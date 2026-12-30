@@ -72,13 +72,15 @@ impl OnlyHere {
                 people.push((Who::Known(number), words));
             }
         }
+        let mut new: HashMap<&Who, Vec<String>> = HashMap::new();
         for (who, category, words) in asked {
             if let Who::New(_) = who {
                 only.full
                     .extend(is_full(words, *category).then(|| who.clone()));
-                people.push((who.clone(), vec![words.clone()]));
+                new.entry(who).or_default().push(words.clone());
             }
         }
+        people.extend(new.into_iter().map(|(who, words)| (who.clone(), words)));
         // Each once: a long text says a name often.
         let words: BTreeSet<_> = people.iter().flat_map(|(_, words)| words).collect();
         let words: Vec<_> = words.into_iter().map(String::as_str).collect();

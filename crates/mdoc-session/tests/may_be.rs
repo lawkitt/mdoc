@@ -671,6 +671,37 @@ fn same_as_of_a_name_that_one_has_is_for_every_letter() {
     }
 }
 
+/// Samuel Okafor is new, and the letter calls him Okafor, too: a surname that
+/// Daniel has as well. He is himself all the same, so Nadia is him in every
+/// letter, wherever in this one the user points at him.
+#[test]
+fn same_as_somebody_new_with_a_full_name_is_for_every_letter() {
+    for his in [1, 2] {
+        let letters = Letters::new();
+        letters.replaced("Daniel Okafor paid.", &["Daniel Okafor"]);
+        let first = letters.replaced("Nadia called.", &["Nadia"]);
+        let nadia = first.state().places[0].number;
+        let found = ["Nadia", "Samuel Okafor", "Okafor"];
+        let mut second = letters.letter("Nadia met Samuel Okafor. Okafor left.", &found);
+        let who = whose(&mut second);
+        assert!(
+            matches!(&who[1], Who::New(_)) && who[1] == who[2],
+            "{who:?}"
+        );
+        assert!(!second.only_here(&[]).has(nadia, &who[his]), "{his}");
+        let [all, him] = [0, his].map(|one| second.mentions()[one].at);
+        let all = Choice {
+            at: all,
+            reach: Reach::All,
+        };
+        let done = second.same_as(Some(&letters.vault), &[all], Whom::At(him), &[]);
+        let samuel = Who::Known(done.expect("whom the user chose").answer);
+        assert_eq!(whose(&mut second)[0], samuel, "{his}");
+        let mut first = OpenDocument::open(&letters.vault, first.id().unwrap()).unwrap();
+        assert_eq!(whose(&mut first), [samuel], "{his}");
+    }
+}
+
 /// "Mr Okafor" is a lone surname of two, too: he is Sam in this letter alone.
 #[test]
 fn same_as_of_a_surname_with_a_title_is_for_this_letter() {
