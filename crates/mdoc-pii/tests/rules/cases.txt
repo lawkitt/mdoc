@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-498 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+499 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1857,3 +1857,5 @@ C@0: doc The office Robert Stone paid. / C: mark Robert / C: not Robert / C: det
 ## words that the user marks are asked about, whatever was said of them with their title
 A@0: doc Ms Lee paid. / A: scan Ms Lee / A: keep Ms Lee / A: mark Lee / A: asks Lee / A: refused / A: scan Lee / A: asks Lee / A: refused
 B@0: doc Ms Ann Lee paid. / B: scan Ms Ann Lee / B: keep Ms Ann Lee / B: mark Ann / B: mark Ann Lee / B: asks Ann Lee / B: refused
+## a name that runs into a link is settled by one answer, but not for another in the address
+A@0: doc Ann **[Hart](https://x.invalid/Bob)** paid. / A: detect Ann **[Hart / A: keep Ann **[Hart](https://x.invalid/Bob)** / A: asks / A: scan Bob / A: asks Bob / A: refused

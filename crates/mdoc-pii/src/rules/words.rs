@@ -1546,11 +1546,13 @@ impl<'s> Text<'s> {
         TITLES.contains(&word.word.lower.as_str()) || self.is_syntax(&word.at)
     }
 
-    /// Whether the name at `range` has each word of `mark`, but for titles and
-    /// the names of tags.
+    /// Whether the name at `range` has each word of `mark`, but for titles, the
+    /// names of tags and what stands beside the words.
     pub fn is_all_of(&self, range: &Range<usize>, mark: &Range<usize>) -> bool {
-        let mut all = self.touched(mark).filter(|w| !self.no_word_of(w));
-        all.all(|w| range.start <= w.at.start && w.at.end <= range.end)
+        let all = self.touched(mark).filter(|w| !self.no_word_of(w));
+        let mut all: Vec<_> = all.collect();
+        self.only_words(&mut all, |w| &w.at);
+        (all.iter()).all(|w| range.start <= w.at.start && w.at.end <= range.end)
     }
 
     /// Whether each word in `range` is under one of `over`, titles, the names

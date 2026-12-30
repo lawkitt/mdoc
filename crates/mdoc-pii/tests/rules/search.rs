@@ -317,7 +317,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     if dice.below(3) == 0 {
         let forms = *dice.of(&NAMES);
         let (full, short) = (forms[0], *dice.of(&forms[..forms.len().min(2)]));
-        let (text, wide) = match dice.below(11) {
+        let (text, wide) = match dice.below(12) {
             // One that ends inside a name, whatever becomes of that.
             4 => {
                 let (full, start) = *dice.of(&[
@@ -462,6 +462,26 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                     if dice.below(2) == 0 {
                         steps.push(format!("{one}: detect {part}"));
                     }
+                }
+                return steps;
+            }
+            // A name that runs into a link, whose address may say another one.
+            11 => {
+                let first = *dice.of(&["Ann", "A.", "Анна"]);
+                let last = *dice.of(&["Hart", "Stone", "Петрова"]);
+                let (open, close) = *dice.of(&[("[", ""), ("**[", "**"), ("*[", "*")]);
+                let address = *dice.of(&["https://x.invalid", "https://x.invalid/Bob"]);
+                let found = format!("{first} {open}{last}");
+                let all = format!("{found}]({address}){close}");
+                let says = dice.of(&["not", "not-one", "keep", "keep-one"]);
+                let mut steps = vec![
+                    format!("{one}: type {all} paid."),
+                    format!("{one}: detect {found}"),
+                    format!("{one}: {says} {all}"),
+                ];
+                if address.ends_with("Bob") {
+                    let verb = dice.of(&["scan", "mark"]);
+                    steps.insert(1 + dice.below(3), format!("{one}: {verb} Bob"));
                 }
                 return steps;
             }
@@ -996,7 +1016,12 @@ fn any_form(dice: &mut Dice) -> &'static str {
 /// What a reader sees of it, whatever formats it.
 fn seen_letters(text: &str) -> String {
     // Nobody sees where a link goes, nor a tag.
-    let unseen = ["](https://x.invalid)", "<b>", "</b>"];
+    let unseen = [
+        "](https://x.invalid)",
+        "](https://x.invalid/Bob)",
+        "<b>",
+        "</b>",
+    ];
     let text = unseen
         .iter()
         .fold(text.to_owned(), |text, one| text.replace(one, ""));
@@ -2608,7 +2633,7 @@ impl Judge {
                 // Nor is a link's address any of its words. What a mark glues to
                 // a word is letters of it: "_Hartу_\u{200e}and" is one word.
                 let len = |w: &&str| {
-                    let seen = w.replace("](https://x.invalid)", " ");
+                    let seen = w.replace("/Bob)", ")").replace("](https://x.invalid)", " ");
                     let seen = seen.replace("_\u{200e}", "").replace('\u{200e}', "");
                     stems(&seen.replace(['@', '+', '/'], " ")).len() + inner(w)
                 };
@@ -3027,6 +3052,12 @@ fn leaves_just_that(
         };
         person && one.zip(other).is_some_and(beside)
     };
+    // What a reader sees of it: no link's address.
+    let words_at = tokens(&text);
+    let shown = |range: &Range<usize>| -> Vec<&Range<usize>> {
+        let inside = |at: &&Range<usize>| range.start <= at.start && at.end <= range.end;
+        words_at.iter().filter(inside).collect()
+    };
     for find in finds {
         let inside = |t: &&Mention| {
             let (at, words) = (&t.real, &text[find.clone()]);
@@ -3036,6 +3067,7 @@ fn leaves_just_that(
                 && !matches!(t.is, Is::Left(_))
                 && stems(&t.words) != stems(words)
                 && is_too_wide(&t.words)
+                && shown(at) != shown(&find)
                 && !of_halves(t)
         };
         if taken.iter().copied().any(|t| inside(&t)) && !stands(&find) {
@@ -3267,12 +3299,14 @@ fn asks_what_reaches_out(
         cut && own.start < at.end || own.start < at.start && at.start < own.end && own.end < at.end
     };
     let left: Vec<_> = left.filter(reach).collect();
-    // Of just these words it has its answer.
-    if wide(d).any(|at| at == own) {
-        return Ok(());
-    }
+    // Of just these words, or of some of them, it has its answer.
+    let said: Vec<_> = wide(d)
+        .filter(|at| own.start <= at.start && at.end <= own.end)
+        .collect();
     let now = world.mentions(letter);
-    for at in capitals(&text, &own) {
+    let mut words = capitals(&text, &own);
+    words.retain(|at| (said.iter()).all(|said| at.start < said.start || said.end < at.end));
+    for at in words {
         let of_other = left.iter().any(|l| l.start <= at.start && at.end <= l.end);
         let meets = |m: &Mention| m.real.start < at.end && at.start < m.real.end;
         if of_other && !(now.iter()).any(|m| !matches!(m.is, Is::Left(_)) && meets(m)) {
