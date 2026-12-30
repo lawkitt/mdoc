@@ -790,6 +790,7 @@ impl World {
                 | "new"
                 | "same"
                 | "merge"
+                | "same-all"
                 | "fix"
                 | "mark"
                 | "over"
@@ -1201,6 +1202,14 @@ impl World {
                     .state
                     .shown(&span(&self.letters[letter].d, m.real));
                 self.on(letter, |project, d| project.assign(d, &[range], number))
+            }
+            // All of the name in this letter alone.
+            "same-all" => {
+                let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
+                let number = self.named(letter, &to)?;
+                let all = self.alike(letter, &m);
+                let ranges: Vec<_> = all.into_iter().map(|m| m.range).collect();
+                self.on(letter, |project, d| project.assign(d, &ranges, number))
             }
             "merge" => {
                 let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);

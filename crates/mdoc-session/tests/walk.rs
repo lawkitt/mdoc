@@ -16,7 +16,7 @@ use common::{Editor, Folder};
 use mdoc_history::Copied;
 use mdoc_pii::{
     Category, Detection, Recognizer,
-    rules::{Left, Refused, Reply, State, Way},
+    rules::{Left, Refused, Reply, State, Way, Whose, untitled},
 };
 use mdoc_session::open::{
     Choice, Done, Looked, OpenDocument, OpenReply, Reach, Spot, Undone, Whom, Why,
@@ -252,6 +252,63 @@ enum Both {
     Skipped,
 }
 
+/// Whether "Same as…" makes no one of the two whom `letter` mentions (#2170,
+/// decision 10): the Project knows both by full names, two people fit the lone
+/// word of one, or the user kept them apart.
+fn stay_two(
+    world: &mut World,
+    letter: &str,
+    one: &Option<Mention>,
+    other: &Option<Mention>,
+) -> bool {
+    let (Some(one), Some(other)) = (one, other) else {
+        return false;
+    };
+    let owner = world.owner(letter);
+    if let world::Owner::Letter(_) = owner {
+        return false;
+    }
+    let d = world.letters[letter].d.clone();
+    let mut who = |m: &Mention| {
+        let number = match &m.is {
+            Is::Replaced(number, ..) => Some(*number),
+            Is::Asked(asked) => match asked.whose {
+                Whose::Known(number) => Some(number),
+                Whose::New(_) => None,
+            },
+            _ => None,
+        };
+        let here = world.alike(letter, m).into_iter();
+        let here = here.filter(|m| matches!(m.is, Is::Asked(_)));
+        let mut words: Vec<String> = here.map(|m| m.words).collect();
+        world.within(&owner, |project, _| {
+            if let Some(number) = number {
+                let (all, called) = project.listed(&project.names.group(number));
+                words.extend(all.into_iter().take(called));
+            }
+            let full = |words: &String| {
+                let long = |word: &&str| word.chars().filter(|c| c.is_alphanumeric()).count() > 1;
+                untitled(words).split_whitespace().filter(long).count() > 1
+            };
+            let full = words.iter().any(full);
+            let person = number.is_none_or(|number| {
+                (project.names.seen(number)).is_some_and(|(.., own)| own == Category::Person)
+            });
+            let words: Vec<_> = words.iter().map(String::as_str).collect();
+            let lone = person && !full && project.asked_again(&d, &words).contains(&true);
+            (number.map(|n| project.names.root(n)), full, lone)
+        })
+    };
+    let ((one, full, lone), (other, other_full, other_lone)) = (who(one), who(other));
+    let names = world.names.get(&owner).cloned().unwrap_or_default();
+    let mut apart = world.apart.get(&owner).into_iter().flatten();
+    let apart = apart.any(|(a, b)| {
+        let pair = [Some(names.root(*a)), Some(names.root(*b))];
+        pair == [one, other] || pair == [other, one]
+    });
+    one != other && (full && other_full || lone || other_lone || apart)
+}
+
 /// A step in the rules' own world, and the same one in the app.
 fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
     let (letter, act) = step.split_once(": ").expect("a step");
@@ -456,7 +513,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
         Some(Mention {
             is: Is::Asked(asked),
             ..
-        }) => matches!(asked.whose, mdoc_pii::rules::Whose::New(_)),
+        }) => matches!(asked.whose, Whose::New(_)),
         _ => false,
     };
     let at = |m: &Option<Mention>| {
@@ -526,7 +583,14 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
     let to = one.parse::<u32>().ok().filter(|project| *project > 0);
     let owner = app.owner(world, letter);
     let home = world.letters[letter].project;
-    let Some(rules) = model(world.step(step))? else {
+    // "Same as…" combines two names, or gives the one this letter's places.
+    let combined = verb == "merge" && placed(&first) && !stay_two(world, letter, &first, &second);
+    let here = format!("{letter}: same-all {rest}");
+    let played = match verb == "merge" && !combined {
+        true => world.step(&here),
+        false => world.step(step),
+    };
+    let Some(rules) = model(played)? else {
         return Ok(Both::Skipped);
     };
     // An answer to a Project's document stays there.
@@ -540,7 +604,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
     }
     // Where nothing changed, or only names were combined, the app has no step
     // of Undo.
-    let combined = verb == "merge" && placed(&first) && placed(&second);
+    let combined = combined && placed(&second);
     if let Some(held) = world.letters.get_mut(letter)
         && (combined || held.d.state == was.state)
     {
