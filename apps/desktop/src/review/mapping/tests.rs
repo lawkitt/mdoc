@@ -374,32 +374,41 @@ fn unticking_a_name_in_several_places_asks_first(cx: &mut gpui::TestAppContext) 
     assert!(typed, "Esc goes on from the list");
 }
 
-/// Keep takes only the same words: unticking a name keeps those that its row
-/// shows, wherever they stand, and then its next ones.
+/// Keep and Not a name take only the same words: in the list those that the
+/// name's row shows, wherever they stand, and then its next ones.
 #[gpui::test]
-fn unticking_a_name_keeps_the_words_its_row_shows(cx: &mut gpui::TestAppContext) {
-    let (app, cx) = crate::document::tests::boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        let found = [
-            ("Maya Bennett", Category::Person),
-            ("Bennett", Category::Person),
-        ];
-        app.show_scanned("Bennett paid. Maya Bennett signed.", &found, cx);
-        app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
-        let shown = |app: &DocumentView| app.pii.shown().names[0].words().to_string();
-        let kept = |app: &DocumentView| {
-            let kept = app.pii.shown().all(Kind::Kept);
-            kept.map(|place| place.label().to_string())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(app.pii.shown().names.len(), 1, "one person");
-        assert_eq!(shown(app), "Maya Bennett");
-        let name = app.pii.shown().names[0].id;
-        app.toggle_entity(name, window, cx);
-        assert_eq!(kept(app), ["Maya Bennett"]);
-        app.toggle_entity(name, window, cx);
-        assert_eq!(kept(app), ["Bennett", "Maya Bennett"]);
-    });
+fn the_list_leaves_the_words_a_row_shows(cx: &mut gpui::TestAppContext) {
+    let sources = [
+        "Bennett paid. Maya Bennett signed.",
+        "Maya Bennett signed. Bennett paid.",
+    ];
+    for (source, not_a_name) in sources
+        .into_iter()
+        .flat_map(|one| [(one, false), (one, true)])
+    {
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update_in(cx, |app, window, cx| {
+            let found = [
+                ("Maya Bennett", Category::Person),
+                ("Bennett", Category::Person),
+            ];
+            app.show_scanned(source, &found, cx);
+            app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+            assert_eq!(app.pii.shown().names.len(), 1, "one person");
+            let name = app.pii.shown().names[0].clone();
+            assert_eq!(&*name.words(), "Maya Bennett");
+            let mut leave = |app: &mut DocumentView, cx: &mut Context<DocumentView>| {
+                match not_a_name {
+                    true => app.not_a_name_identity(name.id, cx),
+                    false => app.toggle_entity(name.id, window, cx),
+                }
+                app.editor.read(cx).text().to_string()
+            };
+            let first = source.replace("Bennett paid", &format!("{} paid", name.alias));
+            assert_eq!(leave(app, cx), first, "not a name: {not_a_name}");
+            assert_eq!(leave(app, cx), source, "not a name: {not_a_name}");
+        });
+    }
 }
 
 /// A place typed a moment ago counts, too: Keep asks before it shows both.

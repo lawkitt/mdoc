@@ -193,26 +193,38 @@ final class HandOffRefusalTests: XCTestCase {
         XCTAssertEqual(unfiled.keyAction(.keep, for: proposed), .keep)
     }
 
-    /// Keep takes only the same words: in the list those that the name's row
-    /// shows, wherever they stand, and then its next ones (#2324).
-    func testKeepInTheListKeepsTheWordsItShows() throws {
-        let seeded = try Fixture.seeded()
-        let text = "Ellison paid. Maya Ellison met us."
-        let session = try seeded.library.importDocument(.text(text), title: "Unfiled", into: nil)
-        _ = try session.recognize(observer: TestObserver())
-        _ = try session.propose([
-            .init(wording: "Maya Ellison", category: .person), .init(wording: "Ellison", category: .person),
-        ])
-        _ = try session.replaceAllPending()
-        let model = DocumentViewModel(
-            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: seeded.storage)
-        let kept = { model.snapshot.candidates.filter { $0.state == .kept }.map(\.original) }
-        let maya = try XCTUnwrap(model.snapshot.identities.first)
-        XCTAssertEqual(maya.primaryWording, "Maya Ellison")
-        XCTAssertEqual(model.snapshot.mentions(of: maya.id).count, 2, "one person")
-        model.decide(identities: [maya.id], .keep)
-        XCTAssertEqual(kept(), ["Maya Ellison"])
-        model.decide(identities: [maya.id], .keep)
-        XCTAssertEqual(kept(), ["Ellison", "Maya Ellison"])
+    /// Keep and Not a name take only the same words: in the list those that
+    /// the name's row shows, wherever they stand, and then its next ones
+    /// (#2324).
+    func testTheListLeavesTheWordsARowShows() throws {
+        for text in ["Ellison paid. Maya Ellison met us.", "Maya Ellison met us. Ellison paid."] {
+            for notAName in [false, true] {
+                let seeded = try Fixture.seeded()
+                let session = try seeded.library.importDocument(.text(text), title: "Unfiled", into: nil)
+                _ = try session.recognize(observer: TestObserver())
+                _ = try session.propose([
+                    .init(wording: "Maya Ellison", category: .person), .init(wording: "Ellison", category: .person),
+                ])
+                _ = try session.replaceAllPending()
+                let model = DocumentViewModel(
+                    session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()),
+                    storage: seeded.storage)
+                let maya = try XCTUnwrap(model.snapshot.identities.first)
+                XCTAssertEqual(maya.primaryWording, "Maya Ellison")
+                XCTAssertEqual(model.snapshot.mentions(of: maya.id).count, 2, "one person")
+                let leave = {
+                    if notAName {
+                        model.notAName(identities: [maya.id])
+                    } else {
+                        model.decide(identities: [maya.id], .keep)
+                    }
+                }
+                let first = text.replacingOccurrences(of: "Ellison paid", with: "\(maya.alias) paid")
+                leave()
+                XCTAssertEqual(model.snapshot.markdown, first, "Not a name: \(notAName)")
+                leave()
+                XCTAssertEqual(model.snapshot.markdown, text, "Not a name: \(notAName)")
+            }
+        }
     }
 }
