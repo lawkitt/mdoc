@@ -347,7 +347,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         steps.push(format!("A: type {first} {last} met {other} {last}."));
         steps.push(format!("A: scan {first} {last}"));
         // Perhaps known by hand only.
-        match dice.below(4) {
+        match dice.below(5) {
             // Or joined to that one before.
             1 => steps.extend([
                 "A: all".to_owned(),
@@ -364,6 +364,28 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                 format!("B: scan {last}"),
                 format!("B: give {last}|1"),
             ]),
+            // Or both are known: the other one perhaps also by a slip, or as
+            // one with the first for a while.
+            2 => {
+                steps.push(format!("A: scan {other} {last}"));
+                steps.push("A: all".to_owned());
+                if dice.below(2) == 0 {
+                    steps.push(format!("A: type {other} {last} paid."));
+                    steps.push(format!("A: scan {other} {last}"));
+                    steps.push(format!("A: give {other} {last}|1"));
+                }
+                steps.push(format!("B: type Dear {last}, hello."));
+                steps.push(format!("B: scan {last}"));
+                steps.push(format!("B: give {last}|1"));
+                if dice.below(2) == 0 {
+                    steps.push("B: list-merge 1|2".to_owned());
+                    steps.push(format!("B: over Dear|Dear {typed}"));
+                    steps.push(format!("B: scan {typed} {last}"));
+                    steps.push("B: all".to_owned());
+                    steps.push("B: unmerge 1".to_owned());
+                    return steps;
+                }
+            }
             _ => steps.extend([
                 format!("A: scan {other} {last}"),
                 "A: all".to_owned(),
@@ -3242,6 +3264,7 @@ fn leaves_just_that(
     // "Elm Row Ltd" is asked about again where "Elm Row LLP" is (#2275).
     // So is any firm that stands elsewhere without its form.
     let is_firm = without_form(&on_one_line(&m.words)).is_some()
+        || firm(&stems(&m.words)) == firm(&stems("Elm Row Ltd ООО"))
         || firms
             .iter()
             .any(|other| one_firm(&stems(other), &stems(&m.words)));
@@ -4365,7 +4388,9 @@ fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         let one = names.root(number);
         let mut lone = here.places.iter().filter(|q| {
             let at = here.real(q.range.start.into())..here.real(q.range.end.into());
-            names.root(q.number) == one && p.range.start <= at.start && at.end <= p.range.end
+            (q.by_hand || names.root(q.number) == one)
+                && p.range.start <= at.start
+                && at.end <= p.range.end
         });
         let lone = lone.find_map(|q| q.words.as_deref().filter(|w| stems(w).len() == 1));
         let Some(lone) = lone.filter(|_| stems(&p.words).len() == 2 && !is_too_wide(&p.words))
@@ -4375,10 +4400,27 @@ fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         let placed = states.iter().flat_map(|state| &state.places);
         let placed = placed.filter(|q| names.root(q.number) == one);
         let held = names.iter().filter(|(n, _)| names.root(*n) == one);
-        let held = held.flat_map(|(_, name)| name.known().map(|held| &*held.words));
-        let full = placed.filter_map(|q| q.words.as_deref()).chain(held);
-        let full: Vec<&str> = full.filter(|w| stems(w).len() > 1).collect();
-        let other = |w: &&str| fuller(w, lone) && !may_be(w, &p.words) && !may_be(&p.words, w);
+        let held = held.flat_map(|(_, name)| name.known().map(|held| (&*held.words, held.by_hand)));
+        let full = placed.filter_map(|q| Some((q.words.as_deref()?, q.by_hand)));
+        let mut full: Vec<_> = full.chain(held).collect();
+        full.retain(|(w, _)| stems(w).len() > 1);
+        // By hand it may be a slip, unless the user said so in this letter.
+        let once = here.once.iter().map(|o| (&*o.words, o.by_hand));
+        let said = here
+            .places
+            .iter()
+            .filter_map(|q| Some((q.words.as_deref()?, q.by_hand)));
+        if (said.chain(once)).any(|(w, by_hand)| by_hand && stems(w) == stems(&p.words)) {
+            continue;
+        }
+        if full.iter().any(|(_, by_hand)| !by_hand) {
+            full.retain(|(_, by_hand)| !by_hand);
+        }
+        let full: Vec<&str> = full.into_iter().map(|(w, _)| w).collect();
+        let other = |w: &&str| {
+            let same = may_be(w, &p.words) || may_be(&p.words, w) || glued(w, &p.words);
+            fuller(w, lone) && !same
+        };
         if !full.is_empty() && full.iter().all(other) {
             return Err(format!("{:?} is asked about as {:?}", p.words, full[0]));
         }
