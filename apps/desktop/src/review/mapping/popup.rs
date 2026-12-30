@@ -711,23 +711,22 @@ impl DocumentView {
             .map(Place::label)
             .collect()
     }
-    /// The words that Keep, or Not a name, changes in `choice`.
-    fn left_labels(&self, choice: Choice, not_a_name: bool) -> Vec<Arc<str>> {
-        let taken = self.pii.open.left_with(choice);
-        self.labels(choice, |place| {
-            (not_a_name || place.kind != Kind::Kept)
-                && taken.contains(&(place.at.start..place.at.end))
-        })
-    }
-    /// How many places Keep, or Not a name, changes in `choice`, and whether
-    /// it leaves others there, which have other words.
-    pub(super) fn leaves(&self, choice: Choice, not_a_name: bool) -> Leaves {
-        let all = self.labels(choice, |place| not_a_name || place.kind != Kind::Kept);
-        let places = self.left_labels(choice, not_a_name).len();
-        Leaves {
-            places,
-            fewer: places < all.len(),
+    /// How far Keep and Not a name reach in `choice`.
+    pub(super) fn leaves(&self, choice: Choice) -> Leaves {
+        let key = (self.pii.shown.revision, choice);
+        if let Some((read, leaves)) = self.pii.mapping.leaves.get()
+            && read == key
+        {
+            return leaves;
         }
+        let places = self.pii.open.left_with(choice).len();
+        let leaves = Leaves {
+            places,
+            // None of somebody forgotten.
+            fewer: places > 0 && places < self.labels(choice, |_| true).len(),
+        };
+        self.pii.mapping.leaves.set(Some((key, leaves)));
+        leaves
     }
     /// Keep every original in scope: pending mentions stop being proposed and
     /// applied ones return to their originals, as one undo step.
@@ -750,7 +749,9 @@ impl DocumentView {
         if self.project.link().is_some() {
             return false;
         }
-        let kept = self.left_labels(choice, false);
+        let taken = self.pii.open.left_with(choice);
+        let taken = |place: &Place| taken.contains(&(place.at.start..place.at.end));
+        let kept = self.labels(choice, |place| place.kind != Kind::Kept && taken(place));
         if kept.is_empty() {
             return false;
         }
@@ -777,7 +778,7 @@ impl DocumentView {
     }
     /// Not a name for every mention of name `id`: the list's row menu.
     pub(crate) fn not_a_name_identity(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(choice) = self.all_of(id)
+        if let Some(choice) = self.shown_words_of(id)
             && self.leave_out(choice, cx)
             && self.pii.popup.is_some()
         {
@@ -786,7 +787,10 @@ impl DocumentView {
     }
     /// Not a name for the places of `choice`. Whether anything came off.
     fn leave_out(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
-        let words = self.left_labels(choice, true);
+        let taken = self.pii.open.left_with(choice);
+        let words = self.labels(choice, |place| {
+            taken.contains(&(place.at.start..place.at.end))
+        });
         let Some(did) = self.act(cx, |open, vault| open.leave(vault, choice, true)) else {
             return false;
         };
@@ -866,13 +870,14 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(annotation) = self.active_annotation() else {
-            return;
-        };
         // A Project has no Keep (#1429): nothing to ask about.
         if self.active_is_kept() || self.project.link().is_some() {
             return;
         }
+        self.read_questions(cx);
+        let Some(annotation) = self.active_annotation() else {
+            return;
+        };
         let asked = self.pii.mapping.confirm_keep;
         let shown = self.pii.mapping.scope;
         let Some(choice) = self.choice_in(scope) else {
@@ -881,7 +886,7 @@ impl DocumentView {
         let ask = KeepAsk {
             annotation,
             scope,
-            leaves: self.leaves(choice, false),
+            leaves: self.leaves(choice),
         };
         if ask.leaves.places > 1 && asked != Some(ask) {
             self.pii.mapping.confirm_keep = Some(ask);

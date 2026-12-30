@@ -374,33 +374,52 @@ fn unticking_a_name_in_several_places_asks_first(cx: &mut gpui::TestAppContext) 
     assert!(typed, "Esc goes on from the list");
 }
 
-/// A name with two wordings is unticked one wording at a time: Keep reaches
-/// only the same words. Undo takes back one at a time.
+/// Keep takes only the same words: unticking a name keeps those that its row
+/// shows, wherever they stand, and then its next ones.
 #[gpui::test]
-fn unticking_a_name_again_keeps_its_other_words(cx: &mut gpui::TestAppContext) {
+fn unticking_a_name_keeps_the_words_its_row_shows(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     app.update_in(cx, |app, window, cx| {
         let found = [
             ("Maya Bennett", Category::Person),
             ("Bennett", Category::Person),
         ];
-        app.show_scanned("Maya Bennett met us. Bennett paid.", &found, cx);
+        app.show_scanned("Bennett paid. Maya Bennett signed.", &found, cx);
+        app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+        let shown = |app: &DocumentView| app.pii.shown().names[0].words().to_string();
+        let kept = |app: &DocumentView| {
+            let kept = app.pii.shown().all(Kind::Kept);
+            kept.map(|place| place.label().to_string())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(app.pii.shown().names.len(), 1, "one person");
+        assert_eq!(shown(app), "Maya Bennett");
         let name = app.pii.shown().names[0].id;
         app.toggle_entity(name, window, cx);
-        assert_eq!(app.pii.shown().count(Kind::Kept), 1);
+        assert_eq!(kept(app), ["Maya Bennett"]);
         app.toggle_entity(name, window, cx);
-        assert_eq!(app.pii.shown().count(Kind::Kept), 2);
-        window.focus(&app.editor.read(cx).focus_handle(cx), cx);
+        assert_eq!(kept(app), ["Bennett", "Maya Bennett"]);
     });
-    for kept in [1, 0] {
-        cx.run_until_parked();
-        cx.dispatch_action(mdoc_editor::Undo);
-        cx.run_until_parked();
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.pii.shown().count(Kind::Kept), kept, "one step each")
+}
+
+/// A place typed a moment ago counts, too: Keep asks before it shows both.
+#[gpui::test]
+fn keep_asks_about_a_place_just_typed(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    let source = "Павлова М.С. пишет. ";
+    app.update(cx, |app, cx| app.show_scanned(source, &FOUND, cx));
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        app.apply_all_pii(&crate::review::PiiApplyAll, window, cx);
+        app.editor.update(cx, |editor, cx| {
+            let end = editor.text().len();
+            let typed = [(end..end, INITIALS.to_owned())];
+            assert!(editor.replace_ranges(editor.revision(), &typed, cx));
         });
-    }
+        let name = app.pii.shown().names[0].id;
+        app.toggle_entity(name, window, cx);
+        assert_eq!(app.pii.shown().count(Kind::Kept), 0, "it asks first");
+    });
 }
 
 /// An open card's alias field takes the alias its name was given

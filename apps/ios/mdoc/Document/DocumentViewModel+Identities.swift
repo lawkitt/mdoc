@@ -30,20 +30,15 @@ extension DocumentViewModel {
         decide(identities: [identity.id], decision)
     }
 
-    /// Replace every mention of each identity, or Keep its next words, one undo step each;
+    /// Replace or Keep every mention of each identity, one undo step each;
     /// the toast's Undo takes them all back.
     func decide(identities ids: [IdentityID], _ decision: Decision) {
         guard !reviewWaitsForJob(), !ids.isEmpty, decision != .keep || offersKeep else { return }
-        // Keep takes only the same words, so it says which.
-        let names = ids.compactMap { id in
-            decision == .keep
-                ? firstMention(of: id, for: .keep)?.original
-                : snapshot.identities.first { $0.id == id }?.primaryWording
-        }
+        let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
         var steps = 0
         for id in ids {
             let before = snapshot.undoStep?.id
-            guard let first = firstMention(of: id, for: decision) else { continue }
+            guard let first = shownMention(of: id) else { continue }
             guard decide(first.id, decision, scope: .all) else { break }
             if snapshot.undoStep?.id != before { steps += 1 }
         }
@@ -56,10 +51,12 @@ extension DocumentViewModel {
         toast = undoToast(text + leftToReview(of: ids), steps: steps)
     }
 
-    /// The mention by which `decision` goes to all of a name. Keep takes only
-    /// the places with the same words, so it starts at one that isn't kept yet.
-    func firstMention(of id: IdentityID, for decision: Decision) -> Candidate? {
-        snapshot.mentions(of: id).first { decision != .keep || $0.state != .kept }
+    /// The mention by which a decision goes to all of a name. Keep and Not a
+    /// name take only the same words: those that the name's row shows.
+    private func shownMention(of id: IdentityID) -> Candidate? {
+        let words = snapshot.identities.first { $0.id == id }?.primaryWording
+        let mentions = snapshot.mentions(of: id)
+        return mentions.first { $0.original == words } ?? mentions.first
     }
 
     /// Not a name for every mention of each identity (ADR 0122), one undo
@@ -69,7 +66,7 @@ extension DocumentViewModel {
         let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
         var steps = 0
         for id in ids {
-            guard let first = snapshot.mentions(of: id).first else { continue }
+            guard let first = shownMention(of: id) else { continue }
             let before = snapshot.undoStep?.id
             guard perform({ try session.notAName(first.id, scope: .all) }) else { break }
             if snapshot.undoStep?.id != before { steps += 1 }

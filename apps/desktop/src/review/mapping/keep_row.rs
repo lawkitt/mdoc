@@ -5,7 +5,7 @@ use crate::i18n::t;
 use crate::review::view::counted;
 use crate::{
     document::DocumentView,
-    review::{shown::Place, text},
+    review::{shown::Name, text},
     ui,
 };
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
@@ -37,10 +37,11 @@ impl DocumentView {
         if self.pii.scanning() || !self.can_copy_markdown() || self.project.link().is_some() {
             return;
         }
-        let Some(choice) = self.to_keep(name) else {
+        self.read_questions(cx);
+        let Some(choice) = self.shown_words_of(name) else {
             return;
         };
-        let leaves = self.leaves(choice, false);
+        let leaves = self.leaves(choice);
         if leaves.places < 2 {
             self.untick(name, cx);
             return;
@@ -130,8 +131,7 @@ impl DocumentView {
     }
 
     pub(super) fn keep_question_row(&self, index: usize, name: u64, leaves: Leaves) -> AnyElement {
-        let place = (self.to_keep(name)).and_then(|choice| self.pii.shown.at(choice.at));
-        let words = place.map(Place::label).unwrap_or_default();
+        let words = (self.pii.shown.name(name)).map_or(Default::default(), Name::words);
         self.keep_line(index)
             .text_color(self.theme.get().pdf_style().header_fg)
             .child((div().min_w_0().truncate()).child(text::keep_question(&words, leaves)))

@@ -939,8 +939,7 @@ impl DocumentView {
                     // Project has no Keep, and Not a name takes its place
                     // (#1429).
                     let in_project = self.project.link().is_some();
-                    let leaves =
-                        (self.selected_choice()).map(|choice| self.leaves(choice, in_project));
+                    let leaves = (self.selected_choice()).map(|choice| self.leaves(choice));
                     let leaves = leaves.unwrap_or_default();
                     let keep = if in_project {
                         secondary(
@@ -1567,7 +1566,7 @@ impl DocumentView {
         let everywhere = all.and_then(|name| self.everywhere(&name.who));
         let these = (all.filter(|_| everywhere.is_some()))
             .map_or(String::new(), |name| text::these_places(name.places()));
-        let leaves = (self.selected_choice()).map(|choice| self.leaves(choice, true));
+        let leaves = (self.selected_choice()).map(|choice| self.leaves(choice));
         let leaves = leaves.unwrap_or_default();
         // Leave the dropdown gap and the window inset on both sides.
         let menu = self

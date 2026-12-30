@@ -387,6 +387,18 @@ impl DocumentView {
         }
     }
 
+    /// Reads what the document asks about to the end, as an action does: a
+    /// question about several places counts all that it would take.
+    pub(super) fn read_questions(&mut self, cx: &mut Context<Self>) {
+        self.catch_up_with_typing(cx);
+        if !self.pii.open.is_asked() {
+            self.pii.open.asks();
+            self.show_asked();
+            self.sync_annotations(cx);
+            self.keep_card(cx);
+        }
+    }
+
     fn take_typing(&mut self, cx: &mut Context<Self>) {
         let editor = self.editor.read(cx);
         let changes = std::mem::take(&mut self.pii.typed);

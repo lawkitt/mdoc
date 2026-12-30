@@ -21,20 +21,25 @@ impl DocumentView {
         }
     }
 
-    /// What unticking a name keeps: the first of its words that aren't kept
-    /// yet, wherever it has the same ones.
-    pub(super) fn to_keep(&self, id: u64) -> Option<Choice> {
-        let mut places = self.pii.shown.of_name(id);
-        let at = places.find(|place| place.kind != Kind::Kept)?.at;
-        Some(Choice {
-            at,
-            reach: Scope::All,
-        })
+    /// The places of a name for Keep and Not a name in the list, which take
+    /// the same words only: those with the words that its row shows.
+    pub(super) fn shown_words_of(&self, id: u64) -> Option<Choice> {
+        let words = self.pii.shown.name(id)?.words();
+        let place = (self.pii.shown.of_name(id)).find(|place| place.label() == words);
+        place.map_or_else(
+            || self.all_of(id),
+            |place| {
+                Some(Choice {
+                    at: place.at,
+                    reach: Scope::All,
+                })
+            },
+        )
     }
 
     /// Untick a name: keep its originals.
     pub(super) fn untick(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(choice) = self.to_keep(id) {
+        if let Some(choice) = self.shown_words_of(id) {
             self.keep(choice, cx);
         }
     }

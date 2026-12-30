@@ -516,7 +516,7 @@ final class DocumentViewModel {
 
     @discardableResult
     func decide(identity: IdentityID, _ decision: Decision) -> Bool {
-        guard let first = firstMention(of: identity, for: decision) else { return false }
+        guard let first = snapshot.mentions(of: identity).first else { return false }
         return decide(first.id, decision, scope: .all)
     }
 

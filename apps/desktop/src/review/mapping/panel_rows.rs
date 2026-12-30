@@ -691,7 +691,7 @@ impl DocumentView {
     ) -> AnyElement {
         let enabled = !self.pii.scanning();
         let scroll = &self.pii.mapping.category_scroll;
-        let leaves = self.all_of(id).map(|choice| self.leaves(choice, true));
+        let leaves = self.shown_words_of(id).map(|choice| self.leaves(choice));
         let leaves = leaves.unwrap_or_default();
         let places = match leaves.fewer {
             true => text::only_in(leaves.places),
