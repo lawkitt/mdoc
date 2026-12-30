@@ -318,6 +318,28 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         steps.push(format!("B: move {project}"));
         return steps;
     }
+    // A first name typed before a surname that the user said is another's.
+    if letters.len() > 1 && dice.below(8) == 0 {
+        let (first, other, last) = *dice.of(&[("Ann", "Bob", "Lee"), ("Maya", "Daniel", "Hart")]);
+        let project = 1 + dice.below(2);
+        let typed = *dice.of(&[other, other, first, "Rosa", "Mr"]);
+        return vec![
+            format!("A: move {project}"),
+            format!("B: move {project}"),
+            format!("A: type {first} {last} met {other} {last}."),
+            format!("A: scan {first} {last}"),
+            format!("A: scan {other} {last}"),
+            "A: all".to_owned(),
+            format!("B: type {first} {last} came. Dear {last}, hello."),
+            format!("B: scan {first} {last}"),
+            "B: all".to_owned(),
+            format!("B: scan {last}"),
+            format!("B: same {last}|{first} {last}"),
+            format!("B: over Dear|Dear {typed}"),
+            format!("B: scan {typed} {last}"),
+            "B: all".to_owned(),
+        ];
+    }
     // An answer for words that end inside an alias, and one for words of which
     // a part was left and a part is new.
     if dice.below(8) == 0 {
@@ -4137,7 +4159,6 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
     let (here, real) = (&d.state, d.real_text());
     let forgotten = here.places.iter().any(|place| place.words.is_none());
     for p in asked {
-        let Whose::New(_) = p.whose else { continue };
         let of = |w: &str| p.words == w;
         let long = stems(&p.words).iter().filter(|w| w.len() > 1).count();
         let glued = asked.iter().any(|q| q.words.contains('\u{200e}'));
@@ -4167,6 +4188,9 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         let (Some(one), 1, false) = (who.first(), who.len(), chosen) else {
             continue;
         };
+        if matches!(p.whose, Whose::Known(number) if names.root(number) == *one) {
+            continue;
+        }
         let also = places().filter(|q| names.root(q.number) == *one && !q.by_hand);
         let once = here.once.iter();
         let once = once.filter(|o| names.root(o.number) == *one);
@@ -4196,7 +4220,10 @@ fn is_who_it_was(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         // "Петров" alone is no "Анна Петрова".
         let hers = |w: &str| fuller(&p.words, w) && (w.is_ascii() || stems(w).len() > 1);
         if person && longer.next().is_none() && found.next().is_none() && also.all(hers) {
-            return Err(format!("{:?} is asked about as somebody new", p.words));
+            return Err(match p.whose {
+                Whose::New(_) => format!("{:?} is asked about as somebody new", p.words),
+                Whose::Known(_) => format!("{:?} is asked about as somebody else", p.words),
+            });
         }
     }
     Ok(())
