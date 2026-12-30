@@ -17,6 +17,16 @@ extension IdentitiesView {
         return fewer.map(DocumentViewModel.keepText) ?? String(localized: "Keep all")
     }
 
+    /// VoiceOver's hint on the state button: what a tap does.
+    private func stateHint(_ identity: Identity) -> String {
+        guard identity.state == .replaced else { return String(localized: "Replaces every mention.") }
+        switch model.fewer(for: model.shownMention(of: identity.id)) {
+        case nil: return String(localized: "Keeps every mention.")
+        case 1?: return String(localized: "Keeps 1 place.")
+        case let places?: return String(localized: "Keeps \(places) places.")
+        }
+    }
+
     private func notAName(_ identity: Identity) -> String {
         DocumentViewModel.notANameText(model.fewer(for: model.shownMention(of: identity.id)))
     }
@@ -188,7 +198,7 @@ extension IdentitiesView {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(ReviewDetails.stateName(identity.state)))
-                .accessibilityHint(Text(identity.state == .replaced ? "Keeps every mention." : "Replaces every mention."))
+                .accessibilityHint(Text(verbatim: stateHint(identity)))
                 .accessibilityIdentifier("identity-state")
             }
         }
