@@ -939,7 +939,9 @@ impl World {
                 || !words.contains('\n')
                 || words.contains("\n\n")
                 || words.contains(marks)
-                || line.is_some_and(|line| line.starts_with('#'))
+                || line.is_some_and(|line| {
+                    line.starts_with('#') || line.trim_start().starts_with("<!--")
+                })
             {
                 continue;
             }

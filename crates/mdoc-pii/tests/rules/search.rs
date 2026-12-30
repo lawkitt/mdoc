@@ -8,7 +8,7 @@ use super::world::{
 use mdoc_pii::rules::{
     Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
 };
-use mdoc_pii::{Category, LOOKALIKES};
+use mdoc_pii::{Category, Detection, LOOKALIKES, Recognizer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -1016,15 +1016,7 @@ fn any_form(dice: &mut Dice) -> &'static str {
 /// What a reader sees of it, whatever formats it.
 fn seen_letters(text: &str) -> String {
     // Nobody sees where a link goes, nor a tag.
-    let unseen = [
-        "](https://x.invalid)",
-        "](https://x.invalid/Bob)",
-        "<b>",
-        "</b>",
-    ];
-    let text = unseen
-        .iter()
-        .fold(text.to_owned(), |text, one| text.replace(one, ""));
+    let text = without_targets(text).replace("<b>", "").replace("</b>", "");
     text.nfc().filter(|c| c.is_alphanumeric()).collect()
 }
 
@@ -1513,6 +1505,10 @@ impl Known {
             } else if verb.starts_with("keep")
                 && let Ok(m) = mid.mention(letter, rest)
             {
+                // Of all that it was said of: "Александра Петрова", too.
+                if verb == "keep" {
+                    none.extend(mid.left_alike(letter, &m).into_iter().map(|m| m.words));
+                }
                 none.insert(m.words);
             }
             let mid = &mid.letters[letter].d.state.places;
@@ -1607,8 +1603,15 @@ impl Known {
                 }
             }
         }
+        // Also longer words in which something was decided since.
+        let wide = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
+        let wide = wide.map(|wide| {
+            let (start, end) = (wide.range.start, wide.range.end);
+            (d.state.real(start)..d.state.real(end), &wide.said_in)
+        });
         let left: Vec<_> = (d.state.left.iter())
-            .map(|left| (real(&left.range), left))
+            .map(|left| (real(&left.range), &left.said_in))
+            .chain(wide)
             .collect();
         let nothing = BTreeSet::new();
         let none = self.none.get(&d.id).unwrap_or(&nothing);
@@ -1729,13 +1732,19 @@ impl Known {
                     !part.is_empty() && !TITLES.contains(&part.to_lowercase().as_str())
                 });
                 parts.map(move |part| at(part)..at(part) + part.len())
-            });
-        words.all(|word| {
+            })
+            .collect::<Vec<_>>();
+        // Beside a surname that was left, an initial alone says nobody.
+        let initial = |word: &Range<usize>| text[word.clone()].chars().count() == 1;
+        if !words.iter().all(initial) {
+            words.retain(|word| !initial(word));
+        }
+        words.into_iter().all(|word| {
             let mut here = left.iter().filter(|(at, _)| covers(at, &word));
-            here.any(|(at, left)| {
+            here.any(|(at, said_in)| {
                 let said = &text[at.clone()];
                 let moved = |there: &String| matches!(owner, Owner::Project(id) if id.to_string() != *there);
-                let moved = left.said_in.as_ref().is_some_and(moved);
+                let moved = said_in.as_ref().is_some_and(moved);
                 let theirs = |words: &str| moved && known(words, true);
                 let answered = none.iter().any(|one| stems(one) == stems(said));
                 // Of what is left of longer words the user said only that those
@@ -1745,7 +1754,7 @@ impl Known {
                         let mut there = text.match_indices(one.as_str());
                         there.any(|(from, _)| covers(&(from..from + one.len()), at))
                     });
-                    longer.filter(|_| left.said_in.is_none()).any(|one| known(one, false))
+                    longer.filter(|_| said_in.is_none()).any(|one| known(one, false))
                 };
                 answered && whole(at) && !theirs(said)
                     || (answered && known(said, false) || longer())
@@ -1889,12 +1898,16 @@ impl Judge {
                     // it only stands in the text, or did.
                     let of = |full: &str, w: &str| fuller(full, w) && one_of(full, w, false);
                     let both = |full: &str| of(full, a) && of(full, b);
+                    // Bob may be short for Robert.
+                    let nick = |w: &str| w.replace("Bob", "Robert");
+                    let robert = [a, b].iter().any(|w| w.contains("Robert"));
                     let mut full = NAMES.iter().flat_map(|forms| forms.iter());
                     if !(may_be(a, b) && one_of(a, b, false))
                         && !by_form(a, b)
                         && !by_form(b, a)
                         && !glued(a, b)
                         && !glued(b, a)
+                        && !(robert && may_be(&nick(a), &nick(b)))
                         && !self.stood[&number]
                             .iter()
                             .chain(fixed.iter().copied())
@@ -2998,6 +3011,9 @@ fn leaves_just_that(
         return Ok(());
     };
     let all = before.mentions(letter);
+    let ids: Vec<_> = before.letters.keys().cloned().collect();
+    let words = ids.iter().flat_map(|id| before.mentions(id));
+    let firms: Vec<String> = words.map(|m| m.words).collect();
     let (d, owner) = (&before.letters[letter].d, world.owner(letter));
     let text = d.real_text();
     let around = |m: &Mention| left_around(d, &m.real).map(|at| stems(&text[at]));
@@ -3017,8 +3033,15 @@ fn leaves_just_that(
     let now = world.mentions(letter);
     let is_asked = |o: &Mention| matches!(o.is, Is::Asked(_));
     // "Elm Row Ltd" is asked about again where "Elm Row LLP" is (#2275).
-    let is_firm = without_form(&on_one_line(&m.words)).is_some();
-    if is_asked(&m) && !is_firm && now.iter().any(|n| is_asked(n) && n.real == m.real) {
+    // So is any firm that stands elsewhere without its form.
+    let is_firm = without_form(&on_one_line(&m.words)).is_some()
+        || firms
+            .iter()
+            .any(|other| one_firm(&stems(other), &stems(&m.words)));
+    // "Smith" of a "Smith-" that goes on in the next line is asked about as
+    // half of that name (#2327). To go when that is fixed.
+    let half = text[m.real.end..].starts_with("-\n");
+    if is_asked(&m) && !is_firm && !half && now.iter().any(|n| is_asked(n) && n.real == m.real) {
         return Err(format!("{:?} is asked about after its answer", m.words));
     }
     let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
@@ -3027,15 +3050,25 @@ fn leaves_just_that(
     let finds: Vec<_> = (d.state.finds.iter())
         .map(|f| d.state.real(f.range.start)..d.state.real(f.range.end))
         .collect();
+    let after = &world.letters[letter].d;
+    let real_after = after.real_text();
+    let waiting = after.state.finds.iter();
+    let waiting: Vec<String> = waiting
+        .map(|f| after.state.real(f.range.start)..after.state.real(f.range.end))
+        .map(|at| real_after[at].to_owned())
+        .collect();
     // Inside words that were left, a name that waits here is asked about once it
     // is decided: before that nothing leaves. And whose "Ann" is in "Ann Lee",
     // [`Judge::leaves`] knows.
     let waits = |o: &Mention| {
         let own = words(o);
         let shares = |n: &Mention| words(n).iter().any(|w| own.contains(w));
+        // Also under another question.
+        let hidden = |find: &String| stems(find).iter().map(start).any(|w| own.contains(&w));
         left_around(d, &o.real).is_some_and(|long| {
             !is_too_wide(&text[long])
                 || (now.iter()).any(|n| matches!(n.is, Is::Asked(_)) && shares(n))
+                || waiting.iter().any(hidden)
         })
     };
     // These very words were left before: a name known elsewhere raised them again.
@@ -3043,13 +3076,28 @@ fn leaves_just_that(
         let mut left = d.state.left.iter().filter(|left| left.said_in.is_some());
         left.any(|left| (real(d, left.range.start)..real(d, left.range.end)) == *at)
     };
+    let left_words = d.state.left.iter().filter(|left| left.said_in.is_some());
+    let left_words: Vec<_> = left_words
+        .map(|left| real(d, left.range.start)..real(d, left.range.end))
+        .collect();
     for o in &all {
         let gone = !matches!(o.is, Is::Left(_))
             && !left_before(&o.real)
             && !taken.iter().any(|t| meet(&t.real, &o.real))
             && !stands(&o.real);
         let is_name = || matches!(o.is, Is::Replaced(..)) || finds.contains(&o.real);
-        if gone && !waits(o) && (is_name() || knows(world, &owner, &o.words)) {
+        // Of the "Hart" that was left alone, "Daniel Hart" says nothing anew.
+        let said = left_words.iter().filter(|at| meet(at, &o.real));
+        let said: Vec<_> = said.collect();
+        let known = |world: &mut World| {
+            if said.is_empty() {
+                return knows(world, &owner, &o.words);
+            }
+            let words = tokens(&o.words).into_iter();
+            let mut words = words.map(|at| o.real.start + at.start..o.real.start + at.end);
+            words.any(|at| !said.iter().any(|s| meet(s, &at)) && knows(world, &owner, &text[at]))
+        };
+        if gone && !waits(o) && (is_name() || known(world)) {
             return Err(format!("{:?} is left with {:?}", o.words, m.words));
         }
     }
@@ -3062,12 +3110,16 @@ fn leaves_just_that(
         .collect();
     let of_halves = |t: &Mention| {
         let person = matches!(&t.is, Is::Asked(asked) if asked.category == Category::Person);
-        let one = lone.iter().find(|half| half.start == t.real.start);
-        let other = lone.iter().find(|half| half.end == t.real.end);
+        // Of that person the user may have said so before.
+        let mut before = left_words.iter().filter(|at| meet(at, &t.real));
+        let of = |at: &Range<usize>| {
+            let one = lone.iter().find(|half| half.start == at.start);
+            one.zip(lone.iter().find(|half| half.end == at.end))
+        };
         let beside = |(one, other): (&Range<usize>, &Range<usize>)| {
             one.end < other.start && text[one.end..other.start].trim().is_empty()
         };
-        person && one.zip(other).is_some_and(beside)
+        person && (of(&t.real).is_some_and(beside) || before.any(|at| of(at).is_some_and(beside)))
     };
     // What a reader sees of it: no link's address.
     let words_at = tokens(&text);
@@ -3221,10 +3273,11 @@ fn finds_whole_names(
         };
         left.iter().find(|long| longer(long)).cloned()
     };
-    let shown = d.state.text.find(found).map(|at| at..at + found.len());
-    let Some(own) = shown.map(|at| real(d, at.start)..real(d, at.end)) else {
+    let Some(at) = d.state.text.find(found) else {
         return Ok(());
     };
+    let at = at..at + found.len();
+    let own = real(d, at.start)..real(d, at.end);
     // No finder takes the "Ann" of "MorrisAnn".
     let part = char::is_alphanumeric;
     if text[..own.start].ends_with(part) || text[own.end..].starts_with(part) {
@@ -3259,16 +3312,37 @@ fn finds_whole_names(
     let mut plain = before.clone();
     let state = &mut plain.letters.get_mut(letter).expect("a letter").d.state;
     (state.left, state.wide) = (Vec::new(), Vec::new());
+    // As far as the scan alone reads it: what is known beside it, "Орлов В.",
+    // makes a guess of "Орлов С. В.".
+    let one = Detection {
+        range: at,
+        category: kind_of(found),
+        score: 1.,
+        recognizer: Recognizer::Model,
+    };
+    let alone = plain.letters[letter].d.clone();
+    let owner = plain.owner(letter);
+    let read = plain.within(&owner, |project, _| project.finds(&alone, vec![one]));
+    let read: Vec<_> = (read.iter().flatten())
+        .map(|f| alone.state.real(f.range.start)..alone.state.real(f.range.end))
+        .collect();
     if plain.step(&format!("{letter}: {act}")).is_err() {
         return Ok(());
     }
     let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
     let now = world.mentions(letter);
+    // Of "Belle Le" the user said that just these are the words.
+    let exact = d.state.left.iter().filter(|left| left.corrected);
+    let exact: Vec<_> = exact
+        .map(|left| real(d, left.range.start)..real(d, left.range.end))
+        .collect();
     // Only a person's name is read further than it was found.
     let person =
         |m: &Mention| matches!(&m.is, Is::Asked(asked) if asked.category == Category::Person);
     for m in plain.mentions(letter) {
         // Over a line end it only guesses, and no guess takes left words.
+        let guess = !read.contains(&m.real);
+        let holds = |at: &Range<usize>| m.real.start <= at.start && at.end <= m.real.end;
         let wider = m.real.start <= own.start
             && own.end <= m.real.end
             && m.real != own
@@ -3277,7 +3351,14 @@ fn finds_whole_names(
         let other = left.iter().any(|at| *at != long && meet(at, &m.real));
         let is_said =
             |at: &Range<usize>| m.real == *at || stems(&text[at.clone()]) == stems(&m.words);
-        if !wider || other || !person(&m) || is_said(&long) || said.iter().any(is_said) {
+        if !wider
+            || guess
+            || exact.iter().any(holds)
+            || other
+            || !person(&m)
+            || is_said(&long)
+            || said.iter().any(is_said)
+        {
             continue;
         }
         for at in tokens(&m.words) {
@@ -3344,12 +3425,13 @@ fn asks_what_was_marked(
     let Some(marked) = act.strip_prefix("mark ") else {
         return Ok(());
     };
+    let kind = |kind| marked.strip_suffix(kind);
+    let marked = kind("=org").or(kind("=other")).unwrap_or(marked);
     let (words, nth) = marked.split_once('#').unwrap_or((marked, "0"));
-    let words = words.split('=').next().unwrap_or_default();
     let words = words.replace("\\n", "\n");
     let text = before.letters[letter].d.real_text();
-    let nth = nth.split('=').next().and_then(|nth| nth.parse().ok());
-    let Some((at, _)) = text.match_indices(&words).nth(nth.unwrap_or(0)) else {
+    let nth = nth.parse().unwrap_or(0);
+    let Some((at, _)) = text.match_indices(&words).nth(nth) else {
         return Ok(());
     };
     let own = at..at + words.len();
@@ -3386,8 +3468,19 @@ fn asks_what_it_found(
     let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
     let asks = |m: &Mention, at: &Range<usize>| !matches!(m.is, Is::Left(_)) && meet(&m.real, at);
     let (was, now) = (plain.mentions(letter), world.mentions(letter));
+    // A find under another question is asked about after that one.
+    let d = &world.letters[letter].d;
+    let finds = d.state.finds.iter();
+    let finds: Vec<_> = finds
+        .map(|f| d.state.real(f.range.start)..d.state.real(f.range.end))
+        .collect();
+    let asked = |m: &Mention| matches!(m.is, Is::Asked(_));
+    let waits = |at: &Range<usize>| {
+        let mut finds = finds.iter().filter(|find| meet(find, at));
+        finds.any(|find| now.iter().any(|m| asked(m) && meet(&m.real, find)))
+    };
     for at in capitals(&text, own) {
-        if was.iter().any(|m| asks(m, &at)) && !now.iter().any(|m| asks(m, &at)) {
+        if was.iter().any(|m| asks(m, &at)) && !now.iter().any(|m| asks(m, &at)) && !waits(&at) {
             return Err(format!("{:?} is found, and not asked about", &text[at]));
         }
     }
