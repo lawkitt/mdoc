@@ -374,6 +374,26 @@ fn unticking_a_name_in_several_places_asks_first(cx: &mut gpui::TestAppContext) 
     assert!(typed, "Esc goes on from the list");
 }
 
+/// A name with two wordings is unticked one wording at a time: Keep reaches
+/// only the same words.
+#[gpui::test]
+fn unticking_a_name_again_keeps_its_other_words(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        let found = [
+            ("Maya Bennett", Category::Person),
+            ("Bennett", Category::Person),
+        ];
+        app.show_scanned("Maya Bennett met us. Bennett paid.", &found, cx);
+        assert_eq!(app.pii.shown().names.len(), 1, "one person");
+        let name = app.pii.shown().names[0].id;
+        app.toggle_entity(name, window, cx);
+        assert_eq!(app.pii.shown().count(Kind::Kept), 1);
+        app.toggle_entity(name, window, cx);
+        assert_eq!(app.pii.shown().count(Kind::Kept), 2);
+    });
+}
+
 /// An open card's alias field takes the alias its name was given
 /// elsewhere; what the user typed there stays, and is what the name gets.
 #[gpui::test]

@@ -2,7 +2,7 @@
 //! each mention shown with the words around it.
 mod actions;
 mod view;
-use super::{DropTarget, PanelDrag, PanelFilter, PanelMenu};
+use super::{DropTarget, Leaves, PanelDrag, PanelFilter, PanelMenu};
 use crate::review::shown::{Kind, name_id};
 pub(super) use crate::review::text::replacement_summary;
 use crate::{document::DocumentView, ui::Check};
@@ -86,10 +86,10 @@ pub(super) enum PanelItem {
     /// "May be … · Compare" under the header. Not a keyboard row: its Compare
     /// is a Tab stop.
     MayBe,
-    /// The question before its name is kept in this many places, then its
+    /// The question before its name is kept, and how far, then its
     /// buttons: two lines, as every row is as tall.
-    KeepQuestion(usize),
-    KeepAnswers(usize),
+    KeepQuestion(Leaves),
+    KeepAnswers(Leaves),
 }
 impl PanelItem {
     pub(super) fn mention(&self) -> Option<u64> {
@@ -241,8 +241,8 @@ impl DocumentView {
             }
             entries.push(((*row).clone(), PanelItem::Header));
             if let Some(ask) = keep.filter(|ask| ask.name == row.id) {
-                entries.push(((*row).clone(), PanelItem::KeepQuestion(ask.places)));
-                entries.push(((*row).clone(), PanelItem::KeepAnswers(ask.places)));
+                entries.push(((*row).clone(), PanelItem::KeepQuestion(ask.leaves)));
+                entries.push(((*row).clone(), PanelItem::KeepAnswers(ask.leaves)));
             }
             if asked.contains(&row.id) {
                 entries.push(((*row).clone(), PanelItem::MayBe));

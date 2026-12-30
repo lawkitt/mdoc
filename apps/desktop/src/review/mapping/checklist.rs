@@ -21,9 +21,20 @@ impl DocumentView {
         }
     }
 
+    /// What unticking a name keeps: the first of its words that aren't kept
+    /// yet, wherever it has the same ones.
+    pub(super) fn to_keep(&self, id: u64) -> Option<Choice> {
+        let mut places = self.pii.shown.of_name(id);
+        let at = places.find(|place| place.kind != Kind::Kept)?.at;
+        Some(Choice {
+            at,
+            reach: Scope::All,
+        })
+    }
+
     /// Untick a name: keep its originals.
     pub(super) fn untick(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(choice) = self.all_of(id) {
+        if let Some(choice) = self.to_keep(id) {
             self.keep(choice, cx);
         }
     }

@@ -1,9 +1,13 @@
 //! The list's question before a name is kept in several places: two lines
 //! under the name, so the eye stays on the list.
-use super::{PanelCursor, panel::PanelItem, panel_rows::MENTION_INSET};
+use super::{Leaves, PanelCursor, panel::PanelItem, panel_rows::MENTION_INSET};
 use crate::i18n::t;
 use crate::review::view::counted;
-use crate::{document::DocumentView, review::text, ui};
+use crate::{
+    document::DocumentView,
+    review::{shown::Place, text},
+    ui,
+};
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
 
 const CANCEL: &str = "list-keep-cancel";
@@ -14,7 +18,7 @@ const KEEP: &str = "list-keep-all";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ListKeep {
     pub(super) name: u64,
-    pub(super) places: usize,
+    pub(super) leaves: Leaves,
     revision: (u64, u64),
 }
 
@@ -33,14 +37,17 @@ impl DocumentView {
         if self.pii.scanning() || !self.can_copy_markdown() || self.project.link().is_some() {
             return;
         }
-        let places = self.places_to_keep(name);
-        if places < 2 {
+        let Some(choice) = self.to_keep(name) else {
+            return;
+        };
+        let leaves = self.leaves(choice, false);
+        if leaves.places < 2 {
             self.untick(name, cx);
             return;
         }
         self.pii.mapping.list_keep = Some(ListKeep {
             name,
-            places,
+            leaves,
             revision: (self.pii.shown.revision, self.editor.read(cx).revision()),
         });
         self.pii.mapping.cursor = Some(PanelCursor::Header(name));
@@ -122,21 +129,19 @@ impl DocumentView {
             .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
     }
 
-    pub(super) fn keep_question_row(&self, index: usize, places: usize) -> AnyElement {
+    pub(super) fn keep_question_row(&self, index: usize, name: u64, leaves: Leaves) -> AnyElement {
+        let place = (self.to_keep(name)).and_then(|choice| self.pii.shown.at(choice.at));
+        let words = place.map(Place::label).unwrap_or_default();
         self.keep_line(index)
             .text_color(self.theme.get().pdf_style().header_fg)
-            .child(div().min_w_0().truncate().child(counted(
-                "The AI copy will show this name in all {n} places.",
-                places,
-                text::keep_everywhere,
-            )))
+            .child((div().min_w_0().truncate()).child(text::keep_question(&words, leaves)))
             .into_any_element()
     }
 
     pub(super) fn keep_answers_row(
         &self,
         index: usize,
-        places: usize,
+        leaves: Leaves,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme.get();
@@ -152,25 +157,20 @@ impl DocumentView {
                     })),
             )
             .child(
-                self.fixed_control(
-                    KEEP,
-                    counted("Keep all {n}", places, text::keep_all),
-                    true,
-                    cx,
-                )
-                .aria_label(counted(
-                    "Keep as written in {n} places",
-                    places,
-                    text::keep_in,
-                ))
-                .text_size(small)
-                .px_2()
-                .border_1()
-                .border_color(theme.pdf_style().border)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.confirm_list_keep(window, cx)
-                })),
+                self.fixed_control(KEEP, text::keep_answer(leaves), true, cx)
+                    .aria_label(counted(
+                        "Keep as written in {n} places",
+                        leaves.places,
+                        text::keep_in,
+                    ))
+                    .text_size(small)
+                    .px_2()
+                    .border_1()
+                    .border_color(theme.pdf_style().border)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.confirm_list_keep(window, cx)
+                    })),
             )
             .into_any_element()
     }

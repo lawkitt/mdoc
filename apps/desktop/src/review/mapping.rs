@@ -22,12 +22,20 @@ mod popup_render;
 
 /// Inline popup pickers. Several may be open at once.
 /// A Keep waiting for its confirmation: the card's mention, the scope the
-/// key or button named, and how many places it reaches.
+/// key or button named, and how far it reaches.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct KeepAsk {
     pub(super) annotation: u64,
     pub(super) scope: Scope,
+    pub(super) leaves: Leaves,
+}
+
+/// How far Keep or Not a name reaches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Leaves {
     pub(super) places: usize,
+    /// Fewer places than were chosen: the others have other words.
+    pub(super) fewer: bool,
 }
 
 #[derive(Default)]

@@ -302,7 +302,8 @@ impl DocumentView {
             }
             // A header takes only the whole-entity keys.
             Some(PanelCursor::Header(id)) if scope == Scope::All => {
-                let Some(annotation) = self.pii.shown.of_name(id).next().map(|one| one.id) else {
+                let first = (self.to_keep(id)).and_then(|choice| self.pii.shown.at(choice.at));
+                let Some(annotation) = first.map(|one| one.id) else {
                     return;
                 };
                 self.panel_select_mention(annotation, cx);

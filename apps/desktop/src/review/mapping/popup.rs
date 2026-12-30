@@ -1,7 +1,7 @@
 //! What the replacement popup changes: the mentions its scope reaches (This
 //! mention, Same wording or Entire entity), the alias it picks, and its
 //! draft until the change lands.
-use super::{KeepAsk, Marked, Scope};
+use super::{KeepAsk, Leaves, Marked, Scope};
 use crate::names::Names;
 use crate::review::{
     decision_log::{Decision, Mentions},
@@ -711,6 +711,24 @@ impl DocumentView {
             .map(Place::label)
             .collect()
     }
+    /// The words that Keep, or Not a name, changes in `choice`.
+    fn left_labels(&self, choice: Choice, not_a_name: bool) -> Vec<Arc<str>> {
+        let taken = self.pii.open.left_with(choice);
+        self.labels(choice, |place| {
+            (not_a_name || place.kind != Kind::Kept)
+                && taken.contains(&(place.at.start..place.at.end))
+        })
+    }
+    /// How many places Keep, or Not a name, changes in `choice`, and whether
+    /// it leaves others there, which have other words.
+    pub(super) fn leaves(&self, choice: Choice, not_a_name: bool) -> Leaves {
+        let all = self.labels(choice, |place| not_a_name || place.kind != Kind::Kept);
+        let places = self.left_labels(choice, not_a_name).len();
+        Leaves {
+            places,
+            fewer: places < all.len(),
+        }
+    }
     /// Keep every original in scope: pending mentions stop being proposed and
     /// applied ones return to their originals, as one undo step.
     pub(in crate::review) fn keep_originals(
@@ -732,9 +750,7 @@ impl DocumentView {
         if self.project.link().is_some() {
             return false;
         }
-        let taken = self.pii.open.left_with(choice);
-        let taken = |place: &Place| taken.contains(&(place.at.start..place.at.end));
-        let kept = self.labels(choice, |place| place.kind != Kind::Kept && taken(place));
+        let kept = self.left_labels(choice, false);
         if kept.is_empty() {
             return false;
         }
@@ -770,10 +786,7 @@ impl DocumentView {
     }
     /// Not a name for the places of `choice`. Whether anything came off.
     fn leave_out(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
-        let taken = self.pii.open.left_with(choice);
-        let words = self.labels(choice, |place| {
-            taken.contains(&(place.at.start..place.at.end))
-        });
+        let words = self.left_labels(choice, true);
         let Some(did) = self.act(cx, |open, vault| open.leave(vault, choice, true)) else {
             return false;
         };
@@ -862,13 +875,15 @@ impl DocumentView {
         }
         let asked = self.pii.mapping.confirm_keep;
         let shown = self.pii.mapping.scope;
-        let places = self.scoped(scope).len();
+        let Some(choice) = self.choice_in(scope) else {
+            return;
+        };
         let ask = KeepAsk {
             annotation,
             scope,
-            places,
+            leaves: self.leaves(choice, false),
         };
-        if places > 1 && asked != Some(ask) {
+        if ask.leaves.places > 1 && asked != Some(ask) {
             self.pii.mapping.confirm_keep = Some(ask);
             let cancel = self.pii.popup_control_focus("direct-keep-cancel", cx);
             window.focus(&cancel, cx);
