@@ -377,6 +377,31 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                 let (first, second, last) = *dice.of(&[
                     ("Ann", "Bob", "Lee"),
                     ("Maya", "Daniel", "Hart"),
+            // Two people of one first name, whose surnames get one alias.
+            5 if dice.below(2) == 0 => {
+                let (first, last, other) = *dice.of(&[
+                    ("Rosa", "Oakes", "Smith"),
+                    ("Maya", "Hart", "Lee"),
+                    ("Анна", "Петрова", "Титова"),
+                ]);
+                let says = *dice.of(&["not", "keep"]);
+                let mut steps = vec![format!(
+                    "{one}: type {first} {last} paid. {first} {other} left."
+                )];
+                for last in [last, other] {
+                    steps.push(format!("{one}: scan {first} {last}"));
+                    steps.push(format!("{one}: {says} {first} {last}"));
+                    steps.push(format!("{one}: mark {last}"));
+                }
+                steps.push(format!("{one}: replace {last}"));
+                steps.push(format!("{one}: same {other}|{last}"));
+                for _ in 0..1 + dice.below(3) {
+                    let last = *dice.of(&[last, other]);
+                    let verb = dice.of(&["instead", "instead", "down", "double"]);
+                    steps.push(format!("{one}: {verb} {first} {last}"));
+                }
+                return steps;
+            }
                     ("Анна", "Вера", "Петрова"),
                 ]);
                 let says = *dice.of(&["not", "keep"]);

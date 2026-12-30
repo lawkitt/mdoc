@@ -1012,17 +1012,18 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     state.places.sort_by_key(|place| place.range.start);
     // Moved, words stay as they are; doubled, the user has not said so of both.
     // So only as many answers go along as the edit took.
+    let text = [was, &*state].map(|state| Open::of(state).text);
     let mut gone = {
-        let still = answers(state);
+        let still = times(answers(state, &text[1]));
         let gone = |(said, times): (_, usize)| {
             let still = still.get(&said).copied().unwrap_or_default();
             (said, times.saturating_sub(still))
         };
-        answers(was)
-            .into_iter()
+        (times(answers(was, &text[0])).into_iter())
             .map(gone)
             .collect::<HashMap<_, _>>()
     };
+    let (left, wide) = answers(was, &text[0]);
     let mut goes = |said| {
         let Some(times) = Option::and_then(said, |said| gone.get_mut(&said)) else {
             return false;
@@ -1050,9 +1051,9 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
         .sort_by_key(|find| (find.range.start, find.range.end));
     let mut around = Vec::new();
     let mut carried = Vec::new();
-    for wide in &was.wide {
+    for (wide, said) in was.wide.iter().zip(&wide) {
         let shown = was.shown(&wide.range);
-        if inside(&shown) && goes(said_of(was, &shown, wide.how, &wide.said_in, true)) {
+        if inside(&shown) && goes(*said) {
             around.push(shown);
             carried.push(Wide {
                 range: at(wide.range.start)..at(wide.range.end),
@@ -1069,13 +1070,13 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
         let holds = |wide: &Range<usize>| wide.start <= at.start && at.end <= wide.end;
         (by_place.touched(at).into_iter()).any(|one| holds(&around[one]))
     };
-    let carried: Vec<_> = (was.left.iter())
-        .filter(|left| inside(&left.range))
-        .filter(|left| match left.said_in {
-            Some(_) => goes(said_of(was, &left.range, left.how, &left.said_in, false)),
+    let carried: Vec<_> = (was.left.iter().zip(&left))
+        .filter(|(left, _)| inside(&left.range))
+        .filter(|(left, said)| match left.said_in {
+            Some(_) => goes(**said),
             None => has_around(&left.range),
         })
-        .map(|left| LeftAsIs {
+        .map(|(left, _)| LeftAsIs {
             range: moved_range(&left.range),
             ..left.clone()
         })
@@ -1086,32 +1087,32 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     state.left.sort_by_key(|left| left.range.start);
 }
 
-/// Words that the user left as they are, what was said, and in which Project;
-/// and whether something was decided in them since.
+/// Real words that the user left as they are, what was said, and in which
+/// Project; and whether something was decided in them since.
 type Said<'s> = (&'s str, Left, &'s str, bool);
 
-/// None where nothing is said of them any more.
-fn said_of<'s>(
-    state: &'s State,
-    range: &Range<usize>,
-    how: Left,
-    said_in: &'s Option<String>,
-    split: bool,
-) -> Option<Said<'s>> {
-    let words = state.text.get(range.clone())?;
-    Some((words, how, said_in.as_deref()?, split))
+/// What the user said of each of the words that were left in `state`, and of
+/// the longer ones around them, by its real `text`: "Rosa PERSON_1" may be two
+/// people. None where nothing is said of them any more.
+fn answers<'s>(state: &'s State, text: &'s str) -> (Vec<Option<Said<'s>>>, Vec<Option<Said<'s>>>) {
+    let real = |range: Range<At>| text.get(state.real(range.start)..state.real(range.end));
+    let left = state.left.iter().map(|left| {
+        let words = real(left.range.start.into()..left.range.end.into())?;
+        Some((words, left.how, left.said_in.as_deref()?, false))
+    });
+    let wide = state.wide.iter().map(|wide| {
+        let words = real(wide.range.clone())?;
+        Some((words, wide.how, wide.said_in.as_deref()?, true))
+    });
+    (left.collect(), wide.collect())
 }
 
-/// How often the user left the same words in `state` in the same way.
-fn answers(state: &State) -> HashMap<Said<'_>, usize> {
-    let left = (state.left.iter())
-        .filter_map(|left| said_of(state, &left.range, left.how, &left.said_in, false));
-    let wide = (state.wide.iter()).filter_map(|wide| {
-        let shown = state.shown(&wide.range);
-        said_of(state, &shown, wide.how, &wide.said_in, true)
-    });
+/// How often the user left the same words in the same way.
+fn times<'s>(
+    (left, wide): (Vec<Option<Said<'s>>>, Vec<Option<Said<'s>>>),
+) -> HashMap<Said<'s>, usize> {
     let mut all = HashMap::new();
-    for said in left.chain(wide) {
+    for said in left.into_iter().chain(wide).flatten() {
         *all.entry(said).or_default() += 1;
     }
     all
