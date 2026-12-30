@@ -14,8 +14,8 @@ use mdoc_pii::{
 };
 use mdoc_session::names::{Listed, list};
 use mdoc_session::open::{
-    Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, Spot, ToScan,
-    Undone, Who, Whom, Why,
+    Choice, Done, Followed, Is, Looked, Mention, OpenDocument, OpenReply, Reach, SelectionCheck,
+    Spot, ToScan, Undone, Who, Whom, Why,
 };
 use mdoc_store::lists::Lists;
 use mdoc_vault::{
@@ -1746,6 +1746,52 @@ fn a_corrected_name_in_words_that_were_kept_is_asked_about() {
     let done = letter.open.fix_words(Some(vault), at, 4..7);
     letter.took(done).expect("other words");
     assert_eq!(asked(&mut window), ["Ann", "Lee", "paid"]);
+}
+
+/// "Ann Lee" is what is left of words that were kept, and only "Lee" is asked
+/// about.
+#[test]
+fn a_copy_of_a_kept_word_beside_a_question_is_not_clean() {
+    let folder = Folder::new();
+    let vault = Vault::open(&folder.0, &[7; 32]).expect("a Vault");
+    let new = NewProject {
+        name: "Lease".into(),
+        ..NewProject::default()
+    };
+    let new = NewDocument {
+        project: Some(vault.create_project(new).expect("a Project").id),
+        title: "A".into(),
+        source_kind: SourceKind::Markdown,
+        origin: DocumentOrigin::Ordinary,
+        markdown: "Ann Lee paid.".into(),
+    };
+    let id = vault.create_document(new).expect("a document").id;
+    let mut letter = Letter::of(&vault, &id);
+    let scan = letter.open.to_scan().expect("a new text");
+    let done = letter.open.point(Some(&vault), 0..12, Category::Person);
+    letter.took(done).expect("a question");
+    letter.open.asks();
+    let done = (letter.open).leave(Some(&vault), choice(&letter, "Ann Lee paid"), false);
+    letter.took(done).expect("an answer");
+    let done = letter.open.point(Some(&vault), 8..12, Category::Person);
+    letter.took(done).expect("a question");
+    let lee = Detection {
+        range: 4..7,
+        category: Category::Person,
+        score: 1.,
+        recognizer: Recognizer::Model,
+    };
+    assert!(letter.scanned(&scan, vec![lee], Looked::Through));
+    letter.open.asks();
+    let known = |range| match letter.open.check_selection(range) {
+        SelectionCheck::NotClean {
+            proposals,
+            known_names,
+            ..
+        } => (proposals, known_names),
+        _ => (0, 0),
+    };
+    assert_eq!([known(0..3), known(4..7)], [(0, 1), (1, 0)]);
 }
 
 /// What the user typed is stored with it.

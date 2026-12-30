@@ -1,7 +1,10 @@
 //! What the user selects in an open document: the words that a mark takes
 //! there, and what a copy of them holds.
-use super::{Is, OpenDocument};
-use mdoc_pii::{Category, rules::Proposal};
+use super::OpenDocument;
+use mdoc_pii::{
+    Category,
+    rules::{Left, LeftAsIs, Proposal},
+};
 use std::ops::Range;
 
 /// What a selection holds: its copy menu, and whether its copy is marked.
@@ -84,14 +87,19 @@ impl OpenDocument {
             false => self.look().ask().proposals,
         };
         asked.retain(|one| meet(&one.range, &range));
-        let all = asked.len();
-        let proposals = Proposal::for_all(asked).len();
+        // Kept words that the selection takes, but for those asked about.
+        let is_kept = |left: &&LeftAsIs| {
+            let part = left.range.start.max(range.start)..left.range.end.min(range.end);
+            let holds = |one: &Range<usize>| one.start <= part.start && part.end <= one.end;
+            let is_asked = || asked.iter().any(|one| holds(&one.range));
+            matches!(left.how, Left::Keep(_)) && !part.is_empty() && !is_asked()
+        };
         let kept = match self.project() {
-            Some(_) => (self.mentions().iter())
-                .filter(|one| one.is == Is::Kept && meet(&one.range, &range))
-                .count(),
+            Some(_) => self.state().left.iter().filter(is_kept).count(),
             None => 0,
         };
+        let all = asked.len();
+        let proposals = Proposal::for_all(asked).len();
         let known_names = all - proposals + kept + usize::from(self.label_says(&range));
         let changed_since_scan = self.is_unscanned(&range);
         match proposals + known_names > 0 || changed_since_scan {
