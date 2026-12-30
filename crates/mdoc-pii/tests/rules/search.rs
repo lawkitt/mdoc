@@ -317,7 +317,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     if dice.below(3) == 0 {
         let forms = *dice.of(&NAMES);
         let (full, short) = (forms[0], *dice.of(&forms[..forms.len().min(2)]));
-        let (text, wide) = match dice.below(8) {
+        let (text, wide) = match dice.below(10) {
             // One that ends inside a name, whatever becomes of that.
             4 => {
                 let (full, start) = *dice.of(&[
@@ -375,6 +375,51 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                     steps.push(format!("{one}: {says} office"));
                 }
                 steps.push(format!("{one}: detect {first}"));
+                return steps;
+            }
+            // A word of theirs typed over, and what is left found again.
+            7 => {
+                let (first, last, new) = *dice.of(&[
+                    ("Ann", "Lee", "Stone"),
+                    ("Robert", "Stone", "Hart"),
+                    ("Анна", "Петрова", "Титова"),
+                ]);
+                let mut steps = vec![
+                    format!("{one}: type {first} {last} paid."),
+                    format!("{one}: scan {first} {last}"),
+                    format!("{one}: {} {first} {last}", dice.of(&["not", "keep"])),
+                ];
+                if dice.below(3) > 0 {
+                    steps.push(format!("{one}: mark {last}"));
+                }
+                if dice.below(3) == 0 {
+                    steps.push(format!("{one}: replace-one {last}"));
+                }
+                steps.push(format!("{one}: over {last}|{new}"));
+                steps.push(format!("{one}: detect {first}"));
+                return steps;
+            }
+            // Corrected words that were left on both sides of a name's middle.
+            8 => {
+                let (first, last) =
+                    *dice.of(&[("Robert", "Stone"), ("Maya", "Hart"), ("Анна", "Петрова")]);
+                let mut steps = vec![format!("{one}: type The office {first} {last} paid.")];
+                let sides = [
+                    (format!("office {first}"), "office".to_owned()),
+                    (last.to_owned(), format!("{last} paid")),
+                ];
+                for (own, found) in sides {
+                    match dice.below(3) {
+                        0 => steps.push(format!("{one}: scan {own}=org")),
+                        _ => {
+                            steps.push(format!("{one}: scan {found}=org"));
+                            steps.push(format!("{one}: fix {found}|{own}"));
+                        }
+                    }
+                    steps.push(format!("{one}: {} {own}", dice.of(&["not", "keep"])));
+                }
+                let verb = dice.of(&["scan", "detect"]);
+                steps.push(format!("{one}: {verb} {first} {last}"));
                 return steps;
             }
             // Two people of one first name, whose surnames get one alias.
@@ -1816,6 +1861,7 @@ impl Judge {
         says_no_more(&before, world, letter, act)?;
         forgets_only_that(world, &before, letter, act)?;
         finds_whole_names(world, &before, letter, act)?;
+        asks_what_reaches_out(world, &before, letter, act)?;
         still_asked(world, &before, letter, act)?;
         self.numbers(world, &before)?;
         self.untouched(world, &before, letter, verb)?;
@@ -3080,6 +3126,11 @@ fn finds_whole_names(
     let Some(own) = shown.map(|at| real(d, at.start)..real(d, at.end)) else {
         return Ok(());
     };
+    // No finder takes the "Ann" of "MorrisAnn".
+    let part = char::is_alphanumeric;
+    if text[..own.start].ends_with(part) || text[own.end..].starts_with(part) {
+        return Ok(());
+    }
     let around = inside(&own);
     // "Ann" of an "Ann Lee" that was left has its answer; with a name behind
     // both, it may be that one's.
@@ -3093,7 +3144,15 @@ fn finds_whole_names(
     if !around.as_ref().is_some_and(answered) {
         asks_what_it_found(world, before, letter, &own)?;
     }
-    let Some(long) = around else {
+    // What is left of words that were typed into has no answer any more.
+    let rest = |left: &LeftAsIs| {
+        left.said_in.is_none() && (real(d, left.range.start)..real(d, left.range.end)) == own
+    };
+    let said = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
+    let mut said = said.map(|wide| d.state.real(wide.range.start)..d.state.real(wide.range.end));
+    let expired = d.state.left.iter().any(rest)
+        && !said.any(|wide| wide.start <= own.start && own.end <= wide.end);
+    let Some(long) = around.or(expired.then(|| own.clone())) else {
         return Ok(());
     };
     let mut plain = before.clone();
@@ -3104,15 +3163,18 @@ fn finds_whole_names(
     }
     let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
     let now = world.mentions(letter);
+    // Only a person's name is read further than it was found.
+    let person =
+        |m: &Mention| matches!(&m.is, Is::Asked(asked) if asked.category == Category::Person);
     for m in plain.mentions(letter) {
-        let wider = m.real.start <= own.start && own.end <= m.real.end && m.real != own;
+        // Over a line end it only guesses, and no guess takes left words.
+        let wider = m.real.start <= own.start
+            && own.end <= m.real.end
+            && m.real != own
+            && !m.words.contains('\n');
         // An answer beside it counts as before.
         let other = left.iter().any(|at| *at != long && meet(at, &m.real));
-        if !wider
-            || other
-            || !matches!(m.is, Is::Asked(_))
-            || stems(&text[long.clone()]) == stems(&m.words)
-        {
+        if !wider || other || !person(&m) || stems(&text[long.clone()]) == stems(&m.words) {
             continue;
         }
         for at in tokens(&m.words) {
@@ -3120,6 +3182,43 @@ fn finds_whole_names(
             if !(now.iter()).any(|n| !matches!(n.is, Is::Left(_)) && meet(&n.real, &at)) {
                 return Err(format!("{:?} is found without {:?}", found, &text[at]));
             }
+        }
+    }
+    Ok(())
+}
+
+/// Of a name that a scan finds, the words are asked about that were left only as
+/// the end of others: "Robert" of "office Robert" in "Robert Stone".
+fn asks_what_reaches_out(
+    world: &mut World,
+    before: &World,
+    letter: &str,
+    act: &str,
+) -> Result<(), String> {
+    let found = act.strip_prefix("scan ").or(act.strip_prefix("detect "));
+    // Across a format nobody can put one alias.
+    let marks = ['|', '#', '=', '\\', '§', '*', '_', '~', '`', '[', ']', '<'];
+    let Some(found) = found.filter(|found| !found.contains(marks)) else {
+        return Ok(());
+    };
+    let d = &before.letters[letter].d;
+    let text = d.real_text();
+    let Some(own) = text.find(found).map(|at| at..at + found.len()) else {
+        return Ok(());
+    };
+    let left = d.state.left.iter().filter(|left| left.said_in.is_some());
+    let left = left.map(|left| real(d, left.range.start)..real(d, left.range.end));
+    let reach = |at: &Range<usize>| {
+        let cut = at.start < own.start && at.end < own.end;
+        cut && own.start < at.end || own.start < at.start && at.start < own.end && own.end < at.end
+    };
+    let left: Vec<_> = left.filter(reach).collect();
+    let now = world.mentions(letter);
+    for at in capitals(&text, &own) {
+        let of_other = left.iter().any(|l| l.start <= at.start && at.end <= l.end);
+        let meets = |m: &Mention| m.real.start < at.end && at.start < m.real.end;
+        if of_other && !(now.iter()).any(|m| !matches!(m.is, Is::Left(_)) && meets(m)) {
+            return Err(format!("{:?} of {found:?} is not asked about", &text[at]));
         }
     }
     Ok(())

@@ -59,7 +59,9 @@ impl Project<'_> {
         // all that it would grow to, or if it would hold them once corrected:
         // of others, nothing was said.
         let marks = ByPlace::of(open.marks.iter().map(|mark| &mark.range));
-        let split = ByPlace::of(open.wide.iter().map(|wide| &wide.range));
+        let split = open.wide.iter().filter(|wide| wide.said_in.is_some());
+        let split: Vec<_> = split.map(|wide| &wide.range).collect();
+        let split_by = ByPlace::of(split.iter().copied());
         let stopped = |own: &Range<usize>, wide: &Range<usize>| {
             let [own, wide] =
                 [own, wide].map(|at| d.state.real(at.start.into())..d.state.real(at.end.into()));
@@ -73,9 +75,8 @@ impl Project<'_> {
                         && words(&mark.range).len() > words(&own).len()
                         && !all(&mark.range))
             };
-            let (near, around) = (marks.touched(&wide), split.touched(&wide));
-            near.iter().any(|at| stops(&open.marks[*at]))
-                || around.iter().any(|at| all(&open.wide[*at].range))
+            let (near, around) = (marks.touched(&wide), split_by.touched(&wide));
+            near.iter().any(|at| stops(&open.marks[*at])) || around.iter().any(|at| all(split[*at]))
         };
         // The model may read a first name and miss the surname, or a surname
         // with it and miss the patronymic.

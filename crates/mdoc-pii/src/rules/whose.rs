@@ -698,7 +698,18 @@ impl<'a> Seen<'a> {
         for find in found {
             match stays(&find) {
                 false => all.push(find),
-                true => all.extend(self.rest(&find, &but_around(&marks, &find.range))),
+                true => {
+                    // Words that only reach into it don't stop it, nor take
+                    // their part of it away.
+                    let range = &find.range;
+                    let inside = |at: &Range<usize>| range.start <= at.start && at.end <= range.end;
+                    let reaches =
+                        |mark: &&Mark| mark.is_left() && mark.over(range) && !inside(&mark.range);
+                    let left: Vec<_> = self.open.marks.iter().filter(reaches).collect();
+                    let mut over = but_around(&marks, range);
+                    over.retain(|at| left.iter().all(|mark| mark.range != *at));
+                    all.extend(self.rest(&find, &over));
+                }
             }
         }
         let marks: Vec<Range<usize>> = self.open.said().map(|mark| mark.range.clone()).collect();
