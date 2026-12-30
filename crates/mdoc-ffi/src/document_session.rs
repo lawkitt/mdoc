@@ -846,6 +846,12 @@ impl DocumentSession {
         self.0.review(action)
     }
 
+    /// How many places Keep and Not a name on `mention` change in `scope`: of
+    /// all of a name only the same words.
+    pub fn leaves(&self, mention: u64, scope: Scope) -> Result<u32, ReviewError> {
+        self.0.leaves(mention, scope)
+    }
+
     /// The category menu for `mention` in `scope`: every category with the
     /// alias choosing it gives.
     pub fn category_choices(

@@ -43,7 +43,10 @@ final class DocumentViewModel {
     /// The lists show what changed: a title, a phase.
     let onChange: () -> Void
 
-    private(set) var snapshot: DocumentSnapshot
+    private(set) var snapshot: DocumentSnapshot { didSet { leaving = [:] } }
+    /// How many places Keep takes of all of a name, by the mention it was
+    /// asked for: rows draw it again and again.
+    @ObservationIgnored var leaving: [CandidateID: Int] = [:]
     /// The review bar: the name under review, its scope, the focus, the
     /// pulled-up view, the hint line and the pending reveal (ADR 0104: one
     /// value with one way to change it). Views read it and send intents.

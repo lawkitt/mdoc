@@ -6,9 +6,19 @@ import SwiftUI
 extension IdentitiesView {
     /// VoiceOver's action that flips a name: Keep all for a replaced one,
     /// or Not a name where no Keep is offered (#1914), else Replace all.
-    static func flip(_ identity: Identity, keeps: Bool) -> LocalizedStringKey {
-        guard identity.state == .replaced else { return "Replace all" }
-        return keeps ? "Keep all" : "Not a name"
+    /// As the long press's menu, it says where fewer places change.
+    private func flip(_ identity: Identity) -> String {
+        guard identity.state == .replaced else { return String(localized: "Replace all") }
+        return model.offersKeep ? keepAll(identity) : notAName(identity)
+    }
+
+    private func keepAll(_ identity: Identity) -> String {
+        let fewer = model.fewer(for: model.shownMention(of: identity.id))
+        return fewer.map(DocumentViewModel.keepText) ?? String(localized: "Keep all")
+    }
+
+    private func notAName(_ identity: Identity) -> String {
+        DocumentViewModel.notANameText(model.fewer(for: model.shownMention(of: identity.id)))
     }
 
     func row(_ identity: Identity) -> some View {
@@ -28,7 +38,7 @@ extension IdentitiesView {
             .accessibilityLabel(Text(Self.spoken(identity)))
             .accessibilityAddTraits(selecting ? (selected ? [.isSelected, .isButton] : .isButton) : .isButton)
             .accessibilityHint(Text(selecting ? "Selects it." : "Opens it in the review bar."))
-            .accessibilityAction(named: Text(Self.flip(identity, keeps: model.offersKeep))) {
+            .accessibilityAction(named: Text(verbatim: flip(identity))) {
                 if identity.state == .replaced && !model.offersKeep {
                     model.notAName(identities: [identity.id])
                 } else {
@@ -98,7 +108,7 @@ extension IdentitiesView {
                     Button {
                         decide(identity, .keep)
                     } label: {
-                        Label("Keep all", systemImage: "eye")
+                        Label(keepAll(identity), systemImage: "eye")
                     }
                 }
                 if model.hasSameAs(identity) {
@@ -112,7 +122,7 @@ extension IdentitiesView {
                 Button {
                     model.notAName(identities: [identity.id])
                 } label: {
-                    Label("Not a name", systemImage: "tag.slash")
+                    Label(notAName(identity), systemImage: "tag.slash")
                 }
             }
         }

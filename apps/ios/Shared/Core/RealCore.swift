@@ -1590,6 +1590,10 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         }
     }
 
+    func leaves(_ candidate: CandidateID, scope: Scope) throws -> Int {
+        try core { try Int(ffi.leaves(mention: Self.mention(candidate), scope: scope)) }
+    }
+
     func categoryChoices(for candidate: Candidate, scope: Scope) throws -> [CategoryChoice] {
         try core { try ffi.categoryChoices(mention: Self.mention(candidate.id), scope: scope) }
     }

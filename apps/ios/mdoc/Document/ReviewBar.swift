@@ -388,6 +388,9 @@ private struct ReviewButtons: View {
 
     private var all: Bool { model.reviewScope == .all && count > 1 }
 
+    /// How many places Keep and Not a name change, where fewer than all.
+    private var fewer: Int? { all ? model.fewer(for: candidate) : nil }
+
     var body: some View {
         let actions = model.cardActions(for: candidate)
         HStack(spacing: Space.s) {
@@ -404,11 +407,16 @@ private struct ReviewButtons: View {
     private func button(_ action: CandidateAction, filled: Bool) -> some View {
         let label = Group {
             switch action {
-            case .keep: Text(all ? "Keep all \(count)" : "Keep")
+            case .keep:
+                if let fewer {
+                    Text(verbatim: DocumentViewModel.keepText(fewer))
+                } else {
+                    Text(all ? "Keep all \(count)" : "Keep")
+                }
             case .replace: Text(all ? "Replace all \(count)" : "Replace")
             case .keepInstead: Text("Keep instead")
             case .replaceInstead: Text("Replace instead")
-            case .notAName: Text("Not a name")
+            case .notAName: Text(verbatim: DocumentViewModel.notANameText(fewer))
             case .next:
                 HStack(spacing: Space.xxs) {
                     Text(model.documentIsDone ? "Done" : "Next")

@@ -289,6 +289,9 @@ protocol DocumentSession: AnyObject, Sendable {
     /// The alias that `rename` would give, or why it would refuse; nil where
     /// that can't be said yet. Nothing changes.
     func renamed(_ candidate: CandidateID, scope: Scope, to label: String) -> Result<String, NameRefusal>?
+    /// How many places Keep and Not a name change: of all of a name only the
+    /// same words.
+    func leaves(_ candidate: CandidateID, scope: Scope) throws -> Int
     /// The category menu: each category with the alias choosing it gives.
     func categoryChoices(for candidate: Candidate, scope: Scope) throws -> [CategoryChoice]
     /// The category of this mention (split off in it) or of its identity.

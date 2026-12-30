@@ -53,10 +53,35 @@ extension DocumentViewModel {
 
     /// The mention by which a decision goes to all of a name. Keep and Not a
     /// name take only the same words: those that the name's row shows.
-    private func shownMention(of id: IdentityID) -> Candidate? {
+    func shownMention(of id: IdentityID) -> Candidate? {
         let words = snapshot.identities.first { $0.id == id }?.primaryWording
         let mentions = snapshot.mentions(of: id)
         return mentions.first { $0.original == words } ?? mentions.first
+    }
+
+    /// How many places Keep and Not a name change on all of the name of
+    /// `candidate`, where those are fewer than it has: only the same words.
+    func fewer(for candidate: Candidate?) -> Int? {
+        guard let candidate,
+            let all = snapshot.identities.first(where: { $0.id == candidate.identityID })?.mentionCount, all > 1
+        else { return nil }
+        let places = leaving[candidate.id] ?? (try? session.leaves(candidate.id, scope: .all)) ?? all
+        leaving[candidate.id] = places
+        return places > 0 && places < all ? places : nil
+    }
+
+    /// Keep on all of a name, where it changes only `places` of them.
+    static func keepText(_ places: Int) -> String {
+        places == 1 ? String(localized: "Keep · 1 place") : String(localized: "Keep · \(places) places")
+    }
+
+    /// Not a name, with the places where those are fewer than chosen.
+    static func notANameText(_ places: Int?) -> String {
+        switch places {
+        case nil: String(localized: "Not a name")
+        case 1?: String(localized: "Not a name · 1 place")
+        case let places?: String(localized: "Not a name · \(places) places")
+        }
     }
 
     /// Not a name for every mention of each identity (ADR 0122), one undo

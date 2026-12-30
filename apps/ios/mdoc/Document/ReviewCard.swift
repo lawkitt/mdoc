@@ -227,7 +227,8 @@ struct ReviewCard: View {
             Button {
                 model.notAName()
             } label: {
-                Label("Not a name", systemImage: "tag.slash")
+                let fewer = model.reviewScope == .all ? model.fewer(for: candidate) : nil
+                Label(DocumentViewModel.notANameText(fewer), systemImage: "tag.slash")
             }
             .accessibilityIdentifier(id("review-not-a-name"))
         } label: {
