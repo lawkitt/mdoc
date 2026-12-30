@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-503 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+506 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1738,6 +1738,12 @@ A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B: doc Mr Wh
 A@2: doc Mr Demir met Mrs Demir. / A: scan Demir / A: all / A: stands Mr PERSON_5 met Mrs PERSON_6. / B@2: doc Demir called. / B: scan Demir / B: all / B: stands PERSON_7 called. / C@2: doc Demir sat. / C: scan Demir / C: all / C: stands PERSON_7 sat.
 ## the other title in a letter that has him without one
 A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Whitlock called. / B: scan Whitlock / B: all / B: type Mrs Whitlock left. / B: scan Whitlock / B: all / B: stands PERSON_1 called. Mrs PERSON_2 left.
+## a letter moves in with a surname that the user cut off, scanned again
+A: doc Олег Титов paid. / A: scan Олег Титов / A: all / B@0: doc Олег Титов sat. / B: scan Олег Титов / B: fix Олег Титов|Олег / B: detect Олег / B: replace Титов / B: move 1 / B: stands Олег PERSON_2 sat. / B: asks Олег
+## the same without the second scan
+A: doc Олег Титов paid. / A: scan Олег Титов / A: all / B@0: doc Олег Титов sat. / B: scan Олег Титов / B: fix Олег Титов|Олег / B: replace Титов / B: move 1 / B: stands Олег PERSON_2 sat. / B: asks Олег
+## but a full name beside the corrected words counts
+A: doc Марк Титов paid. / A: scan Марк Титов / A: all / B@0: doc Олег Марк Титов sat. Титов left. / B: scan Олег Марк / B: fix Олег Марк|Олег / B: detect Марк Титов / B: scan Титов#1 / B: replace-one Титов / B: move 1 / B: stands Олег Марк Титов sat. PERSON_1 left.
 ## a letter moves in where only she waits
 A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B@0: doc Mrs Agnes Whitlock arrived. Mr Whitlock left. / B: scan Agnes Whitlock|Whitlock / B: replace-one Whitlock#0 / B: move 1 / B: stands Mrs Agnes Whitlock arrived. Mr PERSON_2 left.
 ## a title in Add name

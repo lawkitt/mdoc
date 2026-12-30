@@ -1794,7 +1794,7 @@ impl Seen<'_> {
 
     /// The people's names that wait here to be replaced.
     pub fn waits_here(&self) -> impl Iterator<Item = Rc<Words>> {
-        let people = (self.open.finds.iter()).filter(|find| find.category == Category::Person);
+        let people = (self.open.waiting()).filter(|find| find.category == Category::Person);
         people.map(|find| {
             let words = &self.open.text[find.range.clone()];
             Rc::new(Words::named(words, Some(find.category)))
@@ -1803,7 +1803,7 @@ impl Seen<'_> {
 
     /// What the title before each of [`Self::waits_here`] says.
     pub fn titles_here(&self) -> impl Iterator<Item = Option<bool>> {
-        let people = (self.open.finds.iter()).filter(|find| find.category == Category::Person);
+        let people = (self.open.waiting()).filter(|find| find.category == Category::Person);
         people.map(|find| self.text.woman(&find.range))
     }
 
