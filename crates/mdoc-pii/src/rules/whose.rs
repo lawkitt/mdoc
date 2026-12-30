@@ -1331,15 +1331,24 @@ impl<'a> Asked<'a> {
         }
         let all = Words::of(&seen.open.text[range.clone()]);
         let person = category == Category::Person;
-        // What the user said of "Farrow" says nothing of a "Lucas Farrow".
-        let says = |words: &Words| words.len() > 1 || words.same(&all);
-        let chosen = |at: &usize| marks[*at].by_hand() && says(&seen.words[*at]);
-        if inside.iter().any(chosen) {
+        let mut chosen =
+            (inside.iter().filter(|at| marks[**at].by_hand())).map(|at| &seen.words[*at]);
+        if chosen.clone().any(|words| words.same(&all)) {
             return Some(one);
         }
-        let whole = seen.holders(&all, category, None, &self.wordings);
+        // Somebody else has the whole name, perhaps only by hand.
+        let mut whole = seen.holders(&all, category, None, &self.wordings);
+        let there = (seen.elsewhere()).map(|(number, words, by_hand, _)| (number, words, by_hand));
+        let by_hand = (there.chain(seen.remembered())).filter(|(_, words, by_hand)| {
+            *by_hand && all.len() > 1 && self.wordings.one(words, &all)
+        });
+        whole.extend(by_hand.map(|(number, ..)| number));
         if !whole.is_empty() && !whole.iter().any(|n| names.root(*n) == names.root(one)) {
             return None;
+        }
+        // What the user said of "Farrow" says nothing of a "Lucas Farrow".
+        if chosen.any(|words| words.len() > 1) {
+            return Some(one);
         }
         let other = |at: &usize| !marks[*at].by_hand() && !inside.contains(at);
         let mut others: Vec<_> = (seen.named())

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-532 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+534 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1933,3 +1933,9 @@ A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow
 C: doc We met Lucas today. / C: scan Lucas / C: give Lucas|2 / C: over today|Farrow today / C: all / C: = We met PERSON_2 today.
 -- and one typed before a surname
 D: doc We met Farrow today. / D: scan Farrow / D: give Farrow|1 / D: over met|met Reyes / D: scan Reyes Farrow / D: asks Reyes Farrow / D: all / D: = We met PERSON_4 today.
+## a first name typed before a full name that was answered: whoever has all of it
+A: doc Ann Lee ran. / A: scan Ann Lee / A: all / C: doc Mary Ann Lee sat. / C: scan Mary Ann Lee / C: all
+B: doc We met Ann Lee today. / B: scan Ann Lee / B: give Ann Lee|1 / B: over met|met Mary / B: scan Mary Ann Lee / B: all / B: = We met PERSON_2 today.
+## also whom the user gave a new alias: as in any other letter
+A: doc Ann Lee ran. / A: scan Ann Lee / A: all / C: doc Mary Ann Lee sat. / C: scan Mary Ann Lee / C: new Mary Ann Lee / C: all
+B: doc We met Ann Lee today. / B: scan Ann Lee / B: give Ann Lee|1 / B: over met|met Mary / B: scan Mary Ann Lee / B: all / B: = We met PERSON_3 today.
