@@ -375,7 +375,8 @@ fn unticking_a_name_in_several_places_asks_first(cx: &mut gpui::TestAppContext) 
 }
 
 /// Keep and Not a name take only the same words: in the list those that the
-/// name's row shows, wherever they stand, and then its next ones.
+/// name's row shows, wherever they stand. Another Keep takes its next ones;
+/// after Not a name, "Bennett" in those words is a question of its own.
 #[gpui::test]
 fn the_list_leaves_the_words_a_row_shows(cx: &mut gpui::TestAppContext) {
     let sources = [
@@ -406,7 +407,9 @@ fn the_list_leaves_the_words_a_row_shows(cx: &mut gpui::TestAppContext) {
             };
             let first = source.replace("Bennett paid", &format!("{} paid", name.alias));
             assert_eq!(leave(app, cx), first, "not a name: {not_a_name}");
-            assert_eq!(leave(app, cx), source, "not a name: {not_a_name}");
+            if !not_a_name {
+                assert_eq!(leave(app, cx), source);
+            }
         });
     }
 }

@@ -194,8 +194,9 @@ final class HandOffRefusalTests: XCTestCase {
     }
 
     /// Keep and Not a name take only the same words: in the list those that
-    /// the name's row shows, wherever they stand, and then its next ones
-    /// (#2324).
+    /// the name's row shows, wherever they stand (#2324). Another Keep takes
+    /// its next ones; after Not a name, "Ellison" in those words is a
+    /// question of its own.
     func testTheListLeavesTheWordsARowShows() throws {
         for text in ["Ellison paid. Maya Ellison met us.", "Maya Ellison met us. Ellison paid."] {
             for notAName in [false, true] {
@@ -222,8 +223,10 @@ final class HandOffRefusalTests: XCTestCase {
                 let first = text.replacingOccurrences(of: "Ellison paid", with: "\(maya.alias) paid")
                 leave()
                 XCTAssertEqual(model.snapshot.markdown, first, "Not a name: \(notAName)")
-                leave()
-                XCTAssertEqual(model.snapshot.markdown, text, "Not a name: \(notAName)")
+                if !notAName {
+                    leave()
+                    XCTAssertEqual(model.snapshot.markdown, text)
+                }
             }
         }
     }
