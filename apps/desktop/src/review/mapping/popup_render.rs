@@ -925,9 +925,12 @@ impl DocumentView {
                             .track_focus(&self.pii.popup_control_focus(id, cx))
                     };
                     // A way back: plain text in the ink, a button by its
-                    // height and the control's own hover fill.
+                    // height and the control's own hover fill. Its words stay on
+                    // one line: beside a long Keep the row wraps.
                     let quiet = |control: crate::ui::Control| {
                         control
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
                             .h(px(30.))
                             .px_2()
                             .ml(px(-8.))
@@ -1126,7 +1129,7 @@ impl DocumentView {
                                     )),
                                 )
                                 .child(div().flex_1())
-                                .when(!in_project, |v| v.child(keep))
+                                .when(!in_project, |v| v.child(keep.ml_auto()))
                             } else {
                                 v.child(keep).child(div().flex_1()).child(
                                     primary(
