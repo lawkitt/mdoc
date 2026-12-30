@@ -340,6 +340,34 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
             "B: all".to_owned(),
         ];
     }
+    // The same before a full name, where somebody has the longer one.
+    if letters.len() > 2 && dice.below(8) == 0 {
+        let project = 1 + dice.below(2);
+        let typed = *dice.of(&["Mary", "Mary", "Rosa"]);
+        let mut steps: Vec<_> = (["A", "B", "C"].iter())
+            .map(|letter| format!("{letter}: move {project}"))
+            .collect();
+        steps.extend([
+            "A: type Ann Lee ran.".to_owned(),
+            "A: scan Ann Lee".to_owned(),
+            "A: all".to_owned(),
+            "C: type Mary Ann Lee sat.".to_owned(),
+            "C: scan Mary Ann Lee".to_owned(),
+        ]);
+        if dice.below(3) == 0 {
+            steps.push("C: new Mary Ann Lee".to_owned());
+        }
+        steps.extend([
+            "C: all".to_owned(),
+            "B: type Dear Ann Lee, hello.".to_owned(),
+            "B: scan Ann Lee".to_owned(),
+            (*dice.of(&["B: give Ann Lee|1", "B: new Ann Lee"])).to_owned(),
+            format!("B: over Dear|Dear {typed}"),
+            format!("B: scan {typed} Ann Lee"),
+            "B: all".to_owned(),
+        ]);
+        return steps;
+    }
     // An answer for words that end inside an alias, and one for words of which
     // a part was left and a part is new.
     if dice.below(8) == 0 {
@@ -3399,7 +3427,12 @@ fn forgets_only_that(
                         &at,
                     )
             };
-            if was.state.left.iter().any(answered) {
+            // "Elm Row Ltd" was kept, with the alias of "Elm" in it: an answer
+            // for just the words that are asked about.
+            let words = super::world::span(was, m.real.clone());
+            let mut wide = was.state.wide.iter();
+            let whole = wide.any(|wide| wide.said_in.is_some() && wide.range == words);
+            if whole || was.state.left.iter().any(answered) {
                 continue;
             }
             let moved = |at: usize| {
