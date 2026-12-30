@@ -190,6 +190,58 @@ fn a_question_says_whether_its_answer_counts_everywhere() {
     assert_eq!(everywhere(&[(2, 4), (2, 3)]), [false, true]);
 }
 
+/// A name that no letter has is nobody's to ask about, but may be the one whom
+/// a letter means.
+#[test]
+fn a_name_in_no_letter_is_only_somebody_who_fits() {
+    let letters = Letters::new();
+    letters.replaced("Daniel Okafor rents it.", &["Daniel Okafor"]);
+    let owner = Owner::Project(letters.project.clone());
+    let add = |words: &str| {
+        let add = |p: &mut mdoc_pii::rules::Project<'_>| p.add_name(Category::Person, words);
+        letters.vault.act_on_names(&owner, None, add).unwrap();
+    };
+    add("D. Okafor");
+    assert_eq!(letters.asked(&[]), []);
+    add("Samuel Okafor");
+    letters.replaced("Okafor called.", &["Okafor"]);
+    let asked = letters.asked(&[]);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].0, "Okafor");
+    assert!(asked[0].1.contains(&"Samuel Okafor".to_owned()));
+    // Their first letter has them, not somebody new.
+    let samuel = letters.replaced("Samuel Okafor paid.", &["Samuel Okafor"]);
+    assert_eq!(samuel.text(), "PERSON_3 paid.");
+}
+
+/// Nor is a name whose only places went: Replace was undone, or the user said
+/// who they are.
+#[test]
+fn a_name_whose_places_went_is_not_asked_about() {
+    for undone in [true, false] {
+        let letters = Letters::new();
+        letters.replaced("Ayla Demir rents it.", &["Ayla Demir"]);
+        let mut letter = letters.letter("Demir called.", &["Demir"]);
+        let mut editor = Editor::of(&letter);
+        let done = letter.replace_all(Some(&letters.vault), None).unwrap();
+        editor.act(&mut letter, &done.edits, done.step);
+        assert_eq!(letters.asked(&[]).len(), 1);
+        if undone {
+            assert!(editor.travel(&mut letter, true));
+            letter.save(&letters.vault).unwrap();
+        } else {
+            letter.asks();
+            let this = Choice {
+                at: letter.mentions()[0].at,
+                reach: Reach::This,
+            };
+            let done = letter.same_as(Some(&letters.vault), &[this], Whom::Name(1), &[]);
+            done.expect("Ayla");
+        }
+        assert_eq!(letters.asked(&[]), [], "undone: {undone}");
+    }
+}
+
 /// Also where the second one's name was typed over in this letter: the next
 /// letter asks again, and Review says so.
 #[test]

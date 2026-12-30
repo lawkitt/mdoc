@@ -1,10 +1,11 @@
 //! What the Names tab shows: the name chosen, how the list and the details
 //! stand, and the sentences read for that name.
 use super::super::Segment;
-use super::asked::Said;
+use super::asked::{Asked, Said};
 use crate::names::{Group, Line, Names, Row, Sentence};
+use crate::ui::text_field::{SearchInput, SearchInputEvent};
 use crate::workspace::Workspace;
-use gpui::{Context, FocusHandle, Task, UniformListScrollHandle, Window, px};
+use gpui::{Context, Entity, FocusHandle, Subscription, Task, UniformListScrollHandle, Window, px};
 use mdoc_pii::{Category, rules::Number};
 use mdoc_vault::Vault;
 use std::{
@@ -44,6 +45,9 @@ pub(in crate::workspace) struct NamesTab {
     pub(super) with: Option<Number>,
     /// Those of a question that show all their places.
     pub(super) all_places: HashSet<Number>,
+    /// The search among them, where many fit.
+    pub(in crate::workspace::projects::project_page) among: Entity<SearchInput>,
+    _among_changes: Subscription,
     /// What the last answer did.
     pub(super) said: Option<Said>,
     /// When it was given: the next one can't be meant yet.
@@ -83,7 +87,11 @@ struct Read {
 }
 
 impl NamesTab {
-    pub(in crate::workspace::projects::project_page) fn new(cx: &gpui::App) -> Self {
+    pub(in crate::workspace::projects::project_page) fn new(
+        among: Entity<SearchInput>,
+        cx: &mut Context<Workspace>,
+    ) -> Self {
+        let changes = cx.subscribe(&among, |_, _, _: &SearchInputEvent, cx| cx.notify());
         let focus = || cx.focus_handle().tab_index(0).tab_stop(true);
         Self {
             selected: None,
@@ -91,12 +99,14 @@ impl NamesTab {
             spelling: None,
             opened: HashSet::new(),
             joined: false,
-            folded: HashSet::new(),
+            folded: HashSet::from([Group::Nowhere]),
             all_asked: false,
             heading: None,
             compare: false,
             with: None,
             all_places: HashSet::new(),
+            among,
+            _among_changes: changes,
             said: None,
             answered: None,
             in_details: false,
@@ -241,11 +251,17 @@ impl Workspace {
             Some(asked) => asked.all().filter_map(|one| names.row(one)).collect(),
             None => vec![row],
         };
+        let many = asked.as_ref().is_some_and(Asked::many);
+        // The one selected may be joined into it.
+        let own = row.name.number;
         let mut before = std::mem::take(&mut tab.read);
         for row in shown {
             let of: Vec<Number> = row.ids().collect();
-            let whom = asked.is_some() && Some(row.name.number) != tab.selected;
+            let whom = asked.is_some() && row.name.number != own;
             let all = !whom || tab.all_places.contains(&row.name.number);
+            if many && !all {
+                continue;
+            }
             let stands = row.stands(row.own_words().filter(|_| !all));
             let mut documents: Vec<_> = (counted.iter())
                 .filter(|one| stands.contains_key(one.id.as_str()))
@@ -280,6 +296,7 @@ impl Workspace {
             (tab.compare, tab.with, tab.said) = (false, None, None);
             tab.opened.clear();
             tab.all_places.clear();
+            tab.among.update(cx, |input, cx| input.reset(cx));
             page.renaming = None;
             page.refusal = None;
             page.back_to = None;
@@ -313,6 +330,14 @@ impl Workspace {
         let Some(names) = self.project_names(&page.id) else {
             return;
         };
+        // Nothing is typed any more: the name on show is in sight.
+        if let Some(page) = self.project_ui.page.as_mut()
+            && page.filter.read(cx).value().trim().is_empty()
+            && let Some(row) = page.names.chosen(&names)
+        {
+            page.names.all_asked |= names.is_under_more(row);
+            page.names.folded.remove(&names.group(row));
+        }
         let lines = self.name_lines(&names, cx);
         // What is found has no categories.
         if let Some(tab) = self.names_tab() {
@@ -329,7 +354,7 @@ impl Workspace {
         self.show_chosen_line(cx);
     }
 
-    pub(super) fn fold_names(&mut self, group: Group, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn fold_names(&mut self, group: Group, cx: &mut Context<Self>) {
         if let Some(tab) = self.names_tab() {
             if !tab.folded.remove(&group) {
                 tab.folded.insert(group);

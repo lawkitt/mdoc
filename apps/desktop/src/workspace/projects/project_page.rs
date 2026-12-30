@@ -73,9 +73,14 @@ fn header_control(id: &str) -> bool {
         )
 }
 
-/// Controls outside of what scrolls on the Names tab.
+/// Controls outside of what scrolls on the Names tab: the list's, and the
+/// answers under a question.
 fn names_list_control(id: &str) -> bool {
-    id.starts_with("project-names-") || id == "project-page-add"
+    id.starts_with("project-names-")
+        || matches!(
+            id,
+            "project-page-add" | "project-not-the-same" | "project-name-later"
+        )
 }
 
 impl ProjectPage {

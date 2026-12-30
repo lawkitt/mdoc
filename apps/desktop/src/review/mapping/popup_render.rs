@@ -899,6 +899,7 @@ impl DocumentView {
             .flex()
             .flex_col()
             .gap(CARD_GAP)
+            .children(identity.and_then(|_| self.may_be_none(id, enabled, cx)))
             .map(|v| {
                 v.child({
                     // The decision, one per state (#1432): to decide, Keep or
@@ -1479,16 +1480,11 @@ impl DocumentView {
             )
             .child(div().flex_1().min_w_0().child(t(category.label())))
     }
-    /// "Everywhere in 3 documents", where `who` stands in others too.
+    /// "In 3 documents", where `who` stands in others too. It says no more: a
+    /// later one may ask again.
     pub(super) fn everywhere(&self, who: &Who) -> Option<String> {
         let elsewhere = self.pii.open.elsewhere(who);
-        (elsewhere > 0).then(|| {
-            crate::review::view::counted(
-                "Everywhere in {n} documents",
-                elsewhere + 1,
-                text::in_documents,
-            )
-        })
+        (elsewhere > 0).then(|| text::in_documents(elsewhere + 1))
     }
     /// What the choices of the alias menu are for, where the card doesn't ask or
     /// may be covered: a name with one place here and more in others is asked
@@ -1878,14 +1874,9 @@ impl DocumentView {
         let same_reach = everywhere.clone().filter(|_| each_says.is_none());
         // One that can't have an alias stays as it is.
         let places = self.places_to_give(own).count();
-        let every_document = match &everywhere {
-            Some(_) => t(text::IN_EVERY_DOCUMENT),
-            None => "",
-        };
-        let rename_reach = match every_document {
-            "" => counted("{n} mentions", selected_count, text::mentions),
-            everywhere => everywhere.to_owned(),
-        };
+        let rename_reach = (everywhere.clone())
+            .unwrap_or_else(|| counted("{n} mentions", selected_count, text::mentions));
+        let documents = self.pii.open.elsewhere(&identity.who) + 1;
         let field = self.pii.mapping.alias.read(cx).focus_handle(cx);
         self.focus_menu(
             // Room for a whole name beside its alias and how far it goes.
@@ -1939,19 +1930,23 @@ impl DocumentView {
                 window.focus(&this.pii.focus, cx);
             })),
         )
-        // It separates the two in every document, never here alone.
+        // It separates the two wherever the first stands, never here alone.
         .when_some(self.joined_here().filter(|_| !here), |v, join| {
             let says = text::separate(&join.words, &join.into);
+            let reach = match join.documents {
+                1 => String::new(),
+                documents => text::in_documents(documents),
+            };
             v.child(
                 self.whole_row(
                     "direct-separate",
                     div().id("direct-separate-says"),
                     says.clone(),
-                    every_document.to_owned(),
+                    reach.clone(),
                     enabled,
                     cx,
                 )
-                .aria_label(match every_document {
+                .aria_label(match reach.as_str() {
                     "" => says,
                     reach => format!("{says} · {reach}"),
                 })
@@ -2017,7 +2012,7 @@ impl DocumentView {
                                     Some(Some(true)) => {
                                         format!("{alias} · {}", text::only_in(places))
                                     }
-                                    Some(_) => format!("{alias} · {}", t(text::EVERYWHERE)),
+                                    Some(_) => format!("{alias} · {}", text::documents(documents)),
                                 };
                                 this.menu_control(
                                     SharedString::from(format!("direct-target-{target}")),

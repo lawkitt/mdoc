@@ -6,13 +6,16 @@ use crate::names::{Group, Line, Names, Row, Sentence};
 use crate::ui::{self, tokens};
 use crate::workspace::Workspace;
 use crate::workspace::projects::text;
-use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
-use mdoc_pii::rules::Number;
+use gpui::{AnyElement, Context, Focusable, SharedString, Window, div, prelude::*, px};
+use mdoc_pii::{Category, rules::Number};
 use mdoc_vault::{DocumentSummary, Project};
 use std::time::Duration;
 
 /// A press so soon after an answer was meant for the question before.
 const TOO_SOON: Duration = Duration::from_millis(500);
+
+/// More than so many who fit are searched, and show their places when asked.
+const MANY: usize = 8;
 
 /// What the details ask about the chosen name.
 pub(super) struct Asked {
@@ -20,11 +23,17 @@ pub(super) struct Asked {
     pub(super) fits: Vec<Number>,
     /// The user chose the other one, by "Same as…".
     by_hand: bool,
+    /// See [`mdoc_session::may_be::Question::everywhere`].
+    everywhere: bool,
 }
 
 impl Asked {
     pub(super) fn all(&self) -> impl Iterator<Item = Number> {
         std::iter::once(self.name).chain(self.fits.iter().copied())
+    }
+
+    pub(super) fn many(&self) -> bool {
+        self.fits.len() > MANY
     }
 }
 
@@ -57,6 +66,7 @@ impl Workspace {
                 name,
                 fits: vec![other.name.number],
                 by_hand: true,
+                everywhere: true,
             });
         }
         let searched = !page.filter.read(cx).value().trim().is_empty();
@@ -65,6 +75,7 @@ impl Workspace {
             name,
             fits: asked.fits.clone(),
             by_hand: false,
+            everywhere: asked.everywhere,
         })
     }
 
@@ -174,20 +185,19 @@ impl Workspace {
         let fits: Vec<&Row> = (asked.fits.iter())
             .filter_map(|one| names.row(*one))
             .collect();
+        let stays = |other: &Row| {
+            let stays = names.row(names.joins(row, other).1);
+            stays.map_or(String::new(), |stays| stays.name.alias.clone())
+        };
+        let who = text::who_is(&row.title, category);
         let (question, both) = match fits.as_slice() {
-            [other] => {
-                let (_, stays) = names.joins(row, other);
-                let alias = (names.row(stays)).map_or("", |stays| stays.name.alias.as_str());
-                let question = match asked.by_hand {
-                    true => text::is_the_same(&row.title, &other.title),
-                    false => text::who_is(&row.title, category),
-                };
-                (question, text::both_will_use(alias))
-            }
-            _ => (
-                text::who_is(&row.title, category),
-                t(text::ONE_ALIAS_FOR_BOTH).to_owned(),
+            [other] if asked.by_hand => (
+                text::is_the_same(&row.title, &other.title),
+                text::both_would_use(&stays(other)),
             ),
+            _ if !asked.everywhere => (who, text::counts_for(row.documents)),
+            [other] => (who, text::both_will_use(&stays(other))),
+            _ => (who, t(text::ONE_ALIAS_FOR_BOTH).to_owned()),
         };
         let words = div()
             .flex()
@@ -203,18 +213,126 @@ impl Workspace {
             self.evidence(&documents, row, false, cx).into_any_element(),
             words.into_any_element(),
         ];
-        for other in &fits {
-            shown.push(self.may_be_one(&documents, row, other, cx));
+        let typed = self.searched_among(asked, cx);
+        let found = fits
+            .iter()
+            .filter(|row| typed.is_empty() || row.has(&typed));
+        let found: Vec<&&Row> = found.collect();
+        if asked.many() {
+            shown.push(self.search_among(&typed, found.len(), fits.len(), category, cx));
         }
-        let none = match (asked.by_hand, fits.len()) {
-            (true, _) => crate::ui::text::CANCEL,
-            (_, 1) => text::NOT_THE_SAME,
-            _ => text::NONE_OF_THEM,
+        let one = |shown: gpui::Div| {
+            let shown = shown.border_1().border_color(p.border);
+            shown.rounded(px(tokens::RADIUS_CARD))
+        };
+        if !asked.many() {
+            for other in found {
+                let other = self.may_be_one(&documents, row, other, false, cx);
+                shown.push(one(other).into_any_element());
+            }
+        } else if !found.is_empty() {
+            let rows = found.into_iter().enumerate().map(|(at, other)| {
+                let other = self.may_be_one(&documents, row, other, true, cx);
+                other.when(at > 0, |v| v.border_t_1().border_color(p.border))
+            });
+            let rows = div().flex().flex_col().children(rows.collect::<Vec<_>>());
+            shown.push(one(rows).into_any_element());
+        }
+        shown
+    }
+
+    /// What is searched for among those who fit.
+    fn searched_among(&self, asked: &Asked, cx: &gpui::App) -> String {
+        let tab = self.project_ui.page.as_ref().map(|page| &page.names);
+        let typed = tab.filter(|_| asked.many());
+        typed.map_or(String::new(), |tab| {
+            tab.among.read(cx).value().trim().to_owned()
+        })
+    }
+
+    /// The field over many who fit, and how many of them it finds.
+    fn search_among(
+        &self,
+        typed: &str,
+        found: usize,
+        all: usize,
+        category: Category,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let page = self.project_ui.page.as_ref().unwrap();
+        let theme = self.window.theme.get();
+        let says = match typed {
+            "" => text::so_many_fit(all, category),
+            _ if found == 0 => text::nothing_has(typed),
+            _ => text::so_many_of(found, all),
+        };
+        let input = page.names.among.clone();
+        let focus = input.read(cx).focus_handle(cx);
+        let field = ui::field("project-search-these", theme)
+            .when(cfg!(test), |v| {
+                v.debug_selector(|| "project-search-these".into())
+            })
+            .child(input);
+        let says = ui::live_text("project-found-these", says.clone())
+            .text_size(tokens::text(tokens::TEXT_SMALL))
+            .text_color(theme.pdf_style().header_muted)
+            .child(says);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(ui::reveal_focus(field, focus, page.scroll.clone()))
+            .child(says)
+            .into_any_element()
+    }
+
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub(in crate::workspace) fn search_among_names(&mut self, typed: &str, cx: &mut Context<Self>) {
+        if let Some(page) = &self.project_ui.page {
+            let among = page.names.among.clone();
+            among.update(cx, |input, cx| input.set_value(typed.into(), cx));
+        }
+        cx.notify();
+    }
+
+    /// Whether there was such a search to clear.
+    pub(super) fn clear_among(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(page) = &self.project_ui.page else {
+            return false;
+        };
+        let among = page.names.among.clone();
+        let typed = !among.read(cx).value().is_empty();
+        if typed {
+            among.update(cx, |input, cx| input.reset(cx));
+            cx.notify();
+        }
+        typed
+    }
+
+    /// The answers that are nobody's, always in view under the question.
+    pub(super) fn answers(
+        &self,
+        project: &Project,
+        row: &Row,
+        asked: &Asked,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.window.theme.get().pdf_style();
+        let none = match (asked.by_hand, asked.fits.len()) {
+            (true, _) => t(crate::ui::text::CANCEL).to_owned(),
+            (_, 1) => t(text::NOT_THE_SAME).to_owned(),
+            // Not only of those that the search shows.
+            (_, all) if !self.searched_among(asked, cx).is_empty() => text::none_of_all(all),
+            _ => t(text::NONE_OF_THEM).to_owned(),
         };
         let (id, name, by_hand) = (project.id.clone(), row.name.number, asked.by_hand);
-        let fits: Vec<Number> = fits.iter().map(|one| one.name.number).collect();
+        let fits = asked.fits.clone();
         let mut answers = div().flex().flex_wrap().gap_2().child(
-            self.page_control("project-not-the-same", t(none), cx)
+            self.page_control("project-not-the-same", none, cx)
                 .border_1()
                 .border_color(p.border)
                 .on_click(cx.listener(move |this, _, window, cx| match by_hand {
@@ -228,29 +346,45 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, window, cx| this.answer_later(window, cx))),
             );
         }
-        shown.push(answers.into_any_element());
-        shown
+        div()
+            .flex_shrink_0()
+            .px_6()
+            .py_3()
+            .border_t_1()
+            .border_color(p.border)
+            .child(answers)
+            .into_any_element()
     }
 
-    /// Somebody whom `row` may be, with "Same person".
+    /// Somebody whom `row` may be, with "Same person"; one of `many` shows its
+    /// places only when asked.
     fn may_be_one(
         &self,
         documents: &[DocumentSummary],
         row: &Row,
         other: &Row,
+        many: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> gpui::Div {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let small = tokens::text(tokens::TEXT_SMALL);
         let (name, whom) = (row.name.number, other.name.number);
+        let tab = &self.project_ui.page.as_ref().unwrap().names;
+        let closed = many && !tab.all_places.contains(&whom);
+        let places = match other.places() {
+            0 => t(text::NOWHERE).to_owned(),
+            places => text::places(places),
+        };
+        let places = match closed && other.places() > 0 {
+            true => (self.places_toggle(whom, places, false, cx).ml_0()).into_any_element(),
+            false => (div().text_color(p.header_muted).child(places)).into_any_element(),
+        };
         let alias = &other.name.alias;
         let same = t(text::same_one(row.name.category));
         div()
-            .p_3()
-            .rounded(px(tokens::RADIUS_CARD))
-            .border_1()
-            .border_color(p.border)
+            .px_3()
+            .py(px(if closed { 4. } else { 12. }))
             .flex()
             .flex_col()
             .gap_2()
@@ -274,14 +408,11 @@ impl Workspace {
                                 div()
                                     .flex()
                                     .flex_wrap()
+                                    .items_center()
                                     .gap_x_2()
                                     .text_size(small)
                                     .child(div().text_color(theme.applied()).child(alias.clone()))
-                                    .child(
-                                        div()
-                                            .text_color(p.header_muted)
-                                            .child(text::places(other.places())),
-                                    ),
+                                    .child(places),
                             ),
                     )
                     // Beside the name, so that the answers of all who fit are
@@ -301,8 +432,9 @@ impl Workspace {
                         )),
                     ),
             )
-            .child(self.evidence(documents, other, true, cx))
-            .into_any_element()
+            .when(!closed, |v| {
+                v.child(self.evidence(documents, other, true, cx))
+            })
     }
 
     /// Where `row` stands: its first sentence and its last, or the first
@@ -382,19 +514,36 @@ impl Workspace {
                 true => t(text::SHOW_FEWER).to_owned(),
                 false => text::show_all_places(places),
             };
-            let id = format!("project-all-places-{number}");
-            evidence = evidence.child(self.disclosure(id, label, open, cx).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    if let Some(page) = this.project_ui.page.as_mut()
-                        && !page.names.all_places.remove(&number)
-                    {
-                        page.names.all_places.insert(number);
-                    }
-                    cx.notify();
-                },
-            )));
+            evidence = evidence.child(self.places_toggle(number, label, open, cx));
         }
         evidence
+    }
+
+    /// What shows all places of name `number`, or fewer again.
+    fn places_toggle(
+        &self,
+        number: Number,
+        label: String,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> ui::Control {
+        let id = format!("project-all-places-{number}");
+        self.disclosure(id, label, open, cx)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(page) = this.project_ui.page.as_mut()
+                    && !page.names.all_places.remove(&number)
+                {
+                    page.names.all_places.insert(number);
+                }
+                cx.notify();
+            }))
+    }
+
+    /// The documents that an answer about `row` counts for, where it isn't the
+    /// whole Project.
+    fn counts_in(&self, project: &str, names: &Names, row: &Row) -> Option<String> {
+        names.asked(row).filter(|asked| !asked.everywhere)?;
+        row.papers(&self.counted_documents(project))
     }
 
     /// Whether an answer now can only be a press meant for the one before.
@@ -439,12 +588,16 @@ impl Workspace {
         let (Some(joined), Some(root)) = (names.row(from), names.row(into)) else {
             return;
         };
+        let papers = self.counts_in(&project, &names, joined);
         let seen = [row.listed(), other.listed()].concat();
         if !self.act_on_names(&project, name, &seen, cx, |p| p.combine(from, into)) {
             return self.focus_name_details(window, cx);
         }
         let said = Said {
-            line: text::now_is(joined, root),
+            line: match papers {
+                Some(papers) => text::now_is_in(&joined.title, &root.title, &papers),
+                None => text::now_is(joined, root),
+            },
             more: text::both_use(&root.name.alias),
             did: Did::Joined {
                 name: from,
@@ -470,13 +623,22 @@ impl Workspace {
         let Some((_, names, order)) = self.asked_now() else {
             return;
         };
-        let title = names.row(name).map(|row| row.title.clone());
+        let row = names.row(name);
+        let title = row.map(|row| row.title.clone());
+        let papers = row.and_then(|row| self.counts_in(project, &names, row));
         if !self.set_apart(project, name, &fits, true, cx) {
             return self.focus_name_details(window, cx);
         }
         let said = title.map(|title| Said {
-            line: text::on_its_own(&title),
-            more: t(text::NOT_ASKED_AGAIN).to_owned(),
+            line: match &papers {
+                Some(papers) => text::on_its_own_in(&title, papers),
+                None => text::on_its_own(&title),
+            },
+            more: t(match papers {
+                Some(_) => text::ASKED_AGAIN,
+                None => text::NOT_ASKED_AGAIN,
+            })
+            .to_owned(),
             did: Did::Apart(name, fits),
         });
         let next = self.next_asked(name, &order, cx);
@@ -549,9 +711,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((_, names, _)) = self.asked_now() else {
+        let Some((project, names, _)) = self.asked_now() else {
             return;
         };
+        let alike = names.alike(&self.counted_documents(&project));
         let now = cx.background_executor().now();
         self.choose_name(next, cx);
         let Some(page) = self.project_ui.page.as_mut() else {
@@ -559,20 +722,28 @@ impl Workspace {
         };
         page.names.with = None;
         page.names.compare = false;
+        page.names.among.update(cx, |input, cx| input.reset(cx));
         page.names.answered = Some(now);
         page.scroll.set_offset(Default::default());
         let asked = names.row(next).filter(|row| names.asked(row).is_some());
         if let (Some(said), Some(row)) = (&mut said, asked) {
-            said.more = format!("{} {}", said.more, text::next_question(&row.title));
+            let next = match alike.get(&row.name.number) {
+                Some(which) => format!("{}, {which}", row.title),
+                None => row.title.clone(),
+            };
+            said.more = format!("{} {}", said.more, text::next_question(&next));
         }
         page.names.said = said;
         self.focus_name_details(window, cx);
     }
 
-    /// "Same as…" ends without an answer.
+    /// "Same as…" ends without an answer. The name's own question may be back,
+    /// with "None of them" where Cancel was: a second press is not for it.
     fn stop_comparing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
         if let Some(page) = self.project_ui.page.as_mut() {
             page.names.with = None;
+            page.names.answered = Some(now);
         }
         self.focus_name_details(window, cx);
     }

@@ -220,6 +220,8 @@ pub(super) struct MappingUi {
     apart: may_be::Apart,
     /// Whom the names shown may be, as last read, with what they are of.
     questions: std::cell::RefCell<Option<may_be::Read>>,
+    /// A sentence of each whom the card asks about, from another document.
+    elsewhere: std::cell::RefCell<Option<may_be::Elsewhere>>,
     /// When a question was answered in the card.
     answered: Option<std::time::Instant>,
     /// Each line's Compare, by its name.
@@ -506,6 +508,7 @@ impl MappingUi {
             category_scroll: gpui::ScrollHandle::new(),
             apart: Default::default(),
             questions: Default::default(),
+            elsewhere: Default::default(),
             answered: None,
             compare_focus: Default::default(),
         }

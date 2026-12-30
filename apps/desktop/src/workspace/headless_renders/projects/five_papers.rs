@@ -98,12 +98,187 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     tokens::set_interface_size(InterfaceSize::Default);
     languages::select(d, "en")?;
     d.resize(WIDTH, HEIGHT)?;
+    more_papers(d, &id)?;
     d.change(|w, window, cx| {
         let members = w.project_members(&id);
         let documents = mdoc_vault::ProjectDocuments::Delete;
         w.forget_project(&id, documents, members, window, cx);
     })?;
     d.settle()
+}
+
+/// Later papers, scanned: "Whitfield", who may be Daniel or Samuel, in three of
+/// them and as somebody else in a fourth, a surname that 25 people have, and
+/// somebody whom no paper names.
+fn more_papers(d: &mut Driver, id: &str) -> Result<()> {
+    const FIRST: [&str; 25] = [
+        "Alan", "Anne", "Ben", "Clara", "David", "Edith", "Frank", "Grace", "Henry", "Irene",
+        "Jack", "Karen", "Liam", "Maria", "Nora", "Oliver", "Paula", "Quentin", "Rosa", "Simon",
+        "Tessa", "Una", "Victor", "Wendy", "Yusuf",
+    ];
+    let page = || json!({"project_page": true});
+    let failed = |error: mdoc_vault::VaultError| error.to_string();
+    let vault = d.change(|w, _, _| w.vault.vault().cloned())?;
+    let vault = vault.ok_or("the fixture Vault")?;
+    let owner = Owner::Project(id.to_owned());
+    let people = FIRST.map(|first| format!("- {{0:{first} Ashworth}}\n"));
+    let papers = [
+        ("Residents of Quarry Lane", people.concat().as_str()),
+        (
+            "Attic",
+            "{0:Daniel Whitfield} rents the attic. {0:Samuel Whitfield} pays for it.",
+        ),
+        ("Rent arrears", "Mr {0:Whitfield}, the lodger, owes £150."),
+        ("Reminder", "{0:Whitfield} has not paid the £150."),
+        ("Second reminder", "{0:Whitfield} still owes £150."),
+        ("Parcel receipt", "Mr {0:Ashworth} took the parcel."),
+    ]
+    .map(|(title, marked)| scanned(&vault, id, title, marked));
+    papers.into_iter().collect::<Result<()>>()?;
+    let made = |names: &mut mdoc_pii::rules::Project<'_>| {
+        names.add_name(Category::Person, "Tom Reed")?;
+        names.new_name(Category::Person, None)
+    };
+    let (other, _) = (vault.act_on_names(&owner, None, made)).map_err(failed)?;
+    let (markdown, places) = read("Mr {0:Whitfield} was not at home.");
+    paper(&vault, id, "Court notice", markdown, places, &[other])?;
+    let list = mdoc_session::names::list(&mut vault.known(&owner).map_err(failed)?);
+    let named = |words: &str| {
+        let is = |one: &&mdoc_session::names::Listed| {
+            one.number != other && one.words.first().is_some_and(|own| own == words)
+        };
+        let one = list.iter().find(is).ok_or_else(|| format!("no {words}"));
+        one.map(|one| one.number)
+    };
+    let (whitfield, daniel) = (named("Whitfield")?, named("Daniel Whitfield")?);
+    let ashworth = named("Ashworth")?;
+    let show = |d: &mut Driver, name: Number| {
+        d.change(|w, window, cx| {
+            w.project_names_changed(id, cx);
+            w.choose_name(name, cx);
+            w.focus_name_details(window, cx);
+        })?;
+        d.settle()
+    };
+    show(d, whitfield)?;
+    d.capture_with("names-asked-again", page())?;
+    let all = |d: &mut Driver| {
+        d.change(|w, window, cx| {
+            let view = w.active_view().ok_or("the paper")?;
+            view.update(cx, |view, cx| view.render_card_step("all", window, cx));
+            Ok::<_, String>(())
+        })??;
+        d.settle()
+    };
+    // Both are in another paper, and the card has a sentence of each.
+    open_place(d, id, "Reminder", whitfield)?;
+    all(d)?;
+    d.capture_with("names-card-who", json!({}))?;
+    d.change(|w, window, cx| w.navigate(true, window, cx))?;
+    d.settle()?;
+    d.change(|w, window, cx| w.answer_same(whitfield, daniel, window, cx))?;
+    d.settle()?;
+    d.capture_with("names-answered-here", page())?;
+    show(d, ashworth)?;
+    d.capture_with("names-many-fit", page())?;
+    let among = |d: &mut Driver, typed: &str| {
+        d.change(|w, _, cx| w.search_among_names(typed, cx))?;
+        d.settle()
+    };
+    among(d, "an")?;
+    d.capture_with("names-many-found", page())?;
+    among(d, "")?;
+    d.change(|w, window, cx| {
+        w.fold_names(crate::names::Group::Nowhere, cx);
+        w.focus_names_list(window, cx);
+    })?;
+    d.key("end")?;
+    d.capture_with("names-nowhere", page())?;
+    show(d, ashworth)?;
+    let small = || json!({"project_page": true, "viewport": [720., 480.]});
+    let large_ru = |d: &mut Driver| {
+        d.resize(720., 480.)?;
+        languages::select(d, "ru")?;
+        tokens::set_interface_size(InterfaceSize::Large);
+        d.settle()
+    };
+    large_ru(d)?;
+    d.capture_with("names-many-large-ru", small())?;
+    let usual = |d: &mut Driver| {
+        tokens::set_interface_size(InterfaceSize::Default);
+        languages::select(d, "en")?;
+        d.resize(WIDTH, HEIGHT)
+    };
+    usual(d)?;
+    open_place(d, id, "Parcel receipt", ashworth)?;
+    all(d)?;
+    d.capture_with("names-card-many", json!({}))?;
+    large_ru(d)?;
+    all(d)?;
+    d.capture_with(
+        "names-card-many-large-ru",
+        json!({"viewport": [720., 480.]}),
+    )?;
+    usual(d)?;
+    d.change(|w, window, cx| w.navigate(true, window, cx))?;
+    d.settle()
+}
+
+/// A new paper of `project` whose names a scan finds, all replaced.
+fn scanned(vault: &Vault, project: &str, title: &str, marked: &str) -> Result<()> {
+    use mdoc_session::open::{Looked, OpenDocument};
+    let (markdown, places) = read(marked);
+    let new = mdoc_vault::NewDocument {
+        project: Some(project.to_owned()),
+        title: title.into(),
+        source_kind: mdoc_vault::SourceKind::Markdown,
+        origin: mdoc_vault::DocumentOrigin::Ordinary,
+        markdown,
+    };
+    let document = vault.create_document(new).map_err(|e| e.to_string())?;
+    let mut open = OpenDocument::open(vault, &document.id).map_err(|e| e.to_string())?;
+    let found = places.into_iter().map(|(range, _)| mdoc_pii::Detection {
+        range,
+        category: Category::Person,
+        score: 1.,
+        recognizer: mdoc_pii::Recognizer::Model,
+    });
+    let scan = open.to_scan().ok_or("a new paper")?;
+    let (lists, skip) = Default::default();
+    let read = (open.look()).read(&scan, found.collect(), Looked::Through, &lists, &skip);
+    open.take_scan(read.ok_or("the same text")?);
+    open.asks();
+    let replaced = open.replace_all(Some(vault), None);
+    replaced.map(drop).map_err(|_| "a name that stays".into())
+}
+
+/// A new paper of `project`, with its names replaced: `numbers` by their place.
+fn paper(
+    vault: &Vault,
+    project: &str,
+    title: &str,
+    markdown: String,
+    places: Vec<(Range<usize>, usize)>,
+    numbers: &[Number],
+) -> Result<()> {
+    let failed = |error: mdoc_vault::VaultError| error.to_string();
+    let new = mdoc_vault::NewDocument {
+        project: Some(project.to_owned()),
+        title: title.into(),
+        source_kind: mdoc_vault::SourceKind::Markdown,
+        origin: mdoc_vault::DocumentOrigin::Ordinary,
+        markdown,
+    };
+    let document = vault.create_document(new).map_err(failed)?;
+    let replace = |names: &mut mdoc_pii::rules::Project<'_>, d: &mut _| {
+        // From the end, so that the places before stay where they are.
+        for (range, number) in places.into_iter().rev() {
+            names.assign(d, &[range], numbers[number])?;
+        }
+        Ok::<_, Refused>(())
+    };
+    vault.act(&document.id, None, replace).map_err(failed)?;
+    Ok(())
 }
 
 /// Opens the last place of name `number` in the paper that `title` begins.
@@ -212,25 +387,12 @@ fn papers(vault: &Vault) -> Result<(String, Number)> {
             .collect::<std::result::Result<Vec<Number>, Refused>>()
     };
     let (numbers, _) = (vault.act_on_names(&owner, None, made)).map_err(failed)?;
-    for paper in PAPERS.split("\n# ").skip(1) {
-        let (title, body) = paper.split_once('\n').expect("a title");
+    for one in PAPERS.split("\n# ").skip(1) {
+        let (title, body) = one.split_once('\n').expect("a title");
         let (markdown, places) = read(body.trim());
-        let new = mdoc_vault::NewDocument {
-            project: Some(id.clone()),
-            title: title.into(),
-            source_kind: mdoc_vault::SourceKind::Markdown,
-            origin: mdoc_vault::DocumentOrigin::Ordinary,
-            markdown,
-        };
-        let document = vault.create_document(new).map_err(failed)?;
-        let replace = |names: &mut mdoc_pii::rules::Project<'_>, d: &mut _| {
-            // From the end, so that the places before stay where they are.
-            for (range, number) in places.into_iter().rev() {
-                names.assign(d, &[range], numbers[number - 1])?;
-            }
-            Ok::<_, Refused>(())
-        };
-        vault.act(&document.id, None, replace).map_err(failed)?;
+        // The papers count the names from 1.
+        let places = (places.into_iter()).map(|(range, number)| (range, number - 1));
+        paper(vault, &id, title, markdown, places.collect(), &numbers)?;
     }
     let daniel = numbers[2];
     let joined = |names: &mut mdoc_pii::rules::Project<'_>| {

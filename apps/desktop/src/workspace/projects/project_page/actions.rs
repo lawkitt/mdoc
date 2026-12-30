@@ -180,6 +180,7 @@ impl Workspace {
         };
         let filter = cx.new(|cx| input(cx, text::SEARCH_NAMES_OR_ALIASES, "ProjectPageFilter"));
         let add = cx.new(|cx| input(cx, text::ADD_A_NAME, "ProjectTerm"));
+        let among = cx.new(|cx| input(cx, text::SEARCH_THESE, "ProjectPageFilter"));
         let changes = cx.subscribe(&filter, |this, _, _: &SearchInputEvent, cx| {
             this.names_searched(cx)
         });
@@ -195,7 +196,7 @@ impl Workspace {
             renaming: None,
             renaming_from: String::new(),
             refusal: None,
-            names: super::names::NamesTab::new(cx),
+            names: super::names::NamesTab::new(among, cx),
             scan_settings: None,
             back_to: None,
             _filter_changes: changes,

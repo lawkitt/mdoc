@@ -19,6 +19,7 @@ impl ProjectPage {
             [
                 self.title_focus.clone(),
                 self.filter.focus_handle(cx),
+                names.among.focus_handle(cx),
                 names.list_focus().clone(),
                 names.details_focus().clone(),
             ]

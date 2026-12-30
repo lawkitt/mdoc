@@ -186,6 +186,11 @@ pub(crate) fn now_is(words: [&str; 2], aliases: [&str; 2]) -> String {
         english,
     )
 }
+/// The same where it counts for the documents that `papers` names.
+pub(crate) fn now_is_in(name: &str, whom: &str, papers: &str) -> String {
+    let values: &[(&str, &dyn Display)] = &[("from", &name), ("into", &whom), ("papers", &papers)];
+    crate::i18n::phrase("{from} is now {into} in {papers}", values)
+}
 /// The toast after "Same as…" for these places alone.
 pub(crate) fn is_in_places(name: &str, whom: &str, places: usize) -> String {
     let values: &[(&str, &dyn Display)] = &[("from", &name), ("into", &whom), ("n", &places)];
@@ -200,6 +205,36 @@ pub(crate) fn is_in_places(name: &str, whom: &str, places: usize) -> String {
 /// What the answer that a name is nobody else's did.
 pub(crate) fn on_its_own(name: &str) -> String {
     crate::i18n::phrase("“{name}” stays on its own", &[("name", &name)])
+}
+/// The same where it counts for the documents that `papers` names.
+pub(crate) fn on_its_own_in(name: &str, papers: &str) -> String {
+    let values: &[(&str, &dyn Display)] = &[("name", &name), ("papers", &papers)];
+    crate::i18n::phrase("“{name}” stays on its own in {papers}", values)
+}
+/// "Rent arrears + 2": the first of `documents`, by its title, and how many
+/// more.
+pub(crate) fn papers(title: &str, documents: usize) -> String {
+    // About what a line of the names list has room for.
+    const MOST: usize = 24;
+    let short: String = title.chars().take(MOST).collect();
+    let title = match short.len() < title.len() {
+        true => format!("{}…", short.trim_end()),
+        false => short,
+    };
+    match documents {
+        0 | 1 => title,
+        n => format!("{title} + {}", n - 1),
+    }
+}
+/// How far an answer goes where two people have the name.
+pub(crate) fn counts_for(documents: usize) -> String {
+    match documents {
+        0 | 1 => t("Your answer counts for this document. mdoc may ask again in a new one.").into(),
+        n => crate::i18n::phrase(
+            "Your answer counts for these {n} documents. mdoc may ask again in a new one.",
+            &[("n", &n)],
+        ),
+    }
 }
 /// The names that may be somebody else, over the categories.
 pub(crate) const MAY_BE_THE_SAME: &str = "May be the same";
@@ -242,7 +277,23 @@ pub(super) fn both_will_use_here(alias: &str) -> String {
 }
 
 /// Of Same person, where the name still waits for Replace.
-pub(super) const REPLACED_TOO: &str = "The name is then also replaced here.";
+pub(super) fn replaced_too(same: &str) -> String {
+    crate::i18n::phrase("“{same}” also replaces the name here.", &[("same", &same)])
+}
+/// The same where the answer is for this document alone: both thoughts in one.
+pub(super) fn replaces_both(same: &str) -> String {
+    crate::i18n::phrase(
+        "“{same}” replaces both names in this document with one alias.",
+        &[("same", &same)],
+    )
+}
+/// The same where the other one is known already.
+pub(super) fn replaces_this(same: &str) -> String {
+    crate::i18n::phrase(
+        "“{same}” replaces this name here with the other name’s alias.",
+        &[("same", &same)],
+    )
+}
 pub(super) const ONE_ALIAS_FOR_BOTH_HERE: &str =
     "If it is one of them, both names use one alias in this document.";
 pub(super) const COMPARE_ON_NAMES_PAGE: &str = "Compare on the Names page";
@@ -801,15 +852,15 @@ pub(super) fn these_places(places: usize) -> String {
         n => crate::i18n::phrase("These {n} places", &[("n", &n)]),
     }
 }
-pub(super) const IN_EVERY_DOCUMENT: &str = "In every document";
-/// The same after an alias, where the name beside it needs the width.
-pub(super) const EVERYWHERE: &str = "everywhere";
 /// Or how many places of this document alone.
 pub(super) fn only_in(places: usize) -> String {
     match places {
         1 => t("1 place").to_owned(),
         n => crate::i18n::phrase("{n} places", &[("n", &n)]),
     }
+}
+pub(super) fn documents(documents: usize) -> String {
+    crate::i18n::phrase("{n} documents", &[("n", &documents)])
 }
 /// The alias menu's row that takes a join back.
 pub(super) fn separate(name: &str, other: &str) -> String {
@@ -819,7 +870,7 @@ pub(super) fn separate(name: &str, other: &str) -> String {
 
 /// How far a change of a name goes that stands in other documents too.
 pub(super) fn in_documents(documents: usize) -> String {
-    format!("Everywhere in {documents} documents")
+    crate::i18n::phrase("In {n} documents", &[("n", &documents)])
 }
 
 /// A group heading in the Inspector: what the rows under it are, in plain

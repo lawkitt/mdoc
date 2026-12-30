@@ -11,6 +11,8 @@ pub(crate) enum Group {
     /// "May be the same".
     Asked,
     Of(Category),
+    /// Those that no document has, at the end.
+    Nowhere,
 }
 
 /// So many questions show before "Show N more".
@@ -53,8 +55,9 @@ enum Fit {
 }
 
 impl Names {
-    /// Those who may be the same, and the others by category, each by the
-    /// alphabet; none under those of `folded`. `all`: every question.
+    /// Those who may be the same, the others by category, and those in no
+    /// document, each by the alphabet; none under those of `folded`. `all`:
+    /// every question.
     pub(crate) fn grouped(&self, folded: &HashSet<Group>, all: bool) -> Vec<Line> {
         let mut lines = Vec::new();
         let at = |number| self.rows.iter().position(|row| row.name.number == number);
@@ -70,15 +73,17 @@ impl Names {
                 lines.extend((more > 0).then_some(Line::More(more)));
             }
         }
-        for category in Category::ALL {
+        let grouped: Vec<Group> = self.rows.iter().map(|row| self.group(row)).collect();
+        let groups = Category::ALL.into_iter().map(Group::Of);
+        for of in groups.chain([Group::Nowhere]) {
             let mut rows: Vec<_> = (self.rows.iter().enumerate())
-                .filter(|(at, row)| row.name.category == category && !asked.contains(at))
+                .filter(|(at, _)| grouped[*at] == of)
                 .collect();
             if rows.is_empty() {
                 continue;
             }
-            lines.push(Line::Group(Group::Of(category), rows.len()));
-            if folded.contains(&Group::Of(category)) {
+            lines.push(Line::Group(of, rows.len()));
+            if folded.contains(&of) {
                 continue;
             }
             rows.sort_by_cached_key(|(_, row)| (row.title.to_lowercase(), row.name.number));
@@ -88,6 +93,23 @@ impl Names {
             );
         }
         lines
+    }
+
+    /// The group that lists `row`. Before the first document is read, no name
+    /// is in the last one.
+    pub(crate) fn group(&self, row: &Row) -> Group {
+        let nowhere = || row.places() == 0 && self.rows.iter().any(|row| row.places() > 0);
+        match () {
+            () if self.asked(row).is_some() => Group::Asked,
+            () if nowhere() => Group::Nowhere,
+            () => Group::Of(row.name.category),
+        }
+    }
+
+    /// Whether `row` is a question that only "N more" shows.
+    pub(crate) fn is_under_more(&self, row: &Row) -> bool {
+        let mut hidden = self.questions.iter().skip(ASKED);
+        hidden.any(|one| one.name == row.name.number)
     }
 
     /// The names that `typed` finds in any case, those it is all of first.
@@ -109,6 +131,11 @@ impl Names {
 }
 
 impl Row {
+    /// Whether `typed` finds this name.
+    pub(crate) fn has(&self, typed: &str) -> bool {
+        found(self, &typed_small(typed)).is_some()
+    }
+
     /// The words that the list doesn't show, by which `typed` finds this name.
     pub(crate) fn asked(&self, typed: &str) -> Option<String> {
         let (_, found) = found(self, &typed_small(typed))?;

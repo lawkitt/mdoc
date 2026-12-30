@@ -15,8 +15,8 @@ use mdoc_pii::{
     rules::{Number, Refused},
 };
 use mdoc_session::may_be::{self, Question};
-use mdoc_vault::Known;
-use std::collections::{BTreeMap, BTreeSet};
+use mdoc_vault::{DocumentSummary, Known};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// What the window shows of a Project's names.
 pub(crate) struct Names {
@@ -60,6 +60,38 @@ impl Names {
         questions.sort_by_cached_key(|one| by_title(&one.name));
         names.questions = questions;
         names
+    }
+
+    /// The questions as the list shows them: by the words, and the same words
+    /// by the first of `documents` that has them.
+    pub(crate) fn order_questions(&mut self, documents: &[DocumentSummary]) {
+        let mut questions = std::mem::take(&mut self.questions);
+        questions.sort_by_cached_key(|one| {
+            let row = self.row(one.name)?;
+            Some((row.title.to_lowercase(), first_of(row, documents)))
+        });
+        self.questions = questions;
+    }
+
+    /// The names whose words more than one question is about, each with the
+    /// papers it stands in, or its alias where those are the same too.
+    pub(crate) fn alike(&self, documents: &[DocumentSummary]) -> HashMap<Number, String> {
+        let asked = self.questions.iter().filter_map(|one| self.row(one.name));
+        let mut of: HashMap<String, Vec<&Row>> = HashMap::new();
+        for row in asked {
+            of.entry(row.title.to_lowercase()).or_default().push(row);
+        }
+        let mut alike = HashMap::new();
+        for same in of.into_values().filter(|same| same.len() > 1) {
+            let papers = |row| (row, Row::papers(row, documents).unwrap_or_default());
+            let same: Vec<(&Row, String)> = same.into_iter().map(papers).collect();
+            for (row, papers) in &same {
+                let twice = same.iter().filter(|(_, other)| other == papers).count() > 1;
+                let says = if twice { &row.name.alias } else { papers };
+                alike.insert(row.name.number, says.clone());
+            }
+        }
+        alike
     }
 
     /// Whom `row` may be.
@@ -117,8 +149,26 @@ impl Names {
     /// The words of those that hang below name `number`, joined to it itself or
     /// to one of them: they go where it goes.
     pub(crate) fn below(&self, number: Number) -> Vec<String> {
+        let below = self.under(number);
+        let below = below.filter_map(|one| one.words.first());
+        below.map(|words| on_one_line(words)).collect()
+    }
+
+    /// How many documents have name `number` or one that goes where it goes,
+    /// but for document `but`.
+    pub(crate) fn goes_from(&self, number: Number, but: Option<&str>) -> usize {
+        let row = self.row(number).into_iter().flat_map(Row::all);
+        let own = row.filter(|one| one.number == number);
+        let all = own.chain(self.under(number));
+        let all: BTreeSet<_> = (all.flat_map(|one| one.documents.keys()))
+            .filter(|document| Some(document.as_str()) != but)
+            .collect();
+        all.len()
+    }
+
+    fn under(&self, number: Number) -> impl Iterator<Item = &Listed> {
         let names = self.known.names();
-        let hangs = |one: &&Listed| {
+        let hangs = move |one: &&Listed| {
             let mut into = one.into;
             while let Some(on) = into.filter(|on| *on != number) {
                 into = names.get(on).and_then(|name| name.into);
@@ -126,8 +176,7 @@ impl Names {
             into.is_some()
         };
         let row = self.row(number).into_iter().flat_map(|row| &row.members);
-        let below = row.filter(hangs).filter_map(|one| one.words.first());
-        below.map(|words| on_one_line(words)).collect()
+        row.filter(hangs)
     }
 
     /// The row of name `number`, also of one combined into another.
@@ -175,6 +224,13 @@ impl Row {
         stands
     }
 
+    /// The documents that have it, by the first of `documents` and how many
+    /// more.
+    pub(crate) fn papers(&self, documents: &[DocumentSummary]) -> Option<String> {
+        let first = &documents.get(first_of(self, documents)?)?.title;
+        Some(crate::review::text::papers(first, self.documents))
+    }
+
     /// Its own words, where a document has them: what one sentence of it shows.
     pub(crate) fn own_words(&self) -> Option<&str> {
         let own = Some(self.title.as_str());
@@ -185,6 +241,14 @@ impl Row {
     pub(crate) fn listed(&self) -> Vec<Listed> {
         self.all().cloned().collect()
     }
+}
+
+/// Which of `documents` is the first that has `row`.
+fn first_of(row: &Row, documents: &[DocumentSummary]) -> Option<usize> {
+    let stands = row.stands(None);
+    documents
+        .iter()
+        .position(|one| stands.contains_key(one.id.as_str()))
 }
 
 /// In the order in which the names they show as were made. One without words

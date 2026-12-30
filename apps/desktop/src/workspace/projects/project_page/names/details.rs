@@ -33,6 +33,11 @@ impl Workspace {
         let searched = !page.filter.read(cx).value().trim().is_empty();
         let nobody =
             searched && (names.as_ref()).is_some_and(|names| self.name_lines(names, cx).is_empty());
+        let asked = match (&names, row) {
+            (Some(names), Some(row)) if !nobody => self.asked(names, cx).map(|asked| (row, asked)),
+            _ => None,
+        };
+        let answers = asked.map(|(row, asked)| self.answers(project, row, &asked, cx));
         let body = match (names.as_ref(), row) {
             _ if nobody => gpui::Empty.into_any_element(),
             (Some(names), Some(row)) => self.name_shown(project, names, row, cx),
@@ -48,7 +53,9 @@ impl Workspace {
             .flex_col()
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
-                    this.focus_names_list(window, cx);
+                    if !this.clear_among(cx) {
+                        this.focus_names_list(window, cx);
+                    }
                     cx.stop_propagation();
                 }
             }))
@@ -95,6 +102,7 @@ impl Workspace {
                     // A line longer than this is hard to read.
                     .child(div().max_w(px(720.)).child(body)),
             )
+            .children(answers)
             .into_any_element()
     }
 
@@ -544,39 +552,10 @@ impl Workspace {
         sentence: &Sentence,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let theme = self.window.theme.get();
-        let p = theme.pdf_style();
-        let mark = HighlightStyle {
-            background_color: Some(gpui::Hsla {
-                a: 0.2,
-                ..theme.applied()
-            }),
-            font_weight: Some(gpui::FontWeight::SEMIBOLD),
-            underline: Some(gpui::UnderlineStyle {
-                thickness: px(1.),
-                color: Some(theme.applied().opacity(0.6)),
-                wavy: false,
-            }),
-            ..Default::default()
-        };
-        let quiet = HighlightStyle {
-            color: Some(p.header_muted),
-            ..Default::default()
-        };
-        let line = match &sentence.passage {
-            Some(one) => StyledText::new(one.text.clone()).with_highlights([
-                (one.place.clone(), mark),
-                (one.after..one.text.len(), quiet),
-            ]),
-            None => {
-                let words = 0..sentence.words.len();
-                StyledText::new(sentence.words.clone()).with_highlights([(words, mark)])
-            }
-        };
-        let says = (sentence.passage.as_ref()).map_or(&sentence.words, |one| &one.text);
+        let line = sentence.styled(self.window.theme.get());
         let id = format!("project-sentence-{document}-{}", sentence.place);
         self.opens_place(id, document, sentence.place, cx)
-            .aria_label(says.clone())
+            .aria_label(sentence.says().to_owned())
             .child(
                 div()
                     .line_height(gpui::relative(1.45))

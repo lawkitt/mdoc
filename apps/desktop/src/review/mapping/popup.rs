@@ -63,7 +63,7 @@ impl AliasTarget {
 }
 /// All names that the document knows.
 pub(super) struct ProjectNames {
-    names: Names,
+    pub names: Names,
     /// Those of its Project for "Same as…", also who stands in none of its
     /// text.
     targets: Arc<[AliasTarget]>,
@@ -79,6 +79,8 @@ pub(super) struct Join {
     pub name: Number,
     pub words: String,
     pub into: String,
+    /// How many documents it changes.
+    pub documents: usize,
 }
 /// The last answer to what a label would give, for the next frames.
 pub(super) struct Renamed {
@@ -496,6 +498,8 @@ impl DocumentView {
             name,
             words: (words.filter(|words| *words != row.title)).or_else(own)?,
             into: row.title.clone(),
+            // And this one, as it is now.
+            documents: known.names.goes_from(name, self.pii.open.id()) + 1,
         })
     }
     /// Outline what the popup's scope (or a hovered chip) covers, or the
