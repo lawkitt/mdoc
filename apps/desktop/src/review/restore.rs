@@ -261,7 +261,7 @@ impl DocumentView {
             return;
         };
         let source = self.names_source();
-        let restored = match self.read_as_reply(&text) {
+        let restored = match self.read_as_reply(&text, cx) {
             Ok(restored) => restored,
             Err(error) => {
                 let why = text::clipboard_refused(&error, &source, |id| self.title_of(id));
@@ -279,7 +279,14 @@ impl DocumentView {
         self.show_clipboard_notice(notice, cx);
     }
     /// `text` read as a reply to this document is: by the copies that left.
-    pub(crate) fn read_as_reply(&self, text: &str) -> Result<RestoredReply, VaultError> {
+    /// What waits here is stored first, or those copies are read by names that
+    /// an Undo has changed since.
+    pub(crate) fn read_as_reply(
+        &mut self,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<RestoredReply, VaultError> {
+        self.store_waiting(cx).map_err(std::io::Error::other)?;
         let (Some(vault), Some(id)) = (&self.pii.vault, self.pii.open.id()) else {
             return Err(VaultError::InvalidId);
         };

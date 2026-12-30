@@ -490,10 +490,7 @@ impl Workspace {
         let Some(view) = self.tab_view(id) else {
             return Ok(());
         };
-        view.update(cx, |view, cx| match view.unsaved(cx) {
-            true => view.write_now(cx),
-            false => Ok(()),
-        })?;
+        view.update(cx, |view, cx| view.store_waiting(cx))?;
         self.tabs.unsaved.remove(&id);
         Ok(())
     }

@@ -408,3 +408,164 @@ fn who_is_meant_is_chosen_by_keyboard(cx: &mut TestAppContext) {
     up(cx);
     assert_eq!(page_text(&tabs, cx), "Northwind Traders Ltd signs.");
 }
+
+/// A letter whose two people were made one there, which its Project knows as
+/// two, copied with their one alias; its tab.
+fn copied_as_one(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    dir: &std::path::Path,
+) -> u64 {
+    let (text, names) = (
+        "Ann Lee met Bob Hart.",
+        [("Ann Lee", Person), ("Bob Hart", Person)],
+    );
+    let tab = open_applied(tabs, cx, dir, "letter.md", text, &names);
+    new_project(tabs, cx, tab);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let view = active(tabs, cx);
+    assert!(view.update(cx, |view, cx| view.merge_shown("PERSON_1", "PERSON_2", cx)));
+    cx.run_until_parked();
+    assert_eq!(shown_text(&view, cx), "PERSON_2 met PERSON_2.");
+    copy_text(&view, cx);
+    tab
+}
+
+fn shown_text(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
+    view.read_with(cx, |view, cx| view.editor.read(cx).text().to_string())
+}
+
+fn undo(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
+    view.update_in(cx, |view, window, cx| {
+        (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    cx.run_until_parked();
+}
+
+/// What Restore Names in Clipboard makes of `reply`.
+fn restored_in_clipboard(
+    view: &Entity<DocumentView>,
+    cx: &mut VisualTestContext,
+    reply: &str,
+) -> String {
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(reply.into()));
+    view.update_in(cx, |view, window, cx| {
+        view.restore_clipboard(&crate::workspace::RestoreClipboard, window, cx)
+    });
+    cx.run_until_parked();
+    (cx.read_from_clipboard().and_then(|item| item.text())).unwrap()
+}
+
+const AGREES: &str = "PERSON_2 agrees.";
+
+/// Undo parts two who shared an alias. An answer read in the next moment,
+/// before the letter is saved, names neither of them.
+#[gpui::test]
+fn an_answer_right_after_an_undo_names_nobody_for_two(cx: &mut TestAppContext) {
+    type Reads = fn(&Entity<Workspace>, &mut VisualTestContext, &Entity<DocumentView>) -> String;
+    let reads: [Reads; 2] = [
+        |_, cx, view| restored_in_clipboard(view, cx, AGREES),
+        |tabs, cx, view| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(AGREES.into()));
+            view.update_in(cx, |view, window, cx| {
+                view.paste_ai_response(&PasteAiResponse, window, cx)
+            });
+            cx.run_until_parked();
+            page_text(tabs, cx)
+        },
+    ];
+    for read in reads {
+        let dir = tempfile::tempdir().unwrap();
+        let (tabs, cx) = boot_on_vault(&mut *cx, Session::default(), &dir.path().join("vault"));
+        copied_as_one(&tabs, cx, dir.path());
+        let view = active(&tabs, cx);
+        undo(&view, cx);
+        assert!(view.read_with(cx, |view, cx| view.unsaved(cx)));
+        assert_eq!(read(&tabs, cx, &view), AGREES);
+    }
+}
+
+/// So does a saved answer that is opened then.
+#[gpui::test]
+fn an_answer_opened_right_after_an_undo_names_nobody_for_two(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    let tab = copied_as_one(&tabs, cx, dir.path());
+    let view = active(&tabs, cx);
+    let id = paste_reply(&tabs, cx, AGREES);
+    assert_eq!(page_text(&tabs, cx), "Bob Hart agrees.");
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
+    cx.run_until_parked();
+    undo(&view, cx);
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    assert_eq!(page_text(&tabs, cx), AGREES);
+}
+
+/// Typing over a name counts at once, too: with Ann gone from the letter, the
+/// alias is Bob's, whom it was when it left.
+#[gpui::test]
+fn an_answer_right_after_typing_over_a_name_reads_the_letter_as_it_is(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    copied_as_one(&tabs, cx, dir.path());
+    let view = active(&tabs, cx);
+    undo(&view, cx);
+    wait(cx, 1000);
+    assert_eq!(restored_in_clipboard(&view, cx, AGREES), AGREES);
+    view.update(cx, |view, cx| {
+        (view.editor).update(cx, |editor, cx| {
+            editor.replace_range(0.."PERSON_1".len(), "We", cx)
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(shown_text(&view, cx), "We met PERSON_2.");
+    assert!(view.read_with(cx, |view, cx| view.unsaved(cx)));
+    let restored = restored_in_clipboard(&view, cx, AGREES);
+    assert_eq!(restored, "Bob Hart agrees.");
+}
+
+/// Where the letter can't be saved, no answer is read by its old names: a
+/// pasted one is not saved, a saved one says why it doesn't show, and the
+/// clipboard stays as it is.
+#[gpui::test]
+fn no_answer_is_read_by_a_letter_that_could_not_be_saved(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let fail = Arc::new(AtomicBool::new(false));
+    let root = dir.path().join("vault");
+    let hook: mdoc_vault::FaultHook = {
+        let fail = fail.clone();
+        Arc::new(move |step| {
+            if fail.load(Ordering::SeqCst) && step.kind == mdoc_vault::ObjectKind::Document {
+                mdoc_vault::Fault::Crash
+            } else {
+                mdoc_vault::Fault::Continue
+            }
+        })
+    };
+    let (tabs, cx) = boot_home_with(cx, Session::default(), move |tabs, _, _| {
+        tabs.use_vault(mdoc_vault::Vault::open_with_hook(root, &[3; 32], hook).unwrap())
+    });
+    let tab = copied_as_one(&tabs, cx, dir.path());
+    let view = active(&tabs, cx);
+    let id = paste_reply(&tabs, cx, AGREES);
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(tab, window, cx));
+    cx.run_until_parked();
+    undo(&view, cx);
+    fail.store(true, Ordering::SeqCst);
+    assert_eq!(restored_in_clipboard(&view, cx, AGREES), AGREES);
+    view.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&PasteAiResponse, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(vault(&tabs, cx).replies().len(), 1);
+    cx.update(|_, cx| {
+        let notice = tabs.read(cx).notices.message().unwrap();
+        assert!(
+            notice.starts_with("Could not save the AI reply"),
+            "{notice}"
+        );
+    });
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    assert_eq!(page_text(&tabs, cx), "");
+    assert!(cx.update(|_, cx| tabs.read(cx).reply_page.as_ref().unwrap().failed()));
+}

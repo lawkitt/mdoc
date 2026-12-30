@@ -8,7 +8,7 @@ use crate::workspace::{
 use crate::{review::SavedReplyRow, ui::style};
 use gpui::{Context, PromptLevel, Window, prelude::*};
 use mdoc_session::text::RestoredReply;
-use mdoc_store::document_id::VaultId;
+use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
 
 impl Workspace {
@@ -23,7 +23,10 @@ impl Workspace {
         let (Some(view), Some(vault)) = (self.tab_view(tab), self.vault.vault().cloned()) else {
             return;
         };
-        let made = view.update(cx, |view, cx| view.make_record(cx));
+        let made = view.update(cx, |view, cx| {
+            view.make_record(cx)?;
+            view.store_waiting(cx)
+        });
         let (document, title) = view.read_with(cx, |view, _| {
             let document = view.pii.open().id().map(str::to_owned);
             (document, text::reply_title(&view.display_name()))
@@ -49,6 +52,35 @@ impl Workspace {
             Err(why) => self.notices.post(text::could_not_save(why)),
         }
         cx.notify();
+    }
+
+    /// Stores what waits in the open documents that an answer to `from` is
+    /// read with. Whoever reads one calls this first: an Undo of a moment ago
+    /// may have parted two who shared an alias, which the Vault doesn't know
+    /// yet.
+    pub(in crate::workspace) fn store_answered(
+        &mut self,
+        from: &SharedFrom,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let tabs = match from {
+            SharedFrom::Project(id) => self.open_members(id, cx),
+            SharedFrom::Document(id) => (VaultId::parse(id).into_iter())
+                .filter_map(|id| self.find_document(&DocumentId::Vault(id), None, cx))
+                .collect(),
+        };
+        (tabs.into_iter()).try_for_each(|tab| self.write_tab_now(tab, cx))
+    }
+
+    /// The same for saved reply `id`.
+    fn store_answered_by(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let reply = self.vault.vault().and_then(|vault| vault.reply(id).ok());
+        // One that can't be read says so where it is read.
+        let from = reply.map(|reply| match (reply.answers, reply.owner) {
+            (Some(id), _) | (None, ReplyOwner::Document(id)) => SharedFrom::Document(id),
+            (None, ReplyOwner::Project(id)) => SharedFrom::Project(id),
+        });
+        from.map_or(Ok(()), |from| self.store_answered(&from, cx))
     }
 
     /// Tells once what damaged or missing files lost.
@@ -216,16 +248,21 @@ impl Workspace {
     /// Reads the shown reply again, and draws it where it or the names it has
     /// changed.
     pub(in crate::workspace) fn refresh_reply_page(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.reply_page.as_ref().map(|page| page.id.clone()) else {
+            return;
+        };
+        let stored = self.store_answered_by(&id, cx);
         let (Some(page), Some(vault)) = (self.reply_page.as_mut(), self.vault.vault()) else {
             return;
         };
-        let restored = match read(vault, &page.id) {
+        let shown = stored.and_then(|()| read(vault, &id).map_err(|error| error.to_string()));
+        let restored = match shown {
             Ok((reply, restored)) => {
                 page.loaded = Ok(reply);
                 restored
             }
             Err(error) => {
-                page.loaded = Err(error.to_string());
+                page.loaded = Err(error);
                 RestoredReply::default()
             }
         };
@@ -368,9 +405,8 @@ impl Workspace {
             return;
         };
         let id = id.as_str();
-        let promoted = vault
-            .promote_answer(id)
-            .map_err(|error| error.to_string())
+        let promoted = (self.store_answered_by(id, cx))
+            .and_then(|()| vault.promote_answer(id).map_err(|error| error.to_string()))
             .and_then(|document| {
                 VaultId::parse(&document.id).ok_or_else(|| text::INVALID_ID.to_string())
             });
