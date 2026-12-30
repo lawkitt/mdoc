@@ -338,17 +338,17 @@ impl Project<'_> {
         });
     }
 
-    /// Words left as they are: proposals, or replaced places. What the user
+    /// Words left as they are: proposals, or replaced places. A proposal may
+    /// end inside an alias, which stays. What the user
     /// says is no name was none, and is known nowhere because of this document.
     pub fn leave(
         &mut self,
         d: &mut Document,
-        ranges: &[Range<usize>],
+        ranges: &[Range<At>],
         how: Left,
     ) -> Result<(), Refused> {
         let ranges: Vec<Range<usize>> = (ranges.iter())
-            .map(|range| d.state.whole(range.clone()))
-            .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()))
+            .map(|range| real(&d.state, range.start)..real(&d.state, range.end))
             .collect();
         self.commit(d, |project, d, open| {
             for at in &ranges {

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-506 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+509 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1873,3 +1873,12 @@ A@0: doc Ms Lee paid. / A: scan Ms Lee / A: keep Ms Lee / A: mark Lee / A: asks 
 B@0: doc Ms Ann Lee paid. / B: scan Ms Ann Lee / B: keep Ms Ann Lee / B: mark Ann / B: mark Ann Lee / B: asks Ann Lee / B: refused
 ## a name that runs into a link is settled by one answer, but not for another in the address
 A@0: doc Ann **[Hart](https://x.invalid/Bob)** paid. / A: detect Ann **[Hart / A: keep Ann **[Hart](https://x.invalid/Bob)** / A: asks / A: scan Bob / A: asks Bob / A: refused
+## Keep and Not a name count for words that end inside an alias
+A@0: doc It was paid by Rosa Kim. / A: scan Rosa Kim / A: all / A: scan paid by=org / A: fix paid by|paid by Rosa / A: not paid by Rosa / A: asks / A: = It was paid by PERSON_1.
+A: undo / A: asks paid by Rosa / A: replace paid by Rosa / A: undo / A: asks paid by Rosa / A: keep paid by Rosa / A: asks / A: = It was paid by PERSON_1.
+## and for words that begin inside one
+A@0: doc Then Rosa Kim pays. / A: scan Rosa Kim / A: all / A: scan pays=org / A: fix pays|Kim pays / A: not Kim pays / A: asks / A: = Then PERSON_1 pays.
+A: undo / A: asks Kim pays / A: replace Kim pays / A: undo / A: asks Kim pays / A: keep Kim pays / A: asks / A: = Then PERSON_1 pays.
+## and for words around a whole one
+A@0: doc It was paid by Rosa Kim again. / A: scan Rosa Kim / A: all / A: scan by=org / A: fix by|by Rosa Kim again / A: not by Rosa Kim again / A: asks / A: = It was paid by PERSON_1 again.
+A: undo / A: asks by Rosa Kim again / A: replace by Rosa Kim again / A: undo / A: asks by Rosa Kim again / A: keep by Rosa Kim again / A: asks / A: = It was paid by PERSON_1 again.
