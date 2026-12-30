@@ -282,6 +282,96 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         }
         return steps;
     }
+    // Words left beside a replaced place of the same name, in a letter that
+    // moves in where that person is known.
+    if letters.len() > 1 && dice.below(6) == 0 {
+        let (full, short) = *dice.of(&[
+            ("Ann Lee", "Lee"),
+            ("Maya Hart", "Hart"),
+            ("Александр Петров", "Петров"),
+        ]);
+        let project = 1 + dice.below(2);
+        let form = *dice.of(&[full, full, short]);
+        let mut steps = vec![format!("A: move {project}")];
+        match dice.below(3) {
+            0 => steps.push(format!("A: add {full}")),
+            _ => steps.extend([
+                format!("A: type {full} sat."),
+                format!("A: scan {full}"),
+                "A: all".to_owned(),
+            ]),
+        }
+        let left = *dice.of(&["not", "not-one", "keep", "keep-one"]);
+        let mut said = [
+            format!("B: replace-one {full}#0"),
+            format!("B: {left} {form}#{}", usize::from(form == full)),
+        ];
+        if dice.below(3) == 0 {
+            said.reverse();
+        }
+        steps.extend([
+            "B: move 0".to_owned(),
+            format!("B: type {full} met {form}."),
+            format!("B: scan {full}"),
+        ]);
+        steps.extend(said);
+        steps.push(format!("B: move {project}"));
+        return steps;
+    }
+    // An answer for words that end inside an alias, and one for words of which
+    // a part was left and a part is new.
+    if dice.below(8) == 0 {
+        let (first, last) = *dice.of(&[("Rosa", "Kim"), ("Robert", "Stone"), ("Анна", "Петрова")]);
+        let left = *dice.of(&["not", "not-one", "keep", "keep-one"]);
+        let mut steps = vec![
+            format!("{one}: type paid by {first} {last} today."),
+            format!("{one}: scan {first} {last}"),
+        ];
+        match dice.below(3) {
+            // One in longer words, which are typed over.
+            2 => {
+                let (typed, new) = *dice.of(&[
+                    ("The landlord", "Mr"),
+                    ("landlord", "landlord,"),
+                    ("The", "Our"),
+                    ("sold", "never sold"),
+                ]);
+                let other = letters[0].clone();
+                steps = vec![
+                    format!("{other}: add {first} {last}"),
+                    format!("{one}: type The landlord {last} sold it."),
+                    format!("{one}: scan landlord {last}"),
+                    format!("{one}: {left} landlord {last}"),
+                    format!("{one}: mark {last}"),
+                    format!("{one}: {left} {last}"),
+                    format!("{one}: over {typed}|{new}"),
+                    format!("{one}: undo"),
+                ];
+            }
+            0 => {
+                let (found, words) = match dice.below(3) {
+                    0 => ("today", format!("{last} today")),
+                    1 => ("by", format!("by {first} {last} today")),
+                    _ => ("by", format!("by {first}")),
+                };
+                steps.extend([
+                    format!("{one}: replace {first} {last}"),
+                    format!("{one}: scan {found}=org"),
+                    format!("{one}: fix {found}|{words}"),
+                    format!("{one}: {left} {words}"),
+                ]);
+            }
+            _ => steps.extend([
+                format!("{one}: keep {first} {last}"),
+                format!("{one}: mark {last}"),
+                format!("{one}: over {last}|Hart"),
+                format!("{one}: detect {first}"),
+                format!("{one}: double {first}"),
+                format!("{one}: {left} {first} Hart"),
+            ]),
+        }
+        return steps;
+    }
     // Somebody known only by a surname, who is none of the full name with it.
     if letters.len() > 2 && dice.below(6) == 0 {
         let (full, lone) = *dice.of(&[("Belle Stone", "Stone"), ("Ann Lee", "Lee")]);
@@ -1954,6 +2044,7 @@ impl Judge {
         nothing_bared(world, &before, letter, act)?;
         knows_its_rests(world)?;
         leaves_just_that(world, &before, letter, act)?;
+        lives_as_long(&before, world, letter, act)?;
         says_no_more(&before, world, letter, act)?;
         forgets_only_that(world, &before, letter, act)?;
         finds_whole_names(world, &before, letter, act)?;
@@ -3144,6 +3235,59 @@ fn leaves_just_that(
                 "{:?} in {:?} is left with it",
                 &text[find], m.words
             ));
+        }
+    }
+    Ok(())
+}
+
+/// What was said of words goes when those are typed into, and with it what was
+/// said of a part of them since. All else that was said stays.
+fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Result<(), String> {
+    let verb = act.split(' ').next().unwrap_or_default();
+    if !["over", "after", "type"].contains(&verb) {
+        return Ok(());
+    }
+    let (was, now) = (&before.letters[letter].d, &world.letters[letter].d);
+    let (old, new) = (was.real_text(), now.real_text());
+    let ahead = old.chars().zip(new.chars()).take_while(|(a, b)| a == b);
+    let start: usize = ahead.map(|(a, _)| a.len_utf8()).sum();
+    let behind = old.chars().rev().zip(new.chars().rev());
+    let behind = behind.take_while(|(a, b)| a == b);
+    let end: usize = behind.map(|(a, _)| a.len_utf8()).sum();
+    // Which "Lee" of "Lee Lee" was deleted, nobody sees.
+    if start + end > old.len().min(new.len()) {
+        return Ok(());
+    }
+    let (from, to) = (start, old.len() - end);
+    let typed_in = |at: &Range<usize>| at.start < to.max(from + 1) && from < at.end;
+    let after = |at: &Range<usize>| match at.end <= from {
+        true => at.clone(),
+        false => at.start + new.len() - old.len()..at.end + new.len() - old.len(),
+    };
+    let said = |d: &Document| -> Vec<Range<usize>> {
+        let left = d.state.left.iter().filter(|left| left.said_in.is_some());
+        left.map(|left| real(d, left.range.start)..real(d, left.range.end))
+            .collect()
+    };
+    let wide = was.state.wide.iter().filter(|wide| wide.said_in.is_some());
+    let wide = wide.map(|wide| was.state.real(wide.range.start)..was.state.real(wide.range.end));
+    let (gone, stay): (Vec<_>, Vec<_>) = wide.partition(typed_in);
+    let inside = |at: &Range<usize>, all: &[Range<usize>]| {
+        let mut all = all.iter();
+        all.any(|wide| wide.start <= at.start && at.end <= wide.end)
+    };
+    let stay: Vec<_> = stay.into_iter().filter(|at| !inside(at, &gone)).collect();
+    let still = said(now);
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    for at in said(was).iter().filter(|at| !typed_in(at)) {
+        let (words, now) = (&old[at.clone()], after(at));
+        let lives = inside(at, &stay) || !inside(at, &gone);
+        // "Ann" may be a part of "Annette" now.
+        let grew = new[..now.start].ends_with(part) || new[now.end..].starts_with(part);
+        match (lives, still.contains(&now)) {
+            (true, false) if !grew => return Err(format!("the answer of {words:?} is gone")),
+            (false, true) => return Err(format!("the answer of {words:?} outlives the words")),
+            _ => {}
         }
     }
     Ok(())
