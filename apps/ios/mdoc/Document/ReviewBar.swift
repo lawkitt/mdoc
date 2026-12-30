@@ -381,6 +381,7 @@ private struct Track: View {
 private struct ReviewButtons: View {
     @Bindable var model: DocumentViewModel
     let candidate: Candidate
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var count: Int {
         model.snapshot.identities.first { $0.id == candidate.identityID }?.mentionCount ?? 1
@@ -393,13 +394,16 @@ private struct ReviewButtons: View {
 
     var body: some View {
         let actions = model.cardActions(for: candidate)
+        // Not a name with its number is long: it gets what Replace leaves.
+        let long = actions.other == .notAName && fewer != nil && !typeSize.isAccessibilitySize
         HStack(spacing: Space.s) {
             undo
             button(actions.other, filled: false)
             button(actions.filled, filled: true)
+                .fixedSize(horizontal: long, vertical: false)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .minimumScaleFactor(0.65)
     }
 
     /// One of the card's buttons, its words by the action.
