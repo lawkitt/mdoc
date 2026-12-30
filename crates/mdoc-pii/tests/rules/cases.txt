@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-491 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+493 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1840,5 +1840,9 @@ A: doc The office Alice Robert Stone. / A: scan office Alice Robert=org / A: kee
 A: doc The office Robert Stone paid. / A: scan office Robert=org / A: not office Robert / A: detect Robert / A: asks Robert Stone / A: refused
 -- also in what is left of them
 B: doc The office Robert Stone paid. / B: scan office Robert=org / B: not office Robert / B: mark office / B: replace-one office / B: detect Robert / B: asks Robert Stone / B: refused
+-- also if the user had corrected those words
+D@0: doc The office Robert Stone paid. / D: scan office=org / D: fix office|office Robert / D: not office Robert / D: detect Robert / D: asks Robert Stone / D: refused
+-- never fewer words than it found, where the longer name has its answer
+E@0: doc Ann Lee called. / E: scan Ann Lee / E: not Ann Lee / E: mark Lee / E: detect Ann / E: asks Ann|Lee / E: refused
 -- not if just that name was left
 C@0: doc The office Robert Stone paid. / C: mark Robert / C: not Robert / C: detect Robert / C: asks

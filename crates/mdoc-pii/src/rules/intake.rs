@@ -5,7 +5,7 @@ use super::{
     Document, Find, Project,
     firm::only_form,
     open::{Mark, Open, cuts_alias, named, overlap},
-    words::{Text, Words, only_roles},
+    words::{ByPlace, Text, Words, only_roles},
 };
 use crate::{
     Category, Detection, Recognizer, detected_span,
@@ -56,14 +56,26 @@ impl Project<'_> {
             name.is_some()
         });
         // Words that were left stop a name in them only if they are its own, or
-        // all that it would grow to: of others, nothing was said.
-        let stops = |mark: &Mark, own: &Range<usize>, wide: &Range<usize>| {
+        // all that it would grow to, or if it would hold them once corrected:
+        // of others, nothing was said.
+        let marks = ByPlace::of(open.marks.iter().map(|mark| &mark.range));
+        let split = ByPlace::of(open.wide.iter().map(|wide| &wide.range));
+        let stopped = |own: &Range<usize>, wide: &Range<usize>| {
+            let [own, wide] =
+                [own, wide].map(|at| d.state.real(at.start.into())..d.state.real(at.end.into()));
             let words = |at: &Range<usize>| Words::of(&open.text[at.clone()]);
-            overlap(&mark.range, wide)
-                && !mark.is_rest()
-                && !(mark.leaves(own)
-                    && words(&mark.range).len() > words(own).len()
-                    && !words(&mark.range).same(&words(wide)))
+            let all = |at: &Range<usize>| words(at).same(&words(&wide));
+            let stops = |mark: &Mark| {
+                let inside = wide.start <= mark.range.start && mark.range.end <= wide.end;
+                !mark.is_rest()
+                    && !(mark.leaves(&own)
+                        && !(mark.corrected() && inside)
+                        && words(&mark.range).len() > words(&own).len()
+                        && !all(&mark.range))
+            };
+            let (near, around) = (marks.touched(&wide), split.touched(&wide));
+            near.iter().any(|at| stops(&open.marks[*at]))
+                || around.iter().any(|at| all(&open.wide[*at].range))
         };
         // The model may read a first name and miss the surname, or a surname
         // with it and miss the patronymic.
@@ -74,12 +86,10 @@ impl Project<'_> {
             if wide == at {
                 continue;
             }
-            let real =
-                |at: &Range<usize>| d.state.real(at.start.into())..d.state.real(at.end.into());
             let other = |one: &Range<usize>| overlap(one, &wide) && *one != at;
             if !found.iter().any(other)
                 && !aliases().any(|alias| overlap(alias, &wide))
-                && !(open.marks.iter()).any(|mark| stops(mark, &real(&at), &real(&wide)))
+                && !stopped(&at, &wide)
             {
                 find.range = wide.start.into()..wide.end.into();
             }

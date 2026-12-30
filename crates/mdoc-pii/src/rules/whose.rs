@@ -672,7 +672,8 @@ impl<'a> Seen<'a> {
         found.extend(beside);
         // A replaced place stays as it is, and what is beside it is asked
         // about. Only a name seen whole goes over the places inside it, but
-        // not over corrected words or a bare alias.
+        // not over corrected words or a bare alias. Of a name that reaches out
+        // of corrected words that were left, nothing was said.
         let stays = |&Span {
                          ref range,
                          category,
@@ -685,8 +686,11 @@ impl<'a> Seen<'a> {
             }
             let inside = |at: &Range<usize>| range.start <= at.start && at.end <= range.end;
             self.open.marks.iter().any(|mark| {
-                let cut = !mark.is_left() && !inside(&mark.range);
-                let stops = mark.corrected() || mark.is_gone() || cut;
+                let whole = inside(&mark.range);
+                let stops = match mark.is_left() {
+                    true => mark.corrected() && !mark.is_rest() && whole,
+                    false => mark.corrected() || mark.is_gone() || !whole,
+                };
                 mark.over(range) && !mark.leaves(range) && stops
             })
         };

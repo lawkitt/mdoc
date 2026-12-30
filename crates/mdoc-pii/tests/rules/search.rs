@@ -2,8 +2,8 @@
 //! broken sequence is printed as steps to play again. The judges read the
 //! stored records with word rules of their own, never the ones they judge.
 use super::world::{
-    Is, Letter, Mention, Owner, Stop, World, bare_alias, category as kind_of, on_one_line, real,
-    span, tokens,
+    Is, Letter, Mention, Owner, Stop, World, bare_alias, capitals, category as kind_of,
+    on_one_line, real, span, tokens,
 };
 use mdoc_pii::rules::{
     Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, Way, Whose,
@@ -359,11 +359,16 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                     ("Анна", "Петрова"),
                 ]);
                 let wide = format!("office {first}");
-                let mut steps = vec![
-                    format!("{one}: type The office {first} {last} paid."),
-                    format!("{one}: scan {wide}{}", dice.of(&["", "=org"])),
-                    format!("{one}: {} {wide}", dice.of(&["not", "keep"])),
-                ];
+                let mut steps = vec![format!("{one}: type The office {first} {last} paid.")];
+                // At times the user corrected the find to them.
+                match dice.below(3) {
+                    0 => {
+                        steps.push(format!("{one}: scan office=org"));
+                        steps.push(format!("{one}: fix office|{wide}"));
+                    }
+                    _ => steps.push(format!("{one}: scan {wide}{}", dice.of(&["", "=org"]))),
+                }
+                steps.push(format!("{one}: {} {wide}", dice.of(&["not", "keep"])));
                 if dice.below(2) == 0 {
                     steps.push(format!("{one}: mark office"));
                     let says = dice.of(&["replace-one", "not-one", "keep-one"]);
@@ -372,11 +377,6 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                 steps.push(format!("{one}: detect {first}"));
                 return steps;
             }
-            // Two sentences that become one and the same.
-            5 => {
-                let (first, second, last) = *dice.of(&[
-                    ("Ann", "Bob", "Lee"),
-                    ("Maya", "Daniel", "Hart"),
             // Two people of one first name, whose surnames get one alias.
             5 if dice.below(2) == 0 => {
                 let (first, last, other) = *dice.of(&[
@@ -402,6 +402,11 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                 }
                 return steps;
             }
+            // Two sentences that become one and the same.
+            5 => {
+                let (first, second, last) = *dice.of(&[
+                    ("Ann", "Bob", "Lee"),
+                    ("Maya", "Daniel", "Hart"),
                     ("Анна", "Вера", "Петрова"),
                 ]);
                 let says = *dice.of(&["not", "keep"]);
@@ -3073,7 +3078,20 @@ fn finds_whole_names(
     let Some(own) = shown.map(|at| real(d, at.start)..real(d, at.end)) else {
         return Ok(());
     };
-    let Some(long) = inside(&own) else {
+    let around = inside(&own);
+    // "Ann" of an "Ann Lee" that was left has its answer; with a name behind
+    // both, it may be that one's.
+    let next = tokens(&text).into_iter().find(|at| own.end <= at.start);
+    let goes_on = next.is_some_and(|next| {
+        text[own.end..next.start].chars().all(|c| c == ' ')
+            && text[next].starts_with(char::is_uppercase)
+    });
+    let answered =
+        |long: &Range<usize>| !is_too_wide(&text[long.clone()]) && (own.end < long.end || !goes_on);
+    if !around.as_ref().is_some_and(answered) {
+        asks_what_it_found(world, before, letter, &own)?;
+    }
+    let Some(long) = around else {
         return Ok(());
     };
     let mut plain = before.clone();
@@ -3107,6 +3125,35 @@ fn finds_whole_names(
 
 /// A question about a name inside words that were left stays, whatever happens
 /// elsewhere, or if the letter moves; and what a scan finds there is one.
+/// However far mdoc reads the name that a scan found at `own`, it asks about no
+/// less of these words than if it had read just them.
+fn asks_what_it_found(
+    world: &mut World,
+    before: &World,
+    letter: &str,
+    own: &Range<usize>,
+) -> Result<(), String> {
+    let text = before.letters[letter].d.real_text();
+    let words = &text[own.clone()];
+    let nth = text[..own.start].matches(words).count();
+    let mut plain = before.clone();
+    let found = format!("{letter}: scan {words}#{nth}");
+    // Across a format it takes a find apart, which is no reading further.
+    let marks = ['|', '#', '=', '*', '_', '~', '`', '[', ']', '<', '\n'];
+    if words.contains(marks) || plain.step(&found).is_err() {
+        return Ok(());
+    }
+    let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+    let asks = |m: &Mention, at: &Range<usize>| !matches!(m.is, Is::Left(_)) && meet(&m.real, at);
+    let (was, now) = (plain.mentions(letter), world.mentions(letter));
+    for at in capitals(&text, own) {
+        if was.iter().any(|m| asks(m, &at)) && !now.iter().any(|m| asks(m, &at)) {
+            return Err(format!("{:?} is found, and not asked about", &text[at]));
+        }
+    }
+    Ok(())
+}
+
 fn still_asked(world: &mut World, before: &World, letter: &str, act: &str) -> Result<(), String> {
     let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
     let mut before = before.clone();
