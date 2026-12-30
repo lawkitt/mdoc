@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-535 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+538 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1942,3 +1942,12 @@ B: doc We met Ann Lee today. / B: scan Ann Lee / B: give Ann Lee|1 / B: over met
 ## also where that alias was chosen in the same letter
 A: doc Ann Lee ran. / A: scan Ann Lee / A: all / B: doc Mary Ann Lee sat. We met Ann Lee today. / B: scan Mary Ann Lee / B: new Mary Ann Lee
 B: scan Ann Lee / B: give Ann Lee|1 / B: over met|met Mary / B: scan Mary Ann Lee / B: all / B: = PERSON_2 sat. We met PERSON_3 today.
+## also somebody else than one whom only a New alias names
+A: doc Edmund Farrow sat. / A: scan Edmund Farrow / A: new Edmund Farrow / A: all
+B: doc Dear Farrow, hello. / B: scan Farrow / B: give Farrow|1 / B: over Dear|Dear Maria / B: scan Maria Farrow / B: all / B: = Dear PERSON_2, hello.
+C: doc Dear Farrow, hello. / C: scan Farrow / C: give Farrow|1 / C: over Dear|Dear E. / C: scan E. Farrow / C: all / C: = Dear PERSON_1, hello.
+## the rest of a find beside corrected words is a name for the other letters
+A: doc Amber Smith Jones signed. / A: scan Smith Jones / A: fix Smith Jones|Smith / A: scan Amber Smith / B: doc I met Amber today. / B: asks Amber
+## a find over corrected words is no name, also once those are answered
+A: doc Олег Титов paid. / A: scan Олег Титов / A: all / B@0: doc Олег Титов sat. Титов left. / B: scan Олег Титов / B: fix Олег Титов|Олег / B: scan Олег Титов
+B: not Олег / B: scan Титов#1 / B: replace-one Титов#1 / B: move 1 / B: stands Олег Титов sat. PERSON_2 left.

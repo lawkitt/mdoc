@@ -749,7 +749,7 @@ impl Project<'_> {
             ids: Vec::new(),
         }));
         let mut finds: Vec<(String, Category)> = Vec::new();
-        for find in open.waiting() {
+        for find in &open.finds {
             let find = (open.text[find.range.clone()].to_owned(), find.category);
             if !finds.contains(&find) {
                 finds.push(find);

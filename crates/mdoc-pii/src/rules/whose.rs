@@ -1338,11 +1338,13 @@ impl<'a> Asked<'a> {
         }
         // Somebody else has the whole name, perhaps only by hand.
         let mut whole = seen.holders(&all, category, None, &self.wordings);
-        let here = (seen.named().filter(|(at, ..)| !inside.contains(at)))
-            .map(|(at, number, words)| (number, words, marks[at].by_hand()));
-        let there = (seen.elsewhere()).map(|(number, words, by_hand, _)| (number, words, by_hand));
-        let all_said = here.chain(there).chain(seen.remembered());
-        let by_hand = all_said.filter(|(_, words, by_hand)| {
+        let all_said = || {
+            let here = (seen.named().filter(|(at, ..)| !inside.contains(at)))
+                .map(|(at, number, words)| (number, words, marks[at].by_hand()));
+            let there = (seen.elsewhere()).map(|(n, words, by_hand, _)| (n, words, by_hand));
+            here.chain(there).chain(seen.remembered())
+        };
+        let by_hand = all_said().filter(|(_, words, by_hand)| {
             *by_hand && all.len() > 1 && self.wordings.one(words, &all)
         });
         whole.extend(by_hand.map(|(number, ..)| number));
@@ -1376,6 +1378,11 @@ impl<'a> Asked<'a> {
                 (number == one && !by_hand).then_some(words)
             }),
         );
+        // Of whom no full name is known but by hand, that one counts.
+        if others.iter().all(|words| words.len() < 2) {
+            let said = all_said().filter(|(number, words, _)| *number == one && words.len() > 1);
+            others.extend(said.map(|(_, words, _)| words));
+        }
         // No "Bob Lee" is Ann Lee.
         fit(&others, &all, person).then_some(one)
     }

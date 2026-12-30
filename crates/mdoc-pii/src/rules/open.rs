@@ -292,10 +292,14 @@ impl Open {
     /// The finds that count as names: none that reaches over words the user
     /// corrected. Of that one, only the rest is asked about.
     pub fn waiting(&self) -> impl Iterator<Item = &Span> {
-        let fixed: Vec<_> = (self.finds.iter().filter(|find| find.corrected)).collect();
+        let answered = self.said().filter(|mark| mark.corrected());
+        let fixed: Vec<_> = (self.finds.iter().filter(|find| find.corrected))
+            .map(|find| &find.range)
+            .chain(answered.map(|mark| &mark.range))
+            .collect();
         let over = move |find: &Span| {
-            let mut fixed = fixed.iter().filter(|one| one.range != find.range);
-            fixed.any(|one| overlap(&one.range, &find.range))
+            let mut fixed = fixed.iter().filter(|one| ***one != find.range);
+            fixed.any(|one| overlap(one, &find.range))
         };
         self.finds.iter().filter(move |find| !over(find))
     }
