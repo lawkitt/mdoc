@@ -102,7 +102,7 @@ impl Names {
     /// Of two rows the one that shows as the other once they are one: the
     /// fuller name keeps its alias, or else `chosen`.
     pub(crate) fn joins(&self, one: &Row, chosen: &Row) -> (Number, Number) {
-        let full = |row: &Row| may_be::fullness(&row.title);
+        let full = |row: &Row| may_be::fullness(&row.title, row.name.category);
         let (one_is, chosen_is) = (one.name.number, chosen.name.number);
         let asked = (self.asked(one)).is_some_and(|asked| asked.fits.contains(&chosen_is));
         match !asked && full(one) > full(chosen) {

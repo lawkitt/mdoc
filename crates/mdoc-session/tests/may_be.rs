@@ -692,6 +692,72 @@ fn same_as_of_a_surname_with_a_title_is_for_this_letter() {
     assert!(second.only_here(&[]).has(own, &Who::Known(sam)));
 }
 
+/// But "Mr Okafor" is no full name: where only Daniel is an Okafor, he is
+/// Daniel in every letter, whether a scan found the title or the user typed it
+/// in Add name. Not where the user said that they are two, nor if he is Mr
+/// Samuel Okafor.
+#[test]
+fn a_title_makes_no_full_name() {
+    let titled = ["Mr Okafor", "Mr Samuel Okafor"];
+    for (words, found, added, apart, everywhere) in [
+        (titled[0], titled[0], false, false, true),
+        (titled[0], "Okafor", true, false, true),
+        (titled[0], titled[0], false, true, false),
+        (titled[0], "Okafor", true, true, false),
+        (titled[1], titled[1], false, false, false),
+    ] {
+        let case = format!("{found} of {words}, added: {added}, apart: {apart}");
+        let letters = Letters::new();
+        if added {
+            let owner = Owner::Project(letters.project.clone());
+            let add = |p: &mut mdoc_pii::rules::Project<'_>| p.add_name(Category::Person, words);
+            letters
+                .vault
+                .act_on_names(&owner, None, add)
+                .expect("a name");
+        }
+        let text = format!("{words} cut the hedge.");
+        let first = letters.replaced(&text, &[found]);
+        let full = letters.replaced("Daniel Okafor paid.", &["Daniel Okafor"]);
+        let mut second = letters.replaced(&text, &[found]);
+        let [own, daniel, his] = [&first, &full, &second].map(|open| open.state().places[0].number);
+        assert!(own == his && own != daniel, "{case}");
+        let apart = if apart { &[(own, daniel)][..] } else { &[] };
+        second.asks();
+        let all = Choice {
+            at: second.mentions()[0].at,
+            reach: Reach::All,
+        };
+        let only = second.only_here(apart).has(own, &Who::Known(daniel));
+        assert_eq!(only, !everywhere, "{case}");
+        let done = second.same_as(Some(&letters.vault), &[all], Whom::Name(daniel), apart);
+        done.expect("whom the user chose");
+        assert_eq!(whose(&mut second), [Who::Known(daniel)], "{case}");
+        let mut first = OpenDocument::open(&letters.vault, first.id().unwrap()).unwrap();
+        let there = if everywhere { daniel } else { own };
+        assert_eq!(whose(&mut first), [Who::Known(there)], "{case}");
+    }
+    // A firm's "Dr" is a word of its name.
+    let firm = may_be::fullness("Dr Oakes", Category::Organization);
+    assert_eq!(firm, (2, 2));
+}
+
+/// Nor is "Mr D. Okafor" one: a question about "Okafor" names only Daniel, whom
+/// both may be.
+#[test]
+fn a_title_and_an_initial_make_no_full_name() {
+    for short in ["D. Okafor", "Mr D. Okafor"] {
+        let letters = Letters::new();
+        letters.replaced("Okafor called.", &["Okafor"]);
+        letters.replaced(&format!("{short} signed."), &[short]);
+        letters.replaced("Daniel Okafor paid.", &["Daniel Okafor"]);
+        let asked = letters.asked(&[]);
+        let okafor = asked.iter().find(|(name, _)| name == "Okafor");
+        let daniel = vec!["Daniel Okafor".to_owned()];
+        assert_eq!(okafor.map(|(_, fits)| fits), Some(&daniel), "{short}");
+    }
+}
+
 /// The same for "Same person", the answer to the question of a letter: the
 /// other letter with that open "Okafor" keeps its question.
 #[test]

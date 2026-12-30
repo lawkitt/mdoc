@@ -790,6 +790,7 @@ impl World {
                 | "new"
                 | "same"
                 | "merge"
+                | "same-all"
                 | "fix"
                 | "mark"
                 | "over"
@@ -1202,6 +1203,22 @@ impl World {
                     .shown(&span(&self.letters[letter].d, m.real));
                 self.on(letter, |project, d| project.assign(d, &[range], number))
             }
+            // All of the name in this letter alone.
+            "same-all" => {
+                let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
+                let (own, number) = (self.named(letter, &m)?, self.named(letter, &to)?);
+                let all = self.alike(letter, &m);
+                let ranges: Vec<_> = all.into_iter().map(|m| m.range).collect();
+                self.on(letter, |project, d| {
+                    // Two categories are refused, as where two are made one.
+                    let category =
+                        |number| project.names.seen(number).map(|(.., category)| category);
+                    match category(own) == category(number) {
+                        true => project.assign(d, &ranges, number),
+                        false => Err(Refused::NotTwoAlike),
+                    }
+                })
+            }
             "merge" => {
                 let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
                 let number = self.named(letter, &m)?;
@@ -1400,13 +1417,25 @@ impl World {
                     project.leave(d, &[range], Left::NotAName(Category::Other))
                 })
             }
-            // Wherever the answer says it.
+            // Wherever the answer says it. Only an alias can be told, and only
+            // of somebody known.
             "tell" => {
                 let i = self.last_reply(letter)?;
                 let mut reply = self.replies[i].1.clone();
                 let (number, owner) = (self.listed(letter, other)?, self.answered(letter).0);
-                let all: Vec<_> = said(&reply.state.text, one).collect();
-                if all.is_empty() {
+                let mut all: Vec<_> = said(&reply.state.text, one).collect();
+                let known = self.within(&owner, |project, _| {
+                    let mut aliases = project.unread(&reply);
+                    aliases.extend(reply.state.names.iter().map(|read| read.at.clone()));
+                    all.retain(|at| aliases.contains(at));
+                    project.names.get(number).is_some()
+                });
+                let number_of = one.rsplit_once('_').map_or("", |(_, number)| number);
+                let is_alias = number_of.parse::<Number>().is_ok();
+                if all.is_empty() && is_alias && said(&reply.state.text, one).next().is_some() {
+                    return Err(Stop::Broken(format!("nobody can say who {one} is")));
+                }
+                if all.is_empty() || !known {
                     return missing(one);
                 }
                 self.within(&owner, |project, _| {
