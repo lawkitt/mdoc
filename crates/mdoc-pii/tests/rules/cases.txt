@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-487 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+490 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1820,7 +1820,7 @@ A: doc Compare Northwind Contoso rates. / A: scan Northwind Contoso / A: not Nor
 A: doc Then Oleg Stone paid. / A: scan Oleg Stone / A: scan Oleg Stone paid / A: not Oleg Stone paid / A: mark Stone / A: asks Oleg|Stone / A: refused
 B: doc Then Oleg Stone paid. / B: scan Oleg Stone / B: scan Oleg Stone paid / B: not Oleg Stone paid / B: fix Oleg Stone|Stone / B: asks Oleg|Stone / B: refused
 ## what stands beside an alias in words that were left is asked about
-B: doc Tenant Lucas Meyer met Lucas Meyer. / B: scan Tenant Lucas Meyer / B: not-one Tenant Lucas Meyer#0 / B: detect Lucas / B: replace Lucas Meyer#0 / B: asks Lucas Meyer / B: refused
+B: doc Tenant Lucas Meyer met Lucas Meyer. / B: scan Tenant Lucas Meyer / B: not-one Tenant Lucas Meyer#0 / B: scan Lucas / B: replace Lucas Meyer#0 / B: asks Lucas Meyer / B: refused
 -- also where more was marked over it
 C@0: doc Ann Lee called Mr Ann Lee. Ann Lee left. / C: scan Lee#1 / C: detect Ann / C: keep-one Ann Lee#2 / C: replace Lee#0 / C: asks / C: mark Lee. Ann Lee / C: asks Ann Lee / C: refused
 ## a name of which only a part was in the words is forgotten
@@ -1834,3 +1834,9 @@ C: doc Then Rosa Oakes pays. It rained. / C: not Rosa Oakes / C: mark Oakes / C:
 D: doc Rosa Oakes pays. Rita Oakes waits. It rained. / D: scan Rosa Oakes / D: scan Rita Oakes / D: not Rosa Oakes / D: not Rita Oakes / D: mark Oakes#0 / D: mark Oakes#1 / D: replace Oakes#0 / D: asks / D: over Rita|Rosa / D: instead Rosa Oakes / D: asks Rosa Oakes / D: refused
 ## after Forget, the rest of a longer name that waits is asked about
 A: doc The office Alice Robert Stone. / A: scan office Alice Robert=org / A: keep office Alice Robert / A: scan Robert Stone / A: replace Robert Stone / A: scan Alice Robert Stone / A: forget Robert Stone / A: asks Alice / A: refused
+## a first name that a scan finds in longer words that were left is asked about with its surname
+A: doc The office Robert Stone paid. / A: scan office Robert=org / A: not office Robert / A: detect Robert / A: asks Robert Stone / A: refused
+-- also in what is left of them
+B: doc The office Robert Stone paid. / B: scan office Robert=org / B: not office Robert / B: mark office / B: replace-one office / B: detect Robert / B: asks Robert Stone / B: refused
+-- not if just that name was left
+C@0: doc The office Robert Stone paid. / C: mark Robert / C: not Robert / C: detect Robert / C: asks

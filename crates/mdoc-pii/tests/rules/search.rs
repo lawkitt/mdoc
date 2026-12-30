@@ -317,7 +317,7 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     if dice.below(3) == 0 {
         let forms = *dice.of(&NAMES);
         let (full, short) = (forms[0], *dice.of(&forms[..forms.len().min(2)]));
-        let (text, wide) = match dice.below(7) {
+        let (text, wide) = match dice.below(8) {
             // One that ends inside a name, whatever becomes of that.
             4 => {
                 let (full, start) = *dice.of(&[
@@ -348,6 +348,28 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                     });
                 }
                 steps.push(format!("{one}: mark landlord"));
+                return steps;
+            }
+            // A model that reads only the first name in them.
+            6 => {
+                let (first, last) = *dice.of(&[
+                    ("Robert", "Stone"),
+                    ("Daniel", "Hart"),
+                    ("Maya", "Hart"),
+                    ("Анна", "Петрова"),
+                ]);
+                let wide = format!("office {first}");
+                let mut steps = vec![
+                    format!("{one}: type The office {first} {last} paid."),
+                    format!("{one}: scan {wide}{}", dice.of(&["", "=org"])),
+                    format!("{one}: {} {wide}", dice.of(&["not", "keep"])),
+                ];
+                if dice.below(2) == 0 {
+                    steps.push(format!("{one}: mark office"));
+                    let says = dice.of(&["replace-one", "not-one", "keep-one"]);
+                    steps.push(format!("{one}: {says} office"));
+                }
+                steps.push(format!("{one}: detect {first}"));
                 return steps;
             }
             // Two sentences that become one and the same.
@@ -1751,6 +1773,7 @@ impl Judge {
         leaves_just_that(world, &before, letter, act)?;
         says_no_more(&before, world, letter, act)?;
         forgets_only_that(world, &before, letter, act)?;
+        finds_whole_names(world, &before, letter, act)?;
         still_asked(world, &before, letter, act)?;
         self.numbers(world, &before)?;
         self.untouched(world, &before, letter, verb)?;
@@ -2958,6 +2981,66 @@ fn forgets_only_that(
             let at = moved(at.start)..moved(at.end);
             if !(all.iter()).any(|n| !matches!(n.is, Is::Left(_)) && meet(&n.real, &at)) {
                 return Err(format!("{word:?} is forgotten, too"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A name that a scan finds inside longer words that were left is asked about
+/// as far as it would be if they hadn't been.
+fn finds_whole_names(
+    world: &mut World,
+    before: &World,
+    letter: &str,
+    act: &str,
+) -> Result<(), String> {
+    let Some(found) = act.strip_prefix("detect ") else {
+        return Ok(());
+    };
+    let d = &before.letters[letter].d;
+    let text = d.real_text();
+    let left: Vec<_> = (d.state.left.iter())
+        .map(|left| real(d, left.range.start)..real(d, left.range.end))
+        .collect();
+    let inside = |at: &Range<usize>| {
+        let longer = |long: &Range<usize>| {
+            long.start <= at.start
+                && at.end <= long.end
+                && stems(&text[long.clone()]).len() > stems(&text[at.clone()]).len()
+        };
+        left.iter().find(|long| longer(long)).cloned()
+    };
+    let shown = d.state.text.find(found).map(|at| at..at + found.len());
+    let Some(own) = shown.map(|at| real(d, at.start)..real(d, at.end)) else {
+        return Ok(());
+    };
+    let Some(long) = inside(&own) else {
+        return Ok(());
+    };
+    let mut plain = before.clone();
+    let state = &mut plain.letters.get_mut(letter).expect("a letter").d.state;
+    (state.left, state.wide) = (Vec::new(), Vec::new());
+    if plain.step(&format!("{letter}: {act}")).is_err() {
+        return Ok(());
+    }
+    let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+    let now = world.mentions(letter);
+    for m in plain.mentions(letter) {
+        let wider = m.real.start <= own.start && own.end <= m.real.end && m.real != own;
+        // An answer beside it counts as before.
+        let other = left.iter().any(|at| *at != long && meet(at, &m.real));
+        if !wider
+            || other
+            || !matches!(m.is, Is::Asked(_))
+            || stems(&text[long.clone()]) == stems(&m.words)
+        {
+            continue;
+        }
+        for at in tokens(&m.words) {
+            let at = m.real.start + at.start..m.real.start + at.end;
+            if !(now.iter()).any(|n| !matches!(n.is, Is::Left(_)) && meet(&n.real, &at)) {
+                return Err(format!("{:?} is found without {:?}", found, &text[at]));
             }
         }
     }

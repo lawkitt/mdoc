@@ -4,7 +4,7 @@
 use super::{
     Document, Find, Project,
     firm::only_form,
-    open::{Open, cuts_alias, named, overlap},
+    open::{Mark, Open, cuts_alias, named, overlap},
     words::{Text, Words, only_roles},
 };
 use crate::{
@@ -55,6 +55,16 @@ impl Project<'_> {
             }
             name.is_some()
         });
+        // Words that were left stop a name in them only if they are its own, or
+        // all that it would grow to: of others, nothing was said.
+        let stops = |mark: &Mark, own: &Range<usize>, wide: &Range<usize>| {
+            let words = |at: &Range<usize>| Words::of(&open.text[at.clone()]);
+            overlap(&mark.range, wide)
+                && !mark.is_rest()
+                && !(mark.leaves(own)
+                    && words(&mark.range).len() > words(own).len()
+                    && !words(&mark.range).same(&words(wide)))
+        };
         // The model may read a first name and miss the surname, or a surname
         // with it and miss the patronymic.
         let found: Vec<_> = finds.iter().map(shown).collect();
@@ -64,11 +74,12 @@ impl Project<'_> {
             if wide == at {
                 continue;
             }
-            let real = d.state.real(wide.start.into())..d.state.real(wide.end.into());
+            let real =
+                |at: &Range<usize>| d.state.real(at.start.into())..d.state.real(at.end.into());
             let other = |one: &Range<usize>| overlap(one, &wide) && *one != at;
             if !found.iter().any(other)
                 && !aliases().any(|alias| overlap(alias, &wide))
-                && !(open.marks.iter()).any(|mark| overlap(&mark.range, &real))
+                && !(open.marks.iter()).any(|mark| stops(mark, &real(&at), &real(&wide)))
             {
                 find.range = wide.start.into()..wide.end.into();
             }
