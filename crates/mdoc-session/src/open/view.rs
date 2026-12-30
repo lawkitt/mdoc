@@ -7,9 +7,7 @@ use crate::{
 };
 use mdoc_pii::{
     Category,
-    rules::{
-        Document, Documents, Left, Name, Number, PlaceId, Project, Proposal, State, Whose, goes_by,
-    },
+    rules::{Document, Documents, Name, Number, PlaceId, Project, Proposal, State, Whose, goes_by},
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -218,21 +216,19 @@ impl OpenDocument {
                 },
             });
         }
-        for left in &state.left {
-            if let Left::Keep(category) = left.how {
-                let words = state.text[left.range.clone()].to_owned();
-                all.push(Mention {
-                    at: Spot { start: 0, end: 0 },
-                    range: left.range.clone(),
-                    category,
-                    alias: String::new(),
-                    who: Who::Words(words.clone()),
-                    joined: None,
-                    alone: false,
-                    words: Some(words),
-                    is: Is::Kept,
-                });
-            }
+        for (range, category) in state.kept(self.last_asked()) {
+            let words = state.text[range.clone()].to_owned();
+            all.push(Mention {
+                at: Spot { start: 0, end: 0 },
+                range: range.clone(),
+                category,
+                alias: String::new(),
+                who: Who::Words(words.clone()),
+                joined: None,
+                alone: false,
+                words: Some(words),
+                is: Is::Kept,
+            });
         }
         for proposal in self.last_asked() {
             let ((who, category), alias) = match &proposal.whose {

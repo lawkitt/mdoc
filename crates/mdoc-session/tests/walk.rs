@@ -801,6 +801,10 @@ fn play(world: &mut World, app: &mut App, step: &str) -> Result<(), String> {
         if !places.is_sorted() {
             return Err(format!("{letter} has its mentions at {places:?}"));
         }
+        // What is asked about is not kept as well.
+        if let Some(two) = places.windows(2).find(|two| two[0] == two[1]) {
+            return Err(format!("{letter} has two mentions at {:?}", two[0]));
+        }
     }
     for at in 0..app.replies.len() {
         let (here, there) = (world.shown(at), app.replies[at].shown());

@@ -1209,6 +1209,24 @@ impl State {
         start..end
     }
 
+    /// The words that were kept, and as what. Not those that are `asked` about,
+    /// nor a part of longer ones that is: nobody kept that.
+    pub fn kept<'s>(
+        &'s self,
+        asked: &'s [Proposal],
+    ) -> impl Iterator<Item = (&'s Range<usize>, Category)> {
+        self.left.iter().filter_map(|left| {
+            let Left::Keep(category) = left.how else {
+                return None;
+            };
+            let at = &left.range;
+            let next = asked.partition_point(|one| one.range.end <= at.start);
+            let over = asked.get(next).filter(|one| one.range.start < at.end);
+            let is_asked = over.is_some_and(|one| left.said_in.is_none() || one.range == *at);
+            (!is_asked).then_some((at, category))
+        })
+    }
+
     /// Where `at` is in the document's text with the real words, which no
     /// decision changes.
     pub fn real(&self, at: At) -> usize {

@@ -1723,6 +1723,31 @@ fn a_name_that_a_correction_uncovers_is_asked_about() {
     assert_eq!(asked(&mut window), ["Ann Lee", "paid"]);
 }
 
+/// "Ann Lee" is all that is left of words that were kept, and a scan found her
+/// there: nobody kept her.
+#[test]
+fn a_corrected_name_in_words_that_were_kept_is_asked_about() {
+    let folder = Folder::new();
+    let (mut window, id) = letter(&folder, "Ann Lee paid.");
+    opened(&mut window, &id);
+    let Window { vault, letters, .. } = &mut window;
+    let letter = &mut letters[0];
+    let done = letter.open.point(Some(vault), 0..12, Category::Person);
+    letter.took(done).expect("a question");
+    letter.open.asks();
+    let wide = choice(letter, "Ann Lee paid");
+    let done = letter.open.leave(Some(vault), wide, false);
+    letter.took(done).expect("an answer");
+    let done = letter.open.point(Some(vault), 8..12, Category::Person);
+    letter.took(done).expect("a question");
+    letter.scan(Looked::Through);
+    letter.open.asks();
+    let at = choice(letter, "Ann Lee").at;
+    let done = letter.open.fix_words(Some(vault), at, 4..7);
+    letter.took(done).expect("other words");
+    assert_eq!(asked(&mut window), ["Ann", "Lee", "paid"]);
+}
+
 /// What the user typed is stored with it.
 #[test]
 fn a_name_forgotten_in_another_window_costs_no_typing() {
