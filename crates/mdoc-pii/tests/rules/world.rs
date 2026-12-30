@@ -1616,10 +1616,12 @@ pub fn sentence_again(
     let real = d.real_text();
     let there = (real.match_indices(&words)).nth(nth.parse().unwrap_or_default());
     let at = there.map_or(0, |(at, _)| state.of_real(&(at..at)).start.offset);
-    let inside = |at: usize| {
-        let mut places = state.places.iter();
-        places.any(|p| p.range.start < at && at < p.range.end)
-    };
+    // Nor does one end after the "M." of an "M. Hart" that waits.
+    let finds = state.finds.iter().map(|find| state.shown(&find.range));
+    let names: Vec<_> = (state.places.iter().map(|place| place.range.clone()))
+        .chain(finds)
+        .collect();
+    let inside = |at: usize| (names.iter()).any(|name| name.start < at && at < name.end);
     let end = state.text.len();
     let stops = state.text.match_indices(". ").map(|(at, _)| at + 1);
     let stops: Vec<usize> = stops.filter(|at| !inside(*at)).chain([end]).collect();
