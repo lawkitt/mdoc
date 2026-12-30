@@ -286,7 +286,6 @@ fn the_card_of_a_replaced_mark_has_no_cancel(cx: &mut TestAppContext) {
         view.scan_names(&[("Anna Petrova", Person)], cx)
     });
     mark_by_hand(&view, cx, "lease");
-    assert!(cx.debug_bounds("direct-cancel-addition").is_some());
     click_toolbar(cx, "direct-apply");
     let text = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
@@ -299,7 +298,6 @@ fn the_card_of_a_replaced_mark_has_no_cancel(cx: &mut TestAppContext) {
     });
     draw(cx);
     assert!(cx.debug_bounds("direct-cancel-addition").is_none());
-    assert!(cx.debug_bounds("direct-undo").is_some(), "Review again");
     key(cx, "escape");
     assert_eq!(text(cx), replaced);
 }

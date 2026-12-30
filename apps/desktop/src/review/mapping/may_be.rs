@@ -379,11 +379,10 @@ impl DocumentView {
         }
         let here = (self.selected_choice()).filter(|choice| choice.reach == Scope::This);
         if let Some(here) = here {
-            let words = self.active_original().zip(self.whom(name_id(&whom.who)));
-            let Some((words, to)) = words else {
+            let (Some(words), Who::Known(number)) = (self.active_original(), &whom.who) else {
                 return;
             };
-            let apart = self.pii.mapping.apart.known.clone();
+            let (to, apart) = (Whom::Name(*number), self.pii.mapping.apart.known.clone());
             let did = self.act(cx, |open, vault| open.same_as(vault, &[here], to, &apart));
             if let Some(did) = did {
                 self.given([words, whom.words.as_str().into()], 1, did.before, cx);
@@ -560,6 +559,8 @@ impl DocumentView {
             Scope::This => text::replaces_this(same),
             _ => both,
         };
+        // Somebody new gets a number with all of their own places.
+        let only_here = self.pii.mapping.scope == Scope::This;
         self.read_elsewhere(&fits, cx);
         let elsewhere = self.pii.mapping.elsewhere.borrow();
         let rows = fits.iter().enumerate().map(|(at, fit)| {
@@ -600,7 +601,7 @@ impl DocumentView {
                     self.popup_control(
                         SharedString::from(format!("direct-same-{at}")),
                         same,
-                        enabled,
+                        enabled && !(only_here && number.is_none()),
                         cx,
                     )
                     .aria_label(says)
