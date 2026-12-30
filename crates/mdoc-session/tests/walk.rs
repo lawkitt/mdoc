@@ -286,14 +286,20 @@ fn stay_two(
                 let (all, called) = project.listed(&project.names.group(number));
                 words.extend(all.into_iter().take(called));
             }
-            let full = |words: &String| {
-                let long = |word: &&str| word.chars().filter(|c| c.is_alphanumeric()).count() > 1;
-                untitled(words).split_whitespace().filter(long).count() > 1
-            };
-            let full = words.iter().any(full);
             let person = number.is_none_or(|number| {
                 (project.names.seen(number)).is_some_and(|(.., own)| own == Category::Person)
             });
+            // Only a person has a title: a firm's "Dr" is a word of its name.
+            let full = |words: &String| {
+                let long = |word: &&str| word.chars().filter(|c| c.is_alphanumeric()).count() > 1;
+                let own = if person {
+                    untitled(words)
+                } else {
+                    words.clone()
+                };
+                own.split_whitespace().filter(long).count() > 1
+            };
+            let full = words.iter().any(full);
             let words: Vec<_> = words.iter().map(String::as_str).collect();
             let lone = person && !full && project.asked_again(&d, &words).contains(&true);
             (number.map(|n| project.names.root(n)), full, lone)
@@ -354,6 +360,7 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             if !app.finder.contains(&find) {
                 app.finder.push(find);
             }
+            let saw = app.letters[letter].open.text().contains(&words);
             app.scan(letter, true);
             adopt(world, app, letter)?;
             // A word in lower case may stay text beside a name, and so may a
@@ -374,6 +381,9 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             names.retain(|name| !world::no_find(name, world::category(&words)));
             // Nor is one that the text says itself.
             names.retain(|name| !world::bare_alias(name));
+            // Nor does a scan find what stands behind an alias, which is all
+            // that it reads there.
+            names.retain(|_| saw);
             held.found.extend(names);
             if let Some(bare) = world.bare(letter) {
                 return Err(format!("nobody asks about {bare:?}, which a scan found"));

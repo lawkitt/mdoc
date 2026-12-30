@@ -2,7 +2,7 @@
 //! picker offers (open tabs outside a Project, then every Project) and the one
 //! used last.
 use super::Workspace;
-use gpui::App;
+use gpui::{App, Context};
 use mdoc_session::{open::read_as_reply, text::RestoredReply};
 use mdoc_vault::{Owner, SharedFrom, VaultError};
 
@@ -118,19 +118,24 @@ impl Workspace {
     /// The shelf's Restore over `source`: `text` read as a reply to its
     /// document or Project is. `None` when the source is gone.
     pub(crate) fn shelf_restore(
-        &self,
+        &mut self,
         source: &ClipboardSource,
         text: &str,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> Option<Result<RestoredReply, VaultError>> {
         let from = match source {
             ClipboardSource::Project { id, .. } => SharedFrom::Project(id.clone()),
-            ClipboardSource::Tab { id, .. } => {
-                let view = self.tabs.get(*id)?.view()?.read(cx);
-                return Some(view.read_as_reply(text));
-            }
+            ClipboardSource::Tab { id, .. } => match self.tab_view(*id)?.read(cx).pii.open().id() {
+                Some(id) => SharedFrom::Document(id.to_owned()),
+                None => return Some(Err(VaultError::InvalidId)),
+            },
         };
-        Some(read_as_reply(self.vault.vault()?, &from, text))
+        let stored = self.store_answered(&from, cx);
+        let vault = self.vault.vault()?;
+        Some(
+            (stored.map_err(|why| std::io::Error::other(why).into()))
+                .and_then(|()| read_as_reply(vault, &from, text)),
+        )
     }
 
     /// The shelf's Pseudonymize over `source`: `text` with the names it knows

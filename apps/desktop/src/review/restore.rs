@@ -260,8 +260,21 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
+        cx.emit(crate::workspace::TabEvent::Reply(
+            crate::workspace::ReplyEvent::Clipboard(text),
+        ));
+    }
+    /// `text`, the clipboard's, with its names restored; `stored`: whether what
+    /// waited in the documents that say them could be stored.
+    pub(crate) fn restore_in_clipboard(
+        &mut self,
+        text: &str,
+        stored: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
         let source = self.names_source();
-        let restored = match self.read_as_reply(&text) {
+        let stored = stored.map_err(|why| std::io::Error::other(why).into());
+        let restored = match stored.and_then(|()| self.read_as_reply(text)) {
             Ok(restored) => restored,
             Err(error) => {
                 let why = text::clipboard_refused(&error, &source, |id| self.title_of(id));

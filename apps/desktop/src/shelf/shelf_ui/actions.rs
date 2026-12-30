@@ -208,9 +208,9 @@ impl ShelfView {
             None => crate::i18n::t(text::NO_TEXT).to_string(),
             Some(text) => match row {
                 ClipboardRow::Restore => {
-                    let restored = workspace
-                        .read(cx)
-                        .map(|workspace| workspace.shelf_restore(&source, &text, cx));
+                    let restored = workspace.update(cx, |workspace, _, cx| {
+                        workspace.shelf_restore(&source, &text, cx)
+                    });
                     match restored {
                         Ok(Some(Ok(restored))) => {
                             if restored.text != text {

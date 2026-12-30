@@ -1208,7 +1208,13 @@ impl World {
                 let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
                 let (own, number) = (self.named(letter, &m)?, self.named(letter, &to)?);
                 let all = self.alike(letter, &m);
-                let ranges: Vec<_> = all.into_iter().map(|m| m.range).collect();
+                let all: Vec<_> = all.into_iter().map(|m| m.range).collect();
+                // "Bihan" in "Le Bihan" goes with it, and doesn't cut it.
+                let inside = |one: &Range<usize>| {
+                    let longer = |all: &&Range<usize>| all.start <= one.start && one.end <= all.end;
+                    all.iter().filter(longer).any(|longer| longer != one)
+                };
+                let ranges: Vec<_> = all.iter().filter(|one| !inside(one)).cloned().collect();
                 self.on(letter, |project, d| {
                     // Two categories are refused, as where two are made one.
                     let category =
@@ -1423,7 +1429,12 @@ impl World {
                 let i = self.last_reply(letter)?;
                 let mut reply = self.replies[i].1.clone();
                 let (number, owner) = (self.listed(letter, other)?, self.answered(letter).0);
-                let mut all: Vec<_> = said(&reply.state.text, one).collect();
+                // Also where a "_" stands before it, as in "_PERSON_1_".
+                let text = &reply.state.text;
+                let mut all: Vec<_> = (text.match_indices(one))
+                    .map(|(at, _)| at..at + one.len())
+                    .filter(|at| !text[at.end..].starts_with(char::is_alphanumeric))
+                    .collect();
                 let known = self.within(&owner, |project, _| {
                     let mut aliases = project.unread(&reply);
                     aliases.extend(reply.state.names.iter().map(|read| read.at.clone()));

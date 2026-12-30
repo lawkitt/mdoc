@@ -303,9 +303,15 @@ impl Workspace {
         })
     }
 
+    /// What the companion's Copy of reply `id` puts on the clipboard.
+    pub(crate) fn companion_copy(&mut self, id: &str, cx: &mut Context<Self>) -> Option<String> {
+        self.store_answered_by(id, cx).ok()?;
+        self.companion_reply_text(id)
+    }
+
     /// Reply `id` restored as the Reply page restores it, read from the
-    /// Vault now: what the companion's Copy puts on the clipboard.
-    pub(crate) fn companion_reply_text(&self, id: &str) -> Option<String> {
+    /// Vault now.
+    fn companion_reply_text(&self, id: &str) -> Option<String> {
         let (_, restored) = crate::workspace::replies::read(self.vault.vault()?, id).ok()?;
         Some(restored.text)
     }

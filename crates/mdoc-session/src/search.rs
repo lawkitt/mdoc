@@ -399,6 +399,9 @@ struct Written {
     /// number seen by then; those of the clipboard with the Project whose
     /// names replaced them, which keeps them when the document leaves.
     sent: BTreeMap<(Option<String>, String), BTreeMap<usize, Number>>,
+    /// The aliases that a copy of it held with their places, and those that one
+    /// held without, as the clipboard does.
+    held: [BTreeSet<String>; 2],
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
 }
@@ -432,6 +435,14 @@ impl Written {
         let shown = slots.iter().zip(self.names);
         let shown = shown.filter_map(|(slot, who)| Some((number_of(slot), people.get(&who)?)));
         let shown: Vec<_> = shown.collect();
+        // The clipboard has no places: its number says whom it meant, and may
+        // be another one's than who is at the place of a copy.
+        let moved = shown.iter().any(|(n, _)| *n != number_of(alias));
+        if people.len() > 1 && shown.is_empty()
+            || moved && self.held.iter().all(|held| held.contains(alias))
+        {
+            return Some(Reads::Unsaid);
+        }
         // Somebody else may be the kept one since.
         let one = shown
             .first()
@@ -448,6 +459,14 @@ impl Written {
         )
     }
 
+    /// The numbers that are now where `alias` stood.
+    fn there(&self, alias: &str, project: &Option<String>, slots: &Slots) -> BTreeSet<Number> {
+        let people = self.stood(alias, project);
+        let slots = slots.iter().zip(self.names);
+        let slots = slots.filter(|(_, one)| people.is_some_and(|people| people.contains_key(one)));
+        slots.filter_map(|(slot, _)| number_of(slot)).collect()
+    }
+
     /// Whether `name` is somebody else than all who are where `alias` stood.
     /// Not where one was replaced again since: after a merge and an Undo the
     /// first numbers stay one, a known limit.
@@ -455,12 +474,9 @@ impl Written {
         let Some(people) = self.stood(alias, project) else {
             return false;
         };
-        let at = |who: &dyn Fn(&usize) -> bool| -> BTreeSet<Number> {
-            let slots = slots.iter().zip(self.names);
-            let slots = slots.filter(|(_, one)| who(one));
-            slots.filter_map(|(slot, _)| number_of(slot)).collect()
-        };
-        let (there, his) = (at(&|who| people.contains_key(who)), at(&|who| *who == name));
+        let there = self.there(alias, project, slots);
+        let his = slots.iter().zip(self.names).filter(|(_, one)| *one == name);
+        let his: BTreeSet<_> = his.filter_map(|(slot, _)| number_of(slot)).collect();
         let last = people.values().min();
         let since = there.iter().chain(&his).any(|number| Some(number) > last);
         !since && !there.is_empty() && !his.is_empty() && there.is_disjoint(&his)
@@ -737,12 +753,13 @@ impl<D: Driver> Run<'_, D> {
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
             CopyText => {
                 if let Some(view) = self.show(document) {
+                    let stored = self.stored(document)?;
                     self.app.set_clipboard(BEFORE);
                     self.app.copy_text(&view);
                     self.settle();
                     let copied = self.app.clipboard();
                     if copied != BEFORE {
-                        self.sent(document, None, &read(&copied)?)?;
+                        self.sent(document, None, &read(&copied)?, Some(&stored))?;
                     }
                 }
             }
@@ -925,7 +942,7 @@ impl<D: Driver> Run<'_, D> {
         self.world.reached.copies += 1;
         let copied = read(&copied)?;
         self.check_known("Copy for AI", document, &copied)?;
-        self.sent(document, None, &copied)
+        self.sent(document, None, &copied, Some(&copied))
     }
 
     /// Replace Known Names in Clipboard, over the letter as written.
@@ -948,23 +965,30 @@ impl<D: Driver> Run<'_, D> {
         let copied = read(&copied)?;
         self.check_aliased("the clipboard", document, &copied, Self::stored)?;
         let project = self.project(document);
-        self.sent(document, project, &copied)
+        self.sent(document, project, &copied, None)
     }
 
-    /// `copied` left `document`, or by the names of `project` alone.
+    /// `copied` left `document`, or by the names of `project` alone. Its
+    /// aliases have places where `stored` has them, too: not those that an Undo
+    /// brought back and no save has stored yet, nor the clipboard's.
     fn sent(
         &mut self,
         document: usize,
         project: Option<String>,
         copied: &Slots,
+        stored: Option<&Slots>,
     ) -> Result<(), String> {
         self.check_slots("a copy", document, copied)?;
         let last = (self.world.whose.last_key_value()).map_or(0, |(number, _)| *number);
-        let Written { names, sent, .. } = &mut self.world.documents[document];
-        for (alias, name) in copied.iter().zip(names) {
+        let Written {
+            names, sent, held, ..
+        } = &mut self.world.documents[document];
+        for (at, (alias, name)) in copied.iter().zip(names).enumerate() {
             if number_of(alias).is_some() {
                 let stood = sent.entry((project.clone(), alias.clone())).or_default();
                 stood.insert(*name, last);
+                let placed = stored.is_some_and(|stored| stored[at] == *alias);
+                held[usize::from(!placed)].insert(alias.clone());
             }
         }
         Ok(())
@@ -1101,6 +1125,9 @@ impl<D: Driver> Run<'_, D> {
         // that document has left, the others there say who is meant.
         let owner = self.app.vault().replies().into_iter();
         let owner = owner.filter(|one| one.id == id).map(|one| one.owner).next();
+        let project = self.project(document);
+        let stays =
+            !matches!(&owner, Some(ReplyOwner::Project(id)) if project.as_ref() != Some(id));
         let judges = match owner {
             Some(ReplyOwner::Project(id)) if self.project(document).as_ref() != Some(&id) => (0
                 ..self.world.documents.len())
@@ -1113,6 +1140,12 @@ impl<D: Driver> Run<'_, D> {
             let project = self.project(one);
             shown.push((one, project.clone(), self.slots(one)?));
             shown.push((one, project, self.stored(one)?));
+        }
+        // Where it sent no copy itself, all of its Project's say who is meant.
+        let mut beside = Vec::new();
+        for one in self.beside(document) {
+            beside.push((one, self.project(one), self.stored(one)?));
+            beside.push((one, self.project(one), self.slots(one)?));
         }
         let Pasted {
             slots,
@@ -1127,6 +1160,21 @@ impl<D: Driver> Run<'_, D> {
                 .collect::<Vec<Shown>>();
             let is_nobody = |(one, project, slots): &Shown| {
                 one.reads(slot, project, slots) == Some(Reads::Nobody)
+            };
+            let unsaid = |(one, project, slots): &Shown| {
+                (one.reads(slot, project, slots)).is_some_and(|reads| reads != Reads::Somebody)
+            };
+            let own = (documents[document].sent).contains_key(&(None, slot.clone()));
+            let copies = beside.iter().filter(|_| !own);
+            let copies = copies.map(|(one, project, slots)| (&documents[*one], project, slots));
+            let copies: Vec<Shown> = copies.collect();
+            // One of them says that it is nobody, stored as well as shown.
+            let nobody_beside = stays && copies.chunks(2).any(|one| one.iter().all(is_nobody));
+            let elsewhere = || {
+                let copies = copies.iter().step_by(2).copied();
+                let there = |(one, project, slots): Shown| one.there(slot, project, slots);
+                copies.clone().any(|one| unsaid(&one))
+                    || copies.flat_map(there).collect::<BTreeSet<_>>().len() > 1
             };
             // All that answer for it and whose copies held it.
             let all = |wrong: &dyn Fn(&Shown) -> bool| {
@@ -1143,7 +1191,11 @@ impl<D: Driver> Run<'_, D> {
                 continue;
             };
             let Some(name) = name_in(&now)? else {
-                if due.contains(slot) && !self.world.forgot && !shown.iter().any(is_nobody) {
+                if due.contains(slot)
+                    && !self.world.forgot
+                    && !shown.iter().any(unsaid)
+                    && !elsewhere()
+                {
                     return Err(format!(
                         "{what} to document {document} restores no one for {slot}"
                     ));
@@ -1155,7 +1207,7 @@ impl<D: Driver> Run<'_, D> {
                     "{what} to document {document} names {now} for {slot}, which stood for two people"
                 ));
             }
-            if !self.world.forgot && all(&is_nobody) {
+            if !self.world.forgot && (nobody_beside || all(&is_nobody)) {
                 return Err(format!(
                     "{what} to document {document} names {name} for {slot}, who are two people now",
                     name = NAMES[name].0
@@ -1243,6 +1295,7 @@ pub fn run_in<L: Launcher>(
                     id: app.open_file(&path),
                     names,
                     sent: BTreeMap::new(),
+                    held: Default::default(),
                     forgotten: BTreeSet::new(),
                 });
             }

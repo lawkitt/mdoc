@@ -1,0 +1,5 @@
+# An answer to a letter that sent only the clipboard, by the names of its
+# Project: all copies of the Project say whom an alias means, and in another
+# letter it stands for two by now. Nobody is named, which the search took for a
+# fault.
+(6302000002, &[op(Mark, 2, 0, true), op(Mark, 2, 5, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Mark, 1, 0, true), op(Scan, 0, 0, true), op(ReplaceAndCopy, 0, 0, true), op(ReplaceClipboard, 2, 0, true), op(PasteReply, 2, 0, true), op(Merge, 0, 3, true), ])
