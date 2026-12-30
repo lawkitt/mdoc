@@ -35,7 +35,10 @@ extension DocumentViewModel {
     func decide(identities ids: [IdentityID], _ decision: Decision, asked: Bool = false) {
         guard !reviewWaitsForJob(), !ids.isEmpty, decision != .keep || offersKeep else { return }
         if decision == .keep, !asked, asksAboutOthers(ids, notAName: false) { return }
-        let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
+        let names = ids.compactMap { id in
+            decision == .keep ? shownMention(of: id)?.original
+                : snapshot.identities.first { $0.id == id }?.primaryWording
+        }
         var steps = 0
         for id in ids {
             let before = snapshot.undoStep?.id
@@ -123,7 +126,7 @@ extension DocumentViewModel {
     func notAName(identities ids: [IdentityID], asked: Bool = false) {
         guard !reviewWaitsForJob(), !ids.isEmpty else { return }
         if !asked, asksAboutOthers(ids, notAName: true) { return }
-        let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
+        let names = ids.compactMap { shownMention(of: $0)?.original }
         var steps = 0
         for id in ids {
             guard let first = shownMention(of: id) else { continue }
