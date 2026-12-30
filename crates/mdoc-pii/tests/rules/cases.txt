@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-538 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+542 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1951,3 +1951,14 @@ A: doc Amber Smith Jones signed. / A: scan Smith Jones / A: fix Smith Jones|Smit
 ## a find over corrected words is no name, also once those are answered
 A: doc Олег Титов paid. / A: scan Олег Титов / A: all / B@0: doc Олег Титов sat. Титов left. / B: scan Олег Титов / B: fix Олег Титов|Олег / B: scan Олег Титов
 B: not Олег / B: scan Титов#1 / B: replace-one Титов#1 / B: move 1 / B: stands Олег Титов sat. PERSON_2 left.
+## an answer inside longer words doesn't go along with a sentence that takes only a part of them
+A: doc Peter Oakes sat. / A: scan Peter Oakes / A: all / B: doc We met Cedar. Oakes signed. It rained. / B: scan Cedar. Oakes=org
+B: not Cedar. Oakes / B: not Oakes / B: asks / B: down Oakes signed / B: asks Oakes / B: refused
+-- but with all of them it does
+C: doc The landlord Oakes signed. It rained. / C: scan landlord Oakes=org / C: not landlord Oakes / C: not Oakes / C: down landlord / C: asks
+## two longer names typed at once make nobody of each other
+B: doc Dear Farrow, old Farrow ran. / B: scan Farrow / B: all / A: doc Edmund Farrow came. / A: scan Edmund Farrow / A: give Edmund Farrow|1
+B: over Dear|Dear Maria / B: over old|old Maria / B: scan Maria Farrow / B: all / B: = Dear PERSON_2, old PERSON_2 ran.
+## a lone surname that was joined to a full name is that person's
+A: doc Edmund Farrow came. / A: scan Edmund Farrow / A: all / B: doc Dear Farrow, hello. / B: scan Farrow / B: new Farrow / B: list-merge 2|1
+B: over Dear|Dear Maria / B: scan Maria Farrow / B: asks Maria Farrow / B: all / B: = Dear PERSON_3, hello.

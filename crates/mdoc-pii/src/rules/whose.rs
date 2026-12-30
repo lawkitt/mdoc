@@ -1320,71 +1320,54 @@ impl<'a> Asked<'a> {
             .filter(|at| marks[*at].over(range))
             .collect();
         let one = marks[*inside.last()?].name()?;
-        if inside
-            .iter()
-            .any(|at| marks[*at].name().map(|n| names.root(n)) != Some(names.root(one)))
+        let is_one = |number: Number| names.root(number) == names.root(one);
+        if !(inside.iter()).all(|at| marks[*at].name().is_some_and(is_one))
+            || names.category(one) != Some(category)
         {
             return None;
         }
-        if names.category(one) != Some(category) {
-            return None;
-        }
         let all = Words::of(&seen.open.text[range.clone()]);
-        let person = category == Category::Person;
         let mut chosen =
             (inside.iter().filter(|at| marks[**at].by_hand())).map(|at| &seen.words[*at]);
         if chosen.clone().any(|words| words.same(&all)) {
             return Some(one);
         }
-        // Somebody else has the whole name, perhaps only by hand.
-        let mut whole = seen.holders(&all, category, None, &self.wordings);
-        let all_said = || {
-            let here = (seen.named().filter(|(at, ..)| !inside.contains(at)))
-                .map(|(at, number, words)| (number, words, marks[at].by_hand()));
-            let there = (seen.elsewhere()).map(|(n, words, by_hand, _)| (n, words, by_hand));
-            here.chain(there).chain(seen.remembered())
-        };
-        let by_hand = all_said().filter(|(_, words, by_hand)| {
+        // What else is said of names: here, in the other documents, and once.
+        let here = (seen.named().filter(|(at, ..)| !inside.contains(at)))
+            .map(|(at, number, words)| (number, words, marks[at].by_hand()));
+        let there = (seen.elsewhere()).map(|(number, words, by_hand, _)| (number, words, by_hand));
+        let said: Vec<_> = here.chain(there).chain(seen.remembered()).collect();
+        // Whoever has the whole name comes first, also who has it by hand.
+        let by_hand = said.iter().filter(|(_, words, by_hand)| {
             *by_hand && all.len() > 1 && self.wordings.one(words, &all)
         });
-        whole.extend(by_hand.map(|(number, ..)| number));
-        if !whole.is_empty() && !whole.iter().any(|n| names.root(*n) == names.root(one)) {
-            return None;
+        let mut whole = seen.holders(&all, category, None, &self.wordings);
+        whole.extend(by_hand.map(|(number, ..)| *number));
+        if !whole.is_empty() {
+            return whole.into_iter().any(is_one).then_some(one);
         }
         // What the user said of "Farrow" says nothing of a "Lucas Farrow".
         if chosen.any(|words| words.len() > 1) {
             return Some(one);
         }
-        let other = |at: &usize| !marks[*at].by_hand() && !inside.contains(at);
-        let mut others: Vec<_> = (seen.named())
-            .filter(|(at, number, _)| *number == one && other(at))
-            .map(|(.., words)| words)
+        // Nobody has it: it may be a form of what this one is called, by hand
+        // only where nothing else says a full name. No "Bob Lee" is Ann Lee.
+        let of_one = || said.iter().filter(|(number, ..)| is_one(*number));
+        let mut others: Vec<_> = (of_one().filter(|(.., by_hand)| !by_hand))
+            .map(|(_, words, _)| *words)
             .collect();
+        if others.iter().all(|words| words.len() < 2) {
+            others.extend((of_one().map(|(_, words, _)| *words)).filter(|words| words.len() > 1));
+        }
         // Another one asked about over a place of the same name, too: both may
         // be accepted at once.
         let beside = self.spans.iter().zip(&self.words).filter(|(find, _)| {
             let mut over = seen.named().filter(|(at, ..)| marks[*at].over(&find.range));
-            !overlap(&find.range, range) && over.any(|(at, number, _)| number == one && other(&at))
+            let other = |at: usize| !marks[at].by_hand() && !inside.contains(&at);
+            !overlap(&find.range, range) && over.any(|(at, number, _)| is_one(number) && other(at))
         });
         others.extend(beside.map(|(_, words)| words));
-        // Whoever has that number in the other documents, too.
-        others.extend(
-            (seen.elsewhere()).filter_map(|(number, words, by_hand, _)| {
-                (number == one && !by_hand).then_some(words)
-            }),
-        );
-        others.extend(
-            (seen.remembered()).filter_map(|(number, words, by_hand)| {
-                (number == one && !by_hand).then_some(words)
-            }),
-        );
-        // Of whom no full name is known but by hand, that one counts.
-        if others.iter().all(|words| words.len() < 2) {
-            let said = all_said().filter(|(number, words, _)| *number == one && words.len() > 1);
-            others.extend(said.map(|(_, words, _)| words));
-        }
-        // No "Bob Lee" is Ann Lee.
-        fit(&others, &all, person).then_some(one)
+        fit(&others, &all, category == Category::Person).then_some(one)
     }
 
     /// Whose the proposal `at` is, asked for a form of it: only of one that
