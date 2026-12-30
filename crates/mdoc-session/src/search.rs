@@ -1120,6 +1120,9 @@ impl<D: Driver> Run<'_, D> {
         // that document has left, the others there say who is meant.
         let owner = self.app.vault().replies().into_iter();
         let owner = owner.filter(|one| one.id == id).map(|one| one.owner).next();
+        let project = self.project(document);
+        let stays =
+            !matches!(&owner, Some(ReplyOwner::Project(id)) if project.as_ref() != Some(id));
         let judges = match owner {
             Some(ReplyOwner::Project(id)) if self.project(document).as_ref() != Some(&id) => (0
                 ..self.world.documents.len())
@@ -1137,6 +1140,7 @@ impl<D: Driver> Run<'_, D> {
         let mut beside = Vec::new();
         for one in self.beside(document) {
             beside.push((one, self.project(one), self.stored(one)?));
+            beside.push((one, self.project(one), self.slots(one)?));
         }
         let Pasted {
             slots,
@@ -1155,10 +1159,14 @@ impl<D: Driver> Run<'_, D> {
             let unsaid = |(one, project, slots): &Shown| {
                 (one.reads(slot, project, slots)).is_some_and(|reads| reads != Reads::Somebody)
             };
+            let own = documents[document].held[0].contains(slot);
+            let copies = beside.iter().filter(|_| !own);
+            let copies = copies.map(|(one, project, slots)| (&documents[*one], project, slots));
+            let copies: Vec<Shown> = copies.collect();
+            // One of them says that it is nobody, stored as well as shown.
+            let nobody_beside = stays && copies.chunks(2).any(|one| one.iter().all(is_nobody));
             let elsewhere = || {
-                let own = documents[document].held[0].contains(slot);
-                let copies = beside.iter().filter(|_| !own);
-                let copies = copies.map(|(one, project, slots)| (&documents[*one], project, slots));
+                let copies = copies.iter().step_by(2).copied();
                 let there = |(one, project, slots): Shown| one.there(slot, project, slots);
                 copies.clone().any(|one| unsaid(&one))
                     || copies.flat_map(there).collect::<BTreeSet<_>>().len() > 1
@@ -1194,7 +1202,7 @@ impl<D: Driver> Run<'_, D> {
                     "{what} to document {document} names {now} for {slot}, which stood for two people"
                 ));
             }
-            if !self.world.forgot && all(&is_nobody) {
+            if !self.world.forgot && (nobody_beside || all(&is_nobody)) {
                 return Err(format!(
                     "{what} to document {document} names {name} for {slot}, who are two people now",
                     name = NAMES[name].0
