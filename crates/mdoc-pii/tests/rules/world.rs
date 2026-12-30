@@ -1319,26 +1319,16 @@ impl World {
             }
             // The first sentence goes to the end, or stands there too.
             "down" | "double" => {
-                let first = |state: &State| {
-                    let inside = |at: usize| {
-                        let mut places = state.places.iter();
-                        places.any(|p| p.range.start < at && at < p.range.end)
-                    };
-                    let mut stops = state.text.match_indices(". ").map(|(at, _)| at + 1);
-                    stops.find(|at| !inside(*at))
-                };
-                if first(&self.letters[letter].d.state).is_none() {
+                if sentence_again(&self.letters[letter].d.state, verb).is_none() {
                     return missing("one sentence");
                 }
                 self.on(letter, |project, d| {
                     project.refresh(d);
-                    let first = first(&d.state).ok_or(Refused::Missing)?;
-                    let (new, end) = (format!(" {}", &d.state.text[..first]), d.state.text.len());
-                    let (edits, gone) = match verb {
-                        "down" => (vec![(0..first, ""), (end..end, &new[..])], first),
-                        _ => (vec![(end..end, &new[..])], 0),
-                    };
-                    project.edit_all(d, &edits, &[(0..first, end - gone + 1)])?;
+                    let (edits, copied) = sentence_again(&d.state, verb).ok_or(Refused::Missing)?;
+                    let edits: Vec<_> = (edits.iter())
+                        .map(|(range, new)| (range.clone(), new.as_str()))
+                        .collect();
+                    project.edit_all(d, &edits, &[copied])?;
                     project.scanned(d, &[]);
                     Ok(())
                 })
@@ -1608,3 +1598,24 @@ fn cut_off(
     });
     words.collect()
 }
+
+/// The edits that bring the first sentence "down" to the end, or "double" it
+/// there, and what they copy to where.
+pub fn sentence_again(state: &State, verb: &str) -> Option<(Edits, (Range<usize>, usize))> {
+    let inside = |at: usize| {
+        let mut places = state.places.iter();
+        places.any(|p| p.range.start < at && at < p.range.end)
+    };
+    let mut stops = state.text.match_indices(". ").map(|(at, _)| at + 1);
+    let first = 0..stops.find(|at| !inside(*at))?;
+    let end = state.text.len();
+    let mut edits = vec![(end..end, format!(" {}", &state.text[first.clone()]))];
+    let mut to = end + 1;
+    if verb == "down" {
+        edits.insert(0, (first.clone(), String::new()));
+        to -= first.end;
+    }
+    Some((edits, (first, to)))
+}
+
+pub type Edits = Vec<(Range<usize>, String)>;
