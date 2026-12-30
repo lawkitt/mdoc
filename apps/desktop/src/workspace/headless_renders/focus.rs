@@ -403,16 +403,24 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         )?;
     }
     crate::ui::tokens::set_interface_size(mdoc_store::settings::InterfaceSize::Default);
-    super::languages::select(d, "en")?;
     d.resize(1100., 760.)?;
-    open(d, "Ms Bennett")?;
-    // Keep in all places asks first: what leaves, Cancel or Keep.
-    d.change(|w, window, cx| {
-        w.active_view()
-            .unwrap()
-            .update(cx, |v, cx| v.render_card_step("ask-keep", window, cx));
-    })?;
-    d.capture_with("name-card-keep-confirm", json!({}))?;
+    // Keep says how many places have the same words: one, and several.
+    for (language, one, asked) in [
+        ("ru", "name-card-keep-one-ru", "name-card-keep-confirm-ru"),
+        ("en", "name-card-keep-one", "name-card-keep-confirm"),
+    ] {
+        super::languages::select(d, language)?;
+        open(d, "Mia")?;
+        d.capture_with(one, json!({}))?;
+        open(d, "Ms Bennett")?;
+        // Keep in all places asks first: what leaves, Cancel or Keep.
+        d.change(|w, window, cx| {
+            w.active_view()
+                .unwrap()
+                .update(cx, |v, cx| v.render_card_step("ask-keep", window, cx));
+        })?;
+        d.capture_with(asked, json!({}))?;
+    }
     // Kept as written: the state, the wording AI sees, the way back.
     d.change(|w, window, cx| {
         w.active_view()
