@@ -1,0 +1,4 @@
+# Copied by hand before an Undo is saved, a text leaves without its places: only
+# its number counts. A second copy has them, and after another merge the two say
+# different people: mdoc asks, which the search took for a fault.
+(6400004573, &[op(Mark, 2, 5, true), op(Mark, 2, 4, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 0, true), op(Undo, 2, 0, true), op(CopyText, 2, 0, true), op(CopyText, 2, 0, true), op(PasteReply, 2, 0, true), op(Merge, 2, 0, true), ])

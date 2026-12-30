@@ -399,7 +399,8 @@ struct Written {
     /// number seen by then; those of the clipboard with the Project whose
     /// names replaced them, which keeps them when the document leaves.
     sent: BTreeMap<(Option<String>, String), BTreeMap<usize, Number>>,
-    /// The aliases that a copy of it held, and those that the clipboard did.
+    /// The aliases that a copy of it with places held, and those that one
+    /// without did, as the clipboard's.
     held: [BTreeSet<String>; 2],
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
@@ -752,12 +753,15 @@ impl<D: Driver> Run<'_, D> {
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
             CopyText => {
                 if let Some(view) = self.show(document) {
+                    // One of a text that is not saved yet has no places, as the
+                    // clipboard's.
+                    let waits = self.slots(document)? != self.stored(document)?;
                     self.app.set_clipboard(BEFORE);
                     self.app.copy_text(&view);
                     self.settle();
                     let copied = self.app.clipboard();
                     if copied != BEFORE {
-                        self.sent(document, None, &read(&copied)?, false)?;
+                        self.sent(document, None, &read(&copied)?, waits)?;
                     }
                 }
             }
@@ -1159,7 +1163,7 @@ impl<D: Driver> Run<'_, D> {
             let unsaid = |(one, project, slots): &Shown| {
                 (one.reads(slot, project, slots)).is_some_and(|reads| reads != Reads::Somebody)
             };
-            let own = documents[document].held[0].contains(slot);
+            let own = (documents[document].sent).contains_key(&(None, slot.clone()));
             let copies = beside.iter().filter(|_| !own);
             let copies = copies.map(|(one, project, slots)| (&documents[*one], project, slots));
             let copies: Vec<Shown> = copies.collect();
