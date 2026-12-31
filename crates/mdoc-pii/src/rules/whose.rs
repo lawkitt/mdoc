@@ -752,7 +752,8 @@ impl<'a> Seen<'a> {
                 .cloned()
                 .collect();
             near.extend(under.near(&find.range));
-            let rest = self.rest(&find, &near);
+            let mut rest = self.rest(&find, &near);
+            rest.retain(|rest| !decided.is_answered(rest));
             if rest.is_empty() {
                 continue;
             }
@@ -1744,6 +1745,19 @@ impl<'s> Decided<'s> {
         let is_left = |over: &&Over| over.left == firm && self.still_left(range, over);
         category == Category::Organization
             && over.at(range).filter(is_left).any(|left| is_it(&left))
+    }
+
+    /// Whether the user said something of just these words, and of none of them
+    /// since. What is left of a longer name is asked about like any other.
+    fn is_answered(&self, find: &Span) -> bool {
+        let (range, text) = (&find.range, &self.seen.text);
+        let same = |over: &&Over| {
+            let all = |a, b| text.is_all_of(a, b);
+            over.left.is_some() && all(range, &over.range) && all(&over.range, range)
+        };
+        let mut said = self.here.at(range).filter(same);
+        said.any(|over| self.still_left(range, over))
+            || self.is_left_firm(range, find.category, &self.here)
     }
 
     /// Whether what the user said of the words `over` still counts for `range`

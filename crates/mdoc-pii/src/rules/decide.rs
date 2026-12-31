@@ -1111,21 +1111,27 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
 }
 
 /// Real words that the user left as they are, what was said, and in which
-/// Project; and whether something was decided in them since.
-type Said<'s> = (&'s str, Left, &'s str, bool);
+/// Project; whether something was decided in them since, and whether they stand
+/// in longer ones that were left.
+type Said<'s> = (&'s str, Left, &'s str, bool, bool);
 
 /// What the user said of each of the words that were left in `state`, and of
 /// the longer ones around them, by its real `text`: "Rosa PERSON_1" may be two
 /// people. None where nothing is said of them any more.
 fn answers<'s>(state: &'s State, text: &'s str) -> (Vec<Option<Said<'s>>>, Vec<Option<Said<'s>>>) {
     let real = |range: Range<At>| text.get(state.real(range.start)..state.real(range.end));
+    let inside = |at: &Range<At>| {
+        let mut longer = state.wide.iter().map(|wide| &wide.range);
+        longer.any(|wide| wide != at && wide.start <= at.start && at.end <= wide.end)
+    };
     let left = state.left.iter().map(|left| {
-        let words = real(left.range.start.into()..left.range.end.into())?;
-        Some((words, left.how, left.said_in.as_deref()?, false))
+        let at = left.range.start.into()..left.range.end.into();
+        let said_in = left.said_in.as_deref()?;
+        Some((real(at.clone())?, left.how, said_in, false, inside(&at)))
     });
     let wide = state.wide.iter().map(|wide| {
-        let words = real(wide.range.clone())?;
-        Some((words, wide.how, wide.said_in.as_deref()?, true))
+        let (words, said_in) = (real(wide.range.clone())?, wide.said_in.as_deref()?);
+        Some((words, wide.how, said_in, true, inside(&wide.range)))
     });
     (left.collect(), wide.collect())
 }

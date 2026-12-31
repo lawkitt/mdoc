@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-605 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+616 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2137,3 +2137,25 @@ A: doc We met Ann <span title="Maria">Lee</span> Hart. / A: scan Ann <span title
 A: doc We met Elm <!-- Maple Street --> Row Limited. / A: scan Elm <!-- Maple Street --> Row Limited=org / A: not Elm <!-- Maple Street --> Row Limited / B: doc Elm Row trades as Maple Street. / B: scan Elm Row=org|Maple Street=org / B: all / B: list-merge Maple Street|Elm Row / A: asks Maple Street / A: refused
 ## also with a word of the firm replaced before
 A: doc We met Elm <!-- Maple Street --> Row Limited. / A: scan Elm=org / A: all / A: scan Elm <!-- Maple Street --> Row Limited=org / A: not Elm <!-- Maple Street --> Row Limited / B: doc Elm Row trades as Maple Street. / B: scan Elm Row=org|Maple Street=org / B: all / B: list-merge Maple Street|Elm Row / A: asks Maple Street / A: refused
+## one answer settles what a longer name leaves over beside another question
+A: doc Robert Hart Lee, **Ann Stone** / A: scan Robert Hart|Lee, **Ann Stone** / A: keep Robert Hart / A: scan Robert Hart Lee / A: mark Robert / A: asks Robert Hart|Lee, **Ann Stone** / A: not Robert Hart / A: asks Robert|Lee, **Ann Stone** / A: undo / A: asks Robert Hart|Lee, **Ann Stone** / A: keep Robert Hart / A: asks Robert|Lee, **Ann Stone**
+-- so does each one after it
+A: keep Robert / A: asks Hart|Lee, **Ann Stone** / A: keep Hart / A: asks Lee, **Ann Stone** / A: replace Lee, **Ann Stone** / A: asks / A: stands Robert Hart PERSON_1
+## until the user marks a word in it again
+A: doc Robert Hart Lee, **Ann Stone** / A: scan Robert Hart|Lee, **Ann Stone** / A: keep Robert Hart / A: scan Robert Hart Lee / A: mark Robert / A: asks Robert Hart|Lee, **Ann Stone** / A: not Robert Hart / A: mark Robert / A: asks Robert Hart|Lee, **Ann Stone**
+## also after the question beside it has its answer
+A: doc Robert Hart Lee, **Ann Stone** / A: scan Robert Hart|Lee, **Ann Stone** / A: keep Robert Hart / A: scan Robert Hart Lee / A: mark Robert / A: asks Robert Hart|Lee, **Ann Stone** / A: not Robert Hart / A: replace Lee, **Ann Stone** / A: asks Robert
+## and of a firm with its legal form
+A: doc Elm Row Ltd Lee, **Ann Stone** / A: scan Elm Row Ltd=org|Lee, **Ann Stone** / A: keep Elm Row Ltd / A: scan Elm Row Ltd Lee=org / A: mark Elm=org / A: asks Elm Row Ltd|Lee, **Ann Stone** / A: not Elm Row Ltd / A: asks Elm|Lee, **Ann Stone**
+## but whom another letter knows in kept words is asked about
+A: doc Ann Maria Lee sat. / B: doc Maria Lee paid. / A: scan Ann Maria Lee / A: keep Ann Maria Lee / B: scan Maria Lee / B: all / A: asks Maria Lee
+## also with a word of them replaced before
+A: doc Ann Maria Lee sat. / B: doc Maria Lee paid. / A: scan Ann / A: replace Ann / A: scan Ann Maria Lee / A: keep Ann Maria Lee / B: scan Maria Lee / B: all / A: asks Maria Lee
+## and after a move to those who know that one
+A@1: doc Ann Maria Lee sat. / B@2: doc Maria Lee paid. / A: scan Ann Maria Lee / A: not Ann Maria Lee / B: scan Maria Lee / B: all / A: move 2 / A: asks Maria Lee
+## and a firm's other name
+A: doc Elm Row Limited met Bob. / B: doc Elm Row trades as Maple Street. / A: scan Elm Row Limited=org / A: not Elm Row Limited / B: scan Elm Row=org|Maple Street=org / B: all / B: list-merge Maple Street|Elm Row / A: type Maple Street came. / A: asks Maple Street
+## a name whose two words each have an answer is asked about no more
+A: doc Ann Lee, **Bob Stone** / A: scan Ann / A: keep-one Ann#0 / A: scan Lee / A: keep-one Lee#0 / A: scan Ann Lee / A: asks
+## a copied sentence keeps no lone word because a longer name with it went
+A: doc Meyer paid Meyer Roberts. We met Meyer Roberts. / A: scan Meyer Roberts / A: not Meyer Roberts / A: mark Meyer / A: keep Meyer#1 / A: keep Meyer#0 / A: instead Meyer#0 / A: scan Meyer Roberts / A: asks Meyer
