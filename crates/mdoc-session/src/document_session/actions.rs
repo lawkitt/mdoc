@@ -200,6 +200,15 @@ impl DocumentSession {
         self.take_all(found)
     }
 
+    /// How many places Keep and Not a name on `mention` change in `scope`: of
+    /// all of a name only the same words.
+    pub fn leaves(&self, mention: u64, scope: Scope) -> Result<u32, ReviewError> {
+        let guard = self.lock_document();
+        let document = guard.as_ref().ok_or_else(no_document)?;
+        let places = document.open.left_with(choice(mention, scope)).len();
+        Ok(u32::try_from(places).unwrap_or(u32::MAX))
+    }
+
     /// The category menu for `mention` in `scope`: every category with the
     /// alias choosing it gives.
     pub fn category_choices(

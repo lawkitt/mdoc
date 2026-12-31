@@ -135,6 +135,14 @@ struct IdentitiesView: View {
             endDemo(dismissed: false)
             forgetDrag()
         }
+        .alert(
+            Text("AI will see \(model.showing?.words ?? "")."),
+            isPresented: Binding(get: { model.showing != nil }, set: { if !$0 { model.showing = nil } }),
+            presenting: model.showing
+        ) { asked in
+            Button(asked.notAName ? "Not a name" : "Keep") { model.showOthers(asked) }
+            Button("Cancel", role: .cancel) {}
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("identities-panel")
     }

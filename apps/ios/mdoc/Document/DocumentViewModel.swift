@@ -43,7 +43,10 @@ final class DocumentViewModel {
     /// The lists show what changed: a title, a phase.
     let onChange: () -> Void
 
-    private(set) var snapshot: DocumentSnapshot
+    private(set) var snapshot: DocumentSnapshot { didSet { leaving = [:] } }
+    /// The answers of `fewer`, by the mention or the name asked about: rows
+    /// draw them again and again.
+    @ObservationIgnored var leaving: [AnyHashable: Int?] = [:]
     /// The review bar: the name under review, its scope, the focus, the
     /// pulled-up view, the hint line and the pending reveal (ADR 0104: one
     /// value with one way to change it). Views read it and send intents.
@@ -145,6 +148,8 @@ final class DocumentViewModel {
     /// has been in another app.
     @ObservationIgnored var leftSinceAsk = false
     var errorMessage: String?
+    /// Keep or Not a name in the list, waiting for the user's word.
+    var showing: ShowsOthers?
     /// Copy for AI or Share refused on a tap: why, and the step that
     /// resolves it (#1209).
     var refusal: HandOffRefusal?

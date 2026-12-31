@@ -44,6 +44,24 @@ fn mentions_keep_their_ids_and_undo_goes_step_by_step() {
     assert!(matches!(session.review(gone), Err(ReviewError::NotFound)));
 }
 
+/// What the phones say before a Keep is what it then shows: of all of a name
+/// only the places with the same words.
+#[test]
+fn a_keep_shows_as_many_places_as_it_said() {
+    let phone = Phone::new();
+    let text = "Bennett paid. Maya Bennett signed. Maya Bennett left.";
+    for (words, places) in [("Maya Bennett", 2), ("Bennett", 1)] {
+        let session = phone.scanned(text, &["Maya Bennett", "Bennett"], None);
+        session.review(ReviewAction::ReplaceAll).unwrap();
+        let mention = mention(&session, words, 0);
+        assert_eq!(session.leaves(mention, Scope::This).unwrap(), 1);
+        assert_eq!(session.leaves(mention, Scope::All).unwrap(), places);
+        let scope = Scope::All;
+        let kept = session.review(ReviewAction::Keep { mention, scope });
+        assert_eq!(kept.unwrap().kept, u64::from(places), "{words}");
+    }
+}
+
 /// Sample names: longest first, composed and decomposed letters alike.
 #[test]
 fn proposed_names_are_found_in_either_normal_form() {

@@ -491,6 +491,9 @@
     "Adds the text to mdoc as a new document in a Project, or in Unfiled when no Project is chosen, and opens it for review. Once it is reviewed, Copy for AI in mdoc gives its text with names replaced." : {
 
     },
+    "AI will see %@." : {
+
+    },
     "Alias" : {
 
     },
@@ -1124,6 +1127,12 @@
     "Keep" : {
 
     },
+    "Keep · %lld places" : {
+
+    },
+    "Keep · 1 place" : {
+
+    },
     "Keep all" : {
 
     },
@@ -1131,6 +1140,12 @@
 
     },
     "Keep instead" : {
+
+    },
+    "Keeps %lld places." : {
+
+    },
+    "Keeps 1 place." : {
 
     },
     "Keeps every mention." : {
@@ -1349,6 +1364,12 @@
 
     },
     "Not a name" : {
+
+    },
+    "Not a name · %lld places" : {
+
+    },
+    "Not a name · 1 place" : {
 
     },
     "Not a name: %@" : {
