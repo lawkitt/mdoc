@@ -3,13 +3,13 @@
 //! forms of the people in the text are added.
 use super::{
     Document, Find, Project,
-    firm::only_form,
+    firm::{has_form, only_form},
     open::{Mark, Open, cuts_alias, named, overlap},
     words::{Breaks, ByPlace, Text, Words, only_roles, widened},
 };
 use crate::{
     Category, Detection, Recognizer, detected_span,
-    full_names::opens,
+    full_names::{is_particle, opens},
     generated_alias, interval_conflict, person_forms_in, placed_initials,
     structure::Structure,
     syntax,
@@ -217,6 +217,9 @@ fn settled(
             range.start = range.end - value.trim_start_matches([' ', '\t']).len();
         }
     }
+    let mut detected: Vec<_> = (detected.into_iter())
+        .flat_map(|one| by_line(d, &markers, one))
+        .collect();
     // "31-2999/Bob" beside "Bob Hart" would leave the "Hart".
     let people = |one: &&Detection| {
         matches!(one.category, Category::Person | Category::Organization)
@@ -396,6 +399,117 @@ fn settled(
     }
     finds.sort_by_key(|find| find.range.start);
     Some(finds)
+}
+
+/// A person or a firm that fills whole lines, line by line, as a signature has
+/// them: "Jonas Weil\nHalvard Roofing Ltd". Each must be a firm with its form
+/// or read like a person's name: "Ashmoor & Brindle NHS\nServices Ltd" is one.
+/// From a line that begins with a number on, the rest is one address.
+fn by_line(d: &Document, markers: &[Range<usize>], one: Detection) -> Vec<Detection> {
+    let source = &d.state.text;
+    let Range { start, end } = one.range;
+    let own = matches!(one.category, Category::Person | Category::Organization)
+        && one.recognizer != Recognizer::UserList;
+    let breaks = |at: usize| match &source[at..] {
+        rest if rest.starts_with('\n') => Some(1),
+        rest => view::line_break_tag(rest),
+    };
+    let found = source[start..end].char_indices();
+    let mut ends: Vec<_> = (found.filter(|_| own))
+        .filter_map(|(at, _)| Some((start + at, start + at + breaks(start + at)?)))
+        .collect();
+    if ends.is_empty() {
+        return vec![one];
+    }
+    ends.push((end, end));
+    // A cell of a table ends like a line.
+    let edge = ['\n', '|'];
+    let first = source[..start].rfind(edge).map_or(0, |at| at + 1);
+    let tags = source[first..start].char_indices();
+    let mut tag = tags.filter_map(|(at, _)| Some(first + at + breaks(first + at)?));
+    let first = tag.next_back().unwrap_or(first);
+    let mut rest = source[end..].char_indices();
+    let last = rest.find(|(at, c)| edge.contains(c) || breaks(end + at).is_some());
+    let last = last.map_or(source.len(), |(at, _)| end + at);
+    let said = |at: Range<usize>| source[at].contains(char::is_alphanumeric);
+    // Where the text of the line that starts at `at` begins.
+    let text = |at: usize| {
+        let marker = markers.partition_point(|marker| marker.start < at);
+        let marker = markers.get(marker).filter(|m| !said(at..m.start));
+        marker.map_or(at, |marker| marker.end)
+    };
+    if said(text(first).min(start)..start) || said(end..last) {
+        return vec![one];
+    }
+    let (mut lines, mut address, mut at) = (Vec::new(), None, start);
+    for (to, next) in ends {
+        let from = if at == start { at } else { text(at).min(to) };
+        let line = source[from..to].trim_start_matches(|c: char| c.is_whitespace() || c == '>');
+        let from = to - line.len();
+        let line = from..from
+            + line
+                .trim_end_matches([' ', '\t', '\r', ',', ';', '\\'])
+                .len();
+        // One that is replaced already says nothing.
+        let replaced = d.state.places.iter().any(|place| place.range == line);
+        if said(line.clone()) && !replaced {
+            let words = &source[line.clone()];
+            if !lines.is_empty() && words.starts_with(char::is_numeric) {
+                address = Some(line.start..end);
+                break;
+            }
+            let form = has_form(words);
+            if !form && !reads_like_a_person(words) {
+                return vec![one];
+            }
+            lines.push((line, form));
+        }
+        at = next;
+    }
+    if lines.len() + usize::from(address.is_some()) < 2 {
+        return vec![one];
+    }
+    // An address that a scan found itself comes first.
+    let address = address.map(|range| Detection {
+        range,
+        category: Category::Address,
+        score: 0.,
+        ..one.clone()
+    });
+    let firm = one.category == Category::Organization && lines.iter().any(|(_, form)| *form);
+    (lines.into_iter())
+        .map(|(range, form)| Detection {
+            range,
+            category: match (form, firm) {
+                (true, _) => Category::Organization,
+                (false, true) => Category::Person,
+                _ => one.category,
+            },
+            ..one.clone()
+        })
+        .chain(address)
+        .collect()
+}
+
+/// Whether `line` may be a person's whole name: two to four words with a
+/// capital, and no abbreviation in it, "Brindle NHS".
+fn reads_like_a_person(line: &str) -> bool {
+    let words = line.split(|c: char| c.is_whitespace() || c == '.');
+    let words: Vec<&str> = (words.map(|word| word.trim_matches(|c: char| !c.is_alphanumeric())))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let small = |word: &&str| word.contains(char::is_lowercase);
+    let names = words.iter().filter(|word| !is_particle(word));
+    (2..=4).contains(&names.clone().count())
+        && names
+            .clone()
+            .all(|word| word.starts_with(char::is_uppercase))
+        && !line.contains('&')
+        && !line.ends_with('-')
+        && !(words
+            .iter()
+            .any(|word| word.chars().count() > 1 && !small(word))
+            && words.iter().any(small))
 }
 
 /// `one` without the aliases of `places` at its start and its end, nor what

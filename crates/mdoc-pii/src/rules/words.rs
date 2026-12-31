@@ -21,6 +21,7 @@ use crate::{
     wordings::{self, InTextCause},
 };
 use std::{
+    borrow::Cow,
     cell::OnceCell,
     cmp::Reverse,
     collections::{HashMap, HashSet},
@@ -568,6 +569,35 @@ fn tokens(text: &str, cuts: &[usize], mixed: Mixed) -> Vec<(Range<usize>, Gap)> 
         .collect()
 }
 
+/// The name `written` with no hyphen at a line end, in a quoted mail too: it
+/// stays where a capital or another hyphen follows it in the word ("Barrow-\n
+/// in-Furness"), or else only for `all`, as "Whit-\nlock" is a broken word.
+fn rejoined(written: &str, all: bool) -> Cow<'_, str> {
+    if !written.contains("-\n") && !written.contains("-\r\n") {
+        return Cow::Borrowed(written);
+    }
+    let letter = |c: char| c.is_alphabetic() || is_combining_mark(c);
+    let mut pieces = written.split_inclusive('-');
+    let mut read = String::new();
+    let mut rest = written;
+    while let Some(piece) = pieces.next() {
+        rest = &rest[piece.len()..];
+        read.push_str(piece);
+        let next = rest.trim_start_matches(LINE_START);
+        let breaks = rest.starts_with(['\r', '\n']) && next.starts_with(char::is_alphabetic);
+        if !breaks || !read.trim_end_matches('-').ends_with(letter) {
+            continue;
+        }
+        let word = next.split(char::is_whitespace).next().unwrap_or_default();
+        if !all && !word.starts_with(char::is_uppercase) && !word.contains(HYPHENS) {
+            read.pop();
+        }
+        rest = next;
+        pieces = next.split_inclusive('-');
+    }
+    Cow::Owned(read)
+}
+
 /// Where the words of `text` are.
 pub(super) fn ranges(text: &str) -> Vec<Range<usize>> {
     tokens(text, &[], Mixed::Sure)
@@ -634,6 +664,9 @@ pub(super) struct Words {
     words: Vec<Word>,
     /// Known to be no person's: "B Plan" is not the firm "Plan B".
     thing: bool,
+    /// With each hyphen at a line end, where one was read as the mark of a
+    /// broken word: "Smith-\njones" may be "Smith-jones".
+    hyphened: Option<Box<Words>>,
 }
 
 impl PartialEq for Words {
@@ -649,7 +682,10 @@ impl Words {
     }
 
     fn reading(written: &str, mixed: Mixed) -> Self {
-        let mut read = reading::flow(written).into_owned();
+        let whole = rejoined(written, false);
+        let hyphened = rejoined(written, true);
+        let other = (whole != hyphened).then(|| Box::new(Self::reading(&hyphened, mixed)));
+        let mut read = reading::flow(&whole).into_owned();
         let mut found = tokens(&read, &[], mixed);
         // "Dr" of "Drагунов" is none.
         let apart = |k: usize| found.get(k + 1).is_none_or(|(_, gap)| *gap != Gap::Joined);
@@ -711,15 +747,24 @@ impl Words {
             written: written.to_owned(),
             words,
             thing: false,
+            hyphened: other,
         }
     }
 
     pub fn named(written: &str, category: Option<Category>) -> Self {
         let thing = category.is_some_and(|category| category != Category::Person);
-        Self {
-            thing,
-            ..Self::of(written)
-        }
+        let mut words = Self::of(written);
+        words.hyphened.iter_mut().for_each(|one| one.thing = thing);
+        Self { thing, ..words }
+    }
+
+    /// Whether `is` holds of the two, each as it may read at its line ends.
+    fn at_line_ends(&self, other: &Self, is: impl Fn(&Self, &Self) -> bool) -> bool {
+        (self.read_at_line_ends()).any(|a| other.read_at_line_ends().any(|b| is(a, b)))
+    }
+
+    fn read_at_line_ends(&self) -> impl Iterator<Item = &Self> {
+        std::iter::once(self).chain(self.hyphened.as_deref())
     }
 
     /// One for each spelling.
@@ -826,7 +871,7 @@ impl Words {
             let mut turns = b.turns(!a.thing && !b.thing);
             turns.any(|turn| a.reads(b, turn) && (a.len() != b.len() || !a.two_own_names(b, turn)))
         };
-        is(self, other) || is(other, self)
+        self.at_line_ends(other, |a, b| is(a, b) || is(b, a))
     }
 
     /// Whether they are two people's own names, one a case of the other.
@@ -837,8 +882,8 @@ impl Words {
     /// The first letters of its words: the same wherever [`Self::same`] or
     /// [`Self::two_own`] may say yes.
     pub fn letters(&self) -> String {
-        let parts = self.parts(0).into_iter();
-        let mut letters: Vec<char> = parts.filter_map(|part| part.lower.chars().next()).collect();
+        let words = self.words.iter();
+        let mut letters: Vec<char> = words.filter_map(|word| word.lower.chars().next()).collect();
         letters.sort_unstable();
         letters.into_iter().collect()
     }
@@ -980,6 +1025,13 @@ impl Words {
     /// nickname, and each form the matcher knows. "Мирнова" is no word of
     /// "Cмирнова" with a Latin "C".
     pub fn within(&self, full: &Self, person: bool) -> bool {
+        if self.hyphened.is_some() || full.hyphened.is_some() {
+            let bare = |words: &Self| Self {
+                hyphened: None,
+                ..words.clone()
+            };
+            return self.at_line_ends(full, |a, full| bare(a).within(&bare(full), person));
+        }
         if self.is_empty() || full.len() < 2 || !full.fuller(self) {
             return false;
         }
@@ -1136,6 +1188,7 @@ impl Words {
                 read: self.words[i].lower.clone(),
                 written: String::new(),
                 thing: self.thing,
+                hyphened: None,
                 words: vec![Word {
                     gap: Gap::Apart,
                     capital: true,
@@ -1148,7 +1201,7 @@ impl Words {
     /// How a name with a word of Latin and Cyrillic letters may be read too:
     /// "TАМАРА" as "Тамара", and "Annеtte" with a Cyrillic "е" has "Ann". So may
     /// one with letters in a row: "О Р Л О В" alone is one word, and beside
-    /// another word it is five.
+    /// another word it is five. And one with its hyphen at a line end.
     fn other_readings(&self) -> impl Iterator<Item = Self> {
         let letters = self.written.split_whitespace();
         let row = letters.filter(|word| word.chars().count() == 1).count() > 1;
@@ -1166,6 +1219,7 @@ impl Words {
                 ..Self::reading(&self.read, mixed)
             })
             .chain(beside.flatten())
+            .chain(self.hyphened.as_deref().cloned())
             .filter(|name| !name.lower().eq(self.lower()))
     }
 }
@@ -1393,7 +1447,12 @@ impl<'s> Text<'s> {
                     // As above, words that meet stay apart.
                     cuts.extend((word.word.gap == Gap::Joined).then_some(read.start));
                 }
-                rejoined.extend(place(&whole, &back, &cuts, &[], Mixed::Sure));
+                // And what nobody sees ends one.
+                let unseen: Vec<usize> = (unseen.iter().copied())
+                    .filter(|at| !dropped.contains(at))
+                    .collect();
+                cuts.extend(unseen.iter().map(|&at| there(at)));
+                rejoined.extend(place(&whole, &back, &cuts, &unseen, Mixed::Sure));
             }
             words.extend(placed);
         }

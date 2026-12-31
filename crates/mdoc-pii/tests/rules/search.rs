@@ -15,7 +15,9 @@ use std::ops::Range;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// People as the letters write them: the first form is the whole name.
-const NAMES: [&[&str]; 52] = [
+const NAMES: [&[&str]; 53] = [
+    // With a hyphen before a small letter.
+    &["Ann Barrow-in-Furness", "Barrow-in-Furness"],
     &["Ann Lee", "Mr Ann Lee", "Lee", "Ann", "ANN LEE", "A. L."],
     &["Bob Lee", "Lee", "Ms Lee", "Bob"],
     &["Ann Maria Lee", "Ann Lee", "A. M. Lee", "A M Lee", "Maria"],
@@ -110,7 +112,9 @@ const NAMES: [&[&str]; 52] = [
         "Elmstead LLP",
     ],
 ];
-const FRAMES: [&str; 19] = [
+const FRAMES: [&str; 21] = [
+    "Kind regards\\n{}\\n{}\\n\\n{} left.",
+    "> {},\\n> {}\\n> 12 Harbour Street\\n\\n{} left.",
     "Contact PERSON_1 today. {} called {}. {} left.",
     "{} met {}. {} paid.",
     "Then {} came. {} wrote to {}.",
@@ -231,6 +235,7 @@ pub fn letter(dice: &mut Dice) -> String {
     }
     // Nobody has two titles.
     text = text.replace("Miss Ms ", "Ms ").replace("Miss Mr ", "Mr ");
+    text = text.replace("Mr Ms ", "Ms ");
     text.replace("Mr Mr ", "Mr ")
 }
 
@@ -1177,6 +1182,7 @@ pub fn step(world: &mut World, dice: &mut Dice) -> String {
             let state = &world.letters[&letter].d.state;
             let mut found = crossing(&state.text, &state.places);
             found.extend(wrapped(&state.text));
+            found.extend(full_lines(&state.text, &state.places));
             // Only the first name of a full one.
             let firsts = NAMES.iter().flat_map(|forms| forms.iter());
             let firsts = firsts.filter(|form| state.text.contains(**form));
@@ -1394,6 +1400,32 @@ fn says_its_latin(label: &str, words: &str) -> bool {
 /// The titles in the texts of the search.
 const TITLES: [&str; 5] = ["mr", "ms", "mrs", "mx", "miss"];
 
+/// Two and three full lines of `text` in a row, as a model may read them as one
+/// name, and as a firm's: of names, with no alias.
+fn full_lines(text: &str, places: &[Place]) -> Vec<String> {
+    let mut at = 0;
+    let lines = text.split('\n').map(|line| {
+        at += line.len() + 1;
+        let own = at - line.len() - 1..at - 1;
+        let alias = (places.iter()).any(|p| p.range.start < own.end && own.start < p.range.end);
+        let words = line.split_whitespace();
+        let words: Vec<_> = (words.filter(|word| ![">", "-", "van"].contains(word))).collect();
+        let name = |word: &&str| word.starts_with(|c: char| c.is_uppercase() || "«12&".contains(c));
+        let names = (2..=5).contains(&words.len()) && words.iter().all(name);
+        (own, !alias && names && !line.contains('\u{200e}'))
+    });
+    let lines: Vec<_> = lines.collect();
+    let runs = [2, 3].into_iter().flat_map(|n| lines.windows(n));
+    let runs = runs.filter(|run| run.iter().all(|(_, names)| *names));
+    let runs = runs.map(|run| {
+        let run = &text[run[0].0.start..run[run.len() - 1].0.end];
+        let run = run.trim_start_matches(['>', ' ', '-']);
+        run.trim_end_matches([' ', ',', '.'])
+    });
+    runs.flat_map(|run| [format!("{run}=org"), run.to_owned()])
+        .collect()
+}
+
 fn stems(words: &str) -> Vec<String> {
     stems_of(words, true)
 }
@@ -1494,6 +1526,13 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
     .collect()
 }
 
+/// `words` with a word that a hyphen breaks at a line end whole: "Whitlock".
+fn broken(words: &str) -> Option<String> {
+    let (before, after) = words.split_once("-\n")?;
+    let after = after.trim_start_matches(['>', ' ']);
+    (after.starts_with(char::is_lowercase)).then(|| format!("{before}{after}"))
+}
+
 /// Whether one may be the other in full.
 fn may_be(a: &str, b: &str) -> bool {
     one_of(a, b, true)
@@ -1501,6 +1540,14 @@ fn may_be(a: &str, b: &str) -> bool {
 
 /// See [`stems_of`].
 fn one_of(a: &str, b: &str, apart: bool) -> bool {
+    // "Whit-\nlock" is a broken word, or has a hyphen.
+    if let Some((whole, other)) = [(a, b), (b, a)]
+        .into_iter()
+        .find(|(w, _)| broken(w).is_some())
+    {
+        let read = [broken(whole).unwrap_or_default(), on_one_line(whole)];
+        return read.iter().any(|read| one_of(read, other, apart));
+    }
     // What typing left of two addresses: ".lee@x.invalid", "+lee@x.invalid".
     let [a, b] = [a, b].map(|w| w.trim_start_matches(['.', '+']));
     // An address in a longer name is words of it.
@@ -2151,7 +2198,12 @@ impl Known {
                     .filter(|_| person && !words.contains("<!--"))
                     .filter(long);
                 let bare = without_form(&line).filter(|_| is(Category::Organization));
-                for words in std::iter::once(&words[..]).chain(each).chain(bare) {
+                // One learned over a line end is known as it reads, too.
+                let read = words.contains("-\n").then_some(&line[..]);
+                for words in (std::iter::once(&words[..]).chain(read))
+                    .chain(each)
+                    .chain(bare)
+                {
                     let says = !stems(words).is_empty() && !bare_alias(words);
                     if says && !knows(world, &owner, words) {
                         return Err(format!("{words:?} of {number} is known no more"));
@@ -3479,7 +3531,7 @@ fn leaves_just_that(
     // mdoc asks about "Maya" and "Hart", found beside each other, as one
     // person: both are answered with that one. So are "A. L." and a word.
     let short = |at: &Range<usize>| {
-        let words = tokens(&text[at.clone()]);
+        let words = tokens(&on_one_line(&text[at.clone()]));
         words.len() == 1 || words.iter().all(|word| word.len() == 1)
     };
     let lone: Vec<_> = (d.state.finds.iter())
@@ -3508,7 +3560,11 @@ fn leaves_just_that(
     };
     // One answer is for a firm with and without its legal form.
     let is_firm = |words: &str| kind_of(words) == Category::Organization;
-    let same_firm = |a: &str, b: &str| is_firm(a) && is_firm(b) && one_firm(&stems(a), &stems(b));
+    let same_firm = |a: &str, b: &str| {
+        let (long, form) = firm(&stems(a));
+        is_firm(a) && is_firm(b) && one_firm(&stems(a), &stems(b))
+            || form.is_some() && (long, None) == firm(&stems(b))
+    };
     for find in finds {
         let inside = |t: &&Mention| {
             let (at, words) = (&t.real, &text[find.clone()]);
@@ -3583,15 +3639,10 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
     // "Ann" may be a part of "Annette" now. But what was answered in "xAnn" was
     // answered as it stands.
     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
-    let glued = |text: &str, at: &Range<usize>| {
-        [
-            text[..at.start].ends_with(part),
-            text[at.end..].starts_with(part),
-        ]
-    };
     let grew = |at: &Range<usize>| {
-        let (was, now) = (glued(&old, at), glued(&new, &after(at)));
-        (0..2).any(|side| now[side] && !was[side])
+        let now = after(at);
+        at.start == to && new[..now.start].ends_with(part)
+            || at.end == from && new[now.end..].starts_with(part)
     };
     let said = |d: &Document| -> Vec<Range<usize>> {
         let left = d.state.left.iter().filter(|left| left.said_in.is_some());
@@ -4312,7 +4363,8 @@ fn fits_one(
         if raw == words[0] && only_with_s && !of(true).contains(&root) && !own && !fixed && !said {
             return Err(format!("{:?} is only like {number}", p.words));
         }
-        if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {
+        let fits_two = of(false).len() > 1 && of(false).contains(&root);
+        if fits_two && !of(true).contains(&root) && !own && !said {
             return Err(format!("{:?} fits two, but is {number}", p.words));
         }
         // Everybody else of the Project counts as if they stood in the letter.
@@ -4559,6 +4611,11 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         let rest = |half: &Range<usize>| rests.iter().any(|at| at == half);
         let mut own = [&first, &second].into_iter().filter(|half| rest(half));
         let halves = halves && !(split && own.any(|half| given.contains(&text[half.clone()])));
+        // An answer counts no more after a move: the user's mark in its words
+        // still parts them, and each part is asked about, as on one line.
+        let both = &text[first.start..second.end];
+        let mut moved = world.letters[letter].split.iter();
+        let halves = halves && !moved.any(|words| words.contains(both));
         // The test's own scan after an edit finds nothing, and so says nothing
         // of the other half: the next one does.
         if halves && world.letters[letter].read == text {

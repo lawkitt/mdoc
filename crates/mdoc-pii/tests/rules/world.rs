@@ -63,6 +63,8 @@ pub struct Letter {
     pub waits: bool,
     /// Where another window still asks, in the real words, and of which text.
     pub looked: Option<(String, Vec<Range<usize>>)>,
+    /// The words with an answer that the user marked a part of before a move.
+    pub split: Vec<String>,
 }
 
 /// A place, words left as is, or a proposal, by its real words.
@@ -200,6 +202,51 @@ pub fn on_one_line(words: &str) -> String {
     let words = words.replace("\n>", "\n").replace("\n ", "\n");
     let words = words.replace("-\n", "-");
     words.replace('\n', " ")
+}
+
+/// The lines of the find at `range` of `text` that are each somebody's, as in a
+/// signature: it fills them all, and each is a firm with its form or two to four
+/// words with a capital. From a line with a number on it is one address. None
+/// where it is one name.
+fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
+    let says = |part: &str| part.contains(char::is_alphanumeric);
+    let before = text[..range.start].rsplit('\n').next()?;
+    let after = text[range.end..].split('\n').next()?;
+    if says(before) || says(after) {
+        return None;
+    }
+    let (mut lines, mut at) = (Vec::new(), range.start);
+    for line in text[range.clone()].split('\n') {
+        let bare = line.trim_start_matches([' ', '>', '-']);
+        let from = at + line.len() - bare.len();
+        let bare = bare.trim_end_matches([' ', ',']);
+        at += line.len() + 1;
+        let words: Vec<_> = (bare.split([' ', '.']))
+            .filter(|word| says(word) && *word != "van")
+            .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+            .collect();
+        let form = |word: &&&str| no_find(word, Category::Organization);
+        let forms = words.iter().filter(form).count();
+        let small = |word: &&str| word.contains(char::is_lowercase);
+        let person = (2..5).contains(&words.len())
+            && words
+                .iter()
+                .all(|word| word.starts_with(char::is_uppercase))
+            && !bare.contains('&')
+            && !(words.iter().any(small)
+                && words
+                    .iter()
+                    .any(|word| word.chars().count() > 1 && !small(word)));
+        if !lines.is_empty() && bare.starts_with(char::is_numeric) {
+            lines.push(from..range.end);
+            break;
+        } else if forms > 0 && words.len() > forms || forms == 0 && person {
+            lines.push(from..from + bare.len());
+        } else if !bare.is_empty() {
+            return None;
+        }
+    }
+    (lines.len() > 1).then_some(lines)
 }
 
 /// Whether `word`, left alone of a find, is nobody's name: "Sie", "Le" of
@@ -504,6 +551,13 @@ impl World {
             });
         });
         let held = self.letters.get_mut(letter).expect("it is there");
+        let (real, wide) = (held.d.real_text(), &held.d.state.wide);
+        let at = |at| held.d.state.real(at);
+        let split = wide
+            .iter()
+            .map(|wide| real[at(wide.range.start)..at(wide.range.end)].into());
+        let split: Vec<String> = split.collect();
+        held.split.extend(split);
         (held.d, held.project) = (d, to);
         self.on(letter, |_, _| Ok(()))
     }
@@ -949,10 +1003,12 @@ impl World {
             // A quote that begins on the next line is another writer's text.
             let quoted = line.is_some_and(|line| line.starts_with('>'));
             let quote = words.contains("\n>") && !quoted;
+            let by_line = line_by_line(text, &one.range).is_some();
             if !named(one.category)
+                || one.category == Category::Address && by_line
                 || initial
                 || cut
-                || people
+                || people && !by_line
                 || quote
                 || !words.contains('\n')
                 || words.contains("\n\n")
@@ -962,6 +1018,25 @@ impl World {
                 })
                 || after_comment(text, one.range.start)
             {
+                continue;
+            }
+            if let Some(lines) = line_by_line(text, &one.range) {
+                let mut d = Document::new("new", text);
+                let asked = self.within(&owner, |project, _| {
+                    let finds = project.finds(&d, vec![one.clone()]);
+                    project.found(&mut d, &finds.expect("they are of its text"));
+                    project.proposals(&d)
+                });
+                let over = |line: &Range<usize>, p: &Proposal| {
+                    p.range.start < line.end && line.start < p.range.end
+                };
+                // One at the end may go on in the next line.
+                let two = |p| lines.iter().filter(|line| over(line, p)).count() > 1;
+                if !lines.iter().all(|line| asked.iter().any(|p| over(line, p)))
+                    || asked.iter().any(two)
+                {
+                    return Err(Stop::Broken(format!("{words:?} is no find for each line")));
+                }
                 continue;
             }
             let flat = on_one_line(words);

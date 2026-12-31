@@ -54,27 +54,46 @@ fn pieces(text: &str) -> (Vec<Range<usize>>, Vec<String>) {
     (at, words)
 }
 
+/// Which of the `words` of `read`, at `at`, are left without its forms.
+fn bare(read: &str, at: &[Range<usize>], words: &[String]) -> (Range<usize>, Forms) {
+    let (mut from, mut to) = (0, words.len());
+    let mut forms = Forms::new();
+    while let Some((form, n)) = form_at(&words[from..to], true) {
+        // "Penrow & Co" is all a name.
+        let before = (to - n).checked_sub(1).map(|k| at[k].end).unwrap_or(0);
+        let joined = read[before..at[to - n].start].contains('&')
+            || (to - n).checked_sub(1).is_some_and(|k| words[k] == "and");
+        if joined {
+            break;
+        }
+        forms.insert(form);
+        to -= n;
+    }
+    while let Some((form, n)) = form_at(&words[from..to], false) {
+        forms.insert(form);
+        from += n;
+    }
+    (from..to, forms)
+}
+
+/// Whether `text` is a firm's name with its legal form.
+pub(super) fn has_form(text: &str) -> bool {
+    let (at, words) = pieces(text);
+    let (left, forms) = bare(text, &at, &words);
+    !left.is_empty() && !forms.is_empty()
+}
+
 impl Words {
     /// The firm that these words name; none if they are only forms.
     pub(super) fn firm(&self) -> Option<Firm> {
         let (at, words) = pieces(&self.read);
-        let (mut from, mut to) = (0, words.len());
-        let mut forms = Forms::new();
-        while let Some((form, n)) = form_at(&words[from..to], true) {
-            // "Penrow & Co" is all a name.
-            let before = (to - n).checked_sub(1).map(|k| at[k].end).unwrap_or(0);
-            let joined = self.read[before..at[to - n].start].contains('&')
-                || (to - n).checked_sub(1).is_some_and(|k| words[k] == "and");
-            if joined {
-                break;
-            }
-            forms.insert(form);
-            to -= n;
-        }
-        while let Some((form, n)) = form_at(&words[from..to], false) {
-            forms.insert(form);
-            from += n;
-        }
+        let (
+            Range {
+                start: from,
+                end: to,
+            },
+            forms,
+        ) = bare(&self.read, &at, &words);
         let counts = |word: &&String| {
             let article = ["the", "a", "an"].contains(&word.to_lowercase().as_str());
             !article && word.contains(char::is_alphabetic)

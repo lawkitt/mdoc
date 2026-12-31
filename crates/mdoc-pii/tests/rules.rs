@@ -68,7 +68,7 @@ fn every_fixed_case_holds() {
         .into_iter()
         .unzip();
     let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
-    assert_eq!(cases, 149 + 629);
+    assert_eq!(cases, 149 + 668);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -141,6 +141,21 @@ fn what_is_right_is_no_broken_rule() {
         // "Whitlock" is somebody known, once "Oakes" was marked beside it.
         "A@1: doc Whitlock-\\nOakes a. / B@1: doc Ann Whitlock met Bob. / B: scan Ann Whitlock \
          / B: all / A: scan Whitlock-\\nOakes / A: keep Whitlock-\\nOakes / A: mark Oakes",
+        // "Titov" was accepted as 2 once.
+        "A@1: doc Her son, Олега Титова, saw Титов.\\n\\nО. С. Титова left. / A: move 0 \
+         / A: detect Олега / A: all / A: give О. С. Титова#0|2 / A: keep-one Титов#0 / A: move 1",
+        // After a move each part is asked about, as "Smith-Jones" on one line.
+        "A@1: doc We met Ann Smith-\\nJones. / A: scan Ann Smith-\\nJones \
+         / A: keep Ann Smith-\\nJones / A: mark Smith / A: move 2",
+        // "Elmstead" is left with "Elmstead Ltd", whatever its first letter is.
+        "C@0: doc Elmstead Ltd signed. Elmstead LLP too. / C: mark Elmstead Ltd#0 \
+         / C: detect Elmstead / C: over E| / C: keep lmstead Ltd#0",
+        // Not a name takes "Ann" with it, not the name with a hyphen.
+        "A@1: doc Ann Barrow-in-\\nFurness left. / A: detect Barrow-in-\\nFurness / A: scan Ann \
+         / A: not Ann Barrow-in-\\nFurness",
+        // "Bob" typed right at "Hart" is one word with it.
+        "A@1: doc Dear Hartу, **Hartу** agreed. / A: scan Hart#1 / A: keep-one Hart#0 \
+         / A: after rt|Bob",
         // "Ann" stood behind another word already when it was answered.
         "A@2: doc Кравцу / B@2: doc Ann Smith-Jones / B: detect Ann / A: after авцу|Ann Lee \
          / B: after es|Ann Lee / A: not-one Ann Lee#0 / A: not Lee#0 / A: type Harrow called.",
