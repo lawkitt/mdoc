@@ -210,6 +210,16 @@ impl<'s> Reading<'s> {
         }
     }
 
+    /// Where `part`'s text leaves out a hyphen at a line end, taking it for one
+    /// that cuts a word in two: "Brin-\nsett", but also "Rostov-\non-Don".
+    pub fn without_hyphen(&self, source: &str, part: Part) -> Vec<usize> {
+        (self.passed.iter())
+            .filter(|_| part != Part::Labels)
+            .filter(|p| view::line_end_hyphen(&source[p.start..]).is_some_and(|n| n == p.len()))
+            .map(|p| self.read_range(part, p.start..p.start).start)
+            .collect()
+    }
+
     /// Where something it passes over stands in `part`'s text.
     pub fn unseen(&self, part: Part) -> Vec<usize> {
         let mut found: Vec<usize> = (self.passed.iter())

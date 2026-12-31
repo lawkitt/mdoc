@@ -1248,6 +1248,11 @@ pub(super) struct Text<'s> {
     /// with a word of Latin and Cyrillic letters, as it may be read too.
     hyphens: Vec<Placed>,
     hyphens_index: Index,
+    /// The parts where a hyphen at a line end was left out, with it, parted at
+    /// the hyphens. Only a name with a hyphen is looked for in them: "Berg" is
+    /// not in "Heidel-\nberg".
+    rejoined: Vec<Placed>,
+    rejoined_index: Index,
     by_place: ByPlace,
     /// Where a word ends before what nobody sees in it, by where it starts.
     pieces: HashMap<usize, usize>,
@@ -1267,6 +1272,7 @@ impl<'s> Text<'s> {
         let has = |which: Part| reading.parts().any(|(part, _)| part == which);
         let (formatted, asides) = (has(Part::Flow), has(Part::Asides));
         let (mut words, mut split, mut hyphens) = (Vec::new(), Vec::new(), Vec::new());
+        let mut rejoined = Vec::new();
         let mut pieces = HashMap::new();
         for (part, text) in reading.parts() {
             // The flow reads all but the links' targets, tags and comments.
@@ -1274,10 +1280,13 @@ impl<'s> Text<'s> {
             if beside_only && asides {
                 continue;
             }
-            let place = |cuts: &[usize], soft: &[usize], mixed: Mixed| {
+            // `back`: where a place of `text` is in the part's own.
+            type Back<'b> = &'b dyn Fn(usize) -> usize;
+            let place = |text: &str, back: Back, cuts: &[usize], soft: &[usize], mixed: Mixed| {
                 let mut placed: Vec<Placed> = Vec::new();
                 let mut follows = false;
-                for (read, gap) in tokens(text, cuts, mixed) {
+                for (own, gap) in tokens(text, cuts, mixed) {
+                    let read = back(own.start)..back(own.end);
                     let at = reading.source_range(part, read.clone());
                     if beside_only && !reading.is_aside(&at) {
                         follows = false;
@@ -1285,7 +1294,7 @@ impl<'s> Text<'s> {
                     }
                     let gap = if follows { gap } else { Gap::Apart };
                     placed.push(Placed {
-                        word: Word::new(&text[read.clone()], gap, mixed),
+                        word: Word::new(&text[own], gap, mixed),
                         at,
                         part,
                         soft: soft.contains(&read.start),
@@ -1299,7 +1308,8 @@ impl<'s> Text<'s> {
                 .map(|&at| reading.read_range(part, at..at).start)
                 .filter(|_| part != Part::Labels)
                 .collect();
-            let placed = place(&cuts, &[], Mixed::Sure);
+            let as_is: Back = &|at| at;
+            let placed = place(text, as_is, &cuts, &[], Mixed::Sure);
             // The word that starts before `at`, and whether `at` is in it or
             // where it meets the next.
             let before = |placed: &[Placed], at: usize| {
@@ -1323,13 +1333,13 @@ impl<'s> Text<'s> {
                     // Words that meet stay apart: "AB-12Римский-Корсаков".
                     let meet = placed.iter().filter(|w| w.word.gap == Gap::Joined);
                     cuts.extend(meet.map(|w| w.read.start));
-                    hyphens.extend(place(&cuts, &[], mixed));
+                    hyphens.extend(place(text, as_is, &cuts, &[], mixed));
                 }
                 if unseen.is_empty() {
                     return;
                 }
                 cuts.extend(&unseen);
-                let parted = place(&cuts, &unseen, mixed);
+                let parted = place(text, as_is, &cuts, &unseen, mixed);
                 for &mark in &unseen {
                     let Some(k) = before(placed, mark) else {
                         continue;
@@ -1349,7 +1359,7 @@ impl<'s> Text<'s> {
             let meet = placed.iter().any(|w| w.word.gap == Gap::Joined);
             if meet || placed.iter().any(|w| mixed(&text[w.read.clone()])) {
                 for mixed in [Mixed::Whole, Mixed::Written] {
-                    let read = place(&cuts, &[], mixed);
+                    let read = place(text, as_is, &cuts, &[], mixed);
                     let ranges = |words: &[Placed]| -> Vec<_> {
                         words.iter().map(|w| w.read.clone()).collect()
                     };
@@ -1360,6 +1370,31 @@ impl<'s> Text<'s> {
                 }
             }
             hyphens.extend(other);
+            // "Rostov-\non-Don" reads "Rostovon-Don", as "Brin-\nsett" reads
+            // "Brinsett": a known name with a hyphen may stand there.
+            let dropped = reading.without_hyphen(source, part);
+            if !dropped.is_empty() {
+                let mut whole = String::new();
+                let mut from = 0;
+                for &at in &dropped {
+                    whole.push_str(&text[from..at]);
+                    whole.push('-');
+                    from = at;
+                }
+                whole.push_str(&text[from..]);
+                let put: Vec<usize> = (dropped.iter().enumerate()).map(|(i, at)| at + i).collect();
+                let back = |at: usize| at - put.partition_point(|&hyphen| hyphen < at);
+                let there = |at: usize| at + dropped.partition_point(|&hyphen| hyphen < at);
+                let mut cuts: Vec<usize> = cuts.iter().map(|&at| there(at)).collect();
+                for word in place(&whole, &back, &cuts, &[], Mixed::Sure) {
+                    let read = there(word.read.start)..there(word.read.end);
+                    let marks = whole[read.clone()].match_indices(HYPHENS);
+                    cuts.extend(marks.map(|(at, mark)| read.start + at + mark.len()));
+                    // As above, words that meet stay apart.
+                    cuts.extend((word.word.gap == Gap::Joined).then_some(read.start));
+                }
+                rejoined.extend(place(&whole, &back, &cuts, &[], Mixed::Sure));
+            }
             words.extend(placed);
         }
         Self {
@@ -1373,6 +1408,8 @@ impl<'s> Text<'s> {
             split,
             hyphens_index: index(&hyphens),
             hyphens,
+            rejoined_index: index(&rejoined),
+            rejoined,
             named: Vec::new(),
             found: Vec::new(),
             corrected: Vec::new(),
@@ -1399,11 +1436,15 @@ impl<'s> Text<'s> {
         };
         let of = |words: &_, index: &_, name: &_| occurrences(words, index, name, person, stands);
         let mut found = of(&self.words, &self.index, name);
-        let parted = |name: &_| {
-            let split = of(&self.split, &self.split_index, name).into_iter();
-            split.chain(of(&self.hyphens, &self.hyphens_index, name))
+        let parted = |name: &Words| {
+            let mut found = of(&self.split, &self.split_index, name);
+            found.extend(of(&self.hyphens, &self.hyphens_index, name));
+            if name.words.iter().any(|word| !word.parts.is_empty()) {
+                found.extend(of(&self.rejoined, &self.rejoined_index, name));
+            }
+            found
         };
-        let mut more: Vec<_> = parted(name).collect();
+        let mut more = parted(name);
         for name in name.other_readings() {
             more.extend(of(&self.words, &self.index, &name));
             more.extend(parted(&name));

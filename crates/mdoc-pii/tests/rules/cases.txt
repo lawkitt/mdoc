@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-558 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+562 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1125,6 +1125,15 @@ C: doc The Elm Row-\nHarrow lease. / C: scan Elm Row=org / C: asks Elm Row-\nHar
 A: doc Call 555-123-4567 about AB-12. / A: detect 555-123-4567=phone|AB-12=case / A: all / B: doc > Call 555-123-\n> 4567 about AB-\n> 12. / B: refused / B: all
 B: = > Call PHONE_1 about CASE_2.
 C: doc - 555-123-\n- 4567 / C: asks
+## and for a name with a hyphen that goes on with a small letter
+A: doc See Rostov-on-Don Ltd and ab-cd-12. / A: scan Rostov-on-Don Ltd=org / A: detect ab-cd-12=case / A: all / B: doc Mr Lee of Rostov-\non-Don Ltd has ab-\ncd-12. / B: refused / B: all
+B: = Mr Lee of ORG_3 has CASE_4.
+C: doc > The Rostov-\n> on-Don Ltd left. / C: asks Rostov-\n> on-Don Ltd / D: doc See Smith-Jones. / D: scan Smith-Jones / D: all / E: doc Signed by Smith-\njones. / E: asks Smith-\njones
+F: doc See ООО Ростов-на-Дону. / F: scan ООО Ростов-на-Дону=org / F: all / G: doc Тут ООО Ростов-\nна-Дону. / G: asks ООО Ростов-\nна-Дону
+H: doc Paid at length by the tenant[^lee] who is Smith-\njones here.\n\n[^lee]: A note. / H: asks Smith-\njones
+## there a word may be cut in two as well
+A: doc See Brinsett. / A: scan Brinsett / A: all / B: doc Mr Brin-\nsett paid. / B: asks Brin-\nsett
+C: doc See Berg. / C: scan Berg / C: all / D: doc From Heidel-\nberg today. / D: asks
 ## a find of half a number there has all of it
 A: doc Call 555-123-\n4567 now. / A: scan 555-123 / A: asks 555-123-\n4567 / B: doc Call 555-123-\n4567 now. / B: scan 4567 / B: asks 555-123-\n4567
 C: doc See AB-\n12345 now. / C: scan AB / C: asks AB-\n12345
@@ -2013,3 +2022,10 @@ C: list-merge 1|2 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C:
 ## a Keep goes along with a sentence, also beside longer words that end inside an alias of it
 A: doc We met Cedar. Paid by Rosa Kim yesterday. It rained. / A: scan Rosa Kim / A: all / A: scan Cedar. Paid by=org / A: fix Cedar. Paid by|Cedar. Paid by Rosa
 A: not Cedar. Paid by Rosa / A: mark Paid by Rosa Kim / A: keep Paid by Rosa Kim / A: down Paid by / A: scan Paid by Rosa Kim / A: asks
+## inside words that have their answer a firm is asked about by its own words, without its form
+A: doc Elm Row paid. / A: scan Elm Row=org / A: all / B: doc We met Elm Row Ltd today. / B: asks Elm Row Ltd / B: keep Elm Row Ltd / B: asks Elm Row / B: refused / B: keep Elm Row / B: asks / B: hand
+C: doc We met Elm Row Ltd today. / C: not Elm Row Ltd / C: asks Elm Row / C: not Elm Row / C: asks / C: undo / C: asks Elm Row / C: undo / C: asks Elm Row Ltd
+D: doc Elm Row Ltd sat. Elm Row Ltd left. / D: not-one Elm Row Ltd#0 / D: asks Elm Row|Elm Row Ltd / D: replace Elm Row#0 / D: = ORG_1 Ltd sat. ORG_1 left.
+## also where the firm is known only after the answer
+A: doc We met Elm Row Ltd today. / A: scan Elm Row Ltd=org / A: keep Elm Row Ltd / A: asks / B: doc Elm Row paid. / B: scan Elm Row=org / B: all / A: asks Elm Row / A: not Elm Row / A: asks
+C: doc Общество «Кедр» ООО тут. / C: scan Общество «Кедр» ООО=org / C: not Общество «Кедр» ООО / C: asks / D: doc Общество «Кедр» тут. / D: scan Общество «Кедр»=org / D: all / C: asks Общество «Кедр» / C: keep Общество «Кедр» / C: asks

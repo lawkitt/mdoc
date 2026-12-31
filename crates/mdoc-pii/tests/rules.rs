@@ -9,26 +9,40 @@ mod world;
 
 use mdoc_pii::Category;
 use mdoc_pii::rules::{Document, Documents, Find, Names, Numbers, Project, Way};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use world::World;
 
 const CASES: &str = include_str!("rules/cases.txt");
 
-#[test]
-fn every_fixed_case_holds() {
+/// What `play` says of each of the first `count`, in order. Some take far
+/// longer than others: of four threads, whoever is done takes the next.
+fn each<T: Send>(count: usize, play: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let some = || {
+        let all = std::iter::repeat_with(|| next.fetch_add(1, Ordering::Relaxed));
+        let own = all.take_while(|at| *at < count);
+        own.map(|at| (at, play(at))).collect::<Vec<_>>()
+    };
+    let mut said: Vec<(usize, T)> = std::thread::scope(|scope| {
+        let jobs = [(); 4].map(|()| scope.spawn(some));
+        (jobs.into_iter())
+            .flat_map(|job| job.join().expect("it is played"))
+            .collect()
+    });
+    said.sort_by_key(|(at, _)| *at);
+    said.into_iter().map(|(_, one)| one).collect()
+}
+
+/// Plays the cases of one world, the first right after its "## ": how many
+/// there are, and those that fail.
+fn play(cases: &str) -> (usize, Vec<String>) {
     let (mut world, mut title, mut stopped) = (World::default(), "", false);
-    let (mut cases, mut bad) = (0, Vec::new());
-    let first = CASES.find("\n# ").expect("the cases start with a heading");
-    for line in CASES[first..]
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with("# "))
-    {
-        if let Some(name) = line.strip_prefix("## ").or(line.strip_prefix("-- ")) {
-            if line.starts_with('#') {
-                world = World::default();
-            }
+    let (mut count, mut bad) = (0, Vec::new());
+    let lines = cases.lines().enumerate();
+    for (at, line) in lines.filter(|(_, line)| !line.is_empty() && !line.starts_with("# ")) {
+        if let Some(name) = line.strip_prefix("-- ").or((at == 0).then_some(line)) {
             (title, stopped) = (name, false);
-            cases += 1;
+            count += 1;
             continue;
         }
         for step in line.split(" / ") {
@@ -41,7 +55,18 @@ fn every_fixed_case_holds() {
             }
         }
     }
-    assert_eq!(cases, 149 + 558);
+    (count, bad)
+}
+
+#[test]
+fn every_fixed_case_holds() {
+    let first = CASES.find("\n# ").expect("the cases start with a heading");
+    let worlds: Vec<&str> = CASES[first..].split("\n## ").skip(1).collect();
+    let (counts, bad): (Vec<usize>, Vec<Vec<String>>) = each(worlds.len(), |at| play(worlds[at]))
+        .into_iter()
+        .unzip();
+    let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
+    assert_eq!(cases, 149 + 562);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -52,20 +77,9 @@ fn every_fixed_case_holds() {
 
 #[test]
 fn no_random_steps_break_a_rule() {
-    // A few of them take far longer: whoever is done plays the next. Slow
-    // hosted runners need about 80 s for these, and are stopped at 120.
-    let next = AtomicU64::new(0);
-    let play = || {
-        let seeds = std::iter::repeat_with(|| next.fetch_add(1, Ordering::Relaxed));
-        let played = seeds.take_while(|seed| *seed < 80).map(search::search);
-        played.filter_map(Result::err).collect::<Vec<_>>()
-    };
-    let broken: Vec<String> = std::thread::scope(|scope| {
-        let jobs = [(); 4].map(|()| scope.spawn(play));
-        (jobs.into_iter())
-            .flat_map(|job| job.join().expect("a search"))
-            .collect()
-    });
+    // Slow hosted runners need about 80 s for these, and are stopped at 120.
+    let played = each(80, |seed| search::search(seed as u64));
+    let broken: Vec<String> = played.into_iter().filter_map(Result::err).collect();
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
 

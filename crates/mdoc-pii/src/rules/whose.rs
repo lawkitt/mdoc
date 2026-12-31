@@ -610,8 +610,9 @@ impl<'a> Seen<'a> {
                 let range = match category {
                     Category::Organization if !scanned() => {
                         let wide = firm::with_form(&self.open.text, range.clone());
-                        // Not from a heading into the text below it.
-                        let one = self.text.takes_alias(&wide).is_ok();
+                        // Not from a heading into the text below it, nor to
+                        // words that have their answer.
+                        let one = self.text.takes_alias(&wide).is_ok() && !covered(&wide);
                         if one { wide } else { range }
                     }
                     _ => range,
