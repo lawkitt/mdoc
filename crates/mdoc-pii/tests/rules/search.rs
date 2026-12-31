@@ -255,13 +255,13 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     }
     // A hyphen and a line end typed right at an alias, and more words there.
     if dice.below(24) == 0 {
-        let (one, kind) = *dice.of(&[("Smith", "person"), ("AB-12", "case")]);
+        let (one, kind) = *dice.of(&[("Smith", ""), ("AB-12", "=case")]);
         let more = *dice.of(&["7", "Jones", "12345", "Bo"]);
         let end = *dice.of(&["-\\n", "-\\n", "-"]);
         let find = *dice.of(&["mark", "scan"]);
         let mut steps = vec![
             format!("A: type So {one} met."),
-            format!("A: detect {one}={kind}"),
+            format!("A: detect {one}{kind}"),
             "A: all".to_owned(),
         ];
         steps.push(match dice.below(2) {
@@ -275,13 +275,18 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
     // A double name of somebody known, with a line end after its hyphen.
     if letters.len() > 1 && dice.below(16) == 0 {
         let project = 1 + dice.below(2);
-        // Or a number.
-        if dice.below(3) == 0 {
+        // Or a number, or a name that goes on with a small letter.
+        if dice.below(2) == 0 {
             let (number, over, kind) = *dice.of(&[
-                ("AB-12345", "AB-\\n12345", "case"),
-                ("555-123-4567", "555-\\n123-4567", "phone"),
-                ("555-123-4567", "555-123-\\n4567", "phone"),
+                ("AB-12345", "AB-\\n12345", "=case"),
+                ("555-123-4567", "555-\\n123-4567", "=phone"),
+                ("555-123-4567", "555-123-\\n4567", "=phone"),
+                ("ab-cd-12", "ab-\\ncd-12", "=case"),
+                ("Rostov-on-Don Ltd", "Rostov-\\non-Don Ltd", "=org"),
+                ("ООО Ростов-на-Дону", "ООО Ростов-\\nна-Дону", "=org"),
+                ("Ann Smith-Jones", "Smith-\\njones", ""),
             ]);
+            let small = over.contains("\\nc") || !over.contains(char::is_numeric);
             let mut steps = vec![
                 format!("A: move {project}"),
                 format!("B: move {project}"),
@@ -289,11 +294,11 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
             ];
             // Perhaps it is known, and perhaps a scan finds only half of it.
             if dice.below(2) == 0 {
-                steps.push(format!("A: detect {number}={kind}"));
+                steps.push(format!("A: detect {number}{kind}"));
                 steps.push("A: all".to_owned());
             }
             steps.push(format!("B: type See {over} now."));
-            if dice.below(2) == 0 {
+            if !small && dice.below(2) == 0 {
                 let (one, other) = over.split_once("-\\n").expect("it has a line end");
                 steps.push(format!("B: scan {}", dice.of(&[one, other])));
             }
@@ -1567,15 +1572,15 @@ fn says_more_of(full: &str, words: &str, person: bool, sure: bool) -> bool {
     let whole = whole.into_iter().map(|w| (w, false));
     let mut each = whole.chain(initials.into_iter().map(|w| (w, true)));
     let all = each.all(|(word, initial)| {
-        // Bob may be short for Robert.
-        let nick = !sure && person && word == "bob";
+        // Bob may be short for Robert, and Dan for Daniel.
+        let nick = |w: &String| {
+            let short = [("bob", "robert"), ("dan", "daniel")];
+            !sure && person && short.contains(&(word.as_str(), w.as_str()))
+        };
         // "Leeds" may be Leed's.
         let with_s = |w: &String| !sure && person && word.strip_suffix('s') == Some(w);
         let is = |w: &String| {
-            w == word
-                || initial && w.starts_with(word.as_str())
-                || nick && w == "robert"
-                || with_s(w)
+            w == word || initial && w.starts_with(word.as_str()) || nick(w) || with_s(w)
         };
         let hit = left.iter().position(is);
         hit.map(|at| left.remove(at)).is_some()
@@ -4257,11 +4262,22 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         // "1." begins an item.
         let item = tail.chars().all(char::is_numeric) && next[tail.len()..].starts_with('.');
         let both = at - head.len()..start + tail.len();
+        // Before a small letter the hyphen may cut a word in two, as in
+        // "Brin-\nsett": only a known name with a hyphen is asked about there.
+        let small = tail.starts_with(char::is_lowercase);
+        let capital = |word: &str| {
+            let first = word.chars().take(1).flat_map(char::to_uppercase);
+            first.chain(word.chars().skip(1)).collect::<String>()
+        };
+        let mut lone = head.split('-').chain(tail.split('-'));
+        if small && lone.any(|word| knows(world, &owner, &capital(word))) {
+            continue;
+        }
         if !head.is_empty()
             && tail.starts_with(char::is_alphanumeric)
             && !item
             && over(&both).is_none()
-            && knows(world, &owner, &format!("So {head}-{tail} left."))
+            && knows(world, &owner, &format!("{head}-{tail}"))
         {
             return Err(format!("nobody asks about {:?}", &text[both]));
         }
@@ -4277,7 +4293,13 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         }
         let opens = |c: char| c.is_uppercase() || c.is_numeric();
         let name = |word: &str| word.chars().count() > 1 && word.starts_with(opens);
-        if !name(one) || !name(other) {
+        // "Bobкин-Петров" is no double name on one line either.
+        let mixed = |word: &str| {
+            let mut letters = word.chars().filter(|c| c.is_alphabetic());
+            let latin = letters.next().is_some_and(|c| c.is_ascii());
+            letters.any(|c| c.is_ascii() != latin)
+        };
+        if !name(one) || !name(other) || mixed(one) || mixed(other) {
             continue;
         }
         let first = at - one.len()..at;
@@ -4679,11 +4701,10 @@ fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
             continue;
         };
         let one = names.root(number);
+        let own = here.real(p.at.start)..here.real(p.at.end);
         let mut lone = here.places.iter().filter(|q| {
             let at = here.real(q.range.start.into())..here.real(q.range.end.into());
-            (q.by_hand || names.root(q.number) == one)
-                && p.range.start <= at.start
-                && at.end <= p.range.end
+            (q.by_hand || names.root(q.number) == one) && own.start <= at.start && at.end <= own.end
         });
         let lone = lone.find_map(|q| q.words.as_deref().filter(|w| stems(w).len() == 1));
         let Some(lone) = lone.filter(|_| stems(&p.words).len() == 2 && !is_too_wide(&p.words))
@@ -4725,7 +4746,22 @@ fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
             let same = may_be(w, &p.words) || may_be(&p.words, w) || glued(w, &p.words);
             fuller(w, lone) && !same
         };
-        if !full.is_empty() && full.iter().all(other) {
+        // "John Mark Hart" waits around another place of this one: "John Mark"
+        // is short for him.
+        let around = |q: &Proposal| {
+            here.places.iter().any(|place| {
+                let at = here.real(place.range.start.into())..here.real(place.range.end.into());
+                let over = here.real(q.at.start)..here.real(q.at.end);
+                let own = !place.by_hand && names.root(place.number) == one;
+                own && over.start <= at.start && at.end <= over.end
+            })
+        };
+        let waits = |q: &Proposal| {
+            let known = matches!(q.whose, Whose::Known(n) if names.root(n) == one);
+            let longer = stems(&q.words).len() > stems(&p.words).len();
+            known && longer && may_be(&q.words, &p.words) && around(q)
+        };
+        if !full.is_empty() && full.iter().all(other) && !asked.iter().any(waits) {
             return Err(format!("{:?} is asked about as {:?}", p.words, full[0]));
         }
     }
