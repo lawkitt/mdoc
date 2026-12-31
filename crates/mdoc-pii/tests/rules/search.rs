@@ -1626,7 +1626,7 @@ fn title(before: &str, words: &str) -> Option<bool> {
     let marks = |c: char| "*_[~`=".contains(c);
     let before = before.trim_end_matches("<b>").trim_end_matches(marks);
     let own = words.split(' ').next().unwrap_or_default();
-    let last = before.strip_suffix(' ').and_then(|text| {
+    let last = before.strip_suffix([' ', '\n']).and_then(|text| {
         let word = text.rsplit(char::is_whitespace).next()?;
         Some(word.trim_matches(marks))
     });
@@ -4260,11 +4260,15 @@ fn fits_one(
         // So does the "Mr Hart" of another letter beside "Ms Maya Hart".
         let theirs = titles(root);
         let goes_by = |(n, name): &(Number, &Name)| {
-            let mut known = name.known();
+            let all = world.letters_of(&world.owner(letter)).into_iter();
+            let mut its = (all.flat_map(|l| &world.letters[&l].d.state.places))
+                .filter(|q| names.root(q.number) == *n)
+                .peekable();
+            let lone =
+                |q: &Place| !q.by_hand && q.words.as_deref().is_some_and(|w| stems(w) == words);
             name.category == Category::Person
-                && names.root(*n) == *n
-                && known.all(|held| stems(&held.words) == words)
-                && names.iter().all(|(m, _)| m == *n || names.root(m) != *n)
+                && its.peek().is_some()
+                && its.all(lone)
                 && there(*n).len() == 1
                 && theirs.len() == 1
                 && there(*n) != theirs
@@ -4295,11 +4299,9 @@ fn new_and_known(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), 
         for q in &there.places {
             let words = q.words.as_deref().unwrap_or_default();
             let one = known.entry(names.root(q.number)).or_default();
-            if q.by_hand || !plain(words) {
-                // Nobody can say what this one is called.
-                one.0.insert(Vec::new());
-            }
-            one.0.insert(stems(words));
+            // By hand nobody can say what this one is called.
+            let said = !q.by_hand && plain(words);
+            one.0.insert(if said { stems(words) } else { Vec::new() });
             one.1.extend(title(&there.text[..q.range.start], words));
         }
     }
