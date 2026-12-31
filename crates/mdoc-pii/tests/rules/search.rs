@@ -3381,9 +3381,16 @@ fn only_through(world: &World, owner: &Owner, bare: &str, full: &str) -> bool {
 fn is_too_wide(long: &str) -> bool {
     let frame = ["Tenant", "Landlord", "Partner", "Hall"];
     // What nobody sees makes one word of "Hart" and "and".
-    let long = long.replace('\u{200e}', "");
-    (long.split(|c: char| !c.is_alphabetic()))
-        .any(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_lowercase()) || frame.contains(&w))
+    let long = on_one_line(&long.replace('\u{200e}', ""));
+    // The "in" of "Barrow-in-Furness" is the name's.
+    let inside = |parts: &[&str], k: usize| 0 < k && k + 1 < parts.len();
+    let words = long.split(|c: char| !c.is_alphabetic() && c != '-');
+    let mut words = words.flat_map(|word| {
+        let parts: Vec<_> = word.split('-').collect();
+        let own = (0..parts.len()).filter(|k| !inside(&parts, *k));
+        own.map(|k| parts[k]).collect::<Vec<_>>()
+    });
+    words.any(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_lowercase()) || frame.contains(&w))
 }
 
 /// The longer words around those at `at` that the user left as they are, also
@@ -4987,7 +4994,14 @@ fn goes_to_its_own(world: &World, before: &World, letter: &str, act: &str) -> Re
         let others = before.letters_of(&owner).into_iter();
         let others = others.flat_map(|id| &before.letters[&id].d.state.places);
         let has = others.filter(|p| !p.by_hand && names.root(p.number) == one);
-        let has = has.filter(|p| (p.words.as_deref()).is_some_and(|w| stems(w) == stems(words)));
+        // Beside "Александр Петров", "Александру Петрову" is his or hers.
+        let third = |form: &str| {
+            let all = now.places.iter().filter_map(|p| p.words.as_deref());
+            let mut alike = all.filter(|w| stems(w) == stems(words));
+            form != words && alike.any(|w| w != form && w != words)
+        };
+        let its = |w: &str| stems(w) == stems(words) && !third(w);
+        let has = has.filter(|p| p.words.as_deref().is_some_and(its));
         let has: BTreeSet<Number> = has.map(|p| p.number).collect();
         if has.len() == 1 && !has.contains(&q.number) {
             return Err(format!("{words:?} went to {}, not to its own", q.number));

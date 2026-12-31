@@ -228,7 +228,11 @@ fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
         let form = |word: &&&str| no_find(word, Category::Organization);
         let forms = words.iter().filter(form).count();
         let small = |word: &&str| word.contains(char::is_lowercase);
+        // "ООО" or "АКЦИОНЕРНОЕ ОБЩЕСТВО" with its name in the next line, and
+        // "Prof. Dr." with hers.
+        let aside = ["Prof", "Dr", "Mr", "Ms", "АКЦИОНЕРНОЕ", "ОБЩЕСТВО"];
         let person = (2..5).contains(&words.len())
+            && !words.iter().all(|word| aside.contains(word))
             && words
                 .iter()
                 .all(|word| word.starts_with(char::is_uppercase))

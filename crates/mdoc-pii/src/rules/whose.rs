@@ -938,6 +938,9 @@ pub(super) struct Asked<'a> {
 pub(super) struct Wordings {
     /// Those that may be a case of each other, and are two people.
     twins: Vec<(Rc<Words>, Rc<Words>)>,
+    /// Those that stand somewhere as another one with a hyphen at a line end is
+    /// shown.
+    plain: Vec<Rc<Words>>,
 }
 
 impl Wordings {
@@ -971,14 +974,27 @@ impl Wordings {
                 }
             }
         }
-        Self { twins }
+        let known = (seen.iter()).flat_map(|seen| seen.full.values().flatten());
+        let all: Vec<_> = known.chain(new).collect();
+        let (over, plain): (Vec<_>, Vec<_>) = all.into_iter().partition(|w| w.over_lines());
+        let plain = plain
+            .into_iter()
+            .filter(|w| over.iter().any(|one| one == w));
+        let plain = plain.cloned().collect();
+        Self { twins, plain }
     }
 
     /// Whether `a` and `b` are one name: the very same words, or a case form
     /// of them that fits nobody else.
-    pub fn one(&self, a: &Words, b: &Words) -> bool {
+    pub fn one<'a>(&'a self, a: &'a Words, b: &'a Words) -> bool {
         // Beside "Александра Петрова", "Александр Петров" is no case of hers.
         let fits = |a, b: &Words| !self.has_twin(b) || Words::case_of(a, b);
+        // "Black-\nwood" is no "Black-Wood" beside a "Blackwood".
+        let plain = |a: &'a Words| {
+            let plain = self.plain.iter().find(|one| ***one == *a);
+            plain.map_or(a, |one| &**one)
+        };
+        let (a, b) = (plain(a), plain(b));
         a == b || a.same(b) && !self.fits_two(a) && !self.fits_two(b) && fits(a, b) && fits(b, a)
     }
 

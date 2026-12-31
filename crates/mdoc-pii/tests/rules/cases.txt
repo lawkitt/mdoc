@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-668 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+676 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2263,3 +2263,19 @@ A@1: doc He saw Ann Whitlock now. / A: scan Ann Whitlock / A: all / B@1: doc We 
 A@1: doc > He saw Barrow-\n> in-Furness now. / A: scan Barrow-\n> in-Furness / A: all / B@1: doc We met Barrow-in-Furness again. / B: asks Barrow-in-Furness / B: all / B: stands We met PERSON_1 again.
 ## a number at a line end stays as it is
 A@1: doc No AB-\n12 ran. / A: scan AB-\n12=other / A: all / B@1: doc No AB-12 ran, AB12 sat. / B: asks AB-12
+## a word that is always hidden leaves the rest of its line a question
+A@1: doc Jonas Weil\nNorthstar Halvard Ltd\n\nDear Ann, / A: detect Jonas Weil\nNorthstar Halvard Ltd=org|Northstar=always / A: asks Jonas Weil|Northstar|Halvard Ltd
+## an e-mail in the line of the address leaves the address a question
+A@1: doc Jonas Weil\n12 Elm Street, ann@lee.example.org\n\nDear Ann, / A: detect Jonas Weil\n12 Elm Street, ann@lee.example.org|ann@lee.example.org / A: asks Jonas Weil|12 Elm Street|ann@lee.example.org
+## a line with the legal form alone belongs to the next one
+A@1: doc АКЦИОНЕРНОЕ ОБЩЕСТВО\n«Северный Ветер»\n\nДобрый день / A: detect АКЦИОНЕРНОЕ ОБЩЕСТВО\n«Северный Ветер»=org / A: asks АКЦИОНЕРНОЕ ОБЩЕСТВО\n«Северный Ветер»
+## and so does one with titles alone
+A@1: doc Prof. Dr.\nAnna Schmidt\n\nDear Ann, / A: detect Prof. Dr.\nAnna Schmidt / A: asks Prof. Dr.\nAnna Schmidt
+## a bar in a paragraph is no cell
+A@1: doc Supplier | North Star\nTrading Ltd\n\nDear Ann, / A: detect North Star\nTrading Ltd=org / A: asks North Star\nTrading Ltd
+## a broken word before another hyphen is known unbroken
+A@1: doc Signed by Ander-\nson-Smith today. / B@1: doc We contacted Anderson-Smith yesterday. / A: detect Ander-\nson-Smith / A: all / B: asks Anderson-Smith
+## a soft hyphen after the line end hides no known name
+A@1: doc Smith-Jones left. / B@1: doc Signed by Smith-\njo­nes today. / A: detect Smith-Jones / A: all / B: asks Smith-\njo­nes
+## Black-Wood is nobody else for a broken Blackwood
+A@1: doc Paid by Ann Black-\nwood yesterday.\nWitness: Ann Blackwood.\nSolicitor: Ann Black-Wood. / A: scan Ann Black-\nwood|Ann Blackwood|Ann Black-Wood / A: all / A: stands Paid by PERSON_1 yesterday.\nWitness: PERSON_1.\nSolicitor: PERSON_2.

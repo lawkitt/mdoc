@@ -68,7 +68,7 @@ fn every_fixed_case_holds() {
         .into_iter()
         .unzip();
     let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
-    assert_eq!(cases, 149 + 668);
+    assert_eq!(cases, 149 + 676);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -141,6 +141,13 @@ fn what_is_right_is_no_broken_rule() {
         // "Whitlock" is somebody known, once "Oakes" was marked beside it.
         "A@1: doc Whitlock-\\nOakes a. / B@1: doc Ann Whitlock met Bob. / B: scan Ann Whitlock \
          / B: all / A: scan Whitlock-\\nOakes / A: keep Whitlock-\\nOakes / A: mark Oakes",
+        // The "in" of "Barrow-in-Furness" is no word beside a name.
+        "A@2: doc We met Barrow-in-Furness Ann Lee today. / A: detect Barrow-in-Furness|Ann \
+         / A: not Barrow-in-Furness Ann",
+        // "Александру Петрову" is his or hers once both are there.
+        "A@2: doc Her son, Daniel, saw Александру Петрову.\\n\\nАлександра Петрова left. \
+         / A: scan Петрову#0 / A: rename Петрова#0|The person \
+         / A: merge Александру Петрову#0|Петрова#0 / A: type Александр Петров sat. / A: all",
         // "Titov" was accepted as 2 once.
         "A@1: doc Her son, Олега Титова, saw Титов.\\n\\nО. С. Титова left. / A: move 0 \
          / A: detect Олега / A: all / A: give О. С. Титова#0|2 / A: keep-one Титов#0 / A: move 1",

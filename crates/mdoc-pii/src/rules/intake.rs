@@ -217,9 +217,19 @@ fn settled(
             range.start = range.end - value.trim_start_matches([' ', '\t']).len();
         }
     }
+    let mut over_lines = Vec::new();
     let mut detected: Vec<_> = (detected.into_iter())
-        .flat_map(|one| by_line(d, &markers, one))
+        .flat_map(|one| {
+            let whole = one.range.clone();
+            let lines = by_line(d, &markers, one);
+            over_lines.extend((lines.len() > 1).then_some(whole));
+            lines
+        })
         .collect();
+    // What another find leaves of a find over lines is asked about, too.
+    let over_lines = |at: &Range<usize>| {
+        source[at.clone()].contains('\n') || over_lines.iter().any(|whole| overlap(whole, at))
+    };
     // "31-2999/Bob" beside "Bob Hart" would leave the "Hart".
     let people = |one: &&Detection| {
         matches!(one.category, Category::Person | Category::Organization)
@@ -343,7 +353,7 @@ fn settled(
         }
         if interval_conflict(&accepted, &one.range) {
             // "Peter" of "Peter Aldous\nPellam Holdings Ltd" hides no company.
-            if named(one.category) && text.contains('\n') {
+            if named(one.category) && over_lines(&one.range) {
                 cut.push(one);
             }
             continue;
@@ -368,7 +378,7 @@ fn settled(
         let people = one.category == Category::Person && words.count() > 3;
         let by_line = people || interval_conflict(&accepted, &one.range);
         let mut taken = places.clone();
-        if named(one.category) && source[one.range.clone()].contains('\n') {
+        if named(one.category) && over_lines(&one.range) {
             taken.extend(accepted.iter().map(|(start, end)| *start..*end));
         }
         let mut parts = text.parts(&one.range, &taken, by_line);
@@ -422,14 +432,15 @@ fn by_line(d: &Document, markers: &[Range<usize>], one: Detection) -> Vec<Detect
         return vec![one];
     }
     ends.push((end, end));
-    // A cell of a table ends like a line.
-    let edge = ['\n', '|'];
+    // A cell of a table ends like a line, and none goes over one.
+    let cell = |c: char| c == '|' && !source[start..end].contains('\n');
+    let edge = |c: char| c == '\n' || cell(c);
     let first = source[..start].rfind(edge).map_or(0, |at| at + 1);
     let tags = source[first..start].char_indices();
     let mut tag = tags.filter_map(|(at, _)| Some(first + at + breaks(first + at)?));
     let first = tag.next_back().unwrap_or(first);
     let mut rest = source[end..].char_indices();
-    let last = rest.find(|(at, c)| edge.contains(c) || breaks(end + at).is_some());
+    let last = rest.find(|(at, c)| edge(*c) || breaks(end + at).is_some());
     let last = last.map_or(source.len(), |(at, _)| end + at);
     let said = |at: Range<usize>| source[at].contains(char::is_alphanumeric);
     // Where the text of the line that starts at `at` begins.
@@ -505,6 +516,8 @@ fn reads_like_a_person(line: &str) -> bool {
             .clone()
             .all(|word| word.starts_with(char::is_uppercase))
         && !line.contains('&')
+        && !only_form(line)
+        && !Words::of(line).nobody()
         && !line.ends_with('-')
         && !(words
             .iter()
