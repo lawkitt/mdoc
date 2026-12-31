@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-600 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+603 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2117,7 +2117,8 @@ A: doc Elm Row LLP met Elm Row Limited. / A: scan Elm=org / A: all / A: scan Elm
 A: doc Elm Row LLP met Elm Row Limited. / A: scan Elm=org / A: all / A: scan Elm Row LLP=org|Elm Row Limited=org / A: replace Elm Row LLP / A: not Elm Row Limited / A: asks / A: undo / A: asks Elm Row Limited
 ## also before the other firm has its answer
 A: doc Elm Row LLP met Elm Row Limited. / A: scan Elm=org / A: all / A: scan Elm Row LLP=org|Elm Row Limited=org / A: keep Elm Row Limited / A: asks Elm Row LLP / A: keep Elm Row LLP / A: asks
-B: doc Elm Row LLP met Elm Row Limited. / B: scan Elm Row LLP=org|Elm Row Limited=org / B: asks Elm Row LLP|Elm Row Limited / B: keep Elm Row LLP / B: asks Elm Row Limited / B: not Elm Row Limited / B: asks
+## and with nothing replaced before
+A: doc Elm Row LLP met Elm Row Limited. / A: scan Elm Row LLP=org|Elm Row Limited=org / A: asks Elm Row LLP|Elm Row Limited / A: keep Elm Row LLP / A: asks Elm Row Limited / A: not Elm Row Limited / A: asks
 ## also where a scan found it without its form
 A: doc Dear Elm Row LLP, Elm Row Limited agreed. / A: scan Elm=org / A: all / A: scan Elm Row=org / A: keep-one Elm Row Limited#0 / A: asks Elm Row / A: keep Elm Row / A: asks
 ## the user's own mark in it counts later
@@ -2128,3 +2129,7 @@ A: doc Elm Row Limited came. / A: scan Elm Row Limited=org / A: keep Elm Row Lim
 A: doc Elm Row LLP met Elm Row Limited. / A: scan Elm=org / A: all / A: scan Elm Row LLP=org|Elm Row Limited=org / A: replace Elm Row LLP / A: keep Elm Row Limited / A: move 2 / A: asks Row Limited / A: keep Row Limited / A: asks
 ## a person's surname in words that were kept is none of its own either
 A: doc Ann Maria Lee sat. Lee ran. / A: scan Ann / A: all / A: scan Ann Maria Lee|Lee#1 / A: keep Ann Maria Lee / A: asks Lee / A: all / A: stands PERSON_1 Maria Lee sat. PERSON_2 ran.
+## but a link's address and a tag's title, which nobody read there, are asked about
+A: doc We met [Northwind](https://x.invalid/Northwind) Limited. / A: scan [Northwind](https://x.invalid/Northwind) Limited=org / A: keep [Northwind](https://x.invalid/Northwind) Limited / A: mark Northwind=org / A: replace-one Northwind#0 / A: asks Northwind / A: refused
+## also of a person
+A: doc We met Ann <span title="Maria">Lee</span> Hart. / A: scan Ann <span title="Maria">Lee</span> Hart / A: not Ann <span title="Maria">Lee</span> Hart / A: mark Ann / A: replace-one Ann#0 / B: doc Ann Maria Lee Hart paid. / B: scan Ann Maria Lee Hart / B: all / A: refused

@@ -1748,12 +1748,15 @@ impl<'s> Decided<'s> {
 
     /// Whether what the user said of the words `over` still counts for `range`
     /// in them. An alias there changes nothing, but the user's own later mark
-    /// takes its words out of them.
+    /// takes its words out of them, and a link's address was never read there.
     fn still_left(&self, range: &Range<usize>, over: &Over) -> bool {
         let open = self.seen.open;
         !open.is_wide(&over.range) || {
-            let marks: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
-            self.seen.text.runs(range, &marks).is_empty()
+            let (rests, places): (Vec<_>, Vec<_>) =
+                open.marks.iter().partition(|mark| mark.is_left());
+            let [places, rests] =
+                [places, rests].map(|all| all.iter().map(|mark| &mark.range).collect::<Vec<_>>());
+            (self.seen.text).still_in(range, &over.range, &places, &rests)
         }
     }
 
