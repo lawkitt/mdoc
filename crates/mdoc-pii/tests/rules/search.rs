@@ -1956,7 +1956,23 @@ impl Known {
         if let Some(rest) = text[name.end..].strip_prefix("-\n") {
             let next = rest.trim_start_matches(['>', ' ']);
             let len = next.find(|c| !part(c)).unwrap_or(next.len());
-            name.end = text.len() - next.len() + len;
+            let end = text.len() - next.len() + len;
+            // But small letters there are an ending to mdoc: "Ann Barrow" of
+            // "Ann Barrow-\nin-Furness" is asked about, and has its answer, as
+            // that, unless somebody is known by all of it.
+            let wide = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
+            let wide = wide.map(|at| d.state.real(at.range.start)..d.state.real(at.range.end));
+            let left = d.state.left.iter().filter(|left| left.said_in.is_some());
+            let mut said = left.map(|left| real(&left.range)).chain(wide);
+            let last = stems(&text[name.start..end]).pop();
+            let is_known = (full.iter())
+                .any(|(_, words, ..)| last.as_ref().is_some_and(|last| stems(words).contains(last)));
+            let ending = next.starts_with(char::is_lowercase)
+                && !is_known
+                && said.any(|said| said.start <= name.start && said.end == name.end);
+            if !ending {
+                name.end = end;
+            }
         }
         let before = text[..name.start].trim_end_matches(['>', ' ']);
         if before.ends_with("-\n") {
@@ -2052,7 +2068,8 @@ impl Known {
                         false => w.to_owned(),
                     }
                 };
-                let full = &unmixed(full);
+                // A name that goes over a line end after a hyphen is one word there.
+                let full = &on_one_line(&unmixed(full));
                 let full = &full
                     .split_whitespace()
                     .map(word)
@@ -4064,8 +4081,9 @@ fn asks_what_reaches_out(
             false => (text[own.start..at.start].strip_suffix(' '))
                 .and_then(|rest| rest.rsplit(blank).next()?.chars().next()),
         };
-        let name = name.filter(|name| name.contains(' '));
-        name.into_iter().any(|name| *name == &text[at.clone()])
+        let mut name = name.filter(|name| name.contains(' '));
+        let said = on_one_line(&text[at.clone()]);
+        name.any(|name| **name == *said)
             && !next.is_some_and(char::is_uppercase)
     };
     let left: Vec<_> = left.filter(reach).filter(|at| !whole(at)).collect();
@@ -4203,14 +4221,21 @@ fn still_asked(world: &mut World, before: &World, letter: &str, act: &str) -> Re
                     && !stems(words).is_empty()
                     && !bare_alias(words)
             });
-            // The answer counts, also after another scan.
+            // The answer counts, also after another scan; that for a firm with its
+            // legal form is for the firm without it, too, but for no person.
             let answered = |at: &Range<usize>| {
                 let mut left = d.state.left.iter().filter(|left| left.said_in.is_some());
                 left.any(|left| {
                     let own = real(d, left.range.start)..real(d, left.range.end);
-                    own.start <= at.start
-                        && at.end <= own.end
-                        && stems(&text[own]) == stems(&text[at.clone()])
+                    let inside = own.start <= at.start && at.end <= own.end;
+                    let (own, found) = (stems(&text[own]), stems(&text[at.clone()]));
+                    let (Left::Keep(kind) | Left::NotAName(kind)) = left.how;
+                    let one_firm = kind == Category::Organization
+                        && kind_of(words) == Category::Organization
+                        && own.len() == found.len() + 1
+                        && firm(&found).1.is_none()
+                        && firm(&own).0 == firm(&found).0;
+                    inside && (own == found || one_firm)
                 })
             };
             all.extend(there.filter(|at| !answered(at)));
@@ -5453,6 +5478,39 @@ pub fn play(steps: &[String]) -> Result<(), (usize, String)> {
             .map_err(|why| (at, why))?;
     }
     Ok(())
+}
+
+/// What the checks say of a letter whose last step they were not told of: the
+/// user never gave that answer.
+pub fn unsaid(steps: &[String]) -> Result<(), String> {
+    let (last, first) = steps.split_last().expect("some steps");
+    let (mut world, mut judge) = (World::default(), Judge::default());
+    for step in first {
+        match step.contains(": doc ") {
+            true => world.step(step).map_err(|why| format!("{why:?}"))?,
+            false => judge.play(&mut world, step)?,
+        }
+    }
+    let (letter, _) = last.split_once(": ").expect("a letter");
+    world.step(last).map_err(|why| format!("{why:?}"))?;
+    judge.leaves(&mut world, letter)
+}
+
+/// What the checks say of the last step, a scan, if mdoc asks about nothing that
+/// it found.
+pub fn unasked(steps: &[String]) -> Result<(), String> {
+    let (last, first) = steps.split_last().expect("some steps");
+    let mut world = World::default();
+    for step in first {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let before = world.clone();
+    let (letter, act) = last.split_once(": ").expect("a letter");
+    world.step(last).map_err(|why| format!("{why:?}"))?;
+    let held = world.letters.get_mut(letter).expect("a letter");
+    held.d.state.finds.clear();
+    asks_what_reaches_out(&mut world, &before, letter, act)?;
+    still_asked(&mut world, &before, letter, act)
 }
 
 /// One random sequence; a broken one comes back shortened, with the rule.

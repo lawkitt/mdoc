@@ -166,10 +166,87 @@ fn what_is_right_is_no_broken_rule() {
         // "Ann" stood behind another word already when it was answered.
         "A@2: doc Кравцу / B@2: doc Ann Smith-Jones / B: detect Ann / A: after авцу|Ann Lee \
          / B: after es|Ann Lee / A: not-one Ann Lee#0 / A: not Lee#0 / A: type Harrow called.",
+        // The "12" is alone in its paragraph before the quote.
+        "A@1: doc > Hart's,\\n> 12 Harbour Street,\\n> Leeds\\n> 12 Harbour Street\\n\\n12\\n> Harbour Street, Leeds left. \
+         / A: detect 12\\n> Harbour Street, Leeds",
+        // The user called "Ann Barrow" there no name, and replaced the "Ann" in it.
+        "A@0: doc - Ann Barrow-\\nin-Furness\\n- Lee and Мирнова Анна / A: double nothing \
+         / A: mark Ann#0 / A: not-one Ann Barrow#0 / A: double Ann Barrow#0 \
+         / A: replace Ann Barrow#2",
+        // Not a name at one place, where the line ends after "Barrow-".
+        "A@0: doc Paid by Ann Barrow-\\nin-Furness\u{200e}and Belle. Miss Ann Barrow-in-Furness too. _Ann Barrow-in-Furness_\u{200e}and. \
+         / A: double nothing / A: detect Ann / A: all / A: not-one Ann Barrow#3",
+        // Not a name there; elsewhere the user joined him with "met Ann Barrow-in-Furness".
+        "A@2: doc Madame Le Bihan met Ann Barrow-in-\\nFurness. Ann Barrow-in-\\nFurness paid. \
+         / A: mark met Ann Barrow-in- \
+         / A: same met Ann Barrow-in-\\nFurness#0|Ann Barrow-in-\\nFurness#0 \
+         / A: not Ann Barrow-in-\\nFurness#0",
+        // The kept name has its answer where the find ends in it, over a line end, too.
+        "A@1: doc Ann Barrow-in-Furness met Ann Barrow-in-Furness. Ann Barrow-in-\\nFurness paid. \
+         / A: mark Barrow-in-Furness#0 / A: double Ann Barrow-in-Furness#0 \
+         / A: new Ann Barrow-in-\\nFurness#0 / A: replace Ann Barrow-in-Furness#3 \
+         / A: keep Ann Barrow-in-\\nFurness#0 / A: scan Barrow-in-Furness. Ann Barrow-in-",
+        // Kept with its legal form, the firm is kept without it.
+        "A@0: doc Contact PERSON_1 today. Sabine\\nMüller called Sabine Müller. Hart left. \
+         / A: type The landlord Elmstead Limited paid. Elmstead Ltd called. \
+         / A: type The landlord Elmstead Limited paid. Elmstead Ltd called. \
+         / A: scan landlord Elmstead Limited / A: keep-one landlord Elmstead Limited#1 \
+         / A: keep-one landlord Elmstead Limited#0 / A: scan landlord Elmstead",
     ] {
-        let steps: Vec<String> = steps.split(" / ").map(str::to_owned).collect();
-        assert_eq!(search::play(&steps), Ok(()), "{steps:?}");
+        assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
+}
+
+/// The checks that let the last of those pass still see a missing question or
+/// answer in the same words.
+#[test]
+fn a_missing_question_is_a_broken_rule() {
+    // Of what a scan found over two paragraphs, only the number may go unasked.
+    for (letter, words, is_seen) in [
+        ("Off.\\n\\n12\\n> Harbour Street, Leeds left.", "12", false),
+        ("Off.\\n\\n12\\n> Harbour Street, Leeds left.", "Harbour", true),
+        ("Off.\\n\\n12\\nHarbour Street, Leeds left.", "12", true),
+        ("> Off.\\n12\\n> Harbour Street, Leeds left.", "12", true),
+    ] {
+        let mut world = World::default();
+        world.step(&format!("A@1: doc {letter}")).expect("a letter");
+        let said = world.unasked("A", words);
+        assert_eq!(said.is_err(), is_seen, "{words:?} of {letter:?}: {said:?}");
+    }
+    // Left without a word of the user.
+    for steps in [
+        "A@1: doc Ann Barrow-\\nin-Furness met Ann Barrow-\\nin-Furness. / A: detect Ann / A: all \
+         / A: not-one Ann Barrow#1",
+        "A@2: doc He met Ann Barrow-in-\\nFurness. Ann Barrow-in-\\nFurness paid. \
+         / A: mark met Ann Barrow-in- \
+         / A: same met Ann Barrow-in-\\nFurness#0|Ann Barrow-in-\\nFurness#0 \
+         / A: not Ann Barrow-in-\\nFurness#0",
+    ] {
+        let said = search::unsaid(&split(steps));
+        let is_seen = (said.as_ref()).is_err_and(|why| why.contains(", left in A: "));
+        assert!(is_seen, "{steps}: {said:?}");
+    }
+    // Found, and nobody asks.
+    for steps in [
+        // More words than the name were kept.
+        "A@1: doc Ask Bob. Ann Barrow-in-\\nFurness office shut. \
+         / A: mark Ann Barrow-in-\\nFurness office / A: keep Ann Barrow-in-\\nFurness office \
+         / A: scan Bob. Ann Barrow-in-",
+        // "landlord Elmstead" is not said of "Elmstead", nor a firm of a person.
+        "A@1: doc The landlord Elmstead Limited paid. / A: scan landlord Elmstead Limited \
+         / A: keep landlord Elmstead Limited / A: scan Elmstead",
+        "A@1: doc The landlord Ann Lee Ltd paid. / A: scan landlord Ann Lee Ltd \
+         / A: keep landlord Ann Lee Ltd / A: scan landlord Ann Lee",
+    ] {
+        let said = search::unasked(&split(steps));
+        let is_it = |why: &String| ["nobody asks about", "is not asked"].iter().any(|w| why.contains(w));
+        let is_seen = said.as_ref().is_err_and(is_it);
+        assert!(is_seen, "{steps}: {said:?}");
+    }
+}
+
+fn split(steps: &str) -> Vec<String> {
+    steps.split(" / ").map(str::to_owned).collect()
 }
 
 /// Offsets are of the text that the caller has, also where an alias in it is

@@ -1101,13 +1101,29 @@ impl World {
                 && text[at.end..].starts_with('\n')
                 && after_comment(&text, at.start)
         };
-        match (cut.iter()).find(|at| !said(at) && !alias(at) && !number(at)) {
+        // So is the "12" of "12\n> Harbour Street": the quote begins its own block.
+        let quote = |at: &&Range<usize>| {
+            text[(*at).clone()].chars().all(char::is_numeric)
+                && text[..at.start].ends_with("\n\n")
+                && text[at.end..].starts_with("\n> ")
+        };
+        match (cut.iter()).find(|at| !said(at) && !alias(at) && !number(at) && !quote(at)) {
             Some(at) => Err(Stop::Broken(format!(
                 "nobody asks about {:?}",
                 &text[at.clone()]
             ))),
             None => Ok(()),
         }
+    }
+
+    /// What [`Self::all_asked`] says of `words` if mdoc asks about nothing that a
+    /// scan found.
+    pub fn unasked(&self, letter: &str, words: &str) -> Played {
+        let mut mute = self.clone();
+        let held = mute.letters.get_mut(letter).expect("it is there");
+        held.d.state.finds.clear();
+        let at = held.d.real_text().find(words).expect("it has them");
+        mute.all_asked(letter, &[at..at + words.len()])
     }
 
     fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
