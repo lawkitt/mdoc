@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-617 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+627 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2161,3 +2161,23 @@ A: doc Ann Lee, **Bob Stone** / A: scan Ann / A: keep-one Ann#0 / A: scan Lee / 
 A: doc Meyer paid Meyer Roberts. We met Meyer Roberts. / A: scan Meyer Roberts / A: not Meyer Roberts / A: mark Meyer / A: keep Meyer#1 / A: keep Meyer#0 / A: instead Meyer#0 / A: scan Meyer Roberts / A: asks Meyer
 ## and an answer in a name that does not go along takes no place of another
 A: doc Meyer Jones paid Meyer Roberts. Meyer paid Meyer Roberts. / A: scan Meyer Jones=org|Meyer Roberts=org / A: keep Meyer Jones / A: keep Meyer Roberts / A: mark Meyer#0=org / A: keep-one Meyer#0 / A: mark Meyer#1=org / A: keep-one Meyer#1 / A: mark Meyer#2=org / A: keep-one Meyer#2 / A: mark Meyer#3=org / A: keep-one Meyer#3 / A: instead Meyer Jones / A: scan Meyer#3=org / A: asks Meyer
+## a double name over a line end that has its answer comes back in no half, once the other was marked
+A: doc Петров-\nВодкин a. Петров-\nВодкин b. / A: detect Петров-\nВодкин / A: keep Петров-\nВодкин / A: mark Водкин#1 / A: detect Петров-\nВодкин / A: asks Водкин / A: keep Водкин / A: detect Петров-\nВодкин / A: asks
+## nor after Not a name
+A: doc Петров-\nВодкин a. Петров-\nВодкин b. / A: detect Петров-\nВодкин / A: not Петров-\nВодкин / A: mark Водкин#1 / A: detect Петров-\nВодкин / A: asks Петров-\nВодкин|Водкин
+## nor with the first half marked
+A: doc Петров-\nВодкин a. Петров-\nВодкин b. / A: detect Петров-\nВодкин / A: keep Петров-\nВодкин / A: mark Петров#1 / A: detect Петров-\nВодкин / A: asks Петров
+## nor in a list
+A: doc - Whitlock-\n  Oakes a.\n- Whitlock-\n  Oakes b. / A: detect Whitlock-\n  Oakes / A: keep Whitlock-\n  Oakes / A: mark Oakes#1 / A: detect Whitlock-\n  Oakes / A: asks Oakes
+## but the half beside an alias is asked about
+A: doc Петров-\nВодкин a. Петров-\nВодкин b. / A: detect Петров-\nВодкин / A: keep Петров-\nВодкин / A: mark Водкин#1 / A: replace Водкин / A: detect Петров-\nВодкин / A: asks Петров
+## also behind one
+A: doc Петров-\nВодкин a. Петров-\nВодкин b. / A: detect Петров-\nВодкин / A: keep Петров-\nВодкин / A: mark Петров#1 / A: replace Петров / A: detect Петров-\nВодкин / A: asks Водкин
+## a double name of two known people, kept as a whole, is asked about no more
+A@1: doc Whitlock-\nOakes a. Whitlock-\nOakes b. / B@1: doc Ann Whitlock met Bob Oakes. / B: scan Ann Whitlock|Bob Oakes / B: all / A: detect Whitlock-\nOakes / A: keep Whitlock-\nOakes / A: detect Whitlock-\nOakes / A: asks
+-- until one half is marked: then the other is somebody known
+A: mark Oakes#1 / A: detect Whitlock-\nOakes / A: asks Whitlock|Oakes
+## a legal form that a longer name leaves over is no firm
+A: doc Elm Row Ltd Lee, **Ann Stone** / A: scan Elm Row=org|Lee, **Ann Stone** / A: keep Elm Row / A: scan Elm Row Ltd Lee=org / A: asks Lee, **Ann Stone**
+-- but where the user says so
+A: mark Ltd=org / A: asks Ltd|Lee, **Ann Stone**

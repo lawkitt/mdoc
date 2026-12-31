@@ -5,7 +5,7 @@ use super::{
     Document, Find, Project,
     firm::only_form,
     open::{Mark, Open, cuts_alias, named, overlap},
-    words::{ByPlace, Text, Words, only_roles},
+    words::{Breaks, ByPlace, Text, Words, only_roles, widened},
 };
 use crate::{
     Category, Detection, Recognizer, detected_span,
@@ -120,8 +120,12 @@ impl Project<'_> {
         });
         let mut forms = person_forms_in(&d.state.text, &people);
         forms.extend(placed_initials(&d.state.text, &people));
+        let breaks = Breaks::new();
         for form in &mut forms {
-            *form = text.without_next(form.clone());
+            // "Smith-" with "Jones" in the next line is all of that name, also
+            // where the user has marked one of the two since.
+            let whole = widened(&d.state.text, form.clone(), &cuts, &breaks);
+            *form = text.without_next(whole);
         }
         let halves: Vec<bool> = (forms.iter())
             .map(|form| text.half_of(form).is_some())

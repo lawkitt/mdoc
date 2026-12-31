@@ -840,8 +840,13 @@ impl<'a> Seen<'a> {
             true => self.text.cut_off(&find.range, over),
             false => self.text.runs(&find.range, over),
         };
+        // The "Ltd" of a longer name is no firm.
+        let form = |run: &Range<usize>| {
+            let firm = find.category == Category::Organization && *run != find.range;
+            firm && firm::only_form(&self.open.text[run.clone()])
+        };
         (runs.into_iter())
-            .filter(|run| !Words::of(&self.open.text[run.clone()]).nobody())
+            .filter(|run| !Words::of(&self.open.text[run.clone()]).nobody() && !form(run))
             .map(|range| Span::new(range, find.category))
             .collect()
     }
