@@ -5,7 +5,7 @@ use super::{
     Document, Find, Project,
     firm::only_form,
     open::{Mark, Open, cuts_alias, named, overlap},
-    words::{ByPlace, Text, Words, only_roles},
+    words::{Breaks, ByPlace, Text, Words, only_roles, widened},
 };
 use crate::{
     Category, Detection, Recognizer, detected_span,
@@ -144,8 +144,21 @@ impl Project<'_> {
                 && !(half && words.contains(form))
                 && !aliases().any(|alias| overlap(alias, form))
         });
-        let person =
-            |form: Range<usize>| Find::new(form.start.into()..form.end.into(), Category::Person);
+        // "Smith-" with "Jones" in the next line is all of that name, also where
+        // the user has decided about one of the two since.
+        let wide: Vec<_> = (d.state.wide.iter().map(|wide| d.state.shown(&wide.range))).collect();
+        let split = |at: &Range<usize>| {
+            (wide.iter()).any(|wide| wide.start <= at.start && at.end <= wide.end)
+        };
+        let left = d.state.left.iter().map(|left| &left.range);
+        let left = left.filter(|at| !split(at));
+        let mut cuts = cuts.clone();
+        cuts.extend(left.flat_map(|at| [at.start, at.end]));
+        let breaks = Breaks::new();
+        let person = |form: Range<usize>| {
+            let form = widened(&d.state.text, form, &cuts, &breaks);
+            Find::new(form.start.into()..form.end.into(), Category::Person)
+        };
         finds.extend(forms.into_iter().map(person));
         finds.sort_by_key(|find| find.range.start);
         Some(finds)
