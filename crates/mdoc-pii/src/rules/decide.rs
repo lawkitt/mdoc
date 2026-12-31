@@ -448,8 +448,10 @@ impl Project<'_> {
                     lines
                 })
                 .collect();
+            // As the line has it, with the marks around a firm's name.
+            let as_is = |_: &str, line, _: &[usize], _: &Breaks| line;
             for (line, category) in lines {
-                find(&mut open, line, category, words::whole, false, &breaks);
+                find(&mut open, line, category, as_is, false, &breaks);
             }
         }
         self.note_asked(&d.id, &mut open);

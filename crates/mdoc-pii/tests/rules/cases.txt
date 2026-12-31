@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-696 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+699 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2319,3 +2319,9 @@ A@1: doc Prof. Dr.\nAnna Schmidt / A: detect Prof. Dr.\nAnna Schmidt / A: not Pr
 A@1: doc ООО\n«Кедр»\n\nДобрый день / A: detect ООО\n«Кедр»=org / A: not ООО\n«Кедр» / A: asks
 ## a bar in a paragraph with a line break is no cell, either
 A@1: doc Supplier | North<br>Star Trading Ltd / A: detect North<br>Star Trading Ltd=org / A: not North<br>Star Trading Ltd / A: asks
+## a line asked about after Not a name keeps its closing quote mark
+A@1: doc С уважением\nЛидия\nООО «Северный двор»\n\nПока / A: detect Лидия\nООО «Северный двор»=org / A: not Лидия\nООО «Северный двор» / A: asks Лидия|ООО «Северный двор» / A: all / A: stands С уважением\nPERSON_1\nORG_2\n\nПока
+## and an English one
+A@1: doc Regards\nLydia\nLtd “Northern Yard”\n\nBye / A: detect Lydia\nLtd “Northern Yard”=org / A: not Lydia\nLtd “Northern Yard” / A: asks Lydia|Ltd “Northern Yard” / A: all / A: stands Regards\nPERSON_1\nORG_2\n\nBye
+## and its opening one
+A@1: doc Regards\nLydia\n"Northern Yard" Ltd\n\nBye / A: detect Lydia\n"Northern Yard" Ltd=org / A: not Lydia\n"Northern Yard" Ltd / A: asks Lydia|"Northern Yard" Ltd / A: all / A: stands Regards\nPERSON_1\nORG_2\n\nBye
