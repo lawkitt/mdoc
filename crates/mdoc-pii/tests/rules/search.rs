@@ -1392,7 +1392,7 @@ fn says_its_latin(label: &str, words: &str) -> bool {
 /// The lowercase stems of a name's words, its title aside: rough, for the
 /// names above only.
 /// The titles in the texts of the search.
-const TITLES: [&str; 4] = ["mr", "ms", "mx", "miss"];
+const TITLES: [&str; 5] = ["mr", "ms", "mrs", "mx", "miss"];
 
 fn stems(words: &str) -> Vec<String> {
     stems_of(words, true)
@@ -2414,6 +2414,7 @@ impl Judge {
         let asked = world.proposals(letter);
         let typed = self.known.typed.contains(letter);
         fits_one(world, letter, &asked, &self.stood, typed)?;
+        new_and_known(world, letter, &asked)?;
         answered_there(world, letter, &asked)?;
         asked_after_a_move(world, letter, &asked)?;
         one_place_given(world, letter, &asked)?;
@@ -4270,6 +4271,70 @@ fn fits_one(
         };
         if taken && let Some((other, _)) = names.iter().find(goes_by) {
             return Err(format!("{:?} may be {other}, but is {number}", p.words));
+        }
+    }
+    Ok(())
+}
+
+/// "Hart" beside a new Maya Hart is not hers where the Project knows another
+/// Hart: Daniel, or a "Mr Hart" where she is a Ms.
+fn new_and_known(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+    let owner = world.owner(letter);
+    let names = world.names.get(&owner).cloned().unwrap_or_default();
+    let state = &world.letters[letter].d.state;
+    let plain = |w: &str| w.chars().all(|c| c.is_ascii_alphabetic() || c == ' ');
+    let person = |p: &&Proposal| p.category == Category::Person && plain(&p.words);
+    if state.finds.iter().any(|f| f.corrected) || !state.once.is_empty() {
+        return Ok(());
+    }
+    let before = |p: &Proposal| title(&state.text[..p.range.start], &p.words);
+    // Everybody whom the other letters name, with their titles.
+    let mut known: BTreeMap<Number, (BTreeSet<Vec<String>>, BTreeSet<bool>)> = BTreeMap::new();
+    for id in world.letters_of(&owner).iter().filter(|id| *id != letter) {
+        let there = &world.letters[id].d.state;
+        for q in &there.places {
+            let words = q.words.as_deref().unwrap_or_default();
+            let one = known.entry(names.root(q.number)).or_default();
+            if q.by_hand || !plain(words) {
+                // Nobody can say what this one is called.
+                one.0.insert(Vec::new());
+            }
+            one.0.insert(stems(words));
+            one.1.extend(title(&there.text[..q.range.start], words));
+        }
+    }
+    let here = |n: Number| state.places.iter().any(|q| names.root(q.number) == n);
+    known.retain(|n, _| {
+        names
+            .get(*n)
+            .is_some_and(|x| x.category == Category::Person)
+            && !here(*n)
+    });
+    for p in asked.iter().filter(person) {
+        let words = stems(&p.words);
+        if words.len() != 1 || words[0].len() < 3 || before(p).is_some() {
+            continue;
+        }
+        let new = |f: &&Proposal| {
+            let all = stems(&f.words);
+            let long = all.len() > 1 && all.iter().all(|w| w.len() > 1);
+            !matches!(p.whose, Whose::Known(_)) && f.whose == p.whose && long
+        };
+        let full: Vec<_> = asked.iter().filter(person).filter(new).collect();
+        if !full.iter().any(|f| stems(&f.words).last() == words.last()) {
+            continue;
+        }
+        let titles: BTreeSet<bool> = full.iter().filter_map(|f| before(f)).collect();
+        let fits = |(_, (all, theirs)): &(&Number, &(BTreeSet<Vec<String>>, BTreeSet<bool>))| {
+            let one = |w: &Vec<String>| {
+                w.len() > 1 && w.iter().all(|w| w.len() > 1) && w.last() == words.last()
+            };
+            let lone = all.iter().all(|w| *w == words);
+            let other = titles.len() == 1 && theirs.len() == 1 && titles != *theirs;
+            all.iter().any(one) || lone && other
+        };
+        if let Some((number, _)) = known.iter().find(fits) {
+            return Err(format!("{:?} may be {number}, but is new", p.words));
         }
     }
     Ok(())
