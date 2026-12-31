@@ -4677,13 +4677,14 @@ fn goes_to_its_own(world: &World, before: &World, letter: &str, act: &str) -> Re
 }
 
 /// "Elm Row" of a kept "Elm Row LLP" is not the firm that is known as "Elm Row
-/// Ltd" only.
+/// Ltd" only, nor the one that is asked about in a kept "Elm Row Ltd".
 fn is_no_other_firm(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
     let owner = world.owner(letter);
     let names = (world.names.get(&owner).cloned()).unwrap_or_default();
     let text = &world.letters[letter].d.state.text;
     let letters = world.letters_of(&owner).into_iter();
     let states: Vec<_> = letters.map(|l| &world.letters[&l].d.state).collect();
+    let mut others: BTreeMap<Number, String> = BTreeMap::new();
     for p in asked {
         let behind = LEGAL_FORMS
             .iter()
@@ -4702,7 +4703,11 @@ fn is_no_other_firm(world: &World, letter: &str, asked: &[Proposal]) -> Result<(
             .filter_map(form)
             .collect();
         let own = form(behind.trim_start());
-        if !known.is_empty() && own.is_some_and(|own| known.insert(own)) {
+        let Some(own) = own else { continue };
+        // One that is known by both forms is both.
+        let other = others.insert(names.root(number), own.clone());
+        known.extend(other.filter(|_| !known.contains(&own)));
+        if !known.is_empty() && known.insert(own) {
             return Err(format!("{:?}{behind} is asked about as {number}", p.words));
         }
     }
