@@ -60,8 +60,10 @@ fn play(cases: &str) -> (usize, Vec<String>) {
 
 #[test]
 fn every_fixed_case_holds() {
-    let first = CASES.find("\n# ").expect("the cases start with a heading");
-    let worlds: Vec<&str> = CASES[first..].split("\n## ").skip(1).collect();
+    // Windows checks the file out with "\r\n".
+    let cases = CASES.replace("\r\n", "\n");
+    let first = cases.find("\n# ").expect("the cases start with a heading");
+    let worlds: Vec<&str> = cases[first..].split("\n## ").skip(1).collect();
     let (counts, bad): (Vec<usize>, Vec<Vec<String>>) = each(worlds.len(), |at| play(worlds[at]))
         .into_iter()
         .unzip();
