@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-616 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+617 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2159,3 +2159,5 @@ A: doc Elm Row Limited met Bob. / B: doc Elm Row trades as Maple Street. / A: sc
 A: doc Ann Lee, **Bob Stone** / A: scan Ann / A: keep-one Ann#0 / A: scan Lee / A: keep-one Lee#0 / A: scan Ann Lee / A: asks
 ## a copied sentence keeps no lone word because a longer name with it went
 A: doc Meyer paid Meyer Roberts. We met Meyer Roberts. / A: scan Meyer Roberts / A: not Meyer Roberts / A: mark Meyer / A: keep Meyer#1 / A: keep Meyer#0 / A: instead Meyer#0 / A: scan Meyer Roberts / A: asks Meyer
+## and an answer in a name that does not go along takes no place of another
+A: doc Meyer Jones paid Meyer Roberts. Meyer paid Meyer Roberts. / A: scan Meyer Jones=org|Meyer Roberts=org / A: keep Meyer Jones / A: keep Meyer Roberts / A: mark Meyer#0=org / A: keep-one Meyer#0 / A: mark Meyer#1=org / A: keep-one Meyer#1 / A: mark Meyer#2=org / A: keep-one Meyer#2 / A: mark Meyer#3=org / A: keep-one Meyer#3 / A: instead Meyer Jones / A: scan Meyer#3=org / A: asks Meyer

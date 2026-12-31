@@ -1092,12 +1092,13 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
         .filter(|(left, _)| inside(&left.range))
         .filter(|(left, said)| {
             let words = real(&(left.range.start.into()..left.range.end.into()));
-            let goes = match left.said_in {
-                Some(_) => goes(**said),
-                // A rest goes with the longer words around it.
-                None => !around.over(&words).is_empty(),
-            };
-            goes && around.lets_live(&words)
+            // One that stays behind takes no other's turn.
+            around.lets_live(&words)
+                && match left.said_in {
+                    Some(_) => goes(**said),
+                    // A rest goes with the longer words around it.
+                    None => !around.over(&words).is_empty(),
+                }
         })
         .map(|(left, _)| LeftAsIs {
             range: moved_range(&left.range),
