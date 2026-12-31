@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-562 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+564 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1131,6 +1131,8 @@ B: = Mr Lee of ORG_3 has CASE_4.
 C: doc > The Rostov-\n> on-Don Ltd left. / C: asks Rostov-\n> on-Don Ltd / D: doc See Smith-Jones. / D: scan Smith-Jones / D: all / E: doc Signed by Smith-\njones. / E: asks Smith-\njones
 F: doc See ООО Ростов-на-Дону. / F: scan ООО Ростов-на-Дону=org / F: all / G: doc Тут ООО Ростов-\nна-Дону. / G: asks ООО Ростов-\nна-Дону
 H: doc Paid at length by the tenant[^lee] who is Smith-\njones here.\n\n[^lee]: A note. / H: asks Smith-\njones
+## a hyphen in a comment is none of the words around it
+A: doc See ab-cd-12. / A: detect ab-cd-12=case / A: all / B: doc See ab<!-- re-\nview -->cd-12. / B: asks
 ## there a word may be cut in two as well
 A: doc See Brinsett. / A: scan Brinsett / A: all / B: doc Mr Brin-\nsett paid. / B: asks Brin-\nsett
 C: doc See Berg. / C: scan Berg / C: all / D: doc From Heidel-\nberg today. / D: asks
@@ -2026,6 +2028,11 @@ A: not Cedar. Paid by Rosa / A: mark Paid by Rosa Kim / A: keep Paid by Rosa Kim
 A: doc Elm Row paid. / A: scan Elm Row=org / A: all / B: doc We met Elm Row Ltd today. / B: asks Elm Row Ltd / B: keep Elm Row Ltd / B: asks Elm Row / B: refused / B: keep Elm Row / B: asks / B: hand
 C: doc We met Elm Row Ltd today. / C: not Elm Row Ltd / C: asks Elm Row / C: not Elm Row / C: asks / C: undo / C: asks Elm Row / C: undo / C: asks Elm Row Ltd
 D: doc Elm Row Ltd sat. Elm Row Ltd left. / D: not-one Elm Row Ltd#0 / D: asks Elm Row|Elm Row Ltd / D: replace Elm Row#0 / D: = ORG_1 Ltd sat. ORG_1 left.
+## and the form behind it still says whose it is
+A: doc Elm Row Ltd wrote to Elm Row LLP. / A: scan Elm Row Ltd=org / A: scan Elm Row LLP=org / A: all / A: = ORG_1 wrote to ORG_2.
+B: doc Elm Row Ltd sued Elm Row LLP. / B: replace Elm Row Ltd / B: not Elm Row LLP / B: all / B: = ORG_1 sued ORG_2 LLP.
+C: doc Elm Row Ltd sued Elm Row LLP. / C: replace Elm Row LLP / C: not Elm Row Ltd / C: all / C: = ORG_1 Ltd sued ORG_2.
+D@2: doc Elm Row Ltd sued Elm Row LLP. / D: scan Elm Row Ltd=org / D: replace Elm Row Ltd / D: not Elm Row LLP / D: all / D: = ORG_3 sued ORG_4 LLP.
 ## also where the firm is known only after the answer
 A: doc We met Elm Row Ltd today. / A: scan Elm Row Ltd=org / A: keep Elm Row Ltd / A: asks / B: doc Elm Row paid. / B: scan Elm Row=org / B: all / A: asks Elm Row / A: not Elm Row / A: asks
 C: doc Общество «Кедр» ООО тут. / C: scan Общество «Кедр» ООО=org / C: not Общество «Кедр» ООО / C: asks / D: doc Общество «Кедр» тут. / D: scan Общество «Кедр»=org / D: all / C: asks Общество «Кедр» / C: keep Общество «Кедр» / C: asks

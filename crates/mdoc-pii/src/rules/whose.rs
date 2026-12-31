@@ -1039,6 +1039,12 @@ impl<'a> Asked<'a> {
             .then(|| seen.text.woman(range))
             .flatten();
         let family = category == Category::Person && !corrected && seen.text.family(range);
+        // "Elm Row" of a kept "Elm Row LLP" is no "Elm Row Ltd".
+        let formed = (category == Category::Organization && !corrected)
+            .then(|| firm::with_form(&open.text, range.clone()))
+            .filter(|wide| wide != range && seen.text.takes_alias(wide).is_ok())
+            .map(|wide| Rc::new(Words::named(&open.text[wide], Some(category))));
+        let words = formed.as_ref().unwrap_or(words);
         let key = (words.written.clone(), category, corrected, woman, family);
         if let Some(who) = self.of_words.borrow().get(&key) {
             return who.clone();

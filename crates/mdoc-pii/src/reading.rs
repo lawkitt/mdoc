@@ -213,8 +213,15 @@ impl<'s> Reading<'s> {
     /// Where `part`'s text leaves out a hyphen at a line end, taking it for one
     /// that cuts a word in two: "Brin-\nsett", but also "Rostov-\non-Don".
     pub fn without_hyphen(&self, source: &str, part: Part) -> Vec<usize> {
+        // None in a comment is left out of the words around it.
+        let reads = |p: &&Range<usize>| match part {
+            Part::Labels => false,
+            Part::Flow => !self.is_aside(p),
+            Part::Asides => self.is_aside(p),
+            Part::Plain => true,
+        };
         (self.passed.iter())
-            .filter(|_| part != Part::Labels)
+            .filter(reads)
             .filter(|p| view::line_end_hyphen(&source[p.start..]).is_some_and(|n| n == p.len()))
             .map(|p| self.read_range(part, p.start..p.start).start)
             .collect()
