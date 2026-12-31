@@ -46,7 +46,7 @@ Decided once, when a find is accepted; only the user changes it.
 - **A lone word new to a document** joins a name of only that word, else whom
   the user said it is, unless two people fit: two full names, or one and
   somebody known by that word whom a title or the user keeps apart. Such an
-  answer counts only in its documents. The other title rules people out.
+  answer counts only in its documents.
 - **May be the same**: mdoc asks about a shorter form elsewhere, a doubtful
   case form or other capitals, never about two full names, Mr with Mrs or
   pairs kept apart.
@@ -55,9 +55,9 @@ Decided once, when a find is accepted; only the user changes it.
 - **The legal form** is no part of a firm's name, nor a find alone; one word or
   a known person's name says nothing without it. "Ltd" and "Limited" are one
   form, "Ltd" and "LLP" two firms; "Elm Row" beside both is nobody's.
-- **A man's and a woman's title** never belong to one person in a document,
-  except before the same full name. Neither "Mr Grant", "Mrs Grant" nor "Grant"
-  joins a full name both fit.
+- **A man's and a woman's title** in a Project never belong to one person,
+  except before the same full name; both rule nobody out.
+  Neither "Mr Grant", "Mrs Grant" nor "Grant" joins a full name both fit.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands

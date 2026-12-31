@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-580 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+592 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2084,3 +2084,30 @@ E: doc We saw Ann Lee Ltd. / E: scan Ann Lee / E: not Ann Lee / F: doc Ann Lee L
 ## the user's own mark counts later, and in another Project what is known there
 A: doc We met Elm Row Ltd. / A: scan Elm Row Ltd=org / A: not Elm Row Ltd / A: mark Elm Row=org / A: asks Elm Row
 B: doc We met Elm Row Ltd. / B: scan Elm Row Ltd=org / B: not Elm Row Ltd / C@2: doc Elm Row paid. / C: scan Elm Row=org / C: all / B: asks / B: move 2 / B: asks Elm Row Ltd
+## a title in another letter counts for the person whom this one names without it
+A: doc Mr Edmund Farrow paid. / A: scan Edmund Farrow / A: all / B: doc Edmund Farrow paid. Mrs Farrow left. / B: scan Edmund Farrow|Farrow#1 / B: all / B: stands PERSON_1 paid. Mrs PERSON_2 left.
+C: doc Edmund Farrow sat. Mr Farrow ran. / C: scan Edmund Farrow|Farrow#1 / C: all / C: stands PERSON_1 sat. Mr PERSON_1 ran.
+## in Russian, too
+A: doc г-н Иван Петров заплатил. / A: scan Иван Петров / A: all / B: doc Иван Петров пришёл. г-жа Петрова ушла. / B: scan Иван Петров|Петрова / B: all / B: stands PERSON_1 пришёл. г-жа PERSON_2 ушла.
+## also in a letter that moves in while he waits there
+A: doc Mr Edmund Farrow paid. / A: scan Edmund Farrow / A: all / B@0: doc Edmund Farrow paid. Mrs Farrow left. / B: scan Farrow#1 / B: all / B: scan Edmund Farrow / B: move 1 / B: all / B: stands PERSON_1 paid. Mrs PERSON_2 left.
+## but titles of both kinds rule nobody out
+A: doc Mr Edmund Farrow paid. / A: scan Edmund Farrow / A: all / B: doc Mrs Edmund Farrow paid. / B: scan Edmund Farrow / B: all / C: doc Edmund Farrow sat. Mrs Farrow left. / C: scan Edmund Farrow|Farrow#1 / C: all / C: stands PERSON_1 sat. Mrs PERSON_1 left.
+## initials that are somebody's hide nobody else
+A: doc Samuel Okafor met Sarah Okafor. / A: scan Samuel Okafor|Sarah Okafor / A: all / B: doc S. Okafor wrote. / B: scan S. Okafor / B: all / B: list-merge 3|1 / B: type Okafor left. / B: scan Okafor#1 / B: all / B: stands PERSON_1 wrote. PERSON_4 left.
+## a full name's title counts while it waits, so the order of replacing changes nothing
+A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Mrs Agnes Whitlock arrived. Whitlock left. / B: scan Agnes Whitlock|Whitlock#1 / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.
+## she first
+A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Mrs Agnes Whitlock arrived. Whitlock left. / B: scan Agnes Whitlock|Whitlock#1 / B: replace-one Agnes Whitlock#0 / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.
+## the lone surname first
+A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Mrs Agnes Whitlock arrived. Whitlock left. / B: scan Agnes Whitlock|Whitlock#1 / B: replace-one Whitlock#0 / B: all / B: stands Mrs PERSON_3 arrived. PERSON_2 left.
+## also where only the Project knows the names yet
+A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / C: doc Agnes Whitlock paid. / C: scan Agnes Whitlock / C: all / B@0: doc Mrs Agnes Whitlock arrived. Whitlock left. / B: move 1 / B: asks Agnes Whitlock|Whitlock / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.
+## a title before another name of a combined person counts while it waits
+A: doc Mr Alex Morgan paid. Alex Grant wrote. Clara Grant left. / A: scan Alex Morgan|Alex Grant|Clara Grant / A: all / A: list-merge 2|1
+B: doc Mrs Alex Morgan arrived. Alex Grant paid. Clara Grant wrote. Mrs Grant left. / B: scan Alex Morgan|Alex Grant|Clara Grant|Grant#2 / B: all / B: stands Mrs PERSON_1 arrived. PERSON_1 paid. PERSON_3 wrote. Mrs PERSON_4 left.
+## but not where a longer name beside it may be meant
+A: doc Sam Grant paid. S. Morgan wrote. / A: scan Sam Grant|S. Morgan / A: all / A: list-merge 2|1
+B: doc Mr Sam Grant paid. Mrs S. Morgan wrote. Mrs Sarah Morgan arrived. Mrs Grant left. / B: scan Sam Grant|S. Morgan|Sarah Morgan|Grant#1 / B: all / B: stands Mr PERSON_1 paid. Mrs PERSON_3 wrote. Mrs PERSON_3 arrived. Mrs PERSON_4 left.
+## initials with the other title are somebody else
+A: doc Mr S. Okafor wrote. / A: scan S. Okafor / A: all / B: doc Mrs Sarah Okafor arrived. Okafor left. / B: scan Sarah Okafor|Okafor#1 / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.

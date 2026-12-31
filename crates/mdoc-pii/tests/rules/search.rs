@@ -1392,7 +1392,7 @@ fn says_its_latin(label: &str, words: &str) -> bool {
 /// The lowercase stems of a name's words, its title aside: rough, for the
 /// names above only.
 /// The titles in the texts of the search.
-const TITLES: [&str; 4] = ["mr", "ms", "mx", "miss"];
+const TITLES: [&str; 5] = ["mr", "ms", "mrs", "mx", "miss"];
 
 fn stems(words: &str) -> Vec<String> {
     stems_of(words, true)
@@ -1626,12 +1626,12 @@ fn title(before: &str, words: &str) -> Option<bool> {
     let marks = |c: char| "*_[~`=".contains(c);
     let before = before.trim_end_matches("<b>").trim_end_matches(marks);
     let own = words.split(' ').next().unwrap_or_default();
-    let last = before.strip_suffix(' ').and_then(|text| {
+    let last = before.strip_suffix([' ', '\n']).and_then(|text| {
         let word = text.rsplit(char::is_whitespace).next()?;
         Some(word.trim_matches(marks))
     });
     let woman = |word: &str| match word.trim_start_matches("<b>") {
-        "Ms" | "Miss" => Some(true),
+        "Ms" | "Miss" | "Mrs" => Some(true),
         "Mr" => Some(false),
         _ => None,
     };
@@ -2414,6 +2414,7 @@ impl Judge {
         let asked = world.proposals(letter);
         let typed = self.known.typed.contains(letter);
         fits_one(world, letter, &asked, &self.stood, typed)?;
+        new_and_known(world, letter, &asked)?;
         answered_there(world, letter, &asked)?;
         asked_after_a_move(world, letter, &asked)?;
         one_place_given(world, letter, &asked)?;
@@ -4138,7 +4139,24 @@ fn fits_one(
             let full = q.words.as_deref().unwrap_or_default();
             q.by_hand && found.any(|words| !says_more_of(full, words, true, false))
         };
-        let other = |number: Number| {
+        // A title in another letter of the Project counts for everybody.
+        let there = |number: Number| -> BTreeSet<bool> {
+            let all = world.letters_of(&world.owner(letter)).into_iter();
+            all.filter(|l| l != letter)
+                .flat_map(|l| {
+                    let state = &world.letters[&l].d.state;
+                    let its = |q: &&Place| names.root(q.number) == number;
+                    let said = |q: &Place| title(&state.text[..q.range.start], q.words.as_deref()?);
+                    state
+                        .places
+                        .iter()
+                        .filter(its)
+                        .filter_map(said)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        let titles = |number: Number| {
             let theirs = places.iter().filter(|q| names.root(q.number) == number);
             let theirs = theirs.filter(|q| !only_there(q));
             let theirs: Vec<_> = theirs
@@ -4148,15 +4166,18 @@ fn fits_one(
             // "Miss Ann Lee", who still waits beside "Mr Ann Lee", is the same.
             let waits = asked.iter().filter(|p| {
                 let same = |words: &str| stems(words) == stems(&p.words);
-                theirs.iter().any(|(_, words)| same(words))
+                let known = matches!(p.whose, Whose::Known(n) if names.root(n) == number);
+                known && stems(&p.words).len() > 1 || theirs.iter().any(|(_, words)| same(words))
             });
             let waits = waits.filter_map(|p| title(&text[..p.range.start], &p.words));
             let titles: BTreeSet<bool> = (theirs.iter())
                 .filter_map(|(q, words)| title(&text[..q.range.start], words))
                 .chain(waits)
+                .chain(there(number))
                 .collect();
-            woman.is_some_and(|woman| titles == [!woman].into())
+            titles
         };
+        let other = |number: Number| woman.is_some_and(|woman| titles(number) == [!woman].into());
         let of = |lone: bool| -> BTreeSet<Number> {
             // What a mark glues to a word makes another word of it.
             let own = |p: &&Place| !p.words.iter().any(|w| w.contains('\u{200e}'));
@@ -4224,18 +4245,98 @@ fn fits_one(
         let named_here = places.iter().any(|q| {
             !q.by_hand && names.root(q.number) == root && q.words.as_deref().is_some_and(whole)
         });
-        if latin
+        let taken = latin
             && named_here
             && woman.is_none()
             && of(false).contains(&root)
             && of(true).is_empty()
-            && !(own || fixed || said)
-            && let Some((other, full)) = others.next()
-        {
+            && !(own || fixed || said);
+        if taken && let Some((other, full)) = others.next() {
             return Err(format!(
                 "{:?} may be {full:?}, {other}, but is {number}",
                 p.words
             ));
+        }
+        // So does the "Mr Hart" of another letter beside "Ms Maya Hart".
+        let theirs = titles(root);
+        let goes_by = |(n, name): &(Number, &Name)| {
+            let all = world.letters_of(&world.owner(letter)).into_iter();
+            let mut its = (all.flat_map(|l| &world.letters[&l].d.state.places))
+                .filter(|q| names.root(q.number) == *n)
+                .peekable();
+            let lone =
+                |q: &Place| !q.by_hand && q.words.as_deref().is_some_and(|w| stems(w) == words);
+            name.category == Category::Person
+                && its.peek().is_some()
+                && its.all(lone)
+                && there(*n).len() == 1
+                && theirs.len() == 1
+                && there(*n) != theirs
+        };
+        if taken && let Some((other, _)) = names.iter().find(goes_by) {
+            return Err(format!("{:?} may be {other}, but is {number}", p.words));
+        }
+    }
+    Ok(())
+}
+
+/// "Hart" beside a new Maya Hart is not hers where the Project knows another
+/// Hart: Daniel, or a "Mr Hart" where she is a Ms.
+fn new_and_known(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+    let owner = world.owner(letter);
+    let names = world.names.get(&owner).cloned().unwrap_or_default();
+    let state = &world.letters[letter].d.state;
+    let plain = |w: &str| w.chars().all(|c| c.is_ascii_alphabetic() || c == ' ');
+    let person = |p: &&Proposal| p.category == Category::Person && plain(&p.words);
+    if state.finds.iter().any(|f| f.corrected) || !state.once.is_empty() {
+        return Ok(());
+    }
+    let before = |p: &Proposal| title(&state.text[..p.range.start], &p.words);
+    // Everybody whom the other letters name, with their titles.
+    let mut known: BTreeMap<Number, (BTreeSet<Vec<String>>, BTreeSet<bool>)> = BTreeMap::new();
+    for id in world.letters_of(&owner).iter().filter(|id| *id != letter) {
+        let there = &world.letters[id].d.state;
+        for q in &there.places {
+            let words = q.words.as_deref().unwrap_or_default();
+            let one = known.entry(names.root(q.number)).or_default();
+            // By hand nobody can say what this one is called.
+            let said = !q.by_hand && plain(words);
+            one.0.insert(if said { stems(words) } else { Vec::new() });
+            one.1.extend(title(&there.text[..q.range.start], words));
+        }
+    }
+    let here = |n: Number| state.places.iter().any(|q| names.root(q.number) == n);
+    known.retain(|n, _| {
+        names
+            .get(*n)
+            .is_some_and(|x| x.category == Category::Person)
+            && !here(*n)
+    });
+    for p in asked.iter().filter(person) {
+        let words = stems(&p.words);
+        if words.len() != 1 || words[0].len() < 3 || before(p).is_some() {
+            continue;
+        }
+        let new = |f: &&Proposal| {
+            let all = stems(&f.words);
+            let long = all.len() > 1 && all.iter().all(|w| w.len() > 1);
+            !matches!(p.whose, Whose::Known(_)) && f.whose == p.whose && long
+        };
+        let full: Vec<_> = asked.iter().filter(person).filter(new).collect();
+        if !full.iter().any(|f| stems(&f.words).last() == words.last()) {
+            continue;
+        }
+        let titles: BTreeSet<bool> = full.iter().filter_map(|f| before(f)).collect();
+        let fits = |(_, (all, theirs)): &(&Number, &(BTreeSet<Vec<String>>, BTreeSet<bool>))| {
+            let one = |w: &Vec<String>| {
+                w.len() > 1 && w.iter().all(|w| w.len() > 1) && w.last() == words.last()
+            };
+            let lone = all.iter().all(|w| *w == words);
+            let other = titles.len() == 1 && theirs.len() == 1 && titles != *theirs;
+            all.iter().any(one) || lone && other
+        };
+        if let Some((number, _)) = known.iter().find(fits) {
+            return Err(format!("{:?} may be {number}, but is new", p.words));
         }
     }
     Ok(())
