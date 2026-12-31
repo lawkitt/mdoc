@@ -141,6 +141,9 @@ fn what_is_right_is_no_broken_rule() {
         // "Whitlock" is somebody known, once "Oakes" was marked beside it.
         "A@1: doc Whitlock-\\nOakes a. / B@1: doc Ann Whitlock met Bob. / B: scan Ann Whitlock \
          / B: all / A: scan Whitlock-\\nOakes / A: keep Whitlock-\\nOakes / A: mark Oakes",
+        // "Ann" stood behind another word already when it was answered.
+        "A@2: doc Кравцу / B@2: doc Ann Smith-Jones / B: detect Ann / A: after авцу|Ann Lee \
+         / B: after es|Ann Lee / A: not-one Ann Lee#0 / A: not Lee#0 / A: type Harrow called.",
     ] {
         let steps: Vec<String> = steps.split(" / ").map(str::to_owned).collect();
         assert_eq!(search::play(&steps), Ok(()), "{steps:?}");

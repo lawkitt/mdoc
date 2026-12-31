@@ -3580,11 +3580,18 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
         true => at.clone(),
         false => at.start + new.len() - old.len()..at.end + new.len() - old.len(),
     };
-    // "Ann" may be a part of "Annette" now.
+    // "Ann" may be a part of "Annette" now. But what was answered in "xAnn" was
+    // answered as it stands.
     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    let glued = |text: &str, at: &Range<usize>| {
+        [
+            text[..at.start].ends_with(part),
+            text[at.end..].starts_with(part),
+        ]
+    };
     let grew = |at: &Range<usize>| {
-        let at = after(at);
-        new[..at.start].ends_with(part) || new[at.end..].starts_with(part)
+        let (was, now) = (glued(&old, at), glued(&new, &after(at)));
+        (0..2).any(|side| now[side] && !was[side])
     };
     let said = |d: &Document| -> Vec<Range<usize>> {
         let left = d.state.left.iter().filter(|left| left.said_in.is_some());
