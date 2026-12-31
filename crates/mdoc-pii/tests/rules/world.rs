@@ -57,6 +57,8 @@ pub struct Letter {
     pub project: Option<u32>,
     /// What scans found in it.
     pub found: Vec<String>,
+    /// Its real words when it came, or when a scan last found something.
+    pub read: String,
     /// Whether the last typing or Undo waited for a scan.
     pub waits: bool,
     /// Where another window still asks, in the real words, and of which text.
@@ -410,6 +412,7 @@ impl World {
         self.letters.insert(
             letter.into(),
             Letter {
+                read: d.real_text(),
                 d,
                 project,
                 ..Letter::default()
@@ -819,6 +822,9 @@ impl World {
             held.d.step();
         }
         let done = self.act(letter, verb, rest, one, other);
+        if let ("scan" | "detect", Some(held)) = (verb, self.letters.get_mut(letter)) {
+            held.read = held.d.real_text();
+        }
         // The user may say that it is no name.
         if let Some(held) = self.letters.get_mut(letter)
             && matches!(

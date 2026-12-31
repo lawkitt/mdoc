@@ -3496,6 +3496,9 @@ fn leaves_just_that(
         let inside = |at: &&Range<usize>| range.start <= at.start && at.end <= range.end;
         words_at.iter().filter(inside).collect()
     };
+    // One answer is for a firm with and without its legal form.
+    let is_firm = |words: &str| kind_of(words) == Category::Organization;
+    let same_firm = |a: &str, b: &str| is_firm(a) && is_firm(b) && one_firm(&stems(a), &stems(b));
     for find in finds {
         let inside = |t: &&Mention| {
             let (at, words) = (&t.real, &text[find.clone()]);
@@ -3504,6 +3507,7 @@ fn leaves_just_that(
                 && *at != find
                 && !matches!(t.is, Is::Left(_))
                 && stems(&t.words) != stems(words)
+                && !same_firm(&t.words, words)
                 && is_too_wide(&without_targets(&t.words))
                 && shown(at) != shown(&find)
                 && !of_halves(t)
@@ -3518,6 +3522,30 @@ fn leaves_just_that(
     Ok(())
 }
 
+/// The real words that `act` ("over", "after" or "type") writes over. An alias
+/// that it touches goes whole.
+fn typed_over(d: &Document, act: &str) -> Range<usize> {
+    let (verb, rest) = act.split_once(' ').unwrap_or((act, ""));
+    let one = rest.split('|').next().unwrap_or_default();
+    let (text, one) = (d.real_text(), one.replace("\\n", "\n"));
+    let at = text.find(&one).filter(|_| verb != "type");
+    let end = at.map_or(text.len(), |at| at + one.len());
+    let mut typed = match (verb, at) {
+        ("over", Some(at)) => {
+            let after = text[end..].trim_start_matches(is_combining_mark);
+            at..text.len() - after.len()
+        }
+        _ => end..end,
+    };
+    for place in &d.state.places {
+        let at = real(d, place.range.start)..real(d, place.range.end);
+        if at.start < typed.end && typed.start < at.end {
+            typed = typed.start.min(at.start)..typed.end.max(at.end);
+        }
+    }
+    typed
+}
+
 /// What was said of words goes when those are typed into, and with it what was
 /// said of a part of them since. All else that was said stays.
 fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Result<(), String> {
@@ -3527,19 +3555,17 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
     }
     let (was, now) = (&before.letters[letter].d, &world.letters[letter].d);
     let (old, new) = (was.real_text(), now.real_text());
-    let ahead = old.chars().zip(new.chars()).take_while(|(a, b)| a == b);
-    let start: usize = ahead.map(|(a, _)| a.len_utf8()).sum();
-    let behind = old.chars().rev().zip(new.chars().rev());
-    let behind = behind.take_while(|(a, b)| a == b);
-    let end: usize = behind.map(|(a, _)| a.len_utf8()).sum();
-    // Which "Lee" of "Lee Lee" was deleted, nobody sees.
-    if start + end > old.len().min(new.len()) {
+    // Typed again as it was.
+    if old == new {
         return Ok(());
     }
-    let (from, to) = (start, old.len() - end);
+    // Where the user typed, not where the text differs: with "Ann Lee" over
+    // "Lee" what was said of "Lee" goes.
+    let Range {
+        start: from,
+        end: to,
+    } = typed_over(was, act);
     let typed_in = |at: &Range<usize>| at.start < to && from < at.end;
-    // "Ann Lee" was typed over "Lee", or "Ann " before it: nobody sees which.
-    let either = |at: &Range<usize>| from == to && (at.start == from || at.end == from);
     let after = |at: &Range<usize>| match at.end <= from {
         true => at.clone(),
         false => at.start + new.len() - old.len()..at.end + new.len() - old.len(),
@@ -3557,16 +3583,22 @@ fn lives_as_long(before: &World, world: &World, letter: &str, act: &str) -> Resu
     };
     let wide = was.state.wide.iter().filter(|wide| wide.said_in.is_some());
     let wide = wide.map(|wide| was.state.real(wide.range.start)..was.state.real(wide.range.end));
-    let (unseen, wide): (Vec<_>, Vec<_>) = wide.partition(either);
-    let (gone, stay): (Vec<_>, Vec<_>) = wide.into_iter().partition(|at| typed_in(at) || grew(at));
+    let (gone, stay): (Vec<_>, Vec<_>) = wide.partition(|at| typed_in(at) || grew(at));
     let inside = |at: &Range<usize>, all: &[Range<usize>]| {
         let mut all = all.iter();
         all.any(|wide| wide.start <= at.start && at.end <= wide.end)
     };
     let stay: Vec<_> = stay.into_iter().filter(|at| !inside(at, &gone)).collect();
     let still = said(now);
-    let seen = |at: &&Range<usize>| !typed_in(at) && !either(at) && !inside(at, &unseen);
-    for at in said(was).iter().filter(seen) {
+    // Of the words just typed nothing was said yet.
+    let typed = from..new.len() - (old.len() - to);
+    if let Some(at) = still
+        .iter()
+        .find(|at| at.start < typed.end && typed.start < at.end)
+    {
+        return Err(format!("{:?} is new and has an answer", &new[at.clone()]));
+    }
+    for at in said(was).iter().filter(|at| !typed_in(at)) {
         let (words, now) = (&old[at.clone()], after(at));
         let lives = inside(at, &stay) || !inside(at, &gone);
         match (lives, still.contains(&now)) {
@@ -3835,6 +3867,32 @@ fn asks_what_reaches_out(
     let Some(own) = text.find(found).map(|at| at..at + found.len()) else {
         return Ok(());
     };
+    // Where each of its words has its answer in this Project, nothing is asked:
+    // what is a rest since has that of the longer words around it.
+    let here = match before.owner(letter) {
+        Owner::Project(id) => id.to_string(),
+        Owner::Letter(_) => String::new(),
+    };
+    let is_here = |said_in: &Option<String>| said_in.as_deref() == Some(&here[..]);
+    let has = |all: &Range<usize>, at: &Range<usize>| all.start <= at.start && at.end <= all.end;
+    let around = |at: &Range<usize>| {
+        let mut wide = d.state.wide.iter().filter(|wide| is_here(&wide.said_in));
+        wide.any(|wide| {
+            has(
+                &(d.state.real(wide.range.start)..d.state.real(wide.range.end)),
+                at,
+            )
+        })
+    };
+    let answered = |at: &Range<usize>| {
+        d.state.left.iter().any(|left| {
+            has(&(real(d, left.range.start)..real(d, left.range.end)), at)
+                && (is_here(&left.said_in) || left.said_in.is_none() && around(at))
+        })
+    };
+    if capitals(&text, &own).iter().all(answered) {
+        return Ok(());
+    }
     let left = d.state.left.iter().filter(|left| left.said_in.is_some());
     let left = left.map(|left| real(d, left.range.start)..real(d, left.range.end));
     let reach = |at: &Range<usize>| {
@@ -3860,13 +3918,17 @@ fn asks_what_reaches_out(
     let said: Vec<_> = wide(d)
         .filter(|at| own.start <= at.start && at.end <= own.end)
         .collect();
-    let now = world.mentions(letter);
+    // Now, or once the question that stands over them has its answer.
+    let mut later = world.clone();
+    let _ = later.step(&format!("{letter}: all"));
+    let (now, later) = (world.mentions(letter), later.mentions(letter));
     let mut words = capitals(&text, &own);
     words.retain(|at| (said.iter()).all(|said| at.start < said.start || said.end < at.end));
     for at in words {
         let of_other = left.iter().any(|l| l.start <= at.start && at.end <= l.end);
         let meets = |m: &Mention| m.real.start < at.end && at.start < m.real.end;
-        if of_other && !(now.iter()).any(|m| !matches!(m.is, Is::Left(_)) && meets(m)) {
+        let mut all = now.iter().chain(&later);
+        if of_other && !all.any(|m| !matches!(m.is, Is::Left(_)) && meets(m)) {
             return Err(format!("{:?} of {found:?} is not asked about", &text[at]));
         }
     }
@@ -4445,7 +4507,9 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
             (Some((a, false)), Some((b, false))) => a != b,
             _ => false,
         };
-        if halves {
+        // The test's own scan after an edit finds nothing, and so says nothing
+        // of the other half: the next one does.
+        if halves && world.letters[letter].read == text {
             return Err(format!("{:?} is parted", &text[first.start..second.end]));
         }
     }
@@ -5035,15 +5099,17 @@ fn joins_by_full_name(world: &World, before: &World, letter: &str) -> Result<(),
         let person = |n: Number| {
             (old.get(old.root(n))).is_some_and(|name| name.category == Category::Person)
         };
+        // By its real words: of the "Ann Lee" that waits "Ann" may be replaced.
+        let real = before.letters[letter].d.real_text();
         let waits = (state.finds.iter())
             .filter(|find| find.category == Category::Person)
-            .map(|find| state.shown(&find.range))
-            .map(|at| (at.start, &state.text[at]));
+            .map(|find| state.real(find.range.start)..state.real(find.range.end))
+            .map(|at| (&real[..at.start], &real[at]));
         let stands = (state.places.iter())
             .filter(|p| person(p.number))
-            .filter_map(|p| Some((p.range.start, p.words.as_deref()?)));
+            .filter_map(|p| Some((&state.text[..p.range.start], p.words.as_deref()?)));
         let whole: Vec<_> = (waits.chain(stands))
-            .map(|(at, words)| (sorted(&stems(words)), title(&state.text[..at], words)))
+            .map(|(ahead, words)| (sorted(&stems(words)), title(ahead, words)))
             .filter(|(w, _)| {
                 w.len() > 1 && lone.len() == 1 && lone.iter().all(|one| w.contains(*one))
             })

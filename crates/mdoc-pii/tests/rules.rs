@@ -85,9 +85,9 @@ fn no_random_steps_break_a_rule() {
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
 
-/// Sequences whose names the search took for two, though they are one.
+/// Sequences in which the search saw a broken rule, though mdoc was right.
 #[test]
-fn what_is_one_name_is_no_broken_rule() {
+fn what_is_right_is_no_broken_rule() {
     for steps in [
         // "Ms Lee" is not Mr Ann Lee.
         "A: doc Bob Lee sat. Mr Ann Lee paid. / A: scan Bob Lee|Ann Lee / A: all \
@@ -97,6 +97,23 @@ fn what_is_one_name_is_no_broken_rule() {
          / A: org Ann Maria Lee#0 / A: type Ann Lee Ltd came. / A: scan Ann Lee Ltd=org / A: all",
         "A: doc Elm Row LLP sat. / B@2: doc Elm Row paid. / A: scan Elm Row LLP=org / A: all \
          / B: scan Elm Row=org / B: all / A: move 2",
+        // The kept "Lee" was typed over.
+        "A: doc Bob met Lee today. / A: scan Lee / A: keep Lee / A: over  Lee|Ann Lee",
+        // No scan has read the copy yet.
+        "A: doc So x met. / A: over x|Hart / A: scan Hart / A: all / A: over So |So Bo-\\n \
+         / A: scan Bo / A: keep Hart / A: double Bo",
+        // Each of its words has its answer.
+        "A: doc Stone-\\nHart Bob Stone-Hart met. / A: detect Bob / A: not Bob Stone-Hart \
+         / A: keep-one Stone-\\nHart#0 / A: scan Hart Bob Stone-Hart",
+        // "Ann" is asked about once Peter Roberts has his answer.
+        "A: doc - Peter Roberts\\n- Peter\\nRoberts Ann Lee paid. - Peter Roberts\\n- Peter\\n\
+         Roberts Ann Lee left. / A: scan Ann Lee / A: keep Ann Lee / A: scan Roberts Ann",
+        // One answer is for the firm with and without its legal form.
+        "A: doc called Elm Row LLP. left. / A: instead Elm#0 / A: scan called Elm Row \
+         / A: keep-one called Elm Row LLP#0",
+        // "PERSON_2 Meyer" waits, which is Lucas Meyer.
+        "A: doc Lucas paid. Lucas Meyer sat. / C@2: doc Lucas Meyer / C: scan Lucas Meyer / C: all \
+         / A: scan Lucas#1 / A: replace Lucas / A: detect § Meyer / A: move 2",
     ] {
         let steps: Vec<String> = steps.split(" / ").map(str::to_owned).collect();
         assert_eq!(search::play(&steps), Ok(()), "{steps:?}");
