@@ -56,7 +56,7 @@ Decided once, when a find is accepted; only the user changes it.
   a known person's name says nothing without it. "Ltd" and "Limited" are one
   form, "Ltd" and "LLP" two firms; "Elm Row" beside both is nobody's.
 - **A man's and a woman's title** in a Project never belong to one person,
-  except before the same full name: who has both is ruled out by neither.
+  except before the same full name; both rule nobody out.
   Neither "Mr Grant", "Mrs Grant" nor "Grant" joins a full name both fit.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
