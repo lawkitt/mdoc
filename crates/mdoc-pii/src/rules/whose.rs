@@ -1223,10 +1223,11 @@ impl<'a> Asked<'a> {
         });
         own.extend(combined.filter_map(|(at, ..)| seen.text.woman(&seen.open.marks[at].range)));
         if let Some(one) = self.called(full) {
-            // Also before another name of theirs that waits here.
-            let waits = self.spans.iter().zip(self.people());
-            let theirs = waits.filter(|(_, who)| **who == Some(one));
-            own.extend(theirs.filter_map(|(find, _)| seen.text.woman(&find.range)));
+            // Also before another name of theirs that waits here, but not a
+            // shorter form of this one.
+            let waits = self.spans.iter().zip(&self.words).zip(self.people());
+            let theirs = waits.filter(|((_, w), who)| **who == Some(one) && !w.within(full, true));
+            own.extend(theirs.filter_map(|((find, _), _)| seen.text.woman(&find.range)));
             own.extend(seen.titles_there(one));
         }
         match own.len() {
@@ -2040,9 +2041,12 @@ impl Seen<'_> {
         wordings: &Wordings,
     ) -> Option<bool> {
         let one = self.called(full, wordings);
-        let is_one = |w: &Words| w.same(full) || one.is_some() && self.called(w, wordings) == one;
+        let other = |w: &Words| w.len() > 1 && !w.within(full, true);
+        let is_one = |w: &Words| {
+            w.same(full) || one.is_some() && other(w) && self.called(w, wordings) == one
+        };
         let here = (waits.iter())
-            .filter(|(w, _)| w.len() > 1 && is_one(w))
+            .filter(|(w, _)| is_one(w))
             .filter_map(|(_, woman)| *woman);
         let there = one.map(|one| self.titles_there(one)).unwrap_or_default();
         only(&here.chain(there).collect())
