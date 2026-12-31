@@ -3,7 +3,7 @@ use super::{
     Document, Number, Project, Refused,
     open::{Open, Span, What, overlap, shown},
     records::{Held, Left, Name, Once, Place, PlaceId, Read, Reply, Source, Summary},
-    whose::{Seen, Wordings, two},
+    whose::{Asked, Seen, Wordings, two},
     words::{Text, Words, latin, title},
 };
 use crate::Category;
@@ -514,19 +514,27 @@ fn meeting(
                     None => Vec::new(),
                 };
                 // The document's own full name comes first, also while it waits
-                // to be replaced.
+                // to be replaced; but not where somebody else fits, too.
                 let woman = here.woman(*root);
                 let own: Vec<_> = (waits.iter())
                     .filter(|(_, other)| !two(woman, *other))
                     .map(|(full, _)| full)
                     .filter(|full| person && words.len() == 1 && words.shortens(full))
-                    .map(|full| there.holders(full, Category::Person, None, &wordings))
+                    .map(|full| {
+                        let held = there.holders(full, Category::Person, None, &wordings);
+                        let one = to.names.one_of(&held);
+                        let asked = Asked::of(&there, Vec::new());
+                        (held, !asked.fits_another(words, full, one, woman))
+                    })
                     .collect();
-                if !own.is_empty() {
+                if !own.is_empty() && own.iter().all(|(_, alone)| *alone) {
+                    let own: Vec<_> = own.into_iter().map(|(held, _)| held).collect();
                     held = match own.iter().any(Vec::is_empty) {
                         true => Vec::new(),
                         false => own.concat(),
                     };
+                } else if !own.is_empty() {
+                    held.retain(|n| there.is_open(*n));
                 }
                 if held.is_empty() {
                     held.extend(firm());

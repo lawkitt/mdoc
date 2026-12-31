@@ -320,13 +320,28 @@ impl Open {
 
     /// What is decided, and in which Project words were left as they are.
     pub fn over(&self) -> impl Iterator<Item = (Over, Option<&str>)> {
-        let marks = (self.said()).map(|mark| (&mark.range, !mark.is_left(), mark.said_in()));
+        let marks = (self.said()).map(|mark| {
+            let left = match mark.what {
+                What::Left { how, .. } => Some(how.category()),
+                _ => None,
+            };
+            (&mark.range, left, mark.said_in())
+        });
         let wide = self.wide.iter().filter(|wide| self.is_split(wide));
-        let wide =
-            wide.filter_map(|wide| Some((&wide.range, false, Some(wide.said_in.as_deref()?))));
-        marks.chain(wide).map(|(range, replaced, said_in)| {
-            let range = range.clone();
-            (Over { range, replaced }, said_in)
+        let wide = wide.filter_map(|wide| {
+            Some((
+                &wide.range,
+                Some(wide.how.category()),
+                Some(wide.said_in.as_deref()?),
+            ))
+        });
+        marks.chain(wide).map(|(range, left, said_in)| {
+            let over = Over {
+                range: range.clone(),
+                replaced: left.is_none(),
+                left,
+            };
+            (over, said_in)
         })
     }
 

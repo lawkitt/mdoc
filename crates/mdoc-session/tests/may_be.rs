@@ -159,7 +159,7 @@ fn the_same_person_before_replace_is_that_letters_where_two_fit() {
         "Daniel Okafor wrote. Okafor left.",
         &["Daniel Okafor", "Okafor"],
     );
-    assert_eq!(own.text(), "PERSON_1 wrote. PERSON_1 left.");
+    assert_eq!(own.text(), "PERSON_1 wrote. PERSON_4 left.");
     let other = letters.replaced("Okafor wrote.", &["Okafor"]);
     assert_eq!(other.text(), "PERSON_4 wrote.");
     assert_eq!(letters.asked(&[]).len(), 1);
@@ -671,18 +671,18 @@ fn same_as_of_a_name_that_one_has_is_for_every_letter() {
     }
 }
 
-/// Samuel Okafor is new, and the letter calls him Okafor, too: a surname that
-/// Daniel has as well. He is himself all the same, so Nadia is him in every
-/// letter, wherever in this one the user points at him.
+/// Samuel Okafor is new, and the letter calls him Mr Okafor, too: a surname
+/// that Dana has as well, but she is a Mrs. He is himself all the same, so
+/// Nadia is him in every letter, wherever in this one the user points at him.
 #[test]
 fn same_as_somebody_new_with_a_full_name_is_for_every_letter() {
     for his in [1, 2] {
         let letters = Letters::new();
-        letters.replaced("Daniel Okafor paid.", &["Daniel Okafor"]);
+        letters.replaced("Mrs Dana Okafor paid.", &["Dana Okafor"]);
         let first = letters.replaced("Nadia called.", &["Nadia"]);
         let nadia = first.state().places[0].number;
         let found = ["Nadia", "Samuel Okafor", "Okafor"];
-        let mut second = letters.letter("Nadia met Samuel Okafor. Okafor left.", &found);
+        let mut second = letters.letter("Nadia met Samuel Okafor. Mr Okafor left.", &found);
         let who = whose(&mut second);
         assert!(
             matches!(&who[1], Who::New(_)) && who[1] == who[2],

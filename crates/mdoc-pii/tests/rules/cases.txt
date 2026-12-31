@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-561 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+580 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -59,7 +59,7 @@ A@0: doc Alex met Bob. Alex Lee left. Alex sat. / A: scan Lee|Alex Lee / A: all 
 B@0: doc Alex met Bob. Alex Lee left. Alex sat. / B: scan Alex Lee|Alex / B: all / A: move 1 / B: move 1
 B: hand / B: reads PERSON_1 wrote. => Alex Lee wrote.
 ## 2078 renaming a short form renames the person
-A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / A: scan Ann Lee|Lee / A: all / B: doc Lee Kim ran. Lee sat. / B: scan Lee|Kim|Lee Kim
+A: doc Ann Lee wrote. Lee paid Bob. Ann Lee left. / A: scan Ann Lee|Lee / A: all / B@2: doc Lee Kim ran. Lee sat. / B: scan Lee|Kim|Lee Kim
 B: type person 1 / B: rename Lee#0|C1 / B: all / B: stands C_2 ran. C_2 sat. person 1
 ## 2087 opening twice gives the same letter
 A: doc Mr Ann Lee met Bob. Lee paid. / A: scan Ann Lee / A: scan Mr Ann Lee / A: all / A: forget Mr Ann Lee
@@ -107,7 +107,7 @@ A: = PERSON_2 met PERSON_3. PERSON_4 left. / A: reads PERSON_4 left. => Bennett 
 ## 2109 1 the same with Maya taken off before
 Q@2: doc Elizabeth Bennett sat. Bennett ran. / Q: scan Elizabeth Bennett / Q: all
 A: doc Maya Bennett met Daniel Bennett. Bennett left. / A: scan Maya Bennett|Daniel Bennett / A: all / A: not Maya Bennett / A: move 2 / A: all
-A: = Maya PERSON_3 met PERSON_3. PERSON_4 left. / A: reads PERSON_4 left. => Bennett left.
+A: = Maya PERSON_4 met PERSON_3. PERSON_4 left. / A: reads PERSON_4 left. => Bennett left.
 ## 2109 2 only Maya found
 A: doc Maya Bennett met Daniel Bennett. Bennett left. / A: scan Maya Bennett / A: all / A: = PERSON_1 met PERSON_2. PERSON_3 left.
 A: reads PERSON_1 met PERSON_2. PERSON_3 left. => Maya Bennett met Daniel Bennett. Bennett left.
@@ -1692,9 +1692,54 @@ B: type Okafor called. / B: scan Okafor / B: all / B: = PERSON_2 wrote. PERSON_2
 ## one that is none of them stays that one's in later letters
 A: doc Daniel Okafor met Samuel Okafor. / A: scan Daniel Okafor|Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / C: doc Okafor sat. / C: scan Okafor / C: all / C: = PERSON_3 sat.
 D: doc Okafor paid. / D: scan Okafor / D: all / C: new Okafor / C: list-merge 4|Daniel Okafor / D: = PERSON_3 paid. / E: doc Okafor left. / E: scan Okafor / E: all / E: = PERSON_3 left.
-## the only full name of a letter comes first
+## it is the same where the letter names one of the two in full (R33, 2026-12-31)
 A: doc Daniel Okafor met Samuel Okafor. / A: scan Daniel Okafor|Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor
-C: doc Daniel Okafor sat. Okafor left. / C: scan Daniel Okafor|Okafor#1 / C: all / C: = PERSON_1 sat. PERSON_1 left.
+C: doc Daniel Okafor sat. Okafor left. / C: scan Daniel Okafor|Okafor#1 / C: all / C: = PERSON_1 sat. PERSON_4 left.
+-- the answer counts for the letter, also for what is typed there, and a new letter asks again
+C: list-merge 4|Daniel Okafor / C: = PERSON_1 sat. PERSON_1 left. / C: type Okafor ran. / C: scan Okafor#2 / C: all / C: stands PERSON_1 sat. PERSON_1 left. PERSON_1 ran.
+D: doc Daniel Okafor paid. Okafor came. / D: scan Daniel Okafor|Okafor#1 / D: all / D: = PERSON_1 paid. PERSON_5 came.
+-- Undo of the answer brings the question back
+D: same-all Okafor#0|Daniel Okafor / D: stands PERSON_1 paid. PERSON_1 came. / D: undo / D: stands PERSON_1 paid. PERSON_5 came.
+## mother and daughter: the letter is to the one and names the other
+A: doc Theodora Lindgren and Ida Lindgren live there. / A: scan Theodora Lindgren|Ida Lindgren / A: all
+B: doc Dear Ms Lindgren, your mother Theodora Lindgren died. / B: scan Lindgren#0|Theodora Lindgren / B: all / B: = Dear Ms PERSON_3, your mother PERSON_1 died.
+## two brothers, one of whom writes
+A: doc Edmund Farrow met Lucas Farrow. / A: scan Edmund Farrow|Lucas Farrow / A: all
+B: doc Dear Mr Farrow, I am sorry. Yours, Lucas Farrow / B: scan Farrow#0|Lucas Farrow / B: all / B: = Dear Mr PERSON_3, I am sorry. Yours, PERSON_2
+## a title that rules the other out leaves one
+A: doc Mr Edmund Farrow met Mrs Clara Farrow. / A: scan Edmund Farrow|Clara Farrow / A: all
+B: doc Clara Farrow paid. Mrs Farrow left. / B: scan Clara Farrow|Farrow#1 / B: all / B: = PERSON_2 paid. Mrs PERSON_2 left.
+C: doc Edmund Farrow paid. Mr Farrow left. / C: scan Edmund Farrow|Farrow#1 / C: all / C: = PERSON_1 paid. Mr PERSON_1 left.
+D: doc Clara Farrow paid. Farrow left. / D: scan Clara Farrow|Farrow#1 / D: all / D: = PERSON_2 paid. PERSON_3 left.
+## a patronymic or another basic form rules one out, a case that both can have none
+A: doc Павлов Дмитрий Андреевич и Павлова Марина Сергеевна. / A: scan Павлов Дмитрий Андреевич|Павлова Марина Сергеевна / A: all
+B: doc Павлова Марина Сергеевна здесь. Письмо Павловой. / B: scan Павлова Марина Сергеевна|Павловой / B: all / B: = PERSON_2 здесь. Письмо PERSON_2.
+C: doc Павлов Дмитрий Андреевич здесь. Нет Павлова. / C: scan Павлов Дмитрий Андреевич|Павлова / C: all / C: = PERSON_1 здесь. Нет PERSON_3.
+## where one full name fits, or the other is only somebody's form, the word joins as before
+A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc S. Okafor wrote. / B: scan S. Okafor / B: all
+C: doc Samuel Okafor sat. Okafor left. / C: scan Samuel Okafor|Okafor#1 / C: all / C: = PERSON_1 sat. PERSON_1 left.
+D@2: doc Daniel Okafor came. / D: scan Daniel Okafor / D: all / E: doc Samuel Okafor ran. Okafor won. / E: scan Samuel Okafor|Okafor#1 / E: all / E: = PERSON_1 ran. PERSON_1 won.
+## a second one who becomes known changes nothing that was replaced
+A: doc Karen Walsh sat. Walsh left. / A: scan Karen Walsh|Walsh#1 / A: all / A: = PERSON_1 sat. PERSON_1 left. / B: doc Peter Walsh paid. / B: scan Peter Walsh / B: all / A: = PERSON_1 sat. PERSON_1 left.
+A: type Walsh ran. / A: scan Walsh#2 / A: all / A: stands PERSON_1 sat. PERSON_1 left. PERSON_1 ran. / C: doc Karen Walsh came. Walsh won. / C: scan Karen Walsh|Walsh#1 / C: all / C: = PERSON_1 came. PERSON_3 won.
+## also one who only waits in another letter
+A: doc Karen Walsh sat. / A: scan Karen Walsh / A: all / B: doc Peter Walsh paid. / B: scan Peter Walsh / C: doc Karen Walsh came. Walsh won. / C: scan Karen Walsh|Walsh#1 / C: all / C: = PERSON_1 came. PERSON_2 won.
+## and one known by the word alone, whom the user kept apart
+A: doc Karen Walsh sat. / A: scan Karen Walsh / A: all / B: doc Walsh paid. / B: scan Walsh / B: all / B: = PERSON_2 paid. / B: apart 1|2
+C: doc Karen Walsh came. Walsh won. / C: scan Karen Walsh|Walsh#1 / C: all / C: = PERSON_1 came. PERSON_3 won.
+## but not while nobody has said whose that word is
+A: doc Karen Walsh sat. / A: scan Karen Walsh / A: all / B: doc Walsh paid. / B: scan Walsh / B: all / C: doc Karen Walsh came. Walsh won. / C: scan Karen Walsh|Walsh#1 / C: all / C: = PERSON_1 came. PERSON_1 won.
+## what another letter said of the word chooses nobody where two fit
+A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor
+C@0: doc Okafor ran. Olivia Okafor sat. / C: scan Okafor#0|Olivia Okafor / C: replace-one Okafor#0 / C: move 1 / C: all / C: = PERSON_3 ran. PERSON_4 sat.
+D: doc Olivia Okafor left. Okafor won. / D: scan Olivia Okafor|Okafor#1 / D: all / D: = PERSON_4 left. PERSON_3 won.
+E@2: doc Daniel Harts Brief kam an. / E: scan Daniel Harts / E: all / F@2: doc Hart schrieb. / F: scan Hart / F: all / F: list-merge Hart|Daniel Harts
+G@2: doc Maya Hart las ihn. Hart ging. / G: scan Maya Hart|Hart#1 / G: all / G: = PERSON_7 las ihn. PERSON_8 ging.
+## who is known with the other title is ruled out in a find elsewhere, too
+A: doc Mr Edmund Farrow met Mrs Clara Farrow. / A: scan Edmund Farrow|Clara Farrow / A: all / B: doc Mr Edmund Farrow arrived. / B: scan Edmund Farrow
+C: doc Clara Farrow paid. Mrs Farrow left. / C: scan Clara Farrow|Farrow#1 / C: all / C: = PERSON_2 paid. Mrs PERSON_2 left.
+## and the first name of two
+A: doc Daniel Hart met Daniel Lee. / A: scan Daniel Hart|Daniel Lee / A: all / B: doc Daniel Hart sat. Daniel left. / B: scan Daniel Hart|Daniel#1 / B: all / B: = PERSON_1 sat. PERSON_3 left.
 ## where one full name fits, an answer counts everywhere, until there is a second
 A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C: doc Okafor left. / C: scan Okafor / C: all / C: = PERSON_1 left.
 D: doc Daniel Okafor sat. / D: scan Daniel Okafor / D: all / E: doc Okafor ran. / E: scan Okafor / E: all / E: = PERSON_4 ran. / C: = PERSON_1 left.
@@ -1718,8 +1763,8 @@ C@0: doc Okafor paid. / C: scan Okafor / C: all / C: move 1 / C: = PERSON_5 paid
 ## a second full name counts before it is replaced, too
 A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C: doc Daniel Okafor sat. / C: scan Daniel Okafor / D: doc Okafor left. / D: scan Okafor / D: all / D: stands PERSON_3 left.
 -- also where it waits in the letter that moves in
-E@0: doc Okafor ran. Olivia Okafor sat. / E: scan Okafor#0|Olivia Okafor / E: replace-one Okafor#0 / E: move 1 / E: stands PERSON_4 ran. Olivia Okafor sat.
-F@0: doc Okafor ran. Samuel Okafor sat. / F: scan Okafor#0|Samuel Okafor / F: replace-one Okafor#0 / F: move 1 / F: all / F: = PERSON_1 ran. PERSON_1 sat.
+E@0: doc Okafor ran. Olivia Okafor sat. / E: scan Okafor#0|Olivia Okafor / E: replace-one Okafor#0 / E: move 1 / E: stands PERSON_3 ran. Olivia Okafor sat.
+F@0: doc Okafor ran. Samuel Okafor sat. / F: scan Okafor#0|Samuel Okafor / F: replace-one Okafor#0 / F: move 1 / F: all / F: = PERSON_3 ran. PERSON_1 sat.
 ## the same person waiting in another letter is no second one
 A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor / C: doc Samuel Okafor sat. / C: scan Samuel Okafor / D: doc Okafor left. / D: scan Okafor / D: all / D: stands PERSON_1 left.
 
@@ -2024,3 +2069,18 @@ C: list-merge 1|2 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C:
 ## a Keep goes along with a sentence, also beside longer words that end inside an alias of it
 A: doc We met Cedar. Paid by Rosa Kim yesterday. It rained. / A: scan Rosa Kim / A: all / A: scan Cedar. Paid by=org / A: fix Cedar. Paid by|Cedar. Paid by Rosa
 A: not Cedar. Paid by Rosa / A: mark Paid by Rosa Kim / A: keep Paid by Rosa Kim / A: down Paid by / A: scan Paid by Rosa Kim / A: asks
+## what is said of a firm with its legal form is said of the firm in it, whichever is known first
+A: doc Elm Row paid. / A: scan Elm Row=org / A: all / B: doc We met Elm Row Ltd today. Elm Row left. / B: asks Elm Row Ltd|Elm Row / B: not Elm Row Ltd / B: asks Elm Row / B: undo / B: keep-one Elm Row Ltd / B: asks Elm Row / B: all / B: stands We met Elm Row Ltd today. ORG_1 left.
+C: doc Общество «Кедр» ООО тут. / C: scan Общество «Кедр» ООО=org / C: not Общество «Кедр» ООО / D: doc Общество «Кедр» тут. / D: scan Общество «Кедр»=org / D: all / C: asks / C: = Общество «Кедр» ООО тут.
+E: doc We met Elm Row LLP. / E: scan Elm Row LLP=org / E: not Elm Row LLP / E: scan Elm Row=org / E: asks
+## and of the firm without it, of the form behind it, but of no other firm's
+B: doc We met Elm Row Ltd. / B: scan Elm Row=org / B: not Elm Row / A: doc Elm Row Ltd wrote to Limited Brands International. / A: scan Elm Row Ltd=org|Limited Brands International=org / A: all / B: asks / B: = We met Elm Row Ltd.
+C: doc We invited Elm Row, Limited Brands International and others. / C: scan Elm Row=org|Limited Brands International=org / C: not Elm Row / C: asks Limited Brands International / C: all / C: = We invited Elm Row, ORG_2 and others.
+## a firm of one word is no different, but a person in its name is somebody else
+A: doc Northwind paid. / A: scan Northwind=org / A: all / B: doc We met Northwind Ltd. / B: scan Northwind Ltd=org / B: not Northwind Ltd / B: asks
+C: doc Ann Lee sat. / C: scan Ann Lee / C: all / D: doc We met Ann Lee Ltd. / D: scan Ann Lee Ltd=org / D: not Ann Lee Ltd / D: asks Ann Lee
+-- nor does an answer about a person say anything of the firm
+E: doc We saw Ann Lee Ltd. / E: scan Ann Lee / E: not Ann Lee / F: doc Ann Lee Ltd paid. / F: scan Ann Lee Ltd=org / F: all / E: asks Ann Lee Ltd / E: refused / E: not Ann Lee Ltd / E: asks Ann Lee / E: not Ann Lee / E: = We saw Ann Lee Ltd.
+## the user's own mark counts later, and in another Project what is known there
+A: doc We met Elm Row Ltd. / A: scan Elm Row Ltd=org / A: not Elm Row Ltd / A: mark Elm Row=org / A: asks Elm Row
+B: doc We met Elm Row Ltd. / B: scan Elm Row Ltd=org / B: not Elm Row Ltd / C@2: doc Elm Row paid. / C: scan Elm Row=org / C: all / B: asks / B: move 2 / B: asks Elm Row Ltd
