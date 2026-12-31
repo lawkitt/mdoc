@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-603 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+605 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2133,3 +2133,7 @@ A: doc Ann Maria Lee sat. Lee ran. / A: scan Ann / A: all / A: scan Ann Maria Le
 A: doc We met [Northwind](https://x.invalid/Northwind) Limited. / A: scan [Northwind](https://x.invalid/Northwind) Limited=org / A: keep [Northwind](https://x.invalid/Northwind) Limited / A: mark Northwind=org / A: replace-one Northwind#0 / A: asks Northwind / A: refused
 ## also of a person
 A: doc We met Ann <span title="Maria">Lee</span> Hart. / A: scan Ann <span title="Maria">Lee</span> Hart / A: not Ann <span title="Maria">Lee</span> Hart / A: mark Ann / A: replace-one Ann#0 / B: doc Ann Maria Lee Hart paid. / B: scan Ann Maria Lee Hart / B: all / A: refused
+## nor does an answer about a firm say anything of its other name in a comment there
+A: doc We met Elm <!-- Maple Street --> Row Limited. / A: scan Elm <!-- Maple Street --> Row Limited=org / A: not Elm <!-- Maple Street --> Row Limited / B: doc Elm Row trades as Maple Street. / B: scan Elm Row=org|Maple Street=org / B: all / B: list-merge Maple Street|Elm Row / A: asks Maple Street / A: refused
+## also with a word of the firm replaced before
+A: doc We met Elm <!-- Maple Street --> Row Limited. / A: scan Elm=org / A: all / A: scan Elm <!-- Maple Street --> Row Limited=org / A: not Elm <!-- Maple Street --> Row Limited / B: doc Elm Row trades as Maple Street. / B: scan Elm Row=org|Maple Street=org / B: all / B: list-merge Maple Street|Elm Row / A: asks Maple Street / A: refused

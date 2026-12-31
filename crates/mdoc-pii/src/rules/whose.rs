@@ -1776,7 +1776,9 @@ impl<'s> Decided<'s> {
             one.here || !other.here || self.seen.text.covered(at, &self.here)
         };
         let is_one_at = |at, other| inside(at) && is_one(other) && counts(at, other);
-        whole.any(|(at, who)| is_one_at(at, &self.said[*who]))
+        // A comment in them says another name of theirs, which nobody read.
+        let read = |at: &Range<usize>| self.seen.text.reads(at, range);
+        whole.any(|(at, who)| is_one_at(at, &self.said[*who]) && read(at))
             || left.any(|over| {
                 let words = || Words::of(&self.seen.open.text[over.range.clone()]);
                 let says = |words: Words| {

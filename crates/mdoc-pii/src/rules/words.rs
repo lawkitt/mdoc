@@ -1626,6 +1626,11 @@ impl<'s> Text<'s> {
         words
     }
 
+    /// Whether the words `at` show the name at `range` in them to a reader.
+    pub fn reads(&self, at: &Range<usize>, range: &Range<usize>) -> bool {
+        self.reading.excuses(at, range)
+    }
+
     /// Whether each word in `range` is under one of `places`, or is in `left`,
     /// where the user could read it, and under one of its `rests`.
     pub fn still_in(
