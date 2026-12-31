@@ -68,7 +68,7 @@ fn every_fixed_case_holds() {
         .into_iter()
         .unzip();
     let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
-    assert_eq!(cases, 149 + 592);
+    assert_eq!(cases, 149 + 600);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",

@@ -1740,11 +1740,21 @@ impl<'s> Decided<'s> {
             (has(&left.range, range) || has(range, &left.range))
                 && firm::same_words(&words(&left.range), &words(range))
         };
-        // The user's own mark in them counts later.
         let firm = Some(Category::Organization);
-        let is_left = |over: &&Over| over.left == firm && !self.seen.open.is_wide(&over.range);
+        let is_left = |over: &&Over| over.left == firm && self.still_left(range, over);
         category == Category::Organization
             && over.at(range).filter(is_left).any(|left| is_it(&left))
+    }
+
+    /// Whether what the user said of the words `over` still counts for `range`
+    /// in them. An alias there changes nothing, but the user's own later mark
+    /// takes its words out of them.
+    fn still_left(&self, range: &Range<usize>, over: &Over) -> bool {
+        let open = self.seen.open;
+        !open.is_wide(&over.range) || {
+            let marks: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
+            self.seen.text.runs(range, &marks).is_empty()
+        }
     }
 
     /// Whether `range` is in words that are decided and are that name's.
@@ -1756,8 +1766,7 @@ impl<'s> Decided<'s> {
         };
         let whole = self.whole_at.touched(range).into_iter();
         let mut whole = whole.map(|at| &self.whole[at]);
-        // In words where something was decided since, she may be known anew.
-        let is_left = |over: &&Over| !over.replaced && !self.seen.open.is_wide(&over.range);
+        let is_left = |over: &&Over| !over.replaced && self.still_left(range, over);
         let mut left = over.at(range).filter(is_left);
         // What this document alone says hides nobody of the new Project.
         let counts = |at: &Range<usize>, other: &SaidBy| {
