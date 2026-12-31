@@ -138,6 +138,9 @@ fn what_is_right_is_no_broken_rule() {
         "A@2: doc Lee\u{200e}and Belle. / B@2: doc Partner. / A: move 1 / A: type Ann Lee sat. \
          / A: scan Ann Lee / A: all / B: type Ann Lee met Lee. / B: scan Ann Lee \
          / B: replace-one Ann Lee#0 / B: move 1",
+        // "Whitlock" is somebody known, once "Oakes" was marked beside it.
+        "A@1: doc Whitlock-\\nOakes a. / B@1: doc Ann Whitlock met Bob. / B: scan Ann Whitlock \
+         / B: all / A: scan Whitlock-\\nOakes / A: keep Whitlock-\\nOakes / A: mark Oakes",
     ] {
         let steps: Vec<String> = steps.split(" / ").map(str::to_owned).collect();
         assert_eq!(search::play(&steps), Ok(()), "{steps:?}");

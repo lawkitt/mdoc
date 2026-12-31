@@ -4446,7 +4446,18 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         .collect();
     let marks = ['|', '#', '`', '[', ']', '<', '*', '_', '~', '=', '\\', '§'];
     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    let split: Vec<_> = wide(d).collect();
+    let rests = d.state.left.iter().filter(|left| left.said_in.is_none());
+    let rests: Vec<_> = rests
+        .map(|left| real(d, left.range.start)..real(d, left.range.end))
+        .collect();
     let (all, owner) = (world.mentions(letter), world.owner(letter));
+    // The words of all who were replaced in the Project.
+    let given: BTreeSet<String> = (world.letters_of(&owner).iter())
+        .flat_map(|id| &world.letters[id].d.state.places)
+        .filter_map(|place| place.words.as_deref())
+        .flat_map(|words| words.split(|c: char| !part(c)).map(str::to_owned))
+        .collect();
     for (at, _) in text.match_indices("-\n") {
         let line = text[..at].rsplit('\n').next().unwrap_or_default();
         let next = &text[at + 2..];
@@ -4529,6 +4540,12 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
             (Some((a, false)), Some((b, false))) => a != b,
             _ => false,
         };
+        // Once the user marked one half of the whole name that has its answer, the
+        // other one is asked about if somebody is known by it, as on one line.
+        let split = (split.iter()).any(|at| at.start <= first.start && second.end <= at.end);
+        let rest = |half: &Range<usize>| rests.iter().any(|at| at == half);
+        let mut own = [&first, &second].into_iter().filter(|half| rest(half));
+        let halves = halves && !(split && own.any(|half| given.contains(&text[half.clone()])));
         // The test's own scan after an edit finds nothing, and so says nothing
         // of the other half: the next one does.
         if halves && world.letters[letter].read == text {
