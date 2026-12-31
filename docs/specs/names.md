@@ -87,8 +87,9 @@ All else gets its own alias.
   there; a choice by hand stays. No longer name reaches over them. What is cut
   off is asked about: capitalized words, or any if corrected before.
 - **Typing into an alias** drops the place; its words stay known.
-- **Not a name** and **Keep** decide about exactly those words, until the
-  user marks them. Another name in them, found or known, is asked about, for those words alone: "Oakes" in "landlord Oakes", not in
+- **Not a name** and **Keep** decide about exactly those words, a firm's with
+  or without its legal form, until the user marks them. Another name in them
+  is asked about, for those words alone: "Oakes" in "landlord Oakes", not in
   "Margaret Oakes".
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links

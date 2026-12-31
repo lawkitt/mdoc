@@ -2179,6 +2179,8 @@ fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usi
 pub(super) struct Over {
     pub range: Range<usize>,
     pub replaced: bool,
+    /// As what the user was asked about words that were left.
+    pub left: Option<Category>,
 }
 
 /// All that was decided in a document, by where it stands.

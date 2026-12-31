@@ -219,6 +219,14 @@ pub enum Left {
     NotAName(Category),
 }
 
+impl Left {
+    /// As what the user was asked about the words.
+    pub(super) fn category(self) -> Category {
+        let (Self::Keep(category) | Self::NotAName(category)) = self;
+        category
+    }
+}
+
 /// Words still to decide.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Find {

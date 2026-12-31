@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-573 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+578 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2060,3 +2060,18 @@ C: list-merge 1|2 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C:
 ## a Keep goes along with a sentence, also beside longer words that end inside an alias of it
 A: doc We met Cedar. Paid by Rosa Kim yesterday. It rained. / A: scan Rosa Kim / A: all / A: scan Cedar. Paid by=org / A: fix Cedar. Paid by|Cedar. Paid by Rosa
 A: not Cedar. Paid by Rosa / A: mark Paid by Rosa Kim / A: keep Paid by Rosa Kim / A: down Paid by / A: scan Paid by Rosa Kim / A: asks
+## what is said of a firm with its legal form is said of the firm in it, whichever is known first
+A: doc Elm Row paid. / A: scan Elm Row=org / A: all / B: doc We met Elm Row Ltd today. Elm Row left. / B: asks Elm Row Ltd|Elm Row / B: not Elm Row Ltd / B: asks Elm Row / B: undo / B: keep-one Elm Row Ltd / B: asks Elm Row / B: all / B: stands We met Elm Row Ltd today. ORG_1 left.
+C: doc Общество «Кедр» ООО тут. / C: scan Общество «Кедр» ООО=org / C: not Общество «Кедр» ООО / D: doc Общество «Кедр» тут. / D: scan Общество «Кедр»=org / D: all / C: asks / C: = Общество «Кедр» ООО тут.
+E: doc We met Elm Row LLP. / E: scan Elm Row LLP=org / E: not Elm Row LLP / E: scan Elm Row=org / E: asks
+## and of the firm without it, of the form behind it, but of no other firm's
+B: doc We met Elm Row Ltd. / B: scan Elm Row=org / B: not Elm Row / A: doc Elm Row Ltd wrote to Limited Brands International. / A: scan Elm Row Ltd=org|Limited Brands International=org / A: all / B: asks / B: = We met Elm Row Ltd.
+C: doc We invited Elm Row, Limited Brands International and others. / C: scan Elm Row=org|Limited Brands International=org / C: not Elm Row / C: asks Limited Brands International / C: all / C: = We invited Elm Row, ORG_2 and others.
+## a firm of one word is no different, but a person in its name is somebody else
+A: doc Northwind paid. / A: scan Northwind=org / A: all / B: doc We met Northwind Ltd. / B: scan Northwind Ltd=org / B: not Northwind Ltd / B: asks
+C: doc Ann Lee sat. / C: scan Ann Lee / C: all / D: doc We met Ann Lee Ltd. / D: scan Ann Lee Ltd=org / D: not Ann Lee Ltd / D: asks Ann Lee
+-- nor does an answer about a person say anything of the firm
+E: doc We saw Ann Lee Ltd. / E: scan Ann Lee / E: not Ann Lee / F: doc Ann Lee Ltd paid. / F: scan Ann Lee Ltd=org / F: all / E: asks Ann Lee Ltd / E: refused / E: not Ann Lee Ltd / E: asks Ann Lee / E: not Ann Lee / E: = We saw Ann Lee Ltd.
+## the user's own mark counts later, and in another Project what is known there
+A: doc We met Elm Row Ltd. / A: scan Elm Row Ltd=org / A: not Elm Row Ltd / A: mark Elm Row=org / A: asks Elm Row
+B: doc We met Elm Row Ltd. / B: scan Elm Row Ltd=org / B: not Elm Row Ltd / C@2: doc Elm Row paid. / C: scan Elm Row=org / C: all / B: asks / B: move 2 / B: asks Elm Row Ltd

@@ -97,6 +97,11 @@ pub(super) fn one_firm(a: &Words, b: &Words) -> bool {
     (a.forms == b.forms || without) && !(without && a.lone) && a.same(&b)
 }
 
+/// Whether both name one firm, whatever their forms are.
+pub(super) fn same_words(a: &Words, b: &Words) -> bool {
+    matches!((a.firm(), b.firm()), (Some(a), Some(b)) if a.same(&b))
+}
+
 /// What the firms among `known` are called without their forms, where that is
 /// no person's name, each with that one's place among them.
 pub(super) fn without_forms(known: &[(Rc<Words>, Category)]) -> Vec<(usize, Rc<Words>)> {

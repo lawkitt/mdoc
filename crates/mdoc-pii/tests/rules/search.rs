@@ -1956,8 +1956,12 @@ impl Known {
                         .any(|w| w.strip_suffix('s') == Some(&raw[..]))
                     && !full.to_lowercase().split(' ').any(|w| w == raw)
             };
-            full.any(|(_, full, _, firm)| {
-                if *firm && said.len() == 1 && stems(full).len() > 1 {
+            full.any(|(_, full, _, is_firm)| {
+                // With its legal form or without, it is one name.
+                if *is_firm && firm(&said).0 == firm(&stems(full)).0 {
+                    return true;
+                }
+                if *is_firm && said.len() == 1 && stems(full).len() > 1 {
                     return false;
                 }
                 if others && own_s(full) {
@@ -2063,6 +2067,11 @@ impl Known {
         let initial = |word: &Range<usize>| text[word.clone()].chars().count() == 1;
         if !words.iter().all(initial) {
             words.retain(|word| !initial(word));
+        }
+        // Nor does the legal form of a firm.
+        let form = |word: &Range<usize>| firm(&stems(&text[word.clone()])).0.is_empty();
+        if full.iter().any(|(_, _, who, firm)| *firm && *who == whose) && !words.iter().all(form) {
+            words.retain(|word| !form(word));
         }
         words.into_iter().all(|word| {
             let mut here = left.iter().filter(|(at, _)| covers(at, &word));
@@ -3364,13 +3373,7 @@ fn leaves_just_that(
         return Ok(());
     };
     let all = before.mentions(letter);
-    let ids: Vec<_> = before.letters.keys().cloned().collect();
-    let words = ids.iter().flat_map(|id| before.mentions(id));
-    let mut firms: Vec<String> = words.map(|m| m.words).collect();
     let (d, owner) = (&before.letters[letter].d, world.owner(letter));
-    for (_, name) in before.names.get(&owner).iter().flat_map(|n| n.iter()) {
-        firms.extend(name.words.iter().map(|held| held.words.clone()));
-    }
     let text = d.real_text();
     let around = |m: &Mention| left_around(d, &m.real).map(|at| stems(&text[at]));
     // "Титову" is "Титов" in a case.
@@ -3402,14 +3405,7 @@ fn leaves_just_that(
     let taken: Vec<&Mention> = all.iter().filter(is_one).collect();
     let now = world.mentions(letter);
     let is_asked = |o: &Mention| matches!(o.is, Is::Asked(_));
-    // "Elm Row Ltd" is asked about again where "Elm Row LLP" is (#2275).
-    // So is any firm that is known without its form.
-    let is_firm = without_form(&on_one_line(&m.words)).is_some()
-        || firm(&stems(&m.words)) == firm(&stems("Elm Row Ltd ООО"))
-        || firms
-            .iter()
-            .any(|other| one_firm(&stems(other), &stems(&m.words)));
-    if is_asked(&m) && !is_firm && now.iter().any(|n| is_asked(n) && n.real == m.real) {
+    if is_asked(&m) && now.iter().any(|n| is_asked(n) && n.real == m.real) {
         return Err(format!("{:?} is asked about after its answer", m.words));
     }
     let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;

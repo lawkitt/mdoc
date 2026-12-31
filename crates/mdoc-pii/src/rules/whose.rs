@@ -587,6 +587,7 @@ impl<'a> Seen<'a> {
         };
         let mut found: Vec<Span> = (self.open.finds.iter())
             .filter(|find| !decided.hides(&find.range, None))
+            .filter(|find| !decided.is_left_firm(&find.range, find.category, &decided.over))
             .cloned()
             .collect();
         let mut said = HashSet::new();
@@ -1629,6 +1630,7 @@ impl<'s> Decided<'s> {
             let own = own.map(|range| Over {
                 range: range.clone(),
                 replaced: true,
+                left: None,
             });
             Decisions::of(over.map(|(over, _)| over).chain(own).collect())
         };
@@ -1663,7 +1665,27 @@ impl<'s> Decided<'s> {
             _ => &self.over,
         };
         self.seen.text.covered(range, over)
-            || who.is_some_and(|one| self.is_own_part(range, one, over))
+            || who.is_some_and(|one| {
+                self.is_own_part(range, one, over) || self.is_left_firm(range, one.category, over)
+            })
+    }
+
+    /// Whether the firm at `range` is that of words left there: the legal form
+    /// is no part of its name, so what the user said of "Elm Row Ltd" is said
+    /// of the "Elm Row" in it, and the other way round. What was asked about
+    /// as a person says nothing of a firm: "Ann Lee" in "Ann Lee Ltd".
+    fn is_left_firm(&self, range: &Range<usize>, category: Category, over: &Decisions) -> bool {
+        let words = |at: &Range<usize>| Words::of(&self.seen.open.text[at.clone()]);
+        let has = |a: &Range<usize>, b: &Range<usize>| a.start <= b.start && b.end <= a.end;
+        let is_it = |left: &&Over| {
+            (has(&left.range, range) || has(range, &left.range))
+                && firm::same_words(&words(&left.range), &words(range))
+        };
+        // The user's own mark in them counts later.
+        let firm = Some(Category::Organization);
+        let is_left = |over: &&Over| over.left == firm && !self.seen.open.is_wide(&over.range);
+        category == Category::Organization
+            && over.at(range).filter(is_left).any(|left| is_it(&left))
     }
 
     /// Whether `range` is in words that are decided and are that name's.
