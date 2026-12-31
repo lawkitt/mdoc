@@ -9,6 +9,7 @@ mod world;
 
 use mdoc_pii::Category;
 use mdoc_pii::rules::{Document, Documents, Find, Names, Numbers, Project, Way};
+use std::sync::atomic::{AtomicU64, Ordering};
 use world::World;
 
 const CASES: &str = include_str!("rules/cases.txt");
@@ -51,11 +52,16 @@ fn every_fixed_case_holds() {
 
 #[test]
 fn no_random_steps_break_a_rule() {
-    let play = |from| (from..150).step_by(4).map(search::search);
+    // A few of them take far longer: whoever is done plays the next. Slow
+    // hosted runners need about 80 s for these, and are stopped at 120.
+    let next = AtomicU64::new(0);
+    let play = || {
+        let seeds = std::iter::repeat_with(|| next.fetch_add(1, Ordering::Relaxed));
+        let played = seeds.take_while(|seed| *seed < 80).map(search::search);
+        played.filter_map(Result::err).collect::<Vec<_>>()
+    };
     let broken: Vec<String> = std::thread::scope(|scope| {
-        let jobs = [0, 1, 2, 3].map(|from| {
-            scope.spawn(move || play(from).filter_map(Result::err).collect::<Vec<_>>())
-        });
+        let jobs = [(); 4].map(|()| scope.spawn(play));
         (jobs.into_iter())
             .flat_map(|job| job.join().expect("a search"))
             .collect()
