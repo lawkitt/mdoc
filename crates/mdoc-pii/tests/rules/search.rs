@@ -2410,6 +2410,7 @@ impl Judge {
         one_place_given(world, letter, &asked)?;
         is_who_it_was(world, letter, &asked)?;
         is_no_one_else(world, letter, &asked)?;
+        is_no_other_firm(world, letter, &asked)?;
         goes_over_lines(world, letter)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -4675,6 +4676,39 @@ fn goes_to_its_own(world: &World, before: &World, letter: &str, act: &str) -> Re
     Ok(())
 }
 
+/// "Elm Row" of a kept "Elm Row LLP" is not the firm that is known as "Elm Row
+/// Ltd" only.
+fn is_no_other_firm(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+    let owner = world.owner(letter);
+    let names = (world.names.get(&owner).cloned()).unwrap_or_default();
+    let text = &world.letters[letter].d.state.text;
+    let letters = world.letters_of(&owner).into_iter();
+    let states: Vec<_> = letters.map(|l| &world.letters[&l].d.state).collect();
+    for p in asked {
+        let behind = LEGAL_FORMS
+            .iter()
+            .find(|form| text[p.range.end..].starts_with(**form));
+        let (&Whose::Known(number), Some(behind)) = (&p.whose, behind) else {
+            continue;
+        };
+        let form = |words: &str| firm(&stems(words)).1;
+        let one = |n: Number| names.root(n) == names.root(number);
+        let placed = states.iter().flat_map(|state| &state.places);
+        let placed = placed.filter(|q| one(q.number));
+        let held = names.iter().filter(|(n, _)| one(*n));
+        let held = held.flat_map(|(_, name)| name.known().map(|held| &*held.words));
+        let mut known: BTreeSet<String> = (placed.filter_map(|q| q.words.as_deref()))
+            .chain(held)
+            .filter_map(form)
+            .collect();
+        let own = form(behind.trim_start());
+        if !known.is_empty() && own.is_some_and(|own| known.insert(own)) {
+            return Err(format!("{:?}{behind} is asked about as {number}", p.words));
+        }
+    }
+    Ok(())
+}
+
 /// A whole name typed around a lone word is not that word's person, if only
 /// other whole names with it are known of that one: "Rosa Lee" is no "Ann Lee".
 fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
@@ -4688,11 +4722,10 @@ fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
             continue;
         };
         let one = names.root(number);
+        let own = here.real(p.at.start)..here.real(p.at.end);
         let mut lone = here.places.iter().filter(|q| {
             let at = here.real(q.range.start.into())..here.real(q.range.end.into());
-            (q.by_hand || names.root(q.number) == one)
-                && p.range.start <= at.start
-                && at.end <= p.range.end
+            (q.by_hand || names.root(q.number) == one) && own.start <= at.start && at.end <= own.end
         });
         let lone = lone.find_map(|q| q.words.as_deref().filter(|w| stems(w).len() == 1));
         let Some(lone) = lone.filter(|_| stems(&p.words).len() == 2 && !is_too_wide(&p.words))
@@ -4739,8 +4772,9 @@ fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         let around = |q: &Proposal| {
             here.places.iter().any(|place| {
                 let at = here.real(place.range.start.into())..here.real(place.range.end.into());
+                let over = here.real(q.at.start)..here.real(q.at.end);
                 let own = !place.by_hand && names.root(place.number) == one;
-                own && q.range.start <= at.start && at.end <= q.range.end
+                own && over.start <= at.start && at.end <= over.end
             })
         };
         let waits = |q: &Proposal| {
