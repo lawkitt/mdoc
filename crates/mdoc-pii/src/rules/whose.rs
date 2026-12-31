@@ -1740,11 +1740,24 @@ impl<'s> Decided<'s> {
             (has(&left.range, range) || has(range, &left.range))
                 && firm::same_words(&words(&left.range), &words(range))
         };
-        // The user's own mark in them counts later.
         let firm = Some(Category::Organization);
-        let is_left = |over: &&Over| over.left == firm && !self.seen.open.is_wide(&over.range);
+        let is_left = |over: &&Over| over.left == firm && self.still_left(range, over);
         category == Category::Organization
             && over.at(range).filter(is_left).any(|left| is_it(&left))
+    }
+
+    /// Whether what the user said of the words `over` still counts for `range`
+    /// in them. An alias there changes nothing, but the user's own later mark
+    /// takes its words out of them, and a link's address was never read there.
+    fn still_left(&self, range: &Range<usize>, over: &Over) -> bool {
+        let open = self.seen.open;
+        !open.is_wide(&over.range) || {
+            let (rests, places): (Vec<_>, Vec<_>) =
+                open.marks.iter().partition(|mark| mark.is_left());
+            let [places, rests] =
+                [places, rests].map(|all| all.iter().map(|mark| &mark.range).collect::<Vec<_>>());
+            (self.seen.text).still_in(range, &over.range, &places, &rests)
+        }
     }
 
     /// Whether `range` is in words that are decided and are that name's.
@@ -1756,15 +1769,16 @@ impl<'s> Decided<'s> {
         };
         let whole = self.whole_at.touched(range).into_iter();
         let mut whole = whole.map(|at| &self.whole[at]);
-        // In words where something was decided since, she may be known anew.
-        let is_left = |over: &&Over| !over.replaced && !self.seen.open.is_wide(&over.range);
+        let is_left = |over: &&Over| !over.replaced && self.still_left(range, over);
         let mut left = over.at(range).filter(is_left);
         // What this document alone says hides nobody of the new Project.
         let counts = |at: &Range<usize>, other: &SaidBy| {
             one.here || !other.here || self.seen.text.covered(at, &self.here)
         };
         let is_one_at = |at, other| inside(at) && is_one(other) && counts(at, other);
-        whole.any(|(at, who)| is_one_at(at, &self.said[*who]))
+        // A comment in them says another name of theirs, which nobody read.
+        let read = |at: &Range<usize>| self.seen.text.reads(at, range);
+        whole.any(|(at, who)| is_one_at(at, &self.said[*who]) && read(at))
             || left.any(|over| {
                 let words = || Words::of(&self.seen.open.text[over.range.clone()]);
                 let says = |words: Words| {

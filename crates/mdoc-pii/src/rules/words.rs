@@ -1602,6 +1602,18 @@ impl<'s> Text<'s> {
     /// Whether each word in `range` is under one of `over`, titles, the names
     /// of tags and what stands beside the words aside.
     pub fn covered(&self, range: &Range<usize>, over: &Decisions) -> bool {
+        let words = self.words_in(range);
+        let over: Vec<_> = (over.at(range))
+            .filter(|mark| mark.replaced || self.is_all_of(range, &mark.range))
+            .collect();
+        if words.is_empty() {
+            return self.is_under(range, &over);
+        }
+        words.iter().all(|w| self.is_under(&w.at, &over))
+    }
+
+    /// The words that make a name of `range`.
+    fn words_in(&self, range: &Range<usize>) -> Vec<&Placed> {
         let mut words: Vec<_> = self
             .touched(range)
             .filter(|w| !self.no_word_of(w))
@@ -1611,13 +1623,31 @@ impl<'s> Text<'s> {
             true => words.retain(|w| self.reading.is_aside(&w.at)),
             false => self.only_words(&mut words, |w| &w.at),
         }
-        let over: Vec<_> = (over.at(range))
-            .filter(|mark| mark.replaced || self.is_all_of(range, &mark.range))
-            .collect();
-        if words.is_empty() {
-            return self.is_under(range, &over);
-        }
-        words.iter().all(|w| self.is_under(&w.at, &over))
+        words
+    }
+
+    /// Whether the words `at` show the name at `range` in them to a reader.
+    pub fn reads(&self, at: &Range<usize>, range: &Range<usize>) -> bool {
+        self.reading.excuses(at, range)
+    }
+
+    /// Whether each word in `range` is under one of `places`, or is in `left`,
+    /// where the user could read it, and under one of its `rests`.
+    pub fn still_in(
+        &self,
+        range: &Range<usize>,
+        left: &Range<usize>,
+        places: &[&Range<usize>],
+        rests: &[&Range<usize>],
+    ) -> bool {
+        let under = |word: &Range<usize>, all: &[&Range<usize>]| {
+            (all.iter()).any(|at| at.start <= word.start && word.end <= at.end)
+        };
+        let words = self.words_in(range);
+        let still = |w: &&Placed| {
+            under(&w.at, places) || under(&w.at, rests) && self.reading.excuses(left, &w.at)
+        };
+        !words.is_empty() && words.iter().all(still)
     }
 
     /// `words` without a link's address or what a tag says, which are no part
