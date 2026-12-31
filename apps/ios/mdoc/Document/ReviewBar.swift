@@ -387,6 +387,10 @@ private struct ReviewButtons: View {
         model.snapshot.identities.first { $0.id == candidate.identityID }?.mentionCount ?? 1
     }
 
+    /// Large text may make the buttons taller; else two lines take a button's
+    /// usual height.
+    private var large: Bool { typeSize > .xLarge }
+
     private var all: Bool { model.reviewScope == .all && count > 1 }
 
     /// How many places Keep and Not a name change, where fewer than all.
@@ -395,15 +399,17 @@ private struct ReviewButtons: View {
     var body: some View {
         let actions = model.cardActions(for: candidate)
         // Not a name with its number is long: it gets what Replace leaves.
-        let long = actions.other == .notAName && fewer != nil && !typeSize.isAccessibilitySize
+        let long = actions.other == .notAName && fewer != nil && !large
         HStack(spacing: Space.s) {
             undo
             button(actions.other, filled: false)
             button(actions.filled, filled: true)
                 .fixedSize(horizontal: long, vertical: false)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.65)
+        // Two lines where one would cut off a number.
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .minimumScaleFactor(0.5)
     }
 
     /// One of the card's buttons, its words by the action.
@@ -434,7 +440,7 @@ private struct ReviewButtons: View {
             }
         }
         .fontWeight(filled ? .semibold : nil)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: large ? nil : BigButton.labelHeight)
         let tap = Button { model.perform(action) } label: { label }
         if filled {
             tap.primaryAction()
