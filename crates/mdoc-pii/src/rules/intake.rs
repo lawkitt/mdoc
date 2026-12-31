@@ -397,7 +397,9 @@ fn settled(
             parts.retain(|part| {
                 let part = &source[part.clone()];
                 let mut letters = part.split(|c: char| !c.is_alphabetic());
-                letters.any(|run| run.chars().count() > 1) && !only_roles(part, &d.state.roles)
+                letters.any(|run| run.chars().count() > 1)
+                    && !only_roles(part, &d.state.roles)
+                    && !(one.category == Category::Organization && only_form(part))
             });
         }
         for part in parts {
@@ -428,8 +430,12 @@ fn whole_lines(source: &str, markers: &[Range<usize>], all: &Range<usize>) -> Ve
     }
     ends.push((end, end));
     // A cell of a table ends like a line, and none goes over one.
-    let cell = |c: char| c == '|' && !source[start..end].contains('\n');
-    let edge = |c: char| c == '\n' || cell(c);
+    let mut rows = view::tables(source).into_iter().flat_map(|table| {
+        let rows = std::iter::once(table.header).chain(table.rows);
+        rows.map(|(at, row)| at..at + row.len())
+    });
+    let cell = !source[start..end].contains('\n') && rows.any(|row| row.contains(&start));
+    let edge = |c: char| c == '\n' || cell && c == '|';
     let first = source[..start].rfind(edge).map_or(0, |at| at + 1);
     let tags = source[first..start].char_indices();
     let mut tag = tags.filter_map(|(at, _)| Some(first + at + breaks(first + at)?));
@@ -534,7 +540,8 @@ fn kinds(
 }
 
 /// The lines of `all`, that is no name of this `category`, which may be names
-/// of their own: with a capital, and no title or legal form alone.
+/// of their own: with a capital, and no title or legal form alone. None where
+/// only one is left without those.
 pub(super) fn lines_of_no_name(
     source: &str,
     all: &Range<usize>,
@@ -544,7 +551,12 @@ pub(super) fn lines_of_no_name(
         return Vec::new();
     }
     let mut lines: Vec<Range<usize>> = Vec::new();
+    let aside = |line: &str| only_form(line) || Words::of(line).nobody();
     for line in whole_lines(source, &syntax::list_markers(source), all) {
+        // "Prof. Dr.\nAnna Schmidt" is one name with its titles.
+        if aside(&source[line.clone()]) {
+            continue;
+        }
         // "Smith-\nJones" is one name.
         match lines
             .last_mut()
@@ -559,11 +571,8 @@ pub(super) fn lines_of_no_name(
     }
     let mut lines = kinds(source, lines, all.end, category);
     lines.retain(|(line, _)| {
-        let line = &source[line.clone()];
-        let mut words = line.split(|c: char| !c.is_alphanumeric());
+        let mut words = source[line.clone()].split(|c: char| !c.is_alphanumeric());
         words.any(|word| word.starts_with(char::is_uppercase))
-            && !only_form(line)
-            && !Words::of(line).nobody()
     });
     lines
 }

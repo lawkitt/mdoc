@@ -772,6 +772,14 @@ impl Words {
         !self.hyphened.is_empty()
     }
 
+    /// With only the reading that is shown.
+    pub(super) fn as_shown(&self) -> Self {
+        Self {
+            hyphened: Vec::new(),
+            ..self.clone()
+        }
+    }
+
     fn read_at_line_ends(&self) -> impl Iterator<Item = &Self> {
         std::iter::once(self).chain(&self.hyphened)
     }

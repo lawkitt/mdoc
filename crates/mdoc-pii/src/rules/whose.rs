@@ -10,6 +10,7 @@ use super::{
 };
 use crate::{Category, wordings::own_aliases};
 use std::{
+    borrow::Cow,
     cell::{OnceCell, RefCell},
     collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
     ops::{Deref, Range},
@@ -310,8 +311,11 @@ impl<'a> Seen<'a> {
             .map(|(n, words, _)| (n, words));
         for (number, words) in here.chain(there).chain(held) {
             let known = all.entry(number).or_default();
-            if !known.contains(words) {
-                known.push(words.clone());
+            match known.iter_mut().find(|one| *one == words) {
+                // How it reads at a line end is settled where it stands plainly.
+                Some(one) if one.over_lines() => *one = words.clone(),
+                Some(_) => {}
+                None => known.push(words.clone()),
             }
         }
         for (number, known) in &mut all {
@@ -938,8 +942,7 @@ pub(super) struct Asked<'a> {
 pub(super) struct Wordings {
     /// Those that may be a case of each other, and are two people.
     twins: Vec<(Rc<Words>, Rc<Words>)>,
-    /// Those that stand somewhere as another one with a hyphen at a line end is
-    /// shown.
+    /// Those with no hyphen at a line end, which say how one with it reads.
     plain: Vec<Rc<Words>>,
 }
 
@@ -975,27 +978,28 @@ impl Wordings {
             }
         }
         let known = (seen.iter()).flat_map(|seen| seen.full.values().flatten());
-        let all: Vec<_> = known.chain(new).collect();
-        let (over, plain): (Vec<_>, Vec<_>) = all.into_iter().partition(|w| w.over_lines());
-        let plain = plain
-            .into_iter()
-            .filter(|w| over.iter().any(|one| one == w));
+        let plain = known.chain(new).filter(|words| !words.over_lines());
         let plain = plain.cloned().collect();
         Self { twins, plain }
     }
 
     /// Whether `a` and `b` are one name: the very same words, or a case form
     /// of them that fits nobody else.
-    pub fn one<'a>(&'a self, a: &'a Words, b: &'a Words) -> bool {
+    pub fn one(&self, a: &Words, b: &Words) -> bool {
         // Beside "Александра Петрова", "Александр Петров" is no case of hers.
         let fits = |a, b: &Words| !self.has_twin(b) || Words::case_of(a, b);
         // "Black-\nwood" is no "Black-Wood" beside a "Blackwood".
-        let plain = |a: &'a Words| {
-            let plain = self.plain.iter().find(|one| ***one == *a);
-            plain.map_or(a, |one| &**one)
-        };
-        let (a, b) = (plain(a), plain(b));
+        let (a, b) = (self.read(a), self.read(b));
+        let (a, b) = (&*a, &*b);
         a == b || a.same(b) && !self.fits_two(a) && !self.fits_two(b) && fits(a, b) && fits(b, a)
+    }
+
+    /// `words` with the one reading that somebody has with no line end.
+    fn read<'w>(&self, words: &'w Words) -> Cow<'w, Words> {
+        match words.over_lines() && self.plain.iter().any(|one| **one == *words) {
+            true => Cow::Owned(words.as_shown()),
+            false => Cow::Borrowed(words),
+        }
     }
 
     fn has_twin(&self, words: &Words) -> bool {
@@ -1017,6 +1021,12 @@ impl<'a> Asked<'a> {
             })
             .collect();
         let wordings = Wordings::of(&[seen], &words);
+        let words = (words.into_iter())
+            .map(|words| match wordings.read(&words) {
+                Cow::Owned(read) => Rc::new(read),
+                Cow::Borrowed(_) => words,
+            })
+            .collect();
         Self {
             seen,
             spans,

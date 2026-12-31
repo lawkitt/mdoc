@@ -3476,6 +3476,13 @@ fn asks_each_line(
             }
             at += line.len() + 1;
         }
+        // "ООО" over "«Кедр»" is one name with its form.
+        let words = |line: &Range<usize>| tokens(&text[line.clone()]).into_iter();
+        lines.retain(|line| {
+            let word = |at: Range<usize>| &text[line.clone()][at];
+            words(line)
+                .any(|at| !no_find(word(at.clone()), Category::Organization) && !aside(word(at)))
+        });
         if lines.len() < 2 {
             continue;
         }

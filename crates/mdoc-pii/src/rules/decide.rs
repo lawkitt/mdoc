@@ -360,6 +360,11 @@ impl Project<'_> {
         let ranges: Vec<Range<usize>> = (ranges.iter())
             .map(|range| real(&d.state, range.start)..real(&d.state, range.end))
             .collect();
+        // What the user said of a line before is still said.
+        let said: Vec<_> = (Open::of(&d.state).said())
+            .filter(|mark| mark.is_left())
+            .map(|mark| mark.range.clone())
+            .collect();
         self.commit(d, |project, d, open| {
             for at in &ranges {
                 let mut left = open.marks.iter().filter(|mark| mark.is_left());
@@ -431,7 +436,17 @@ impl Project<'_> {
             let breaks = Breaks::new();
             let whole = ranges.iter().filter(|at| !open.corrected(at));
             let lines: Vec<_> = whole
-                .flat_map(|at| lines_of_no_name(&open.text, at, category))
+                .flat_map(|at| {
+                    let has =
+                        |a: &Range<usize>, b: &Range<usize>| a.start <= b.start && b.end <= a.end;
+                    let said: Vec<_> = said
+                        .iter()
+                        .filter(|one| has(at, one) && *one != at)
+                        .collect();
+                    let mut lines = lines_of_no_name(&open.text, at, category);
+                    lines.retain(|(line, _)| !said.iter().any(|one| has(one, line)));
+                    lines
+                })
                 .collect();
             for (line, category) in lines {
                 find(&mut open, line, category, words::whole, false, &breaks);

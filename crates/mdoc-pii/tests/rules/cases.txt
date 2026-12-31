@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-688 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+696 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2303,3 +2303,19 @@ A@1: doc Jürgen Weil\nBäckerei Lorenz Ltd & Co KG\n\nBye now. / A: detect Jür
 A@1: doc Jürgen Weil\nPenrow & Co\n\nBye now. / A: detect Jürgen Weil\nPenrow & Co=org / A: asks Jürgen Weil\nPenrow & Co
 ## and is known without the form elsewhere
 A@1: doc Wir sind Bäckerei Lorenz GmbH & Co. KG. / B@1: doc Bei Bäckerei Lorenz war es. / A: detect Bäckerei Lorenz GmbH & Co. KG=org / A: all / B: asks Bäckerei Lorenz
+## Not a name for a GmbH says nothing of the GmbH & Co. KG
+A@1: doc Lorenz Bau GmbH & Co. KG paid. / B@1: doc Lorenz Bau GmbH & Co. KG paid. / A: detect Lorenz Bau GmbH=org / A: not Lorenz Bau GmbH / B: detect Lorenz Bau GmbH & Co. KG=org / B: all / A: asks Lorenz Bau GmbH & Co. KG
+## Black-Wood is somebody else in another letter, too
+A@1: doc Paid by Ann Black-\nwood yesterday.\nWitness: Ann Blackwood. / B@1: doc Solicitor: Ann Black-Wood.\nWe contacted Black-Wood today. / A: scan Ann Black-\nwood|Ann Blackwood / A: all / B: scan Ann Black-Wood|Black-Wood#1 / B: all / B: stands Solicitor: PERSON_2.\nWe contacted PERSON_2 today.
+## and has the surname alone
+A@1: doc Paid by Ann Ander-\nson-Smith yesterday.\nWitness: Ann Ander-Son-Smith.\nSolicitor: Ann Anderson-Smith.\nWe contacted Anderson-Smith today. / A: scan Ann Ander-\nson-Smith|Ann Ander-Son-Smith|Ann Anderson-Smith|Anderson-Smith#1 / A: all / A: stands Paid by PERSON_1 yesterday.\nWitness: PERSON_1.\nSolicitor: PERSON_2.\nWe contacted PERSON_2 today.
+## a line answered before Not a name on all of them keeps its answer
+B@1: doc Jonas\nHalvard Roofing Ltd / A@1: doc Jonas\nHalvard Roofing Ltd / A: detect Halvard Roofing Ltd / A: not Halvard Roofing Ltd / B: detect Jonas\nHalvard Roofing Ltd=org / B: all / A: not Jonas\nHalvard Roofing Ltd / A: asks Jonas
+## Ltd that a word always hidden leaves is no name
+A@1: doc Jonas Weil\nNorthstar Ltd / A: detect Jonas Weil\nNorthstar Ltd=org|Northstar=always / A: asks Jonas Weil|Northstar
+## a name with its titles in the line above is one name
+A@1: doc Prof. Dr.\nAnna Schmidt / A: detect Prof. Dr.\nAnna Schmidt / A: not Prof. Dr.\nAnna Schmidt / A: asks
+## and so is a firm with its form there
+A@1: doc ООО\n«Кедр»\n\nДобрый день / A: detect ООО\n«Кедр»=org / A: not ООО\n«Кедр» / A: asks
+## a bar in a paragraph with a line break is no cell, either
+A@1: doc Supplier | North<br>Star Trading Ltd / A: detect North<br>Star Trading Ltd=org / A: not North<br>Star Trading Ltd / A: asks

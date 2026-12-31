@@ -128,9 +128,11 @@ pub(super) fn one_firm(a: &Words, b: &Words) -> bool {
     (a.forms == b.forms || without) && !(without && a.lone) && a.same(&b)
 }
 
-/// Whether both name one firm, whatever their forms are.
+/// Whether both name one firm, one of them perhaps without its form, also by one
+/// word: "Lorenz GmbH" is not "Lorenz GmbH & Co. KG".
 pub(super) fn same_words(a: &Words, b: &Words) -> bool {
-    matches!((a.firm(), b.firm()), (Some(a), Some(b)) if a.same(&b))
+    let forms = |a: &Firm, b: &Firm| a.forms == b.forms || a.forms.is_empty() || b.forms.is_empty();
+    matches!((a.firm(), b.firm()), (Some(a), Some(b)) if forms(&a, &b) && a.same(&b))
 }
 
 /// What the firms among `known` are called without their forms, where that is

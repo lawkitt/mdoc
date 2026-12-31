@@ -1043,8 +1043,16 @@ impl World {
                 let over = |line: &Range<usize>, p: &Proposal| {
                     p.range.start < line.end && line.start < p.range.end
                 };
-                // One at the end may go on in the next line.
-                let two = |p| lines.iter().filter(|line| over(line, p)).count() > 1;
+                // One at the end may go on in the next line. A name that waits in
+                // the letter already, "Lee\nBob", is asked about here, too.
+                let state = &self.letters[letter].d.state;
+                let waits: Vec<_> = (state.finds.iter())
+                    .map(|find| &state.text[find.range.start.offset..find.range.end.offset])
+                    .collect();
+                let two = |p: &Proposal| {
+                    lines.iter().filter(|line| over(line, p)).count() > 1
+                        && !waits.contains(&&*p.words)
+                };
                 if !lines.iter().all(|line| asked.iter().any(|p| over(line, p)))
                     || asked.iter().any(two)
                 {
