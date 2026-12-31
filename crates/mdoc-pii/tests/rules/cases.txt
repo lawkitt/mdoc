@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-546 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+558 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1105,6 +1105,45 @@ B: doc > Signed by Ann Lee\n> Bob Hart on Monday. / B: detect Ann Lee\n> Bob Har
 A: doc Mary Smith-\nJones signed. Mary Smith-Jones left. / A: detect Mary Smith-\nJones|Mary Smith-Jones / A: all / A: = PERSON_1 signed. PERSON_1 left.
 A: reads PERSON_1 agrees. => Mary Smith-Jones agrees.
 B: doc Петров-Водкин подписал. / B: scan Петров-Водкин / B: all / C: doc > Здесь Петров-\n> Водкин был. / C: refused / C: all / C: = > Здесь PERSON_2 был.
+## a known name goes on after a hyphen at a line end, as on one line
+A: doc Ann Smith left. / A: scan Ann Smith / A: all / B: doc Kuzma Smith-\nJones paid. / B: asks Smith-\nJones / B: all / B: = Kuzma PERSON_2 paid.
+C: doc > The Smith-\n> Jones flat and the Smith-\n> owned one. / C: asks Smith-\n> Jones|Smith / C: all
+C: = > The PERSON_2 flat and the PERSON_3-\n> owned one.
+## and began in the line before
+A: doc Ann Smith left. / A: scan Ann Smith / A: all / B: doc Mr Jones-\nSmith paid. / B: asks Jones-\nSmith / B: all / B: = Mr PERSON_2 paid.
+C: doc The Hart-\nSmith-\nJones flat. / C: asks Hart-\nSmith-\nJones
+## and an ending there is no part of it
+A: doc Ann Smith left. / A: scan Ann Smith / A: all / B: doc The Smith-\nowned flat. / B: refused / B: asks Smith / B: all
+B: = The PERSON_2-\nowned flat.
+## in Russian too
+A: doc Иван Петров вышел. / A: scan Иван Петров / A: all / B: doc Пришла Анна Петрова-\nВодкина. / B: asks Анна Петрова-\nВодкина
+B: all / B: = Пришла PERSON_2.
+## and for a firm
+A: doc Elm Row Ltd paid. / A: scan Elm Row Ltd=org / A: all / B: doc The Elm Row Ltd-\nowned flat. / B: refused / B: all / B: = The ORG_1-\nowned flat.
+C: doc The Elm Row-\nHarrow lease. / C: scan Elm Row=org / C: asks Elm Row-\nHarrow
+## and for a number with a hyphen of its own
+A: doc Call 555-123-4567 about AB-12. / A: detect 555-123-4567=phone|AB-12=case / A: all / B: doc > Call 555-123-\n> 4567 about AB-\n> 12. / B: refused / B: all
+B: = > Call PHONE_1 about CASE_2.
+C: doc - 555-123-\n- 4567 / C: asks
+## a find of half a number there has all of it
+A: doc Call 555-123-\n4567 now. / A: scan 555-123 / A: asks 555-123-\n4567 / B: doc Call 555-123-\n4567 now. / B: scan 4567 / B: asks 555-123-\n4567
+C: doc See AB-\n12345 now. / C: scan AB / C: asks AB-\n12345
+## also of one that has the hyphen, but nothing of the next item of a list
+A: doc Call 555-123-\n4567 now. / A: scan 555-123- / A: asks 555-123-\n4567 / B: doc Mr Smith-\nJones now. / B: mark Smith- / B: asks Smith-\nJones
+C: doc 1. First\n\n   Case AB-\n2. Jones paid. / C: mark AB / C: asks AB
+## nothing grows over the edge of an alias there, whichever side it is on
+A: doc So Smith met. / A: scan Smith / A: all / A: over  met|-\n7 left / A: mark 7 / A: asks 7 / A: all / A: = So PERSON_1-\nCASE_2 left.
+B: doc So Smith met. / B: scan Smith / B: all / B: over So |So Bo-\n / B: scan Bo / B: asks Bo / B: all / B: = So PERSON_3-\nPERSON_1 met.
+## nor does a corrected name
+A: doc So Smith met. / A: scan Smith / A: all / A: over  met|-\nBo Hart met / A: scan Bo Hart / A: all / A: fix Bo Hart|Bo / A: all / A: = So PERSON_1-\nPERSON_2 PERSON_3 met.
+B: doc So Smith met. / B: scan Smith / B: all / B: over So |So Ann Bo-\n / B: scan Ann Bo / B: fix Ann Bo|Bo / B: all / B: = So PERSON_4 PERSON_5-\nPERSON_1 met.
+## a find that ends or begins at that hyphen has all of the name
+A: doc Paid by Kuzma Smith-\nJones today. / A: scan Kuzma Smith / A: asks Kuzma Smith-\nJones / B: doc Paid by Kuzma Smith-\nJones today.
+B: scan Jones / B: asks Kuzma Smith-\nJones / C: doc Paid by Kuzma Smith-\nowned Hart. / C: scan Kuzma Smith / C: asks Kuzma Smith
+## a dash, a list's item, a heading, a rule and a new paragraph part two names there
+A: doc Ann Smith left. / A: scan Ann Smith / A: all / B: doc The Smith -\nJones flat. / B: asks Smith
+B: doc - Mr Smith-\n- Jones / B: asks Smith / B: doc # Mr Smith-\nJones paid. / B: asks Smith / B: doc Mr Smith-\n\nJones paid. / B: asks Smith
+B: doc Mr Smith\n---\nJones paid. / B: asks Smith
 ## a role that a find has on a line of its own is asked about nowhere
 A: doc - Pellam\n- Ltd paid. / B: doc The Ltd is new. / A: roles ltd / A: detect Pellam\n- Ltd=org / A: asks Pellam / A: all / B: asks
 ## a name that a tag cuts can be left as it is, and hides no name in the tag

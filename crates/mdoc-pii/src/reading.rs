@@ -146,7 +146,8 @@ impl<'s> Reading<'s> {
     /// reading passes over parts two words all the same: "Row LLP[1]",
     /// "Row LLP\u{200e}and". A lone word is parted by a direction mark, or by
     /// any of them written as a reference ("Lee&shy;and"): "Lee" of
-    /// "Lee\u{ad}way" is no name. An alias's edge parts any two.
+    /// "Lee\u{ad}way" is no name. So does a line end after its hyphen, as the
+    /// hyphen does on one line: "Lee-\nowned". An alias's edge parts any two.
     pub fn stands(&self, source: &str, part: Part, range: &Range<usize>, lone: bool) -> bool {
         let view = match part {
             Part::Plain => Some(&self.plain),
@@ -164,7 +165,8 @@ impl<'s> Reading<'s> {
                 |passed: &str| !lone || passed.contains(|c| c == '&' || view::direction_mark(c));
             let (left, right) = self.parted(&at);
             let left = left && ends(&source[wide.start..at.start]);
-            let right = right && ends(&source[at.end..wide.end]);
+            let rest = &source[at.end..wide.end];
+            let right = right && (ends(rest) || rest.starts_with('-') && rest.contains('\n'));
             let alias = self.aliases.beside(&at);
             crate::whole_beside(text, range, original, (left || alias.0, right || alias.1))
         }
@@ -462,7 +464,7 @@ impl Scan {
                 '\n' | '\r' => {
                     while folds.next_if(|fold| fold.end <= at).is_some() {}
                     match folds.next_if(|fold| fold.start == at) {
-                        // "Smith-\nJones" is "Smith-Jones".
+                        // "Smith-\nJones" is "Smith-Jones", and "AB-\n12" is "AB-12".
                         Some(fold) if hyphened(&text[..at], &text[fold.end..]) => {
                             scan.edits.push((fold.clone(), String::new()));
                             at = fold.end;
@@ -610,11 +612,11 @@ impl Scan {
     }
 }
 
-/// Whether a line end between `before` and `after` stands inside a word, right
-/// after its hyphen.
+/// Whether a line end between `before` and `after` stands inside a word or a
+/// number, right after its hyphen.
 fn hyphened(before: &str, after: &str) -> bool {
-    (before.strip_suffix('-')).is_some_and(|word| word.ends_with(char::is_alphabetic))
-        && after.starts_with(char::is_alphabetic)
+    (before.strip_suffix('-')).is_some_and(|word| word.ends_with(char::is_alphanumeric))
+        && after.starts_with(char::is_alphanumeric)
 }
 
 enum Tag {
