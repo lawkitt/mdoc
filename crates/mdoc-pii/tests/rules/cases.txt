@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-588 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+591 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2101,3 +2101,10 @@ A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Mrs Agnes Whitlock
 A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Mrs Agnes Whitlock arrived. Whitlock left. / B: scan Agnes Whitlock|Whitlock#1 / B: replace-one Agnes Whitlock#0 / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.
 ## the lone surname first
 A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Mrs Agnes Whitlock arrived. Whitlock left. / B: scan Agnes Whitlock|Whitlock#1 / B: replace-one Whitlock#0 / B: all / B: stands Mrs PERSON_3 arrived. PERSON_2 left.
+## also where only the Project knows the names yet
+A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / C: doc Agnes Whitlock paid. / C: scan Agnes Whitlock / C: all / B@0: doc Mrs Agnes Whitlock arrived. Whitlock left. / B: move 1 / B: asks Agnes Whitlock|Whitlock / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.
+## a title before another name of a combined person counts while it waits
+A: doc Mr Alex Morgan paid. Alex Grant wrote. Clara Grant left. / A: scan Alex Morgan|Alex Grant|Clara Grant / A: all / A: list-merge 2|1
+B: doc Mrs Alex Morgan arrived. Alex Grant paid. Clara Grant wrote. Mrs Grant left. / B: scan Alex Morgan|Alex Grant|Clara Grant|Grant#2 / B: all / B: stands Mrs PERSON_1 arrived. PERSON_1 paid. PERSON_3 wrote. Mrs PERSON_4 left.
+## initials with the other title are somebody else
+A: doc Mr S. Okafor wrote. / A: scan S. Okafor / A: all / B: doc Mrs Sarah Okafor arrived. Okafor left. / B: scan Sarah Okafor|Okafor#1 / B: all / B: stands Mrs PERSON_2 arrived. PERSON_3 left.

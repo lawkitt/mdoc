@@ -919,6 +919,8 @@ pub(super) struct Asked<'a> {
     said: RefCell<HashMap<(usize, bool), Who>>,
     /// What [`Self::whose_words`] said of the same words before.
     of_words: RefCell<HashMap<Titled, Who>>,
+    /// [`Self::people`], read once.
+    people: OnceCell<Vec<Option<Number>>>,
     /// [`Self::grown`], read once.
     grown: OnceCell<Vec<(Rc<Words>, Number)>>,
     /// [`Self::firms`], read once.
@@ -1000,6 +1002,7 @@ impl<'a> Asked<'a> {
             wordings,
             said: RefCell::default(),
             of_words: RefCell::default(),
+            people: OnceCell::new(),
             grown: OnceCell::new(),
             firms: OnceCell::new(),
         }
@@ -1078,7 +1081,7 @@ impl<'a> Asked<'a> {
         let sure = |one: Number| by_hand.iter().all(|n| names.root(*n) == names.root(one));
         // Who has the other title here, also by these words elsewhere.
         let mut never: Vec<Number> = Vec::new();
-        let mut two_fit = false;
+        let mut two_fit = None;
         if category == Category::Person && !corrected {
             let mut longer = self.longer(words, &[]);
             // But "the Harts" may be Peter Harts, as before.
@@ -1113,7 +1116,7 @@ impl<'a> Asked<'a> {
                     if let Some(one) = names.one_of(&here).filter(|one| sure(*one)) {
                         return Ok(one);
                     }
-                    (two_fit, longer) = (true, Vec::new());
+                    (two_fit, longer) = (Some(theirs), Vec::new());
                 } else {
                     match one {
                         Some(Ok(one)) if sure(one) && names.is_person(one) => return Ok(one),
@@ -1139,8 +1142,11 @@ impl<'a> Asked<'a> {
             }
         }
         let mut exact = seen.holders(words, category, woman, &self.wordings);
-        // What was said of the word in other documents doesn't choose.
-        exact.retain(|n| !two_fit || seen.is_open(*n));
+        // What was said of the word in other documents doesn't choose, and
+        // "Whitlock" beside "Mrs Agnes Whitlock" is no "Mr Whitlock" for sure.
+        if let Some(theirs) = two_fit {
+            exact.retain(|n| seen.is_open(*n) && !two(theirs, seen.woman(*n)));
+        }
         let firm = || match exact.is_empty() {
             true => self.firm(words),
             false => self.of_two_firms(words),
@@ -1216,7 +1222,13 @@ impl<'a> Asked<'a> {
             !its.contains(number) && its.iter().any(one)
         });
         own.extend(combined.filter_map(|(at, ..)| seen.text.woman(&seen.open.marks[at].range)));
-        own.extend(self.titles_there(full));
+        if let Some(one) = self.called(full) {
+            // Also before another name of theirs that waits here.
+            let waits = self.spans.iter().zip(self.people());
+            let theirs = waits.filter(|(_, who)| **who == Some(one));
+            own.extend(theirs.filter_map(|(find, _)| seen.text.woman(&find.range)));
+            own.extend(seen.titles_there(one));
+        }
         match own.len() {
             0 => said(&|w| w.len() > 1 && !w.same(form) && w.within(full, true)),
             1 => own,
@@ -1224,15 +1236,27 @@ impl<'a> Asked<'a> {
         }
     }
 
-    /// The titles of `full` in the Project's other documents.
-    fn titles_there(&self, full: &Words) -> HashSet<bool> {
+    /// Who is called `full`, here or in the Project.
+    fn called(&self, full: &Words) -> Option<Number> {
         let seen = self.seen;
         match &self.named(|at| seen.words[at].same(full))[..] {
-            [] => seen.titles_of(full, &self.wordings),
-            its => (seen.names.one_of(its).into_iter())
-                .flat_map(|one| seen.titles_there(one))
-                .collect(),
+            [] => seen.called(full, &self.wordings),
+            its => seen.names.one_of(its).map(|one| seen.names.root(one)),
         }
+    }
+
+    /// The same for each find with a full name.
+    fn people(&self) -> &[Option<Number>] {
+        self.people.get_or_init(|| {
+            let finds = self.spans.iter().zip(&self.words);
+            let person = |find: &Span| find.category == Category::Person;
+            finds
+                .map(|(find, w)| {
+                    let full = person(find) && w.len() > 1;
+                    full.then(|| self.called(w)).flatten()
+                })
+                .collect()
+        })
     }
 
     /// Whether `full` is a woman's name by its [`Self::titles`].
@@ -1262,7 +1286,10 @@ impl<'a> Asked<'a> {
         let both = titles.len() == 2;
         let full = (self.titled())
             .filter(|(w, _)| words.within(w, true))
-            .filter(|(w, woman)| woman.is_some() || !self.titles_there(w).is_empty());
+            .filter(|(w, woman)| {
+                let there = || self.called(w).map(|one| seen.titles_there(one));
+                woman.is_some() || there().is_some_and(|all| !all.is_empty())
+            });
         titles.extend(full.flat_map(|(w, _)| self.titles(w, words)));
         if titles.len() < 2 {
             return None;
@@ -1457,7 +1484,7 @@ impl<'a> Asked<'a> {
         if words.len() != 1 {
             return false;
         }
-        let others = seen.besides(words, full, one, woman, &self.wordings);
+        let others = seen.besides(words, (full, one, theirs), woman, &self.wordings);
         let all: Vec<_> = (others.iter().map(|(who, _)| *who)).chain([one]).collect();
         if seen.goes_by(words, woman, &all, theirs, &self.wordings) {
             return true;
@@ -1851,9 +1878,7 @@ impl Seen<'_> {
             // Whom it may be: a "Mr Whitlock" beside a "Mrs Whitlock", too.
             let open = held.iter().filter(|n| self.is_open(**n));
             full.extend(open.map(|n| Some(self.names.root(*n))));
-            let waits = self.waiting_titles(words, wordings);
-            let apart = |n: Number| waits.iter().any(|one| two(*one, self.woman(n)));
-            let shares = |n: &Number| self.is_open(*n) && !self.is_other(*n, &full) && !apart(*n);
+            let shares = |n: &Number| self.is_open(*n) && !self.is_other(*n, &full);
             let any = held.iter().any(shares);
             // A firm of this name says nothing of the people.
             held.retain(|n| any && (shares(n) || !person(n) && is != Category::Person));
@@ -1888,8 +1913,7 @@ impl Seen<'_> {
     fn besides(
         &self,
         word: &Words,
-        full: &Rc<Words>,
-        one: Option<Number>,
+        (full, one, theirs): (&Rc<Words>, Option<Number>, Option<bool>),
         woman: Option<bool>,
         wordings: &Wordings,
     ) -> Vec<(Option<Number>, Rc<Words>)> {
@@ -1927,8 +1951,11 @@ impl Seen<'_> {
         let group = one.map(|one| self.names.group(one)).unwrap_or_default();
         let mut its = (group.iter().filter_map(|n| self.full.get(n))).flatten();
         let known = its.any(|w| fits(w) && !w.loose());
-        let is_one = |(_, w): &&(Option<Number>, Rc<Words>)| {
-            same(w, full) || !known && same(full, w) || all.iter().any(|(_, other)| same(w, other))
+        let titled = |who: &Option<Number>| who.and_then(|n| self.woman(n));
+        let is_one = |(who, w): &&(Option<Number>, Rc<Words>)| {
+            let may_be = |title: Option<bool>| !two(titled(who), title);
+            (same(w, full) || !known && same(full, w)) && may_be(theirs)
+                || (all.iter()).any(|(other, full)| same(w, full) && may_be(titled(other)))
         };
         (all.iter().filter(|one| !is_one(one)).cloned()).collect()
     }
@@ -1996,23 +2023,12 @@ impl Seen<'_> {
         there.chain(added).collect()
     }
 
-    /// The same of whoever is called `full` in the Project.
-    pub fn titles_of(&self, full: &Words, wordings: &Wordings) -> HashSet<bool> {
+    /// Who is called `full` in the Project.
+    fn called(&self, full: &Words, wordings: &Wordings) -> Option<Number> {
         let held = self.holders(full, Category::Person, None, wordings);
         let one = self.names.one_of(&held);
-        (one.filter(|one| self.names.is_person(*one)).into_iter())
-            .flat_map(|one| self.titles_there(one))
-            .collect()
-    }
-
-    /// Whether the full names that wait here to be replaced, and that the lone
-    /// `word` shortens, are a woman's.
-    fn waiting_titles(&self, word: &Words, wordings: &Wordings) -> Vec<Option<bool>> {
-        let waits: Vec<_> = self.waits_here().zip(self.titles_here()).collect();
-        (waits.iter())
-            .filter(|(full, _)| word.shortens(full))
-            .map(|(full, _)| self.woman_waiting(full, &waits, wordings))
-            .collect()
+        one.filter(|one| self.names.is_person(*one))
+            .map(|one| self.names.root(one))
     }
 
     /// Whether `full`, one of those that wait, is a woman's name, by the titles
@@ -2023,10 +2039,13 @@ impl Seen<'_> {
         waits: &[(Rc<Words>, Option<bool>)],
         wordings: &Wordings,
     ) -> Option<bool> {
+        let one = self.called(full, wordings);
+        let is_one = |w: &Words| w.same(full) || one.is_some() && self.called(w, wordings) == one;
         let here = (waits.iter())
-            .filter(|(w, _)| w.same(full))
+            .filter(|(w, _)| w.len() > 1 && is_one(w))
             .filter_map(|(_, woman)| *woman);
-        only(&here.chain(self.titles_of(full, wordings)).collect())
+        let there = one.map(|one| self.titles_there(one)).unwrap_or_default();
+        only(&here.chain(there).collect())
     }
 
     /// The people's names that wait here to be replaced.
