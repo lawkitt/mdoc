@@ -201,11 +201,12 @@ impl Dice {
     }
 }
 
-/// Where a line may end in `form`: at a blank. Also right after a hyphen
-/// ("Smith-" and "Jones"), but mdoc reads two names there until #2327 is fixed.
+/// Where a line may end in `form`: at a blank, or right after a hyphen
+/// ("Smith-" and "Jones"), but not in a number.
 fn line_ends(form: &str) -> Vec<Range<usize>> {
     let ends = form.char_indices().filter_map(|(at, c)| match c {
         ' ' => Some(at..at + 1),
+        '-' if !form[at + 1..].starts_with(char::is_numeric) => Some(at + 1..at + 1),
         _ => None,
     });
     ends.collect()
