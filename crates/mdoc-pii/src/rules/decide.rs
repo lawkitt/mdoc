@@ -559,10 +559,11 @@ impl Project<'_> {
                     .iter()
                     .any(|place| overlap(&place.range, &find.range))
             })
-            .chain(places.iter().map(|place| Span {
-                corrected: place.corrected(),
-                ..Span::new(place.range.clone(), category)
-            }))
+            .chain(
+                places
+                    .iter()
+                    .map(|place| Span::new(place.range.clone(), category)),
+            )
             .collect();
         spans.sort_by_key(|find| find.range.start);
         let cut: Vec<Range<usize>> = (places.iter().filter(|place| place.corrected()))

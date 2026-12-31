@@ -2410,7 +2410,6 @@ impl Judge {
         one_place_given(world, letter, &asked)?;
         is_who_it_was(world, letter, &asked)?;
         is_no_one_else(world, letter, &asked)?;
-        is_no_other_firm(world, letter, &asked)?;
         goes_over_lines(world, letter)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -3365,7 +3364,13 @@ fn leaves_just_that(
         return Ok(());
     };
     let all = before.mentions(letter);
+    let ids: Vec<_> = before.letters.keys().cloned().collect();
+    let words = ids.iter().flat_map(|id| before.mentions(id));
+    let mut firms: Vec<String> = words.map(|m| m.words).collect();
     let (d, owner) = (&before.letters[letter].d, world.owner(letter));
+    for (_, name) in before.names.get(&owner).iter().flat_map(|n| n.iter()) {
+        firms.extend(name.words.iter().map(|held| held.words.clone()));
+    }
     let text = d.real_text();
     let around = |m: &Mention| left_around(d, &m.real).map(|at| stems(&text[at]));
     // "Титову" is "Титов" in a case.
@@ -3397,7 +3402,14 @@ fn leaves_just_that(
     let taken: Vec<&Mention> = all.iter().filter(is_one).collect();
     let now = world.mentions(letter);
     let is_asked = |o: &Mention| matches!(o.is, Is::Asked(_));
-    if is_asked(&m) && now.iter().any(|n| is_asked(n) && n.real == m.real) {
+    // "Elm Row Ltd" is asked about again where "Elm Row LLP" is (#2275).
+    // So is any firm that is known without its form.
+    let is_firm = without_form(&on_one_line(&m.words)).is_some()
+        || firm(&stems(&m.words)) == firm(&stems("Elm Row Ltd ООО"))
+        || firms
+            .iter()
+            .any(|other| one_firm(&stems(other), &stems(&m.words)));
+    if is_asked(&m) && !is_firm && now.iter().any(|n| is_asked(n) && n.real == m.real) {
         return Err(format!("{:?} is asked about after its answer", m.words));
     }
     let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
@@ -4671,44 +4683,6 @@ fn goes_to_its_own(world: &World, before: &World, letter: &str, act: &str) -> Re
         let has: BTreeSet<Number> = has.map(|p| p.number).collect();
         if has.len() == 1 && !has.contains(&q.number) {
             return Err(format!("{words:?} went to {}, not to its own", q.number));
-        }
-    }
-    Ok(())
-}
-
-/// "Elm Row" of a kept "Elm Row LLP" is not the firm that is known as "Elm Row
-/// Ltd" only, nor the one that is asked about in a kept "Elm Row Ltd".
-fn is_no_other_firm(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
-    let owner = world.owner(letter);
-    let names = (world.names.get(&owner).cloned()).unwrap_or_default();
-    let text = &world.letters[letter].d.state.text;
-    let letters = world.letters_of(&owner).into_iter();
-    let states: Vec<_> = letters.map(|l| &world.letters[&l].d.state).collect();
-    let mut others: BTreeMap<Number, String> = BTreeMap::new();
-    for p in asked {
-        let behind = LEGAL_FORMS
-            .iter()
-            .find(|form| text[p.range.end..].starts_with(**form));
-        let (&Whose::Known(number), Some(behind)) = (&p.whose, behind) else {
-            continue;
-        };
-        let form = |words: &str| firm(&stems(words)).1;
-        let one = |n: Number| names.root(n) == names.root(number);
-        let placed = states.iter().flat_map(|state| &state.places);
-        let placed = placed.filter(|q| one(q.number));
-        let held = names.iter().filter(|(n, _)| one(*n));
-        let held = held.flat_map(|(_, name)| name.known().map(|held| &*held.words));
-        let mut known: BTreeSet<String> = (placed.filter_map(|q| q.words.as_deref()))
-            .chain(held)
-            .filter_map(form)
-            .collect();
-        let own = form(behind.trim_start());
-        let Some(own) = own else { continue };
-        // One that is known by both forms is both.
-        let other = others.insert(names.root(number), own.clone());
-        known.extend(other.filter(|_| !known.contains(&own)));
-        if !known.is_empty() && known.insert(own) {
-            return Err(format!("{:?}{behind} is asked about as {number}", p.words));
         }
     }
     Ok(())

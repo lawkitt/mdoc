@@ -610,9 +610,8 @@ impl<'a> Seen<'a> {
                 let range = match category {
                     Category::Organization if !scanned() => {
                         let wide = firm::with_form(&self.open.text, range.clone());
-                        // Not from a heading into the text below it, nor to
-                        // words that have their answer.
-                        let one = self.text.takes_alias(&wide).is_ok() && !covered(&wide);
+                        // Not from a heading into the text below it.
+                        let one = self.text.takes_alias(&wide).is_ok();
                         if one { wide } else { range }
                     }
                     _ => range,
@@ -913,7 +912,6 @@ type Titled = (String, Category, bool, Option<bool>, bool);
 pub(super) struct Asked<'a> {
     pub seen: &'a Seen<'a>,
     pub spans: Vec<Span>,
-    /// Those of each span, a firm's with the form behind it.
     pub words: Vec<Rc<Words>>,
     wordings: Wordings,
     /// What [`Self::whose`] said before: longer names ask for each other's.
@@ -987,17 +985,9 @@ impl Wordings {
 
 impl<'a> Asked<'a> {
     pub fn of(seen: &'a Seen<'a>, spans: Vec<Span>) -> Self {
-        // "Elm Row" of a kept "Elm Row LLP" is no "Elm Row Ltd": the form behind
-        // a firm's words says whose they are, also where they stand without it.
-        let formed = |find: &Span| {
-            (find.category == Category::Organization && !find.corrected)
-                .then(|| firm::with_form(&seen.open.text, find.range.clone()))
-                .filter(|wide| *wide != find.range && seen.text.takes_alias(wide).is_ok())
-        };
         let words: Vec<_> = (spans.iter())
             .map(|find| {
-                let range = formed(find).unwrap_or_else(|| find.range.clone());
-                let words = &seen.open.text[range];
+                let words = &seen.open.text[find.range.clone()];
                 Rc::new(Words::named(words, Some(find.category)))
             })
             .collect();
