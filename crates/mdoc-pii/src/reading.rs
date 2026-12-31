@@ -221,8 +221,8 @@ impl<'s> Reading<'s> {
             Part::Plain => true,
         };
         (self.passed.iter())
-            .filter(reads)
             .filter(|p| view::line_end_hyphen(&source[p.start..]).is_some_and(|n| n == p.len()))
+            .filter(reads)
             .map(|p| self.read_range(part, p.start..p.start).start)
             .collect()
     }

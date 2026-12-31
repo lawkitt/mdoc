@@ -913,6 +913,7 @@ type Titled = (String, Category, bool, Option<bool>, bool);
 pub(super) struct Asked<'a> {
     pub seen: &'a Seen<'a>,
     pub spans: Vec<Span>,
+    /// Those of each span, a firm's with the form behind it.
     pub words: Vec<Rc<Words>>,
     wordings: Wordings,
     /// What [`Self::whose`] said before: longer names ask for each other's.
@@ -986,9 +987,17 @@ impl Wordings {
 
 impl<'a> Asked<'a> {
     pub fn of(seen: &'a Seen<'a>, spans: Vec<Span>) -> Self {
+        // "Elm Row" of a kept "Elm Row LLP" is no "Elm Row Ltd": the form behind
+        // a firm's words says whose they are, also where they stand without it.
+        let formed = |find: &Span| {
+            (find.category == Category::Organization && !find.corrected)
+                .then(|| firm::with_form(&seen.open.text, find.range.clone()))
+                .filter(|wide| *wide != find.range && seen.text.takes_alias(wide).is_ok())
+        };
         let words: Vec<_> = (spans.iter())
             .map(|find| {
-                let words = &seen.open.text[find.range.clone()];
+                let range = formed(find).unwrap_or_else(|| find.range.clone());
+                let words = &seen.open.text[range];
                 Rc::new(Words::named(words, Some(find.category)))
             })
             .collect();
@@ -1039,12 +1048,6 @@ impl<'a> Asked<'a> {
             .then(|| seen.text.woman(range))
             .flatten();
         let family = category == Category::Person && !corrected && seen.text.family(range);
-        // "Elm Row" of a kept "Elm Row LLP" is no "Elm Row Ltd".
-        let formed = (category == Category::Organization && !corrected)
-            .then(|| firm::with_form(&open.text, range.clone()))
-            .filter(|wide| wide != range && seen.text.takes_alias(wide).is_ok())
-            .map(|wide| Rc::new(Words::named(&open.text[wide], Some(category))));
-        let words = formed.as_ref().unwrap_or(words);
         let key = (words.written.clone(), category, corrected, woman, family);
         if let Some(who) = self.of_words.borrow().get(&key) {
             return who.clone();

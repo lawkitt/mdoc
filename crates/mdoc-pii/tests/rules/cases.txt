@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-564 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+565 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2033,6 +2033,9 @@ A: doc Elm Row Ltd wrote to Elm Row LLP. / A: scan Elm Row Ltd=org / A: scan Elm
 B: doc Elm Row Ltd sued Elm Row LLP. / B: replace Elm Row Ltd / B: not Elm Row LLP / B: all / B: = ORG_1 sued ORG_2 LLP.
 C: doc Elm Row Ltd sued Elm Row LLP. / C: replace Elm Row LLP / C: not Elm Row Ltd / C: all / C: = ORG_1 Ltd sued ORG_2.
 D@2: doc Elm Row Ltd sued Elm Row LLP. / D: scan Elm Row Ltd=org / D: replace Elm Row Ltd / D: not Elm Row LLP / D: all / D: = ORG_3 sued ORG_4 LLP.
+## also of two forms whose firm was known without one, and of one form written in two ways
+A: doc Elm Row paid. / A: scan Elm Row=org / A: all / B: doc Elm Row Ltd sued Elm Row LLP. / B: not Elm Row Ltd / B: not Elm Row LLP / B: all / B: = ORG_2 Ltd sued ORG_3 LLP.
+C@2: doc Elm Row LLP paid. / C: scan Elm Row LLP=org / C: all / D@2: doc Elm Row Ltd wrote to Elm Row Limited. / D: not Elm Row Ltd / D: not Elm Row Limited / D: all / D: = ORG_5 Ltd wrote to ORG_5 Limited.
 ## also where the firm is known only after the answer
 A: doc We met Elm Row Ltd today. / A: scan Elm Row Ltd=org / A: keep Elm Row Ltd / A: asks / B: doc Elm Row paid. / B: scan Elm Row=org / B: all / A: asks Elm Row / A: not Elm Row / A: asks
 C: doc Общество «Кедр» ООО тут. / C: scan Общество «Кедр» ООО=org / C: not Общество «Кедр» ООО / C: asks / D: doc Общество «Кедр» тут. / D: scan Общество «Кедр»=org / D: all / C: asks Общество «Кедр» / C: keep Общество «Кедр» / C: asks
