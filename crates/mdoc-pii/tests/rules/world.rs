@@ -181,6 +181,18 @@ pub fn bare_alias(words: &str) -> bool {
     })
 }
 
+/// Whether a comment that began a line ends in the line of `at`, before it:
+/// Markdown's block ends with that line.
+fn after_comment(text: &str, at: usize) -> bool {
+    let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[line..at].rfind("-->").map(|i| line + i);
+    let start = end.and_then(|end| text[..end].rfind("<!--"));
+    start.is_some_and(|start| {
+        let line = text[..start].rsplit('\n').next();
+        line.is_some_and(|line| line.trim().is_empty())
+    })
+}
+
 /// A name as it reads, wherever a line ends in it, in a quoted mail too.
 pub fn on_one_line(words: &str) -> String {
     let words = words.replace("\n>", "\n").replace("\n ", "\n");
@@ -942,6 +954,7 @@ impl World {
                 || line.is_some_and(|line| {
                     line.starts_with('#') || line.trim_start().starts_with("<!--")
                 })
+                || after_comment(text, one.range.start)
             {
                 continue;
             }
@@ -980,7 +993,13 @@ impl World {
             all.any(|m| m.real.start < at.end && at.start < m.real.end)
         };
         let alias = |at: &&Range<usize>| bare_alias(&text[(*at).clone()]);
-        match cut.iter().find(|at| !said(at) && !alias(at)) {
+        // The "12" of "12\nHarbour Street" is alone there.
+        let number = |at: &&Range<usize>| {
+            text[(*at).clone()].chars().all(char::is_numeric)
+                && text[at.end..].starts_with('\n')
+                && after_comment(&text, at.start)
+        };
+        match (cut.iter()).find(|at| !said(at) && !alias(at) && !number(at)) {
             Some(at) => Err(Stop::Broken(format!(
                 "nobody asks about {:?}",
                 &text[at.clone()]
