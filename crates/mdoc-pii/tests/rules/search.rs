@@ -3290,6 +3290,7 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
             let cut = verb == "mark" && m.words.contains(marked);
             let small = address && !cut && !now.iter().any(firm);
             let bared = bare.chars().count() > 1
+                && !super::world::no_find(bare, Category::Organization)
                 && (bare.starts_with(char::is_uppercase) || small)
                 && !glued
                 && !title
@@ -3968,6 +3969,11 @@ fn asks_what_was_marked(
     let now = world.mentions(letter);
     let mut marked = capitals(&text, &own);
     marked.retain(|at| !bare_alias(&text[at.clone()]));
+    // Of a longer find that waits, "Ltd" alone is left, which is no firm.
+    let all = text[own.clone()].trim_end_matches('.').len();
+    marked.retain(|at| {
+        at.len() == all || !super::world::no_find(&text[at.clone()], Category::Organization)
+    });
     for at in marked {
         let meets = |m: &Mention| m.real.start < at.end && at.start < m.real.end;
         if !(now.iter()).any(|m| !matches!(m.is, Is::Left(_)) && meets(m)) {

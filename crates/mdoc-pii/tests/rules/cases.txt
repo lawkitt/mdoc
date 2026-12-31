@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-627 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+629 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2181,3 +2181,7 @@ A: mark Oakes#1 / A: detect Whitlock-\nOakes / A: asks Whitlock|Oakes
 A: doc Elm Row Ltd Lee, **Ann Stone** / A: scan Elm Row=org|Lee, **Ann Stone** / A: keep Elm Row / A: scan Elm Row Ltd Lee=org / A: asks Lee, **Ann Stone**
 -- but where the user says so
 A: mark Ltd=org / A: asks Ltd|Lee, **Ann Stone**
+## a firm that a scan found at a line end stays one beside a person with its word
+A: doc We hired Dow-\nJones. Tara Jones signed. / A: detect Jones=org|Tara Jones / A: all / A: stands We hired ORG_1. PERSON_2 signed.
+## a name before a kept address at a line end is asked about alone
+A: doc Send. Jones@example.org. / A: scan Jones@example.org / A: keep Jones@example.org / A: over Send. |Robert Hart signed. Send to Bob-\n / A: detect Robert Hart / A: asks Robert Hart|Bob

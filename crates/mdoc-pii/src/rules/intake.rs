@@ -120,12 +120,8 @@ impl Project<'_> {
         });
         let mut forms = person_forms_in(&d.state.text, &people);
         forms.extend(placed_initials(&d.state.text, &people));
-        let breaks = Breaks::new();
         for form in &mut forms {
-            // "Smith-" with "Jones" in the next line is all of that name, also
-            // where the user has marked one of the two since.
-            let whole = widened(&d.state.text, form.clone(), &cuts, &breaks);
-            *form = text.without_next(whole);
+            *form = text.without_next(form.clone());
         }
         let halves: Vec<bool> = (forms.iter())
             .map(|form| text.half_of(form).is_some())
@@ -148,8 +144,21 @@ impl Project<'_> {
                 && !(half && words.contains(form))
                 && !aliases().any(|alias| overlap(alias, form))
         });
-        let person =
-            |form: Range<usize>| Find::new(form.start.into()..form.end.into(), Category::Person);
+        // "Smith-" with "Jones" in the next line is all of that name, also where
+        // the user has decided about one of the two since.
+        let wide: Vec<_> = (d.state.wide.iter().map(|wide| d.state.shown(&wide.range))).collect();
+        let split = |at: &Range<usize>| {
+            (wide.iter()).any(|wide| wide.start <= at.start && at.end <= wide.end)
+        };
+        let left = d.state.left.iter().map(|left| &left.range);
+        let left = left.filter(|at| !split(at));
+        let mut cuts = cuts.clone();
+        cuts.extend(left.flat_map(|at| [at.start, at.end]));
+        let breaks = Breaks::new();
+        let person = |form: Range<usize>| {
+            let form = widened(&d.state.text, form, &cuts, &breaks);
+            Find::new(form.start.into()..form.end.into(), Category::Person)
+        };
         finds.extend(forms.into_iter().map(person));
         finds.sort_by_key(|find| find.range.start);
         Some(finds)
