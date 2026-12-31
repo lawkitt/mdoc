@@ -263,15 +263,23 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
                 ("555-123-4567", "555-\\n123-4567", "phone"),
                 ("555-123-4567", "555-123-\\n4567", "phone"),
             ]);
-            return vec![
+            let mut steps = vec![
                 format!("A: move {project}"),
                 format!("B: move {project}"),
                 format!("A: type See {number} here."),
-                format!("A: detect {number}={kind}"),
-                "A: all".to_owned(),
-                format!("B: type See {over} now."),
-                "B: all".to_owned(),
             ];
+            // Perhaps it is known, and perhaps a scan finds only half of it.
+            if dice.below(2) == 0 {
+                steps.push(format!("A: detect {number}={kind}"));
+                steps.push("A: all".to_owned());
+            }
+            steps.push(format!("B: type See {over} now."));
+            if dice.below(2) == 0 {
+                let (one, other) = over.split_once("-\\n").expect("it has a line end");
+                steps.push(format!("B: scan {}", dice.of(&[one, other])));
+            }
+            steps.push("B: all".to_owned());
+            return steps;
         }
         let (full, last, more) = *dice.of(&[
             ("Ann Smith", "Smith", "Jones"),
@@ -4186,7 +4194,7 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         return Ok(());
     }
     let marks = ['|', '#', '`', '[', ']', '<', '*', '_', '~', '=', '\\', '§'];
-    let part = |c: char| c.is_alphabetic() || is_combining_mark(c);
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
     let (all, owner) = (world.mentions(letter), world.owner(letter));
     for (at, _) in text.match_indices("-\n") {
         let line = text[..at].rsplit('\n').next().unwrap_or_default();
@@ -4226,7 +4234,8 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         {
             return Err(format!("nobody asks about {:?}", &text[both]));
         }
-        let name = |word: &str| word.chars().count() > 1 && word.starts_with(char::is_uppercase);
+        let opens = |c: char| c.is_uppercase() || c.is_numeric();
+        let name = |word: &str| word.chars().count() > 1 && word.starts_with(opens);
         if !name(one) || !name(other) {
             continue;
         }
