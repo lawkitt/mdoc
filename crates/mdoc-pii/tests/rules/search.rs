@@ -1938,6 +1938,15 @@ impl Known {
             .map(|left| (real(&left.range), &left.said_in))
             .chain(wide)
             .collect();
+        // Typing takes away what was said of the words that it changes: one that
+        // ends inside a word was said after it.
+        let mid = |at: usize| tokens(&text).iter().any(|w| w.start < at && at < w.end);
+        let own = real(at);
+        let mut around =
+            (left.iter()).filter(|(said, _)| said.start <= own.start && own.end <= said.end);
+        if let Some((said, _)) = around.find(|(said, _)| mid(said.start) || mid(said.end)) {
+            name = name.start.max(said.start)..name.end.min(said.end);
+        }
         let nothing = BTreeSet::new();
         let none = self.none.get(&d.id).unwrap_or(&nothing);
         // `others`: in another letter; or else by the name of `whose`.
@@ -2419,7 +2428,7 @@ impl Judge {
         asked_after_a_move(world, letter, &asked)?;
         one_place_given(world, letter, &asked)?;
         is_who_it_was(world, letter, &asked)?;
-        is_no_one_else(world, letter, &asked)?;
+        is_no_one_else(world, letter, &asked, &self.stood)?;
         goes_over_lines(world, letter)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -4187,8 +4196,15 @@ fn fits_one(
         };
         let of_root = |q: &&Place| names.root(q.number) == names.root(number);
         let surname = places.iter().filter(of_root).any(last);
+        // In "ПЕТРОВ Титов" the surname is the first word: nobody's surname in a
+        // case takes the other one from him.
+        let given = places.iter().filter(of_root).any(|q| {
+            let full = q.words.as_deref().map(stems).unwrap_or_default();
+            let first = full.first().filter(|w| **w != raw);
+            says(q, &raw) && first.is_some_and(|w| w.ends_with("ов") || w.ends_with("ова"))
+        });
         let fits = |q: &Place| match russian {
-            true => says(q, &raw) || in_case(q),
+            true => says(q, &raw) || !given && in_case(q),
             false => says(q, written) || surname && last(q) && !after_russian(q),
         };
         // No man's name is a woman's.
@@ -4292,12 +4308,18 @@ fn fits_one(
             let long = all.iter().filter(|w| w.chars().count() > 1).count();
             // "Lee" is no word of "Leeирнову", typed into another.
             let latin = |c: char| !c.is_alphabetic() || c < '\u{250}';
-            long > 1 && all.contains(&words[0]) && !w.contains('@') && w.chars().all(latin)
+            // What a mark glues to a word makes another word of it.
+            let glued = w.contains(['@', '\u{200e}']);
+            long > 1 && all.contains(&words[0]) && !glued && w.chars().all(latin)
         };
         let elsewhere = world.letters_of(&world.owner(letter)).into_iter();
         let elsewhere = elsewhere.flat_map(|l| &world.letters[&l].d.state.places);
+        // "Roberts" stands in "Peter Roberts" as it is, and is only a case of the
+        // name in "Robert Stone".
+        let his = (places.iter().filter(of_root).filter(long)).any(|q| says(q, &raw));
         let mut others = elsewhere
             .filter(|q| !q.by_hand && names.root(q.number) != root)
+            .filter(|q| !his || says(q, &raw))
             .filter(|q| !places.iter().any(|here| here.number == q.number))
             .filter(|q| {
                 (names.get(names.root(q.number))).is_some_and(|n| n.category == Category::Person)
@@ -4655,8 +4677,9 @@ fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         let state = &world.letters[&other].d.state;
         for place in &state.places {
             let its = place.words.as_deref().unwrap_or_default();
-            // Also at the end of the line before.
-            let before = state.text[..place.range.start].replace('\n', " ");
+            // Also at the end of the line before, in a quoted mail too.
+            let before = &state.text[..place.range.start];
+            let before = before.replace("\n> ", " ").replace('\n', " ");
             let said = title(&before, its);
             (titles.entry(names.root(place.number)).or_default()).extend(said);
             placed.push((place.number, its.replace('\n', " ")));
@@ -4888,7 +4911,13 @@ fn goes_to_its_own(world: &World, before: &World, letter: &str, act: &str) -> Re
 
 /// A whole name typed around a lone word is not that word's person, if only
 /// other whole names with it are known of that one: "Rosa Lee" is no "Ann Lee".
-fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(), String> {
+/// `stood`: the words that ever stood under each number.
+fn is_no_one_else(
+    world: &World,
+    letter: &str,
+    asked: &[Proposal],
+    stood: &BTreeMap<Number, BTreeSet<String>>,
+) -> Result<(), String> {
     let owner = world.owner(letter);
     let names = (world.names.get(&owner).cloned()).unwrap_or_default();
     let letters = world.letters_of(&owner).into_iter();
@@ -4927,6 +4956,12 @@ fn is_no_one_else(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         let said = said.filter_map(|q| Some((q.words.as_deref()?, q.by_hand)));
         let said = said.chain(once.clone().map(|o| (&*o.words, o.by_hand)));
         if { said }.any(|(w, by_hand)| by_hand && stems(w) == stems(&p.words)) {
+            continue;
+        }
+        // The user took these words for one of this person's numbers, also where
+        // that place was corrected since.
+        let mut taken = stood.iter().filter(|(n, _)| names.root(**n) == one);
+        if taken.any(|(_, all)| all.iter().any(|w| stems(w) == stems(&p.words))) {
             continue;
         }
         // Nor is it somebody else's name that was part of longer words of this

@@ -114,6 +114,30 @@ fn what_is_right_is_no_broken_rule() {
         // "PERSON_2 Meyer" waits, which is Lucas Meyer.
         "A: doc Lucas paid. Lucas Meyer sat. / C@2: doc Lucas Meyer / C: scan Lucas Meyer / C: all \
          / A: scan Lucas#1 / A: replace Lucas / A: detect § Meyer / A: move 2",
+        // The user took "Мирнову Анну" for that number, and corrected another place.
+        "A@1: doc <b>Мирнову\\nАнну</b> Мирнова Анна** / A: add Анна Петрова \
+         / A: type The landlord Петрова sold it. / A: rename Мирнова Анна#0|Managing director \
+         / A: keep-one Мирнову\\nАнну#0 / A: fix Мирнова Анна#0|Анна / A: new Анну#0 \
+         / A: list-merge 2|1 / A: double Мирнову#0",
+        // "Roberts" is a word of "Peter Roberts", and a case of "Robert".
+        "B@2: doc Peter Roberts met Peter Roberts. / A@2: doc Robert Stone ran. \
+         / B: scan Peter Roberts / B: all / A: scan Robert Stone / A: all \
+         / B: keep-one Peter Roberts#0",
+        // So is "Титов" one of "ПЕТРОВ Титов", whose surname it is not.
+        "A@2: doc ПЕТРОВ Титов agreed. ПЕТРОВ Титов sat. / A: scan ПЕТРОВ Титов \
+         / A: not-one ПЕТРОВ Титов#1 / A: type Tenant Вера Титова met Вера Титова. / A: all",
+        // Not a name after the "x" was typed counts, before it does not.
+        "A@1: doc Ann Smith ran. / B@1: doc The Smith-Jones paid. / A: scan Ann Smith / A: all \
+         / B: scan Smith-Jones / B: all / B: after nes|x / B: not Smith-Jones#0 / B: asks ",
+        "A@1: doc Ann Smith ran. / B@1: doc The Smith-Jones paid. / A: scan Ann Smith / A: all \
+         / B: scan Smith-Jones / B: not Smith-Jones / B: after nes|x / B: asks Smith-Jonesx",
+        // "Mr" at the end of a quoted line.
+        "A@2: doc > Mr\\n> Ann Lee Ms Ann Lee came. / B@2: doc Mr Lee rang. / C@2: doc Off. \
+         / A: scan Ann Lee / A: all / B: scan Lee / B: all / C: type Lee paid.",
+        // A mark that nobody sees glues "Lee" to "and".
+        "A@2: doc Lee\u{200e}and Belle. / B@2: doc Partner. / A: move 1 / A: type Ann Lee sat. \
+         / A: scan Ann Lee / A: all / B: type Ann Lee met Lee. / B: scan Ann Lee \
+         / B: replace-one Ann Lee#0 / B: move 1",
     ] {
         let steps: Vec<String> = steps.split(" / ").map(str::to_owned).collect();
         assert_eq!(search::play(&steps), Ok(()), "{steps:?}");
