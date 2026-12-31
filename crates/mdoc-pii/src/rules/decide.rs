@@ -4,7 +4,7 @@ use super::{
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used, Wide},
     whose::{Asked, Documents, Seen},
-    words::{self, ByPlace, Decisions, Text, Words},
+    words::{self, Breaks, ByPlace, Decisions, Text, Words},
 };
 use crate::Category;
 use std::{
@@ -160,13 +160,14 @@ impl Project<'_> {
             }
         }
         let mut there = Vec::new();
+        let breaks = Breaks::new();
         for Find {
             range, category, ..
         } in finds
         {
             let at = real(&d.state, range.start)..real(&d.state, range.end);
             there.push(at.clone());
-            find(&mut open, at, *category, words::widened, true);
+            find(&mut open, at, *category, words::widened, true, &breaks);
         }
         self.drop_halves(&d.id, &mut open, &there);
         self.note_asked(&d.id, &mut open);
@@ -206,7 +207,8 @@ impl Project<'_> {
     pub fn point(&self, d: &mut Document, range: Range<At>, category: Category) {
         let mut open = Open::of(&d.state);
         let at = real(&d.state, range.start)..real(&d.state, range.end);
-        let whole = words::whole(&open.text, at.clone(), &open.edges());
+        let breaks = Breaks::new();
+        let whole = words::whole(&open.text, at.clone(), &open.edges(), &breaks);
         let len = |at: &Range<usize>| Words::of(&open.text[at.clone()]).len();
         let holds = |find: &Span| {
             let inside = find.range.start <= whole.start && whole.end <= find.range.end;
@@ -247,9 +249,16 @@ impl Project<'_> {
         known_again(&mut open, &words, category);
         there.retain(|range| *range != at);
         for range in there {
-            find(&mut open, range, category, words::whole, true);
+            find(&mut open, range, category, words::whole, true, &breaks);
         }
-        find(&mut open, at, category, words::whole, same.is_none());
+        find(
+            &mut open,
+            at,
+            category,
+            words::whole,
+            same.is_none(),
+            &breaks,
+        );
         for find in &mut open.finds {
             find.corrected |= Some(&find.range) == same.as_ref();
         }
@@ -433,7 +442,9 @@ impl Project<'_> {
         let is_it = |mark: &Mark| matches!(mark.what, What::Name { id: i, .. } if i == id);
         let open = Open::of(&d.state);
         let range = real(&d.state, range.start)..real(&d.state, range.end);
-        let mut range = words::whole(&open.text, range, &[]);
+        let mut others = open.clone();
+        others.marks.retain(|mark| !is_it(mark));
+        let mut range = words::whole(&open.text, range, &others.edges(), &Breaks::new());
         if Words::of(&open.text[range.clone()]).is_empty() || !open.marks.iter().any(is_it) {
             return Err(Refused::Missing);
         }
@@ -495,7 +506,7 @@ impl Project<'_> {
         let mut open = Open::of(&d.state);
         let was = real(&d.state, proposal.at.start)..real(&d.state, proposal.at.end);
         let range = real(&d.state, range.start)..real(&d.state, range.end);
-        let range = words::whole(&open.text, range, &[]);
+        let range = words::whole(&open.text, range, &open.edges(), &Breaks::new());
         if Words::of(&open.text[range.clone()]).is_empty() || !overlap(&was, &range) {
             return Err(Refused::Missing);
         }
@@ -768,11 +779,12 @@ fn find(
     open: &mut Open,
     range: Range<usize>,
     category: Category,
-    whole: fn(&str, Range<usize>, &[usize]) -> Range<usize>,
+    whole: fn(&str, Range<usize>, &[usize], &Breaks) -> Range<usize>,
     cut: bool,
+    breaks: &Breaks,
 ) {
     let edges = open.edges();
-    let whole = whole(&open.text, range, &edges);
+    let whole = whole(&open.text, range, &edges, breaks);
     let cut = cut && category == Category::Person && !open.corrected(&whole);
     let people = match cut {
         true => words::people(&open.text, whole.clone(), &edges),
@@ -1219,11 +1231,12 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         })
         .collect();
     let edges = open.edges();
+    let breaks = Breaks::new();
     for find in std::mem::take(&mut open.finds) {
         let Some(range) = moved(&find.range).filter(|range| !range.is_empty()) else {
             continue;
         };
-        let whole = words::widened(&open.text, range, &edges);
+        let whole = words::widened(&open.text, range, &edges, &breaks);
         if open.text[whole.clone()].contains(char::is_alphanumeric) {
             let corrected = find.corrected && !cuts(&find.range);
             open.finds.push(Span {

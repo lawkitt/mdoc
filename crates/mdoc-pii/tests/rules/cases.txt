@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-555 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+558 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1128,6 +1128,15 @@ C: doc - 555-123-\n- 4567 / C: asks
 ## a find of half a number there has all of it
 A: doc Call 555-123-\n4567 now. / A: scan 555-123 / A: asks 555-123-\n4567 / B: doc Call 555-123-\n4567 now. / B: scan 4567 / B: asks 555-123-\n4567
 C: doc See AB-\n12345 now. / C: scan AB / C: asks AB-\n12345
+## also of one that has the hyphen, but nothing of the next item of a list
+A: doc Call 555-123-\n4567 now. / A: scan 555-123- / A: asks 555-123-\n4567 / B: doc Mr Smith-\nJones now. / B: mark Smith- / B: asks Smith-\nJones
+C: doc 1. First\n\n   Case AB-\n2. Jones paid. / C: mark AB / C: asks AB
+## nothing grows over the edge of an alias there, whichever side it is on
+A: doc So Smith met. / A: scan Smith / A: all / A: over  met|-\n7 left / A: mark 7 / A: asks 7 / A: all / A: = So PERSON_1-\nCASE_2 left.
+B: doc So Smith met. / B: scan Smith / B: all / B: over So |So Bo-\n / B: scan Bo / B: asks Bo / B: all / B: = So PERSON_3-\nPERSON_1 met.
+## nor does a corrected name
+A: doc So Smith met. / A: scan Smith / A: all / A: over  met|-\nBo Hart met / A: scan Bo Hart / A: all / A: fix Bo Hart|Bo / A: all / A: = So PERSON_1-\nPERSON_2 PERSON_3 met.
+B: doc So Smith met. / B: scan Smith / B: all / B: over So |So Ann Bo-\n / B: scan Ann Bo / B: fix Ann Bo|Bo / B: all / B: = So PERSON_4 PERSON_5-\nPERSON_1 met.
 ## a find that ends or begins at that hyphen has all of the name
 A: doc Paid by Kuzma Smith-\nJones today. / A: scan Kuzma Smith / A: asks Kuzma Smith-\nJones / B: doc Paid by Kuzma Smith-\nJones today.
 B: scan Jones / B: asks Kuzma Smith-\nJones / C: doc Paid by Kuzma Smith-\nowned Hart. / C: scan Kuzma Smith / C: asks Kuzma Smith
