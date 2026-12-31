@@ -1078,7 +1078,7 @@ impl<'a> Asked<'a> {
         // Who has the other title here, also by these words elsewhere.
         let mut never: Vec<Number> = Vec::new();
         if category == Category::Person && !corrected {
-            let mut longer = self.longer(words);
+            let mut longer = self.longer(words, &[]);
             // But "the Harts" may be Peter Harts, as before.
             let own = |one: &Longer| one.words.as_ref().is_some_and(|full| words.stands_in(full));
             if family && !longer.iter().any(own) {
@@ -1101,11 +1101,23 @@ impl<'a> Asked<'a> {
                 },
             ] = &longer[..]
             {
-                match self.is(full, words) {
-                    Some(Ok(one)) if sure(one) && names.is_person(one) => return Ok(one),
-                    Some(Err(key)) if by_hand.is_empty() => return Err(key),
-                    None if by_hand.is_empty() => half = Some(words.half(full)),
-                    _ => {}
+                let one = self.is(full, words);
+                let number = |who: &Option<Who>| who.as_ref()?.as_ref().ok().copied();
+                if self.fits_another(words, full, number(&one), woman) {
+                    // As in a document with the word alone; but where it stands
+                    // for somebody here, it stays theirs.
+                    let here = seen.stands_for(words, woman, &self.wordings);
+                    if let Some(one) = names.one_of(&here).filter(|one| sure(*one)) {
+                        return Ok(one);
+                    }
+                    longer.clear();
+                } else {
+                    match one {
+                        Some(Ok(one)) if sure(one) && names.is_person(one) => return Ok(one),
+                        Some(Err(key)) if by_hand.is_empty() => return Err(key),
+                        None if by_hand.is_empty() => half = Some(words.half(full)),
+                        _ => {}
+                    }
                 }
             }
             if !longer.is_empty() {
@@ -1233,7 +1245,7 @@ impl<'a> Asked<'a> {
         if let Some(title) = woman.filter(|_| !corrected)
             && seen.given(words, &self.wordings).is_empty()
         {
-            let mut longer = self.longer(words);
+            let mut longer = self.longer(words, &[]);
             longer.retain(|one| {
                 let couple = both && self.may_be(one, words, Some(!title));
                 self.may_be(one, words, woman) && !(one.words.is_some() && couple)
@@ -1246,6 +1258,7 @@ impl<'a> Asked<'a> {
                 },
             ] = &longer[..]
                 && let Some(who) = self.is(full, words)
+                && !self.fits_another(words, full, who.as_ref().ok().copied(), Some(title))
                 && (who.as_ref()).map_or(true, |n| seen.names.is_person(*n))
             {
                 return Some(who);
@@ -1403,9 +1416,40 @@ impl<'a> Asked<'a> {
         self.whose_fuller(asked?, form)
     }
 
+    /// Whether the lone word `words`, which is short for `full` alone in the
+    /// document, that is `one`, may be somebody else whom the Project knows:
+    /// decided as if they all stood in the document, too.
+    pub fn fits_another(
+        &self,
+        words: &Words,
+        full: &Rc<Words>,
+        one: Option<Number>,
+        woman: Option<bool>,
+    ) -> bool {
+        let seen = self.seen;
+        if words.len() != 1 {
+            return false;
+        }
+        let others = seen.besides(words, full, one, woman, &self.wordings);
+        let all = (others.iter().map(|(who, _)| *who)).chain([one]);
+        if seen.goes_by(words, woman, &all.collect::<Vec<_>>(), &self.wordings) {
+            return true;
+        }
+        if others.is_empty() {
+            return false;
+        }
+        let is_other = |longer: &Longer| {
+            let named = |full: &Rc<Words>| others.iter().any(|(_, w)| w == full);
+            longer.words.as_ref().is_some_and(named)
+        };
+        let all = [&others[..], &[(one, full.clone())]].concat();
+        self.longer(words, &all).iter().any(is_other)
+    }
+
     /// Each longer person's name with `words` in it that the document has or
-    /// only hints at. A firm's doesn't count: "Whitlock & Crane LLP".
-    fn longer(&self, words: &Words) -> Vec<Longer> {
+    /// only hints at, and those of `others`. A firm's doesn't count: "Whitlock
+    /// & Crane LLP".
+    fn longer(&self, words: &Words, others: &[(Option<Number>, Rc<Words>)]) -> Vec<Longer> {
         let seen = self.seen;
         let mut out: Vec<Longer> = Vec::new();
         let mut add = |full: &Rc<Words>, who: Option<Number>, lends: bool| {
@@ -1455,6 +1499,9 @@ impl<'a> Asked<'a> {
                 let lends = find.category == Category::Person && !self.by_hand(find);
                 add(full, None, lends);
             }
+        }
+        for (who, full) in others {
+            add(full, *who, true);
         }
         // "Letter Ann Lee" hints at nobody longer.
         if words.len() == 1 {
@@ -1516,7 +1563,8 @@ impl<'a> Asked<'a> {
             // here; but Ирина's in "Павловой Ирине" it can be as well.
             let written = |one: &Longer, says: &dyn Fn(&Words) -> bool| {
                 let Some(full) = &one.words else { return true };
-                let mut all = seen.words.iter().chain(&self.words);
+                let all = seen.words.iter().chain(&self.words);
+                let mut all = all.chain(others.iter().map(|(_, words)| words));
                 all.any(|w| w.same(full) && says(w))
             };
             let exact: Vec<bool> = (out.iter())
@@ -1768,6 +1816,80 @@ impl Seen<'_> {
             held.clear();
         }
         held
+    }
+
+    /// Whom the lone word `words` stands for in this document, or did once,
+    /// but for those with the other title.
+    fn stands_for(&self, words: &Words, woman: Option<bool>, wordings: &Wordings) -> Vec<Number> {
+        let placed = (self.named())
+            .filter(|(at, ..)| self.teaches[*at])
+            .map(|(_, n, w)| (n, w));
+        let once = (self.once().filter(|(.., by_hand)| !by_hand)).map(|(n, w, _)| (n, w));
+        (placed.chain(once))
+            .filter(|(n, w)| wordings.one(words, w) && !two(self.woman(*n), woman))
+            .map(|(n, _)| n)
+            .collect()
+    }
+
+    /// The people of the Project beside `one`, called `full` in this document,
+    /// whose full names the lone `word` shortens; none: one who waits in
+    /// another document to be replaced. Who has a full name with it here was
+    /// looked at there, and "D. Okafor" is no second Daniel Okafor.
+    fn besides(
+        &self,
+        word: &Words,
+        full: &Rc<Words>,
+        one: Option<Number>,
+        woman: Option<bool>,
+        wordings: &Wordings,
+    ) -> Vec<(Option<Number>, Rc<Words>)> {
+        let root = |number: Number| self.names.root(number);
+        let here: HashSet<Number> = (self.named())
+            .filter(|(.., words)| word.within(words, true))
+            .map(|(_, number, _)| root(number))
+            .chain(one.map(root))
+            .collect();
+        let shortens = |full: &Words| {
+            (word.shortens(full) || word.surname_behind(full)) && !full.key().contains('@')
+        };
+        let known = (self.full.iter())
+            .filter(|(n, _)| self.names.is_person(**n) && !here.contains(&root(**n)))
+            .filter(|(n, _)| !two(self.woman(**n), woman))
+            .flat_map(|(n, all)| all.iter().map(|w| (Some(root(*n)), w)));
+        let known_here: Vec<_> = (self.full.iter())
+            .filter(|(n, _)| here.contains(&root(**n)))
+            .flat_map(|(_, all)| all)
+            .collect();
+        let waits: Vec<_> = self.waits_here().collect();
+        let found = (self.said.finds.iter())
+            .filter(|(_, category, only)| *category == Category::Person && self.others(*only))
+            .map(|(words, ..)| words)
+            .filter(|w| !known_here.iter().any(|own| wordings.one(own, w)))
+            .filter(|w| !waits.iter().any(|own| wordings.one(own, w)));
+        let all: Vec<_> = (known.chain(found.map(|w| (None, w))))
+            .filter(|(_, w)| shortens(w))
+            .map(|(who, w)| (who, w.clone()))
+            .collect();
+        // Who has only initials beside the word may be one of the rest.
+        let same = |a: &Words, b: &Words| a.loose() && a.shortens(b);
+        let is_one = |(_, w): &&(Option<Number>, Rc<Words>)| {
+            same(w, full) || same(full, w) || all.iter().any(|(_, other)| same(w, other))
+        };
+        (all.iter().filter(|one| !is_one(one)).cloned()).collect()
+    }
+
+    /// Whether somebody is known by the lone `word` alone and is none of `all`,
+    /// whom it may be.
+    fn goes_by(
+        &self,
+        word: &Words,
+        woman: Option<bool>,
+        all: &[Option<Number>],
+        wordings: &Wordings,
+    ) -> bool {
+        (self.full.iter())
+            .filter(|(n, words)| words.iter().any(|w| wordings.one(word, w)) && self.is_open(**n))
+            .any(|(n, _)| !two(self.woman(*n), woman) && self.is_other(*n, all))
     }
 
     /// Whether `number` is a person of whom the Project knows a lone word only.

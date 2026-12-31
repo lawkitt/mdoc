@@ -41,7 +41,8 @@ Decided once, when a find is accepted; only the user changes it.
 - **A shorter form in one document** is the only full name there that it fits; a
   person's fits people only. A surname with initials counts as a full name.
   "Cмирнова" with a Latin C is "Смирнова". Fitting two, or somebody
-  forgotten there, it joins nobody.
+  forgotten there, it joins nobody. For a lone word the Project's others count
+  as if they stood there.
 - **A lone word new to a document** joins a name of only that word, else whom
   the user said it is, unless two people fit: two full names, or one and
   somebody known by that word whom a title or the user keeps apart. Such an
@@ -60,22 +61,22 @@ Decided once, when a find is accepted; only the user changes it.
 - **What fits:** a form that a full name's patronymic rules out does not. A
   lone word that stands letter for letter in one full name is that one's
   before another's that it fits only as a case form whose basic form stands
-  nowhere there. If it can be the other's basic form, it is nobody's,
-  as "Титов" beside "Олега Титова".
+  nowhere there. If it can be the other's basic form, it is nobody's:
+  "Титов" beside "Олега Титова".
   Initials fit in their order.
 - **A case form that can be another person's own name** is not joined:
   "Александра Петрова" beside "Александр Петров".
 - **One word of a known person beside another capitalized word** may be half of
   somebody else's name: "Daniel Bennett" is asked about whole. At a sentence
   start only the known word counts. Words recognition cuts off ("Judge") are no
-  half. Nothing added runs past bold, a link or a tag. Up to two initials
+  half. Nothing added runs past bold or a link. Up to two initials
   beside a known surname belong to it.
 - **A choice by hand** counts for its place, not for a firm's name over it. Its
   words name that person only if they say more of the name or stand alone. If
   two people then go by a full name, or nobody, new finds of it get their own
   alias. So does a single word in that document, if mdoc would say somebody
   else.
-- **Belongs to** (an address, a phone) is one field and decides nothing.
+- **Belongs to** (an address, a phone) decides nothing.
 
 All else gets its own alias.
 
@@ -83,14 +84,12 @@ All else gets its own alias.
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
   Whose it is, is decided again, with those mdoc had put under that number
-  there; a choice by hand stays. No
-  longer name reaches over corrected words. What a correction cuts off is asked
-  about: capitalized words, and any where the place was corrected before.
+  there; a choice by hand stays. No longer name reaches over them. What is cut
+  off is asked about: capitalized words, or any if corrected before.
 - **Typing into an alias** drops the place; its words stay known.
 - **Not a name** and **Keep** decide about exactly those words, until the
-  user marks them. Another name in them, found or known,
-  is asked about, answered for those words alone: "Oakes" in "landlord
-  Oakes", not in her own "Margaret Oakes".
+  user marks them. Another name in them, found or known, is asked about, for those words alone: "Oakes" in "landlord Oakes", not in
+  "Margaret Oakes".
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (*Merge* in the apps) links
   two names of one category and moves no number. None is in a document's Undo.

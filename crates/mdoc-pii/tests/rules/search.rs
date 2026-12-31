@@ -4207,6 +4207,33 @@ fn fits_one(
         if of(false).len() > 1 && of(false).contains(&root) && !of(true).contains(&root) && !own {
             return Err(format!("{:?} fits two, but is {number}", p.words));
         }
+        // Everybody else of the Project counts as if they stood in the letter.
+        let whole = |w: &str| {
+            let all = stems(w);
+            let long = all.iter().filter(|w| w.chars().count() > 1).count();
+            long > 1 && all.contains(&words[0]) && !w.contains('@')
+        };
+        let elsewhere = world.letters_of(&world.owner(letter)).into_iter();
+        let elsewhere = elsewhere.flat_map(|l| &world.letters[&l].d.state.places);
+        let mut others = elsewhere
+            .filter(|q| !q.by_hand && names.root(q.number) != root)
+            .filter(|q| !places.iter().any(|here| here.number == q.number))
+            .filter(|q| {
+                (names.get(names.root(q.number))).is_some_and(|n| n.category == Category::Person)
+            })
+            .filter_map(|q| Some((q.number, q.words.as_deref().filter(|w| whole(w))?)));
+        if latin
+            && woman.is_none()
+            && of(false).contains(&root)
+            && of(true).is_empty()
+            && !(own || fixed || said)
+            && let Some((other, full)) = others.next()
+        {
+            return Err(format!(
+                "{:?} may be {full:?}, {other}, but is {number}",
+                p.words
+            ));
+        }
     }
     Ok(())
 }
@@ -4286,7 +4313,10 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
             let grown = |m: &Mention| {
                 matches!(m.is, Is::Asked(_)) && m.real.start < at && start < m.real.end
             };
-            if let Some(m) = all.iter().find(|m| grown(m)) {
+            // But who is known by all of it is asked about, as on one line.
+            let grown = all.iter().filter(|m| grown(m)).cloned().collect::<Vec<_>>();
+            let mut grown = grown.iter();
+            if let Some(m) = grown.find(|m| !knows(world, &owner, &on_one_line(&m.words))) {
                 return Err(format!("{:?} reaches over an alias", m.words));
             }
             continue;
