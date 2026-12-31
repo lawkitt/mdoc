@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-578 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+580 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1729,6 +1729,15 @@ A: doc Karen Walsh sat. / A: scan Karen Walsh / A: all / B: doc Walsh paid. / B:
 C: doc Karen Walsh came. Walsh won. / C: scan Karen Walsh|Walsh#1 / C: all / C: = PERSON_1 came. PERSON_3 won.
 ## but not while nobody has said whose that word is
 A: doc Karen Walsh sat. / A: scan Karen Walsh / A: all / B: doc Walsh paid. / B: scan Walsh / B: all / C: doc Karen Walsh came. Walsh won. / C: scan Karen Walsh|Walsh#1 / C: all / C: = PERSON_1 came. PERSON_1 won.
+## what another letter said of the word chooses nobody where two fit
+A: doc Samuel Okafor paid. / A: scan Samuel Okafor / A: all / B: doc Okafor wrote. / B: scan Okafor / B: all / B: list-merge Okafor|Samuel Okafor
+C@0: doc Okafor ran. Olivia Okafor sat. / C: scan Okafor#0|Olivia Okafor / C: replace-one Okafor#0 / C: move 1 / C: all / C: = PERSON_3 ran. PERSON_4 sat.
+D: doc Olivia Okafor left. Okafor won. / D: scan Olivia Okafor|Okafor#1 / D: all / D: = PERSON_4 left. PERSON_3 won.
+E@2: doc Daniel Harts Brief kam an. / E: scan Daniel Harts / E: all / F@2: doc Hart schrieb. / F: scan Hart / F: all / F: list-merge Hart|Daniel Harts
+G@2: doc Maya Hart las ihn. Hart ging. / G: scan Maya Hart|Hart#1 / G: all / G: = PERSON_7 las ihn. PERSON_8 ging.
+## who is known with the other title is ruled out in a find elsewhere, too
+A: doc Mr Edmund Farrow met Mrs Clara Farrow. / A: scan Edmund Farrow|Clara Farrow / A: all / B: doc Mr Edmund Farrow arrived. / B: scan Edmund Farrow
+C: doc Clara Farrow paid. Mrs Farrow left. / C: scan Clara Farrow|Farrow#1 / C: all / C: = PERSON_2 paid. Mrs PERSON_2 left.
 ## and the first name of two
 A: doc Daniel Hart met Daniel Lee. / A: scan Daniel Hart|Daniel Lee / A: all / B: doc Daniel Hart sat. Daniel left. / B: scan Daniel Hart|Daniel#1 / B: all / B: = PERSON_1 sat. PERSON_3 left.
 ## where one full name fits, an answer counts everywhere, until there is a second

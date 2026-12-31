@@ -1078,6 +1078,7 @@ impl<'a> Asked<'a> {
         let sure = |one: Number| by_hand.iter().all(|n| names.root(*n) == names.root(one));
         // Who has the other title here, also by these words elsewhere.
         let mut never: Vec<Number> = Vec::new();
+        let mut two_fit = false;
         if category == Category::Person && !corrected {
             let mut longer = self.longer(words, &[]);
             // But "the Harts" may be Peter Harts, as before.
@@ -1111,7 +1112,7 @@ impl<'a> Asked<'a> {
                     if let Some(one) = names.one_of(&here).filter(|one| sure(*one)) {
                         return Ok(one);
                     }
-                    longer.clear();
+                    (two_fit, longer) = (true, Vec::new());
                 } else {
                     match one {
                         Some(Ok(one)) if sure(one) && names.is_person(one) => return Ok(one),
@@ -1137,6 +1138,8 @@ impl<'a> Asked<'a> {
             }
         }
         let mut exact = seen.holders(words, category, woman, &self.wordings);
+        // What was said of the word in other documents doesn't choose.
+        exact.retain(|n| !two_fit || seen.is_open(*n));
         let firm = || match exact.is_empty() {
             true => self.firm(words),
             false => self.of_two_firms(words),
@@ -1871,25 +1874,26 @@ impl Seen<'_> {
             .map(|(_, number, _)| root(number))
             .chain(one.map(root))
             .collect();
-        let shortens = |full: &Words| {
+        let fits = |full: &Words| {
             (word.shortens(full) || word.surname_behind(full)) && !full.key().contains('@')
         };
-        let known = (self.full.iter())
-            .filter(|(n, _)| self.names.is_person(**n) && !here.contains(&root(**n)))
-            .filter(|(n, _)| !two(self.woman(**n), woman))
-            .flat_map(|(n, all)| all.iter().map(|w| (Some(root(*n)), w)));
-        let known_here: Vec<_> = (self.full.iter())
-            .filter(|(n, _)| here.contains(&root(**n)))
-            .flat_map(|(_, all)| all)
+        let known: Vec<_> = (self.full.iter())
+            .filter(|(n, _)| self.names.is_person(**n))
+            .flat_map(|(n, all)| all.iter().map(|w| (*n, w)))
+            .filter(|(_, w)| fits(w))
             .collect();
+        // Who is known already is looked at with their title.
         let waits: Vec<_> = self.waits_here().collect();
         let found = (self.said.finds.iter())
             .filter(|(_, category, only)| *category == Category::Person && self.others(*only))
             .map(|(words, ..)| words)
-            .filter(|w| !known_here.iter().any(|own| wordings.one(own, w)))
+            .filter(|w| fits(w) && !known.iter().any(|(_, own)| wordings.one(own, w)))
             .filter(|w| !waits.iter().any(|own| wordings.one(own, w)));
+        let may_be = |n: Number| woman.is_none() || !two(self.woman(n), woman);
+        let known = (known.iter())
+            .filter(|(n, _)| !here.contains(&root(*n)) && may_be(*n))
+            .map(|(n, w)| (Some(root(*n)), *w));
         let all: Vec<_> = (known.chain(found.map(|w| (None, w))))
-            .filter(|(_, w)| shortens(w))
             .map(|(who, w)| (who, w.clone()))
             .collect();
         // Who has only initials beside the word may be one of the rest.
@@ -1911,11 +1915,13 @@ impl Seen<'_> {
     ) -> bool {
         (self.full.iter())
             .filter(|(n, words)| words.iter().any(|w| wordings.one(word, w)) && self.is_open(**n))
-            .any(|(n, _)| !two(self.woman(*n), woman) && self.is_other(*n, all))
+            .any(|(n, _)| {
+                (woman.is_none() || !two(self.woman(*n), woman)) && self.is_other(*n, all)
+            })
     }
 
     /// Whether `number` is a person of whom the Project knows a lone word only.
-    fn is_open(&self, number: Number) -> bool {
+    pub fn is_open(&self, number: Number) -> bool {
         let group = self.names.group(number);
         let mut known = (group.iter().filter_map(|n| self.full.get(n))).flatten();
         self.names.is_person(number) && known.all(|w| w.len() < 2)

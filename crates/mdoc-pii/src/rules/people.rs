@@ -533,6 +533,8 @@ fn meeting(
                         true => Vec::new(),
                         false => own.concat(),
                     };
+                } else if !own.is_empty() {
+                    held.retain(|n| there.is_open(*n));
                 }
                 if held.is_empty() {
                     held.extend(firm());
