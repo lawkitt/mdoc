@@ -2241,9 +2241,9 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
         .collect()
 }
 
-/// `word` of `source` with the word of a name that goes on in the next line, or
-/// began in the one before, where a line ends right after a hyphen: "Smith-"
-/// and "Jones". Not over one of `cuts`.
+/// `word` of `source` with what goes on in the next line, or began in the one
+/// before, where a line ends right after a hyphen: "Smith-" and "Jones", "AB-"
+/// and "12". Not over one of `cuts`.
 fn over_line(source: &str, word: Range<usize>, cuts: &[usize]) -> Range<usize> {
     // Whether the line end between the two is one inside a paragraph.
     let folds = |at: usize, to: usize| {
@@ -2254,7 +2254,7 @@ fn over_line(source: &str, word: Range<usize>, cuts: &[usize]) -> Range<usize> {
             && !cuts.contains(&to)
             && (breaks().iter()).any(|fold| from + fold.start == at && from + fold.end == to)
     };
-    let name = |word: &str| word.starts_with(char::is_uppercase);
+    let name = |word: &str| word.starts_with(|c: char| c.is_uppercase() || c.is_numeric());
     let Range { mut start, mut end } = word;
     // No name is written over more lines.
     for _ in 0..3 {

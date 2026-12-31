@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-554 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+555 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1125,6 +1125,9 @@ C: doc The Elm Row-\nHarrow lease. / C: scan Elm Row=org / C: asks Elm Row-\nHar
 A: doc Call 555-123-4567 about AB-12. / A: detect 555-123-4567=phone|AB-12=case / A: all / B: doc > Call 555-123-\n> 4567 about AB-\n> 12. / B: refused / B: all
 B: = > Call PHONE_1 about CASE_2.
 C: doc - 555-123-\n- 4567 / C: asks
+## a find of half a number there has all of it
+A: doc Call 555-123-\n4567 now. / A: scan 555-123 / A: asks 555-123-\n4567 / B: doc Call 555-123-\n4567 now. / B: scan 4567 / B: asks 555-123-\n4567
+C: doc See AB-\n12345 now. / C: scan AB / C: asks AB-\n12345
 ## a find that ends or begins at that hyphen has all of the name
 A: doc Paid by Kuzma Smith-\nJones today. / A: scan Kuzma Smith / A: asks Kuzma Smith-\nJones / B: doc Paid by Kuzma Smith-\nJones today.
 B: scan Jones / B: asks Kuzma Smith-\nJones / C: doc Paid by Kuzma Smith-\nowned Hart. / C: scan Kuzma Smith / C: asks Kuzma Smith
