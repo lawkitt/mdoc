@@ -1246,14 +1246,19 @@ impl<'a> Asked<'a> {
         }
     }
 
-    /// The same for each find with a full name.
+    /// The same for each find with a full name; none beside a longer one that
+    /// it may be short for, as "S. Morgan" beside "Sarah Morgan".
     fn people(&self) -> &[Option<Number>] {
         self.people.get_or_init(|| {
             let finds = self.spans.iter().zip(&self.words);
             let person = |find: &Span| find.category == Category::Person;
+            let short = |w: &Words| {
+                let mut all = self.seen.words.iter().chain(&self.words);
+                all.any(|full| w.within(full, true) && !w.same(full))
+            };
             finds
                 .map(|(find, w)| {
-                    let full = person(find) && w.len() > 1;
+                    let full = person(find) && w.len() > 1 && !short(w);
                     full.then(|| self.called(w)).flatten()
                 })
                 .collect()
