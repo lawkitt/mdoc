@@ -253,6 +253,25 @@ fn chain(world: &mut World, dice: &mut Dice) -> Vec<String> {
         let mark = format!("{one}: mark {part}#{}", dice.below(3)).replace('\n', "\\n");
         return vec![not, mark];
     }
+    // A hyphen and a line end typed right at an alias, and more words there.
+    if dice.below(24) == 0 {
+        let (one, kind) = *dice.of(&[("Smith", "person"), ("AB-12", "case")]);
+        let more = *dice.of(&["7", "Jones", "12345", "Bo"]);
+        let end = *dice.of(&["-\\n", "-\\n", "-"]);
+        let find = *dice.of(&["mark", "scan"]);
+        let mut steps = vec![
+            format!("A: type So {one} met."),
+            format!("A: detect {one}={kind}"),
+            "A: all".to_owned(),
+        ];
+        steps.push(match dice.below(2) {
+            0 => format!("A: over  met.|{end}{more} left."),
+            _ => format!("A: over So |So {more}{end}"),
+        });
+        steps.push(format!("A: {find} {more}"));
+        steps.push("A: all".to_owned());
+        return steps;
+    }
     // A double name of somebody known, with a line end after its hyphen.
     if letters.len() > 1 && dice.below(16) == 0 {
         let project = 1 + dice.below(2);
@@ -3342,8 +3361,11 @@ fn leaves_just_that(
     let all = before.mentions(letter);
     let ids: Vec<_> = before.letters.keys().cloned().collect();
     let words = ids.iter().flat_map(|id| before.mentions(id));
-    let firms: Vec<String> = words.map(|m| m.words).collect();
+    let mut firms: Vec<String> = words.map(|m| m.words).collect();
     let (d, owner) = (&before.letters[letter].d, world.owner(letter));
+    for (_, name) in before.names.get(&owner).iter().flat_map(|n| n.iter()) {
+        firms.extend(name.words.iter().map(|held| held.words.clone()));
+    }
     let text = d.real_text();
     let around = |m: &Mention| left_around(d, &m.real).map(|at| stems(&text[at]));
     // "Титову" is "Титов" in a case.
@@ -3376,7 +3398,7 @@ fn leaves_just_that(
     let now = world.mentions(letter);
     let is_asked = |o: &Mention| matches!(o.is, Is::Asked(_));
     // "Elm Row Ltd" is asked about again where "Elm Row LLP" is (#2275).
-    // So is any firm that stands elsewhere without its form.
+    // So is any firm that is known without its form.
     let is_firm = without_form(&on_one_line(&m.words)).is_some()
         || firm(&stems(&m.words)) == firm(&stems("Elm Row Ltd ООО"))
         || firms
@@ -3443,11 +3465,15 @@ fn leaves_just_that(
         }
     }
     // mdoc asks about "Maya" and "Hart", found beside each other, as one
-    // person: both are answered with that one.
+    // person: both are answered with that one. So are "A. L." and a word.
+    let short = |at: &Range<usize>| {
+        let words = tokens(&text[at.clone()]);
+        words.len() == 1 || words.iter().all(|word| word.len() == 1)
+    };
     let lone: Vec<_> = (d.state.finds.iter())
         .filter(|find| find.category == Category::Person)
         .map(|f| d.state.real(f.range.start)..d.state.real(f.range.end))
-        .filter(|at| tokens(&text[at.clone()]).len() == 1)
+        .filter(short)
         .collect();
     let of_halves = |t: &Mention| {
         let person = matches!(&t.is, Is::Asked(asked) if asked.category == Category::Person);
@@ -4193,6 +4219,11 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
     if fixed || !text.contains("-\n") {
         return Ok(());
     }
+    // Where an alias ends, and where one starts.
+    let places = d.state.places.iter().map(|place| &place.range);
+    let edges: BTreeSet<(usize, bool)> = places
+        .flat_map(|at| [(real(d, at.end), true), (real(d, at.start), false)])
+        .collect();
     let marks = ['|', '#', '`', '[', ']', '<', '*', '_', '~', '=', '\\', '§'];
     let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
     let (all, owner) = (world.mentions(letter), world.owner(letter));
@@ -4233,6 +4264,16 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
             && knows(world, &owner, &format!("So {head}-{tail} left."))
         {
             return Err(format!("nobody asks about {:?}", &text[both]));
+        }
+        // Nothing grows over an alias's edge, and beside one a half stands alone.
+        if edges.contains(&(at, true)) || edges.contains(&(start, false)) {
+            let grown = |m: &Mention| {
+                matches!(m.is, Is::Asked(_)) && m.real.start < at && start < m.real.end
+            };
+            if let Some(m) = all.iter().find(|m| grown(m)) {
+                return Err(format!("{:?} reaches over an alias", m.words));
+            }
+            continue;
         }
         let opens = |c: char| c.is_uppercase() || c.is_numeric();
         let name = |word: &str| word.chars().count() > 1 && word.starts_with(opens);
