@@ -248,6 +248,8 @@ impl DocumentView {
         if self.pii.scanning() {
             return;
         }
+        // Its Not a name says how many places it changes.
+        self.read_questions(cx);
         // A second right-click can switch rows without closing the popup
         // underneath. Remember its focused control only on the first open.
         let mapping = &mut self.pii.mapping;

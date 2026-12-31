@@ -685,6 +685,11 @@ impl DocumentView {
                                 .aria_label(format!("{} · {}", t(category.label()), t(text::CORRECT_CATEGORY)))
                                 .when(identity.is_some() || kept, |v| {
                                     v.on_click(cx.listener(|this, _, window, cx| {
+                                        // Its Not a name says how many places it changes.
+                                        this.read_questions(cx);
+                                        if this.pii.popup.is_none() {
+                                            return;
+                                        }
                                         this.pii.mapping.toggle_category_picker();
                                         // The menu takes focus.
                                         if this.pii.mapping.pickers.category.is_some() {
@@ -913,6 +918,9 @@ impl DocumentView {
                     let primary = |id: &'static str, label: String, on: bool| {
                         crate::ui::filled_button(id, "", theme, on)
                             .aria_label(label)
+                            // On the right also where a long Keep takes the
+                            // line above.
+                            .ml_auto()
                             .min_w_0()
                             .child(div().min_w_0().truncate().child(t(text::REPLACE)))
                             // Return does it from the card, which has the focus.
@@ -923,9 +931,12 @@ impl DocumentView {
                             .track_focus(&self.pii.popup_control_focus(id, cx))
                     };
                     // A way back: plain text in the ink, a button by its
-                    // height and the control's own hover fill.
+                    // height and the control's own hover fill. Its words stay on
+                    // one line: beside a long Keep the row wraps.
                     let quiet = |control: crate::ui::Control| {
                         control
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
                             .h(px(30.))
                             .px_2()
                             .ml(px(-8.))
@@ -937,11 +948,13 @@ impl DocumentView {
                     // Project has no Keep, and Not a name takes its place
                     // (#1429).
                     let in_project = self.project.link().is_some();
+                    let leaves = (self.selected_choice()).map(|choice| self.leaves(choice));
+                    let leaves = leaves.unwrap_or_default();
                     let keep = if in_project {
                         secondary(
                             self.fixed_control(
                                 "direct-not-a-name-button",
-                                t(text::NOT_A_NAME),
+                                text::not_a_name(leaves),
                                 enabled && pending > 0,
                                 cx,
                             ),
@@ -953,7 +966,7 @@ impl DocumentView {
                         secondary(
                             self.fixed_control(
                                 "direct-keep",
-                                t(text::KEEP_AS_WRITTEN),
+                                text::keep_label(leaves),
                                 enabled && pending + replaced > 0,
                                 cx,
                             ),
@@ -962,7 +975,7 @@ impl DocumentView {
                         .flex_shrink_0()
                         .aria_label(counted(
                             "Keep as written in {n} places",
-                            pending + replaced,
+                            leaves.places,
                             text::keep_in,
                         ))
                         .tooltip(crate::ui::style::tooltip(
@@ -977,7 +990,7 @@ impl DocumentView {
                         .confirm_keep
                         .filter(|ask| ask.annotation == annotation);
                     let confirming = asked.is_some();
-                    let places = asked.map_or(pending + replaced, |ask| ask.places);
+                    let leaves = asked.map_or(leaves, |ask| ask.leaves);
                     div()
                         .flex_shrink_0()
                         .mt(px(4.))
@@ -997,11 +1010,7 @@ impl DocumentView {
                                         .w_full()
                                         .pb(px(4.))
                                         .text_color(palette.header_fg)
-                                        .child(counted(
-                                            "The AI copy will show this name in all {n} places.",
-                                            places,
-                                            text::keep_everywhere,
-                                        )),
+                                        .child(text::keep_question(&original, leaves)),
                                 )
                                 .child(
                                     quiet(self.fixed_control(
@@ -1019,7 +1028,7 @@ impl DocumentView {
                                     secondary(
                                         self.fixed_control(
                                             "direct-keep-confirm",
-                                            counted("Keep all {n}", places, text::keep_all),
+                                            text::keep_answer(leaves),
                                             enabled,
                                             cx,
                                         ),
@@ -1028,7 +1037,7 @@ impl DocumentView {
                                     .flex_shrink_0()
                                     .aria_label(counted(
                                         "Keep as written in {n} places",
-                                        places,
+                                        leaves.places,
                                         text::keep_in,
                                     ))
                                     .on_click(cx.listener(
@@ -1123,7 +1132,7 @@ impl DocumentView {
                                     )),
                                 )
                                 .child(div().flex_1())
-                                .when(!in_project, |v| v.child(keep))
+                                .when(!in_project, |v| v.child(keep.ml_auto()))
                             } else {
                                 v.child(keep).child(div().flex_1()).child(
                                     primary(
@@ -1563,6 +1572,8 @@ impl DocumentView {
         let everywhere = all.and_then(|name| self.everywhere(&name.who));
         let these = (all.filter(|_| everywhere.is_some()))
             .map_or(String::new(), |name| text::these_places(name.places()));
+        let leaves = (self.selected_choice()).map(|choice| self.leaves(choice));
+        let leaves = leaves.unwrap_or_default();
         // Leave the dropdown gap and the window inset on both sides.
         let menu = self
             .menu_surface("direct-category-menu")
@@ -1653,11 +1664,14 @@ impl DocumentView {
             self.menu_action_row(
                 "direct-not-a-name",
                 t(text::NOT_A_NAME),
-                these.clone(),
+                match leaves.fewer {
+                    true => text::only_in(leaves.places),
+                    false => these,
+                },
                 enabled,
                 cx,
             )
-            .aria_label(t(text::NOT_A_NAME))
+            .aria_label(text::not_a_name(leaves))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.pii.mapping.close_pickers();
                 this.not_a_name(window, cx);

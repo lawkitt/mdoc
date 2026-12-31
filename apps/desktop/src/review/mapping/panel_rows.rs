@@ -249,8 +249,8 @@ impl DocumentView {
             }
             PanelItem::Header => self.header_row(base, &row, window, cx),
             PanelItem::MayBe => self.may_be_row(index, id, row.category, cx),
-            PanelItem::KeepQuestion(places) => self.keep_question_row(index, places),
-            PanelItem::KeepAnswers(places) => self.keep_answers_row(index, places, cx),
+            PanelItem::KeepQuestion(leaves) => self.keep_question_row(index, leaves),
+            PanelItem::KeepAnswers(leaves) => self.keep_answers_row(index, leaves, cx),
         }
     }
 
@@ -691,6 +691,12 @@ impl DocumentView {
     ) -> AnyElement {
         let enabled = !self.pii.scanning();
         let scroll = &self.pii.mapping.category_scroll;
+        let leaves = self.shown_words_of(id).map(|choice| self.leaves(choice));
+        let leaves = leaves.unwrap_or_default();
+        let places = match leaves.fewer {
+            true => text::only_in(leaves.places),
+            false => String::new(),
+        };
         self.menu_surface("panel-category-menu")
             .role(gpui::Role::Menu)
             .max_h((window.viewport_size().height - px(20.)).max(px(0.)))
@@ -732,12 +738,12 @@ impl DocumentView {
             // Not a name for the whole identity, last.
             .child(self.category_menu_divider())
             .child(ui::reveal_focus(
-                self.menu_action_row("panel-not-a-name", t(text::NOT_A_NAME), "", enabled, cx)
-                    .aria_label(t(text::NOT_A_NAME))
+                self.menu_action_row("panel-not-a-name", t(text::NOT_A_NAME), places, enabled, cx)
+                    .aria_label(text::not_a_name(leaves))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.close_category_for_change(window, cx);
-                        this.not_a_name_identity(id, cx);
+                        this.not_a_name_identity(id, window, cx);
                     })),
                 self.pii.popup_control_focus("panel-not-a-name", cx),
                 scroll.clone(),

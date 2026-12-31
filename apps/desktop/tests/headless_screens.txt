@@ -345,6 +345,9 @@ focus-mode
 focus-name-card
 name-card-same-as
 name-card-narrow
+name-card-keep-one-ru
+name-card-keep-confirm-ru
+name-card-keep-one
 name-card-keep-confirm
 name-card-kept
 for-ai-kept-narrow

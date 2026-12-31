@@ -192,4 +192,42 @@ final class HandOffRefusalTests: XCTestCase {
         XCTAssertEqual([offered.other, offered.filled], [.keep, .replace])
         XCTAssertEqual(unfiled.keyAction(.keep, for: proposed), .keep)
     }
+
+    /// Keep and Not a name take only the same words: in the list those that
+    /// the name's row shows, wherever they stand (#2324). Another Keep takes
+    /// its next ones; after Not a name, "Ellison" in those words is a
+    /// question of its own.
+    func testTheListLeavesTheWordsARowShows() throws {
+        for text in ["Ellison paid. Maya Ellison met us.", "Maya Ellison met us. Ellison paid."] {
+            for notAName in [false, true] {
+                let seeded = try Fixture.seeded()
+                let session = try seeded.library.importDocument(.text(text), title: "Unfiled", into: nil)
+                _ = try session.recognize(observer: TestObserver())
+                _ = try session.propose([
+                    .init(wording: "Maya Ellison", category: .person), .init(wording: "Ellison", category: .person),
+                ])
+                _ = try session.replaceAllPending()
+                let model = DocumentViewModel(
+                    session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()),
+                    storage: seeded.storage)
+                let maya = try XCTUnwrap(model.snapshot.identities.first)
+                XCTAssertEqual(maya.primaryWording, "Maya Ellison")
+                XCTAssertEqual(model.snapshot.mentions(of: maya.id).count, 2, "one person")
+                let leave = {
+                    if notAName {
+                        model.notAName(identities: [maya.id])
+                    } else {
+                        model.decide(identities: [maya.id], .keep)
+                    }
+                }
+                let first = text.replacingOccurrences(of: "Ellison paid", with: "\(maya.alias) paid")
+                leave()
+                XCTAssertEqual(model.snapshot.markdown, first, "Not a name: \(notAName)")
+                if !notAName {
+                    leave()
+                    XCTAssertEqual(model.snapshot.markdown, text)
+                }
+            }
+        }
+    }
 }

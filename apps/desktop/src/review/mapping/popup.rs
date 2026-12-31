@@ -1,7 +1,7 @@
 //! What the replacement popup changes: the mentions its scope reaches (This
 //! mention, Same wording or Entire entity), the alias it picks, and its
 //! draft until the change lands.
-use super::{KeepAsk, Marked, Scope};
+use super::{KeepAsk, Leaves, Marked, Scope};
 use crate::names::Names;
 use crate::review::{
     decision_log::{Decision, Mentions},
@@ -711,6 +711,23 @@ impl DocumentView {
             .map(Place::label)
             .collect()
     }
+    /// How far Keep and Not a name reach in `choice`.
+    pub(super) fn leaves(&self, choice: Choice) -> Leaves {
+        let key = (self.pii.shown.revision, choice);
+        if let Some((read, leaves)) = self.pii.mapping.leaves.get()
+            && read == key
+        {
+            return leaves;
+        }
+        let places = self.pii.open.left_with(choice).len();
+        let leaves = Leaves {
+            places,
+            // None of somebody forgotten.
+            fewer: places > 0 && places < self.labels(choice, |_| true).len(),
+        };
+        self.pii.mapping.leaves.set(Some((key, leaves)));
+        leaves
+    }
     /// Keep every original in scope: pending mentions stop being proposed and
     /// applied ones return to their originals, as one undo step.
     pub(in crate::review) fn keep_originals(
@@ -759,17 +776,8 @@ impl DocumentView {
             window.focus(&self.editor.read(cx).focus_handle(cx), cx);
         }
     }
-    /// Not a name for every mention of name `id`: the list's row menu.
-    pub(crate) fn not_a_name_identity(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(choice) = self.all_of(id)
-            && self.leave_out(choice, cx)
-            && self.pii.popup.is_some()
-        {
-            self.pii.close_popup();
-        }
-    }
     /// Not a name for the places of `choice`. Whether anything came off.
-    fn leave_out(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
+    pub(super) fn leave_out(&mut self, choice: Choice, cx: &mut Context<Self>) -> bool {
         let taken = self.pii.open.left_with(choice);
         let words = self.labels(choice, |place| {
             taken.contains(&(place.at.start..place.at.end))
@@ -853,22 +861,25 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(annotation) = self.active_annotation() else {
-            return;
-        };
         // A Project has no Keep (#1429): nothing to ask about.
         if self.active_is_kept() || self.project.link().is_some() {
             return;
         }
+        self.read_questions(cx);
+        let Some(annotation) = self.active_annotation() else {
+            return;
+        };
         let asked = self.pii.mapping.confirm_keep;
         let shown = self.pii.mapping.scope;
-        let places = self.scoped(scope).len();
+        let Some(choice) = self.choice_in(scope) else {
+            return;
+        };
         let ask = KeepAsk {
             annotation,
             scope,
-            places,
+            leaves: self.leaves(choice),
         };
-        if places > 1 && asked != Some(ask) {
+        if ask.leaves.places > 1 && asked != Some(ask) {
             self.pii.mapping.confirm_keep = Some(ask);
             let cancel = self.pii.popup_control_focus("direct-keep-cancel", cx);
             window.focus(&cancel, cx);

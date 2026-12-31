@@ -1,10 +1,18 @@
 //! The list's question before a name is kept in several places: two lines
 //! under the name, so the eye stays on the list.
-use super::{PanelCursor, panel::PanelItem, panel_rows::MENTION_INSET};
+use super::{Leaves, PanelCursor, panel::PanelItem, panel_rows::MENTION_INSET};
 use crate::i18n::t;
 use crate::review::view::counted;
-use crate::{document::DocumentView, review::text, ui};
+use crate::{
+    document::DocumentView,
+    review::{
+        shown::{Name, Place},
+        text,
+    },
+    ui,
+};
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
+use mdoc_session::open::Choice;
 
 const CANCEL: &str = "list-keep-cancel";
 const KEEP: &str = "list-keep-all";
@@ -14,7 +22,11 @@ const KEEP: &str = "list-keep-all";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ListKeep {
     pub(super) name: u64,
-    pub(super) places: usize,
+    /// What it takes of it.
+    choice: Choice,
+    /// Not a name, else Keep.
+    not_a_name: bool,
+    pub(super) leaves: Leaves,
     revision: (u64, u64),
 }
 
@@ -29,18 +41,53 @@ impl DocumentView {
     /// list first says the AI copy will show it in all of them, with Cancel
     /// focused, as the card does.
     pub(super) fn untick_asking(&mut self, name: u64, window: &mut Window, cx: &mut Context<Self>) {
-        // Nothing is kept in a Project (#1429), nor while a scan runs.
-        if self.pii.scanning() || !self.can_copy_markdown() || self.project.link().is_some() {
+        // Nothing is kept in a Project (#1429).
+        if self.project.link().is_none() {
+            self.leave_asking(name, false, window, cx);
+        }
+    }
+
+    /// Not a name for a name in the list: at once.
+    pub(crate) fn not_a_name_identity(
+        &mut self,
+        name: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_asking(name, true, window, cx);
+    }
+
+    /// Both take the words that the row shows at the press, whatever the
+    /// questions bring under it once they are read to the end. Where no place
+    /// has them, the list asks, and says what AI will see.
+    fn leave_asking(
+        &mut self,
+        name: u64,
+        not_a_name: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pii.scanning() || !self.can_copy_markdown() {
             return;
         }
-        let places = self.places_to_keep(name);
-        if places < 2 {
-            self.untick(name, cx);
+        let Some(words) = self.pii.shown.name(name).map(Name::words) else {
+            return;
+        };
+        self.read_questions(cx);
+        let Some((choice, seen)) = self.words_of(name, &words) else {
+            return;
+        };
+        let mut leaves = self.leaves(choice);
+        if seen && (not_a_name || leaves.places < 2) {
+            self.leave_in_list(choice, not_a_name, cx);
             return;
         }
+        leaves.fewer |= !seen;
         self.pii.mapping.list_keep = Some(ListKeep {
             name,
-            places,
+            choice,
+            not_a_name,
+            leaves,
             revision: (self.pii.shown.revision, self.editor.read(cx).revision()),
         });
         self.pii.mapping.cursor = Some(PanelCursor::Header(name));
@@ -61,13 +108,21 @@ impl DocumentView {
         true
     }
 
-    fn confirm_list_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_list_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let asked = self.list_keep(cx);
         self.pii.mapping.landing = Some(self.cursor_place(cx));
         if self.close_list_keep(window, cx)
             && let Some(ask) = asked
         {
-            self.untick(ask.name, cx);
+            self.leave_in_list(ask.choice, ask.not_a_name, cx);
+        }
+    }
+
+    fn leave_in_list(&mut self, choice: Choice, not_a_name: bool, cx: &mut Context<Self>) {
+        if !not_a_name {
+            self.keep(choice, cx);
+        } else if self.leave_out(choice, cx) && self.pii.popup.is_some() {
+            self.pii.close_popup();
         }
     }
 
@@ -122,23 +177,30 @@ impl DocumentView {
             .text_size(ui::tokens::text(ui::tokens::TEXT_SMALL))
     }
 
-    pub(super) fn keep_question_row(&self, index: usize, places: usize) -> AnyElement {
+    pub(super) fn keep_question_row(&self, index: usize, leaves: Leaves) -> AnyElement {
+        let asked = self.pii.mapping.list_keep;
+        let place = asked.and_then(|ask| self.pii.shown.at(ask.choice.at));
+        let words = place.map_or(Default::default(), Place::label);
         self.keep_line(index)
             .text_color(self.theme.get().pdf_style().header_fg)
-            .child(div().min_w_0().truncate().child(counted(
-                "The AI copy will show this name in all {n} places.",
-                places,
-                text::keep_everywhere,
-            )))
+            .child((div().min_w_0().truncate()).child(text::keep_question(&words, leaves)))
             .into_any_element()
     }
 
     pub(super) fn keep_answers_row(
         &self,
         index: usize,
-        places: usize,
+        leaves: Leaves,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (answer, whole) = match self.pii.mapping.list_keep {
+            Some(ask) if ask.not_a_name => (text::not_a_name(leaves), text::not_a_name(leaves)),
+            _ => {
+                let keep = "Keep as written in {n} places";
+                let whole = counted(keep, leaves.places, text::keep_in);
+                (text::keep_answer(leaves), whole)
+            }
+        };
         let theme = self.theme.get();
         let small = ui::tokens::text(ui::tokens::TEXT_SMALL);
         self.keep_line(index)
@@ -152,25 +214,16 @@ impl DocumentView {
                     })),
             )
             .child(
-                self.fixed_control(
-                    KEEP,
-                    counted("Keep all {n}", places, text::keep_all),
-                    true,
-                    cx,
-                )
-                .aria_label(counted(
-                    "Keep as written in {n} places",
-                    places,
-                    text::keep_in,
-                ))
-                .text_size(small)
-                .px_2()
-                .border_1()
-                .border_color(theme.pdf_style().border)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.confirm_list_keep(window, cx)
-                })),
+                self.fixed_control(KEEP, answer, true, cx)
+                    .aria_label(whole)
+                    .text_size(small)
+                    .px_2()
+                    .border_1()
+                    .border_color(theme.pdf_style().border)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.confirm_list_keep(window, cx)
+                    })),
             )
             .into_any_element()
     }

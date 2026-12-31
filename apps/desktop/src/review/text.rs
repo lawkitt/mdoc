@@ -4,7 +4,7 @@
 //! Replies, the AI reply, the Project's names, refusals and the clipboard's
 //! notices, each a constant or a function, with their counts and plurals
 //! worded here.
-use super::mapping::PanelFilter;
+use super::mapping::{Leaves, PanelFilter};
 use super::refusal::Step;
 use crate::i18n::{localized, phrase, t};
 use mdoc_editor::on_one_line;
@@ -513,17 +513,46 @@ pub(super) const FOR_AI: &str = "For AI";
 pub(super) const VISIBLE_IN_AI_COPY: &str = "Visible in the AI copy";
 /// A Keep that reaches several places asks first, on the card and in the
 /// list.
-pub(super) fn keep_everywhere(places: usize) -> String {
+fn keep_everywhere(places: usize) -> String {
     match places {
         2 => "The AI copy will show this name in both places.".into(),
         _ => format!("The AI copy will show this name in all {places} places."),
     }
 }
+/// The question before a Keep of `words` in several places. Other words of the
+/// same name stay replaced.
+pub(super) fn keep_question(words: &str, leaves: Leaves) -> String {
+    let places = leaves.places;
+    let words = short_name(words);
+    match (leaves.fewer, places) {
+        (true, 1) => phrase("AI will see “{words}” in 1 place.", &[("words", &words)]),
+        (true, _) => phrase(
+            "AI will see “{words}” in {n} places.",
+            &[("words", &words), ("n", &places)],
+        ),
+        (false, _) => localized(
+            "The AI copy will show this name in all {n} places.",
+            &[("n", &places)],
+            || keep_everywhere(places),
+        ),
+    }
+}
+/// The card's Keep. Where it changes fewer places than were chosen it says how
+/// many, in few words: Replace stands beside it.
+pub(super) fn keep_label(leaves: Leaves) -> String {
+    match (leaves.fewer, leaves.places) {
+        (false, _) => t(KEEP_AS_WRITTEN).to_owned(),
+        (true, 1) => t("Keep as written · 1 place").to_owned(),
+        (true, n) => phrase("Keep as written · {n} places", &[("n", &n)]),
+    }
+}
 /// The question's Keep, saying how far it reaches.
-pub(super) fn keep_all(places: usize) -> String {
-    match places {
-        2 => "Keep both".into(),
-        _ => format!("Keep all {places}"),
+pub(super) fn keep_answer(leaves: Leaves) -> String {
+    let places = leaves.places;
+    match (leaves.fewer, places) {
+        (true, _) => keep_label(leaves),
+        (_, 2) => localized("Keep all {n}", &[("n", &places)], || "Keep both".into()),
+        _ => phrase("Keep all {n}", &[("n", &places)]),
     }
 }
 pub(super) fn same_as_name(name: impl Display) -> String {
@@ -857,6 +886,14 @@ pub(super) fn only_in(places: usize) -> String {
     match places {
         1 => t("1 place").to_owned(),
         n => crate::i18n::phrase("{n} places", &[("n", &n)]),
+    }
+}
+/// Not a name, saying how many places it changes where those are fewer than
+/// were chosen.
+pub(super) fn not_a_name(leaves: Leaves) -> String {
+    match leaves.fewer {
+        true => format!("{} · {}", t(NOT_A_NAME), only_in(leaves.places)),
+        false => t(NOT_A_NAME).to_owned(),
     }
 }
 pub(super) fn documents(documents: usize) -> String {
