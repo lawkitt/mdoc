@@ -1,6 +1,7 @@
 //! What the user decides in one document.
 use super::{
     Document, Names, Number, Project, Proposal, Refused, Summary, Whose,
+    intake::lines_of_no_name,
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used, Wide},
     whose::{Asked, Documents, Seen},
@@ -425,6 +426,17 @@ impl Project<'_> {
             .filter(|at| ranges.iter().any(|left| overlap(left, at)))
             .collect();
         self.drop_halves(&d.id, &mut open, &finds);
+        // That lines are not one name says nothing of each of them.
+        if let Left::NotAName(category) = how {
+            let breaks = Breaks::new();
+            let whole = ranges.iter().filter(|at| !open.corrected(at));
+            let lines: Vec<_> = whole
+                .flat_map(|at| lines_of_no_name(&open.text, at, category))
+                .collect();
+            for (line, category) in lines {
+                find(&mut open, line, category, words::whole, false, &breaks);
+            }
+        }
         self.note_asked(&d.id, &mut open);
         d.state = open.state(self.names, Some(&d.state));
         Ok(())

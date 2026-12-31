@@ -411,25 +411,20 @@ fn settled(
     Some(finds)
 }
 
-/// A person or a firm that fills whole lines, line by line, as a signature has
-/// them: "Jonas Weil\nHalvard Roofing Ltd". Each must be a firm with its form
-/// or read like a person's name: "Ashmoor & Brindle NHS\nServices Ltd" is one.
-/// From a line that begins with a number on, the rest is one address.
-fn by_line(d: &Document, markers: &[Range<usize>], one: Detection) -> Vec<Detection> {
-    let source = &d.state.text;
-    let Range { start, end } = one.range;
-    let own = matches!(one.category, Category::Person | Category::Organization)
-        && one.recognizer != Recognizer::UserList;
+/// The lines of what fills whole ones, as a signature has them: "Jonas Weil\n
+/// Halvard Roofing Ltd". None of one line, or of one with other words beside it.
+fn whole_lines(source: &str, markers: &[Range<usize>], all: &Range<usize>) -> Vec<Range<usize>> {
+    let Range { start, end } = *all;
     let breaks = |at: usize| match &source[at..] {
         rest if rest.starts_with('\n') => Some(1),
         rest => view::line_break_tag(rest),
     };
     let found = source[start..end].char_indices();
-    let mut ends: Vec<_> = (found.filter(|_| own))
+    let mut ends: Vec<_> = found
         .filter_map(|(at, _)| Some((start + at, start + at + breaks(start + at)?)))
         .collect();
     if ends.is_empty() {
-        return vec![one];
+        return Vec::new();
     }
     ends.push((end, end));
     // A cell of a table ends like a line, and none goes over one.
@@ -450,56 +445,127 @@ fn by_line(d: &Document, markers: &[Range<usize>], one: Detection) -> Vec<Detect
         marker.map_or(at, |marker| marker.end)
     };
     if said(text(first).min(start)..start) || said(end..last) {
-        return vec![one];
+        return Vec::new();
     }
-    let (mut lines, mut address, mut at) = (Vec::new(), None, start);
+    let (mut lines, mut at) = (Vec::new(), start);
     for (to, next) in ends {
         let from = if at == start { at } else { text(at).min(to) };
         let line = source[from..to].trim_start_matches(|c: char| c.is_whitespace() || c == '>');
         let from = to - line.len();
-        let line = from..from
-            + line
-                .trim_end_matches([' ', '\t', '\r', ',', ';', '\\'])
-                .len();
-        // One that is replaced already says nothing.
-        let replaced = d.state.places.iter().any(|place| place.range == line);
-        if said(line.clone()) && !replaced {
-            let words = &source[line.clone()];
-            if !lines.is_empty() && words.starts_with(char::is_numeric) {
-                address = Some(line.start..end);
-                break;
-            }
-            let form = has_form(words);
-            if !form && !reads_like_a_person(words) {
-                return vec![one];
-            }
-            lines.push((line, form));
-        }
+        let line = line.trim_end_matches([' ', '\t', '\r', ',', ';', '\\']);
+        lines.push(from..from + line.len());
         at = next;
     }
-    if lines.len() + usize::from(address.is_some()) < 2 {
+    lines.retain(|line| said(line.clone()));
+    lines
+}
+
+/// A person or a firm that fills whole lines, line by line. Each must be a firm
+/// with its form or read like a person's name: "Ashmoor & Brindle NHS\n
+/// Services Ltd" is one. From a line that begins with a number on, the rest is
+/// one address.
+fn by_line(d: &Document, markers: &[Range<usize>], one: Detection) -> Vec<Detection> {
+    let source = &d.state.text;
+    if !matches!(one.category, Category::Person | Category::Organization)
+        || one.recognizer == Recognizer::UserList
+    {
         return vec![one];
     }
-    // An address that a scan found itself comes first.
-    let address = address.map(|range| Detection {
+    let mut lines = whole_lines(source, markers, &one.range);
+    // One that is replaced already says nothing.
+    lines.retain(|line| !d.state.places.iter().any(|place| place.range == *line));
+    let number = |line: &Range<usize>| source[line.clone()].starts_with(char::is_numeric);
+    let names = lines
+        .iter()
+        .skip(1)
+        .position(number)
+        .map_or(lines.len(), |at| at + 1);
+    let name = |line: &Range<usize>| {
+        let line = &source[line.clone()];
+        has_form(line) || reads_like_a_person(line)
+    };
+    if lines.len() < 2 || !lines[..names].iter().all(name) {
+        return vec![one];
+    }
+    let of = |(range, category): (Range<usize>, Category)| Detection {
         range,
-        category: Category::Address,
-        score: 0.,
+        // An address that a scan found itself comes first.
+        score: if category == Category::Address {
+            0.
+        } else {
+            one.score
+        },
+        category,
         ..one.clone()
-    });
-    let firm = one.category == Category::Organization && lines.iter().any(|(_, form)| *form);
-    (lines.into_iter())
-        .map(|(range, form)| Detection {
-            range,
-            category: match (form, firm) {
-                (true, _) => Category::Organization,
-                (false, true) => Category::Person,
-                _ => one.category,
-            },
-            ..one.clone()
-        })
-        .chain(address)
+    };
+    kinds(source, lines, one.range.end, one.category)
+        .into_iter()
+        .map(of)
         .collect()
+}
+
+/// The `lines` of a name of this `category` that ends at `end`, each with its
+/// own: one with a form is a firm, and another one beside it a person. From a
+/// later line that begins with a number on, the rest is one address.
+fn kinds(
+    source: &str,
+    lines: Vec<Range<usize>>,
+    end: usize,
+    category: Category,
+) -> Vec<(Range<usize>, Category)> {
+    let form = |line: &Range<usize>| has_form(&source[line.clone()]);
+    let firm = category == Category::Organization && lines.iter().any(form);
+    let mut all = Vec::new();
+    for line in lines {
+        let number = source[line.clone()].starts_with(char::is_numeric);
+        if number && !all.is_empty() {
+            all.push((line.start..end, Category::Address));
+            break;
+        }
+        let kind = match (number, form(&line), firm) {
+            (true, ..) => Category::Address,
+            (_, true, _) => Category::Organization,
+            (_, _, true) => Category::Person,
+            _ => category,
+        };
+        all.push((line, kind));
+    }
+    all
+}
+
+/// The lines of `all`, that is no name of this `category`, which may be names
+/// of their own: with a capital, and no title or legal form alone.
+pub(super) fn lines_of_no_name(
+    source: &str,
+    all: &Range<usize>,
+    category: Category,
+) -> Vec<(Range<usize>, Category)> {
+    if !matches!(category, Category::Person | Category::Organization) {
+        return Vec::new();
+    }
+    let mut lines: Vec<Range<usize>> = Vec::new();
+    for line in whole_lines(source, &syntax::list_markers(source), all) {
+        // "Smith-\nJones" is one name.
+        match lines
+            .last_mut()
+            .filter(|last| source[..last.end].ends_with('-'))
+        {
+            Some(last) => last.end = line.end,
+            None => lines.push(line),
+        }
+    }
+    if lines.len() < 2 {
+        return Vec::new();
+    }
+    let mut lines = kinds(source, lines, all.end, category);
+    lines.retain(|(line, _)| {
+        let line = &source[line.clone()];
+        let mut words = line.split(|c: char| !c.is_alphanumeric());
+        words.any(|word| word.starts_with(char::is_uppercase))
+            && !only_form(line)
+            && !Words::of(line).nobody()
+    });
+    lines
 }
 
 /// Whether `line` may be a person's whole name: two to four words with a

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-676 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+688 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2279,3 +2279,27 @@ A@1: doc Signed by Ander-\nson-Smith today. / B@1: doc We contacted Anderson-Smi
 A@1: doc Smith-Jones left. / B@1: doc Signed by Smith-\njo­nes today. / A: detect Smith-Jones / A: all / B: asks Smith-\njo­nes
 ## Black-Wood is nobody else for a broken Blackwood
 A@1: doc Paid by Ann Black-\nwood yesterday.\nWitness: Ann Blackwood.\nSolicitor: Ann Black-Wood. / A: scan Ann Black-\nwood|Ann Blackwood|Ann Black-Wood / A: all / A: stands Paid by PERSON_1 yesterday.\nWitness: PERSON_1.\nSolicitor: PERSON_2.
+## Not a name on a find that stays whole asks about each of its lines
+A@1: doc Thanks\nJonas\nHalvard Roofing Ltd\n\nBye now. / A: detect Jonas\nHalvard Roofing Ltd=org / A: asks Jonas\nHalvard Roofing Ltd / A: not Jonas\nHalvard Roofing Ltd / A: asks Jonas|Halvard Roofing Ltd / A: detect Jonas\nHalvard Roofing Ltd=org / A: asks Jonas|Halvard Roofing Ltd / A: type More text. / A: detect Jonas\nHalvard Roofing Ltd=org / A: asks Jonas|Halvard Roofing Ltd
+## and one of them that has its answer keeps it
+A@1: doc Thanks\nJonas\nHalvard Roofing Ltd\n\nBye now. / A: detect Jonas\nHalvard Roofing Ltd=org / A: not Jonas\nHalvard Roofing Ltd / A: not Jonas / A: detect Jonas\nHalvard Roofing Ltd=org / A: asks Halvard Roofing Ltd / A: all / A: stands Thanks\nJonas\nORG_1\n\nBye now.
+## which Undo takes back
+A@1: doc Ashby and Sons\nHalvard Roofing Ltd / A: detect Ashby and Sons\nHalvard Roofing Ltd=org / A: not Ashby and Sons\nHalvard Roofing Ltd / A: asks Ashby and Sons|Halvard Roofing Ltd / A: undo / A: asks Ashby and Sons\nHalvard Roofing Ltd
+## Keep is said of all the lines
+A@1: doc Ashby and Sons\nHalvard Roofing Ltd / A: detect Ashby and Sons\nHalvard Roofing Ltd=org / A: keep Ashby and Sons\nHalvard Roofing Ltd / A: asks
+## a greeting over a signature
+A@1: doc Yours sincerely\nJonas Weil\nOdell Timber Ltd / A: detect Yours sincerely\nJonas Weil\nOdell Timber Ltd=org / A: not Yours sincerely\nJonas Weil\nOdell Timber Ltd / A: asks Yours sincerely|Jonas Weil|Odell Timber Ltd / A: not Yours sincerely / A: all / A: stands Yours sincerely\nPERSON_1\nORG_2
+## a line with no capital has no question, and an address is one
+A@1: doc Jonas\nyour roofer\n12 Elm Street\nBarrow Town / A: detect Jonas\nyour roofer\n12 Elm Street\nBarrow Town / A: not Jonas\nyour roofer\n12 Elm Street\nBarrow Town / A: asks Jonas|12 Elm Street\nBarrow Town
+## a double name over two lines is one name
+A@1: doc Ann Smith-\nJones / A: detect Ann Smith-\nJones / A: not Ann Smith-\nJones / A: asks
+## Not a name inside a sentence says it of all the words
+A@1: doc We met Halvard\nRoofing Ltd today. / A: detect Halvard\nRoofing Ltd=org / A: not Halvard\nRoofing Ltd / A: asks
+## a limited partnership is a firm with its form
+A@1: doc Jürgen Weil\nBäckerei Lorenz GmbH & Co. KG\n\nBye now. / A: detect Jürgen Weil\nBäckerei Lorenz GmbH & Co. KG=org / A: asks Jürgen Weil|Bäckerei Lorenz GmbH & Co. KG / A: all / A: stands PERSON_1\nORG_2\n\nBye now.
+## also with Ltd and without the dot
+A@1: doc Jürgen Weil\nBäckerei Lorenz Ltd & Co KG\n\nBye now. / A: detect Jürgen Weil\nBäckerei Lorenz Ltd & Co KG=org / A: asks Jürgen Weil|Bäckerei Lorenz Ltd & Co KG
+## but Penrow & Co is all a name
+A@1: doc Jürgen Weil\nPenrow & Co\n\nBye now. / A: detect Jürgen Weil\nPenrow & Co=org / A: asks Jürgen Weil\nPenrow & Co
+## and is known without the form elsewhere
+A@1: doc Wir sind Bäckerei Lorenz GmbH & Co. KG. / B@1: doc Bei Bäckerei Lorenz war es. / A: detect Bäckerei Lorenz GmbH & Co. KG=org / A: all / B: asks Bäckerei Lorenz

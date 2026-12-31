@@ -58,6 +58,10 @@ fn pieces(text: &str) -> (Vec<Range<usize>>, Vec<String>) {
 fn bare(read: &str, at: &[Range<usize>], words: &[String]) -> (Range<usize>, Forms) {
     let (mut from, mut to) = (0, words.len());
     let mut forms = Forms::new();
+    if let Some(form) = limited_partnership(read, at, words) {
+        forms.insert(form);
+        to -= 2;
+    }
     while let Some((form, n)) = form_at(&words[from..to], true) {
         // "Penrow & Co" is all a name.
         let before = (to - n).checked_sub(1).map(|k| at[k].end).unwrap_or(0);
@@ -74,6 +78,14 @@ fn bare(read: &str, at: &[Range<usize>], words: &[String]) -> (Range<usize>, For
         from += n;
     }
     (from..to, forms)
+}
+
+/// The "Co. KG" at the end of "Lorenz GmbH & Co. KG", as one more form.
+fn limited_partnership(read: &str, at: &[Range<usize>], words: &[String]) -> Option<usize> {
+    let to = words.len().checked_sub(2).filter(|to| *to > 0)?;
+    let tail = words[to].eq_ignore_ascii_case("co") && words[to + 1] == "KG";
+    let joined = read[at[to - 1].end..at[to].start].trim() == "&";
+    (tail && joined && form_at(&words[..to], true).is_some()).then_some(usize::MAX)
 }
 
 /// Whether `text` is a firm's name with its legal form.
@@ -155,8 +167,12 @@ pub(super) fn is_form(text: &str) -> bool {
 
 /// Whether `text` is a legal form and nothing else: "Ltd".
 pub(super) fn only_form(text: &str) -> bool {
-    let (_, words) = pieces(text);
-    form_at(&words, false).is_some_and(|(_, n)| n == words.len())
+    let (at, words) = pieces(text);
+    let own = match limited_partnership(text, &at, &words) {
+        Some(_) => words.len() - 2,
+        None => words.len(),
+    };
+    form_at(&words, false).is_some_and(|(_, n)| n == own)
 }
 
 /// The known firm at `range` of `text` with the forms beside it: "Elm Row" of

@@ -2,8 +2,8 @@
 //! broken sequence is printed as steps to play again. The judges read the
 //! stored records with word rules of their own, never the ones they judge.
 use super::world::{
-    Is, Letter, Mention, Owner, Stop, World, bare_alias, capitals, category as kind_of,
-    on_one_line, real, span, tokens,
+    Is, Letter, Mention, Owner, Stop, World, aside, bare_alias, capitals, category as kind_of,
+    no_find, on_one_line, real, span, tokens,
 };
 use mdoc_pii::rules::{
     Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, State, Way,
@@ -1411,7 +1411,7 @@ fn full_lines(text: &str, places: &[Place]) -> Vec<String> {
         let words = line.split_whitespace();
         let words: Vec<_> = (words.filter(|word| ![">", "-", "van"].contains(word))).collect();
         let name = |word: &&str| word.starts_with(|c: char| c.is_uppercase() || "«12&".contains(c));
-        let names = (2..=5).contains(&words.len()) && words.iter().all(name);
+        let names = (1..=5).contains(&words.len()) && words.iter().all(name);
         (own, !alias && names && !line.contains('\u{200e}'))
     });
     let lines: Vec<_> = lines.collect();
@@ -2350,6 +2350,7 @@ impl Judge {
         goes_to_its_own(world, &before, letter, act)?;
         knows_its_rests(world)?;
         leaves_just_that(world, &before, letter, act)?;
+        asks_each_line(world, &before, letter, act)?;
         lives_as_long(&before, world, letter, act)?;
         says_no_more(&before, world, letter, act)?;
         forgets_only_that(world, &before, letter, act)?;
@@ -3418,6 +3419,78 @@ fn knows_its_rests(world: &World) -> Result<(), String> {
             if !wide(d).any(|long| long.start <= at.start && at.end <= long.end) {
                 let words = &d.state.text[rest.range.clone()];
                 return Err(format!("{words:?} of {id} is a rest of nothing"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Not a name on a find over whole lines says only that they are not one name:
+/// each line with a capital, but a title or a legal form alone, is asked about
+/// or has an answer of its own.
+fn asks_each_line(
+    world: &mut World,
+    before: &World,
+    letter: &str,
+    act: &str,
+) -> Result<(), String> {
+    if !act.starts_with("not") {
+        return Ok(());
+    }
+    let whole = |d: &Document| -> Vec<Range<usize>> {
+        let names = |how: Left| {
+            use Category::{Organization, Person};
+            matches!(how, Left::NotAName(Person | Organization))
+        };
+        let left = (d.state.left.iter())
+            .filter(|left| left.said_in.is_some() && names(left.how) && !left.corrected)
+            .map(|left| real(d, left.range.start)..real(d, left.range.end));
+        let wide = d.state.wide.iter().filter(|wide| names(wide.how));
+        let wide = wide.map(|wide| d.state.real(wide.range.start)..d.state.real(wide.range.end));
+        left.chain(wide).collect()
+    };
+    let was = whole(&before.letters[letter].d);
+    let mentions = world.mentions(letter);
+    let d = &world.letters[letter].d;
+    let text = d.real_text();
+    let own = d.state.left.iter().filter(|left| left.said_in.is_some());
+    let own: Vec<_> = own
+        .map(|left| real(d, left.range.start)..real(d, left.range.end))
+        .collect();
+    let says = |part: Option<&str>| part.is_some_and(|part| part.contains(char::is_alphanumeric));
+    for all in whole(d).into_iter().filter(|at| !was.contains(at)) {
+        let before = text[..all.start].rsplit('\n').next();
+        if says(before) || says(text[all.end..].split('\n').next()) {
+            continue;
+        }
+        let mut lines: Vec<Range<usize>> = Vec::new();
+        let mut at = all.start;
+        for line in text[all.clone()].split('\n') {
+            // "Smith-" and "Jones" are one name.
+            match lines
+                .last_mut()
+                .filter(|last| text[..last.end].ends_with('-'))
+            {
+                Some(last) => last.end = at + line.len(),
+                None => lines.push(at..at + line.len()),
+            }
+            at += line.len() + 1;
+        }
+        if lines.len() < 2 {
+            continue;
+        }
+        for line in lines {
+            let name = |word: &str| {
+                let form = no_find(word, Category::Organization);
+                word.starts_with(char::is_uppercase) && !form && !aside(word)
+            };
+            let said = |m: &Mention| {
+                let inside = m.real.start < line.end && line.start < m.real.end && m.real != all;
+                inside && (!matches!(m.is, Is::Left(_)) || own.contains(&m.real))
+            };
+            let mut words = tokens(&text[line.clone()]).into_iter();
+            if words.any(|at| name(&text[line.clone()][at])) && !mentions.iter().any(said) {
+                return Err(format!("nobody asks about the line {:?}", &text[line]));
             }
         }
     }

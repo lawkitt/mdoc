@@ -221,7 +221,12 @@ fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
         let from = at + line.len() - bare.len();
         let bare = bare.trim_end_matches([' ', ',']);
         at += line.len() + 1;
-        let words: Vec<_> = (bare.split([' ', '.']))
+        // "Lorenz GmbH & Co. KG" is a firm, too.
+        let name = bare
+            .trim_end_matches(" KG")
+            .trim_end_matches(" & Co.")
+            .trim_end_matches(" & Co");
+        let words: Vec<_> = (name.split([' ', '.']))
             .filter(|word| says(word) && *word != "van")
             .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
             .collect();
@@ -230,13 +235,12 @@ fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
         let small = |word: &&str| word.contains(char::is_lowercase);
         // "ООО" or "АКЦИОНЕРНОЕ ОБЩЕСТВО" with its name in the next line, and
         // "Prof. Dr." with hers.
-        let aside = ["Prof", "Dr", "Mr", "Ms", "АКЦИОНЕРНОЕ", "ОБЩЕСТВО"];
         let person = (2..5).contains(&words.len())
-            && !words.iter().all(|word| aside.contains(word))
+            && !words.iter().all(|word| aside(word))
             && words
                 .iter()
                 .all(|word| word.starts_with(char::is_uppercase))
-            && !bare.contains('&')
+            && !name.contains('&')
             && !(words.iter().any(small)
                 && words
                     .iter()
@@ -259,10 +263,15 @@ pub fn no_find(word: &str, category: Category) -> bool {
     match category {
         Category::Person => ["Sie", "Le"].contains(&word),
         Category::Organization => {
-            ["Ltd", "Limited", "LLP", "ООО"].contains(&word.trim_end_matches('.'))
+            ["Ltd", "Limited", "LLP", "GmbH", "ООО"].contains(&word.trim_end_matches('.'))
         }
         _ => false,
     }
+}
+
+/// Whether `word` is a title or a part of a spelled-out legal form.
+pub fn aside(word: &str) -> bool {
+    ["Prof", "Dr", "Mr", "Ms", "Miss", "АКЦИОНЕРНОЕ", "ОБЩЕСТВО"].contains(&word)
 }
 
 /// Where `text` says `alias`, and no longer one.
@@ -274,7 +283,7 @@ pub fn said<'t>(text: &'t str, alias: &'t str) -> impl Iterator<Item = Range<usi
 }
 
 /// The words that `one` must be asked about with: all of a firm or a street
-/// that nothing parts, and else those with a capital.
+/// that nothing parts, but no title, and else those with a capital.
 fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
     let words = &text[one.range.clone()];
     let marks = ['*', '_', '~', '`', '=', '|', '[', ']', '<', '-'];
@@ -300,7 +309,7 @@ fn must_ask(text: &str, one: &Detection) -> Vec<Range<usize>> {
         let word = &text[at.clone()];
         let listed = one.recognizer == Recognizer::UserList;
         let inside = one.range.start <= at.start && at.end <= one.range.end;
-        inside && says_more(word) && (listed || !no_find(word, one.category))
+        inside && says_more(word) && !aside(word) && (listed || !no_find(word, one.category))
     });
     all
 }
