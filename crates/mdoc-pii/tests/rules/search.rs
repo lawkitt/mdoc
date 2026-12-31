@@ -4207,7 +4207,9 @@ fn fits_one(
         let whole = |w: &str| {
             let all = stems(w);
             let long = all.iter().filter(|w| w.chars().count() > 1).count();
-            long > 1 && all.contains(&words[0]) && !w.contains('@')
+            // "Lee" is no word of "Leeирнову", typed into another.
+            let latin = |c: char| !c.is_alphabetic() || c < '\u{250}';
+            long > 1 && all.contains(&words[0]) && !w.contains('@') && w.chars().all(latin)
         };
         let elsewhere = world.letters_of(&world.owner(letter)).into_iter();
         let elsewhere = elsewhere.flat_map(|l| &world.letters[&l].d.state.places);
@@ -4218,7 +4220,12 @@ fn fits_one(
                 (names.get(names.root(q.number))).is_some_and(|n| n.category == Category::Person)
             })
             .filter_map(|q| Some((q.number, q.words.as_deref().filter(|w| whole(w))?)));
+        // A full name put there by hand leaves the open "Hart" what it is.
+        let named_here = places.iter().any(|q| {
+            !q.by_hand && names.root(q.number) == root && q.words.as_deref().is_some_and(whole)
+        });
         if latin
+            && named_here
             && woman.is_none()
             && of(false).contains(&root)
             && of(true).is_empty()
