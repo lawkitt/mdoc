@@ -517,24 +517,27 @@ fn meeting(
                 // to be replaced; but not where somebody else fits, too.
                 let woman = here.woman(*root);
                 let own: Vec<_> = (waits.iter())
-                    .filter(|(_, other)| !two(woman, *other))
                     .map(|(full, _)| full)
                     .filter(|full| person && words.len() == 1 && words.shortens(full))
-                    .map(|full| {
+                    .map(|full| (full, there.woman_waiting(full, &waits, &wordings)))
+                    .filter(|(_, theirs)| !two(woman, *theirs))
+                    .map(|(full, theirs)| {
                         let held = there.holders(full, Category::Person, None, &wordings);
                         let one = to.names.one_of(&held);
                         let asked = Asked::of(&there, Vec::new());
-                        (held, !asked.fits_another(words, full, one, woman))
+                        let alone = !asked.fits_another(words, full, one, theirs, woman);
+                        (held, theirs, alone)
                     })
                     .collect();
-                if !own.is_empty() && own.iter().all(|(_, alone)| *alone) {
-                    let own: Vec<_> = own.into_iter().map(|(held, _)| held).collect();
+                if !own.is_empty() && own.iter().all(|(.., alone)| *alone) {
+                    let own: Vec<_> = own.into_iter().map(|(held, ..)| held).collect();
                     held = match own.iter().any(Vec::is_empty) {
                         true => Vec::new(),
                         false => own.concat(),
                     };
                 } else if !own.is_empty() {
-                    held.retain(|n| there.is_open(*n));
+                    let apart = |n| own.iter().any(|(_, one, _)| two(*one, there.woman(n)));
+                    held.retain(|n| there.is_open(*n) && !apart(*n));
                 }
                 if held.is_empty() {
                     held.extend(firm());

@@ -1631,7 +1631,7 @@ fn title(before: &str, words: &str) -> Option<bool> {
         Some(word.trim_matches(marks))
     });
     let woman = |word: &str| match word.trim_start_matches("<b>") {
-        "Ms" | "Miss" => Some(true),
+        "Ms" | "Miss" | "Mrs" => Some(true),
         "Mr" => Some(false),
         _ => None,
     };
@@ -4138,7 +4138,24 @@ fn fits_one(
             let full = q.words.as_deref().unwrap_or_default();
             q.by_hand && found.any(|words| !says_more_of(full, words, true, false))
         };
-        let other = |number: Number| {
+        // A title in another letter of the Project counts for everybody.
+        let there = |number: Number| -> BTreeSet<bool> {
+            let all = world.letters_of(&world.owner(letter)).into_iter();
+            all.filter(|l| l != letter)
+                .flat_map(|l| {
+                    let state = &world.letters[&l].d.state;
+                    let its = |q: &&Place| names.root(q.number) == number;
+                    let said = |q: &Place| title(&state.text[..q.range.start], q.words.as_deref()?);
+                    state
+                        .places
+                        .iter()
+                        .filter(its)
+                        .filter_map(said)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        let titles = |number: Number| {
             let theirs = places.iter().filter(|q| names.root(q.number) == number);
             let theirs = theirs.filter(|q| !only_there(q));
             let theirs: Vec<_> = theirs
@@ -4148,15 +4165,18 @@ fn fits_one(
             // "Miss Ann Lee", who still waits beside "Mr Ann Lee", is the same.
             let waits = asked.iter().filter(|p| {
                 let same = |words: &str| stems(words) == stems(&p.words);
-                theirs.iter().any(|(_, words)| same(words))
+                let known = matches!(p.whose, Whose::Known(n) if names.root(n) == number);
+                known && stems(&p.words).len() > 1 || theirs.iter().any(|(_, words)| same(words))
             });
             let waits = waits.filter_map(|p| title(&text[..p.range.start], &p.words));
             let titles: BTreeSet<bool> = (theirs.iter())
                 .filter_map(|(q, words)| title(&text[..q.range.start], words))
                 .chain(waits)
+                .chain(there(number))
                 .collect();
-            woman.is_some_and(|woman| titles == [!woman].into())
+            titles
         };
+        let other = |number: Number| woman.is_some_and(|woman| titles(number) == [!woman].into());
         let of = |lone: bool| -> BTreeSet<Number> {
             // What a mark glues to a word makes another word of it.
             let own = |p: &&Place| !p.words.iter().any(|w| w.contains('\u{200e}'));
@@ -4224,18 +4244,32 @@ fn fits_one(
         let named_here = places.iter().any(|q| {
             !q.by_hand && names.root(q.number) == root && q.words.as_deref().is_some_and(whole)
         });
-        if latin
+        let taken = latin
             && named_here
             && woman.is_none()
             && of(false).contains(&root)
             && of(true).is_empty()
-            && !(own || fixed || said)
-            && let Some((other, full)) = others.next()
-        {
+            && !(own || fixed || said);
+        if taken && let Some((other, full)) = others.next() {
             return Err(format!(
                 "{:?} may be {full:?}, {other}, but is {number}",
                 p.words
             ));
+        }
+        // So does the "Mr Hart" of another letter beside "Ms Maya Hart".
+        let theirs = titles(root);
+        let goes_by = |(n, name): &(Number, &Name)| {
+            let mut known = name.known();
+            name.category == Category::Person
+                && names.root(*n) == *n
+                && known.all(|held| stems(&held.words) == words)
+                && names.iter().all(|(m, _)| m == *n || names.root(m) != *n)
+                && there(*n).len() == 1
+                && theirs.len() == 1
+                && there(*n) != theirs
+        };
+        if taken && let Some((other, _)) = names.iter().find(goes_by) {
+            return Err(format!("{:?} may be {other}, but is {number}", p.words));
         }
     }
     Ok(())
