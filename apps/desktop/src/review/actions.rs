@@ -557,6 +557,7 @@ impl DocumentView {
         self.editor
             .update(cx, |e, cx| e.set_active_annotation(None, cx));
         if let Some(focus) = previous {
+            let focus = self.back_from_card(focus, window);
             if focus == self.pii.mapping.focus {
                 self.keep_names_row(name, cx);
             }

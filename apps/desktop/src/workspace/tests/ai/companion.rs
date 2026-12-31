@@ -57,6 +57,44 @@ fn update<R>(
     result
 }
 
+/// Its Copy right after an Undo in the letter names neither of the two who
+/// shared the alias there.
+#[gpui::test]
+fn the_copy_of_a_reply_counts_an_undo_at_once(cx: &mut TestAppContext) {
+    let mut fixture = fixture();
+    let store = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
+    let letter = store.create_document(mdoc_vault::NewDocument {
+        project: Some(fixture.lease.clone()),
+        title: "Letter".into(),
+        source_kind: mdoc_vault::SourceKind::Markdown,
+        origin: mdoc_vault::DocumentOrigin::Ordinary,
+        markdown: "Anna Petrova met Boris Ivanov.".into(),
+    });
+    fixture.lease_doc = letter.unwrap().id;
+    let names = ["Anna Petrova", "Boris Ivanov"];
+    mdoc_vault::test_support::replace_all(&store, &fixture.lease_doc, &names).unwrap();
+    store.flush().unwrap();
+    drop(store);
+    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
+    install_menu_bar(&tabs, cx);
+    open_member(&tabs, cx, &fixture.lease_doc);
+    let letter = active(&tabs, cx);
+    let merged = letter.update(cx, |view, cx| {
+        let text = view.editor.read(cx).text().to_string();
+        let boris = text.trim_end_matches('.').rsplit(' ').next().unwrap();
+        view.merge_shown(boris, "PERSON_1", cx)
+    });
+    assert!(merged);
+    cx.run_until_parked();
+    cx.deactivate_window();
+    deliver(&tabs, cx, &fixture, Kind::Reply);
+    let open = companion(cx).unwrap();
+    crate::workspace::tests::replies::undo(&letter, cx);
+    update(open, cx, |view, window, cx| view.copy_reply(window, cx));
+    let copied = cx.update(|_, cx| cx.read_from_clipboard()).unwrap();
+    assert_eq!(copied.text().as_deref(), Some("PERSON_1 pays on time."));
+}
+
 /// Done when: the latest reply's Copy puts the restored text on the
 /// clipboard marked as restored, and its Save as document makes one
 /// Document of it, once.

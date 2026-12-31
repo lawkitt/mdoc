@@ -555,6 +555,14 @@ impl DocumentView {
         Ok(())
     }
 
+    /// Stores what waits here, if anything does, on this thread.
+    pub(crate) fn store_waiting(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        match self.unsaved(cx) {
+            true => self.write_now(cx),
+            false => Ok(()),
+        }
+    }
+
     /// Stores its text and names as they show now, on this thread.
     pub(crate) fn store(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         self.catch_up_with_typing(cx);

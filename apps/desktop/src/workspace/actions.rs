@@ -284,6 +284,7 @@ impl Workspace {
             TabEvent::Tabs(TabsEvent::Open(paths)) => self.open_paths(paths.clone(), window, cx),
             TabEvent::Reply(event) if !self.quit_flow.quitting() => match event {
                 ReplyEvent::Pasted(text) => self.paste_reply(id, text, window, cx),
+                ReplyEvent::Clipboard(text) => self.restore_clipboard(id, text, cx),
                 ReplyEvent::Open(reply) => self.open_reply(reply, window, cx),
             },
             TabEvent::Import(ImportEvent::State) => {

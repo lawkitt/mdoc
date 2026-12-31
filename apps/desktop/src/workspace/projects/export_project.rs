@@ -158,7 +158,7 @@ impl Workspace {
 
     /// The tabs of Project `project`'s documents: linked to it, or filed
     /// there by the Vault.
-    fn open_members(&self, project: &str, cx: &gpui::App) -> Vec<u64> {
+    pub(in crate::workspace) fn open_members(&self, project: &str, cx: &gpui::App) -> Vec<u64> {
         (self.tabs.iter())
             .filter(|tab| {
                 tab.view().is_some_and(|view| {

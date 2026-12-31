@@ -1,0 +1,4 @@
+# An alias left in a copy and in the clipboard. By now somebody else is at the
+# place of the copy than the number of the clipboard says: mdoc asks, which the
+# search took for a fault.
+(6301000483, &[op(Scan, 0, 0, true), op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Apply, 2, 0, true), op(UndoMove, 2, 0, true), op(CopyText, 2, 0, true), op(ReplaceClipboard, 2, 0, true), op(PasteReply, 2, 0, true), op(MoveNew, 2, 0, true), op(Merge, 2, 0, true), ])

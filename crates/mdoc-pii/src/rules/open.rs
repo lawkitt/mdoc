@@ -289,6 +289,21 @@ impl Open {
         state
     }
 
+    /// The finds that count as names: none that reaches over words the user
+    /// corrected. Of that one, only the rest is asked about.
+    pub fn waiting(&self) -> impl Iterator<Item = &Span> {
+        let answered = self.said().filter(|mark| mark.corrected());
+        let fixed: Vec<_> = (self.finds.iter().filter(|find| find.corrected))
+            .map(|find| &find.range)
+            .chain(answered.map(|mark| &mark.range))
+            .collect();
+        let over = move |find: &Span| {
+            let mut fixed = fixed.iter().filter(|one| ***one != find.range);
+            fixed.any(|one| overlap(one, &find.range))
+        };
+        self.finds.iter().filter(move |find| !over(find))
+    }
+
     /// Whether something is still said in `wide`, but not of all of it anew.
     fn is_split(&self, wide: &Wide<usize>) -> bool {
         let at = &wide.range;

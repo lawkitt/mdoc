@@ -295,12 +295,13 @@ impl DocumentView {
         let palette = theme.pdf_style();
         let enabled = !self.pii.scanning();
         let applied = !kept && !self.active_is_asked();
-        // Cancel addition while this mention's addition is the latest step:
-        // it backs out the mark and any replacement made with it.
-        let cancel = !kept
+        // Cancel addition while this mention's addition is the latest step.
+        // Once replaced it is a name as any other: taken back here, it would
+        // stand bare in the text (#2328).
+        let cancel = self.active_is_asked()
             && mapping
                 .added_at(self.editor.read(cx).history_id())
-                .is_some_and(|(added, _)| added.original == original);
+                .is_some_and(|(added, steps)| steps == 1 && added.original == original);
         let mentions = self.popup_occurrences(id);
         let index = mentions
             .iter()
@@ -1058,22 +1059,19 @@ impl DocumentView {
                                     )),
                                 )
                                 .child(div().flex_1())
-                                // Replaced already: nothing to offer but Cancel.
-                                .when(pending > 0, |v| {
-                                    v.child(
-                                        primary(
-                                            "direct-apply",
-                                            replace_label(self.replace_count()),
-                                            enabled,
-                                        )
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.apply_scope(cx);
-                                                this.focus_card(window, cx)
-                                            }),
-                                        ),
+                                .child(
+                                    primary(
+                                        "direct-apply",
+                                        replace_label(self.replace_count()),
+                                        enabled,
                                     )
-                                })
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| {
+                                            this.apply_scope(cx);
+                                            this.focus_card(window, cx)
+                                        },
+                                    )),
+                                )
                             } else if kept {
                                 v.child(
                                     quiet(self.fixed_control(
@@ -2198,6 +2196,17 @@ impl DocumentView {
             .border_color(palette.border)
             .role(gpui::Role::RadioGroup)
             .aria_label(t(text::WHERE_TO_REPLACE))
+            // Here the arrows choose, and don't step to another place.
+            .on_action(cx.listener(
+                |this, _: &crate::review::PopupPreviousMention, window, cx| {
+                    this.choose_other_scope(window, cx)
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &crate::review::PopupNextMention, window, cx| {
+                    this.choose_other_scope(window, cx)
+                }),
+            )
             .child(
                 div()
                     .w_full()
@@ -2230,6 +2239,18 @@ impl DocumentView {
                 self.scope_radio(scope, label, Some(tip), enabled, cx)
                     .key_context("UiControl PiiScope")
             }))
+    }
+    fn choose_other_scope(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let scope = match self.pii.mapping.scope {
+            Scope::This => Scope::All,
+            _ => Scope::This,
+        };
+        self.pii.mapping.set_scope(scope);
+        let radio = SharedString::from(format!("scope-{}", scope as u8));
+        let radio = self.pii.popup_control_focus(radio, cx);
+        window.focus(&radio, cx);
+        cx.stop_propagation();
+        cx.notify();
     }
     /// One radio of the choice between a whole name and one place.
     fn scope_radio(

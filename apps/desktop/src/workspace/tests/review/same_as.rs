@@ -491,8 +491,7 @@ fn a_surname_of_two_is_given_in_this_letter_alone(cx: &mut TestAppContext) {
     }
 }
 
-/// The question is about all of a name: "Only here" hides it. "Not the same"
-/// says so, and Undo asks again, before the names have numbers and after.
+/// "Not the same" is about all of a name, so "Only here" hides it. It says so, and Undo asks again, before the names have numbers and after.
 #[gpui::test]
 fn not_the_same_is_said_and_taken_back(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -522,7 +521,12 @@ fn not_the_same_is_said_and_taken_back(cx: &mut TestAppContext) {
             view.only_here();
         });
         draw(cx);
-        assert!(cx.debug_bounds("direct-may-be").is_none());
+        assert!(cx.debug_bounds("direct-not-the-same").is_none());
+        if !replaced {
+            // Nobody has an alias yet: one would replace the other's places, too.
+            click_toolbar(cx, "direct-same-0");
+            assert_eq!(read(&view, cx), text);
+        }
         click_toolbar(cx, "scope-2");
         click_toolbar(cx, "direct-not-the-same");
         let asked =
@@ -563,4 +567,88 @@ fn replace_takes_no_press_meant_for_find_names(cx: &mut TestAppContext) {
     wait(cx, 600);
     click_toolbar(cx, "primary-apply");
     assert_eq!(read(&view, cx), "PERSON_1 rang.");
+}
+
+/// #2328: with "Only here" the card still asks, and Same person counts for that
+/// place alone.
+#[gpui::test]
+fn same_person_only_here_is_for_one_place(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, [statement, call], project, cx) = brothers(cx, dir.path());
+    let text = "Okafor put the bins out. The bill went to Okafor.";
+    let tab = open_applied(&tabs, cx, dir.path(), "bins.md", text, &[]);
+    move_tab(&tabs, cx, tab, Some(&project));
+    let bins = active(&tabs, cx);
+    bins.update(cx, |view, cx| view.scan_names(&[("Okafor", Person)], cx));
+    wait(cx, 1000);
+    bins.update_in(cx, |view, window, cx| {
+        view.open_card("Okafor", 1, window, cx)
+    });
+    click_toolbar(cx, "scope-0");
+    click_toolbar(cx, "direct-same-1");
+    let his = "Okafor put the bins out. The bill went to PERSON_1.";
+    assert_eq!(read(&bins, cx), his);
+    assert_eq!(read(&statement, cx), "PERSON_1 signed. PERSON_2 paid.");
+    assert_eq!(read(&call, cx), "PERSON_1 rang. PERSON_1 wrote.");
+    click_toolbar(cx, "move-toast-undo");
+    assert_eq!(read(&bins, cx), text);
+}
+
+/// #2328: Compare in the list goes with its question. After the answer, Escape
+/// leaves the keys in the list: Return opens the name's card again, and then
+/// replaces it.
+#[gpui::test]
+fn escape_after_an_answer_goes_back_to_the_list(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.update(|_, cx| crate::bind_all_keys(cx));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Hartley Heating met Hartley-Heating.";
+    open_applied(&tabs, cx, dir.path(), "a.md", text, &[]);
+    let view = active(&tabs, cx);
+    let names = [
+        ("Hartley Heating", Organization),
+        ("Hartley-Heating", Organization),
+    ];
+    view.update_in(cx, |view, window, cx| {
+        view.scan_names(&names, cx);
+        view.inspector = crate::document::Inspector::Review;
+        if !view.replacements_open() {
+            view.toggle_replacements_panel(window, cx);
+        }
+    });
+    wait(cx, 500);
+    let asked = view.read_with(cx, |view, _| view.asked_names()[0]);
+    click_toolbar(cx, format!("may-be-compare-{asked}").leak());
+    wait(cx, 600);
+    click_toolbar(cx, "direct-not-the-same");
+    wait(cx, 600);
+    key(cx, "escape");
+    key(cx, "enter");
+    key(cx, "enter");
+    assert_eq!(read(&view, cx).matches("ORG_").count(), 1);
+}
+
+/// #2328: on the choice between all places and this one an arrow key chooses,
+/// and the card stays on its name.
+#[gpui::test]
+fn an_arrow_key_chooses_between_all_places_and_this_one(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.update(|_, cx| crate::bind_all_keys(cx));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = "Samuel Okafor rang. Samuel Okafor wrote.";
+    open_applied(&tabs, cx, dir.path(), "call.md", text, &[]);
+    let view = active(&tabs, cx);
+    view.update(cx, |view, cx| {
+        view.scan_names(&[("Samuel Okafor", Person)], cx)
+    });
+    view.update_in(cx, |view, window, cx| {
+        view.open_card("Samuel Okafor", 0, window, cx)
+    });
+    click_toolbar(cx, "scope-2");
+    for keys in ["right", "left", "right", "enter"] {
+        key(cx, keys);
+    }
+    assert_eq!(read(&view, cx), "PERSON_1 rang. Samuel Okafor wrote.");
 }

@@ -21,6 +21,7 @@ use crate::{
     wordings::{self, InTextCause},
 };
 use std::{
+    cell::OnceCell,
     cmp::Reverse,
     collections::{HashMap, HashSet},
     ops::Range,
@@ -1183,6 +1184,8 @@ struct Placed {
 
 /// What makes one word of two, or a word of a name and an ending.
 const HYPHENS: [char; 5] = ['-', '\'', '’', '\u{2010}', '\u{2011}'];
+/// What stands between a line end and the next word, in a quoted mail too.
+const LINE_START: [char; 5] = ['\n', '\r', ' ', '\t', '>'];
 
 type Index = HashMap<String, Vec<usize>>;
 
@@ -2107,15 +2110,20 @@ fn capitals<'w>(want: &[&Word], here: impl Fn(usize) -> &'w Word) -> bool {
 }
 
 /// `range`, a part of `word`, with what a hyphen makes one name of it:
-/// "Smith-Ann" and "AB-12", but not "Finch-owned".
+/// "Smith-Ann" and "AB-12", but not "Finch-owned". A line may end right after
+/// the hyphen.
 fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usize> {
     let name = |rest: &str| {
-        let mut parts = rest.split(HYPHENS).filter(|part| !part.is_empty());
+        let parts = rest
+            .split(HYPHENS)
+            .map(|part| part.trim_start_matches(LINE_START));
+        let mut parts = parts.filter(|part| !part.is_empty());
         parts.all(|part| part.starts_with(|c: char| c.is_uppercase() || c.is_numeric()))
     };
     let before = source.get(word.start..range.start).unwrap_or_default();
     let after = source.get(range.end..word.end).unwrap_or_default();
-    let start = match before.ends_with(HYPHENS) && name(before) {
+    let ends = before.trim_end_matches(LINE_START).ends_with(HYPHENS);
+    let start = match ends && name(before) {
         true => word.start,
         false => range.start,
     };
@@ -2234,10 +2242,75 @@ pub(super) fn people(source: &str, range: Range<usize>, cuts: &[usize]) -> Vec<R
         .collect()
 }
 
+/// The line ends inside a text's paragraphs, looked for once.
+pub(super) type Breaks = OnceCell<Vec<Range<usize>>>;
+
+/// `word` of `source` with what goes on in the next line, or began in the one
+/// before, where a line ends right after a hyphen: "Smith-" and "Jones", "AB-"
+/// and "12". Not over one of `cuts`.
+fn over_line(source: &str, word: Range<usize>, cuts: &[usize], breaks: &Breaks) -> Range<usize> {
+    // Whether the line end between the two, after a hyphen, is one inside a
+    // paragraph, and nothing is cut there.
+    let folds = |at: usize, to: usize| {
+        let breaks = breaks.get_or_init(|| crate::syntax::folded_breaks(source));
+        let fold = breaks.binary_search_by_key(&at, |fold| fold.start);
+        !cuts.iter().any(|cut| (at - 1..=to).contains(cut))
+            && fold.is_ok_and(|fold| breaks[fold].end == to)
+    };
+    let cuts_in = |line: Range<usize>| -> Vec<usize> {
+        let own = cuts.iter().filter(|cut| line.contains(cut));
+        own.map(|cut| cut - line.start).collect()
+    };
+    let name = |word: &str| word.starts_with(|c: char| c.is_uppercase() || c.is_numeric());
+    let Range { mut start, mut end } = word;
+    // No name is written over more lines.
+    for _ in 0..3 {
+        let rest = &source[end..];
+        if !rest.starts_with("-\n") && !rest.starts_with("-\r\n") {
+            break;
+        }
+        let next = rest[1..].trim_start_matches(LINE_START);
+        let line = next.split(char::is_whitespace).next().unwrap_or_default();
+        let next = source.len() - next.len();
+        let near = cuts_in(next..next + line.len());
+        match tokens(line, &near, Mixed::Sure).first() {
+            Some((own, _)) if own.start == 0 && name(line) && folds(end + 1, next) => {
+                end = next + own.end;
+            }
+            _ => break,
+        }
+    }
+    for _ in 0..3 {
+        let before = source[..start].trim_end_matches(LINE_START);
+        let Some(line) = before.strip_suffix('-').filter(|_| before.len() < start) else {
+            break;
+        };
+        let line = line.rsplit(char::is_whitespace).next().unwrap_or_default();
+        let from = before.len() - 1 - line.len();
+        let near = cuts_in(from..from + line.len());
+        match tokens(line, &near, Mixed::Sure).last() {
+            Some((own, _))
+                if own.end == line.len()
+                    && name(&line[own.clone()])
+                    && folds(before.len(), start) =>
+            {
+                start = from + own.start;
+            }
+            _ => break,
+        }
+    }
+    start..end
+}
+
 /// `range` of `source` widened to whole words, without blanks at its ends.
 /// Any other mark there is the scan's to say: "ООО «Кедр»", "(202) 555-0164".
 /// `cuts` as in [`Text::of`].
-pub(super) fn widened(source: &str, range: Range<usize>, cuts: &[usize]) -> Range<usize> {
+pub(super) fn widened(
+    source: &str,
+    range: Range<usize>,
+    cuts: &[usize],
+    breaks: &Breaks,
+) -> Range<usize> {
     if crate::mrz::surname_at(source, &range) || crate::mrz::number_at(source, &range) {
         return range;
     }
@@ -2262,9 +2335,19 @@ pub(super) fn widened(source: &str, range: Range<usize>, cuts: &[usize]) -> Rang
     };
     let last = hit.next_back().unwrap_or(first.clone());
     // A whole word, but for "-owned".
-    let at_hyphen = |at: usize| source[..at].ends_with(HYPHENS);
+    let word = over_line(source, first.start..last.end, cuts, breaks);
+    // "Smith-" with "Jones" in the next line is found as "Smith" is.
+    let mut range = range;
+    if word.start < first.start {
+        range.start = range.start.max(first.start);
+    }
+    if last.end < word.end {
+        range.end = range.end.min(last.end);
+    }
+    let at_hyphen =
+        |at: usize| source[..at].ends_with(HYPHENS) || at == first.start && word.start < at;
     let ends = |at: usize| source[at..].starts_with(HYPHENS);
-    let widened = hyphened(source, &(first.start..last.end), range.clone());
+    let widened = hyphened(source, &word, range.clone());
     let (mut start, mut end) = (
         if at_hyphen(range.start) {
             widened.start
@@ -2284,11 +2367,16 @@ pub(super) fn widened(source: &str, range: Range<usize>, cuts: &[usize]) -> Rang
 }
 
 /// [`widened`], then without what is no word at its ends.
-pub(super) fn whole(source: &str, range: Range<usize>, cuts: &[usize]) -> Range<usize> {
+pub(super) fn whole(
+    source: &str,
+    range: Range<usize>,
+    cuts: &[usize],
+    breaks: &Breaks,
+) -> Range<usize> {
     if crate::mrz::surname_at(source, &range) || crate::mrz::number_at(source, &range) {
         return range;
     }
-    let Range { mut start, mut end } = widened(source, range, cuts);
+    let Range { mut start, mut end } = widened(source, range, cuts, breaks);
     let word = |c: char| c.is_alphanumeric();
     start += source[start..end]
         .find(|c| word(c) || "*_[+".contains(c))

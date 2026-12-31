@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-499 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+558 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -1105,6 +1105,45 @@ B: doc > Signed by Ann Lee\n> Bob Hart on Monday. / B: detect Ann Lee\n> Bob Har
 A: doc Mary Smith-\nJones signed. Mary Smith-Jones left. / A: detect Mary Smith-\nJones|Mary Smith-Jones / A: all / A: = PERSON_1 signed. PERSON_1 left.
 A: reads PERSON_1 agrees. => Mary Smith-Jones agrees.
 B: doc Петров-Водкин подписал. / B: scan Петров-Водкин / B: all / C: doc > Здесь Петров-\n> Водкин был. / C: refused / C: all / C: = > Здесь PERSON_2 был.
+## a known name goes on after a hyphen at a line end, as on one line
+A: doc Ann Smith left. / A: scan Ann Smith / A: all / B: doc Kuzma Smith-\nJones paid. / B: asks Smith-\nJones / B: all / B: = Kuzma PERSON_2 paid.
+C: doc > The Smith-\n> Jones flat and the Smith-\n> owned one. / C: asks Smith-\n> Jones|Smith / C: all
+C: = > The PERSON_2 flat and the PERSON_3-\n> owned one.
+## and began in the line before
+A: doc Ann Smith left. / A: scan Ann Smith / A: all / B: doc Mr Jones-\nSmith paid. / B: asks Jones-\nSmith / B: all / B: = Mr PERSON_2 paid.
+C: doc The Hart-\nSmith-\nJones flat. / C: asks Hart-\nSmith-\nJones
+## and an ending there is no part of it
+A: doc Ann Smith left. / A: scan Ann Smith / A: all / B: doc The Smith-\nowned flat. / B: refused / B: asks Smith / B: all
+B: = The PERSON_2-\nowned flat.
+## in Russian too
+A: doc Иван Петров вышел. / A: scan Иван Петров / A: all / B: doc Пришла Анна Петрова-\nВодкина. / B: asks Анна Петрова-\nВодкина
+B: all / B: = Пришла PERSON_2.
+## and for a firm
+A: doc Elm Row Ltd paid. / A: scan Elm Row Ltd=org / A: all / B: doc The Elm Row Ltd-\nowned flat. / B: refused / B: all / B: = The ORG_1-\nowned flat.
+C: doc The Elm Row-\nHarrow lease. / C: scan Elm Row=org / C: asks Elm Row-\nHarrow
+## and for a number with a hyphen of its own
+A: doc Call 555-123-4567 about AB-12. / A: detect 555-123-4567=phone|AB-12=case / A: all / B: doc > Call 555-123-\n> 4567 about AB-\n> 12. / B: refused / B: all
+B: = > Call PHONE_1 about CASE_2.
+C: doc - 555-123-\n- 4567 / C: asks
+## a find of half a number there has all of it
+A: doc Call 555-123-\n4567 now. / A: scan 555-123 / A: asks 555-123-\n4567 / B: doc Call 555-123-\n4567 now. / B: scan 4567 / B: asks 555-123-\n4567
+C: doc See AB-\n12345 now. / C: scan AB / C: asks AB-\n12345
+## also of one that has the hyphen, but nothing of the next item of a list
+A: doc Call 555-123-\n4567 now. / A: scan 555-123- / A: asks 555-123-\n4567 / B: doc Mr Smith-\nJones now. / B: mark Smith- / B: asks Smith-\nJones
+C: doc 1. First\n\n   Case AB-\n2. Jones paid. / C: mark AB / C: asks AB
+## nothing grows over the edge of an alias there, whichever side it is on
+A: doc So Smith met. / A: scan Smith / A: all / A: over  met|-\n7 left / A: mark 7 / A: asks 7 / A: all / A: = So PERSON_1-\nCASE_2 left.
+B: doc So Smith met. / B: scan Smith / B: all / B: over So |So Bo-\n / B: scan Bo / B: asks Bo / B: all / B: = So PERSON_3-\nPERSON_1 met.
+## nor does a corrected name
+A: doc So Smith met. / A: scan Smith / A: all / A: over  met|-\nBo Hart met / A: scan Bo Hart / A: all / A: fix Bo Hart|Bo / A: all / A: = So PERSON_1-\nPERSON_2 PERSON_3 met.
+B: doc So Smith met. / B: scan Smith / B: all / B: over So |So Ann Bo-\n / B: scan Ann Bo / B: fix Ann Bo|Bo / B: all / B: = So PERSON_4 PERSON_5-\nPERSON_1 met.
+## a find that ends or begins at that hyphen has all of the name
+A: doc Paid by Kuzma Smith-\nJones today. / A: scan Kuzma Smith / A: asks Kuzma Smith-\nJones / B: doc Paid by Kuzma Smith-\nJones today.
+B: scan Jones / B: asks Kuzma Smith-\nJones / C: doc Paid by Kuzma Smith-\nowned Hart. / C: scan Kuzma Smith / C: asks Kuzma Smith
+## a dash, a list's item, a heading, a rule and a new paragraph part two names there
+A: doc Ann Smith left. / A: scan Ann Smith / A: all / B: doc The Smith -\nJones flat. / B: asks Smith
+B: doc - Mr Smith-\n- Jones / B: asks Smith / B: doc # Mr Smith-\nJones paid. / B: asks Smith / B: doc Mr Smith-\n\nJones paid. / B: asks Smith
+B: doc Mr Smith\n---\nJones paid. / B: asks Smith
 ## a role that a find has on a line of its own is asked about nowhere
 A: doc - Pellam\n- Ltd paid. / B: doc The Ltd is new. / A: roles ltd / A: detect Pellam\n- Ltd=org / A: asks Pellam / A: all / B: asks
 ## a name that a tag cuts can be left as it is, and hides no name in the tag
@@ -1584,6 +1623,14 @@ A: doc Daniel Reed sat. / A: scan Daniel Reed / A: all / B@2: doc Margaret Oakes
 A: doc Luca Bianchi met Vera Fox. Luca Bianchi paid. / A: scan Vera Fox / A: fix Vera Fox|Vera Fox. Luca / A: not Bianchi#0 / A: scan Luca Bianchi paid / A: asks Luca Bianchi|Vera Fox. Luca / A: new Vera Fox. Luca / A: refused
 ## after a move a word beside a replaced place, too
 A@0: doc The old Luca pays A. Hart, old Daniel Andrew Hart. A. Hart too. / A: add Daniel A. Hart / A: not Hart / A: same Daniel Andrew|A. Hart / A: asks / A: move 2 / A: asks Hart / A: refused / A: move 0 / A: asks
+## after a move words that stand beside a replaced place of the very name
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B@0: doc Ann Lee met Ann Lee. / B: scan Ann Lee / B: not-one Ann Lee#1 / B: all / B: asks / B: move 1 / B: asks Ann Lee / B: refused / B: move 0 / B: asks
+-- where the Project knows her from Add name
+A@0: doc Ann Lee met Ann Lee. / A: scan Ann Lee / A: not-one Ann Lee#1 / A: all / A: add Ann Lee / A: asks / A: move 1 / A: asks Ann Lee / A: refused / A: move 0 / A: asks
+-- where all of them were called no name
+A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B@0: doc Ann Lee met Ann Lee. / B: scan Ann Lee / B: not Ann Lee / B: move 1 / B: asks Ann Lee|Ann Lee / B: refused / B: move 0 / B: asks
+-- or only her surname
+A: doc Maya Bennett sat. / A: scan Maya Bennett / A: all / B@0: doc Maya Bennett came. Bennett paid. / B: scan Maya Bennett / B: replace Maya Bennett / B: not Bennett / B: asks / B: move 1 / B: asks Bennett / B: refused / B: move 0 / B: asks
 ## after a move a firm that the Project knows with its legal form
 A: doc Quennell Estates Ltd sat. / A: scan Quennell Estates Ltd=org / A: all / B@2: doc We met Quennell Estates today. / B: scan Quennell Estates=org / B: not Quennell Estates / B: move 1 / B: asks Quennell Estates / B: refused / B: not Quennell Estates / B: asks
 ## after a move a first name with an "s", as in a new letter there
@@ -1730,6 +1777,12 @@ A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B: doc Mr Wh
 A@2: doc Mr Demir met Mrs Demir. / A: scan Demir / A: all / A: stands Mr PERSON_5 met Mrs PERSON_6. / B@2: doc Demir called. / B: scan Demir / B: all / B: stands PERSON_7 called. / C@2: doc Demir sat. / C: scan Demir / C: all / C: stands PERSON_7 sat.
 ## the other title in a letter that has him without one
 A: doc Mr Whitlock rang. / A: scan Whitlock / A: all / B: doc Whitlock called. / B: scan Whitlock / B: all / B: type Mrs Whitlock left. / B: scan Whitlock / B: all / B: stands PERSON_1 called. Mrs PERSON_2 left.
+## a letter moves in with a surname that the user cut off, scanned again
+A: doc Олег Титов paid. / A: scan Олег Титов / A: all / B@0: doc Олег Титов sat. / B: scan Олег Титов / B: fix Олег Титов|Олег / B: detect Олег / B: replace Титов / B: move 1 / B: stands Олег PERSON_2 sat. / B: asks Олег
+## the same without the second scan
+A: doc Олег Титов paid. / A: scan Олег Титов / A: all / B@0: doc Олег Титов sat. / B: scan Олег Титов / B: fix Олег Титов|Олег / B: replace Титов / B: move 1 / B: stands Олег PERSON_2 sat. / B: asks Олег
+## but a full name beside the corrected words counts
+A: doc Марк Титов paid. / A: scan Марк Титов / A: all / B@0: doc Олег Марк Титов sat. Титов left. / B: scan Олег Марк / B: fix Олег Марк|Олег / B: detect Марк Титов / B: scan Титов#1 / B: replace-one Титов / B: move 1 / B: stands Олег Марк Титов sat. PERSON_1 left.
 ## a letter moves in where only she waits
 A: doc Mrs Agnes Whitlock came. / A: scan Agnes Whitlock / A: all / B@0: doc Mrs Agnes Whitlock arrived. Mr Whitlock left. / B: scan Agnes Whitlock|Whitlock / B: replace-one Whitlock#0 / B: move 1 / B: stands Mrs Agnes Whitlock arrived. Mr PERSON_2 left.
 ## a title in Add name
@@ -1859,3 +1912,104 @@ A@0: doc Ms Lee paid. / A: scan Ms Lee / A: keep Ms Lee / A: mark Lee / A: asks 
 B@0: doc Ms Ann Lee paid. / B: scan Ms Ann Lee / B: keep Ms Ann Lee / B: mark Ann / B: mark Ann Lee / B: asks Ann Lee / B: refused
 ## a name that runs into a link is settled by one answer, but not for another in the address
 A@0: doc Ann **[Hart](https://x.invalid/Bob)** paid. / A: detect Ann **[Hart / A: keep Ann **[Hart](https://x.invalid/Bob)** / A: asks / A: scan Bob / A: asks Bob / A: refused
+## Keep and Not a name count for words that end inside an alias
+A@0: doc It was paid by Rosa Kim. / A: scan Rosa Kim / A: all / A: scan paid by=org / A: fix paid by|paid by Rosa / A: not paid by Rosa / A: asks / A: = It was paid by PERSON_1.
+A: undo / A: asks paid by Rosa / A: replace paid by Rosa / A: undo / A: asks paid by Rosa / A: keep paid by Rosa / A: asks / A: = It was paid by PERSON_1.
+## and for words that begin inside one
+A@0: doc Then Rosa Kim pays. / A: scan Rosa Kim / A: all / A: scan pays=org / A: fix pays|Kim pays / A: not Kim pays / A: asks / A: = Then PERSON_1 pays.
+A: undo / A: asks Kim pays / A: replace Kim pays / A: undo / A: asks Kim pays / A: keep Kim pays / A: asks / A: = Then PERSON_1 pays.
+## and for words around a whole one
+A@0: doc It was paid by Rosa Kim again. / A: scan Rosa Kim / A: all / A: scan by=org / A: fix by|by Rosa Kim again / A: not by Rosa Kim again / A: asks / A: = It was paid by PERSON_1 again.
+A: undo / A: asks by Rosa Kim again / A: replace by Rosa Kim again / A: undo / A: asks by Rosa Kim again / A: keep by Rosa Kim again / A: asks / A: = It was paid by PERSON_1 again.
+## a new answer counts after a part of words that were left was typed over
+A@0: doc Robert Stone / A: scan Robert Stone / A: keep Robert Stone / A: mark Stone / A: over Stone|Hart / A: detect Robert / A: double Robert#0 / A: not-one Robert Hart#0 / A: asks Robert Hart / A: not Robert Hart#1 / A: asks
+-- of the old words typed back nothing is said, neither what was said first nor what was said since
+A: over Hart|Stone / A: scan Robert Stone / A: asks Robert Stone / A: refused
+B@0: doc Rosa Kim paid. / B: scan Rosa Kim / B: keep Rosa Kim / B: over Kim|Lee / B: over Lee|Kim / B: scan Rosa Kim / B: asks Rosa Kim / B: refused
+-- but Undo brings the answer back
+C@0: doc Priya Nair paid. / C: scan Priya Nair / C: keep Priya Nair / C: over Nair|Shah / C: undo / C: scan Priya Nair / C: asks
+## an answer inside longer words goes when those are typed over
+A: doc Peter Oakes sat. / A: scan Peter Oakes / A: all / B: doc The landlord Oakes pays £150. / B: scan landlord Oakes / B: not landlord Oakes / B: asks Oakes / B: not Oakes / B: asks / B: over The landlord|Mr / B: asks Oakes / B: refused
+-- Undo brings both back
+B: undo / B: asks / B: redo / B: asks Oakes / B: refused / B: not Oakes / B: asks
+-- also a comma or bold typed into them makes other words of them
+C: doc The landlord Oakes pays £150. / C: scan landlord Oakes / C: not landlord Oakes / C: not Oakes / C: asks / C: over landlord|landlord, / C: asks Oakes / C: refused
+D: doc The landlord Oakes pays £150. / D: scan landlord Oakes / D: not landlord Oakes / D: not Oakes / D: asks / D: over landlord|**landlord** / D: asks Oakes / D: refused
+-- not what is typed beside them
+E: doc The landlord Oakes pays £150. / E: scan landlord Oakes / E: not landlord Oakes / E: not Oakes / E: over The|Our / E: over pays|, he pays / E: asks / E: = Our landlord Oakes , he pays £150.
+-- nor beside a name that was answered alone
+F: doc The landlord Oakes pays £150. / F: not Oakes / F: asks / F: over The landlord|Mr / F: asks / F: = Mr Oakes pays £150.
+## the same with Keep in an Unfiled letter, which moves in then
+A: doc Peter Oakes sat. / A: scan Peter Oakes / A: all / B@0: doc The landlord Oakes pays £150. / B: mark landlord Oakes / B: keep landlord Oakes / B: mark Oakes / B: keep Oakes / B: asks / B: over The landlord|Mr / B: scan Oakes / B: asks Oakes / B: move 1 / B: asks Oakes / B: refused
+-- and with Keep in the Project
+C: doc The landlord Oakes pays £150. / C: mark landlord Oakes / C: keep landlord Oakes / C: asks Oakes / C: keep Oakes / C: asks / C: over The landlord|Mr / C: asks Oakes / C: refused
+## and where a word of them is deleted
+A: doc Anna Whitlock sat. / A: scan Anna Whitlock / A: all / B: doc We met at Whitlock Oakes. / B: scan Whitlock Oakes / B: not Whitlock Oakes / B: asks Whitlock / B: not Whitlock / B: mark Oakes / B: not Oakes / B: asks / B: over  Oakes| / B: asks Whitlock / B: refused
+## and where the two of them are parted
+A: doc Peter Oakes sat. Anna Whitlock ran. / A: scan Peter Oakes|Anna Whitlock / A: all / B: doc The rooms of Whitlock Oakes were cold. Oakes opened a window. Whitlock closed it. / B: not Whitlock Oakes / B: not-one Oakes#0 / B: not-one Whitlock#0 / B: asks Oakes|Whitlock / B: over Whitlock Oakes|Whitlock and Oakes / B: asks Whitlock|Oakes|Oakes|Whitlock / B: refused
+-- Undo brings all three answers back
+B: undo / B: asks Oakes|Whitlock / B: redo / B: asks Whitlock|Oakes|Oakes|Whitlock / B: refused
+-- answered in the other order, and only typed between them
+C: doc The rooms of Whitlock Oakes were cold. / C: scan Whitlock Oakes / C: not Whitlock Oakes / C: not Whitlock / C: not Oakes / C: asks / C: after of Whitlock| and / C: asks Whitlock|Oakes / C: refused / C: undo / C: asks
+-- also a line break: both in one question
+D: doc The rooms of Whitlock Oakes were cold. / D: scan Whitlock Oakes / D: not Whitlock Oakes / D: not Oakes / D: not Whitlock / D: asks / D: over Whitlock Oakes|Whitlock\nOakes / D: asks Whitlock\nOakes / D: refused
+## and where Return parts them
+A: doc Anna Whitlock sat. / A: scan Anna Whitlock / A: all / B: doc The kitchen at Whitlock Hall is cold. / B: scan Whitlock Hall / B: not Whitlock Hall / B: not Whitlock / B: asks / B: over Whitlock Hall|Whitlock\n\nHall / B: asks Whitlock / B: refused
+## a first name typed before a surname that was answered: whoever has both
+A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow / A: all / B: doc Dear Mr Farrow, we write. / B: scan Farrow / B: give Farrow|1 / B: over Mr|Mr Lucas / B: asks Lucas Farrow / B: refused / B: all / B: = Dear Mr PERSON_2, we write.
+B: undo / B: undo / B: stands Dear Mr PERSON_1, we write. / B: asks
+-- the surname first is somebody new, as "Farrow Lucas" is anywhere
+C: doc Dear Mr Farrow, we write. / C: scan Farrow / C: give Farrow|1 / C: over , we| Lucas, we / C: scan Farrow Lucas / C: all / C: = Dear Mr PERSON_3, we write.
+-- somebody whom nobody knows is new
+D: doc Dear Mr Farrow, we write. / D: scan Farrow / D: give Farrow|1 / D: over Mr|Miss Maria / D: scan Maria Farrow / D: asks Maria Farrow / D: all / D: = Dear Miss PERSON_4, we write.
+-- his own first name or its initial changes nothing
+E: doc Dear Mr Farrow, we write. / E: scan Farrow / E: give Farrow|1 / E: over Mr|Mr E. / E: scan E. Farrow / E: all / E: = Dear Mr PERSON_1, we write.
+F: doc Dear Mr Farrow, we write. / F: scan Farrow / F: give Farrow|1 / F: over Mr|Mr Edmund / F: all / F: = Dear Mr PERSON_1, we write.
+-- nor does a word that is no name
+G: doc Dear Mr Farrow, we write. / G: scan Farrow / G: give Farrow|1 / G: over Dear Mr|Dear old Mr / G: asks / G: = Dear old Mr PERSON_1, we write.
+## a surname typed behind a first name that was answered
+A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow / A: all / B: doc We met Lucas today. / B: scan Lucas / B: give Lucas|2 / B: over today|Reyes today / B: scan Lucas Reyes / B: asks Lucas Reyes / B: all / B: = We met PERSON_3 today.
+C: doc We met Lucas today. / C: scan Lucas / C: give Lucas|2 / C: over today|Farrow today / C: all / C: = We met PERSON_2 today.
+-- and one typed before a surname
+D: doc We met Farrow today. / D: scan Farrow / D: give Farrow|1 / D: over met|met Reyes / D: scan Reyes Farrow / D: asks Reyes Farrow / D: all / D: = We met PERSON_4 today.
+## a first name typed before a full name that was answered: whoever has all of it
+A: doc Ann Lee ran. / A: scan Ann Lee / A: all / C: doc Mary Ann Lee sat. / C: scan Mary Ann Lee / C: all
+B: doc We met Ann Lee today. / B: scan Ann Lee / B: give Ann Lee|1 / B: over met|met Mary / B: scan Mary Ann Lee / B: all / B: = We met PERSON_2 today.
+## also whom the user gave a new alias: as in any other letter
+A: doc Ann Lee ran. / A: scan Ann Lee / A: all / C: doc Mary Ann Lee sat. / C: scan Mary Ann Lee / C: new Mary Ann Lee / C: all
+B: doc We met Ann Lee today. / B: scan Ann Lee / B: give Ann Lee|1 / B: over met|met Mary / B: scan Mary Ann Lee / B: all / B: = We met PERSON_3 today.
+## also where that alias was chosen in the same letter
+A: doc Ann Lee ran. / A: scan Ann Lee / A: all / B: doc Mary Ann Lee sat. We met Ann Lee today. / B: scan Mary Ann Lee / B: new Mary Ann Lee
+B: scan Ann Lee / B: give Ann Lee|1 / B: over met|met Mary / B: scan Mary Ann Lee / B: all / B: = PERSON_2 sat. We met PERSON_3 today.
+## also somebody else than one whom only a New alias names
+A: doc Edmund Farrow sat. / A: scan Edmund Farrow / A: new Edmund Farrow / A: all
+B: doc Dear Farrow, hello. / B: scan Farrow / B: give Farrow|1 / B: over Dear|Dear Maria / B: scan Maria Farrow / B: all / B: = Dear PERSON_2, hello.
+C: doc Dear Farrow, hello. / C: scan Farrow / C: give Farrow|1 / C: over Dear|Dear E. / C: scan E. Farrow / C: all / C: = Dear PERSON_1, hello.
+## the rest of a find beside corrected words is a name for the other letters
+A: doc Amber Smith Jones signed. / A: scan Smith Jones / A: fix Smith Jones|Smith / A: scan Amber Smith / B: doc I met Amber today. / B: asks Amber
+## a find over corrected words is no name, also once those are answered
+A: doc Олег Титов paid. / A: scan Олег Титов / A: all / B@0: doc Олег Титов sat. Титов left. / B: scan Олег Титов / B: fix Олег Титов|Олег / B: scan Олег Титов
+B: not Олег / B: scan Титов#1 / B: replace-one Титов#1 / B: move 1 / B: stands Олег Титов sat. PERSON_2 left.
+## an answer inside longer words doesn't go along with a sentence that takes only a part of them
+A: doc Peter Oakes sat. / A: scan Peter Oakes / A: all / B: doc We met Cedar. Oakes signed. It rained. / B: scan Cedar. Oakes=org
+B: not Cedar. Oakes / B: not Oakes / B: asks / B: down Oakes signed / B: asks Oakes / B: refused
+-- but with all of them it does
+C: doc The landlord Oakes signed. It rained. / C: scan landlord Oakes=org / C: not landlord Oakes / C: not Oakes / C: down landlord / C: asks
+## two longer names typed at once make nobody of each other
+B: doc Dear Farrow, old Farrow ran. / B: scan Farrow / B: all / A: doc Edmund Farrow came. / A: scan Edmund Farrow / A: give Edmund Farrow|1
+B: over Dear|Dear Maria / B: over old|old Maria / B: scan Maria Farrow / B: all / B: = Dear PERSON_2, old PERSON_2 ran.
+## a lone surname that was joined to a full name is that person's
+A: doc Edmund Farrow came. / A: scan Edmund Farrow / A: all / B: doc Dear Farrow, hello. / B: scan Farrow / B: new Farrow / B: list-merge 2|1
+B: over Dear|Dear Maria / B: scan Maria Farrow / B: asks Maria Farrow / B: all / B: = Dear PERSON_3, hello.
+## a slip elsewhere gives nobody a full name typed around his surname
+A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow / A: all / B: doc Lucas Farrow paid. / B: scan Lucas Farrow / B: give Lucas Farrow|1
+C: doc Dear Farrow, hello. / C: scan Farrow / C: give Farrow|1 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C: = Dear PERSON_2, hello.
+## nor where nobody else has that name
+A: doc Edmund Farrow sat. / A: scan Edmund Farrow / A: all / B: doc Lucas Farrow paid. / B: scan Lucas Farrow / B: give Lucas Farrow|1
+C: doc Dear Farrow, hello. / C: scan Farrow / C: give Farrow|1 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C: = Dear PERSON_2, hello.
+## a full name typed around a surname while two are one goes with its own one when they are parted
+A: doc Edmund Farrow sat. Lucas Farrow ran. / A: scan Edmund Farrow|Lucas Farrow / A: all / C: doc Dear Farrow, hello. / C: scan Farrow / C: give Farrow|1
+C: list-merge 1|2 / C: over Dear|Dear Lucas / C: scan Lucas Farrow / C: all / C: unmerge 1 / C: = Dear PERSON_2, hello.
+## a Keep goes along with a sentence, also beside longer words that end inside an alias of it
+A: doc We met Cedar. Paid by Rosa Kim yesterday. It rained. / A: scan Rosa Kim / A: all / A: scan Cedar. Paid by=org / A: fix Cedar. Paid by|Cedar. Paid by Rosa
+A: not Cedar. Paid by Rosa / A: mark Paid by Rosa Kim / A: keep Paid by Rosa Kim / A: down Paid by / A: scan Paid by Rosa Kim / A: asks

@@ -2,7 +2,7 @@
 use super::{Done, Is, Mention, OpenDocument, Spot, Undone, Who, Why, view::OnlyHere};
 use mdoc_pii::{
     Category,
-    rules::{Document, Left, Number, Project, Proposal, Refused, State, Whose},
+    rules::{At, Document, Left, Number, Project, Proposal, Refused, State, Whose},
 };
 use mdoc_vault::{Known, Vault};
 use std::ops::Range;
@@ -130,8 +130,8 @@ impl Chosen {
         p.assign(d, &ranges, number)
     }
 
-    fn ranges(&self, state: &State) -> Vec<Range<usize>> {
-        self.real.iter().map(|real| shown(state, real)).collect()
+    fn there(&self, state: &State) -> Vec<Range<At>> {
+        self.real.iter().map(|real| state.of_real(real)).collect()
     }
 }
 
@@ -181,8 +181,8 @@ impl OpenDocument {
         self.act(vault, |p, d| {
             // A replaced name shows its words again before they can be asked
             // about.
-            let ranges = chosen.ranges(&d.state);
-            p.leave(d, &ranges, Left::Keep(chosen.first.category))?;
+            let there = chosen.there(&d.state);
+            p.leave(d, &there, Left::Keep(chosen.first.category))?;
             for at in &chosen.real {
                 p.point(d, d.state.of_real(at), chosen.first.category);
             }
@@ -255,7 +255,7 @@ impl OpenDocument {
             true => Left::NotAName(chosen.first.category),
             false => Left::Keep(chosen.first.category),
         };
-        self.act(vault, |p, d| p.leave(d, &chosen.ranges(&d.state), how))
+        self.act(vault, |p, d| p.leave(d, &chosen.there(&d.state), how))
     }
 
     /// New alias: somebody of their own, called `label` where one is given.
@@ -555,7 +555,7 @@ impl OpenDocument {
                     let asked = p.proposals(d).into_iter().find(here);
                     let range = d.state.of_real(&real);
                     p.correct_proposal(d, &asked.ok_or(Refused::Missing)?, range)?;
-                    let words = shown(&d.state, &real);
+                    let words = d.state.of_real(&real);
                     p.leave(d, &[words], Left::Keep(category))
                 }
             }
@@ -604,7 +604,7 @@ impl OpenDocument {
                 let one = at(d, one);
                 !was.iter().chain(&here).any(|other| meet(other, &one))
             });
-            let others: Vec<_> = asked.into_iter().map(|one| one.range).collect();
+            let others: Vec<_> = asked.into_iter().map(|one| one.at).collect();
             p.leave(d, &others, Left::Keep(category))
         })
     }

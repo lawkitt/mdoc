@@ -4,7 +4,7 @@ use super::{
     open::{Mark, Open, Span, What, kept, overlap, real},
     records::{At, Find, Held, Left, LeftAsIs, Once, Place, PlaceId, Source, State, Used, Wide},
     whose::{Asked, Documents, Seen},
-    words::{self, ByPlace, Decisions, Text, Words},
+    words::{self, Breaks, ByPlace, Decisions, Text, Words},
 };
 use crate::Category;
 use std::{
@@ -160,13 +160,14 @@ impl Project<'_> {
             }
         }
         let mut there = Vec::new();
+        let breaks = Breaks::new();
         for Find {
             range, category, ..
         } in finds
         {
             let at = real(&d.state, range.start)..real(&d.state, range.end);
             there.push(at.clone());
-            find(&mut open, at, *category, words::widened, true);
+            find(&mut open, at, *category, words::widened, true, &breaks);
         }
         self.drop_halves(&d.id, &mut open, &there);
         self.note_asked(&d.id, &mut open);
@@ -206,7 +207,8 @@ impl Project<'_> {
     pub fn point(&self, d: &mut Document, range: Range<At>, category: Category) {
         let mut open = Open::of(&d.state);
         let at = real(&d.state, range.start)..real(&d.state, range.end);
-        let whole = words::whole(&open.text, at.clone(), &open.edges());
+        let breaks = Breaks::new();
+        let whole = words::whole(&open.text, at.clone(), &open.edges(), &breaks);
         let len = |at: &Range<usize>| Words::of(&open.text[at.clone()]).len();
         let holds = |find: &Span| {
             let inside = find.range.start <= whole.start && whole.end <= find.range.end;
@@ -247,9 +249,16 @@ impl Project<'_> {
         known_again(&mut open, &words, category);
         there.retain(|range| *range != at);
         for range in there {
-            find(&mut open, range, category, words::whole, true);
+            find(&mut open, range, category, words::whole, true, &breaks);
         }
-        find(&mut open, at, category, words::whole, same.is_none());
+        find(
+            &mut open,
+            at,
+            category,
+            words::whole,
+            same.is_none(),
+            &breaks,
+        );
         for find in &mut open.finds {
             find.corrected |= Some(&find.range) == same.as_ref();
         }
@@ -338,17 +347,17 @@ impl Project<'_> {
         });
     }
 
-    /// Words left as they are: proposals, or replaced places. What the user
+    /// Words left as they are: proposals, or replaced places. A proposal may
+    /// end inside an alias, which stays. What the user
     /// says is no name was none, and is known nowhere because of this document.
     pub fn leave(
         &mut self,
         d: &mut Document,
-        ranges: &[Range<usize>],
+        ranges: &[Range<At>],
         how: Left,
     ) -> Result<(), Refused> {
         let ranges: Vec<Range<usize>> = (ranges.iter())
-            .map(|range| d.state.whole(range.clone()))
-            .map(|range| real(&d.state, range.start.into())..real(&d.state, range.end.into()))
+            .map(|range| real(&d.state, range.start)..real(&d.state, range.end))
             .collect();
         self.commit(d, |project, d, open| {
             for at in &ranges {
@@ -397,6 +406,8 @@ impl Project<'_> {
                 open.marks.sort_by_key(|mark| mark.range.start);
                 if over.iter().any(|mark| overlap(mark, &at)) {
                     let said_in = Some(project.id.unwrap_or_default().to_owned());
+                    // What was said of them before counts no more.
+                    open.wide.retain(|wide| wide.range != at);
                     open.wide.push(Wide {
                         range: at,
                         how,
@@ -431,7 +442,9 @@ impl Project<'_> {
         let is_it = |mark: &Mark| matches!(mark.what, What::Name { id: i, .. } if i == id);
         let open = Open::of(&d.state);
         let range = real(&d.state, range.start)..real(&d.state, range.end);
-        let mut range = words::whole(&open.text, range, &[]);
+        let mut others = open.clone();
+        others.marks.retain(|mark| !is_it(mark));
+        let mut range = words::whole(&open.text, range, &others.edges(), &Breaks::new());
         if Words::of(&open.text[range.clone()]).is_empty() || !open.marks.iter().any(is_it) {
             return Err(Refused::Missing);
         }
@@ -493,7 +506,7 @@ impl Project<'_> {
         let mut open = Open::of(&d.state);
         let was = real(&d.state, proposal.at.start)..real(&d.state, proposal.at.end);
         let range = real(&d.state, range.start)..real(&d.state, range.end);
-        let range = words::whole(&open.text, range, &[]);
+        let range = words::whole(&open.text, range, &open.edges(), &Breaks::new());
         if Words::of(&open.text[range.clone()]).is_empty() || !overlap(&was, &range) {
             return Err(Refused::Missing);
         }
@@ -766,11 +779,12 @@ fn find(
     open: &mut Open,
     range: Range<usize>,
     category: Category,
-    whole: fn(&str, Range<usize>, &[usize]) -> Range<usize>,
+    whole: fn(&str, Range<usize>, &[usize], &Breaks) -> Range<usize>,
     cut: bool,
+    breaks: &Breaks,
 ) {
     let edges = open.edges();
-    let whole = whole(&open.text, range, &edges);
+    let whole = whole(&open.text, range, &edges, breaks);
     let cut = cut && category == Category::Person && !open.corrected(&whole);
     let people = match cut {
         true => words::people(&open.text, whole.clone(), &edges),
@@ -1059,32 +1073,31 @@ fn carry(d: &mut Document, was: &State, from: &Range<usize>, to: usize) {
     state
         .finds
         .sort_by_key(|find| (find.range.start, find.range.end));
-    let mut around = Vec::new();
-    let mut carried = Vec::new();
-    for (wide, said) in was.wide.iter().zip(&wide) {
-        let shown = was.shown(&wide.range);
-        if inside(&shown) && goes(*said) {
-            around.push(shown);
-            carried.push(Wide {
-                range: at(wide.range.start)..at(wide.range.end),
-                ..wide.clone()
-            });
-        }
-    }
+    // By the real words: one may end inside an alias.
+    let real = |range: &Range<At>| was.real(range.start)..was.real(range.end);
+    let around = Around::of(was.wide.iter().map(|wide| real(&wide.range)), |nth, _| {
+        inside(&was.shown(&was.wide[nth].range)) && goes(wide[nth])
+    });
+    let carried: Vec<_> = (was.wide.iter().zip(&around.live))
+        .filter(|(_, lives)| **lives)
+        .map(|(wide, _)| Wide {
+            range: at(wide.range.start)..at(wide.range.end),
+            ..wide.clone()
+        })
+        .collect();
     let there: HashSet<_> = carried.iter().map(|wide| wide.range.clone()).collect();
     state.wide.retain(|wide| !there.contains(&wide.range));
     state.wide.extend(carried);
-    // A rest goes with the longer words around it.
-    let by_place = ByPlace::of(around.iter());
-    let has_around = |at: &Range<usize>| {
-        let holds = |wide: &Range<usize>| wide.start <= at.start && at.end <= wide.end;
-        (by_place.touched(at).into_iter()).any(|one| holds(&around[one]))
-    };
     let carried: Vec<_> = (was.left.iter().zip(&left))
         .filter(|(left, _)| inside(&left.range))
-        .filter(|(left, said)| match left.said_in {
-            Some(_) => goes(**said),
-            None => has_around(&left.range),
+        .filter(|(left, said)| {
+            let words = real(&(left.range.start.into()..left.range.end.into()));
+            let goes = match left.said_in {
+                Some(_) => goes(**said),
+                // A rest goes with the longer words around it.
+                None => !around.over(&words).is_empty(),
+            };
+            goes && around.lets_live(&words)
         })
         .map(|(left, _)| LeftAsIs {
             range: moved_range(&left.range),
@@ -1128,6 +1141,47 @@ fn times<'s>(
     all
 }
 
+/// The longer words that the user left, in an edit. An answer lives as long as
+/// the words it was said of, and in longer words as long as those.
+struct Around {
+    wide: Vec<Range<usize>>,
+    by_place: ByPlace,
+    live: Vec<bool>,
+}
+
+impl Around {
+    fn of(
+        wide: impl Iterator<Item = Range<usize>>,
+        mut lives: impl FnMut(usize, &Range<usize>) -> bool,
+    ) -> Self {
+        let wide: Vec<_> = wide.collect();
+        let mut all = Self {
+            by_place: ByPlace::of(wide.iter()),
+            live: (wide.iter().enumerate())
+                .map(|(nth, at)| lives(nth, at))
+                .collect(),
+            wide,
+        };
+        all.live = (all.wide.iter())
+            .map(|at| all.over(at).into_iter().all(|nth| all.live[nth]))
+            .collect();
+        all
+    }
+
+    /// Those that have all of `at`.
+    fn over(&self, at: &Range<usize>) -> Vec<usize> {
+        let mut over = self.by_place.touched(at);
+        over.retain(|nth| self.wide[*nth].start <= at.start && at.end <= self.wide[*nth].end);
+        over
+    }
+
+    /// Whether what was said at `at` does: with others that live, too.
+    fn lets_live(&self, at: &Range<usize>) -> bool {
+        let over = self.over(at);
+        over.is_empty() || over.into_iter().any(|nth| self.live[nth])
+    }
+}
+
 /// `new` over `range` of the real words. No place is cut by it.
 fn write(open: &mut Open, range: Range<usize>, new: &str) {
     let (start, end) = (range.start, range.end);
@@ -1154,8 +1208,12 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
         was.end == start && word(text[now.end..].chars().next())
             || was.start == end && word(text[..now.start].chars().next_back())
     };
+    let lost = |at: &Range<usize>| cuts(at) || moved(at).is_none_or(|now| grew(at, &now));
+    let around = Around::of(open.wide.iter().map(|wide| wide.range.clone()), |_, at| {
+        !lost(at)
+    });
     open.marks = (open.marks.iter())
-        .filter(|mark| !cuts(&mark.range))
+        .filter(|mark| !cuts(&mark.range) && (!mark.is_left() || around.lets_live(&mark.range)))
         .filter_map(|mark| Some((mark, moved(&mark.range)?)))
         .filter(|(mark, now)| !mark.is_left() || !grew(&mark.range, now))
         .map(|(mark, range)| Mark {
@@ -1163,24 +1221,22 @@ fn write(open: &mut Open, range: Range<usize>, new: &str) {
             what: mark.what.clone(),
         })
         .collect();
-    open.wide = (open.wide.iter())
-        .filter_map(|wide| {
-            let now = moved(&wide.range)?;
-            let same = !cuts(&wide.range) && !grew(&wide.range, &now);
-            let said_in = wide.said_in.clone().filter(|_| same);
-            Some(Wide {
-                range: now,
-                how: wide.how,
-                said_in,
-            })
+    open.wide = (std::mem::take(&mut open.wide).into_iter().zip(&around.live))
+        .filter_map(|(wide, lives)| {
+            if !lives {
+                return None;
+            }
+            let range = moved(&wide.range)?;
+            Some(Wide { range, ..wide })
         })
         .collect();
     let edges = open.edges();
+    let breaks = Breaks::new();
     for find in std::mem::take(&mut open.finds) {
         let Some(range) = moved(&find.range).filter(|range| !range.is_empty()) else {
             continue;
         };
-        let whole = words::widened(&open.text, range, &edges);
+        let whole = words::widened(&open.text, range, &edges, &breaks);
         if open.text[whole.clone()].contains(char::is_alphanumeric) {
             let corrected = find.corrected && !cuts(&find.range);
             open.finds.push(Span {

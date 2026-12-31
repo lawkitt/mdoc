@@ -159,6 +159,8 @@ pub(super) enum TabsEvent {
 pub(super) enum ReplyEvent {
     /// Paste AI Reply: save this text and show it.
     Pasted(String),
+    /// Restore Names in Clipboard, which holds this text.
+    Clipboard(String),
     /// Show saved reply `id`.
     Open(String),
 }

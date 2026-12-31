@@ -181,6 +181,18 @@ pub fn bare_alias(words: &str) -> bool {
     })
 }
 
+/// Whether a comment that began a line ends in the line of `at`, before it:
+/// Markdown's block ends with that line.
+fn after_comment(text: &str, at: usize) -> bool {
+    let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[line..at].rfind("-->").map(|i| line + i);
+    let start = end.and_then(|end| text[..end].rfind("<!--"));
+    start.is_some_and(|start| {
+        let line = text[..start].rsplit('\n').next();
+        line.is_some_and(|line| line.trim().is_empty())
+    })
+}
+
 /// A name as it reads, wherever a line ends in it, in a quoted mail too.
 pub fn on_one_line(words: &str) -> String {
     let words = words.replace("\n>", "\n").replace("\n ", "\n");
@@ -939,7 +951,10 @@ impl World {
                 || !words.contains('\n')
                 || words.contains("\n\n")
                 || words.contains(marks)
-                || line.is_some_and(|line| line.starts_with('#'))
+                || line.is_some_and(|line| {
+                    line.starts_with('#') || line.trim_start().starts_with("<!--")
+                })
+                || after_comment(text, one.range.start)
             {
                 continue;
             }
@@ -978,7 +993,13 @@ impl World {
             all.any(|m| m.real.start < at.end && at.start < m.real.end)
         };
         let alias = |at: &&Range<usize>| bare_alias(&text[(*at).clone()]);
-        match cut.iter().find(|at| !said(at) && !alias(at)) {
+        // The "12" of "12\nHarbour Street" is alone there.
+        let number = |at: &&Range<usize>| {
+            text[(*at).clone()].chars().all(char::is_numeric)
+                && text[at.end..].starts_with('\n')
+                && after_comment(&text, at.start)
+        };
+        match (cut.iter()).find(|at| !said(at) && !alias(at) && !number(at)) {
             Some(at) => Err(Stop::Broken(format!(
                 "nobody asks about {:?}",
                 &text[at.clone()]
@@ -1147,11 +1168,14 @@ impl World {
                     true => Left::Keep(self.category_of(letter, &m)),
                     false => Left::NotAName(self.category_of(letter, &m)),
                 };
-                let ranges: Vec<_> = (which.iter())
-                    .filter(|m| matches!(m.is, Is::Replaced(..) | Is::Asked(_)))
-                    .map(|m| m.range.clone())
-                    .collect();
-                self.on(letter, |project, d| project.leave(d, &ranges, how))
+                let which = which
+                    .into_iter()
+                    .filter(|m| matches!(m.is, Is::Replaced(..) | Is::Asked(_)));
+                let real: Vec<_> = which.map(|m| m.real).collect();
+                self.on(letter, |project, d| {
+                    let ranges: Vec<_> = real.into_iter().map(|at| span(d, at)).collect();
+                    project.leave(d, &ranges, how)
+                })
             }
             // Review again: a place that was replaced or kept.
             "ask" => {
@@ -1161,7 +1185,8 @@ impl World {
                 }
                 let category = self.category_of(letter, &m);
                 self.on(letter, |project, d| {
-                    project.leave(d, std::slice::from_ref(&m.range), Left::Keep(category))?;
+                    let there = d.state.of_real(&m.real);
+                    project.leave(d, std::slice::from_ref(&there), Left::Keep(category))?;
                     let there = d.state.of_real(&m.real);
                     project.point(d, there, category);
                     Ok(())
@@ -1208,7 +1233,13 @@ impl World {
                 let (m, to) = (self.mention(letter, one)?, self.mention(letter, other)?);
                 let (own, number) = (self.named(letter, &m)?, self.named(letter, &to)?);
                 let all = self.alike(letter, &m);
-                let ranges: Vec<_> = all.into_iter().map(|m| m.range).collect();
+                let all: Vec<_> = all.into_iter().map(|m| m.range).collect();
+                // "Bihan" in "Le Bihan" goes with it, and doesn't cut it.
+                let inside = |one: &Range<usize>| {
+                    let longer = |all: &&Range<usize>| all.start <= one.start && one.end <= all.end;
+                    all.iter().filter(longer).any(|longer| longer != one)
+                };
+                let ranges: Vec<_> = all.iter().filter(|one| !inside(one)).cloned().collect();
                 self.on(letter, |project, d| {
                     // Two categories are refused, as where two are made one.
                     let category =
@@ -1413,7 +1444,7 @@ impl World {
             "leave" => {
                 let real = self.where_is(letter, rest)?;
                 self.on(letter, |project, d| {
-                    let range = d.state.shown(&span(d, real));
+                    let range = span(d, real);
                     project.leave(d, &[range], Left::NotAName(Category::Other))
                 })
             }
@@ -1423,7 +1454,12 @@ impl World {
                 let i = self.last_reply(letter)?;
                 let mut reply = self.replies[i].1.clone();
                 let (number, owner) = (self.listed(letter, other)?, self.answered(letter).0);
-                let mut all: Vec<_> = said(&reply.state.text, one).collect();
+                // Also where a "_" stands before it, as in "_PERSON_1_".
+                let text = &reply.state.text;
+                let mut all: Vec<_> = (text.match_indices(one))
+                    .map(|(at, _)| at..at + one.len())
+                    .filter(|at| !text[at.end..].starts_with(char::is_alphanumeric))
+                    .collect();
                 let known = self.within(&owner, |project, _| {
                     let mut aliases = project.unread(&reply);
                     aliases.extend(reply.state.names.iter().map(|read| read.at.clone()));
