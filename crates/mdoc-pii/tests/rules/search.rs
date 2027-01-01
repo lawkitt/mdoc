@@ -4791,8 +4791,16 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         let halves = halves && !moved.any(|words| words.contains(both));
         // So does the user's answer about one half at this very place: "So Smith"
         // waits on one line, too, where they kept the "Smith" of "Smith-Bo".
+        // And so it does in a copy of that sentence.
         let own = [&first, &second];
-        let halves = halves && !answers.iter().any(|at| own.contains(&at));
+        let copied = |at: &Range<usize>| {
+            own.iter().any(|half| {
+                let from = (at.start + first.start).checked_sub(half.start);
+                at.len() == half.len()
+                    && from.and_then(|from| text.get(from..from + both.len())) == Some(both)
+            })
+        };
+        let halves = halves && !answers.iter().any(copied);
         // The test's own scan after an edit finds nothing, and so says nothing
         // of the other half: the next one does.
         if halves && world.letters[letter].read == text {

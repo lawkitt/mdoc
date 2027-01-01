@@ -246,6 +246,9 @@ fn what_is_right_is_no_broken_rule() {
         // "Аннах" was called no name, a form of the "Анна" who stays.
         "A@2: doc - Орлов С В\\n- Смирнова Анна and Смирнова Анна / A: detect В\\n- Смирнова \
          / A: after Анна|x / A: all / A: not Смирнова Аннаx#0",
+        // The user's answer about "Smith" is in the copied sentence, too.
+        "A@2: doc So Smith met. Ann paid. / A: detect Smith / A: all / A: over So |So 12345-\\n \
+         / A: scan 12345 / A: not Smith#0 / A: double Smith#0 / A: detect Ann",
         // "Иван Петров" was called no name, the plural of "Иван Петр".
         "B@2: doc Иван Петров Hart signed. Иван Петров too. / B: detect Иван / B: over ов|. \
          / B: not Иван Петров#0 / B: all",
