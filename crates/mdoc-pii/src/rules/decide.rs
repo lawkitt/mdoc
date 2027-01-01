@@ -405,7 +405,14 @@ impl Project<'_> {
                     rejected.push(Rejected::NoName(Words::of(&open.text[at.clone()])));
                 }
                 let over: Vec<_> = open.marks.iter().map(|mark| mark.range.clone()).collect();
-                let mut runs = text.runs(&at, &over);
+                let mut runs = text.said_runs(&at, &over);
+                // An answer that leaves no mark would be asked for again.
+                if runs.is_empty() && !over.iter().any(|mark| overlap(mark, &at)) {
+                    if at.is_empty() {
+                        return Err(Refused::Missing);
+                    }
+                    runs.push(at.clone());
+                }
                 // With the dot of "Hart J. M." and the end of "Hart's".
                 if let [run] = &mut runs[..]
                     && !over.iter().any(|mark| overlap(mark, &at))

@@ -14,21 +14,7 @@ pub(super) fn protected_syntax(source: &str) -> Vec<Range<usize>> {
     let mut protected = list_markers(source);
     protected.extend(heading_markers(source));
     let bytes = source.as_bytes();
-    let targets = crate::view::link_destinations(source);
-    let mut at = 0;
-    while let Some(offset) = source[at..].find('<') {
-        let open = at + offset;
-        let mut parts = Vec::new();
-        // A target in angle brackets is no tag ("](<Ann Lee.png>)").
-        let target = targets.binary_search_by_key(&open, |t| t.start).is_ok();
-        match html_tag(bytes, open, &mut parts) {
-            Some(end) if !target => {
-                protected.extend(parts);
-                at = end;
-            }
-            _ => at = open + 1,
-        }
-    }
+    protected.extend(html_tags(source).into_iter().flatten());
     // Link outer delimiters remain intact, while ordinary parenthesized
     // phone/address text and balanced parentheses inside destinations are valid.
     for (open, _) in source.match_indices("](") {
@@ -364,6 +350,102 @@ fn heading_markers(source: &str) -> Vec<Range<usize>> {
     }
     markers
 }
+/// The `parts` of each [`html_tag`] in `source`, in order.
+fn html_tags(source: &str) -> Vec<Vec<Range<usize>>> {
+    let targets = crate::view::link_destinations(source);
+    let mut tags = Vec::new();
+    let mut at = 0;
+    while let Some(offset) = source[at..].find('<') {
+        let open = at + offset;
+        let mut parts = Vec::new();
+        // A target in angle brackets is no tag ("](<Ann Lee.png>)").
+        let target = targets.binary_search_by_key(&open, |t| t.start).is_ok();
+        match html_tag(source.as_bytes(), open, &mut parts) {
+            Some(end) if !target => {
+                tags.push(parts);
+                at = end;
+            }
+            _ => at = open + 1,
+        }
+    }
+    tags
+}
+/// Where `source` has the name of a tag or an attribute that HTML defines, in
+/// order: the "nav" of "<nav>" is no Nav Singh. Only as it is mostly written:
+/// "<Nav>" may be a name in angle brackets, and so may "<nav-bar>". Of
+/// "data-ann" only the "data" is HTML's.
+pub(super) fn html_names(source: &str) -> Vec<Range<usize>> {
+    let mut names = Vec::new();
+    for parts in html_tags(source) {
+        for (k, part) in parts.into_iter().enumerate() {
+            let name = &source[part.clone()];
+            let prefix = name.split_once('-').map(|(own, _)| own);
+            match prefix {
+                Some(own @ ("data" | "aria")) if k > 0 => {
+                    names.push(part.start..part.start + own.len());
+                }
+                _ if k == 0 && ELEMENTS.contains(&name) => names.push(part),
+                _ if k > 0 && ATTRIBUTES.contains(&name) => names.push(part),
+                _ => {}
+            }
+        }
+    }
+    names
+}
+/// The elements of the HTML standard, from its index
+/// (<https://html.spec.whatwg.org/multipage/indices.html>, 2027-01-01) and its
+/// list of obsolete features (<https://html.spec.whatwg.org/multipage/obsolete.html>).
+#[rustfmt::skip]
+const ELEMENTS: &[&str] = &[
+    "a", "abbr", "acronym", "address", "applet", "area", "article", "aside", "audio", "b",
+    "base", "basefont", "bdi", "bdo", "bgsound", "big", "blink", "blockquote", "body", "br",
+    "button", "canvas", "caption", "center", "cite", "code", "col", "colgroup", "data",
+    "datalist", "dd", "del", "details", "dfn", "dialog", "dir", "div", "dl", "dt", "em",
+    "embed", "fieldset", "figcaption", "figure", "font", "footer", "form", "frame", "frameset",
+    "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html", "i",
+    "iframe", "img", "input", "ins", "isindex", "kbd", "keygen", "label", "legend", "li",
+    "link", "listing", "main", "map", "mark", "marquee", "math", "menu", "menuitem", "meta",
+    "meter", "multicol", "nav", "nextid", "nobr", "noembed", "noframes", "noscript", "object",
+    "ol", "optgroup", "option", "output", "p", "param", "picture", "plaintext", "pre",
+    "progress", "q", "rb", "rp", "rt", "rtc", "ruby", "s", "samp", "script", "search",
+    "section", "select", "selectedcontent", "slot", "small", "source", "spacer", "span",
+    "strike", "strong", "style", "sub", "summary", "sup", "svg", "table", "tbody", "td",
+    "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr", "track", "tt", "u",
+    "ul", "var", "video", "wbr", "xmp",
+];
+/// The attributes from the same two lists, but for those of events ("onclick").
+#[rustfmt::skip]
+const ATTRIBUTES: &[&str] = &[
+    "abbr", "accept", "accept-charset", "accesskey", "action", "align", "alink", "allow",
+    "allowfullscreen", "allowtransparency", "alpha", "alt", "archive", "as", "async",
+    "autocapitalize", "autocomplete", "autocorrect", "autofocus", "autoplay", "axis",
+    "background", "bgcolor", "blocking", "border", "bordercolor", "bottommargin",
+    "cellpadding", "cellspacing", "char", "charoff", "charset", "checked", "cite", "class",
+    "classid", "clear", "closedby", "code", "codebase", "codetype", "color", "colorspace",
+    "cols", "colspan", "command", "commandfor", "compact", "content", "contenteditable",
+    "contextmenu", "controls", "coords", "crossorigin", "customelementregistry", "data",
+    "datafld", "dataformatas", "datapagesize", "datasrc", "datetime", "declare", "decoding",
+    "default", "defer", "dir", "dirname", "disabled", "download", "draggable", "dropzone",
+    "enctype", "enterkeyhint", "event", "fetchpriority", "for", "form", "formaction",
+    "formenctype", "formmethod", "formnovalidate", "formtarget", "frame", "frameborder",
+    "framespacing", "headers", "headingoffset", "headingreset", "height", "hidden", "high",
+    "href", "hreflang", "hspace", "http-equiv", "id", "imagesizes", "imagesrcset", "inert",
+    "inputmode", "integrity", "is", "ismap", "itemid", "itemprop", "itemref", "itemscope",
+    "itemtype", "kind", "label", "lang", "language", "leftmargin", "link", "list", "loading",
+    "longdesc", "loop", "low", "lowsrc", "manifest", "marginheight", "marginwidth", "max",
+    "maxlength", "media", "method", "methods", "min", "minlength", "multiple", "muted", "name",
+    "nohref", "nomodule", "nonce", "noshade", "novalidate", "nowrap", "open", "optimum",
+    "pattern", "ping", "placeholder", "playsinline", "popover", "popovertarget",
+    "popovertargetaction", "poster", "preload", "profile", "readonly", "referrerpolicy", "rel",
+    "required", "rev", "reversed", "rightmargin", "rows", "rowspan", "rules", "sandbox",
+    "scheme", "scope", "scrolling", "selected", "shadowrootclonable",
+    "shadowrootcustomelementregistry", "shadowrootdelegatesfocus", "shadowrootmode",
+    "shadowrootserializable", "shadowrootslotassignment", "shape", "size", "sizes", "slot",
+    "span", "spellcheck", "src", "srcdoc", "srclang", "srcset", "standby", "start", "step",
+    "style", "summary", "switch", "tabindex", "target", "text", "title", "topmargin",
+    "translate", "type", "typemustmatch", "urn", "usemap", "valign", "value", "version",
+    "vlink", "vspace", "width", "wrap", "writingsuggestions",
+];
 /// The end of the HTML tag that starts at `open`, if a whole one does, as
 /// CommonMark reads raw HTML: an open tag (`<name attr="v" flag />`) or a
 /// closing tag (`</name>`). Its name, attribute names and value quotes go

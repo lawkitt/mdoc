@@ -1538,6 +1538,7 @@ impl<'s> Text<'s> {
                 found.push(range);
             }
         }
+        found.retain(|range| !self.reading.is_html(self.source, range));
         found
     }
 
@@ -1754,9 +1755,28 @@ impl<'s> Text<'s> {
     /// The runs of whole words in `range` that none of `over` touches. The
     /// name of a tag begins or ends none.
     pub fn runs(&self, range: &Range<usize>, over: &[Range<usize>]) -> Vec<Range<usize>> {
+        self.runs_of(range, over, |word| !self.is_syntax(&word.at))
+    }
+
+    /// The same, but the names of tags count where there is nothing else: what
+    /// the user says of the "kim" in "<kim>" is said of it.
+    pub fn said_runs(&self, range: &Range<usize>, over: &[Range<usize>]) -> Vec<Range<usize>> {
+        let runs = self.runs(range, over);
+        match runs.is_empty() {
+            true => self.runs_of(range, over, |_| true),
+            false => runs,
+        }
+    }
+
+    fn runs_of(
+        &self,
+        range: &Range<usize>,
+        over: &[Range<usize>],
+        counts: impl Fn(&Placed) -> bool,
+    ) -> Vec<Range<usize>> {
         let mut words: Vec<Range<usize>> = self
             .touched(range)
-            .filter(|w| !self.is_syntax(&w.at))
+            .filter(|w| counts(w))
             .map(|w| range.start.max(w.at.start)..range.end.min(w.at.end))
             .collect();
         words.sort_by_key(|at| at.start);
