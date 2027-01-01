@@ -4722,6 +4722,7 @@ version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "markdown",
+ "mdoc-detect",
  "regex",
  "serde",
  "serde_json",

@@ -3,7 +3,7 @@
 //! stored records with word rules of their own, never the ones they judge.
 use super::world::{
     Is, Letter, Mention, Owner, Stop, World, aside, bare_alias, capitals, category as kind_of,
-    no_find, on_one_line, real, span, tokens,
+    new_document, no_find, on_one_line, real, span, tokens,
 };
 use mdoc_pii::rules::{
     Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, State, Way,
@@ -1700,7 +1700,7 @@ fn title(before: &str, words: &str) -> Option<bool> {
 fn knows(world: &mut World, owner: &Owner, words: &str) -> bool {
     // What a quoted mail wraps stands in one.
     let quote = if words.contains("\n>") { "> " } else { "" };
-    let mut d = Document::new("new", format!("{quote}{words}"));
+    let mut d = new_document("new", &format!("{quote}{words}"));
     d.state.needs_scan = false;
     world.within(owner, |project, _| project.ready(&d).is_err())
 }
@@ -2754,7 +2754,7 @@ impl Judge {
         let real = world.letters[letter].d.real_text();
         let mut copy = world.clone();
         let blocked = copy.within(&owner, |project, _| {
-            let mut d = Document::new("", &real[..]);
+            let mut d = new_document("", &real);
             d.state.needs_scan = false;
             // Also what is left of a longer name once that is accepted.
             (0..3).any(|_| {
@@ -2764,7 +2764,9 @@ impl Judge {
             })
         });
         let read = world.clone().within(&owner, |project, _| {
-            project.clipboard(&real, Vec::new()).map(drop)
+            project
+                .clipboard(&real, mdoc_detect::role_words(&real))
+                .map(drop)
         });
         // Such formatting takes no alias, and somebody new may stand in it.
         let nested = real.contains("_*");
@@ -3155,7 +3157,13 @@ fn same_when_read(lazy: &World, world: &World) -> Result<(), String> {
         all.filter(|(_, names)| *names != Names::default())
             .collect()
     };
-    let differs = |(id, l): &(&String, &Letter)| l.d.state != world.letters[*id].d.state;
+    // A label may be a role word itself, in an old alias: "TENANT_1".
+    let said = |state: &State| State {
+        roles: Vec::new(),
+        ..state.clone()
+    };
+    let differs =
+        |(id, l): &(&String, &Letter)| said(&l.d.state) != said(&world.letters[*id].d.state);
     match read.letters.iter().find(differs) {
         Some((id, l)) => Err(format!(
             "with old aliases {id} is {:?}, not {:?}",

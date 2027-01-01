@@ -24,6 +24,8 @@ unicode-segmentation = "1"
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+# What a scan in the app gives the rules beside its finds: `role_words`.
+mdoc-detect = { path = "../mdoc-detect" }
 # Records round-trip through it, as in the Vault.
 serde_json = "1"
 
