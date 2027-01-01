@@ -284,6 +284,16 @@ fn a_missing_question_is_a_broken_rule() {
         let said = world.unasked("A", words);
         assert_eq!(said.is_err(), is_seen, "{words:?} of {letter:?}: {said:?}");
     }
+    // No finder ends in the middle of a word.
+    for (letter, is_seen) in [
+        ("Ask Smith-\\nJonesAnn Lee now.", false),
+        ("Ask Smith-\\nJones Ann Lee now.", true),
+    ] {
+        let mut world = World::default();
+        world.step(&format!("A@1: doc {letter}")).expect("a letter");
+        let said = world.unasked_find("A", "Smith-\nJones");
+        assert_eq!(said.is_err(), is_seen, "{letter:?}: {said:?}");
+    }
     // Left without a word of the user.
     for steps in [
         "A@1: doc Ann Barrow-\\nin-Furness met Ann Barrow-\\nin-Furness. / A: detect Ann / A: all \

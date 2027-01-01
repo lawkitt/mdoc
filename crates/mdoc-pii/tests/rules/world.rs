@@ -1178,6 +1178,17 @@ impl World {
         }
     }
 
+    /// The words of what a scan `detected` that mdoc has to ask about.
+    fn to_ask(&self, letter: &str, detected: &[Detection]) -> Vec<Range<usize>> {
+        let state = &self.letters[letter].d.state;
+        (detected.iter())
+            .filter(|one| named(one.category) && !cuts_word(&state.text, &one.range))
+            .flat_map(|one| must_ask(&state.text, one))
+            .filter(|at| !state.roles.contains(&state.text[at.clone()].to_lowercase()))
+            .map(|at| state.real(at.start.into())..state.real(at.end.into()))
+            .collect()
+    }
+
     /// What [`Self::all_asked`] says of `words` if mdoc asks about nothing that a
     /// scan found.
     pub fn unasked(&self, letter: &str, words: &str) -> Played {
@@ -1186,6 +1197,22 @@ impl World {
         held.d.state.finds.clear();
         let at = held.d.real_text().find(words).expect("it has them");
         mute.all_asked(letter, std::slice::from_ref(&(at..at + words.len())))
+    }
+
+    /// The same of a person's name that a scan finds in `words`.
+    pub fn unasked_find(&self, letter: &str, words: &str) -> Played {
+        let at = (self.letters[letter].d.state.text.find(words)).expect("it has them");
+        let find = Detection {
+            range: at..at + words.len(),
+            category: Category::Person,
+            score: 1.,
+            recognizer: Recognizer::Model,
+        };
+        let mut mute = self.clone();
+        let held = mute.letters.get_mut(letter).expect("it is there");
+        held.d.state.finds.clear();
+        let read = mute.to_ask(letter, &[find]);
+        mute.all_asked(letter, &read)
     }
 
     fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
@@ -1277,12 +1304,7 @@ impl World {
                 }
                 let whole = detected.clone();
                 let state = self.letters[letter].d.state.clone();
-                let read: Vec<_> = (detected.iter())
-                    .filter(|one| named(one.category) && !cuts_word(&state.text, &one.range))
-                    .flat_map(|one| must_ask(&state.text, one))
-                    .filter(|at| !state.roles.contains(&state.text[at.clone()].to_lowercase()))
-                    .map(|at| state.real(at.start.into())..state.real(at.end.into()))
-                    .collect();
+                let read = self.to_ask(letter, &detected);
                 self.on(letter, |project, d| {
                     let finds = project.finds(d, detected).expect("they are of its text");
                     project.found(d, &finds);
