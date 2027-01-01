@@ -1737,7 +1737,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         let saved = try saving.withLock { try savePendingHeld() }
         let tapped = lock.withLock {
             defer { self.tapped = false }
-            return self.tapped
+            // A save that waited for its document's delete wrote nothing.
+            return self.tapped && !ended
         }
         guard saved || tapped else { return }
         if tapped {
