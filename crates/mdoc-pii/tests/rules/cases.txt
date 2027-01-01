@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-757 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+759 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2486,5 +2486,11 @@ F: doc So <b data-nav="1">it</b> is. / F: asks nav / F: not nav / F: asks
 A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B: doc So <Ann> it is. / B: asks Ann / B: refused
 ## of "data-ann" only the "data" is HTML's
 A: doc Ann Lee sat. / A: scan Ann Lee / A: all / B: doc So <b data-ann="1">it</b> is. / B: asks ann / B: refused / B: not ann / B: asks
+## an answer about a name that stands as a tag counts, also after Keep (1669010645)
+A@1: doc <b>Тамару</b> Partner. **Mr Ann** Partner. **[Тамару](https://x.invalid)** Partner. / A: scan Ann#0 / A: org Ann#0 / A: over b|Ann Lee / A: asks Ann
+A: keep Ann#0 / A: asks / A: refused
+## the "b" of "<b>" is nobody, where a name is "b" (1687000346)
+A@0: doc [see Ms Lee](https://x.invalid) Bob Lee sat. The `old Тамару` Bob left <b>old Тамару</b> Elm. / A: mark Bob#0 / A: over Bo| / A: asks b|Bob
+A: not b / A: asks Bob
 ## an answer about no words is refused
 A: doc Ann sat. / A: no leave
