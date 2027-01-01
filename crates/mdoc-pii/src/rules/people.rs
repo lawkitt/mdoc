@@ -2,7 +2,7 @@
 use super::{
     Document, Number, Project, Refused,
     open::{Open, Span, What, overlap, shown},
-    records::{Held, Left, Name, Once, Place, PlaceId, Read, Reply, Source, Summary},
+    records::{Held, Left, Name, Once, Place, PlaceId, Read, Reply, Source, Summary, Wide},
     whose::{Asked, Seen, Wordings, two},
     words::{Text, Words, latin, title},
 };
@@ -363,13 +363,25 @@ impl Project<'_> {
             Some(_) => from.remove(&from.summary(d)),
         }
         if to.id.is_some() {
+            let text = Text::of(&open.text, &open.cuts());
             let mut asks = Vec::new();
             open.marks.retain(|mark| match mark.what {
                 What::Left {
                     how: Left::Keep(category),
                     ..
                 } => {
-                    asks.push((mark.range.clone(), category));
+                    let all = |wide: &Wide<usize>| text.is_all_of(&mark.range, &wide.range);
+                    let whole = open
+                        .wide
+                        .iter()
+                        .position(|wide| mark.is_rest() && all(wide));
+                    // Only a link's address in them was replaced: the name is
+                    // all there, and no longer words answer for it.
+                    let range = match whole {
+                        Some(at) => text.name_in(&open.wide.remove(at).range),
+                        None => mark.range.clone(),
+                    };
+                    asks.push((range, category));
                     false
                 }
                 _ => true,

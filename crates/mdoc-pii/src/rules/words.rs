@@ -1709,6 +1709,17 @@ impl<'s> Text<'s> {
         words
     }
 
+    /// `range` from the first word of the name in it to the last, without a
+    /// link's address.
+    pub fn name_in(&self, range: &Range<usize>) -> Range<usize> {
+        let words = self.words_in(range);
+        let start = words.iter().map(|w| w.at.start).min();
+        let end = words.iter().map(|w| self.end_of(&w.at)).max();
+        (start.zip(end)).map_or(range.clone(), |(start, end)| {
+            start.max(range.start)..end.min(range.end)
+        })
+    }
+
     /// Whether the words `at` show the name at `range` in them to a reader.
     pub fn reads(&self, at: &Range<usize>, range: &Range<usize>) -> bool {
         self.reading.excuses(at, range)

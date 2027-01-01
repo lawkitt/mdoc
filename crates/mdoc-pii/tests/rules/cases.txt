@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-730 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+731 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2416,3 +2416,6 @@ A@1: doc Mr Lee\nElm Row Ltd / B@1: doc Ms Lee\nBoston is far. / C@1: doc Lee pa
 ## a name in a comment between two words, or a <br> in one, changes nothing for them
 A@1: doc We met Ann <!-- Bob Hart -->Lee today. / B@1: doc We met Ann today. / A: scan Ann / A: replace-one Ann#0 / A: scan Bob Hart / A: replace Bob Hart / B: detect Ann / B: all / B: stands We met PERSON_3 today.
 A@2: doc <!-- <br> -->We met Ann<br>Lee today. / B@2: doc We met Ann today. / A: detect Ann / A: all / B: detect Ann / B: all / B: stands We met PERSON_5 today.
+## kept words where only the link's address was replaced are asked about again in a Project, all of them
+A@0: doc So A. [Stone](https://x.invalid/Bob) paid. / A: detect A. [Stone / A: keep A. [Stone](https://x.invalid/Bob) / A: mark Bob / A: all / A: move 1 / A: asks A. [Stone / A: refused / A: detect A. [Stone / A: asks A. [Stone / A: refused / A: all / A: stands So PERSON_2](https://x.invalid/PERSON_1) paid. / A: hand / A: reads PERSON_2 met PERSON_1. => A. Stone met Bob.
+B@0: doc So Ann **[Stone](https://x.invalid/Bob)** paid. / B: detect Ann **[Stone / B: keep Ann **[Stone](https://x.invalid/Bob)** / B: mark Bob / B: all / B: move 2 / B: asks Ann **[Stone / B: refused
