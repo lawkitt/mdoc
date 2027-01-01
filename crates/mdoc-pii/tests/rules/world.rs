@@ -4,7 +4,7 @@ use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{
         At, Copy, Document, Documents, Find, Grant, Left, Name, Names, Number, Numbers, Project,
-        Proposal, Refused, Reply, Way, Whose,
+        Proposal, Refused, Reply, State, Way, Whose,
     },
 };
 use std::{collections::BTreeMap, ops::Range};
@@ -204,10 +204,21 @@ pub fn on_one_line(words: &str) -> String {
     words.replace('\n', " ")
 }
 
+/// `words` without the hyphens inside names, also where a line ends after one.
+fn without_hyphens(words: &str) -> String {
+    let parts: Vec<&str> = words.split_inclusive('-').collect();
+    let bare = parts.iter().enumerate().map(|(k, part)| {
+        let next = parts.get(k + 1).filter(|next| goes_on(part, next));
+        next.and(part.strip_suffix('-')).unwrap_or(part)
+    });
+    bare.collect()
+}
+
 /// The lines of the find at `range` of `text` that are each somebody's, as in a
 /// signature: it fills them all, and each is a firm with its form or two to four
-/// words with a capital. From a line with a number on it is one address. None
-/// where it is one name.
+/// words with a capital. From a line with a number on it is one address. A line
+/// that ends in a hyphen inside a name is one with the next. None where it is
+/// one name.
 fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
     let says = |part: &str| part.contains(char::is_alphanumeric);
     let before = text[..range.start].rsplit('\n').next()?;
@@ -215,17 +226,30 @@ fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
     if says(before) || says(after) {
         return None;
     }
-    let (mut lines, mut at) = (Vec::new(), range.start);
+    let mut whole: Vec<Range<usize>> = Vec::new();
     for line in text[range.clone()].split('\n') {
+        let at = line.as_ptr() as usize - text.as_ptr() as usize;
+        let end = at + line.len();
+        match whole
+            .last_mut()
+            .filter(|last| goes_on(&text[(**last).clone()], line))
+        {
+            Some(last) => last.end = end,
+            None => whole.push(at..end),
+        }
+    }
+    let mut lines = Vec::new();
+    for Range { start: at, end } in whole {
+        let line = &text[at..end];
         let bare = line.trim_start_matches([' ', '>', '-']);
         let from = at + line.len() - bare.len();
         let bare = bare.trim_end_matches([' ', ',']);
-        at += line.len() + 1;
         // "Lorenz GmbH & Co. KG" is a firm, too.
         let name = bare
             .trim_end_matches(" KG")
             .trim_end_matches(" & Co.")
             .trim_end_matches(" & Co");
+        let name = &on_one_line(name);
         let words: Vec<_> = (name.split([' ', '.']))
             .filter(|word| says(word) && *word != "van")
             .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
@@ -255,6 +279,16 @@ fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
         }
     }
     (lines.len() > 1).then_some(lines)
+}
+
+/// Whether a name goes on after the hyphen at the end of `line`, in a quoted
+/// mail too.
+fn goes_on(line: &str, next: &str) -> bool {
+    line.strip_suffix('-')
+        .is_some_and(|name| name.ends_with(char::is_alphabetic))
+        && next
+            .trim_start_matches(['\n', '>', ' '])
+            .starts_with(char::is_alphabetic)
 }
 
 /// Whether `word`, left alone of a find, is nobody's name: "Sie", "Le" of
@@ -993,8 +1027,16 @@ impl World {
         }
     }
 
-    /// A name over a line end of `text` is no more names there than on one line.
-    fn one_over_lines(&mut self, letter: &str, text: &str, found: Vec<Detection>) -> Played {
+    /// A name over a line end of the text that had the state `before` is no more
+    /// names there than on one line.
+    fn one_over_lines(&mut self, letter: &str, before: &State, found: Vec<Detection>) -> Played {
+        let text = &before.text;
+        // One at the end may go on in the next line. A name that waited in the
+        // letter already, "Lee\nBob", is asked about here, too.
+        let waits = before.finds.iter().map(|find| &find.range);
+        let waits: Vec<_> = waits
+            .map(|at| &text[at.start.offset..at.end.offset])
+            .collect();
         let owner = self.owner(letter);
         for one in found {
             let words = &text[one.range.clone()];
@@ -1005,7 +1047,7 @@ impl World {
             // "Lee A. M." of "Ann\nLee A. M. Lee" is a name too.
             let (before, after) = (&text[..one.range.start], &text[one.range.end..]);
             let beside = [
-                before.split_whitespace().next_back(),
+                before.split_whitespace().rfind(|word| *word != ">"),
                 after.split_whitespace().next(),
             ];
             let initial = beside.into_iter().flatten().any(|word| !says_more(word));
@@ -1025,7 +1067,7 @@ impl World {
                 || quote
                 || !words.contains('\n')
                 || words.contains("\n\n")
-                || words.contains(marks)
+                || without_hyphens(words).contains(marks)
                 || line.is_some_and(|line| {
                     line.starts_with('#') || line.trim_start().starts_with("<!--")
                 })
@@ -1043,15 +1085,13 @@ impl World {
                 let over = |line: &Range<usize>, p: &Proposal| {
                     p.range.start < line.end && line.start < p.range.end
                 };
-                // One at the end may go on in the next line. A name that waits in
-                // the letter already, "Lee\nBob", is asked about here, too.
-                let state = &self.letters[letter].d.state;
-                let waits: Vec<_> = (state.finds.iter())
-                    .map(|find| &state.text[find.range.start.offset..find.range.end.offset])
-                    .collect();
                 let two = |p: &Proposal| {
                     lines.iter().filter(|line| over(line, p)).count() > 1
-                        && !waits.contains(&&*p.words)
+                        // "Ms Lee\n12 Harbour Street", found as one address.
+                        && !waits.iter().any(|wait| {
+                            (wait.strip_suffix(&*p.words))
+                                .is_some_and(|title| title.split_whitespace().all(aside))
+                        })
                 };
                 if !lines.iter().all(|line| asked.iter().any(|p| over(line, p)))
                     || asked.iter().any(two)
@@ -1107,7 +1147,11 @@ impl World {
                 && text[..at.start].ends_with("\n\n")
                 && text[at.end..].starts_with("\n> ")
         };
-        match (cut.iter()).find(|at| !said(at) && !alias(at) && !number(at) && !quote(at)) {
+        // A lone "Le", whose "Bihan" has its alias, is nobody.
+        let particle = |at: &&Range<usize>| no_find(&text[(*at).clone()], Category::Person);
+        let asks =
+            |at: &&Range<usize>| said(at) || alias(at) || number(at) || quote(at) || particle(at);
+        match cut.iter().find(|at| !asks(at)) {
             Some(at) => Err(Stop::Broken(format!(
                 "nobody asks about {:?}",
                 &text[at.clone()]
@@ -1123,7 +1167,7 @@ impl World {
         let held = mute.letters.get_mut(letter).expect("it is there");
         held.d.state.finds.clear();
         let at = held.d.real_text().find(words).expect("it has them");
-        mute.all_asked(letter, &[at..at + words.len()])
+        mute.all_asked(letter, std::slice::from_ref(&(at..at + words.len())))
     }
 
     fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
@@ -1228,7 +1272,7 @@ impl World {
                 })?;
                 self.all_asked(letter, &read)?;
                 self.unseen_elsewhere(letter, &state.text, &whole)?;
-                self.one_over_lines(letter, &state.text, whole)
+                self.one_over_lines(letter, &state, whole)
             }
             "all" => self.on(letter, |project, d| {
                 let asked = Proposal::for_all(project.proposals(d));

@@ -192,6 +192,50 @@ fn what_is_right_is_no_broken_rule() {
          / A: type The landlord Elmstead Limited paid. Elmstead Ltd called. \
          / A: scan landlord Elmstead Limited / A: keep-one landlord Elmstead Limited#1 \
          / A: keep-one landlord Elmstead Limited#0 / A: scan landlord Elmstead",
+        // With its legal form or without, it is one firm.
+        "B@1: doc Then Elm Row LLP came. Elm Row\\nLLP wrote to Andre\u{301}. / B: add Elm Row \
+         LLP / B: not Elm Row LLP / B: mark Elm Row#1 / B: keep Elm Row#0",
+        "A@1: doc Bitte teilen Sie ООО «Кедр» einen Termin mit. Haben Sie Elmstead Limited \
+         gesehen? Le 4 juin Общество «Кедр» kam. / A: detect Elmstead / A: replace-one \
+         Elmstead#0 / A: mark Elmstead Limited#0 / A: mark Elmstead Limited gesehen / A: not \
+         Elmstead#0 / A: not Elmstead Limited gesehen",
+        // What no reader takes for a part of the words parts no answer.
+        "A@0: doc See Case 1: ann+lee@x.invalid, ann+lee@x.invalid; Lee? / A: add Ann Maria \
+         Lee / A: double lee#0 / A: org ann#2 / A: not Lee#1 / A: detect §+lee@x.invalid; Lee \
+         / A: not +lee@x.invalid; Lee",
+        "A@2: doc Paid by Daniel Hart\u{200e}and ann.lee@x.invalid. Miss ann.lee@x.invalid \
+         too. _ann.lee@x.invalid_\u{200e}and. / A: detect Daniel / A: all / A: forget 1 / A: \
+         scan PERSON_1\u{200e}and / A: over PER| / A: keep and#0",
+        // The "Tenant" that a scan found was asked about as "Tenant Daniel".
+        "A@1: doc **Tenant Daniel Andrew Hart** A. Hart pays the ~~old Ann~~ Lucas Meyer rent, \
+         ==old Lucas\\nMeyer== Meyer too. / A: instead nothing / A: scan Hart** A. **Tenant / \
+         A: not Tenant Daniel",
+        // With a full stop typed between, "Mr" is still his title.
+        "A@1: doc Then ann.lee@x.invalid came. ann.lee@x.invalid wrote to Ms Lee. / B@1: doc \
+         Her son, Иванов, saw Mr Ann Lee.\\n\\nXerox left. / B: double nothing / A: mark Ms \
+         Lee#0 / A: all / B: over Ann |.",
+        // "Le" alone is nobody.
+        "A@0: doc > Bihan,\\n> Le Bihan\\n> 12 Harbour Street\\n\\nLe\\n> Bihan left. / A: \
+         double nothing / A: scan Bihan#1 / A: same Bihan#3|Bihan#1 / A: detect Street\\n\\nLe",
+        // "Bob Lee" was kept, and then the "Lee" in it.
+        "A@2: doc See [it](https://x.invalid/Lee), Müllers. <!-- Müllers --> Bob Lee sat. / A: \
+         detect Bob / A: scan Bob Lee sat / A: not Bob Lee sat / A: keep-one Bob Lee#0 / A: \
+         all / A: keep-one Lee#1 / A: scan Bob Lee",
+        // Somebody is known by the other half of the name.
+        "A@1: doc - Barrow-\\nin-Furness\\n- Le Bihan and Bihan / B@1: doc > Signed by DANIEL \
+         A HART today.\\n> Кузьма Петров-\\n> Водкин met ANN LEE. / A: type The landlord Анны \
+         Петровой paid. Анна Петрова called. / A: scan landlord Анны Петровой / B: not \
+         Петров-\\n> Водкин / B: mark Водкин#0",
+        // The lines were asked about as one address before.
+        "A@0: doc Kind regards\\nMs Lee\\n12 Harbour Street, Leeds\\n\\n12 Harbour Street, \
+         Leeds left. / A: detect Ms Lee\\n12 Harbour Street, Leeds / A: detect Ms Lee\\n12 \
+         Harbour Street, Leeds=org",
+        // One word with a hyphen at the line end has its answer.
+        "A@0: doc AB-12 met A M Lee. AB-\\n12 paid. / A: detect AB-\\n12 / A: not AB-\\n12#0 / \
+         A: move 1 / A: scan  AB-",
+        "A@1: doc On 30 January Александр Петров told Ann Smith-\\nJones. January was cold. \
+         Barrow-in-Furness left. / A: detect Ann Smith-\\nJones / A: fix Ann \
+         Smith-\\nJones#0|Smith-\\nJones / A: not Smith-\\nJones#0 / A: scan told Ann Smith-",
     ] {
         assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
@@ -211,6 +255,8 @@ fn a_missing_question_is_a_broken_rule() {
         ),
         ("Off.\\n\\n12\\nHarbour Street, Leeds left.", "12", true),
         ("> Off.\\n12\\n> Harbour Street, Leeds left.", "12", true),
+        ("Off.\\n\\nLe\\n> Bihan left.", "Le", false),
+        ("Off.\\n\\nLe\\n> Bihan left.", "Bihan", true),
     ] {
         let mut world = World::default();
         world.step(&format!("A@1: doc {letter}")).expect("a letter");
@@ -241,15 +287,36 @@ fn a_missing_question_is_a_broken_rule() {
          / A: keep landlord Elmstead Limited / A: scan Elmstead",
         "A@1: doc The landlord Ann Lee Ltd paid. / A: scan landlord Ann Lee Ltd \
          / A: keep landlord Ann Lee Ltd / A: scan landlord Ann Lee",
+        // Only a part of the name was kept, or more than one word at a line end.
+        "A@1: doc Then Bob Lee sat. / A: scan Bob Lee sat / A: not Bob Lee sat \
+         / A: mark Lee / A: keep Lee / A: scan Bob Lee",
+        "A@1: doc Bob told Ann Barrow-\\nHart. / A: scan Ann Barrow-\\nHart \
+         / A: not Ann Barrow-\\nHart / A: scan Bob told Ann Barrow-",
+        // The other name has no answer, nor has the one in longer words.
+        "A@1: doc Elm Row LLP met Ann Lee. / A: scan Elm Row LLP|Ann Lee / A: keep Elm Row LLP",
+        "A@1: doc See Elmstead Limited gesehen. / A: scan Elmstead Limited \
+         / A: mark Elmstead Limited gesehen / A: not Elmstead Limited gesehen",
+        "A@1: doc Paid by Tenant Daniel. / A: scan Daniel / A: mark Tenant Daniel \
+         / A: not Tenant Daniel",
     ] {
         let said = search::unasked(&split(steps));
         let is_it = |why: &String| {
-            ["nobody asks about", "is not asked"]
+            ["nobody asks about", "is not asked", "is left with"]
                 .iter()
                 .any(|w| why.contains(w))
         };
         let is_seen = said.as_ref().is_err_and(is_it);
         assert!(is_seen, "{steps}: {said:?}");
+    }
+    // "Mr Ann Lee" takes the "Lee" that may be the other letter's Ms Lee.
+    for (lee, is_seen) in [("Lee", true), ("Mr .Lee", false), ("Mr Lee", false)] {
+        let steps = format!(
+            "A@1: doc Ms Lee paid. / B@1: doc Mr Ann Lee came. {lee} left. / A: scan Lee / A: all \
+             / B: scan Ann Lee|Lee#1"
+        );
+        let said = search::alone(&split(&steps));
+        let is_it = |why: &String| why.contains("but is new");
+        assert_eq!(said.as_ref().is_err_and(is_it), is_seen, "{lee}: {said:?}");
     }
 }
 

@@ -1672,6 +1672,10 @@ fn one_firm(a: &[String], b: &[String]) -> bool {
 fn title(before: &str, words: &str) -> Option<bool> {
     let marks = |c: char| "*_[~`=".contains(c);
     let before = before.trim_end_matches("<b>").trim_end_matches(marks);
+    // Of "Mr Ann Lee", with a full stop typed over the "Ann ".
+    let before = before
+        .strip_suffix(" .")
+        .map_or(before, |title| &before[..title.len() + 1]);
     let own = words.split(' ').next().unwrap_or_default();
     let last = before.strip_suffix([' ', '\n']).and_then(|text| {
         let word = text.rsplit(char::is_whitespace).next()?;
@@ -3399,7 +3403,6 @@ fn only_through(world: &World, owner: &Owner, bare: &str, full: &str) -> bool {
 
 /// Whether `long` is more than a name: "paid by Ann Lee", "Tenant Lee".
 fn is_too_wide(long: &str) -> bool {
-    let frame = ["Tenant", "Landlord", "Partner", "Hall"];
     // What nobody sees makes one word of "Hart" and "and".
     let long = on_one_line(&long.replace('\u{200e}', ""));
     // The "in" of "Barrow-in-Furness" is the name's.
@@ -3410,7 +3413,12 @@ fn is_too_wide(long: &str) -> bool {
         let own = (0..parts.len()).filter(|k| !inside(&parts, *k));
         own.map(|k| parts[k]).collect::<Vec<_>>()
     });
-    words.any(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_lowercase()) || frame.contains(&w))
+    words.any(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_lowercase()) || is_frame(w))
+}
+
+/// Whether `word` is one that stands beside the names.
+fn is_frame(word: &str) -> bool {
+    ["Tenant", "Landlord", "Partner", "Hall"].contains(&word)
 }
 
 /// The longer words around those at `at` that the user left as they are, also
@@ -3613,6 +3621,12 @@ fn leaves_just_that(
     let left_words: Vec<_> = left_words
         .map(|left| real(d, left.range.start)..real(d, left.range.end))
         .collect();
+    let is_firm = |words: &str| kind_of(words) == Category::Organization;
+    let same_firm = |a: &str, b: &str| {
+        let (long, form) = firm(&stems(a));
+        is_firm(a) && is_firm(b) && one_firm(&stems(a), &stems(b))
+            || form.is_some() && (long, None) == firm(&stems(b))
+    };
     for o in &all {
         let gone = !matches!(o.is, Is::Left(_))
             && !left_before(&o.real)
@@ -3630,7 +3644,15 @@ fn leaves_just_that(
             let mut words = words.map(|at| o.real.start + at.start..o.real.start + at.end);
             words.any(|at| !said.iter().any(|s| meet(s, &at)) && knows(world, &owner, &text[at]))
         };
-        if gone && !waits(o) && (is_name() || known(world)) {
+        // One answer is for a firm with and without its legal form, and what
+        // nobody sees or reads at a word's edge is no part of it.
+        let bare = |m: &Mention| {
+            let words = m.words.trim_matches(|c: char| !c.is_alphanumeric());
+            words.to_owned()
+        };
+        let as_all =
+            !verb.ends_with("one") && (same_firm(&o.words, &m.words) || bare(o) == bare(&m));
+        if gone && !as_all && !waits(o) && (is_name() || known(world)) {
             return Err(format!("{:?} is left with {:?}", o.words, m.words));
         }
     }
@@ -3664,14 +3686,14 @@ fn leaves_just_that(
         let inside = |at: &&Range<usize>| range.start <= at.start && at.end <= range.end;
         words_at.iter().filter(inside).collect()
     };
-    // One answer is for a firm with and without its legal form.
-    let is_firm = |words: &str| kind_of(words) == Category::Organization;
-    let same_firm = |a: &str, b: &str| {
-        let (long, form) = firm(&stems(a));
-        is_firm(a) && is_firm(b) && one_firm(&stems(a), &stems(b))
-            || form.is_some() && (long, None) == firm(&stems(b))
-    };
     for find in finds {
+        // What the user said of the firm in it before still counts, and a find
+        // that is the "Tenant" alone was asked about as "Tenant Daniel".
+        let words = &text[find.clone()];
+        let mut before = left_words.iter().filter(|at| meet(at, &find));
+        if before.any(|at| same_firm(words, &text[at.clone()])) || is_frame(words) {
+            continue;
+        }
         let inside = |t: &&Mention| {
             let (at, words) = (&t.real, &text[find.clone()]);
             at.start <= find.start
@@ -4087,7 +4109,14 @@ fn asks_what_reaches_out(
         let said = on_one_line(&text[at.clone()]);
         name.any(|name| **name == *said) && !next.is_some_and(char::is_uppercase)
     };
-    let left: Vec<_> = left.filter(reach).filter(|at| !whole(at)).collect();
+    // So has one word with a hyphen, where the find ends at it: "Smith-" of
+    // "Smith-\nJones".
+    let half = |at: &Range<usize>| {
+        text[at.start..own.end.max(at.start)].ends_with('-')
+            && !on_one_line(&text[at.clone()]).contains(' ')
+    };
+    let left = left.filter(reach).filter(|at| !whole(at) && !half(at));
+    let left: Vec<_> = left.collect();
     // Of just these words, or of some of them, it has its answer.
     let said: Vec<_> = wide(d)
         .filter(|at| own.start <= at.start && at.end <= own.end)
@@ -4226,6 +4255,13 @@ fn still_asked(world: &mut World, before: &World, letter: &str, act: &str) -> Re
             // legal form is for the firm without it, too, but for no person.
             let answered = |at: &Range<usize>| {
                 let mut left = d.state.left.iter().filter(|left| left.said_in.is_some());
+                // Also where the user said something of a part of it since.
+                let mut wide = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
+                if wide.any(|wide| {
+                    (d.state.real(wide.range.start)..d.state.real(wide.range.end)) == *at
+                }) {
+                    return true;
+                }
                 left.any(|left| {
                     let own = real(d, left.range.start)..real(d, left.range.end);
                     let inside = own.start <= at.start && at.end <= own.end;
@@ -4723,7 +4759,12 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         let split = (split.iter()).any(|at| at.start <= first.start && second.end <= at.end);
         let rest = |half: &Range<usize>| rests.iter().any(|at| at == half);
         let mut own = [&first, &second].into_iter().filter(|half| rest(half));
-        let halves = halves && !(split && own.any(|half| given.contains(&text[half.clone()])));
+        let halves = halves
+            && !(split
+                && own.any(|half| {
+                    let word = &text[half.clone()];
+                    given.contains(word) || knows(world, &owner, word)
+                }));
         // An answer counts no more after a move: the user's mark in its words
         // still parts them, and each part is asked about, as on one line.
         let both = &text[first.start..second.end];
@@ -5511,7 +5552,24 @@ pub fn unasked(steps: &[String]) -> Result<(), String> {
     let held = world.letters.get_mut(letter).expect("a letter");
     held.d.state.finds.clear();
     asks_what_reaches_out(&mut world, &before, letter, act)?;
-    still_asked(&mut world, &before, letter, act)
+    still_asked(&mut world, &before, letter, act)?;
+    leaves_just_that(&mut world, &before, letter, act)
+}
+
+/// What the checks say of the last letter if mdoc asks as if it knew no other.
+pub fn alone(steps: &[String]) -> Result<(), String> {
+    let mut world = World::default();
+    for step in steps {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let (letter, _) = (steps.last())
+        .and_then(|step| step.split_once(": "))
+        .expect("a letter");
+    let mut one = world.clone();
+    one.letters.retain(|id, _| id == letter);
+    one.names.clear();
+    let asked = one.proposals(letter);
+    new_and_known(&world, letter, &asked)
 }
 
 /// One random sequence; a broken one comes back shortened, with the rule.
