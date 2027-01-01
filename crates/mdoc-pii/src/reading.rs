@@ -48,6 +48,8 @@ pub(crate) struct Reading<'s> {
     line_ends: Vec<Range<usize>>,
     /// The source's grammar, read once a find asks for it.
     protected: OnceCell<Vec<Range<usize>>>,
+    /// The names of HTML's own tags and attributes in the source, as above.
+    html: OnceCell<Vec<Range<usize>>>,
     /// Of the source: where its aliases stand.
     aliases: Aliases,
     pub structure: Structure<'s>,
@@ -103,6 +105,7 @@ impl<'s> Reading<'s> {
             asides,
             line_ends,
             protected: OnceCell::new(),
+            html: OnceCell::new(),
             aliases: Aliases::default(),
             structure,
         }
@@ -336,6 +339,14 @@ impl<'s> Reading<'s> {
     /// Whether `range` of `source` is Markdown's own: the "b" of "<b>".
     pub(crate) fn is_syntax(&self, source: &str, range: &Range<usize>) -> bool {
         let all = self.protected(source);
+        let one = all.get(all.partition_point(|one| one.end <= range.start));
+        one.is_some_and(|one| one.start <= range.start && range.end <= one.end)
+    }
+
+    /// Whether `range` of `source` is the name of one of HTML's own tags or
+    /// attributes: the "nav" of "<nav>", which names no Nav Singh.
+    pub(crate) fn is_html(&self, source: &str, range: &Range<usize>) -> bool {
+        let all = (self.html).get_or_init(|| syntax::html_names(source));
         let one = all.get(all.partition_point(|one| one.end <= range.start));
         one.is_some_and(|one| one.start <= range.start && range.end <= one.end)
     }
