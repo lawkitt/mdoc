@@ -5572,6 +5572,23 @@ pub fn alone(steps: &[String]) -> Result<(), String> {
     new_and_known(&world, letter, &asked)
 }
 
+/// What the checks say of the last letter if mdoc asks only about what comes
+/// after the hyphen at the line end of its last find.
+pub fn halved(steps: &[String]) -> Result<(), String> {
+    let mut world = World::default();
+    for step in steps {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let (letter, _) = (steps.last())
+        .and_then(|step| step.split_once(": "))
+        .expect("a letter");
+    let state = &mut world.letters.get_mut(letter).expect("a letter").d.state;
+    let find = state.finds.last_mut().expect("a find");
+    let end = state.text[find.range.start.offset..].find("-\n");
+    find.range.start.offset += end.expect("a hyphen at a line end") + 2;
+    goes_over_lines(&mut world, letter)
+}
+
 /// One random sequence; a broken one comes back shortened, with the rule.
 pub fn search(seed: u64) -> Result<usize, String> {
     let mut dice = Dice(seed);

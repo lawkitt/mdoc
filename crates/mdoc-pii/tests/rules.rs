@@ -308,6 +308,26 @@ fn a_missing_question_is_a_broken_rule() {
         let is_seen = said.as_ref().is_err_and(is_it);
         assert!(is_seen, "{steps}: {said:?}");
     }
+    // Only one half of a name over a line end, where the user marked none.
+    for steps in [
+        "A@1: doc He met Petrov-\\nVodkin today. / A: detect Petrov-\\nVodkin",
+        "A@1: doc Ann Vodkin paid. / B@1: doc He met Petrov-\\nVodkin today. \
+         / A: scan Ann Vodkin / A: all / B: detect Petrov-\\nVodkin",
+    ] {
+        let said = search::halved(&split(steps));
+        let is_seen = (said.as_ref()).is_err_and(|why| why.contains("is parted"));
+        assert!(is_seen, "{steps}: {said:?}");
+    }
+    // One address for two lines, where another one waited.
+    for (wait, is_it) in [
+        ("Ms Lee\n12 Harbour Street", true),
+        ("Lee\n12 Harbour Street", true),
+        ("Ann Lee\n12 Harbour Street", false),
+        ("Ms Lee", false),
+    ] {
+        let said = world::waited(wait, "Lee\n12 Harbour Street");
+        assert_eq!(said, is_it, "{wait:?}");
+    }
     // "Mr Ann Lee" takes the "Lee" that may be the other letter's Ms Lee.
     for (lee, is_seen) in [("Lee", true), ("Mr .Lee", false), ("Mr Lee", false)] {
         let steps = format!(

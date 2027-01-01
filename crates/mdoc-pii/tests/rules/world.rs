@@ -281,6 +281,13 @@ fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
     (lines.len() > 1).then_some(lines)
 }
 
+/// Whether mdoc asks about `wait`, found before, as `words`: "Ms Lee\n12 Harbour
+/// Street", found as one address, without the title.
+pub fn waited(wait: &str, words: &str) -> bool {
+    let title = wait.strip_suffix(words);
+    title.is_some_and(|title| title.split_whitespace().all(aside))
+}
+
 /// Whether a name goes on after the hyphen at the end of `line`, in a quoted
 /// mail too.
 fn goes_on(line: &str, next: &str) -> bool {
@@ -1087,11 +1094,7 @@ impl World {
                 };
                 let two = |p: &Proposal| {
                     lines.iter().filter(|line| over(line, p)).count() > 1
-                        // "Ms Lee\n12 Harbour Street", found as one address.
-                        && !waits.iter().any(|wait| {
-                            (wait.strip_suffix(&*p.words))
-                                .is_some_and(|title| title.split_whitespace().all(aside))
-                        })
+                        && !waits.iter().any(|wait| waited(wait, &p.words))
                 };
                 if !lines.iter().all(|line| asked.iter().any(|p| over(line, p)))
                     || asked.iter().any(two)
