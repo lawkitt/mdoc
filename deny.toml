@@ -27,6 +27,13 @@ ignore = [
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained (merged into zbus 6). Linux only; clears with RUSTSEC-2026-0370." },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained (no safe upgrade). Transitive via gpui, its wgpu renderer, fontdb, docxide-pdf and pdf-inspector. Clears when upstreams move to skrifa; revisit at each gpui pull." },
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained (no safe upgrade; jiff or time recommended). Transitive via lopdf and craft-doc-binary, and a direct dependency of mdoc; dropping ours alone does not clear it. Revisit at each lopdf pull." },
+    # D-Bus libraries, Linux only, via gpui_platform_linux, notify-rust and secret-service. The fixes were published on 2026-12-31, and the 14-day publish-age rule lets them in on 2027-01-14: take them then and drop these five.
+    { id = "RUSTSEC-2026-0724", reason = "zbus: a message with an unknown header field can cut a program off from D-Bus. Linux only; drop on 2027-01-14." },
+    { id = "RUSTSEC-2026-0740", reason = "zbus: one message can cut a program off from D-Bus or use up its memory. Linux only; drop on 2027-01-14." },
+    { id = "RUSTSEC-2026-0741", reason = "zvariant: untrusted data can use up memory or cause a panic. Linux only; drop on 2027-01-14." },
+    { id = "RUSTSEC-2026-0751", reason = "zgvariant: untrusted data can use up memory, overflow the stack or cause a panic. Linux only; drop on 2027-01-14." },
+    { id = "RUSTSEC-2026-0752", reason = "zbus: a deadlock can stop a D-Bus service from answering calls. Linux only; drop on 2027-01-14." },
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml unmaintained (no safe upgrade). Transitive via uniffi's askama_derive; revisit at each uniffi pull." },
 ]
 
 [licenses]
