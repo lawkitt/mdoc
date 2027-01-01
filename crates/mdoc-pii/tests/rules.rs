@@ -270,6 +270,12 @@ fn what_is_right_is_no_broken_rule() {
         "A@1: doc On 30 January Александр Петров told Ann Smith-\\nJones. January was cold. \
          Barrow-in-Furness left. / A: detect Ann Smith-\\nJones / A: fix Ann \
          Smith-\\nJones#0|Smith-\\nJones / A: not Smith-\\nJones#0 / A: scan told Ann Smith-",
+        // The user kept the "Smith" of "Smith-Bo", and then moved the letter.
+        "A@1: doc Ann called. So Smith met. / A: detect Smith / A: all / A: over  met.|-\\nBo left. \
+         / A: keep Smith#0 / A: scan Ann / A: move 2",
+        // "met" and "A. L" are two finds and one question, without its last stop.
+        "C@0: doc Smith-Jones met A.\\nL.. Müller paid. / C: detect A.\\nL / C: scan met \
+         / C: keep met A.\\nL.#0",
     ] {
         assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
@@ -372,6 +378,9 @@ fn a_missing_question_is_a_broken_rule() {
         // Nor does an answer to the same word at another place part it.
         "A@1: doc Vodkin paid. He met Petrov-\\nVodkin today. / A: scan Vodkin \
          / A: keep-one Vodkin#0 / A: detect Petrov-\\nVodkin",
+        // Nor one to the whole name before a move.
+        "A@1: doc He met Petrov-\\nVodkin today. / A: detect Petrov-\\nVodkin \
+         / A: keep Petrov-\\nVodkin / A: move 2",
     ] {
         let said = search::halved(&split(steps));
         let is_seen = (said.as_ref()).is_err_and(|why| why.contains("is parted"));

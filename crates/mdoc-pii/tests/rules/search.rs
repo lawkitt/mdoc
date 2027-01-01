@@ -3692,7 +3692,11 @@ fn leaves_just_that(
         let mut before = left_words.iter().filter(|at| meet(at, &t.real));
         let of = |at: &Range<usize>| {
             let one = lone.iter().find(|half| half.start == at.start);
-            one.zip(lone.iter().find(|half| half.end == at.end))
+            // A find of "A. L" may leave the last full stop.
+            let ends = |half: &&Range<usize>| {
+                half.end == at.end || half.end < at.end && &text[half.end..at.end] == "."
+            };
+            one.zip(lone.iter().find(ends))
         };
         let beside = |(one, other): (&Range<usize>, &Range<usize>)| {
             one.end < other.start && text[one.end..other.start].trim().is_empty()

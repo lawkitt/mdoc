@@ -77,7 +77,8 @@ pub struct Letter {
     pub waits: bool,
     /// Where another window still asks, in the real words, and of which text.
     pub looked: Option<(String, Vec<Range<usize>>)>,
-    /// The words with an answer that the user marked a part of before a move.
+    /// The words with an answer that the user marked a part of before a move, and
+    /// the double ones of which one half had an answer.
     pub split: Vec<String>,
 }
 
@@ -636,7 +637,20 @@ impl World {
         let split = wide
             .iter()
             .map(|wide| real[at(wide.range.start)..at(wide.range.end)].into());
-        let split: Vec<String> = split.collect();
+        let answers = held.d.state.left.iter().filter(|l| l.said_in.is_some());
+        let halves = answers.filter_map(|left| {
+            let (start, end) = (at(left.range.start.into()), at(left.range.end.into()));
+            let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+            let line = |c: char| c == '>' || c == ' ';
+            if let Some(next) = real[end..].strip_prefix("-\n") {
+                let word = next.trim_start_matches(line);
+                let len = word.find(|c| !part(c)).unwrap_or(word.len());
+                return Some(real[start..real.len() - word.len() + len].into());
+            }
+            let ahead = real[..start].trim_end_matches(line).strip_suffix("-\n")?;
+            Some(real[ahead.trim_end_matches(part).len()..end].into())
+        });
+        let split: Vec<String> = split.chain(halves).collect();
         held.split.extend(split);
         (held.d, held.project) = (d, to);
         self.on(letter, |_, _| Ok(()))
