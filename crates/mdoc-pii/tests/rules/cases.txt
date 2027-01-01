@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-724 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+726 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2396,4 +2396,11 @@ A@1: doc Dear Ms Lee\nBob Lee Ltd / B@1: doc Her son, Ann Lee, saw Lee.\n\nMr An
 C@2: doc Ms Lee\nMaya Hart sat. / D@3: doc Mr Ann Lee left. Lee paid. / C: detect Ms Lee|Maya Hart / C: all / C: move 3 / D: detect Ann Lee / D: all / D: stands Mr PERSON_7 left. PERSON_8 paid.
 ## the same beside a firm that the user made, and on one line
 A@1: doc Dear Ms Lee\nBob Lee sat. / B@1: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee|Bob Lee / A: org Bob Lee#0 / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_3 left. PERSON_4 paid.
-C@2: doc Ms Lee Elm Row Ltd sat. / D@2: doc Mr Ann Lee left. Lee paid. / C: mark Lee / C: mark Elm Row Ltd=org / C: all / D: detect Ann Lee / D: all / D: stands Mr PERSON_7 left. PERSON_8 paid.
+C@2: doc Ms Lee Elm Row Ltd sat. / D@2: doc Mr Ann Lee left. Lee paid. / C: detect Ms Lee|Elm Row Ltd=org / C: all / D: detect Ann Lee / D: all / D: stands Mr PERSON_7 left. PERSON_8 paid.
+## nor is a word in another line, whatever it is
+A@1: doc Ms Lee\nManaging Director / B@1: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_2 left. PERSON_3 paid.
+A@2: doc Ms Lee\nHarbour Street 12 / B@2: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_5 left. PERSON_6 paid.
+A@3: doc Ms Lee\nElm Row Ltd / B@3: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_8 left. PERSON_9 paid.
+A@4: doc Ms Lee<br>Yesterday it rained. / B@4: doc Mr Ann Lee left. Lee paid. / A: detect Ms Lee / A: all / B: detect Ann Lee / B: all / B: stands Mr PERSON_11 left. PERSON_12 paid.
+## but one on its own line is, below another
+A@1: doc Managing Director\nAnn Lee sat. / B@1: doc Mr Ann Hart left. Ann paid. / A: mark Ann / A: all / B: detect Ann Hart / B: all / B: stands Mr PERSON_2 left. PERSON_2 paid.

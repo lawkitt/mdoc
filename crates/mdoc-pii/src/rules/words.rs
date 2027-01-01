@@ -1871,8 +1871,18 @@ impl<'s> Text<'s> {
     /// "Daniel Hart"). A word that only opens the sentence is none, but where
     /// it is replaced itself, or the user cut it off this very place.
     pub(crate) fn half_of(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        self.half_near(range, false)
+    }
+
+    /// The same, where no name goes on over a line end: "Ms Lee" above
+    /// "Managing Director".
+    pub(crate) fn half_on_line(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        self.half_near(range, true)
+    }
+
+    fn half_near(&self, range: &Range<usize>, on_line: bool) -> Option<Range<usize>> {
         let words = |at: &Range<usize>| Words::of(&self.source[at.clone()]).len();
-        (self.beside(range)).filter(|whole| words(whole) > words(range))
+        (self.beside(range, on_line)).filter(|whole| words(whole) > words(range))
     }
 
     /// `range`, found as a person's name, without what stands before it like a
@@ -2013,7 +2023,7 @@ impl<'s> Text<'s> {
             .any(|k| self.format_ends(k))
     }
 
-    fn beside(&self, range: &Range<usize>) -> Option<Range<usize>> {
+    fn beside(&self, range: &Range<usize>, on_line: bool) -> Option<Range<usize>> {
         let touched = self.by_place.touched(range);
         let mut inside =
             (touched.into_iter().map(|i| (i, &self.words[i]))).filter(|(i, _)| !self.is_title(*i));
@@ -2024,8 +2034,16 @@ impl<'s> Text<'s> {
         let part_text = (self.reading.parts())
             .find(|(part, _)| *part == one.part)?
             .1;
+        let near = |w: &&Placed| {
+            let both = w.at.start.min(one.at.start)..w.at.end.max(one.at.end);
+            let ends = || {
+                self.source[both.clone()].contains('\n')
+                    || !crate::syntax::line_breaks_in(self.source, &both).is_empty()
+            };
+            w.part == one.part && !(on_line && ends())
+        };
         let named = |k: usize| {
-            let placed = self.words.get(k).filter(|w| w.part == one.part)?;
+            let placed = self.words.get(k).filter(near)?;
             let glued = |k: usize| {
                 (self.words.get(k)).is_some_and(|w| match &w.word.gap {
                     Gap::Joined => true,
@@ -2043,8 +2061,8 @@ impl<'s> Text<'s> {
         // "J. L." of a Penrow, on either side.
         let initial = |k: usize| {
             (self.words.get(k))
-                .filter(|w| w.part == one.part && w.word.capital && !w.word.long)
-                .filter(|w| !taken(w))
+                .filter(near)
+                .filter(|w| w.word.capital && !w.word.long && !taken(w))
                 // Those of a name beside it: "Penrow J. L. Penrow".
                 .filter(|w| {
                     !(self.found.iter()).any(|at| overlap(at, &w.at) && !overlap(at, range))
