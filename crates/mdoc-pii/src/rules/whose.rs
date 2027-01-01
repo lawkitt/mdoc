@@ -1735,8 +1735,12 @@ impl<'s> Decided<'s> {
         };
         let long = known.iter().filter(|(.., lone, _)| !lone);
         let all = long.flat_map(|(range, .., who)| who.iter().map(move |one| (range, *one)));
+        // What was said of "Ann Smith-Jones" is not said of Ann Smith.
+        let hers = |range: &Range<usize>, one: usize| {
+            !Words::of(&seen.open.text[range.clone()]).grown(&said[one].words)
+        };
         decided.whole = all
-            .filter(|(range, one)| decided.hides(range, Some(*one)))
+            .filter(|(range, one)| decided.hides(range, Some(*one)) && hers(range, *one))
             .map(|(range, one)| (range.clone(), one))
             .collect();
         decided.whole_at = ByPlace::of(decided.whole.iter().map(|(range, _)| range));
@@ -1916,14 +1920,17 @@ impl Seen<'_> {
             .map(|(number, _)| *number)
             .collect();
         let person = |n: &Number| self.names.is_person(*n);
-        if words.len() > 1 || !held.iter().any(person) {
+        if words.len() > 1 {
             return held;
         }
-        // "Mrs Whitlock" is nobody known as a Mr, and "Mr Whitlock" not Agnes.
+        // "Mrs Whitlock" is nobody known as a Mr, nor the firm that the user
+        // made of a Mr, and "Mr Whitlock" not Agnes.
         let may_be = |n: Number| !two(self.woman(n), woman);
-        held.retain(|n| !person(n) || may_be(*n));
+        let people = held.iter().any(person);
+        held.retain(|n| may_be(*n));
         if !held.iter().any(person) {
-            return Vec::new();
+            held.retain(|n| !people || woman.is_some() && self.woman(*n) == woman);
+            return held;
         }
         let placed = (self.named())
             .filter(|(at, ..)| self.teaches[*at])

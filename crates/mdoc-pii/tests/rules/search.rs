@@ -1965,8 +1965,10 @@ impl Known {
             let left = d.state.left.iter().filter(|left| left.said_in.is_some());
             let mut said = left.map(|left| real(&left.range)).chain(wide);
             let last = stems(&text[name.start..end]).pop();
-            let is_known = (full.iter())
-                .any(|(_, words, ..)| last.as_ref().is_some_and(|last| stems(words).contains(last)));
+            let is_known = (full.iter()).any(|(_, words, ..)| {
+                last.as_ref()
+                    .is_some_and(|last| stems(words).contains(last))
+            });
             let ending = next.starts_with(char::is_lowercase)
                 && !is_known
                 && said.any(|said| said.start <= name.start && said.end == name.end);
@@ -4083,8 +4085,7 @@ fn asks_what_reaches_out(
         };
         let mut name = name.filter(|name| name.contains(' '));
         let said = on_one_line(&text[at.clone()]);
-        name.any(|name| **name == *said)
-            && !next.is_some_and(char::is_uppercase)
+        name.any(|name| **name == *said) && !next.is_some_and(char::is_uppercase)
     };
     let left: Vec<_> = left.filter(reach).filter(|at| !whole(at)).collect();
     // Of just these words, or of some of them, it has its answer.

@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-699 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+712 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2325,3 +2325,42 @@ A@1: doc С уважением\nЛидия\nООО «Северный двор»
 A@1: doc Regards\nLydia\nLtd “Northern Yard”\n\nBye / A: detect Lydia\nLtd “Northern Yard”=org / A: not Lydia\nLtd “Northern Yard” / A: asks Lydia|Ltd “Northern Yard” / A: all / A: stands Regards\nPERSON_1\nORG_2\n\nBye
 ## and its opening one
 A@1: doc Regards\nLydia\n"Northern Yard" Ltd\n\nBye / A: detect Lydia\n"Northern Yard" Ltd=org / A: not Lydia\n"Northern Yard" Ltd / A: asks Lydia|"Northern Yard" Ltd / A: all / A: stands Regards\nPERSON_1\nORG_2\n\nBye
+## a line that ends in a hyphen inside a name is one with the next
+A@1: doc Peter Roberts\nAnn Smith-\nJones\n\nAnn Smith-Jones came. / A: detect Peter Roberts\nAnn Smith-\nJones / A: asks Peter Roberts|Ann Smith-\nJones|Ann Smith-Jones
+A: all / A: stands PERSON_1\nPERSON_2\n\nPERSON_2 came.
+B@2: doc Peter Roberts\nAnn Smith-\nJones / B: detect Peter Roberts\nAnn Smith- / B: asks Peter Roberts|Ann Smith-\nJones
+## also where the next line goes on with a small letter
+A@1: doc Peter Roberts\nAnn Black-\nwood\n\nAnn Blackwood came. / A: detect Peter Roberts\nAnn Black-\nwood / A: all / A: stands PERSON_1\nPERSON_2\n\nPERSON_2 came.
+B@2: doc Peter Roberts\nAnn Barrow-\nin-Furness / B: detect Peter Roberts\nAnn Barrow-\nin-Furness / B: asks Peter Roberts|Ann Barrow-\nin-Furness
+## in the first line, in both, and over three lines
+A@1: doc Peter Hart-\nRoberts\nAnn Smith / A: detect Peter Hart-\nRoberts\nAnn Smith / A: asks Peter Hart-\nRoberts|Ann Smith
+B@2: doc Peter Hart-\nRoberts\nAnn Smith-\nJones / B: detect Peter Hart-\nRoberts\nAnn Smith-\nJones / B: asks Peter Hart-\nRoberts|Ann Smith-\nJones
+C@3: doc Peter Roberts\nAnn Smith-\nJones-\nMoss / C: detect Peter Roberts\nAnn Smith-\nJones-\nMoss / C: asks Peter Roberts|Ann Smith-\nJones-\nMoss
+## in a firm's line and in a quoted mail
+A@1: doc Peter Roberts\nHalvard-\nRoofing Ltd / A: detect Peter Roberts\nHalvard-\nRoofing Ltd=org / A: asks Peter Roberts|Halvard-\nRoofing Ltd
+B@2: doc > Peter Roberts\n> Ann Smith-\n> Jones / B: detect Peter Roberts\n> Ann Smith-\n> Jones / B: asks Peter Roberts|Ann Smith-\n> Jones
+## but a name of one line and its hyphen stays one, and the next item of a list is its own
+A@1: doc Ann Smith-\nJones / A: detect Ann Smith-\nJones / A: asks Ann Smith-\nJones
+B@2: doc - Peter Roberts\n- Ann Smith-\n- Jones / B: detect Peter Roberts\n- Ann Smith-\n- Jones / B: asks Peter Roberts|Ann Smith|Jones
+## Not a name on such lines asks about each
+A@1: doc Peter Roberts\nAnn Smith-\nJones / A: mark Peter Roberts\nAnn Smith-\nJones / A: not Peter Roberts\nAnn Smith-\nJones / A: asks Peter Roberts|Ann Smith-\nJones
+## "Ms Lee" is not the "Mr Lee" that the user made a firm
+B@1: doc Mr Lee rang. / C@1: doc Ms Lee paid. / D@1: doc Mr Lee left. / B: scan Lee / C: scan Lee / D: scan Lee / B: org Lee#0 / B: all / C: all / D: all
+C: stands Ms PERSON_2 paid. / D: stands Mr ORG_1 left.
+## Not a name on "Ann Smith-Jones" says nothing of Ann Smith
+A@1: doc Signed by Ann Smith-Jones today. Ann Smith ran. / A: scan Ann Smith / A: all / A: not Ann Smith-Jones / A: asks Ann|Smith-Jones
+B@2: doc Signed by Ann Smith-owned today. Ann Smith ran. / B: scan Ann Smith / B: not Ann Smith / B: asks
+## a value that says itself what it is counts beside an alias, too
+A@1: doc So C Bob ann.lee@x.invalid now. / A: scan Bob / A: all / A: over C |C / A: over  ann|ann / A: detect C§ann.lee@x.invalid / A: asks ann.lee@x.invalid
+B@2: doc So ann.lee@x.invalid Bob C now. / B: scan Bob / B: all / B: over invalid |invalid / B: over  C|C / B: detect ann.lee@x.invalid§C / B: asks ann.lee@x.invalid
+## a phone number beside an alias
+A@1: doc So C Bob +442079460958 now. / A: scan Bob / A: all / A: over C |C / A: over  +44|+44 / A: detect C§+442079460958=phone / A: asks +442079460958
+B@2: doc So +442079460958 Bob C now. / B: scan Bob / B: all / B: over 958 |958 / B: over  C|C / B: detect +442079460958§C=phone / B: asks +442079460958
+## a bank number beside an alias
+A@1: doc So C Bob DE89370400440532013000 now. / A: scan Bob / A: all / A: over C |C / A: over  DE|DE / A: detect C§DE89370400440532013000=bank / A: asks DE89370400440532013000
+B@2: doc So DE89370400440532013000 Bob C now. / B: scan Bob / B: all / B: over 000 |000 / B: over  C|C / B: detect DE89370400440532013000§C=bank / B: asks DE89370400440532013000
+## an identity number beside an alias
+A@1: doc So C Bob AB1234567 now. / A: scan Bob / A: all / A: over C |C / A: over  AB|AB / A: detect C§AB1234567=id / A: asks AB1234567
+B@2: doc So AB1234567 Bob C now. / B: scan Bob / B: all / B: over 567 |567 / B: over  C|C / B: detect AB1234567§C=id / B: asks AB1234567
+## but the halves of a number on both sides of one are no find
+A@1: doc So 4420 Bob 7946 now. / A: scan Bob / A: all / A: detect 4420 § 7946=phone / A: asks

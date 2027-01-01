@@ -68,7 +68,7 @@ fn every_fixed_case_holds() {
         .into_iter()
         .unzip();
     let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
-    assert_eq!(cases, 149 + 699);
+    assert_eq!(cases, 149 + 712);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -204,7 +204,11 @@ fn a_missing_question_is_a_broken_rule() {
     // Of what a scan found over two paragraphs, only the number may go unasked.
     for (letter, words, is_seen) in [
         ("Off.\\n\\n12\\n> Harbour Street, Leeds left.", "12", false),
-        ("Off.\\n\\n12\\n> Harbour Street, Leeds left.", "Harbour", true),
+        (
+            "Off.\\n\\n12\\n> Harbour Street, Leeds left.",
+            "Harbour",
+            true,
+        ),
         ("Off.\\n\\n12\\nHarbour Street, Leeds left.", "12", true),
         ("> Off.\\n12\\n> Harbour Street, Leeds left.", "12", true),
     ] {
@@ -239,7 +243,11 @@ fn a_missing_question_is_a_broken_rule() {
          / A: keep landlord Ann Lee Ltd / A: scan landlord Ann Lee",
     ] {
         let said = search::unasked(&split(steps));
-        let is_it = |why: &String| ["nobody asks about", "is not asked"].iter().any(|w| why.contains(w));
+        let is_it = |why: &String| {
+            ["nobody asks about", "is not asked"]
+                .iter()
+                .any(|w| why.contains(w))
+        };
         let is_seen = said.as_ref().is_err_and(is_it);
         assert!(is_seen, "{steps}: {said:?}");
     }

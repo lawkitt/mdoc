@@ -1184,6 +1184,7 @@ impl World {
                         Some((words, "case")) => (words, Category::CaseNumber),
                         Some((words, "tax")) => (words, Category::Tax),
                         Some((words, "phone")) => (words, Category::Phone),
+                        Some((words, "id")) => (words, Category::Identity),
                         Some((words, "url")) => (words, Category::Url),
                         _ => (words, category(words)),
                     };

@@ -5,7 +5,7 @@ use super::{
     Document, Find, Project,
     firm::{has_form, only_form},
     open::{Mark, Open, cuts_alias, named, overlap},
-    words::{Breaks, ByPlace, Text, Words, only_roles, widened},
+    words::{Breaks, ByPlace, Text, Words, only_roles, rejoined, widened},
 };
 use crate::{
     Category, Detection, Recognizer, detected_span,
@@ -415,6 +415,8 @@ fn settled(
 
 /// The lines of what fills whole ones, as a signature has them: "Jonas Weil\n
 /// Halvard Roofing Ltd". None of one line, or of one with other words beside it.
+/// One that ends in a hyphen inside a name is one with the next: "Ann Smith-\n
+/// Jones".
 fn whole_lines(source: &str, markers: &[Range<usize>], all: &Range<usize>) -> Vec<Range<usize>> {
     let Range { start, end } = *all;
     let breaks = |at: usize| match &source[at..] {
@@ -453,14 +455,28 @@ fn whole_lines(source: &str, markers: &[Range<usize>], all: &Range<usize>) -> Ve
     if said(text(first).min(start)..start) || said(end..last) {
         return Vec::new();
     }
-    let (mut lines, mut at) = (Vec::new(), start);
+    let (mut lines, mut at) = (Vec::<Range<usize>>::new(), start);
     for (to, next) in ends {
         let from = if at == start { at } else { text(at).min(to) };
+        let item = from > at;
         let line = source[from..to].trim_start_matches(|c: char| c.is_whitespace() || c == '>');
         let from = to - line.len();
-        let line = line.trim_end_matches([' ', '\t', '\r', ',', ';', '\\']);
-        lines.push(from..from + line.len());
+        let mut line = line.trim_end_matches([' ', '\t', '\r', ',', ';', '\\']);
+        // Where the find stops at a hyphen, its last name goes on without it.
+        if to == end || line.ends_with(" -") {
+            line = line.trim_end_matches(['-', ' ']);
+        }
         at = next;
+        let to = from + line.len();
+        let goes_on = |last: &&mut Range<usize>| {
+            let last = source[(**last).clone()].rsplit('\n').next();
+            let both = [last.unwrap_or_default(), line].join("\n");
+            !item && rejoined(&both, None).len() < both.len()
+        };
+        match lines.last_mut().filter(goes_on) {
+            Some(last) => last.end = to,
+            None => lines.push(from..to),
+        }
     }
     lines.retain(|line| said(line.clone()));
     lines
@@ -488,7 +504,7 @@ fn by_line(d: &Document, markers: &[Range<usize>], one: Detection) -> Vec<Detect
         .map_or(lines.len(), |at| at + 1);
     let name = |line: &Range<usize>| {
         let line = &source[line.clone()];
-        has_form(line) || reads_like_a_person(line)
+        has_form(line) || reads_like_a_person(&rejoined(line, None))
     };
     if lines.len() < 2 || !lines[..names].iter().all(name) {
         return vec![one];
@@ -550,22 +566,10 @@ pub(super) fn lines_of_no_name(
     if !matches!(category, Category::Person | Category::Organization) {
         return Vec::new();
     }
-    let mut lines: Vec<Range<usize>> = Vec::new();
+    // "Prof. Dr.\nAnna Schmidt" is one name with its titles.
     let aside = |line: &str| only_form(line) || Words::of(line).nobody();
-    for line in whole_lines(source, &syntax::list_markers(source), all) {
-        // "Prof. Dr.\nAnna Schmidt" is one name with its titles.
-        if aside(&source[line.clone()]) {
-            continue;
-        }
-        // "Smith-\nJones" is one name.
-        match lines
-            .last_mut()
-            .filter(|last| source[..last.end].ends_with('-'))
-        {
-            Some(last) => last.end = line.end,
-            None => lines.push(line),
-        }
-    }
+    let mut lines = whole_lines(source, &syntax::list_markers(source), all);
+    lines.retain(|line| !aside(&source[line.clone()]));
     if lines.len() < 2 {
         return Vec::new();
     }
@@ -601,7 +605,9 @@ fn reads_like_a_person(line: &str) -> bool {
 }
 
 /// `one` without the aliases of `places` at its start and its end, nor what
-/// parts them from the rest. Empty where one stands between two words of it.
+/// parts them from the rest. Empty where one stands between two words of it,
+/// but for a value that says itself what it is: "ann.lee@example.org" of
+/// "CPERSON_2ann.lee@example.org".
 fn beside(source: &str, one: &Detection, places: &[Range<usize>]) -> Range<usize> {
     let found = &one.range;
     let mut rest = found.clone();
@@ -613,7 +619,20 @@ fn beside(source: &str, one: &Detection, places: &[Range<usize>]) -> Range<usize
             text.contains(char::is_alphanumeric)
         };
         rest = match (word(&before), word(&after)) {
-            (true, true) => return found.start..found.start,
+            (true, true) => {
+                let whole = |at: &Range<usize>| {
+                    let text = source.get(at.clone()).unwrap_or_default();
+                    sure_shape(one.category) && complete(text, one.category, &[])
+                };
+                match [before, after]
+                    .into_iter()
+                    .filter(whole)
+                    .max_by_key(Range::len)
+                {
+                    Some(value) => value,
+                    None => return found.start..found.start,
+                }
+            }
             (true, false) => before,
             _ => after,
         };
@@ -626,6 +645,13 @@ fn beside(source: &str, one: &Detection, places: &[Range<usize>]) -> Range<usize
     let start = rest.end - text.trim_start_matches(part).len();
     let text = source[start..rest.end].trim_end_matches(|c: char| !c.is_alphanumeric());
     start..start + text.len()
+}
+
+/// Whether a value of `category` shows by itself what it is, whatever stands
+/// beside it.
+fn sure_shape(category: Category) -> bool {
+    use Category::*;
+    matches!(category, Email | Phone | Bank | Identity | Tax)
 }
 
 /// Whether `text` is a value of `category` by itself, and no half of one: a

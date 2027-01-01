@@ -573,7 +573,7 @@ fn tokens(text: &str, cuts: &[usize], mixed: Mixed) -> Vec<(Range<usize>, Gap)> 
 /// The hyphen stays before a capital ("Smith-\nJones"). Before a small letter
 /// it stays if it is `kept`; where that is not said, if another one follows in
 /// the word: "Barrow-\nin-Furness", but "Whit-\nlock".
-fn rejoined(written: &str, kept: Option<bool>) -> Cow<'_, str> {
+pub(super) fn rejoined(written: &str, kept: Option<bool>) -> Cow<'_, str> {
     if !written.contains("-\n") && !written.contains("-\r\n") {
         return Cow::Borrowed(written);
     }
@@ -889,6 +889,13 @@ impl Words {
             turns.any(|turn| a.reads(b, turn) && (a.len() != b.len() || !a.two_own_names(b, turn)))
         };
         self.at_line_ends(other, |a, b| is(a, b) || is(b, a))
+    }
+
+    /// Whether it is `name` with a word that goes on after a hyphen: "Ann
+    /// Smith-Jones" of "Ann Smith".
+    pub fn grown(&self, name: &Self) -> bool {
+        let parts = |of: &Self| -> usize { of.words.iter().map(|word| word.parts.len()).sum() };
+        self.len() == name.len() && parts(self) > parts(name) && !self.same(name)
     }
 
     /// Whether they are two people's own names, one a case of the other.
