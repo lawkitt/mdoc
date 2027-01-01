@@ -173,9 +173,18 @@ impl Settled {
         let was = self.document.clone();
         project.edit_all(&mut self.document, edits, copied)?;
         let (before, now) = (paragraphs(&was), paragraphs(&self.document));
+        // One that is typed over is another, also with the same words: what
+        // was asked about there went with them.
+        let over = |one: &Paragraph| {
+            edits.iter().any(|(at, new)| {
+                let meets = at.start < one.range.end && one.range.start < at.end;
+                meets && was.state.text.get(at.clone()) != Some(*new)
+            })
+        };
         let same = |(a, b): &(&Paragraph, &Paragraph)| {
             a.hash == b.hash
                 && was.state.text[a.range.clone()] == self.document.state.text[b.range.clone()]
+                && !over(a)
         };
         let first = before.iter().zip(&now).take_while(same).count();
         let (old, new) = (&before[first..], &now[first..]);
