@@ -764,8 +764,11 @@ fn both(world: &mut World, app: &mut App, step: &str) -> Result<Both, String> {
             let mine = |(_, reply): &(_, Reply)| reply.answers.as_deref() == Some(letter);
             let last = world.replies.iter().rposition(mine).unwrap_or_default();
             let reply = &mut app.replies[last];
-            let at = world::said(reply.text(), one).next().unwrap_or_default();
-            let told = reply.tell(&app.vault, at, b.unwrap_or_default());
+            // Also where a "_" stands before it, as in "_PERSON_1_".
+            let text = reply.text();
+            let mut all = text.match_indices(one).map(|(at, _)| at..at + one.len());
+            let at = all.find(|at| !text[at.end..].starts_with(char::is_alphanumeric));
+            let told = reply.tell(&app.vault, at.unwrap_or_default(), b.unwrap_or_default());
             told.map_err(|error| Why::from(error).into())
         }
         _ => return Err(format!("{verb} is no step of the app")),

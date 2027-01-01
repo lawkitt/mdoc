@@ -189,6 +189,56 @@ fn typed_names_are_found_at_done() {
     assert_eq!(again.phase, DocumentPhase::Reviewing);
 }
 
+/// A letter pasted over itself is text that nobody answered for yet, also in
+/// the paragraphs that read as before (#2343). What stands beside the paste
+/// keeps its answers.
+#[test]
+fn a_letter_pasted_over_itself_is_asked_about_again() {
+    let (ann, bob) = ("ann@example.com", "bob@example.com");
+    let text = format!("Dear Sir,\n\n{ann} wrote on Monday.\n\n{bob} paid.");
+    let all = TextRange::of(&(0..text.len()));
+    let phone = Phone::new();
+    let answered = || {
+        let session = phone.read(&text);
+        session.scan(None, None).unwrap();
+        let (mention, scope) = (mention(&session, ann, 0), Scope::All);
+        let action = ReviewAction::NotAName { mention, scope };
+        assert_eq!(asked(&session.review(action).unwrap()), [bob]);
+        session
+    };
+    let hers = format!("{ann} wrote on Monday.");
+    let pastes = [
+        (all, format!("{text}\n\nYours")),
+        (all, format!("Note\n\n{text}")),
+        (all, text.replace("\n\nbob", "\n\nNew.\n\nbob")),
+        (all, text.replace("paid", "pays")),
+        (at(&text, &hers), format!("{hers}\n\nNew.")),
+    ];
+    for (range, new) in pastes {
+        let session = answered();
+        type_at(&session, range, &new).unwrap();
+        let pasted = session.scan_edits(None, None).unwrap();
+        assert_eq!(asked(&pasted), [ann, bob], "{new}");
+        assert!(session.hand_off().is_err(), "{new}");
+        let undone = session.review(ReviewAction::Undo).unwrap();
+        assert_eq!(asked(&undone), [bob], "{new}");
+        let redone = session.review(ReviewAction::Redo).unwrap();
+        assert_eq!(asked(&redone), [ann, bob], "{new}");
+    }
+    for beside in ["Monday.", "Sir,"] {
+        let session = answered();
+        type_at(&session, at(&text, beside), &format!("{beside}\n\nNew.")).unwrap();
+        assert_eq!(asked(&session.scan_edits(None, None).unwrap()), [bob]);
+    }
+}
+
+/// The words that wait for an answer.
+fn asked(now: &ReviewSnapshot) -> Vec<&str> {
+    let mentions = now.mentions.iter();
+    let open = mentions.filter(|one| one.state == MentionState::Proposed);
+    open.map(|one| &one.original[..]).collect()
+}
+
 /// "Replace N and copy" replaces the selection's proposals alone, as one step,
 /// and hands back the selection with the alias whole.
 #[test]

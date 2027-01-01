@@ -447,9 +447,13 @@ impl Written {
         let one = shown
             .first()
             .map_or(number_of(alias), |(number, _)| *number);
+        let is_one = one.is_some() && shown.iter().all(|(number, _)| *number == one);
         Some(
-            if people.len() == 1 || one.is_some() && shown.iter().all(|(number, _)| *number == one)
-            {
+            if people.len() > 1 && is_one && self.held[1].contains(alias) {
+                // Without places, two numbers don't follow those who are made
+                // one at their places alone.
+                Reads::Unsaid
+            } else if people.len() == 1 || is_one {
                 Reads::Somebody
             } else if (shown.iter()).all(|(number, last)| number.is_some_and(|one| one <= **last)) {
                 Reads::Nobody
@@ -1128,24 +1132,29 @@ impl<D: Driver> Run<'_, D> {
         let project = self.project(document);
         let stays =
             !matches!(&owner, Some(ReplyOwner::Project(id)) if project.as_ref() != Some(id));
-        let judges = match owner {
-            Some(ReplyOwner::Project(id)) if self.project(document).as_ref() != Some(&id) => (0
-                ..self.world.documents.len())
-                .filter(|one| self.project(*one).as_ref() == Some(&id))
+        let judges = match &owner {
+            Some(ReplyOwner::Project(id)) if !stays => (0..self.world.documents.len())
+                .filter(|one| self.project(*one).as_ref() == Some(id))
                 .collect(),
             _ => vec![document],
         };
+        let left = [&judges[..], &[document]].concat();
         let mut shown = Vec::new();
         for one in std::iter::once(document).chain(judges) {
             let project = self.project(one);
             shown.push((one, project.clone(), self.slots(one)?));
             shown.push((one, project, self.stored(one)?));
         }
-        // Where it sent no copy itself, all of its Project's say who is meant.
+        // Where it sent no copy itself, all of its Project's say who is meant:
+        // of the one the reply is in, with what the clipboard had there.
+        let (near, of) = match owner {
+            Some(ReplyOwner::Project(id)) if !stays => (left, Some(id)),
+            _ => (self.beside(document), project),
+        };
         let mut beside = Vec::new();
-        for one in self.beside(document) {
-            beside.push((one, self.project(one), self.stored(one)?));
-            beside.push((one, self.project(one), self.slots(one)?));
+        for one in near {
+            beside.push((one, of.clone(), self.stored(one)?));
+            beside.push((one, of.clone(), self.slots(one)?));
         }
         let Pasted {
             slots,
@@ -1214,7 +1223,12 @@ impl<D: Driver> Run<'_, D> {
                 ));
             }
             let is_else = |(one, project, slots): &Shown| one.is_else(name, slot, project, slots);
-            if !self.world.forgot && all(&is_else) {
+            // The document it answers may have left with that name there.
+            let is_his = shown[..2].iter().any(|(one, _, slots)| {
+                let mut there = slots.iter().zip(one.names);
+                there.any(|(alias, who)| who == name && number_of(alias) == Some(number))
+            });
+            if !self.world.forgot && !is_his && all(&is_else) {
                 return Err(format!(
                     "{what} to document {document} names {name} for {slot}, who is not there now",
                     name = NAMES[name].0
