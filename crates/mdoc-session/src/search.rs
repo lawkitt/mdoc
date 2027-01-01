@@ -406,8 +406,8 @@ struct Written {
     /// number seen by then; those of the clipboard with the Project whose
     /// names replaced them, which keeps them when the document leaves.
     sent: BTreeMap<(Option<String>, String), BTreeMap<usize, Number>>,
-    /// The aliases that a copy of it held with their places, and those that one
-    /// held without, as the clipboard does.
+    /// The aliases that a copy of it held with places that stand, and those
+    /// that one held without, as the clipboard does, or with one gone since.
     held: [BTreeSet<String>; 2],
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
@@ -428,6 +428,24 @@ enum Reads {
 }
 
 impl Written {
+    /// Where one of its names stands again in `slots`, the place of its alias
+    /// is gone. The number says whom it meant there, as on the clipboard
+    /// (#2170, decision 18).
+    fn undone(&mut self, slots: &Slots) {
+        for ((_, alias), people) in &self.sent {
+            let at = slots.iter().zip(self.names);
+            let at = at.filter(|(_, one)| people.contains_key(one));
+            let (there, gone): (Vec<_>, Vec<_>) =
+                at.partition(|(slot, _)| number_of(slot).is_some());
+            if !gone.is_empty() && self.held[0].contains(alias) {
+                self.held[1].insert(alias.clone());
+                if there.is_empty() {
+                    self.held[0].remove(alias);
+                }
+            }
+        }
+    }
+
     /// Whom `alias` stood for in its copies, else in those by the names of
     /// `project`.
     fn stood(&self, alias: &str, project: &Option<String>) -> Option<&BTreeMap<usize, Number>> {
@@ -1107,6 +1125,7 @@ impl<D: Driver> Run<'_, D> {
         for document in 0..self.world.documents.len() {
             let shown = self.slots(document)?;
             let stored = self.stored(document)?;
+            self.world.documents[document].undone(&shown);
             for (what, slots) in [("the window", &shown), ("the record", &stored)] {
                 self.check_slots(what, document, slots)?;
             }
