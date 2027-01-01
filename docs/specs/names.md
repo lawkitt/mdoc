@@ -83,20 +83,19 @@ All else gets its own alias.
 ## What the user does
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
-  Whose it is, is decided again, with those mdoc had put under that number
-  there; a choice by hand stays. No longer name reaches over them. What is cut
-  off is asked about: capitalized words, or any if corrected before.
+  Whose it is, is decided again, with mdoc's others under that number there;
+  a choice by hand stays. No longer name reaches over them. What is cut off is
+  asked about: capitalized words, or any if corrected before.
 - **Typing into an alias** drops the place; its words stay known.
-- **Not a name** and **Keep** decide about exactly those words, a firm's with
-  or without its legal form, until the user marks them. Another name in them
-  is asked about, for those words alone: "Oakes" in "landlord Oakes", not in
-  "Margaret Oakes".
+- **Not a name** and **Keep** decide about exactly those words, with or without
+  a firm's legal form, until the user marks them. A mark that cuts a word
+  counts for the whole word. Another name in them is asked about by itself:
+  "Oakes" in "landlord Oakes", not in "Margaret Oakes".
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
-  a document updates its aliases when read. Combine (*Merge* in the apps) links
+  a document updates its aliases when read. Combine (the apps' *Merge*) links
   two names of one category and moves no number. None is in a document's Undo.
 - **Forget** removes the person's words from every document, name and Undo
-  of the Project. Places stay as bare aliases, and saved replies read
-  nobody there.
+  of the Project. Places stay bare aliases; saved replies read nobody there.
 - **A move** asks nothing and keeps numbers and links. The same words there are
   combined; Separate undoes it. In a Project a Keep asks again, and Not a name
   if others there know those words; moved back, it stands.

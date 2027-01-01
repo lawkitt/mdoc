@@ -246,7 +246,9 @@ impl Project<'_> {
                 there.extend((!find.corrected).then(|| find.range.clone()));
             }
         }
-        decide_anew(&mut open, &at);
+        // No word is asked about in part, so all that was said of it goes.
+        let all = words::uncut(&open.text, &at, &whole);
+        decide_anew(&mut open, &all);
         known_again(&mut open, &words, category);
         there.retain(|range| *range != at);
         for range in there {

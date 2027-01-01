@@ -2344,6 +2344,24 @@ fn hyphened(source: &str, word: &Range<usize>, range: Range<usize>) -> Range<usi
     }
 }
 
+/// `at` in `source` with all letters of a word that it cuts, but nothing out
+/// of `whole`: "Harts" for "Hart", and no "Smith-Jones" for "Smith".
+pub(super) fn uncut(source: &str, at: &Range<usize>, whole: &Range<usize>) -> Range<usize> {
+    let letter = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    let Range { mut start, mut end } = at.clone();
+    if source[at.clone()].starts_with(letter)
+        && let Some(before) = source.get(whole.start..at.start)
+    {
+        start = whole.start + before.trim_end_matches(letter).len();
+    }
+    if source[at.clone()].ends_with(letter)
+        && let Some(after) = source.get(at.end..whole.end)
+    {
+        end = whole.end - after.trim_start_matches(letter).len();
+    }
+    start..end
+}
+
 /// A decision over words. What is replaced hides all under it, and words left
 /// as they are only a name that has each of them.
 pub(super) struct Over {
