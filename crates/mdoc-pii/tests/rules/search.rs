@@ -1686,7 +1686,8 @@ fn title(before: &str, words: &str) -> Option<bool> {
     let own = words.split(' ').next().unwrap_or_default();
     let last = before.strip_suffix([' ', '\n']).and_then(|text| {
         let word = text.rsplit(char::is_whitespace).next()?;
-        Some(word.trim_matches(marks))
+        // Also where a quotation begins with it.
+        Some(word.trim_matches(|c| marks(c) || "\"“„«".contains(c)))
     });
     let woman = |word: &str| match word.trim_start_matches("<b>") {
         "Ms" | "Miss" | "Mrs" => Some(true),
@@ -2105,6 +2106,8 @@ impl Known {
                 let two = two(full, words) || two(words, full);
                 match said.len() {
                     1 => !apart && (stems(&long) == said || fuller(&long, words)),
+                    // "A. L." may be anybody's initials, as mdoc reads them.
+                    _ if others && said.iter().all(|w| w.chars().count() == 1) => own == said,
                     _ => {
                         !two && (own == said
                             || are_many(&own, &said)
@@ -2180,8 +2183,18 @@ impl Known {
                     });
                     longer.filter(|_| said_in.is_none()).any(|one| known(one, false))
                 };
+                // "о Верах" is a form of "Вера", too, also with a Latin "x".
+                let many = || {
+                    let one = |w: &str| {
+                        let stem = w.strip_suffix("ах").or(w.strip_suffix("аx"));
+                        stem.map(|w| format!("{w}а"))
+                    };
+                    let said = on_one_line(said);
+                    let all = said.split(' ').map(|w| one(w).unwrap_or(w.to_owned()));
+                    known(&all.collect::<Vec<_>>().join(" "), false)
+                };
                 answered && whole(at) && !theirs(said)
-                    || (answered && known(said, false) || longer())
+                    || (answered && (known(said, false) || many()) || longer())
                         && !theirs(said)
                         && !theirs(&text[name.clone()])
             })
@@ -2264,6 +2277,8 @@ pub struct Judge {
     stood: BTreeMap<Number, BTreeSet<String>>,
     /// The words that the user ever said are a name, by the letter.
     fixed: BTreeMap<String, BTreeSet<String>>,
+    /// What the user ever said is the same, by the letter.
+    same: BTreeMap<String, Vec<Vec<String>>>,
     /// The same Vault, whose letters keep old aliases as long as they may.
     lazy: Option<World>,
 }
@@ -2430,6 +2445,11 @@ impl Judge {
         if let Some(p) = asked.find(|p| stuck(p) && !self.partner) {
             return Err(format!("no alias can take {:?}", p.words));
         }
+        if let Some(both) = act.strip_prefix("same ") {
+            let all = both.split('|').filter_map(|w| w.split('#').next());
+            let all = all.map(|w| seen_letters(&w.replace("\\n", "\n"))).collect();
+            self.same.entry(letter.to_owned()).or_default().push(all);
+        }
         self.saves(world, letter, verb, act);
         self.leaves(world, letter)?;
         self.still_reads(world)?;
@@ -2515,7 +2535,7 @@ impl Judge {
         asked_after_a_move(world, letter, &asked)?;
         one_place_given(world, letter, &asked)?;
         is_who_it_was(world, letter, &asked)?;
-        is_no_one_else(world, letter, &asked, &self.stood)?;
+        is_no_one_else(world, letter, &asked, &self.stood, &self.known.added)?;
         goes_over_lines(world, letter)?;
         let d = &world.letters[letter].d;
         for p in &asked {
@@ -3119,10 +3139,21 @@ impl Judge {
                 let full: Vec<_> = (words.map(|(w, _)| w))
                     .filter(|w| len(w) >= most || w.contains('\u{200e}') || w.contains(".'"))
                     .collect();
+                // "Same as…" says that both are one: either may name him.
+                let is_same = self
+                    .same
+                    .get(&sent.letter)
+                    .into_iter()
+                    .flatten()
+                    .any(|all| {
+                        all.contains(&seen_letters(&said))
+                            && full.iter().any(|w| all.contains(&seen_letters(w)))
+                    });
                 // The user may give somebody what is left of "Hart's".
                 if names.group(number).len() == 1
                     && said != "'s"
                     && !full.is_empty()
+                    && !is_same
                     && !full.iter().any(|w| seen_letters(w) == seen_letters(&said))
                     && !fixed.any(|p| {
                         (p.words.as_deref()).is_some_and(|w| seen_letters(w) == seen_letters(&said))
@@ -4986,7 +5017,7 @@ fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         .chain(state.once.iter().map(|once| once.number))
         .map(|number| names.root(number))
         .collect();
-    let text = stems(&state.text);
+    let (text, real) = (stems(&state.text), world.letters[letter].d.real_text());
     // What the titles before each say, in all letters.
     let mut titles: BTreeMap<Number, BTreeSet<bool>> = BTreeMap::new();
     let mut placed: Vec<(Number, String)> = Vec::new();
@@ -5068,7 +5099,8 @@ fn answered_there(world: &World, letter: &str, asked: &[Proposal]) -> Result<(),
         if full.contains_key(&root) && (full.len() > 1 || more) {
             return Err(format!("{:?} was {root} in other letters", p.words));
         }
-        let before = title(&state.text[..p.range.start], &p.words);
+        // The user may have taken the "Mr" before it into another name.
+        let before = title(&real[..state.real(p.at.start)], &p.words);
         if two(before, woman(root)) {
             return Err(format!("{:?} is {root}, with the other title", p.words));
         }
@@ -5241,6 +5273,7 @@ fn is_no_one_else(
     letter: &str,
     asked: &[Proposal],
     stood: &BTreeMap<Number, BTreeSet<String>>,
+    added: &[(Owner, Number, String)],
 ) -> Result<(), String> {
     let owner = world.owner(letter);
     let names = (world.names.get(&owner).cloned()).unwrap_or_default();
@@ -5318,7 +5351,14 @@ fn is_no_one_else(
             let longer = stems(&q.words).len() > stems(&p.words).len();
             known && longer && may_be(&q.words, &p.words) && around(q)
         };
-        if !full.is_empty() && full.iter().all(other) && !asked.iter().any(waits) {
+        // "Ann Maria Lee" on the user's list may be both "Ann Lee" and "Maria Lee".
+        let listed = added
+            .iter()
+            .filter(|(of, ..)| *of == owner)
+            .any(|(.., one)| {
+                fuller(one, &p.words) && full.iter().all(|w| fuller(one, &on_one_line(w)))
+            });
+        if !full.is_empty() && full.iter().all(other) && !asked.iter().any(waits) && !listed {
             return Err(format!("{:?} is asked about as {:?}", p.words, full[0]));
         }
     }
@@ -5698,6 +5738,59 @@ pub fn halved(steps: &[String]) -> Result<(), String> {
     let end = state.text[find.range.start.offset..].find("-\n");
     find.range.start.offset += end.expect("a hyphen at a line end") + 2;
     goes_over_lines(&mut world, letter)
+}
+
+/// A Vault after `steps`, with what the checks know of them.
+fn played(steps: &[String]) -> (World, Judge, String) {
+    let (mut world, mut judge) = (World::default(), Judge::default());
+    for step in steps {
+        match step.contains(": doc ") {
+            true => world.step(step).expect("a letter"),
+            false => judge.play(&mut world, step).expect("a sound step"),
+        }
+    }
+    let last = steps.last().and_then(|step| step.split_once(": "));
+    (world, judge, last.expect("a letter").0.to_owned())
+}
+
+/// What the checks say of the last letter if mdoc asks about its `words` as
+/// `number`.
+pub fn taken(steps: &[String], words: &str, number: Number) -> Result<(), String> {
+    let (mut world, judge, letter) = played(steps);
+    let mut asked = world.proposals(&letter);
+    let one = asked.iter_mut().find(|p| p.words == words);
+    one.expect("it is asked about").whose = Whose::Known(number);
+    fits_one(&mut world, &letter, &asked, &judge.stood, false)?;
+    answered_there(&world, &letter, &asked)
+}
+
+/// What the checks say of the last letter if the user's list had no name in it.
+pub fn unlisted(steps: &[String]) -> Result<(), String> {
+    let (mut world, judge, letter) = played(steps);
+    let asked = world.proposals(&letter);
+    is_no_one_else(&world, &letter, &asked, &judge.stood, &[])
+}
+
+/// What the checks say of an answer to the last letter if the user never said
+/// that two are the same.
+pub fn unsame(steps: &[String]) -> Result<(), String> {
+    let (mut world, mut judge, _) = played(steps);
+    judge.same.clear();
+    judge.answers(&mut world)
+}
+
+/// Whether the checks let the last letter keep its `words`, which are `number`'s.
+pub fn may_stay(steps: &[String], words: &str, number: Number) -> bool {
+    let (world, judge, letter) = played(steps);
+    let (owner, d) = (world.owner(&letter), &world.letters[&letter].d);
+    let letters = world.letters_of(&owner);
+    let places = letters.iter().flat_map(|id| {
+        let places = world.letters[id].d.state.places.iter();
+        places.filter_map(move |p| Some((&id[..], p.words.as_deref()?, p.number, false)))
+    });
+    let full: Vec<_> = places.collect();
+    let at = d.state.text.find(words).expect("it has them");
+    (judge.known).none_there(d, &owner, &(at..at + words.len()), &full, number)
 }
 
 /// One random sequence; a broken one comes back shortened, with the rule.

@@ -308,6 +308,15 @@ pub fn waited(wait: &str, words: &str) -> bool {
     title.is_some_and(|title| title.split_whitespace().all(aside))
 }
 
+/// Whether `words` are initials with the surname in the next line that `text`
+/// has on one line, too: "A M\nLee" and "A. M. Lee".
+pub fn initials_again(words: &str, text: &str) -> bool {
+    let plain = |w: &str| w.replace('.', "");
+    let first = words.lines().next().unwrap_or_default();
+    let initials = plain(first).split(' ').all(|w| w.chars().count() == 1);
+    initials && plain(text).contains(&plain(&on_one_line(words)))
+}
+
 /// Whether a name goes on after the hyphen at the end of `line`, in a quoted
 /// mail too.
 fn goes_on(line: &str, next: &str) -> bool {
@@ -1149,6 +1158,7 @@ impl World {
                 let two = |p: &Proposal| {
                     lines.iter().filter(|line| over(line, p)).count() > 1
                         && !waits.iter().any(|wait| waited(wait, &p.words))
+                        && !initials_again(&p.words, text)
                 };
                 if !lines.iter().all(|line| asked.iter().any(|p| over(line, p)))
                     || asked.iter().any(two)
