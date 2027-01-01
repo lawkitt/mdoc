@@ -1,5 +1,5 @@
 The fixed cases of the names rebuild (#2170): 149 of the test model's 168, and
-712 on real words. `##` starts a case with an empty Vault, `--` goes on in the
+715 on real words. `##` starts a case with an empty Vault, `--` goes on in the
 one before. Steps stand in lines, or on one line with " / " between them;
 `world.rs` says what each does. `A@2` is a letter of Project 2,
 `A@0` an Unfiled one, `A` one of Project 1. `=` is what leaves, checked and recorded; `stands` the stored text.
@@ -2344,6 +2344,17 @@ A@1: doc Ann Smith-\nJones / A: detect Ann Smith-\nJones / A: asks Ann Smith-\nJ
 B@2: doc - Peter Roberts\n- Ann Smith-\n- Jones / B: detect Peter Roberts\n- Ann Smith-\n- Jones / B: asks Peter Roberts|Ann Smith|Jones
 ## Not a name on such lines asks about each
 A@1: doc Peter Roberts\nAnn Smith-\nJones / A: mark Peter Roberts\nAnn Smith-\nJones / A: not Peter Roberts\nAnn Smith-\nJones / A: asks Peter Roberts|Ann Smith-\nJones
+## a number with its hyphen at the line end is one line, too, after Not a name
+A@1: doc AB-\n12\nПетров / A: detect AB-\n12\nПетров=org / A: not AB-\n12\nПетров / A: asks AB-\n12|Петров
+B@2: doc Петров\nAB-\n12 / B: detect Петров\nAB-\n12 / B: not Петров\nAB-\n12 / B: asks Петров|AB-\n12
+C@3: doc > Петров\n> AB-\n> 12 / C: detect Петров\n> AB-\n> 12 / C: not Петров\n> AB-\n> 12 / C: asks Петров|AB-\n> 12
+## and in a find line by line
+A@1: doc Peter Roberts\n4510-\n123456 / A: detect Peter Roberts\n4510-\n123456 / A: asks Peter Roberts|4510-\n123456
+B@2: doc > Peter Roberts\n> 4510-\n> 123456 / B: detect Peter Roberts\n> 4510-\n> 123456 / B: asks Peter Roberts|4510-\n> 123456
+C@3: doc Peter Roberts\nHalvard-\n12 Roofing Ltd / C: detect Peter Roberts\nHalvard-\n12 Roofing Ltd=org / C: asks Peter Roberts|Halvard-\n12 Roofing Ltd
+## but a dash at the line end joins nothing
+A@1: doc Peter Roberts -\nAnn Smith / A: detect Peter Roberts -\nAnn Smith / A: asks Peter Roberts|Ann Smith
+B@2: doc Peter Roberts -\nAnn Smith / B: mark Peter Roberts -\nAnn Smith / B: not Peter Roberts -\nAnn Smith / B: asks Peter Roberts|Ann Smith
 ## "Ms Lee" is not the "Mr Lee" that the user made a firm
 B@1: doc Mr Lee rang. / C@1: doc Ms Lee paid. / D@1: doc Mr Lee left. / B: scan Lee / C: scan Lee / D: scan Lee / B: org Lee#0 / B: all / C: all / D: all
 C: stands Ms PERSON_2 paid. / D: stands Mr ORG_1 left.

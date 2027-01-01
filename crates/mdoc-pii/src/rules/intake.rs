@@ -21,6 +21,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     ops::Range,
 };
+use unicode_normalization::char::is_combining_mark;
 
 impl Project<'_> {
     /// The names in the text of `d` by what a scan of it `detected`, for
@@ -415,8 +416,8 @@ fn settled(
 
 /// The lines of what fills whole ones, as a signature has them: "Jonas Weil\n
 /// Halvard Roofing Ltd". None of one line, or of one with other words beside it.
-/// One that ends in a hyphen inside a name is one with the next: "Ann Smith-\n
-/// Jones".
+/// One that ends in a hyphen right after a letter or a digit is one with the
+/// next: "Ann Smith-\nJones", "AB-\n12".
 fn whole_lines(source: &str, markers: &[Range<usize>], all: &Range<usize>) -> Vec<Range<usize>> {
     let Range { start, end } = *all;
     let breaks = |at: usize| match &source[at..] {
@@ -455,6 +456,7 @@ fn whole_lines(source: &str, markers: &[Range<usize>], all: &Range<usize>) -> Ve
     if said(text(first).min(start)..start) || said(end..last) {
         return Vec::new();
     }
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
     let (mut lines, mut at) = (Vec::<Range<usize>>::new(), start);
     for (to, next) in ends {
         let from = if at == start { at } else { text(at).min(to) };
@@ -469,9 +471,10 @@ fn whole_lines(source: &str, markers: &[Range<usize>], all: &Range<usize>) -> Ve
         at = next;
         let to = from + line.len();
         let goes_on = |last: &&mut Range<usize>| {
-            let last = source[(**last).clone()].rsplit('\n').next();
-            let both = [last.unwrap_or_default(), line].join("\n");
-            !item && rejoined(&both, None).len() < both.len()
+            let hyphen = source[(**last).clone()].strip_suffix('-');
+            !item
+                && hyphen.is_some_and(|last| last.ends_with(part))
+                && line.starts_with(char::is_alphanumeric)
         };
         match lines.last_mut().filter(goes_on) {
             Some(last) => last.end = to,

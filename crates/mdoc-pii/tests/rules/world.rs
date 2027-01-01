@@ -219,7 +219,7 @@ fn without_hyphens(words: &str) -> String {
 /// words with a capital. From a line with a number on it is one address. A line
 /// that ends in a hyphen inside a name is one with the next. None where it is
 /// one name.
-fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
+pub fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
     let says = |part: &str| part.contains(char::is_alphanumeric);
     let before = text[..range.start].rsplit('\n').next()?;
     let after = text[range.end..].split('\n').next()?;
@@ -255,7 +255,12 @@ fn line_by_line(text: &str, range: &Range<usize>) -> Option<Vec<Range<usize>>> {
             .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
             .collect();
         let form = |word: &&&str| no_find(word, Category::Organization);
-        let forms = words.iter().filter(form).count();
+        // "Lee, ООО «Кедр»; A." is no firm: the form is at one end of a name.
+        let ends = [words.first(), words.last()];
+        let forms = match ends.iter().flatten().any(form) {
+            true => words.iter().filter(form).count(),
+            false => 0,
+        };
         let small = |word: &&str| word.contains(char::is_lowercase);
         // "ООО" or "АКЦИОНЕРНОЕ ОБЩЕСТВО" with its name in the next line, and
         // "Prof. Dr." with hers.

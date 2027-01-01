@@ -68,7 +68,7 @@ fn every_fixed_case_holds() {
         .into_iter()
         .unzip();
     let (cases, bad) = (counts.iter().sum::<usize>(), bad.concat());
-    assert_eq!(cases, 149 + 712);
+    assert_eq!(cases, 149 + 715);
     assert!(
         bad.is_empty(),
         "{} of {cases} fail:\n{}",
@@ -230,6 +230,9 @@ fn what_is_right_is_no_broken_rule() {
         "A@0: doc Kind regards\\nMs Lee\\n12 Harbour Street, Leeds\\n\\n12 Harbour Street, \
          Leeds left. / A: detect Ms Lee\\n12 Harbour Street, Leeds / A: detect Ms Lee\\n12 \
          Harbour Street, Leeds=org",
+        // A firm's form in the middle of a line makes no firm of it.
+        "A@0: doc See Case 1: Ann\\nLee, ООО «Кедр»; A.\\nM. Lee? \
+         / A: detect Lee, ООО «Кедр»; A.\\nM. Lee?",
         // One word with a hyphen at the line end has its answer.
         "A@0: doc AB-12 met A M Lee. AB-\\n12 paid. / A: detect AB-\\n12 / A: not AB-\\n12#0 / \
          A: move 1 / A: scan  AB-",
@@ -317,6 +320,16 @@ fn a_missing_question_is_a_broken_rule() {
         let said = search::halved(&split(steps));
         let is_seen = (said.as_ref()).is_err_and(|why| why.contains("is parted"));
         assert!(is_seen, "{steps}: {said:?}");
+    }
+    // Two lines that are each somebody's, with a mark in them or not.
+    for (text, count) in [
+        ("Ann Lee;\nMary Lee", Some(2)),
+        ("Lee, Ann\nM. Lee?", Some(2)),
+        ("ООО «Кедр»;\nM. Lee?", Some(2)),
+        ("Lee, ООО «Кедр»; A.\nM. Lee?", None),
+    ] {
+        let lines = world::line_by_line(text, &(0..text.len()));
+        assert_eq!(lines.map(|lines| lines.len()), count, "{text:?}");
     }
     // One address for two lines, where another one waited.
     for (wait, is_it) in [
