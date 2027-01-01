@@ -258,7 +258,9 @@ impl Project<'_> {
                 there.extend((!find.corrected).then(|| find.range.clone()));
             }
         }
-        decide_anew(&mut open, &at);
+        // The whole word is asked about, so all that was said of it goes.
+        let all = at.start.min(whole.start)..at.end.max(whole.end);
+        decide_anew(&mut open, &all);
         known_again(&mut open, &words, category);
         there.retain(|range| *range != at);
         for range in there {
