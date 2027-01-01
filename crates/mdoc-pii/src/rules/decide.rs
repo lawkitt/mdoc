@@ -187,19 +187,31 @@ impl Project<'_> {
         open.finds.retain(|find| !halves.contains(&find.range));
     }
 
+    /// What is asked about waits, whatever is decided elsewhere. A name that
+    /// waits makes its words known, and what is asked about by them waits too.
     pub(super) fn note_asked(&self, id: &str, open: &mut Open) {
         open.leave_aliases();
-        let asked: Vec<Span> = {
-            let seen = self.seen(id, open);
-            let asked = seen.asked().into_iter().map(|(find, _)| find);
-            let noted = |find: &Span| !seen.ordinary(find) && !seen.only_s(&find.range);
-            asked.filter(noted).collect()
-        };
-        for find in asked {
-            open.finds.retain(|f| f.range != find.range);
-            open.finds.push(find);
+        let mut noted: HashSet<(usize, usize)> = HashSet::new();
+        loop {
+            let asked: Vec<Span> = {
+                let seen = self.seen(id, open);
+                let asked = seen.asked().into_iter().map(|(find, _)| find);
+                let waits = |find: &Span| !seen.ordinary(find) && !seen.only_s(&find.range);
+                asked.filter(waits).collect()
+            };
+            // Each place is new once, so this ends.
+            let mut new = false;
+            for find in asked {
+                let there = open.finds.iter().any(|f| f.range == find.range);
+                new |= noted.insert((find.range.start, find.range.end)) && !there;
+                open.finds.retain(|f| f.range != find.range);
+                open.finds.push(find);
+            }
+            decided(open);
+            if !new {
+                return;
+            }
         }
-        decided(open);
     }
 
     /// The user points at words of `d`: they are asked about, also where they
