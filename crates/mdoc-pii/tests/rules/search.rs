@@ -1341,6 +1341,16 @@ fn bag(words: &str) -> Vec<String> {
     all
 }
 
+/// Whether `said` is the whole name `own` in the plural, by the stems of both:
+/// "Смирнова Аннах", "Иван Петров" of "Иван Петр", "Анна Громовых".
+fn are_many(own: &[String], said: &[String]) -> bool {
+    let many = |a: &String, b: &String| {
+        let end = b.strip_prefix(&a[..]);
+        end.is_some_and(|end| ["", "ов", "ев", "ых", "ам", "ами", "ах"].contains(&end))
+    };
+    own.len() > 1 && own.len() == said.len() && own.iter().zip(said).all(|(a, b)| many(a, b))
+}
+
 /// Whether `label` says a name, or a word of a person's.
 fn says(label: &str, words: &str, person: bool) -> bool {
     let label: Vec<String> = label
@@ -1356,11 +1366,8 @@ fn says(label: &str, words: &str, person: bool) -> bool {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    // "Le.e" is no "Lee".
-    let apart = |c: char| !c.is_alphanumeric();
-    // "Ann Lee+lee@x.invalid" says "Lee".
-    let mut single = (words.split([' ', '-', '+']))
-        .filter(|w| !w.trim_matches(apart).contains('.'))
+    // "Ann Lee+lee@x.invalid" says "Lee", and so does "Lee.e", but not "Le.e".
+    let mut single = (words.split([' ', '-', '+', '.']))
         .map(|w| letters(w.trim_end_matches("'s").trim_end_matches("\u{2019}s")));
     let says = |w: &str| {
         w.chars().count() > 2
@@ -1508,11 +1515,7 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
         let like_adjective = endings.iter().find_map(|end| w.strip_suffix(end));
         let ending = match like_adjective.filter(|stem| *stem == "толст") {
             Some(stem) => stem,
-            // "Аннах" is a form of "Анна", too.
-            None => match w.strip_suffix("ах") {
-                Some(stem) => stem,
-                None => w.trim_end_matches(['а', 'ы', 'у', 'е', 'о', 'й']),
-            },
+            None => w.trim_end_matches(['а', 'ы', 'у', 'е', 'о', 'й']),
         };
         let ending = if ending == "кравц" {
             "кравец"
@@ -2102,7 +2105,11 @@ impl Known {
                 let two = two(full, words) || two(words, full);
                 match said.len() {
                     1 => !apart && (stems(&long) == said || fuller(&long, words)),
-                    _ => !two && (own == said || own.len() > 1 && fuller(full, words)),
+                    _ => {
+                        !two && (own == said
+                            || are_many(&own, &said)
+                            || own.len() > 1 && fuller(full, words))
+                    }
                 }
             })
         };

@@ -246,6 +246,13 @@ fn what_is_right_is_no_broken_rule() {
         // "Аннах" was called no name, a form of the "Анна" who stays.
         "A@2: doc - Орлов С В\\n- Смирнова Анна and Смирнова Анна / A: detect В\\n- Смирнова \
          / A: after Анна|x / A: all / A: not Смирнова Аннаx#0",
+        // "Иван Петров" was called no name, the plural of "Иван Петр".
+        "B@2: doc Иван Петров Hart signed. Иван Петров too. / B: detect Иван / B: over ов|. \
+         / B: not Иван Петров#0 / B: all",
+        // His name has "Lee" in it now, which his alias says.
+        "A@1: doc On Monday **Ann Lee agreed** to pay. Give Ann **Monday morning** off. \
+         / A: detect Ann / A: over e|. / A: fix Ann L.e#0|L.e / A: rename Ann#0|Lee \
+         / A: after L|Ann Lee / A: same LAnn Lee.e#0|Ann#1",
         // "Daniel A." still has its answer, with a mark in it.
         "A@0: doc See Case 1: A. Hart, Daniel A. Hart; Barrow-in-Furness? / A: mark Hart#0 \
          / A: not A. Hart / A: mark A.#0 / A: not Daniel A. / A: mark A.#1 / A: detect Daniel",
@@ -302,6 +309,8 @@ fn a_missing_question_is_a_broken_rule() {
          / A: mark met Ann Barrow-in- \
          / A: same met Ann Barrow-in-\\nFurness#0|Ann Barrow-in-\\nFurness#0 \
          / A: not Ann Barrow-in-\\nFurness#0",
+        "A@1: doc So Иван Петров and Иван Петр. / A: scan Иван Петров|Иван Петр / A: all \
+         / A: not-one Иван Петров#0",
         "A@1: doc So Смирнова Аннах and Смирнова Анна. / A: scan Смирнова Аннах|Смирнова Анна \
          / A: all / A: not-one Смирнова Аннах#0",
     ] {
