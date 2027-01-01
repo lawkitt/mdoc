@@ -1082,10 +1082,24 @@ impl World {
         // One at the end may go on in the next line. A name that waited in the
         // letter already, "Lee\nBob", is asked about here, too.
         let waits = before.finds.iter().map(|find| &find.range);
+        let owner = self.owner(letter);
+        // So is one that the user made of two lines, where it is known.
+        let places = self.letters_of(&owner).into_iter();
+        let mut known: Vec<String> = places
+            .flat_map(|id| {
+                let state = &self.letters[&id].d.state;
+                let once = state.once.iter().map(|once| once.words.clone());
+                let now = state.places.iter().filter_map(|p| p.words.clone());
+                once.chain(now).collect::<Vec<_>>()
+            })
+            .collect();
+        for (_, name) in self.names.get(&owner).iter().flat_map(|names| names.iter()) {
+            known.extend(name.known().map(|held| held.words.clone()));
+        }
         let waits: Vec<_> = waits
             .map(|at| &text[at.start.offset..at.end.offset])
+            .chain(known.iter().map(String::as_str))
             .collect();
-        let owner = self.owner(letter);
         for one in found {
             let words = &text[one.range.clone()];
             // "Ann Lee\nBob Hart" may be two.

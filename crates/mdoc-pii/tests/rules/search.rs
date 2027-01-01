@@ -6,7 +6,7 @@ use super::world::{
     new_document, no_find, on_one_line, real, span, tokens,
 };
 use mdoc_pii::rules::{
-    Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, State, Way,
+    At, Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, State, Way,
     Whose,
 };
 use mdoc_pii::{Category, Detection, LOOKALIKES, Recognizer};
@@ -2709,15 +2709,24 @@ impl Judge {
                         && last.contains(char::is_alphabetic)
                         && next.starts_with(char::is_uppercase)
                 };
+                // "Tenant" right before an alias is that one's role, and alone
+                // it is asked about.
+                let role = |at: usize| {
+                    let end = at + words.len();
+                    let blank = text[end..].len() - text[end..].trim_start().len();
+                    let next = end + blank;
+                    blank > 0
+                        && d.state.roles.contains(&words.to_lowercase())
+                        && d.state.places.iter().any(|p| p.range.start == next)
+                };
                 // After a line that is in no quote, a "> " begins one.
                 let quoted = |at: usize| {
                     let line = text[..at].rsplit('\n').next();
                     !words.contains("\n>") || line.is_some_and(|line| line.starts_with('>'))
                 };
-                if text
-                    .match_indices(&words)
-                    .any(|(at, _)| whole(at) && !left(at) && quoted(at) && !next_ones(at))
-                {
+                if text.match_indices(&words).any(|(at, _)| {
+                    whole(at) && !left(at) && !role(at) && quoted(at) && !next_ones(at)
+                }) {
                     return Err(format!(
                         "{words:?}, known in {id}, left in {letter}: {text}"
                     ));
@@ -3214,7 +3223,14 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             || (now.state.finds.iter()).map(|find| find.range.start.offset..find.range.end.offset);
         let whole =
             alone && asked().any(|at| words(&at).split_whitespace().eq(marked.iter().copied()));
-        for left in now.state.left.iter().filter(|_| whole) {
+        // After a line that is in no quote, a "> " begins one, and no name.
+        let parted = |at: &Range<usize>| {
+            let line = now.state.text[..at.start].rsplit('\n').next();
+            now.state.text[at.clone()].contains("\n>")
+                && !line.is_some_and(|line| line.starts_with('>'))
+        };
+        let lefts = now.state.left.iter().filter(|left| !parted(&left.range));
+        for left in lefts.filter(|_| whole) {
             let left_words = words(&left.range);
             let short: Vec<&str> = left_words.split_whitespace().collect();
             // "И" may be "and".
@@ -3357,6 +3373,10 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
             let bare = word.trim_end_matches(|c: char| !c.is_alphanumeric());
             let covered = |n: &Mention| n.real.start < at + bare.len() && at < n.real.end;
             let title = ["mr", "ms", "mx", "s", "miss"].contains(&bare.to_lowercase().as_str());
+            // Nor is a role that stands in a name: "Madame Hart", but not the
+            // "Madame" that was asked about alone.
+            let roles = &world.letters[letter].d.state.roles;
+            let role = bare.len() < m.words.len() && roles.contains(&bare.to_lowercase());
             let glued = said_now.match_indices(bare).all(|(at, _)| {
                 let part = |c: char| c.is_alphanumeric();
                 said_now[..at].ends_with(part) || said_now[at + bare.len()..].starts_with(part)
@@ -3389,6 +3409,7 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
                 && (bare.starts_with(char::is_uppercase) || small)
                 && !glued
                 && !title
+                && !role
                 && !now.iter().any(covered);
             // Of words that were left, the name is known only through these very
             // words: "Pat" of "Pat O'Connor".
@@ -5610,6 +5631,40 @@ pub fn unasked(steps: &[String]) -> Result<(), String> {
     asks_what_reaches_out(&mut world, &before, letter, act)?;
     still_asked(&mut world, &before, letter, act)?;
     leaves_just_that(&mut world, &before, letter, act)
+}
+
+/// What the checks say of the last step, a mark, if what was left before it is
+/// still left and not asked about.
+pub fn unmarked(steps: &[String]) -> Result<(), String> {
+    let (last, first) = steps.split_last().expect("some steps");
+    let mut world = World::default();
+    for step in first {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let before = world.clone();
+    let (letter, act) = last.split_once(": ").expect("a letter");
+    world.step(last).map_err(|why| format!("{why:?}"))?;
+    let left = before.letters[letter].d.state.left.clone();
+    let state = &mut world.letters.get_mut(letter).expect("a letter").d.state;
+    let meets = |a: &Range<usize>, b: &Range<At>| a.start < b.end.offset && b.start.offset < a.end;
+    (state.finds).retain(|find| !left.iter().any(|left| meets(&left.range, &find.range)));
+    state.left = left;
+    decides(&world, &before, letter, act)
+}
+
+/// What the checks say of the last step if nothing is asked about after it.
+pub fn bared(steps: &[String]) -> Result<(), String> {
+    let (last, first) = steps.split_last().expect("some steps");
+    let mut world = World::default();
+    for step in first {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let before = world.clone();
+    let (letter, act) = last.split_once(": ").expect("a letter");
+    world.step(last).map_err(|why| format!("{why:?}"))?;
+    let held = world.letters.get_mut(letter).expect("a letter");
+    held.d.state.finds.clear();
+    nothing_bared(&mut world, &before, letter, act)
 }
 
 /// What the checks say of the last letter if mdoc asks as if it knew no other.
