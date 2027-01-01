@@ -1,5 +1,6 @@
 //! A small Vault in memory for the rules, and a player of written steps. A
 //! step is `<letter>: <what the user does>` or `<letter>: <what it must show>`.
+use mdoc_detect::role_words;
 use mdoc_pii::{
     Category, Detection, Recognizer,
     rules::{
@@ -9,6 +10,19 @@ use mdoc_pii::{
 };
 use std::{collections::BTreeMap, ops::Range};
 use unicode_normalization::char::is_combining_mark;
+
+/// A scan in the app says which words of the text are no part of a name.
+fn saw_roles(d: &mut Document) {
+    let roles = role_words(&d.state.text);
+    d.saw_roles(roles, false);
+}
+
+/// A document that a scan looked at.
+pub fn new_document(id: &str, text: &str) -> Document {
+    let mut d = Document::new(id, text);
+    saw_roles(&mut d);
+    d
+}
 
 /// Why a step could not be played, or what it broke.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,7 +77,8 @@ pub struct Letter {
     pub waits: bool,
     /// Where another window still asks, in the real words, and of which text.
     pub looked: Option<(String, Vec<Range<usize>>)>,
-    /// The words with an answer that the user marked a part of before a move.
+    /// The words with an answer that the user marked a part of before a move, and
+    /// the double ones of which one half had an answer.
     pub split: Vec<String>,
 }
 
@@ -520,7 +535,7 @@ impl World {
     }
 
     pub fn doc(&mut self, letter: &str, text: &str, project: Option<u32>) {
-        let mut d = Document::new(letter, text);
+        let mut d = new_document(letter, text);
         d.state.needs_scan = false;
         self.letters.insert(
             letter.into(),
@@ -622,7 +637,20 @@ impl World {
         let split = wide
             .iter()
             .map(|wide| real[at(wide.range.start)..at(wide.range.end)].into());
-        let split: Vec<String> = split.collect();
+        let answers = held.d.state.left.iter().filter(|l| l.said_in.is_some());
+        let halves = answers.filter_map(|left| {
+            let (start, end) = (at(left.range.start.into()), at(left.range.end.into()));
+            let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+            let line = |c: char| c == '>' || c == ' ';
+            if let Some(next) = real[end..].strip_prefix("-\n") {
+                let word = next.trim_start_matches(line);
+                let len = word.find(|c| !part(c)).unwrap_or(word.len());
+                return Some(real[start..real.len() - word.len() + len].into());
+            }
+            let ahead = real[..start].trim_end_matches(line).strip_suffix("-\n")?;
+            Some(real[ahead.trim_end_matches(part).len()..end].into())
+        });
+        let split: Vec<String> = split.chain(halves).collect();
         held.split.extend(split);
         (held.d, held.project) = (d, to);
         self.on(letter, |_, _| Ok(()))
@@ -982,6 +1010,7 @@ impl World {
             // Another scan comes, and says what it finds.
             self.within(&owner, |project, world| {
                 let held = world.letters.get_mut(letter).expect("it is there");
+                saw_roles(&mut held.d);
                 project.scanned(&mut held.d, &[]);
                 held.found.clear();
             });
@@ -1023,7 +1052,7 @@ impl World {
         let owner = self.owner(letter);
         let [plain, mark, bold] = ["Note.", "No\u{200e}te.", "N**o**te."].map(|first| {
             let first = format!("{first}\n\n");
-            let mut d = Document::new("new", format!("{first}{text}"));
+            let mut d = new_document("new", &format!("{first}{text}"));
             let mut found = found.to_vec();
             for one in &mut found {
                 one.range = one.range.start + first.len()..one.range.end + first.len();
@@ -1053,10 +1082,24 @@ impl World {
         // One at the end may go on in the next line. A name that waited in the
         // letter already, "Lee\nBob", is asked about here, too.
         let waits = before.finds.iter().map(|find| &find.range);
+        let owner = self.owner(letter);
+        // So is one that the user made of two lines, where it is known.
+        let places = self.letters_of(&owner).into_iter();
+        let mut known: Vec<String> = places
+            .flat_map(|id| {
+                let state = &self.letters[&id].d.state;
+                let once = state.once.iter().map(|once| once.words.clone());
+                let now = state.places.iter().filter_map(|p| p.words.clone());
+                once.chain(now).collect::<Vec<_>>()
+            })
+            .collect();
+        for (_, name) in self.names.get(&owner).iter().flat_map(|names| names.iter()) {
+            known.extend(name.known().map(|held| held.words.clone()));
+        }
         let waits: Vec<_> = waits
             .map(|at| &text[at.start.offset..at.end.offset])
+            .chain(known.iter().map(String::as_str))
             .collect();
-        let owner = self.owner(letter);
         for one in found {
             let words = &text[one.range.clone()];
             // "Ann Lee\nBob Hart" may be two.
@@ -1094,7 +1137,7 @@ impl World {
                 continue;
             }
             if let Some(lines) = line_by_line(text, &one.range) {
-                let mut d = Document::new("new", text);
+                let mut d = new_document("new", text);
                 let asked = self.within(&owner, |project, _| {
                     let finds = project.finds(&d, vec![one.clone()]);
                     project.found(&mut d, &finds.expect("they are of its text"));
@@ -1121,7 +1164,7 @@ impl World {
             };
             let flat = [&text[..one.range.start], &flat, &text[one.range.end..]].concat();
             let [over, on] = [(text, &one), (&flat, &short)].map(|(text, one)| {
-                let mut d = Document::new("new", text);
+                let mut d = new_document("new", text);
                 self.within(&owner, |project, _| {
                     let finds = project.finds(&d, vec![one.clone()]);
                     project.found(&mut d, &finds.expect("they are of its text"));
@@ -1216,6 +1259,9 @@ impl World {
     }
 
     fn act(&mut self, letter: &str, verb: &str, rest: &str, one: &str, other: &str) -> Played {
+        if let ("scan" | "detect", Some(held)) = (verb, self.letters.get_mut(letter)) {
+            saw_roles(&mut held.d);
+        }
         match verb {
             "scan" | "mark" => {
                 for words in rest.split('|') {
@@ -1560,6 +1606,7 @@ impl World {
                     // No scan has seen it; then one does.
                     let waits = matches!(project.ready(d), Err(Refused::NeedsScan));
                     let same = d.real_text() == was;
+                    saw_roles(d);
                     project.scanned(d, &[]);
                     Ok((waits, same))
                 })
@@ -1583,6 +1630,7 @@ impl World {
                         .map(|(range, new)| (range.clone(), new.as_str()))
                         .collect();
                     project.edit_all(d, &edits, &[copied])?;
+                    saw_roles(d);
                     project.scanned(d, &[]);
                     Ok(())
                 })
@@ -1741,7 +1789,9 @@ impl World {
             "clip" => {
                 let (text, want) = rest.split_once(" => ").unwrap_or((rest, rest));
                 let owner = self.owner(letter);
-                let left = self.within(&owner, |project, _| project.clipboard(text, Vec::new()));
+                let left = self.within(&owner, |project, _| {
+                    project.clipboard(text, role_words(text))
+                });
                 same(
                     left.map_or_else(|why| format!("{why:?}"), |(text, _)| text),
                     want,

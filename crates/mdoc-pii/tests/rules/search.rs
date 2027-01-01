@@ -3,10 +3,10 @@
 //! stored records with word rules of their own, never the ones they judge.
 use super::world::{
     Is, Letter, Mention, Owner, Stop, World, aside, bare_alias, capitals, category as kind_of,
-    no_find, on_one_line, real, span, tokens,
+    new_document, no_find, on_one_line, real, span, tokens,
 };
 use mdoc_pii::rules::{
-    Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, State, Way,
+    At, Document, Find, Left, LeftAsIs, Name, Names, Number, Place, Proposal, Refused, State, Way,
     Whose,
 };
 use mdoc_pii::{Category, Detection, LOOKALIKES, Recognizer};
@@ -1700,7 +1700,7 @@ fn title(before: &str, words: &str) -> Option<bool> {
 fn knows(world: &mut World, owner: &Owner, words: &str) -> bool {
     // What a quoted mail wraps stands in one.
     let quote = if words.contains("\n>") { "> " } else { "" };
-    let mut d = Document::new("new", format!("{quote}{words}"));
+    let mut d = new_document("new", &format!("{quote}{words}"));
     d.state.needs_scan = false;
     world.within(owner, |project, _| project.ready(&d).is_err())
 }
@@ -2709,15 +2709,24 @@ impl Judge {
                         && last.contains(char::is_alphabetic)
                         && next.starts_with(char::is_uppercase)
                 };
+                // "Tenant" right before an alias is that one's role, and alone
+                // it is asked about.
+                let role = |at: usize| {
+                    let end = at + words.len();
+                    let blank = text[end..].len() - text[end..].trim_start().len();
+                    let next = end + blank;
+                    blank > 0
+                        && d.state.roles.contains(&words.to_lowercase())
+                        && d.state.places.iter().any(|p| p.range.start == next)
+                };
                 // After a line that is in no quote, a "> " begins one.
                 let quoted = |at: usize| {
                     let line = text[..at].rsplit('\n').next();
                     !words.contains("\n>") || line.is_some_and(|line| line.starts_with('>'))
                 };
-                if text
-                    .match_indices(&words)
-                    .any(|(at, _)| whole(at) && !left(at) && quoted(at) && !next_ones(at))
-                {
+                if text.match_indices(&words).any(|(at, _)| {
+                    whole(at) && !left(at) && !role(at) && quoted(at) && !next_ones(at)
+                }) {
                     return Err(format!(
                         "{words:?}, known in {id}, left in {letter}: {text}"
                     ));
@@ -2754,7 +2763,7 @@ impl Judge {
         let real = world.letters[letter].d.real_text();
         let mut copy = world.clone();
         let blocked = copy.within(&owner, |project, _| {
-            let mut d = Document::new("", &real[..]);
+            let mut d = new_document("", &real);
             d.state.needs_scan = false;
             // Also what is left of a longer name once that is accepted.
             (0..3).any(|_| {
@@ -2764,7 +2773,9 @@ impl Judge {
             })
         });
         let read = world.clone().within(&owner, |project, _| {
-            project.clipboard(&real, Vec::new()).map(drop)
+            project
+                .clipboard(&real, mdoc_detect::role_words(&real))
+                .map(drop)
         });
         // Such formatting takes no alias, and somebody new may stand in it.
         let nested = real.contains("_*");
@@ -3155,7 +3166,13 @@ fn same_when_read(lazy: &World, world: &World) -> Result<(), String> {
         all.filter(|(_, names)| *names != Names::default())
             .collect()
     };
-    let differs = |(id, l): &(&String, &Letter)| l.d.state != world.letters[*id].d.state;
+    // A label may be a role word itself, in an old alias: "TENANT_1".
+    let said = |state: &State| State {
+        roles: Vec::new(),
+        ..state.clone()
+    };
+    let differs =
+        |(id, l): &(&String, &Letter)| said(&l.d.state) != said(&world.letters[*id].d.state);
     match read.letters.iter().find(differs) {
         Some((id, l)) => Err(format!(
             "with old aliases {id} is {:?}, not {:?}",
@@ -3206,7 +3223,14 @@ fn decides(world: &World, before: &World, letter: &str, act: &str) -> Result<(),
             || (now.state.finds.iter()).map(|find| find.range.start.offset..find.range.end.offset);
         let whole =
             alone && asked().any(|at| words(&at).split_whitespace().eq(marked.iter().copied()));
-        for left in now.state.left.iter().filter(|_| whole) {
+        // After a line that is in no quote, a "> " begins one, and no name.
+        let parted = |at: &Range<usize>| {
+            let line = now.state.text[..at.start].rsplit('\n').next();
+            now.state.text[at.clone()].contains("\n>")
+                && !line.is_some_and(|line| line.starts_with('>'))
+        };
+        let lefts = now.state.left.iter().filter(|left| !parted(&left.range));
+        for left in lefts.filter(|_| whole) {
             let left_words = words(&left.range);
             let short: Vec<&str> = left_words.split_whitespace().collect();
             // "И" may be "and".
@@ -3349,6 +3373,10 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
             let bare = word.trim_end_matches(|c: char| !c.is_alphanumeric());
             let covered = |n: &Mention| n.real.start < at + bare.len() && at < n.real.end;
             let title = ["mr", "ms", "mx", "s", "miss"].contains(&bare.to_lowercase().as_str());
+            // Nor is a role that stands in a name: "Madame Hart", but not the
+            // "Madame" that was asked about alone.
+            let roles = &world.letters[letter].d.state.roles;
+            let role = bare.len() < m.words.len() && roles.contains(&bare.to_lowercase());
             let glued = said_now.match_indices(bare).all(|(at, _)| {
                 let part = |c: char| c.is_alphanumeric();
                 said_now[..at].ends_with(part) || said_now[at + bare.len()..].starts_with(part)
@@ -3381,6 +3409,7 @@ fn nothing_bared(world: &mut World, before: &World, letter: &str, act: &str) -> 
                 && (bare.starts_with(char::is_uppercase) || small)
                 && !glued
                 && !title
+                && !role
                 && !now.iter().any(covered);
             // Of words that were left, the name is known only through these very
             // words: "Pat" of "Pat O'Connor".
@@ -3684,7 +3713,11 @@ fn leaves_just_that(
         let mut before = left_words.iter().filter(|at| meet(at, &t.real));
         let of = |at: &Range<usize>| {
             let one = lone.iter().find(|half| half.start == at.start);
-            one.zip(lone.iter().find(|half| half.end == at.end))
+            // A find of "A. L" may leave the last full stop.
+            let ends = |half: &&Range<usize>| {
+                half.end == at.end || half.end < at.end && &text[half.end..at.end] == "."
+            };
+            one.zip(lone.iter().find(ends))
         };
         let beside = |(one, other): (&Range<usize>, &Range<usize>)| {
             one.end < other.start && text[one.end..other.start].trim().is_empty()
@@ -4764,8 +4797,20 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         if !name(one) || !name(other) || mixed(one) || mixed(other) {
             continue;
         }
-        let first = at - one.len()..at;
-        let second = start..start + other.len();
+        // An alias that goes over the hyphen, as of the find "So AB-12-", leaves
+        // the other word alone, and one inside a word is no part of it: "Bob" of
+        // "SmithBob-\nBob", where Smith has an alias.
+        if edges.contains(&(at + 1, true)) {
+            continue;
+        }
+        let inside = |ends: bool, word: Range<usize>| {
+            let edge =
+                move |(edge, is_end): &&(usize, bool)| *is_end == ends && word.contains(edge);
+            edges.iter().filter(edge).map(|(edge, _)| *edge)
+        };
+        let (from, to) = (at - one.len(), start + other.len());
+        let first = inside(true, from..at).max().unwrap_or(from)..at;
+        let second = start..inside(false, start..to).min().unwrap_or(to);
         let (one, other) = (over(&first), over(&second));
         // Each of them may have an answer of its own.
         let halves = match (&one, &other) {
@@ -4791,8 +4836,16 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         let halves = halves && !moved.any(|words| words.contains(both));
         // So does the user's answer about one half at this very place: "So Smith"
         // waits on one line, too, where they kept the "Smith" of "Smith-Bo".
+        // And so it does in a copy of that sentence.
         let own = [&first, &second];
-        let halves = halves && !answers.iter().any(|at| own.contains(&at));
+        let copied = |at: &Range<usize>| {
+            own.iter().any(|half| {
+                let from = (at.start + first.start).checked_sub(half.start);
+                at.len() == half.len()
+                    && from.and_then(|from| text.get(from..from + both.len())) == Some(both)
+            })
+        };
+        let halves = halves && !answers.iter().any(copied);
         // The test's own scan after an edit finds nothing, and so says nothing
         // of the other half: the next one does.
         if halves && world.letters[letter].read == text {
@@ -5578,6 +5631,40 @@ pub fn unasked(steps: &[String]) -> Result<(), String> {
     asks_what_reaches_out(&mut world, &before, letter, act)?;
     still_asked(&mut world, &before, letter, act)?;
     leaves_just_that(&mut world, &before, letter, act)
+}
+
+/// What the checks say of the last step, a mark, if what was left before it is
+/// still left and not asked about.
+pub fn unmarked(steps: &[String]) -> Result<(), String> {
+    let (last, first) = steps.split_last().expect("some steps");
+    let mut world = World::default();
+    for step in first {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let before = world.clone();
+    let (letter, act) = last.split_once(": ").expect("a letter");
+    world.step(last).map_err(|why| format!("{why:?}"))?;
+    let left = before.letters[letter].d.state.left.clone();
+    let state = &mut world.letters.get_mut(letter).expect("a letter").d.state;
+    let meets = |a: &Range<usize>, b: &Range<At>| a.start < b.end.offset && b.start.offset < a.end;
+    (state.finds).retain(|find| !left.iter().any(|left| meets(&left.range, &find.range)));
+    state.left = left;
+    decides(&world, &before, letter, act)
+}
+
+/// What the checks say of the last step if nothing is asked about after it.
+pub fn bared(steps: &[String]) -> Result<(), String> {
+    let (last, first) = steps.split_last().expect("some steps");
+    let mut world = World::default();
+    for step in first {
+        world.step(step).map_err(|why| format!("{why:?}"))?;
+    }
+    let before = world.clone();
+    let (letter, act) = last.split_once(": ").expect("a letter");
+    world.step(last).map_err(|why| format!("{why:?}"))?;
+    let held = world.letters.get_mut(letter).expect("a letter");
+    held.d.state.finds.clear();
+    nothing_bared(&mut world, &before, letter, act)
 }
 
 /// What the checks say of the last letter if mdoc asks as if it knew no other.

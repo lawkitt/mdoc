@@ -246,6 +246,14 @@ fn what_is_right_is_no_broken_rule() {
         // "Аннах" was called no name, a form of the "Анна" who stays.
         "A@2: doc - Орлов С В\\n- Смирнова Анна and Смирнова Анна / A: detect В\\n- Смирнова \
          / A: after Анна|x / A: all / A: not Смирнова Аннаx#0",
+        // The alias goes over the hyphen, or stands right at the word.
+        "A@1: doc So AB-12 met. / A: detect AB-12=case / A: all / A: over  met.|-\\nBo left. \
+         / A: scan So AB-12- / A: all",
+        "A@2: doc So Smith met. / A: detect Smith / A: all / A: over  met.|-\\nBob left. \
+         / A: after mith|Bob / A: detect So §Bob",
+        // The user's answer about "Smith" is in the copied sentence, too.
+        "A@2: doc So Smith met. Ann paid. / A: detect Smith / A: all / A: over So |So 12345-\\n \
+         / A: scan 12345 / A: not Smith#0 / A: double Smith#0 / A: detect Ann",
         // "Иван Петров" was called no name, the plural of "Иван Петр".
         "B@2: doc Иван Петров Hart signed. Иван Петров too. / B: detect Иван / B: over ов|. \
          / B: not Иван Петров#0 / B: all",
@@ -262,6 +270,27 @@ fn what_is_right_is_no_broken_rule() {
         "A@1: doc On 30 January Александр Петров told Ann Smith-\\nJones. January was cold. \
          Barrow-in-Furness left. / A: detect Ann Smith-\\nJones / A: fix Ann \
          Smith-\\nJones#0|Smith-\\nJones / A: not Smith-\\nJones#0 / A: scan told Ann Smith-",
+        // The user kept the "Smith" of "Smith-Bo", and then moved the letter.
+        "A@1: doc Ann called. So Smith met. / A: detect Smith / A: all / A: over  met.|-\\nBo left. \
+         / A: keep Smith#0 / A: scan Ann / A: move 2",
+        // "met" and "A. L" are two finds and one question, without its last stop.
+        "C@0: doc Smith-Jones met A.\\nL.. Müller paid. / C: detect A.\\nL / C: scan met \
+         / C: keep met A.\\nL.#0",
+        // "Madame" and "Dear" come off a name.
+        "A@1: doc On Monday **Madame Le Bihan agreed** to pay. / A: detect Madame / A: over an|. \
+         / A: mark Le Bih",
+        "A@0: doc Dear Daniel Hart, hello. / A: mark Dear Daniel Hart / A: mark Hart#0",
+        // And both stay beside an alias.
+        "A@1: doc Our Tenant Maya Hart sat. The Tenant Maya Hart paid. / A: scan Hart \
+         / A: all / A: detect Maya / A: fix Maya Hart|Maya / A: scan Tenant Maya Hart / A: all",
+        // A quote that begins inside the words makes them no name.
+        "A@1: doc > ООО\\n> «Кедр»,\\n> ООО «Кедр»\\n> 12 Harbour Street\\n\\nООО «Кедр» left. \
+         / A: scan ООО «Кедр»#0 / A: double ООО\\n> «Кедр»#0 / A: not-one ООО\\n> «Кедр»#1 \
+         / A: mark ООО «Кедр»#1",
+        // Who the user made of two lines is asked about as that one.
+        "B@0: doc Bob Lee\\n12 Harbour Street\\n\\nBob Lee\\n12 Harbour Street\\n\\nThe end. \
+         / B: detect Bob Lee\\n12 Harbour Street / B: replace-one Bob Lee\\n12 Harbour Street#0 \
+         / B: keep Bob Lee\\n12 Harbour Street#1 / B: detect Bob Lee\\n12 Harbour Street=org",
     ] {
         assert_eq!(search::play(&split(steps)), Ok(()), "{steps}");
     }
@@ -353,14 +382,70 @@ fn a_missing_question_is_a_broken_rule() {
         let is_seen = said.as_ref().is_err_and(is_it);
         assert!(is_seen, "{steps}: {said:?}");
     }
+    // A name that is lost after its title, and a title that was asked about alone.
+    for (steps, word) in [
+        (
+            "A@1: doc On Monday **Madame Le Bihan agreed** to pay. / A: detect Madame \
+             / A: over an|. / A: mark Le Bih",
+            "Le",
+        ),
+        (
+            "A@0: doc Dear Daniel Hart, hello. / A: mark Dear Daniel Hart / A: mark Hart#0",
+            "Daniel",
+        ),
+        (
+            "A@1: doc The Tenant paid Hart. / A: mark Tenant / A: mark Hart",
+            "Tenant",
+        ),
+    ] {
+        let said = search::bared(&split(steps));
+        let why = format!("{word:?} of ");
+        let is_seen = (said.as_ref()).is_err_and(|said| said.starts_with(&why));
+        assert!(is_seen, "{steps}: {said:?}");
+    }
+    // A name after its role, and a role alone: each is known from the other letter.
+    for (steps, word) in [
+        (
+            "A@1: doc The Tenant Maya Hart sat. / B@1: doc The Tenant Hart came. \
+             / A: mark Tenant Maya Hart / A: all / B: mark Tenant / B: not Tenant / B: not Hart",
+            "Hart",
+        ),
+        (
+            "A@1: doc The Tenant Maya Hart sat. / B@1: doc The Tenant came. \
+             / A: mark Tenant Maya Hart / A: all / B: not Tenant",
+            "Tenant",
+        ),
+    ] {
+        let said = search::unsaid(&split(steps));
+        let why = format!("{word:?}, known in A, left in B");
+        let is_seen = (said.as_ref()).is_err_and(|said| said.starts_with(&why));
+        assert!(is_seen, "{steps}: {said:?}");
+    }
+    // Marked at one place, and still no name at the other, in a quote or not.
+    for steps in [
+        "A@1: doc The Ann Lee left. Our Ann Lee paid. / A: scan Ann Lee \
+         / A: not-one Ann Lee#1 / A: mark Ann Lee#0",
+        "A@1: doc > Ann\\n> Lee left.\\n\\nAnn Lee paid. / A: scan Ann Lee \
+         / A: not-one Ann\\n> Lee#0 / A: mark Ann Lee#0",
+    ] {
+        let said = search::unmarked(&split(steps));
+        let is_seen = (said.as_ref()).is_err_and(|why| why.contains("is still no name"));
+        assert!(is_seen, "{steps}: {said:?}");
+    }
     // Only one half of a name over a line end, where the user marked none.
     for steps in [
         "A@1: doc He met Petrov-\\nVodkin today. / A: detect Petrov-\\nVodkin",
         "A@1: doc Ann Vodkin paid. / B@1: doc He met Petrov-\\nVodkin today. \
          / A: scan Ann Vodkin / A: all / B: detect Petrov-\\nVodkin",
+        // Also with an alias before it in the letter.
+        "A@1: doc So Smith met Petrov-\\nVodkin. / A: scan Smith / A: all \
+         / A: detect Petrov-\\nVodkin",
         // Nor does an answer to the same word at another place part it.
         "A@1: doc Vodkin paid. He met Petrov-\\nVodkin today. / A: scan Vodkin \
          / A: keep-one Vodkin#0 / A: detect Petrov-\\nVodkin",
+        // Nor one to the whole name before a move.
+        "A@1: doc He met Petrov-\\nVodkin today. / A: detect Petrov-\\nVodkin \
+         / A: keep Petrov-\\nVodkin / A: move 2",
     ] {
         let said = search::halved(&split(steps));
         let is_seen = (said.as_ref()).is_err_and(|why| why.contains("is parted"));

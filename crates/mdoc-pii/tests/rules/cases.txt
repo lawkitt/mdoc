@@ -229,18 +229,18 @@ A: reads PERSON_1 agreed. => Ann Lee agreed.
 ## leaving a longer value as is takes nothing back that was replaced in it
 A: doc Dee met 12 Harbour Street, Leeds. / A: scan Leeds / A: all / A: leave 12 Harbour Street, Leeds / A: = Dee met 12 Harbour Street, ADDRESS_1.
 ## a correction changes no other letter
-A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / O: doc Tenant Ann Lee called. / O: scan Tenant Ann Lee / O: all / A: fix Tenant Ann Lee|Ann Lee
-O: real Tenant Ann Lee called. / O: = PERSON_1 called.
+A: doc Corin Ann Lee signed. / A: scan Corin Ann Lee / A: all / O: doc Corin Ann Lee called. / O: scan Corin Ann Lee / O: all / A: fix Corin Ann Lee|Ann Lee
+O: real Corin Ann Lee called. / O: = PERSON_1 called.
 -- what is known elsewhere asks only for the rest beside corrected words
-A: asks Tenant
+A: asks Corin
 -- and once that is settled the letter goes out, corrected
-A: not Tenant / A: asks / A: = Tenant PERSON_1 signed.
+A: not Corin / A: asks / A: = Corin PERSON_1 signed.
 ## Replace all never undoes a correction
-A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / O: doc Tenant Ann Lee called. / O: scan Tenant Ann Lee / O: all / A: fix Tenant Ann Lee|Ann Lee
+A: doc Corin Ann Lee signed. / A: scan Corin Ann Lee / A: all / O: doc Corin Ann Lee called. / O: scan Corin Ann Lee / O: all / A: fix Corin Ann Lee|Ann Lee
 A: all / A: = PERSON_2 PERSON_1 signed. / O: = PERSON_1 called.
 ## nor does the same wrong find again
-A: doc Tenant Ann Lee signed. / A: scan Tenant Ann Lee / A: all / A: fix Tenant Ann Lee|Ann Lee / A: asks Tenant / A: not Tenant
-A: asks / A: scan Tenant Ann Lee / A: asks
+A: doc Corin Ann Lee signed. / A: scan Corin Ann Lee / A: all / A: fix Corin Ann Lee|Ann Lee / A: asks Corin / A: not Corin
+A: asks / A: scan Corin Ann Lee / A: asks
 ## a name in the rest is asked about
 A: doc Ann Lee Bob Hart signed. / A: scan Ann Lee Bob Hart / A: all / A: fix Ann Lee Bob Hart|Ann Lee / A: scan Bob Hart / A: asks Bob Hart
 ## pointing at the words opens them again
@@ -664,8 +664,8 @@ A: doc Then Defendant Holloway struck him. Holloway left. / A: scan Holloway / A
 ## a conjunction is no initial
 A: doc Авторы: Иванов И. И. и Иванов П. С. / A: scan Иванов И. И|Иванов П. С / A: asks Иванов И. И.|Иванов П. С.
 ## the words of a proposal corrected: it stays one, and the others stay as they were
-A: doc Judge Ann Lee sat. Then Judge Ann Lee left. / A: scan Judge Ann Lee / A: fix Judge Ann Lee|Ann Lee / A: stands Judge Ann Lee sat. Then Judge Ann Lee left.
-A: asks Judge|Ann Lee|Judge Ann Lee / A: undo / A: asks Judge Ann Lee|Judge Ann Lee
+A: doc Corin Ann Lee sat. Then Corin Ann Lee left. / A: scan Corin Ann Lee / A: fix Corin Ann Lee|Ann Lee / A: stands Corin Ann Lee sat. Then Corin Ann Lee left.
+A: asks Corin|Ann Lee|Corin Ann Lee / A: undo / A: asks Corin Ann Lee|Corin Ann Lee
 A: doc Rob Hart sat. / A: scan Rob Hart / A: fix Rob Hart|Hart / A: replace-one Hart / A: stands Rob PERSON_1 sat.
 ## a role that detection takes off a name is no half of one
 A: doc Maya Penrow came. Then Judge Penrow sat. / A: roles judge / A: scan Maya Penrow / A: asks Maya Penrow|Penrow / A: all / A: = PERSON_1 came. Then Judge PERSON_1 sat.
@@ -768,8 +768,8 @@ C@0: doc Ann Lee ann@x.invalid sat. / C: scan Ann Lee ann@x.invalid / C: fix Ann
 A@0: doc Maya Hart Boris Lane paid. / A: scan Maya Hart Boris Lane / A: fix Maya Hart Boris Lane|Maya Hart / A: not Boris Lane / A: fix Maya Hart|Maya / A: asks Maya|Hart
 B@0: doc Maya Hart Boris Lane paid. / B: scan Maya Hart Boris Lane / B: all / B: fix Maya Hart Boris Lane|Maya Hart / B: keep Boris Lane / B: fix Maya Hart|Maya / B: asks Hart
 ## words that were fixed and then left are not asked about again
-A: doc Maya Hart Ltd paid. / A: scan Maya Hart Ltd / A: fix Maya Hart Ltd|Maya Hart / A: keep-one Maya Hart / A: scan Maya Hart Ltd / A: asks Ltd / A: not Ltd / A: scan Maya Hart Ltd / A: asks
-B: doc Maya Hart Ltd paid. / B: scan Maya Hart Ltd / B: fix Maya Hart Ltd|Maya Hart / B: not-one Maya Hart / B: scan Maya Hart Ltd / B: asks Ltd
+A: doc Maya Hart Moss paid. / A: scan Maya Hart Moss / A: fix Maya Hart Moss|Maya Hart / A: keep-one Maya Hart / A: scan Maya Hart Moss / A: asks Moss / A: not Moss / A: scan Maya Hart Moss / A: asks
+B: doc Maya Hart Moss paid. / B: scan Maya Hart Moss / B: fix Maya Hart Moss|Maya Hart / B: not-one Maya Hart / B: scan Maya Hart Moss / B: asks Moss
 ## a forgotten person's label that says a name known since holds the text back
 A: doc Ann Lee came. / A: scan Ann Lee / A: all / A: rename Ann Lee|HART / A: forget Ann Lee / A: = HART_1 came. / A: add Maya Hart / A: refused
 A: over HART_1|He / A: = He came.
@@ -1093,8 +1093,8 @@ A: doc Павел Орлов продал дом. Павла Орлова куп
 A: doc Anna Fox adidas paid. / A: scan Anna Fox|adidas=org / A: fix Anna Fox|Anna Fox adidas / A: all / A: = PERSON_1 paid.
 B: doc Maya Fox puma paid. / B: scan Maya Fox puma|puma=org / B: fix Maya Fox puma|Maya Fox / B: asks Maya Fox|puma
 ## a short form that stands no more says nothing beside somebody forgotten
-A@2: doc Ann Lee Ltd met Ann Lee Ltd. Ann Maria Lee paid. / A: scan Ann Maria Lee#0 / A: all / A: over Lee| / A: give Ann Lee#0|2
-A: org Ann Maria Lee#0 / A: type Ann Lee called. / A: forget 2 / A: all / A: stands  PERSON_2 met PERSON_2 PERSON_2. ORG_1 paid. PERSON_3 called.
+A@2: doc Ann Lee, Moss met Ann Lee, Moss. Ann Maria Lee paid. / A: scan Ann Maria Lee#0|Moss / A: all / A: over Lee| / A: give Ann Lee#0|2
+A: org Ann Maria Lee#0 / A: type Ann Lee called. / A: forget 2 / A: all / A: stands , PERSON_2 met PERSON_2, PERSON_2. ORG_1 paid. PERSON_3 called.
 ## a link's address is no word of a name that an answer says
 A: doc Maya Lee met [Ann](https://x.invalid) Hart. / A: scan Maya Lee|[Ann](https://x.invalid) Hart / A: all
 A: same [Ann](https://x.invalid) Hart|Maya Lee / A: = PERSON_1 met PERSON_1. / A: reads PERSON_1 agrees. => Maya Lee agrees.
@@ -1586,7 +1586,7 @@ A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The big la
 ## a find corrected to the words beside the name
 A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The Landlord Oakes pays. / B: scan Landlord Oakes=org / B: fix Landlord Oakes|Landlord / B: asks Landlord|Oakes / B: not Landlord / B: asks Oakes / B: refused
 ## and to the name: what is left beside it says nothing of it
-A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The Landlord Oakes pays. / B: scan Landlord Oakes / B: fix Landlord Oakes|Oakes / B: asks Landlord|Oakes / B: not Landlord / B: asks Oakes / B: refused
+A: doc Margaret Oakes sat. / A: scan Margaret Oakes / A: all / B: doc The Corin Oakes pays. / B: scan Corin Oakes / B: fix Corin Oakes|Oakes / B: asks Corin|Oakes / B: not Corin / B: asks Oakes / B: refused
 ## each of two known halves on its own
 A: doc Margaret Oakes met Daniel Reed. / A: scan Margaret Oakes|Daniel Reed / A: all / B: doc We saw Daniel Oakes. / B: scan Daniel Oakes / B: not Daniel Oakes / B: asks Daniel|Oakes / B: not Daniel / B: asks Oakes / B: refused
 -- one replaced

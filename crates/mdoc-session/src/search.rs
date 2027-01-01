@@ -36,7 +36,7 @@ use mdoc_pii::{
     rules::Number,
 };
 use mdoc_store::document_id::VaultId;
-use mdoc_vault::ReplyOwner;
+use mdoc_vault::{Owner, ReplyOwner};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -415,6 +415,8 @@ struct Written {
     gone: BTreeSet<String>,
     /// Its slots whose name was forgotten.
     forgotten: BTreeSet<usize>,
+    /// Its Project, or itself in Unfiled, at the last look.
+    owner: String,
 }
 
 /// A document, its Project and what stands in its slots now.
@@ -561,9 +563,11 @@ struct World {
     whose: BTreeMap<Number, BTreeSet<usize>>,
     /// The people a merge ever joined: each has the first of them.
     one: [usize; 6],
-    /// The numbers that a stored reply may restore no more, until a name may
-    /// come back with a document.
-    gone: BTreeSet<(String, Number)>,
+    /// The names that each Project and Unfiled document had at the last look,
+    /// and those forgotten there, which no reply there reads (#2170, decision
+    /// 19).
+    known: BTreeMap<String, BTreeSet<Number>>,
+    forgotten: BTreeMap<String, BTreeSet<Number>>,
     /// Somebody was forgotten: a reply may restore them no more.
     forgot: bool,
     reached: Reached,
@@ -702,6 +706,60 @@ impl<D: Driver> Run<'_, D> {
         .collect()
     }
 
+    /// Where the documents are now. One that went elsewhere brings back a name
+    /// forgotten there, if its old place still had it. What was forgotten in the
+    /// old place, it doesn't bring.
+    fn look(&mut self) -> Result<(), String> {
+        let vault = self.app.vault();
+        let projects = vault.projects().into_iter();
+        let mut owners: Vec<_> = projects.map(|project| Owner::Project(project.id)).collect();
+        let mut went = Vec::new();
+        for document in 0..self.world.documents.len() {
+            let id = self.id(document).to_string();
+            let now = self.project(document).unwrap_or_else(|| id.clone());
+            if now == id {
+                owners.push(Owner::Document(id));
+            }
+            let was = &mut self.world.documents[document].owner;
+            if *was != now {
+                went.push((std::mem::replace(was, now.clone()), now));
+            }
+        }
+        let World {
+            known, forgotten, ..
+        } = &mut *self.world;
+        let of = |all: &BTreeMap<String, BTreeSet<Number>>, owner: &String| {
+            all.get(owner).cloned().unwrap_or_default()
+        };
+        let went: Vec<_> = went
+            .into_iter()
+            .map(|(was, now)| (of(known, &was), of(forgotten, &was), now))
+            .collect();
+        for (_, gone, now) in &went {
+            let new = gone.difference(&of(known, now)).copied().collect();
+            // An Unfiled document has only what it brings.
+            match owners
+                .iter()
+                .any(|one| matches!(one, Owner::Document(id) if id == now))
+            {
+                true => *forgotten.entry(now.clone()).or_default() = new,
+                false => forgotten.entry(now.clone()).or_default().extend(new),
+            }
+        }
+        for (had, gone, now) in &went {
+            let forgotten = forgotten.entry(now.clone()).or_default();
+            forgotten.retain(|number| gone.contains(number) || !had.contains(number));
+        }
+        known.clear();
+        for owner in owners {
+            let names = vault.known(&owner).map_err(|e| e.to_string())?;
+            let names = names.names().iter().map(|(number, _)| number).collect();
+            let (Owner::Project(id) | Owner::Document(id)) = owner;
+            known.insert(id, names);
+        }
+        Ok(())
+    }
+
     /// It as it would open now.
     fn opened(&mut self, document: usize) -> Result<OpenDocument, String> {
         let id = self.id(document);
@@ -835,10 +893,6 @@ impl<D: Driver> Run<'_, D> {
             Rename => self.rename(document, pick),
             Forget => self.forget(document, pick)?,
         }
-        if matches!(op.kind, Move | MoveNew | UndoMove | DeleteProject) {
-            // A name comes back where a document brings it.
-            self.world.gone.clear();
-        }
         if op.park {
             self.park();
         }
@@ -919,11 +973,12 @@ impl<D: Driver> Run<'_, D> {
         // What waits is written first: a document in the middle of a move is
         // in neither place.
         self.settle();
+        self.look()?;
         if self.project(document).as_ref() != Some(&project) {
             return Ok(());
         }
         let number = number_of(alias).expect("an alias has a number");
-        let owner = mdoc_vault::Owner::Project(project.clone());
+        let owner = Owner::Project(project.clone());
         let known = self.app.vault().known(&owner).map_err(|e| e.to_string())?;
         let names = known.names();
         let all: BTreeSet<Number> = (names.iter())
@@ -942,43 +997,8 @@ impl<D: Driver> Run<'_, D> {
                 }
             }
         }
-        let beside = self.beside(document);
-        let members: Vec<_> = (beside.iter())
-            .map(|member| self.id(*member).to_string())
-            .collect();
-        let vault = self.app.vault();
-        for reply in vault.replies() {
-            let here = match &reply.owner {
-                ReplyOwner::Project(id) => *id == project,
-                ReplyOwner::Document(id) => members.contains(id),
-            };
-            if !here {
-                continue;
-            }
-            let (record, _) = vault.open_reply(&reply.id).map_err(|e| e.to_string())?;
-            let tag = tag_of(&record.markdown)?;
-            let answered = self.world.replies[tag].document;
-            let now = self.stored(answered)?;
-            for alias in &self.world.replies[tag].slots {
-                let Some(number) = number_of(alias) else {
-                    continue;
-                };
-                // Whom it means in the answered document by now, with these
-                // words, is the one it reads.
-                let mut there = match beside.contains(&answered) {
-                    true => {
-                        self.world.documents[answered].there(alias, &Some(project.clone()), &now)
-                    }
-                    false => BTreeSet::new(),
-                };
-                if there.is_empty() {
-                    there.insert(number);
-                }
-                if there.is_subset(&all) {
-                    self.world.gone.insert((reply.id.clone(), number));
-                }
-            }
-        }
+        let forgotten = self.world.forgotten.entry(project).or_default();
+        forgotten.extend(all);
         Ok(())
     }
 
@@ -1162,6 +1182,7 @@ impl<D: Driver> Run<'_, D> {
     }
 
     fn check(&mut self) -> Result<(), String> {
+        self.look()?;
         for document in 0..self.world.documents.len() {
             let shown = self.slots(document)?;
             let stored = self.stored(document)?;
@@ -1236,6 +1257,13 @@ impl<D: Driver> Run<'_, D> {
             shown.push((one, project.clone(), self.slots(one)?));
             shown.push((one, project, self.stored(one)?));
         }
+        let here = match &owner {
+            Some(ReplyOwner::Project(id)) => Some(id.clone()),
+            Some(ReplyOwner::Document(_)) => Some(self.world.documents[document].owner.clone()),
+            None => None,
+        };
+        let forgotten = here.and_then(|owner| self.world.forgotten.get(&owner).cloned());
+        let forgotten = forgotten.unwrap_or_default();
         // Where it sent no copy itself, all of its Project's say who is meant:
         // of the one the reply is in, with what the clipboard had there.
         let (near, of) = match owner {
@@ -1334,7 +1362,17 @@ impl<D: Driver> Run<'_, D> {
                     whose.iter().map(|who| NAMES[*who].0).collect::<Vec<_>>()
                 ));
             }
-            if self.world.gone.contains(&(id.to_owned(), number)) {
+            // Whoever has the places by now is read there; without any, or once
+            // its document left, the number says who it was.
+            let own = shown[..2].iter().filter(|_| own && stays);
+            let means = own.chain(&copies);
+            let mut means: BTreeSet<_> = means
+                .flat_map(|(one, project, slots)| one.there(slot, project, slots))
+                .collect();
+            if means.is_empty() {
+                means.insert(number);
+            }
+            if means.is_subset(&forgotten) {
                 return Err(format!(
                     "{what} to document {document} restores {now}, which was forgotten"
                 ));
@@ -1377,7 +1415,8 @@ pub fn run_in<L: Launcher>(
         replies: Vec::new(),
         whose: BTreeMap::new(),
         one: [0, 1, 2, 3, 4, 5],
-        gone: BTreeSet::new(),
+        known: BTreeMap::new(),
+        forgotten: BTreeMap::new(),
         forgot: false,
         reached: Reached::default(),
     };
@@ -1404,6 +1443,7 @@ pub fn run_in<L: Launcher>(
                     numbered: BTreeSet::new(),
                     gone: BTreeSet::new(),
                     forgotten: BTreeSet::new(),
+                    owner: String::new(),
                 });
             }
         }
