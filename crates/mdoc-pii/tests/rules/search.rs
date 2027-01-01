@@ -1508,7 +1508,11 @@ fn stems_of(words: &str, apart: bool) -> Vec<String> {
         let like_adjective = endings.iter().find_map(|end| w.strip_suffix(end));
         let ending = match like_adjective.filter(|stem| *stem == "толст") {
             Some(stem) => stem,
-            None => w.trim_end_matches(['а', 'ы', 'у', 'е', 'о', 'й']),
+            // "Аннах" is a form of "Анна", too.
+            None => match w.strip_suffix("ах") {
+                Some(stem) => stem,
+                None => w.trim_end_matches(['а', 'ы', 'у', 'е', 'о', 'й']),
+            },
         };
         let ending = if ending == "кравц" {
             "кравец"
@@ -3935,8 +3939,12 @@ fn finds_whole_names(
     };
     let d = &before.letters[letter].d;
     let text = d.real_text();
+    // Also words with an answer in which the user marked something since.
+    let wide = d.state.wide.iter().filter(|wide| wide.said_in.is_some());
+    let wide = wide.map(|wide| d.state.real(wide.range.start)..d.state.real(wide.range.end));
     let left: Vec<_> = (d.state.left.iter())
         .map(|left| real(d, left.range.start)..real(d, left.range.end))
+        .chain(wide)
         .collect();
     let inside = |at: &Range<usize>| {
         let longer = |long: &Range<usize>| {
@@ -5559,6 +5567,7 @@ pub fn unasked(steps: &[String]) -> Result<(), String> {
     world.step(last).map_err(|why| format!("{why:?}"))?;
     let held = world.letters.get_mut(letter).expect("a letter");
     held.d.state.finds.clear();
+    finds_whole_names(&mut world, &before, letter, act)?;
     asks_what_reaches_out(&mut world, &before, letter, act)?;
     still_asked(&mut world, &before, letter, act)?;
     leaves_just_that(&mut world, &before, letter, act)

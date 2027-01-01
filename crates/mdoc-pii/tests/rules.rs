@@ -236,6 +236,19 @@ fn what_is_right_is_no_broken_rule() {
         // "Smith" was kept, and "So Smith" still waits, as on one line.
         "A@2: doc Bob Lee signed. Leeds too. / A: type So Smith met. / A: detect Smith / A: all \
          / A: over  met.|-\\nBo left. / A: detect So § / A: keep Smith#0",
+        // "Jones" goes on, which no finder cuts.
+        "A@1: doc Bitte teilen Sie Smith-\\nJones einen Termin mit. / A: after s|Ann Lee \
+         / A: detect Smith-\\nJones",
+        // "van" alone is nobody.
+        "A@0: doc > Le Marchant,\\n> Maria van Dyke\\n> 12 Harbour Street\\n\\nLe\\n> Marchant left. \
+         / A: detect Maria van Dyke\\n> 12 Harbour Street=org / A: fix Maria van Dyke#0|Dyke \
+         / A: detect Le Marchant,\\n> Maria van Dyke=org",
+        // "Аннах" was called no name, a form of the "Анна" who stays.
+        "A@2: doc - Орлов С В\\n- Смирнова Анна and Смирнова Анна / A: detect В\\n- Смирнова \
+         / A: after Анна|x / A: all / A: not Смирнова Аннаx#0",
+        // "Daniel A." still has its answer, with a mark in it.
+        "A@0: doc See Case 1: A. Hart, Daniel A. Hart; Barrow-in-Furness? / A: mark Hart#0 \
+         / A: not A. Hart / A: mark A.#0 / A: not Daniel A. / A: mark A.#1 / A: detect Daniel",
         // One word with a hyphen at the line end has its answer.
         "A@0: doc AB-12 met A M Lee. AB-\\n12 paid. / A: detect AB-\\n12 / A: not AB-\\n12#0 / \
          A: move 1 / A: scan  AB-",
@@ -263,6 +276,8 @@ fn a_missing_question_is_a_broken_rule() {
         ("> Off.\\n12\\n> Harbour Street, Leeds left.", "12", true),
         ("Off.\\n\\nLe\\n> Bihan left.", "Le", false),
         ("Off.\\n\\nLe\\n> Bihan left.", "Bihan", true),
+        ("Maria van Dyke left.", "van", false),
+        ("Maria van Dyke left.", "Dyke", true),
     ] {
         let mut world = World::default();
         world.step(&format!("A@1: doc {letter}")).expect("a letter");
@@ -277,6 +292,8 @@ fn a_missing_question_is_a_broken_rule() {
          / A: mark met Ann Barrow-in- \
          / A: same met Ann Barrow-in-\\nFurness#0|Ann Barrow-in-\\nFurness#0 \
          / A: not Ann Barrow-in-\\nFurness#0",
+        "A@1: doc So Смирнова Аннах and Смирнова Анна. / A: scan Смирнова Аннах|Смирнова Анна \
+         / A: all / A: not-one Смирнова Аннах#0",
     ] {
         let said = search::unsaid(&split(steps));
         let is_seen = (said.as_ref()).is_err_and(|why| why.contains(", left in A: "));
@@ -298,6 +315,9 @@ fn a_missing_question_is_a_broken_rule() {
          / A: mark Lee / A: keep Lee / A: scan Bob Lee",
         "A@1: doc Bob told Ann Barrow-\\nHart. / A: scan Ann Barrow-\\nHart \
          / A: not Ann Barrow-\\nHart / A: scan Bob told Ann Barrow-",
+        // "Tenant Daniel" says nothing of Daniel, with a mark in it or not.
+        "A@1: doc See Tenant Daniel Hart now. / A: mark Tenant Daniel / A: not Tenant Daniel \
+         / A: mark Tenant / A: detect Daniel",
         // The other name has no answer, nor has the one in longer words.
         "A@1: doc Elm Row LLP met Ann Lee. / A: scan Elm Row LLP|Ann Lee / A: keep Elm Row LLP",
         "A@1: doc See Elmstead Limited gesehen. / A: scan Elmstead Limited \
@@ -307,7 +327,7 @@ fn a_missing_question_is_a_broken_rule() {
     ] {
         let said = search::unasked(&split(steps));
         let is_it = |why: &String| {
-            ["nobody asks about", "is not asked", "is left with"]
+            ["nobody asks about", "not asked", "is left with"]
                 .iter()
                 .any(|w| why.contains(w))
         };

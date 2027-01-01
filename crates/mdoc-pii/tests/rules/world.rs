@@ -303,6 +303,13 @@ fn goes_on(line: &str, next: &str) -> bool {
             .starts_with(char::is_alphabetic)
 }
 
+/// Whether `at` begins or ends in the middle of a word of `text`, as no finder
+/// does: "Smith-\nJones" of "Smith-\nJonesAnn".
+fn cuts_word(text: &str, at: &Range<usize>) -> bool {
+    let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+    text[..at.start].ends_with(part) || text[at.end..].starts_with(part)
+}
+
 /// Whether `word`, left alone of a find, is nobody's name: "Sie", "Le" of
 /// "Le Bihan", or the legal form of a firm.
 pub fn no_find(word: &str, category: Category) -> bool {
@@ -1064,8 +1071,7 @@ impl World {
             ];
             let initial = beside.into_iter().flatten().any(|word| !says_more(word));
             // The same words may stand whole elsewhere: "ПетровуBob".
-            let part = |c: char| c.is_alphanumeric() || is_combining_mark(c);
-            let cut = before.ends_with(part) || after.starts_with(part);
+            let cut = cuts_word(text, &one.range);
             let line = text[..one.range.start].rsplit('\n').next();
             // A quote that begins on the next line is another writer's text.
             let quoted = line.is_some_and(|line| line.starts_with('>'));
@@ -1155,8 +1161,12 @@ impl World {
                 && text[..at.start].ends_with("\n\n")
                 && text[at.end..].starts_with("\n> ")
         };
-        // A lone "Le", whose "Bihan" has its alias, is nobody.
-        let particle = |at: &&Range<usize>| no_find(&text[(*at).clone()], Category::Person);
+        // A lone "Le", whose "Bihan" has its alias, is nobody, and so is the "van"
+        // between "Maria" and "Dyke" that are asked about apart.
+        let particle = |at: &&Range<usize>| {
+            let word = &text[(*at).clone()];
+            word == "van" || no_find(word, Category::Person)
+        };
         let asks =
             |at: &&Range<usize>| said(at) || alias(at) || number(at) || quote(at) || particle(at);
         match cut.iter().find(|at| !asks(at)) {
@@ -1268,7 +1278,7 @@ impl World {
                 let whole = detected.clone();
                 let state = self.letters[letter].d.state.clone();
                 let read: Vec<_> = (detected.iter())
-                    .filter(|one| named(one.category))
+                    .filter(|one| named(one.category) && !cuts_word(&state.text, &one.range))
                     .flat_map(|one| must_ask(&state.text, one))
                     .filter(|at| !state.roles.contains(&state.text[at.clone()].to_lowercase()))
                     .map(|at| state.real(at.start.into())..state.real(at.end.into()))
