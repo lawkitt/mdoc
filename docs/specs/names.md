@@ -83,13 +83,13 @@ All else gets its own alias.
 ## What the user does
 
 - **Fix the words** changes only its document, as if mdoc had found them right.
-  Whose it is, is decided again, with mdoc's others under that number there;
+  Whose it is, is decided again, with those mdoc put under that number there;
   a choice by hand stays. No longer name reaches over them. What is cut off is
   asked about: capitalized words, or any if corrected before.
 - **Typing into an alias** drops the place; its words stay known.
 - **Not a name** and **Keep** decide about exactly those words, with or without
-  a firm's legal form, until the user marks them. A mark that cuts a word
-  counts for the whole word. Another name in them is asked about by itself:
+  a firm's legal form, until marked. A mark that cuts a word counts for the
+  whole word. Another name in them is asked about, for those words alone:
   "Oakes" in "landlord Oakes", not in "Margaret Oakes".
 - **Rename**, **category**, **Combine** and **Separate** write only the names;
   a document updates its aliases when read. Combine (the apps' *Merge*) links
