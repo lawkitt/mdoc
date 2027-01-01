@@ -208,11 +208,13 @@ impl<'a> Seen<'a> {
                 Rc::new(Words::named(&open.text[mark.range.clone()], category))
             })
             .collect();
+        // "Lee" of "Lee Parker" may be half of a longer name; that of "Ms Lee
+        // Parker" is a name by itself, whatever follows.
+        let whole =
+            |range: &Range<usize>| text.half_of(range).is_none() || text.woman(range).is_some();
         let teaches = (open.marks.iter().zip(&words))
             .map(|(mark, words)| {
-                mark.name().is_some()
-                    && !mark.by_hand()
-                    && (words.len() != 1 || text.half_of(&mark.range).is_none())
+                mark.name().is_some() && !mark.by_hand() && (words.len() != 1 || whole(&mark.range))
             })
             .collect();
         let mut seen = Self {
