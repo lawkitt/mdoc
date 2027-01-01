@@ -29,7 +29,7 @@ runs:
 
     - name: Cache cargo registry + target
       if: inputs.rust == 'true'
-      uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+      uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026 # v2
       with:
         shared-key: ${{ inputs.cache-key }}
         # Only main saves (ADR 0070): every other ref restores main's cache, so
@@ -60,6 +60,6 @@ runs:
         echo "spec=$(IFS=,; echo "${spec[*]}")" >> "$GITHUB_OUTPUT"
 
     - name: Install tools
-      uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
       with:
         tool: ${{ steps.tools.outputs.spec }}
