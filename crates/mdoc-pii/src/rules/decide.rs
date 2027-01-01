@@ -258,8 +258,8 @@ impl Project<'_> {
                 there.extend((!find.corrected).then(|| find.range.clone()));
             }
         }
-        // The whole word is asked about, so all that was said of it goes.
-        let all = at.start.min(whole.start)..at.end.max(whole.end);
+        // No word is asked about in part, so all that was said of it goes.
+        let all = words::uncut(&open.text, &at, &whole);
         decide_anew(&mut open, &all);
         known_again(&mut open, &words, category);
         there.retain(|range| *range != at);
