@@ -208,11 +208,21 @@ impl<'a> Seen<'a> {
                 Rc::new(Words::named(&open.text[mark.range.clone()], category))
             })
             .collect();
+        // The other half of a longer name is no firm's word, nor one of somebody
+        // else's longer name: "Ms Lee" right above "Elm Row Ltd".
+        let others = |near: &Range<usize>, own: &Range<usize>| {
+            (open.marks.iter().zip(&words)).any(|(mark, words)| {
+                let person = mark.name().is_some_and(|number| names.is_person(number));
+                mark.name().is_some()
+                    && mark.range != *own
+                    && overlap(&mark.range, near)
+                    && (words.len() > 1 || !person)
+            })
+        };
+        let half = |own: &Range<usize>| text.half_of(own).is_some_and(|near| !others(&near, own));
         let teaches = (open.marks.iter().zip(&words))
             .map(|(mark, words)| {
-                mark.name().is_some()
-                    && !mark.by_hand()
-                    && (words.len() != 1 || text.half_of(&mark.range).is_none())
+                mark.name().is_some() && !mark.by_hand() && (words.len() != 1 || !half(&mark.range))
             })
             .collect();
         let mut seen = Self {
