@@ -4665,6 +4665,10 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
     let rests: Vec<_> = rests
         .map(|left| real(d, left.range.start)..real(d, left.range.end))
         .collect();
+    let answers = d.state.left.iter().filter(|left| left.said_in.is_some());
+    let answers: Vec<_> = answers
+        .map(|left| real(d, left.range.start)..real(d, left.range.end))
+        .collect();
     let (all, owner) = (world.mentions(letter), world.owner(letter));
     // The words of all who were replaced in the Project.
     let given: BTreeSet<String> = (world.letters_of(&owner).iter())
@@ -4770,6 +4774,10 @@ fn goes_over_lines(world: &mut World, letter: &str) -> Result<(), String> {
         let both = &text[first.start..second.end];
         let mut moved = world.letters[letter].split.iter();
         let halves = halves && !moved.any(|words| words.contains(both));
+        // So does the user's answer about one half at this very place: "So Smith"
+        // waits on one line, too, where they kept the "Smith" of "Smith-Bo".
+        let own = [&first, &second];
+        let halves = halves && !answers.iter().any(|at| own.contains(&at));
         // The test's own scan after an edit finds nothing, and so says nothing
         // of the other half: the next one does.
         if halves && world.letters[letter].read == text {

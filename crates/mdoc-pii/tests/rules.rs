@@ -233,6 +233,9 @@ fn what_is_right_is_no_broken_rule() {
         // A firm's form in the middle of a line makes no firm of it.
         "A@0: doc See Case 1: Ann\\nLee, ООО «Кедр»; A.\\nM. Lee? \
          / A: detect Lee, ООО «Кедр»; A.\\nM. Lee?",
+        // "Smith" was kept, and "So Smith" still waits, as on one line.
+        "A@2: doc Bob Lee signed. Leeds too. / A: type So Smith met. / A: detect Smith / A: all \
+         / A: over  met.|-\\nBo left. / A: detect So § / A: keep Smith#0",
         // One word with a hyphen at the line end has its answer.
         "A@0: doc AB-12 met A M Lee. AB-\\n12 paid. / A: detect AB-\\n12 / A: not AB-\\n12#0 / \
          A: move 1 / A: scan  AB-",
@@ -316,6 +319,9 @@ fn a_missing_question_is_a_broken_rule() {
         "A@1: doc He met Petrov-\\nVodkin today. / A: detect Petrov-\\nVodkin",
         "A@1: doc Ann Vodkin paid. / B@1: doc He met Petrov-\\nVodkin today. \
          / A: scan Ann Vodkin / A: all / B: detect Petrov-\\nVodkin",
+        // Nor does an answer to the same word at another place part it.
+        "A@1: doc Vodkin paid. He met Petrov-\\nVodkin today. / A: scan Vodkin \
+         / A: keep-one Vodkin#0 / A: detect Petrov-\\nVodkin",
     ] {
         let said = search::halved(&split(steps));
         let is_seen = (said.as_ref()).is_err_and(|why| why.contains("is parted"));
